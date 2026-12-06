@@ -55,6 +55,95 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
   testWidgets(
+    'mobile Return never sends and still delegates navigation',
+    (tester) async {
+      var sends = 0;
+      final navigated = <LogicalKeyboardKey>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SendOnEnter(
+            onSend: () => sends++,
+            onNavigate: (event) {
+              navigated.add(event.logicalKey);
+              return KeyEventResult.ignored;
+            },
+            child: const Focus(autofocus: true, child: SizedBox()),
+          ),
+        ),
+      );
+      await tester.pump();
+      for (final key in [
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.numpadEnter,
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowDown,
+      ]) {
+        await tester.sendKeyEvent(key);
+        expect(sends, 0);
+        expect(navigated, contains(key));
+      }
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.fuchsia,
+    }),
+  );
+
+  testWidgets(
+    'desktop Return sends while Shift+Return and arrows are delegated',
+    (tester) async {
+      var sends = 0;
+      final navigated = <LogicalKeyboardKey>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SendOnEnter(
+            onSend: () => sends++,
+            onNavigate: (event) {
+              navigated.add(event.logicalKey);
+              return KeyEventResult.ignored;
+            },
+            child: const Focus(autofocus: true, child: SizedBox()),
+          ),
+        ),
+      );
+      await tester.pump();
+      for (final key in [
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.numpadEnter,
+      ]) {
+        final before = sends;
+        await tester.sendKeyEvent(key);
+        expect(sends, greaterThan(before));
+        expect(navigated, isNot(contains(key)));
+      }
+      final before = sends;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      for (final key in [
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.numpadEnter,
+      ]) {
+        await tester.sendKeyEvent(key);
+        expect(navigated, contains(key));
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      for (final key in [
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowDown,
+      ]) {
+        await tester.sendKeyEvent(key);
+        expect(navigated, contains(key));
+      }
+      expect(sends, before);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+    }),
+  );
+
+  testWidgets(
     'macOS: Ctrl+K in a text field is not stolen by the palette; Cmd+K still '
     'opens it (PROBE-5)',
     (tester) async {
