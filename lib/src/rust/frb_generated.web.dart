@@ -54,6 +54,7 @@ import 'api/gateway_bounded.dart';
 import 'api/gateway_errors.dart';
 import 'api/gateway_headers.dart';
 import 'api/generated_media.dart';
+import 'api/held_tree.dart';
 import 'api/history.dart';
 import 'api/history_quick.dart';
 import 'api/home_digest.dart';

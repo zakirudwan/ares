@@ -21,7 +21,17 @@
 ///   Android rank the same project differently from Desktop.
 library;
 
+import '../../src/rust/api/held_tree.dart' as rust_tree;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'session.dart';
+
+bool _rustTreeInitStarted = false;
+
+void _rustTreeFallbackInit() {
+  if (_rustTreeInitStarted) return;
+  _rustTreeInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 /// One branch/worktree lane inside a repo.
 class ProjectLane {
@@ -102,13 +112,24 @@ class ProjectRepo {
               .toList(growable: false)
         : const <ProjectLane>[];
     final reported = _asInt(json['sessionCount']);
+    var sessionCount =
+        reported ??
+        lanes.fold<int>(0, (total, lane) => total + lane.sessions.length);
+    try {
+      final plan = rust_tree.treeSessionCountPlan(
+        hasReported: reported != null,
+        reported: (reported ?? 0).toDouble(),
+        laneCounts: [for (final lane in lanes) lane.sessions.length],
+      );
+      if (plan[0] == 1) sessionCount = plan[1].toInt();
+    } catch (_) {
+      _rustTreeFallbackInit();
+    }
     return ProjectRepo(
       id: id,
       label: _trimmedString(json['label']) ?? id,
       path: _trimmedString(json['path']),
-      sessionCount:
-          reported ??
-          lanes.fold<int>(0, (total, lane) => total + lane.sessions.length),
+      sessionCount: sessionCount,
       lanes: lanes,
     );
   }
@@ -178,6 +199,18 @@ class ProjectSessionsTree {
   /// its trunk, for example); listing it twice would let the user open the
   /// same conversation from two rows that claim to be different work.
   List<Session> get allSessions {
+    final flat = <Session>[
+      for (final repo in repos)
+        for (final lane in repo.lanes) ...lane.sessions,
+    ];
+    try {
+      final indices = rust_tree.treeDedupeIndices(
+        ids: [for (final session in flat) session.id],
+      );
+      return List.unmodifiable([for (final i in indices) flat[i]]);
+    } catch (_) {
+      _rustTreeFallbackInit();
+    }
     final seen = <String>{};
     final flattened = <Session>[];
     for (final repo in repos) {
@@ -212,6 +245,16 @@ List<Session> _sessions(Object? raw) {
 }
 
 String? _trimmedString(Object? value) {
+  try {
+    final plan = rust_tree.treeTrimmedPlan(
+      isString: value is String,
+      text: value is String ? value : '',
+    );
+    if (plan[0] == '1') return plan[1];
+    if (plan[0] == '0') return null;
+  } catch (_) {
+    _rustTreeFallbackInit();
+  }
   if (value is! String) return null;
   final trimmed = value.trim();
   return trimmed.isEmpty ? null : trimmed;
@@ -219,11 +262,31 @@ String? _trimmedString(Object? value) {
 
 int? _asInt(Object? value) {
   if (value is int) return value;
+  try {
+    final plan = rust_tree.treeAsIntPlan(
+      isNum: value is num,
+      value: value is num ? value.toDouble() : 0,
+    );
+    if (plan[0] == 1) return plan[1].toInt();
+    if (plan[0] == 0) return null;
+  } catch (_) {
+    _rustTreeFallbackInit();
+  }
   if (value is num) return value.toInt();
   return null;
 }
 
 double? _asDouble(Object? value) {
+  try {
+    final plan = rust_tree.treeAsDoublePlan(
+      isNum: value is num,
+      value: value is num ? value.toDouble() : 0,
+    );
+    if (plan[0] == 1) return plan[1];
+    if (plan[0] == 0) return null;
+  } catch (_) {
+    _rustTreeFallbackInit();
+  }
   if (value is num) return value.toDouble();
   return null;
 }
