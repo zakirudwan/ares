@@ -6,7 +6,33 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../src/rust/api/transcript_export.dart' as rust_export;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'remote_workspace.dart' show HistoryExport;
+
+bool _rustExportInitStarted = false;
+
+void _noteRustExportFailure() {
+  if (!_rustExportInitStarted) {
+    _rustExportInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+/// Rust export plan `[route, mimeCode]`, or null to use the
+/// original Dart routing below as fallback.
+List<int>? _exportPlan(HistoryExport export) {
+  try {
+    final plan = rust_export.transcriptExportPlan(
+      platformIndex: defaultTargetPlatform.index,
+      format: export.format,
+    );
+    if (plan.length == 2 && plan[0] >= 0) return plan;
+  } catch (_) {
+    _noteRustExportFailure();
+  }
+  return null;
+}
 
 /// Where an exported transcript went.
 enum TranscriptExportOutcome {
@@ -38,13 +64,17 @@ Future<TranscriptExportOutcome> saveTranscriptExport(
   HistoryExport export,
 ) async {
   final bytes = Uint8List.fromList(utf8.encode(export.content));
-  final mobile =
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS;
+  final plan = _exportPlan(export);
+  final mobile = plan != null
+      ? plan[0] == 2
+      : defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS;
   if (!mobile) {
     // file_picker writes the bytes itself on Windows and macOS; its Linux
     // dialog only returns the chosen path.
-    final linux = defaultTargetPlatform == TargetPlatform.linux;
+    final linux = plan != null
+        ? plan[0] == 1
+        : defaultTargetPlatform == TargetPlatform.linux;
     final path = await FilePicker.saveFile(
       fileName: export.filename,
       bytes: linux ? null : bytes,
@@ -63,7 +93,18 @@ Future<TranscriptExportOutcome> saveTranscriptExport(
     final result = await SharePlus.instance.share(
       ShareParams(
         subject: export.filename,
-        files: [XFile(file.path, mimeType: _mimeTypes[export.format])],
+        files: [
+          XFile(
+            file.path,
+            mimeType: plan != null && plan[1] >= 0
+                ? const [
+                    'application/json',
+                    'text/markdown',
+                    'text/html',
+                  ][plan[1]]
+                : _mimeTypes[export.format],
+          ),
+        ],
       ),
     );
     return result.status == ShareResultStatus.dismissed

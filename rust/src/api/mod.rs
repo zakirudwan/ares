@@ -95,3 +95,4 @@ pub mod popout;
 pub mod whats_new;
 pub mod project_record;
 pub mod approval;
+pub mod transcript_export;
