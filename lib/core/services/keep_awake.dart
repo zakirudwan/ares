@@ -22,7 +22,25 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/space_keepawake.dart' as rust_sk;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'system_sleep_gate.dart';
+
+bool _rustSkInitStarted = false;
+void _rustSkFallbackInit() {
+  if (_rustSkInitStarted) return;
+  _rustSkInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustSk<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustSkFallbackInit();
+    return null;
+  }
+}
 
 /// Broadcasts whenever [KeepAwakePolicyStore.write] updates the saved policy.
 final ValueNotifier<int> keepAwakePolicyChanges = ValueNotifier<int>(0);
@@ -51,6 +69,12 @@ class KeepAwakePolicyStore {
 
   KeepAwakeMode read() {
     final raw = _prefs.getString(preferenceKey);
+    final index = _rustSk(
+      () => rust_sk.keepModeIndex(hasRaw: raw != null, raw: raw ?? ''),
+    );
+    if (index != null && index >= 0 && index < KeepAwakeMode.values.length) {
+      return KeepAwakeMode.values[index];
+    }
     for (final mode in KeepAwakeMode.values) {
       if (raw == mode.name) return mode;
     }
@@ -58,7 +82,11 @@ class KeepAwakePolicyStore {
   }
 
   Future<void> write(KeepAwakeMode mode) async {
-    await _prefs.setString(preferenceKey, mode.name);
+    final name = _rustSk(() => rust_sk.keepModeName(index: mode.index));
+    await _prefs.setString(
+      preferenceKey,
+      (name != null && name.isNotEmpty) ? name : mode.name,
+    );
     keepAwakePolicyChanges.value++;
   }
 }
@@ -72,7 +100,13 @@ Future<bool> isKeepAwakeChannelSupported([
 ]) async {
   try {
     final supported = await channel.invokeMethod<bool>('isSupported');
-    return supported ?? false;
+    final code = _rustSk(
+      () => rust_sk.keepSupportedCode(
+        hasValue: supported != null,
+        value: supported ?? false,
+      ),
+    );
+    return code != null ? code == 1 : (supported ?? false);
   } on MissingPluginException {
     return false;
   } on PlatformException {
@@ -172,7 +206,10 @@ class KeepAwakeController {
   /// A minimised desktop window is `hidden`, not `paused`, and keeps it: the
   /// point of the setting is that a long turn finishes while you are away.
   void setBackground(bool background) {
-    if (_background == background) return;
+    final changed = _rustSk(
+      () => rust_sk.keepChangeCode(current: _background, next: background),
+    );
+    if (changed != null ? changed == 0 : _background == background) return;
     _background = background;
     _apply(_store?.read() ?? KeepAwakeMode.off, working: _busy);
   }
@@ -183,7 +220,10 @@ class KeepAwakeController {
   /// A change seen after a pause is current again, so it also ends the wait
   /// for [SystemSleepGate.reconciled].
   void setWorking(bool working) {
-    if (_busy == working) return;
+    final changed = _rustSk(
+      () => rust_sk.keepChangeCode(current: _busy, next: working),
+    );
+    if (changed != null ? changed == 0 : _busy == working) return;
     _busy = working;
     if (!_paused) _confirmed = true;
     _apply(_store?.read() ?? KeepAwakeMode.off, working: working);
@@ -202,28 +242,50 @@ class KeepAwakeController {
 
   void _onSleepGate() {
     final paused = _gate.value;
-    if (paused == _paused) return;
-    _paused = paused;
-    if (paused) _confirmed = false;
+    final plan = _rustSk(
+      () =>
+          rust_sk.keepSleepGatePlan(currentPaused: _paused, gatePaused: paused),
+    );
+    if (plan != null && plan.isNotEmpty) {
+      if (plan.first == 0) return;
+      _paused = paused;
+      if (plan.length > 1 && plan[1] == 0) _confirmed = false;
+    } else {
+      if (paused == _paused) return;
+      _paused = paused;
+      if (paused) _confirmed = false;
+    }
     _apply(_store?.read() ?? KeepAwakeMode.off, working: _busy);
   }
 
   void _onReconciled() {
-    if (_paused) return;
+    final code = _rustSk(() => rust_sk.keepReconciledCode(paused: _paused));
+    if (code != null ? code == 0 : _paused) return;
     _confirmed = true;
     _apply(_store?.read() ?? KeepAwakeMode.off, working: _busy);
   }
 
   void _apply(KeepAwakeMode mode, {required bool working}) {
-    final shouldAwake =
-        !_disposed &&
-        !_background &&
-        !_paused &&
-        switch (mode) {
-          KeepAwakeMode.off => false,
-          KeepAwakeMode.whileWorking => working && _confirmed,
-          KeepAwakeMode.always => true,
-        };
+    final awakeCode = _rustSk(
+      () => rust_sk.keepShouldAwakeCode(
+        disposed: _disposed,
+        background: _background,
+        paused: _paused,
+        modeIndex: mode.index,
+        working: working,
+        confirmed: _confirmed,
+      ),
+    );
+    final shouldAwake = awakeCode != null && awakeCode >= 0
+        ? awakeCode == 1
+        : (!_disposed &&
+              !_background &&
+              !_paused &&
+              switch (mode) {
+                KeepAwakeMode.off => false,
+                KeepAwakeMode.whileWorking => working && _confirmed,
+                KeepAwakeMode.always => true,
+              });
     if (_awake == shouldAwake) return;
     _awake = shouldAwake;
     _adapter.setAwake(owner: _owner, enabled: shouldAwake);
@@ -231,7 +293,8 @@ class KeepAwakeController {
 
   /// Clean up: release the wake flag without touching the stored policy.
   void dispose() {
-    if (_disposed) return;
+    final code = _rustSk(() => rust_sk.keepDisposeCode(disposed: _disposed));
+    if (code != null ? code == 0 : _disposed) return;
     _gate.removeListener(_onSleepGate);
     _gate.reconciled.removeListener(_onReconciled);
     _apply(KeepAwakeMode.off, working: false);

@@ -127,6 +127,7 @@ import 'api/slash.dart';
 import 'api/slash_catalog.dart';
 import 'api/slash_exec.dart';
 import 'api/slug.dart';
+import 'api/space_keepawake.dart';
 import 'api/speech.dart';
 import 'api/sse.dart';
 import 'api/tap_paste.dart';
