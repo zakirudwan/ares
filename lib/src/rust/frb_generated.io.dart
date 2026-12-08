@@ -68,6 +68,7 @@ import 'api/regenerate.dart';
 import 'api/retention.dart';
 import 'api/retired_search.dart';
 import 'api/scope_keys.dart';
+import 'api/screen_pane.dart';
 import 'api/sensitive_preview.dart';
 import 'api/session.dart';
 import 'api/session_sources.dart';

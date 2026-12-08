@@ -1,5 +1,17 @@
 import 'package:flutter/widgets.dart';
 
+import '../../src/rust/api/screen_pane.dart' as rust_pane;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustPaneInitStarted = false;
+
+void _noteRustPaneFailure() {
+  if (!_rustPaneInitStarted) {
+    _rustPaneInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Exposes whether the pane it wraps is currently visible.
 ///
 /// Widgets that poll or hold active presence read this so hidden panes pause
@@ -23,6 +35,16 @@ class HermesPaneVisibility extends InheritedWidget {
       true;
 
   @override
-  bool updateShouldNotify(HermesPaneVisibility oldWidget) =>
-      oldWidget.active != active;
+  bool updateShouldNotify(HermesPaneVisibility oldWidget) {
+    try {
+      return rust_pane.paneNotifyCode(
+            oldActive: oldWidget.active,
+            newActive: active,
+          ) ==
+          1;
+    } catch (_) {
+      _noteRustPaneFailure();
+      return oldWidget.active != active;
+    }
+  }
 }

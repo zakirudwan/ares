@@ -4,6 +4,18 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../src/rust/api/screen_pane.dart' as rust_screen;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustScreenInitStarted = false;
+
+void _noteRustScreenFailure() {
+  if (!_rustScreenInitStarted) {
+    _rustScreenInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// An Activity-window flag, held only during active microphone capture.
 /// Each controller has its own owner so closing an old chat cannot release a
 /// newer chat's recording. This does not change the device's screen timeout.
@@ -16,6 +28,20 @@ class RecordingScreenAwake {
   bool _enabled = false;
 
   void setEnabled(bool enabled) {
+    try {
+      final plan = rust_screen.recordingAwakePlan(
+        isWeb: kIsWeb,
+        platformIndex: defaultTargetPlatform.index,
+        current: _enabled,
+        requested: enabled,
+      );
+      if (plan == 0) return;
+      _enabled = plan == 1;
+      unawaited(_send(_enabled));
+      return;
+    } catch (_) {
+      _noteRustScreenFailure();
+    }
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     if (_enabled == enabled) return;
     _enabled = enabled;
