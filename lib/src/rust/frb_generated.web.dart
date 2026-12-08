@@ -7,6 +7,7 @@
 // ignore_for_file: argument_type_not_assignable
 
 import 'api/activity.dart';
+import 'api/adaptive_platform.dart';
 import 'api/attachment.dart';
 import 'api/audio_refs.dart';
 import 'api/backup_crypto.dart';

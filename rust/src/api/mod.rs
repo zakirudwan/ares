@@ -44,3 +44,4 @@ pub mod gateway_errors;
 pub mod audio_refs;
 pub mod chat_time;
 pub mod tap_paste;
+pub mod adaptive_platform;

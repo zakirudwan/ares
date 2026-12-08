@@ -8,6 +8,18 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import '../../src/rust/api/adaptive_platform.dart' as rust_adaptive;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustAdaptiveInitStarted = false;
+
+void _noteRustAdaptiveFailure() {
+  if (!_rustAdaptiveInitStarted) {
+    _rustAdaptiveInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// The three adaptive size classes the Apple port (and Android foldables)
 /// share.
 enum AdaptiveSizeClass {
@@ -43,6 +55,18 @@ abstract final class AdaptiveBreakpoints {
 
 /// Classifies a window [size] into an [AdaptiveSizeClass].
 AdaptiveSizeClass adaptiveSizeClassOf(Size size) {
+  try {
+    return switch (rust_adaptive.adaptiveSizeClassCode(
+      width: size.width,
+      height: size.height,
+    )) {
+      2 => AdaptiveSizeClass.expanded,
+      1 => AdaptiveSizeClass.medium,
+      _ => AdaptiveSizeClass.compact,
+    };
+  } catch (_) {
+    _noteRustAdaptiveFailure();
+  }
   if (size.width >= AdaptiveBreakpoints.expanded &&
       size.height >= AdaptiveBreakpoints.expandedMinHeight) {
     return AdaptiveSizeClass.expanded;
