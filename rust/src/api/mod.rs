@@ -140,3 +140,4 @@ pub mod connection_model;
 pub mod profile_store;
 pub mod overview;
 pub mod space_keepawake;
+pub mod projects_readaloud;

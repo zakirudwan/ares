@@ -105,6 +105,7 @@ import 'api/profile_license.dart';
 import 'api/profile_memory.dart';
 import 'api/profile_store.dart';
 import 'api/project_record.dart';
+import 'api/projects_readaloud.dart';
 import 'api/projects_root.dart';
 import 'api/provider_usage.dart';
 import 'api/push_root_scan.dart';
