@@ -29,12 +29,20 @@
 ///    absent from the session list keeps its row but has no title.
 library;
 
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show Int64List;
+
 import '../models/gateway_turn_contract.dart';
 import '../l10n/service_strings.dart';
 import '../services/gateway_turn_journal.dart';
 import '../theme/hermes_theme.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
+
+import '../../src/rust/api/activity.dart' as rust_activity;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustActivityInitStarted = false;
 
 /// How long a running turn may go without a journal update before Activity
 /// reports it as stalled instead of live.
@@ -235,16 +243,43 @@ ActivityFeed buildActivityFeed({
     for (final kind in ActivityGroupKind.values) kind: <ActivityItem>[],
   };
 
-  for (final entry in snapshot.entries) {
+  // Large snapshots classify in one Rust batch call; Dart maps each code
+  // back to group/status/label. Any native failure or unknown code falls
+  // back to the Dart original per entry.
+  List<int>? rustCodes;
+  if (snapshot.entries.length >= 32) {
+    try {
+      rustCodes = rust_activity.classifyActivityBatch(
+        statuses: [for (final e in snapshot.entries) e.status?.wireValue ?? ''],
+        hasFailure: [for (final e in snapshot.entries) e.failure != null],
+        agesMs: Int64List.fromList([
+          for (final e in snapshot.entries) nowMs - e.updatedAtEpochMs,
+        ]),
+        staleMs: staleMs,
+      );
+      if (rustCodes.length != snapshot.entries.length) rustCodes = null;
+    } catch (_) {
+      rustCodes = null;
+      if (!_rustActivityInitStarted) {
+        _rustActivityInitStarted = true;
+        RustLib.init().catchError((_) {});
+      }
+    }
+  }
+
+  for (var i = 0; i < snapshot.entries.length; i++) {
+    final entry = snapshot.entries[i];
     final sessionId = sessionForBinding[entry.bindingIdentity];
     if (sessionId == null) continue;
 
-    final classification = _classify(
-      entry,
-      l10n: l,
-      ageMs: nowMs - entry.updatedAtEpochMs,
-      staleMs: staleMs,
-    );
+    final classification =
+        _classificationForCode(rustCodes?[i], l) ??
+        _classify(
+          entry,
+          l10n: l,
+          ageMs: nowMs - entry.updatedAtEpochMs,
+          staleMs: staleMs,
+        );
 
     // Blocked work is never aged out — being stuck for a week is the strongest
     // possible reason to show a row. Everything else respects the window.
@@ -289,6 +324,63 @@ ActivityFeed buildActivityFeed({
     blockedCount: buckets[ActivityGroupKind.needsYou]!.length,
     runningCount: buckets[ActivityGroupKind.running]!.length,
   );
+}
+
+/// Maps a Rust classification code to group/status/label; null means the
+/// Dart original decides (unknown code or no Rust result).
+_Classification? _classificationForCode(int? code, AppLocalizations l10n) {
+  switch (code) {
+    case 0:
+      return _Classification(
+        ActivityGroupKind.failed,
+        l10n.turn_recovery_failed,
+        HermesStatus.failed,
+      );
+    case 1:
+      return _Classification(
+        ActivityGroupKind.needsYou,
+        l10n.waiting_for_your_input,
+        HermesStatus.blocked,
+      );
+    case 2:
+      return _Classification(
+        ActivityGroupKind.failed,
+        l10n.the_turn_failed,
+        HermesStatus.failed,
+      );
+    case 3:
+      return _Classification(
+        ActivityGroupKind.completed,
+        l10n.status_completed,
+        HermesStatus.completed,
+      );
+    case 4:
+      return _Classification(
+        ActivityGroupKind.completed,
+        l10n.release_core_cloud_status_stopped,
+        HermesStatus.idle,
+      );
+    case 5:
+      return _Classification(
+        ActivityGroupKind.failed,
+        l10n.stalled_no_update_from_hermes,
+        HermesStatus.failed,
+      );
+    case 6:
+      return _Classification(
+        ActivityGroupKind.running,
+        l10n.submitted_waiting_for_hermes,
+        HermesStatus.running,
+      );
+    case 7:
+      return _Classification(
+        ActivityGroupKind.running,
+        l10n.status_running,
+        HermesStatus.running,
+      );
+    default:
+      return null;
+  }
 }
 
 /// Where one journal entry belongs, and what the row says.
