@@ -81,6 +81,9 @@ dependencies:
   cryptography: ^2.7.0
   xterm: 4.0.0
   dartssh2: 4.1.0
+  ares_rust:
+    path: rust_builder
+  flutter_rust_bridge: 2.13.0
 
 dev_dependencies:
   flutter_test:

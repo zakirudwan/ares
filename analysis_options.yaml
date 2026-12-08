@@ -11,6 +11,7 @@ include: package:flutter_lints/flutter.yaml
 
 analyzer:
   exclude:
+    - rust_builder/cargokit/**
     # Swift Package Manager checkouts and other build artifacts under build/
     # are not part of this project's source.
     - build/**

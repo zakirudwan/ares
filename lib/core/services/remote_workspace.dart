@@ -22,6 +22,8 @@ import 'preview_peer.dart';
 import '../history/foreign_session.dart';
 import '../history/fork_lineage.dart';
 import '../history/transcript_redaction.dart';
+import '../../src/rust/api/redaction.dart' as rust_redaction;
+import '../../src/rust/frb_generated.dart';
 
 export 'host_operations.dart';
 

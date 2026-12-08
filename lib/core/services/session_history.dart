@@ -587,12 +587,25 @@ ForeignSessionSummary? _foreignSummary(Object? row) {
 /// several passes over up to 2 MiB of text.
 const transcriptRedactionInlineLimit = 64 * 1024;
 
-/// [redactSecrets] for a whole export. A large transcript is redacted on
-/// another isolate so the page keeps drawing while it runs.
-Future<String> redactTranscript(String content) =>
-    content.length <= transcriptRedactionInlineLimit
-    ? Future.value(redactSecrets(content))
-    : Isolate.run(() => redactSecrets(content));
+Future<void>? _rustRedactionInit;
+
+/// [redactSecrets] for a whole export. A large transcript is redacted by
+/// the Rust port (`rust/src/api/redaction.rs`, same rules and order) on
+/// flutter_rust_bridge's thread pool so the page keeps drawing while it
+/// runs. If the native library cannot load on this platform, the Dart
+/// original runs on another isolate exactly as before.
+Future<String> redactTranscript(String content) async {
+  if (content.length <= transcriptRedactionInlineLimit) {
+    return redactSecrets(content);
+  }
+  try {
+    await (_rustRedactionInit ??= RustLib.init());
+    return await rust_redaction.redactSecretsLarge(input: content);
+  } catch (_) {
+    _rustRedactionInit = null;
+    return Isolate.run(() => redactSecrets(content));
+  }
+}
 
 String _historyText(Object? value) {
   if (value is String) return value.trim();
