@@ -109,3 +109,16 @@ String? canonicalCreateParams({required String inputJson}) => RustLib
     .instance
     .api
     .crateApiCanonicalCanonicalCreateParams(inputJson: inputJson);
+
+/// Dart `_retireSuperseded` plan (CanonicalWireCore shadow slice): keys of
+/// retained value-setting mutations of `owner` whose expected_revision is
+/// below `revision`. Input is a JSON object key -> mutation. None = fallback.
+String? canonicalRetireSupersededKeys({
+  required String mutationsJson,
+  required String owner,
+  required int revision,
+}) => RustLib.instance.api.crateApiCanonicalCanonicalRetireSupersededKeys(
+  mutationsJson: mutationsJson,
+  owner: owner,
+  revision: revision,
+);

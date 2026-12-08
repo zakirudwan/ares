@@ -971,6 +971,23 @@ class CanonicalWire {
   // value-setting request of the same owner; branch/compress stay retained
   // (a new request id there would run a second time).
   void _retireSuperseded(String owner, int revision) {
+    if (_mutations.isNotEmpty) {
+      try {
+        final plan = rust_canonical.canonicalRetireSupersededKeys(
+          mutationsJson: jsonEncode(_mutations),
+          owner: owner,
+          revision: revision,
+        );
+        if (plan != null) {
+          for (final key in jsonDecode(plan) as List) {
+            _mutations.remove(key);
+          }
+          return;
+        }
+      } catch (_) {
+        _noteRustCanonicalFailure();
+      }
+    }
     const values = {'rename', 'archive', 'model', 'reasoning', 'workspace'};
     _mutations.removeWhere((key, mutation) {
       final parts = jsonDecode(key) as List;

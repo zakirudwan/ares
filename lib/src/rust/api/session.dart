@@ -30,8 +30,8 @@ bool? sessionResponseRow({required String rowJson, required int floor}) =>
       floor: floor,
     );
 
-/// Dart `_failure` decision: "" = no failure, "error:<text>", or
-/// "status:<status>:<message-or-empty>" (Dart supplies l10n when empty).
+/// Dart `_failure` decision: "" = no failure, "error:TEXT", or
+/// "status:STATUS:MESSAGE-or-empty" (Dart supplies l10n when empty).
 /// None = Dart fallback.
 String? sessionFailure({required String stateJson}) =>
     RustLib.instance.api.crateApiSessionSessionFailure(stateJson: stateJson);

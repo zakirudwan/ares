@@ -105,8 +105,8 @@ pub fn session_response_row(row_json: String, floor: i32) -> Option<bool> {
     )
 }
 
-/// Dart `_failure` decision: "" = no failure, "error:<text>", or
-/// "status:<status>:<message-or-empty>" (Dart supplies l10n when empty).
+/// Dart `_failure` decision: "" = no failure, "error:TEXT", or
+/// "status:STATUS:MESSAGE-or-empty" (Dart supplies l10n when empty).
 /// None = Dart fallback.
 #[flutter_rust_bridge::frb(sync)]
 pub fn session_failure(state_json: String) -> Option<String> {

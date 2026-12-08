@@ -390,6 +390,37 @@ pub fn canonical_create_params(input_json: String) -> Option<String> {
     serde_json::to_string(&Value::Object(out)).ok()
 }
 
+
+/// Dart `_retireSuperseded` plan (CanonicalWireCore shadow slice): keys of
+/// retained value-setting mutations of `owner` whose expected_revision is
+/// below `revision`. Input is a JSON object key -> mutation. None = fallback.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_retire_superseded_keys(
+    mutations_json: String,
+    owner: String,
+    revision: i32,
+) -> Option<String> {
+    let value: Value = serde_json::from_str(&mutations_json).ok()?;
+    let map = value.as_object()?;
+    const VALUES: [&str; 5] = ["rename", "archive", "model", "reasoning", "workspace"];
+    let mut out: Vec<Value> = Vec::new();
+    for (key, mutation) in map {
+        let parts: Value = serde_json::from_str(key).ok()?;
+        let parts = parts.as_array()?;
+        if parts.len() < 2 {
+            return None;
+        }
+        let expected = mutation.get("expected_revision")?.as_i64()?;
+        if parts[0].as_str() == Some(owner.as_str())
+            && parts[1].as_str().is_some_and(|op| VALUES.contains(&op))
+            && expected < i64::from(revision)
+        {
+            out.push(Value::String(key.clone()));
+        }
+    }
+    Some(Value::Array(out).to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -607,5 +638,14 @@ mod tests {
             canonical_create_params(r#"{"bogus":1,"also":2}"#.into()).as_deref(),
             Some(r#"{"unsupported":["bogus","also"]}"#)
         );
+    }
+
+    #[test]
+    fn retire_superseded_matches_dart() {
+        let mutations = r#"{"[\"o1\",\"model\",{}]":{"expected_revision":2},"[\"o1\",\"branch\",{}]":{"expected_revision":1},"[\"o2\",\"rename\",{}]":{"expected_revision":1},"[\"o1\",\"archive\",{}]":{"expected_revision":5}}"#;
+        let keys = canonical_retire_superseded_keys(mutations.into(), "o1".into(), 3).unwrap();
+        assert_eq!(keys, r#"["[\"o1\",\"model\",{}]"]"#);
+        assert_eq!(canonical_retire_superseded_keys("{}".into(), "o1".into(), 3).as_deref(), Some("[]"));
+        assert_eq!(canonical_retire_superseded_keys("[]".into(), "o1".into(), 3), None);
     }
 }
