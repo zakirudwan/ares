@@ -26,9 +26,21 @@ library;
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 
+import '../../src/rust/api/new_chat.dart' as rust_new_chat;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
 import '../models/hermes_project.dart';
 import '../models/session.dart';
 import '../services/projects_repository.dart';
+
+bool _rustNewChatInitStarted = false;
+
+void _noteRustNewChatFailure() {
+  if (!_rustNewChatInitStarted) {
+    _rustNewChatInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// How long a Quick chat stays out of the archive. Validated default: 72 h.
 const Duration kQuickChatRetention = Duration(hours: 72);
@@ -94,9 +106,37 @@ List<NewChatOption> buildNewChatOptions({
   bool isStale = false,
   required AppLocalizations l10n,
 }) {
+  String? projectChatBlocker;
+  var planned = false;
+  try {
+    final plan = rust_new_chat.newChatBlockerPlan(
+      supportCode: support.index,
+      archived: [for (final project in projects) project.archived],
+    );
+    if (plan >= -1) {
+      planned = true;
+      projectChatBlocker = switch (plan) {
+        0 => l10n.still_loading_your_projects,
+        1 => l10n.this_gateway_does_not_host_projects_yet_update_the_gateway,
+        2 => l10n.create_a_project_first_then_chats_can_live_inside_it,
+        _ => null,
+      };
+    }
+  } catch (_) {
+    _noteRustNewChatFailure();
+  }
+  if (planned) {
+    return [
+      NewChatOption(
+        mode: NewChatMode.projectChat,
+        enabled: projectChatBlocker == null,
+        disabledReason: projectChatBlocker,
+      ),
+      const NewChatOption(mode: NewChatMode.quickChat, enabled: true),
+    ];
+  }
   final usable = projects.where((project) => !project.archived).toList();
 
-  String? projectChatBlocker;
   switch (support) {
     case ProjectsSupport.unknown:
       projectChatBlocker = l10n.still_loading_your_projects;
@@ -178,6 +218,44 @@ NewChatDraft buildNewChatDraft({
   HermesProject? project,
   String? model,
 }) {
+  List<String>? draftPlan;
+  try {
+    final plan = rust_new_chat.newChatDraftPlan(
+      modeCode: mode.index,
+      sessionId: sessionId,
+      hasProject: project != null,
+      projectName: project?.name ?? '',
+    );
+    if (plan.length == 4) draftPlan = plan;
+  } catch (_) {
+    _noteRustNewChatFailure();
+  }
+  if (draftPlan != null && draftPlan[0] == '0') {
+    final isQuick = mode == NewChatMode.quickChat;
+    final projectName = draftPlan[3];
+    return NewChatDraft(
+      session: Session(
+        id: draftPlan[1],
+        title: switch (draftPlan[2]) {
+          '0' => l10n.quick_chat,
+          '2' => l10n.new_chat_3(projectName),
+          _ => l10n.new_chat_2,
+        },
+        model: model ?? kDefaultChatModel,
+        source: 'mobile',
+        messageCount: 0,
+        isActive: true,
+        preview: '',
+        startedAt: now.millisecondsSinceEpoch / 1000.0,
+        isLocalDraft: true,
+      ),
+      mode: mode,
+      projectId: isQuick ? null : project!.id,
+      projectName: projectName.isEmpty ? null : projectName,
+      projectWorkingDirectory: isQuick ? null : project!.workingDirectory,
+      expiresAt: isQuick ? now.add(kQuickChatRetention) : null,
+    );
+  }
   final id = sessionId.trim();
   if (id.isEmpty) {
     throw ArgumentError.value(sessionId, 'sessionId', 'must not be blank');

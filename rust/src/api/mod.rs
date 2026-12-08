@@ -34,3 +34,4 @@ pub mod cron_schedule;
 pub mod voice_stop;
 pub mod chat_scroll;
 pub mod home_signals;
+pub mod new_chat;

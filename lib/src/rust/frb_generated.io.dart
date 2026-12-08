@@ -28,6 +28,7 @@ import 'api/media.dart';
 import 'api/mermaid.dart';
 import 'api/message_content.dart';
 import 'api/model_picker.dart';
+import 'api/new_chat.dart';
 import 'api/notify.dart';
 import 'api/redaction.dart';
 import 'api/session.dart';
