@@ -21,9 +21,9 @@ Publication correction: tag v4.0.6 has no published APK assets; its release
 workflow failed the identity gate because the tag preceded the version bump.
 The paging change it names (#284) first ships in the published 4.0.7 APKs.
 
-## [5.1.1] - 2026-12-08
+## [1.0.0] - 2026-12-08
 
-Hermes Prime fork optimization release `5.1.1+6011` (tag `v5.1.1-rust.2`), based on
+Hermes Prime initial release `1.0.0+6011` (tag `v1.0.0-rust.1`), based on
 upstream 5.1.0. MIT licence and Sam Russell attribution unchanged.
 
 ### Changed

@@ -6,7 +6,7 @@ name: Build APK (Rust)
 # falls back to the debug key when no key.properties is supplied
 # (installable on a phone, not Play-ready).
 #
-# Push a tag like v5.1.0-rust.2 to also publish the APK to a GitHub
+# Push a tag like v1.0.0-rust.1 to also publish the APK to a GitHub
 # Release on this fork. Branch pushes only upload a workflow artifact.
 
 on:

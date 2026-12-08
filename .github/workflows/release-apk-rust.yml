@@ -1,6 +1,6 @@
 name: Release APK (Rust)
 
-# Tag pushes (e.g. v5.1.1-rust.2) build the arm64 APK with the Rust
+# Tag pushes (e.g. v1.0.0-rust.1) build the arm64 APK with the Rust
 # ports compiled in and publish it to a GitHub Release on this fork.
 # Branch builds live in build-apk-rust.yml and only upload artifacts.
 
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to create or update (e.g. v5.1.1-rust.2)'
+        description: 'Release tag to create or update (e.g. v1.0.0-rust.1)'
         required: true
         type: string
 

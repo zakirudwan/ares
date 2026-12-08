@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'Stable 5.1.1 has the exact identity and upgrades every published split',
+    'Stable 1.0.0 has the exact identity and upgrades every published split',
     () {
       final pubspec = File('pubspec.yaml').readAsStringSync();
       final match = RegExp(
@@ -12,7 +12,7 @@ void main() {
         multiLine: true,
       ).firstMatch(pubspec);
       expect(match, isNotNull);
-      expect(match!.group(1), '5.1.1');
+      expect(match!.group(1), '1.0.0');
       final baseCode = int.parse(match.group(2)!);
       expect(baseCode, 6011);
       expect(baseCode, greaterThan(5006));

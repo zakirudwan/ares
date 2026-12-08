@@ -1,1 +1,1 @@
-Hermes Prime 5.1.1: faster transcript redaction and attachment image handling via Rust, with stricter image size limits.
+Hermes Prime 1.0.0: faster transcript redaction and attachment image handling via Rust, with stricter image size limits.
