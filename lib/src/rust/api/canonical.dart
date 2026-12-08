@@ -122,3 +122,51 @@ String? canonicalRetireSupersededKeys({
   owner: owner,
   revision: revision,
 );
+
+/// Dart `noteEvent` plan (CanonicalWireCore shadow slice): which revision
+/// to store, whether to retire superseded mutations, and any model
+/// confirmation to retain. Dart applies the plan to its maps; None means
+/// Dart runs the original. Output JSON keys: revision, retire,
+/// confirmation_payload, confirmation_token.
+String? canonicalNoteEventPlan({
+  required String eventType,
+  String? sessionId,
+  required String payloadJson,
+  int? currentRevision,
+}) => RustLib.instance.api.crateApiCanonicalCanonicalNoteEventPlan(
+  eventType: eventType,
+  sessionId: sessionId,
+  payloadJson: payloadJson,
+  currentRevision: currentRevision,
+);
+
+/// Dart `_adoptSnapshotPrompts` validity plan: the prompts to record, as a
+/// JSON list of id/kind/generation/prompt. Dart stores them and builds rows.
+String? canonicalSnapshotPromptsPlan({required String valueJson}) => RustLib
+    .instance
+    .api
+    .crateApiCanonicalCanonicalSnapshotPromptsPlan(valueJson: valueJson);
+
+/// Dart `adoptPromptEvent` validity plan: JSON id/kind/generation, or the
+/// string null when the event is not a canonical prompt.
+String? canonicalPromptEventPlan({
+  required String eventType,
+  String? sessionId,
+  required String payloadJson,
+  required String envelopeGenerationJson,
+}) => RustLib.instance.api.crateApiCanonicalCanonicalPromptEventPlan(
+  eventType: eventType,
+  sessionId: sessionId,
+  payloadJson: payloadJson,
+  envelopeGenerationJson: envelopeGenerationJson,
+);
+
+/// Dart `settlePromptEvent` id plan: the prompt id to remove, empty when
+/// the event settles nothing. Dart checks it actually holds the prompt.
+String? canonicalSettlePromptId({
+  required String eventType,
+  required String payloadJson,
+}) => RustLib.instance.api.crateApiCanonicalCanonicalSettlePromptId(
+  eventType: eventType,
+  payloadJson: payloadJson,
+);

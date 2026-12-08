@@ -428,6 +428,44 @@ class CanonicalWire {
   /// The open prompts of a `session.resume` / `session.create` snapshot as
   /// `open_requests` rows, after recording them.
   List<Map<String, dynamic>> _adoptSnapshotPrompts(Map<String, dynamic> value) {
+    try {
+      final plan = rust_canonical.canonicalSnapshotPromptsPlan(
+        valueJson: jsonEncode(value),
+      );
+      if (plan != null && value['session_id'] is String) {
+        final sessionId = value['session_id'] as String;
+        return [
+          for (final raw in jsonDecode(plan) as List)
+            () {
+              final row = Map<String, dynamic>.from(raw as Map);
+              final prompt = Map<String, dynamic>.from(row['prompt'] as Map);
+              _prompts[row['id'] as String] = _Prompt(
+                row['kind'] as String,
+                sessionId,
+                row['generation'] as int,
+                prompt,
+              );
+              return {
+                'id': row['id'],
+                'method': row['kind'],
+                'params': promptRequestParams(
+                  row['kind'] as String,
+                  sessionId,
+                  prompt,
+                ),
+              };
+            }(),
+        ];
+      }
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
+    return _adoptSnapshotPromptsDart(value);
+  }
+
+  List<Map<String, dynamic>> _adoptSnapshotPromptsDart(
+    Map<String, dynamic> value,
+  ) {
     final sessionId = value['session_id'];
     final prompts = value['prompts'];
     if (sessionId is! String || prompts is! List) return const [];
@@ -460,6 +498,35 @@ class CanonicalWire {
     Map<String, dynamic> payload,
     Object? envelopeGeneration,
   ) {
+    try {
+      final plan = rust_canonical.canonicalPromptEventPlan(
+        eventType: type,
+        sessionId: sessionId,
+        payloadJson: jsonEncode(payload),
+        envelopeGenerationJson: jsonEncode(envelopeGeneration),
+      );
+      if (plan != null) {
+        if (plan == 'null') return null;
+        final row = Map<String, dynamic>.from(jsonDecode(plan) as Map);
+        _prompts[row['id'] as String] = _Prompt(
+          row['kind'] as String,
+          sessionId!,
+          row['generation'] as int,
+          payload,
+        );
+        return (
+          id: row['id'] as String,
+          method: row['kind'] as String,
+          params: promptRequestParams(
+            row['kind'] as String,
+            sessionId,
+            payload,
+          ),
+        );
+      }
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
     if (type != 'approval.request' && type != 'clarify.request') return null;
     final id = payload['prompt_id'];
     final generation = envelopeGeneration ?? payload['execution_generation'];
@@ -476,6 +543,17 @@ class CanonicalWire {
   /// A settled prompt's id, when [type] is `approval.settled` /
   /// `clarify.settled` for one this socket holds.
   String? settlePromptEvent(String type, Map<String, dynamic> payload) {
+    try {
+      final id = rust_canonical.canonicalSettlePromptId(
+        eventType: type,
+        payloadJson: jsonEncode(payload),
+      );
+      if (id != null) {
+        return id.isNotEmpty && _prompts.remove(id) != null ? id : null;
+      }
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
     if (!type.endsWith('.settled')) return null;
     final id = payload['prompt_id'];
     return id is String && _prompts.remove(id) != null ? id : null;
@@ -485,6 +563,39 @@ class CanonicalWire {
   /// `session.info` states it, `session.updated` is another viewer's
   /// committed edit (never moves it backwards).
   void noteEvent(String type, String? sessionId, Map<String, dynamic> payload) {
+    if (sessionId != null) {
+      try {
+        final owner = _owner(sessionId, null);
+        final plan = rust_canonical.canonicalNoteEventPlan(
+          eventType: type,
+          sessionId: sessionId,
+          payloadJson: jsonEncode(payload),
+          currentRevision: _revisions[owner],
+        );
+        if (plan != null) {
+          final row = Map<String, dynamic>.from(jsonDecode(plan) as Map);
+          final revision = row['revision'];
+          if (revision is int) {
+            _revisions[owner] = revision;
+            if (row['retire'] == true) _retireSuperseded(owner, revision);
+          }
+          final confirmationPayload = row['confirmation_payload'];
+          final confirmationToken = row['confirmation_token'];
+          if (confirmationPayload is Map && confirmationToken is String) {
+            _modelConfirmations[_confirmationKey(
+              owner,
+              Map<String, dynamic>.from(confirmationPayload),
+            )] = (
+              token: confirmationToken,
+              sent: false,
+            );
+          }
+          return;
+        }
+      } catch (_) {
+        _noteRustCanonicalFailure();
+      }
+    }
     final revision = payload['revision'];
     if (sessionId == null || revision is! int) return;
     final owner = _owner(sessionId, null);

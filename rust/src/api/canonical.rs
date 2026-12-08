@@ -421,6 +421,136 @@ pub fn canonical_retire_superseded_keys(
     Some(Value::Array(out).to_string())
 }
 
+/// Dart `noteEvent` plan (CanonicalWireCore shadow slice): which revision
+/// to store, whether to retire superseded mutations, and any model
+/// confirmation to retain. Dart applies the plan to its maps; None means
+/// Dart runs the original. Output JSON keys: revision, retire,
+/// confirmation_payload, confirmation_token.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_note_event_plan(
+    event_type: String,
+    session_id: Option<String>,
+    payload_json: String,
+    current_revision: Option<i32>,
+) -> Option<String> {
+    let payload: Value = serde_json::from_str(&payload_json).ok()?;
+    let payload = payload.as_object()?;
+    let mut out = Map::new();
+    out.insert("revision".into(), Value::Null);
+    out.insert("retire".into(), Value::Bool(false));
+    out.insert("confirmation_payload".into(), Value::Null);
+    out.insert("confirmation_token".into(), Value::Null);
+    let (Some(session_id), Some(revision)) = (session_id, payload.get("revision").and_then(Value::as_i64)) else {
+        return Some(Value::Object(out).to_string());
+    };
+    if event_type == "session.info" {
+        out.insert("revision".into(), Value::from(revision));
+    } else if event_type == "session.updated" {
+        let announced = payload.get("session_id").filter(|v| !v.is_null());
+        let same = announced.is_none_or(|v| v.as_str() == Some(session_id.as_str()));
+        if same && revision > i64::from(current_revision.unwrap_or(-1)) {
+            out.insert("revision".into(), Value::from(revision));
+            out.insert("retire".into(), Value::Bool(true));
+        }
+        if payload.get("operation").and_then(Value::as_str) == Some("model")
+            && payload.get("status").and_then(Value::as_str) == Some("confirmation_required")
+            && payload.get("confirm").and_then(Value::as_str).is_some()
+            && payload.get("payload").is_some_and(Value::is_object)
+        {
+            out.insert("confirmation_payload".into(), payload["payload"].clone());
+            out.insert("confirmation_token".into(), payload["confirm"].clone());
+        }
+    }
+    Some(Value::Object(out).to_string())
+}
+
+/// Dart `_adoptSnapshotPrompts` validity plan: the prompts to record, as a
+/// JSON list of id/kind/generation/prompt. Dart stores them and builds rows.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_snapshot_prompts_plan(value_json: String) -> Option<String> {
+    let value: Value = serde_json::from_str(&value_json).ok()?;
+    let value = value.as_object()?;
+    let mut out: Vec<Value> = Vec::new();
+    if value.get("session_id").and_then(Value::as_str).is_none() {
+        return Some("[]".into());
+    }
+    let Some(prompts) = value.get("prompts").and_then(Value::as_array) else {
+        return Some("[]".into());
+    };
+    for raw in prompts {
+        let Some(prompt) = raw.as_object() else { continue };
+        let kind = prompt.get("kind").and_then(Value::as_str);
+        let id = prompt.get("prompt_id").and_then(Value::as_str);
+        let generation = prompt
+            .get("execution_generation")
+            .filter(|v| !v.is_null())
+            .or_else(|| value.get("execution_generation"))
+            .and_then(Value::as_i64);
+        if let (Some(kind @ ("approval" | "clarify")), Some(id), Some(generation)) =
+            (kind, id, generation)
+        {
+            let mut row = Map::new();
+            row.insert("id".into(), Value::String(id.into()));
+            row.insert("kind".into(), Value::String(kind.into()));
+            row.insert("generation".into(), Value::from(generation));
+            row.insert("prompt".into(), raw.clone());
+            out.push(Value::Object(row));
+        }
+    }
+    Some(Value::Array(out).to_string())
+}
+
+/// Dart `adoptPromptEvent` validity plan: JSON id/kind/generation, or the
+/// string null when the event is not a canonical prompt.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_prompt_event_plan(
+    event_type: String,
+    session_id: Option<String>,
+    payload_json: String,
+    envelope_generation_json: String,
+) -> Option<String> {
+    let kind = match event_type.as_str() {
+        "approval.request" => "approval",
+        "clarify.request" => "clarify",
+        _ => return Some("null".into()),
+    };
+    let payload: Value = serde_json::from_str(&payload_json).ok()?;
+    let envelope: Value = serde_json::from_str(&envelope_generation_json).ok()?;
+    let generation = if envelope.is_null() {
+        payload.get("execution_generation").and_then(Value::as_i64)
+    } else {
+        envelope.as_i64()
+    };
+    let id = payload.get("prompt_id").and_then(Value::as_str);
+    match (session_id, id, generation) {
+        (Some(_), Some(id), Some(generation)) => {
+            let mut row = Map::new();
+            row.insert("id".into(), Value::String(id.into()));
+            row.insert("kind".into(), Value::String(kind.into()));
+            row.insert("generation".into(), Value::from(generation));
+            Some(Value::Object(row).to_string())
+        }
+        _ => Some("null".into()),
+    }
+}
+
+/// Dart `settlePromptEvent` id plan: the prompt id to remove, empty when
+/// the event settles nothing. Dart checks it actually holds the prompt.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_settle_prompt_id(event_type: String, payload_json: String) -> Option<String> {
+    if !event_type.ends_with(".settled") {
+        return Some(String::new());
+    }
+    let payload: Value = serde_json::from_str(&payload_json).ok()?;
+    Some(
+        payload
+            .get("prompt_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -647,5 +777,53 @@ mod tests {
         assert_eq!(keys, r#"["[\"o1\",\"model\",{}]"]"#);
         assert_eq!(canonical_retire_superseded_keys("{}".into(), "o1".into(), 3).as_deref(), Some("[]"));
         assert_eq!(canonical_retire_superseded_keys("[]".into(), "o1".into(), 3), None);
+    }
+    #[test]
+    fn note_event_and_prompt_plans_match_dart() {
+        let plan = canonical_note_event_plan(
+            "session.updated".into(), Some("s1".into()),
+            r#"{"revision":5,"operation":"model","status":"confirmation_required","confirm":"tok","payload":{"model":"m"}}"#.into(),
+            Some(3),
+        ).unwrap();
+        assert_eq!(plan, r#"{"revision":5,"retire":true,"confirmation_payload":{"model":"m"},"confirmation_token":"tok"}"#);
+        // Backwards revision: no store, no retire.
+        let plan = canonical_note_event_plan(
+            "session.updated".into(), Some("s1".into()),
+            r#"{"revision":2}"#.into(), Some(3),
+        ).unwrap();
+        assert!(plan.contains(r#""revision":null"#));
+        // session.info always stores; missing revision is a noop.
+        let plan = canonical_note_event_plan(
+            "session.info".into(), Some("s1".into()), r#"{"revision":1}"#.into(), Some(9),
+        ).unwrap();
+        assert!(plan.contains(r#""revision":1"#));
+        let plan = canonical_note_event_plan(
+            "session.updated".into(), None, r#"{"revision":5}"#.into(), None,
+        ).unwrap();
+        assert!(plan.contains(r#""revision":null"#));
+        let rows = canonical_snapshot_prompts_plan(
+            r#"{"session_id":"s1","execution_generation":7,"prompts":[{"kind":"approval","prompt_id":"p1"},{"kind":"other","prompt_id":"p2"},{"kind":"clarify","prompt_id":"p3","execution_generation":8},{"kind":"clarify"}]}"#.into(),
+        ).unwrap();
+        assert!(rows.contains(r#""id":"p1","kind":"approval","generation":7"#));
+        assert!(rows.contains(r#""id":"p3","kind":"clarify","generation":8"#));
+        assert!(!rows.contains("p2"));
+        assert_eq!(
+            canonical_prompt_event_plan("approval.request".into(), Some("s1".into()),
+                r#"{"prompt_id":"p1","execution_generation":4}"#.into(), "null".into()).as_deref(),
+            Some(r#"{"id":"p1","kind":"approval","generation":4}"#)
+        );
+        assert_eq!(
+            canonical_prompt_event_plan("approval.request".into(), None,
+                r#"{"prompt_id":"p1","execution_generation":4}"#.into(), "null".into()).as_deref(),
+            Some("null")
+        );
+        assert_eq!(
+            canonical_settle_prompt_id("clarify.settled".into(), r#"{"prompt_id":"p9"}"#.into()).as_deref(),
+            Some("p9")
+        );
+        assert_eq!(
+            canonical_settle_prompt_id("clarify.request".into(), r#"{"prompt_id":"p9"}"#.into()).as_deref(),
+            Some("")
+        );
     }
 }
