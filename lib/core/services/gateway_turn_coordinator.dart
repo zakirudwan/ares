@@ -1759,11 +1759,22 @@ class GatewayTurnCoordinator {
   );
 
   void _settleIfDone(GatewayTurnRecoveryState state) {
-    if (state.isFailClosed ||
-        state.isTerminal &&
-            state.requiredAction == GatewayTurnRecoveryAction.none) {
-      _settleState(state);
+    bool settle;
+    try {
+      settle = rust_gateway.gatewaySettleDecision(
+        isFailClosed: state.isFailClosed,
+        isTerminal: state.isTerminal,
+        requiredActionNone:
+            state.requiredAction == GatewayTurnRecoveryAction.none,
+      );
+    } catch (_) {
+      _noteRustGatewayBoundedFailure();
+      settle =
+          state.isFailClosed ||
+          state.isTerminal &&
+              state.requiredAction == GatewayTurnRecoveryAction.none;
     }
+    if (settle) _settleState(state);
   }
 
   void _settleState(GatewayTurnRecoveryState state) {
@@ -1776,8 +1787,20 @@ class GatewayTurnCoordinator {
     _durableTimestampFloors.remove(state.clientTurnId);
     _settledTombstones.remove(state.clientTurnId);
     _settledTombstones[state.clientTurnId] = state.releasePayloads();
-    while (_settledTombstones.length > maxSettledTombstones) {
-      _settledTombstones.remove(_settledTombstones.keys.first);
+    try {
+      final plan = rust_gateway.gatewayTombstoneEvictPlan(
+        keysJson: jsonEncode(_settledTombstones.keys.toList()),
+        maxTombstones: maxSettledTombstones,
+      );
+      if (plan == null) throw StateError('evict plan unavailable');
+      for (final key in jsonDecode(plan) as List) {
+        _settledTombstones.remove(key);
+      }
+    } catch (_) {
+      _noteRustGatewayBoundedFailure();
+      while (_settledTombstones.length > maxSettledTombstones) {
+        _settledTombstones.remove(_settledTombstones.keys.first);
+      }
     }
     _notifyTurnActivity();
     onTurnSettled?.call(state);
@@ -1825,6 +1848,19 @@ class GatewayTurnCoordinator {
   }
 
   String? _clientTurnIdForTurnId(Object? rawTurnId) {
+    try {
+      final found = rust_gateway.gatewayClientTurnLookupPlan(
+        activeJson: jsonEncode(_clientTurnByTurnId),
+        tombstonesJson: jsonEncode([
+          for (final entry in _settledTombstones.entries)
+            {'key': entry.key, 'turn_id': entry.value.turnId},
+        ]),
+        rawTurnIdJson: jsonEncode(rawTurnId),
+      );
+      if (found != null) return found.isEmpty ? null : found;
+    } catch (_) {
+      _noteRustGatewayBoundedFailure();
+    }
     if (rawTurnId is! String) return null;
     final active = _clientTurnByTurnId[rawTurnId];
     if (active != null) return active;
@@ -1847,6 +1883,57 @@ class GatewayTurnCoordinator {
     final snapshot = attachments.toList(growable: false);
     final capability = runtime.capability;
     if (snapshot.isEmpty) return const [];
+    try {
+      final code = rust_gateway.gatewayValidatedAttachmentsPlan(
+        inputJson: jsonEncode({
+          'rows': [
+            for (final receipt in snapshot)
+              {
+                'id': receipt.attachmentId,
+                'kind': receipt.kind.name,
+                'byte_length': receipt.byteLength,
+                'staged_identical': identical(
+                  _stagedAttachments[receipt.attachmentId],
+                  receipt,
+                ),
+                'generation': receipt._transportGeneration,
+              },
+          ],
+          'transport_generation': _transportGeneration,
+          'supported': capability.attachmentsSupported,
+          'max_attachments': capability.maxAttachments,
+          'max_image_bytes': capability.maxImageAttachmentBytes,
+          'max_file_bytes': capability.maxFileAttachmentBytes,
+          'max_registry_bytes': capability.maxAttachmentRegistryBytes,
+        }),
+      );
+      if (code != null) {
+        switch (code) {
+          case 0:
+            return List<Map<String, Object>>.unmodifiable(
+              snapshot.map((receipt) => receipt.toWire()),
+            );
+          case 1:
+            throw const GatewayTurnCoordinatorException(
+              GatewayTurnCoordinatorFailure.unsupportedCapability,
+            );
+          case 3:
+            throw ArgumentError(
+              'Attachments exceed the negotiated aggregate limit.',
+            );
+          default:
+            throw const GatewayTurnCoordinatorException(
+              GatewayTurnCoordinatorFailure.invalidResponse,
+            );
+        }
+      }
+    } on GatewayTurnCoordinatorException {
+      rethrow;
+    } on ArgumentError {
+      rethrow;
+    } catch (_) {
+      _noteRustGatewayBoundedFailure();
+    }
     if (!capability.attachmentsSupported ||
         snapshot.length > capability.maxAttachments!) {
       throw const GatewayTurnCoordinatorException(
@@ -1884,6 +1971,33 @@ class GatewayTurnCoordinator {
     required int expectedByteLength,
     required GatewayTurnAttachmentKind kind,
   }) {
+    try {
+      final plan = rust_gateway.gatewayAttachmentReceiptPlan(
+        resultJson: jsonEncode(result),
+        expectedByteLength: expectedByteLength,
+      );
+      if (plan != null) {
+        if (plan == 'invalid') {
+          throw const GatewayTurnCoordinatorException(
+            GatewayTurnCoordinatorFailure.invalidResponse,
+          );
+        }
+        final row = Map<String, dynamic>.from(jsonDecode(plan) as Map);
+        return GatewayTurnAttachmentReceipt._(
+          attachmentId: row['attachment_id'] as String,
+          clientAttachmentId: clientAttachmentId,
+          sha256: row['sha256'] as String,
+          byteLength: row['byte_length'] as int,
+          mediaType: row['media_type'] as String,
+          kind: kind,
+          transportGeneration: _transportGeneration,
+        );
+      }
+    } on GatewayTurnCoordinatorException {
+      rethrow;
+    } catch (_) {
+      _noteRustGatewayBoundedFailure();
+    }
     if (result['attached'] != true ||
         result.keys.any(const {'path', 'ref_path', 'ref_text'}.contains)) {
       throw const GatewayTurnCoordinatorException(

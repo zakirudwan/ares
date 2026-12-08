@@ -126,3 +126,59 @@ bool gatewayReadyLacksRecoveryCleanly({
       failure: failure,
       frameJson: frameJson,
     );
+
+/// Dart `_settleIfDone` decision (TurnCore slice): a fail-closed turn
+/// settles, and so does a terminal turn with no required action.
+bool gatewaySettleDecision({
+  required bool isFailClosed,
+  required bool isTerminal,
+  required bool requiredActionNone,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewaySettleDecision(
+  isFailClosed: isFailClosed,
+  isTerminal: isTerminal,
+  requiredActionNone: requiredActionNone,
+);
+
+/// Dart `_settleState` tombstone eviction plan: the oldest keys to drop so
+/// at most max_tombstones remain, in insertion order.
+String? gatewayTombstoneEvictPlan({
+  required String keysJson,
+  required int maxTombstones,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayTombstoneEvictPlan(
+  keysJson: keysJson,
+  maxTombstones: maxTombstones,
+);
+
+/// Dart `_clientTurnIdForTurnId` lookup plan: active mapping first, then
+/// settled tombstones in insertion order. Empty string means no match;
+/// a non-string raw turn id never matches.
+String? gatewayClientTurnLookupPlan({
+  required String activeJson,
+  required String tombstonesJson,
+  required String rawTurnIdJson,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayClientTurnLookupPlan(
+  activeJson: activeJson,
+  tombstonesJson: tombstonesJson,
+  rawTurnIdJson: rawTurnIdJson,
+);
+
+/// Dart `_attachmentReceiptFromWire` validation plan: the receipt fields
+/// as JSON, or the string invalid. Non-ASCII identity/media edges return
+/// None so Dart validators decide.
+String? gatewayAttachmentReceiptPlan({
+  required String resultJson,
+  required int expectedByteLength,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayAttachmentReceiptPlan(
+  resultJson: resultJson,
+  expectedByteLength: expectedByteLength,
+);
+
+/// Dart `_validatedAttachments` decision plan. Input JSON: rows (id, kind,
+/// byte_length, staged_identical, generation), transport_generation,
+/// supported, and the capability limits (null where Dart would deref and
+/// throw, which returns None so Dart throws the original). Output code:
+/// 0 ok, 1 unsupported capability, 2 invalid response, 3 aggregate limit.
+int? gatewayValidatedAttachmentsPlan({required String inputJson}) =>
+    RustLib.instance.api.crateApiGatewayBoundedGatewayValidatedAttachmentsPlan(
+      inputJson: inputJson,
+    );

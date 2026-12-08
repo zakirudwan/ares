@@ -222,6 +222,150 @@ pub fn gateway_ready_lacks_recovery_cleanly(failure: String, frame_json: String)
         .is_some_and(|c| !c.contains_key("turn_recovery"))
 }
 
+
+/// Dart `_settleIfDone` decision (TurnCore slice): a fail-closed turn
+/// settles, and so does a terminal turn with no required action.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_settle_decision(
+    is_fail_closed: bool,
+    is_terminal: bool,
+    required_action_none: bool,
+) -> bool {
+    is_fail_closed || (is_terminal && required_action_none)
+}
+
+/// Dart `_settleState` tombstone eviction plan: the oldest keys to drop so
+/// at most max_tombstones remain, in insertion order.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_tombstone_evict_plan(keys_json: String, max_tombstones: i32) -> Option<String> {
+    let keys: serde_json::Value = serde_json::from_str(&keys_json).ok()?;
+    let keys = keys.as_array()?;
+    let excess = keys.len().saturating_sub(max_tombstones.max(0) as usize);
+    let out: Vec<serde_json::Value> = keys.iter().take(excess).cloned().collect();
+    Some(serde_json::Value::Array(out).to_string())
+}
+
+/// Dart `_clientTurnIdForTurnId` lookup plan: active mapping first, then
+/// settled tombstones in insertion order. Empty string means no match;
+/// a non-string raw turn id never matches.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_client_turn_lookup_plan(
+    active_json: String,
+    tombstones_json: String,
+    raw_turn_id_json: String,
+) -> Option<String> {
+    let raw: serde_json::Value = serde_json::from_str(&raw_turn_id_json).ok()?;
+    let Some(raw) = raw.as_str() else {
+        return Some(String::new());
+    };
+    let active: serde_json::Value = serde_json::from_str(&active_json).ok()?;
+    if let Some(found) = active.get(raw).and_then(|v| v.as_str()) {
+        return Some(found.to_string());
+    }
+    let tombstones: serde_json::Value = serde_json::from_str(&tombstones_json).ok()?;
+    for row in tombstones.as_array()? {
+        if row.get("turn_id").and_then(|v| v.as_str()) == Some(raw) {
+            return Some(row.get("key")?.as_str()?.to_string());
+        }
+    }
+    Some(String::new())
+}
+
+/// Dart `_attachmentReceiptFromWire` validation plan: the receipt fields
+/// as JSON, or the string invalid. Non-ASCII identity/media edges return
+/// None so Dart validators decide.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_attachment_receipt_plan(
+    result_json: String,
+    expected_byte_length: i32,
+) -> Option<String> {
+    let result: serde_json::Value = serde_json::from_str(&result_json).ok()?;
+    let result = result.as_object()?;
+    let invalid = || Some("invalid".to_string());
+    if result.get("attached") != Some(&serde_json::Value::Bool(true))
+        || ["path", "ref_path", "ref_text"]
+            .iter()
+            .any(|k| result.contains_key(*k))
+    {
+        return invalid();
+    }
+    let attachment_id = result.get("attachment_id").and_then(|v| v.as_str());
+    let digest = result.get("sha256").and_then(|v| v.as_str());
+    let byte_length = result.get("byte_length").and_then(|v| v.as_i64());
+    let media_type = result.get("media_type").and_then(|v| v.as_str());
+    let (Some(attachment_id), Some(digest), Some(byte_length), Some(media_type)) =
+        (attachment_id, digest, byte_length, media_type)
+    else {
+        return invalid();
+    };
+    match gateway_bounded_identity(attachment_id.to_string()) {
+        Some(true) => {}
+        Some(false) => return invalid(),
+        None => return None,
+    }
+    match gateway_valid_media_type(media_type.to_string()) {
+        Some(true) => {}
+        Some(false) => return invalid(),
+        None => return None,
+    }
+    if !gateway_lower_hex_digest(digest.to_string())
+        || byte_length != i64::from(expected_byte_length)
+    {
+        return invalid();
+    }
+    let mut out = serde_json::Map::new();
+    out.insert("attachment_id".into(), attachment_id.into());
+    out.insert("sha256".into(), digest.into());
+    out.insert("byte_length".into(), byte_length.into());
+    out.insert("media_type".into(), media_type.into());
+    Some(serde_json::Value::Object(out).to_string())
+}
+
+/// Dart `_validatedAttachments` decision plan. Input JSON: rows (id, kind,
+/// byte_length, staged_identical, generation), transport_generation,
+/// supported, and the capability limits (null where Dart would deref and
+/// throw, which returns None so Dart throws the original). Output code:
+/// 0 ok, 1 unsupported capability, 2 invalid response, 3 aggregate limit.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_validated_attachments_plan(input_json: String) -> Option<i32> {
+    let input: serde_json::Value = serde_json::from_str(&input_json).ok()?;
+    let rows = input.get("rows")?.as_array()?;
+    if rows.is_empty() {
+        return Some(0);
+    }
+    let supported = input.get("supported")?.as_bool()?;
+    if !supported {
+        return Some(1);
+    }
+    let max_attachments = input.get("max_attachments")?.as_i64()?;
+    if rows.len() as i64 > max_attachments {
+        return Some(1);
+    }
+    let generation = input.get("transport_generation")?.as_i64()?;
+    let mut seen: Vec<&str> = Vec::new();
+    let mut total: i64 = 0;
+    for row in rows {
+        let limit = if row.get("kind").and_then(|v| v.as_str()) == Some("image") {
+            input.get("max_image_bytes")?.as_i64()?
+        } else {
+            input.get("max_file_bytes")?.as_i64()?
+        };
+        let id = row.get("id")?.as_str()?;
+        let byte_length = row.get("byte_length")?.as_i64()?;
+        if row.get("staged_identical").and_then(|v| v.as_bool()) != Some(true)
+            || row.get("generation").and_then(|v| v.as_i64()) != Some(generation)
+            || seen.contains(&id)
+            || byte_length > limit
+        {
+            return Some(2);
+        }
+        seen.push(id);
+        total += byte_length;
+    }
+    let registry = input.get("max_registry_bytes")?.as_i64()?;
+    Some(if total > registry { 3 } else { 0 })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,5 +445,31 @@ mod tests {
         assert!(gateway_ready_failure_allows_legacy("missingProtocol".into(), frame.into()));
         assert!(gateway_ready_lacks_recovery_cleanly("missingCapability".into(), frame.into()));
         assert!(!gateway_ready_failure_allows_legacy("none".into(), frame.into()));
+    }
+
+    #[test]
+    fn turn_core_plans_match_dart() {
+        assert!(gateway_settle_decision(true, false, false));
+        assert!(gateway_settle_decision(false, true, true));
+        assert!(!gateway_settle_decision(false, true, false));
+        assert!(!gateway_settle_decision(false, false, true));
+        assert_eq!(gateway_tombstone_evict_plan(r#"["a","b","c"]"#.into(), 2).as_deref(), Some(r#"["a"]"#));
+        assert_eq!(gateway_tombstone_evict_plan(r#"["a"]"#.into(), 2).as_deref(), Some("[]"));
+        let tomb = r#"[{"key":"c1","turn_id":"t1"},{"key":"c2","turn_id":"t2"}]"#;
+        assert_eq!(gateway_client_turn_lookup_plan(r#"{"t2":"cx"}"#.into(), tomb.into(), r#""t2""#.into()).as_deref(), Some("cx"));
+        assert_eq!(gateway_client_turn_lookup_plan("{}".into(), tomb.into(), r#""t1""#.into()).as_deref(), Some("c1"));
+        assert_eq!(gateway_client_turn_lookup_plan("{}".into(), tomb.into(), "7".into()).as_deref(), Some(""));
+        let digest = "a".repeat(64);
+        let ok = format!(r#"{{"attached":true,"attachment_id":"att1","sha256":"{digest}","byte_length":5,"media_type":"image/png"}}"#);
+        assert!(gateway_attachment_receipt_plan(ok, 5).unwrap().contains("att1"));
+        assert_eq!(gateway_attachment_receipt_plan(r#"{"attached":true,"path":"x"}"#.into(), 5).as_deref(), Some("invalid"));
+        assert_eq!(gateway_attachment_receipt_plan(r#"{"attached":false}"#.into(), 5).as_deref(), Some("invalid"));
+        let input = r#"{"rows":[{"id":"a","kind":"image","byte_length":10,"staged_identical":true,"generation":3}],"transport_generation":3,"supported":true,"max_attachments":4,"max_image_bytes":20,"max_file_bytes":20,"max_registry_bytes":15}"#;
+        assert_eq!(gateway_validated_attachments_plan(input.into()), Some(0));
+        let dup = r#"{"rows":[{"id":"a","kind":"file","byte_length":1,"staged_identical":true,"generation":3},{"id":"a","kind":"file","byte_length":1,"staged_identical":true,"generation":3}],"transport_generation":3,"supported":true,"max_attachments":4,"max_image_bytes":20,"max_file_bytes":20,"max_registry_bytes":15}"#;
+        assert_eq!(gateway_validated_attachments_plan(dup.into()), Some(2));
+        let over = r#"{"rows":[{"id":"a","kind":"file","byte_length":10,"staged_identical":true,"generation":3},{"id":"b","kind":"file","byte_length":10,"staged_identical":true,"generation":3}],"transport_generation":3,"supported":true,"max_attachments":4,"max_image_bytes":20,"max_file_bytes":20,"max_registry_bytes":15}"#;
+        assert_eq!(gateway_validated_attachments_plan(over.into()), Some(3));
+        assert_eq!(gateway_validated_attachments_plan(r#"{"rows":[],"supported":false}"#.into()), Some(0));
     }
 }

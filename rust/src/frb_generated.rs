@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 322500195;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 331939202;
 
 // Section: executor
 
@@ -1241,6 +1241,42 @@ fn wire__crate__api__gateway_bounded__gateway_ambiguous_failure_impl(
         },
     )
 }
+fn wire__crate__api__gateway_bounded__gateway_attachment_receipt_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "gateway_attachment_receipt_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_result_json = <String>::sse_decode(&mut deserializer);
+            let api_expected_byte_length = <i32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::gateway_bounded::gateway_attachment_receipt_plan(
+                        api_result_json,
+                        api_expected_byte_length,
+                    ),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__gateway_bounded__gateway_bounded_event_outcome_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1458,6 +1494,44 @@ fn wire__crate__api__gateway_bounded__gateway_capability_supported_impl(
         },
     )
 }
+fn wire__crate__api__gateway_bounded__gateway_client_turn_lookup_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "gateway_client_turn_lookup_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_active_json = <String>::sse_decode(&mut deserializer);
+            let api_tombstones_json = <String>::sse_decode(&mut deserializer);
+            let api_raw_turn_id_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::gateway_bounded::gateway_client_turn_lookup_plan(
+                        api_active_json,
+                        api_tombstones_json,
+                        api_raw_turn_id_json,
+                    ),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__gateway_bounded__gateway_lower_hex_digest_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1562,6 +1636,42 @@ fn wire__crate__api__gateway_bounded__gateway_ready_lacks_recovery_cleanly_impl(
         },
     )
 }
+fn wire__crate__api__gateway_bounded__gateway_settle_decision_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "gateway_settle_decision",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_is_fail_closed = <bool>::sse_decode(&mut deserializer);
+            let api_is_terminal = <bool>::sse_decode(&mut deserializer);
+            let api_required_action_none = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::gateway_bounded::gateway_settle_decision(
+                    api_is_fail_closed,
+                    api_is_terminal,
+                    api_required_action_none,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__gateway_bounded__gateway_state_bytes_within_capability_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1602,6 +1712,41 @@ fn wire__crate__api__gateway_bounded__gateway_state_bytes_within_capability_impl
         },
     )
 }
+fn wire__crate__api__gateway_bounded__gateway_tombstone_evict_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "gateway_tombstone_evict_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_keys_json = <String>::sse_decode(&mut deserializer);
+            let api_max_tombstones = <i32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::gateway_bounded::gateway_tombstone_evict_plan(
+                        api_keys_json,
+                        api_max_tombstones,
+                    ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__gateway_bounded__gateway_valid_media_type_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1628,6 +1773,38 @@ fn wire__crate__api__gateway_bounded__gateway_valid_media_type_impl(
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(
                     crate::api::gateway_bounded::gateway_valid_media_type(api_value),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__gateway_bounded__gateway_validated_attachments_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "gateway_validated_attachments_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_input_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::gateway_bounded::gateway_validated_attachments_plan(api_input_json),
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -2983,13 +3160,13 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        69 => wire__crate__api__redaction__redact_secrets_large_impl(
+        74 => wire__crate__api__redaction__redact_secrets_large_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        70 => wire__crate__api__image__sanitize_attachment_image_impl(
+        75 => wire__crate__api__image__sanitize_attachment_image_impl(
             port,
             ptr,
             rust_vec_len,
@@ -3090,130 +3267,155 @@ fn pde_ffi_dispatcher_sync_impl(
             rust_vec_len,
             data_len,
         ),
-        36 => wire__crate__api__gateway_bounded__gateway_bounded_event_outcome_impl(
+        36 => wire__crate__api__gateway_bounded__gateway_attachment_receipt_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        37 => wire__crate__api__gateway_bounded__gateway_bounded_identity_impl(
+        37 => wire__crate__api__gateway_bounded__gateway_bounded_event_outcome_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        38 => wire__crate__api__gateway_bounded__gateway_bounded_snapshot_ok_impl(
+        38 => wire__crate__api__gateway_bounded__gateway_bounded_identity_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        39 => wire__crate__api__gateway_bounded__gateway_canonical_persisted_uuid_impl(
+        39 => wire__crate__api__gateway_bounded__gateway_bounded_snapshot_ok_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        40 => wire__crate__api__gateway_bounded__gateway_canonical_v4_uuid_impl(
+        40 => wire__crate__api__gateway_bounded__gateway_canonical_persisted_uuid_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        41 => wire__crate__api__gateway_bounded__gateway_capability_supported_impl(
+        41 => wire__crate__api__gateway_bounded__gateway_canonical_v4_uuid_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        42 => wire__crate__api__gateway_bounded__gateway_lower_hex_digest_impl(
+        42 => wire__crate__api__gateway_bounded__gateway_capability_supported_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        43 => wire__crate__api__gateway_bounded__gateway_ready_failure_allows_legacy_impl(
+        43 => wire__crate__api__gateway_bounded__gateway_client_turn_lookup_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        44 => wire__crate__api__gateway_bounded__gateway_ready_lacks_recovery_cleanly_impl(
+        44 => wire__crate__api__gateway_bounded__gateway_lower_hex_digest_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        45 => wire__crate__api__gateway_bounded__gateway_state_bytes_within_capability_impl(
+        45 => wire__crate__api__gateway_bounded__gateway_ready_failure_allows_legacy_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        46 => wire__crate__api__gateway_bounded__gateway_valid_media_type_impl(
+        46 => wire__crate__api__gateway_bounded__gateway_ready_lacks_recovery_cleanly_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        47 => wire__crate__api__workspace__git_branch_ok_impl(ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__workspace__git_relative_ok_impl(ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__workspace__git_status_shown_impl(ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__home_digest__home_digest_plan_impl(ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__barge_echo__is_likely_echo_impl(ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__workspace__is_safe_workspace_path_impl(ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__journal__journal_bounded_identity_impl(ptr, rust_vec_len, data_len),
-        54 => {
+        47 => wire__crate__api__gateway_bounded__gateway_settle_decision_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        48 => wire__crate__api__gateway_bounded__gateway_state_bytes_within_capability_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        49 => wire__crate__api__gateway_bounded__gateway_tombstone_evict_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        50 => wire__crate__api__gateway_bounded__gateway_valid_media_type_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        51 => wire__crate__api__gateway_bounded__gateway_validated_attachments_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        52 => wire__crate__api__workspace__git_branch_ok_impl(ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__workspace__git_relative_ok_impl(ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__workspace__git_status_shown_impl(ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__home_digest__home_digest_plan_impl(ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__barge_echo__is_likely_echo_impl(ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__workspace__is_safe_workspace_path_impl(ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__journal__journal_bounded_identity_impl(ptr, rust_vec_len, data_len),
+        59 => {
             wire__crate__api__journal__journal_bounded_reference_impl(ptr, rust_vec_len, data_len)
         }
-        55 => wire__crate__api__journal__journal_canonical_uuid_impl(ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__journal__journal_compact_plan_impl(ptr, rust_vec_len, data_len),
-        57 => {
+        60 => wire__crate__api__journal__journal_canonical_uuid_impl(ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__journal__journal_compact_plan_impl(ptr, rust_vec_len, data_len),
+        62 => {
             wire__crate__api__journal__journal_entry_invariants_ok_impl(ptr, rust_vec_len, data_len)
         }
-        58 => {
+        63 => {
             wire__crate__api__journal__journal_has_legacy_schema_impl(ptr, rust_vec_len, data_len)
         }
-        59 => wire__crate__api__journal__journal_lower_hex_digest_impl(ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__journal__journal_scope_identity_impl(ptr, rust_vec_len, data_len),
-        61 => {
+        64 => wire__crate__api__journal__journal_lower_hex_digest_impl(ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__journal__journal_scope_identity_impl(ptr, rust_vec_len, data_len),
+        66 => {
             wire__crate__api__journal__journal_transition_allowed_impl(ptr, rust_vec_len, data_len)
         }
-        62 => wire__crate__api__gateway_activity__latest_known_tool_activity_index_impl(
+        67 => wire__crate__api__gateway_activity__latest_known_tool_activity_index_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        63 => wire__crate__api__message_content__normalise_display_text_impl(
+        68 => wire__crate__api__message_content__normalise_display_text_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        64 => {
+        69 => {
             wire__crate__api__workspace__normalize_workspace_cwd_impl(ptr, rust_vec_len, data_len)
         }
-        65 => wire__crate__api__deeplink__parse_hermes_deep_link_impl(ptr, rust_vec_len, data_len),
-        66 => wire__crate__api__mermaid__parse_mermaid_impl(ptr, rust_vec_len, data_len),
-        67 => {
+        70 => wire__crate__api__deeplink__parse_hermes_deep_link_impl(ptr, rust_vec_len, data_len),
+        71 => wire__crate__api__mermaid__parse_mermaid_impl(ptr, rust_vec_len, data_len),
+        72 => {
             wire__crate__api__delivered__protect_lazy_quote_links_impl(ptr, rust_vec_len, data_len)
         }
-        68 => {
+        73 => {
             wire__crate__api__slash__rank_local_slash_suggestions_impl(ptr, rust_vec_len, data_len)
         }
-        71 => wire__crate__api__speech__sanitize_text_for_speech_impl(ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__session__session_displayable_response_row_impl(
+        76 => wire__crate__api__speech__sanitize_text_for_speech_impl(ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__session__session_displayable_response_row_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        73 => wire__crate__api__session__session_failure_impl(ptr, rust_vec_len, data_len),
-        74 => wire__crate__api__session__session_interactive_impl(ptr, rust_vec_len, data_len),
-        75 => wire__crate__api__session__session_numeric_floor_impl(ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__session__session_response_row_impl(ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__message_content__strip_tool_result_text_impl(
+        78 => wire__crate__api__session__session_failure_impl(ptr, rust_vec_len, data_len),
+        79 => wire__crate__api__session__session_interactive_impl(ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__session__session_numeric_floor_impl(ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__session__session_response_row_impl(ptr, rust_vec_len, data_len),
+        82 => wire__crate__api__message_content__strip_tool_result_text_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        78 => {
+        83 => {
             wire__crate__api__chat_timeline__timeline_bound_plan_impl(ptr, rust_vec_len, data_len)
         }
-        79 => wire__crate__api__gateway_activity__tool_activity_update_index_impl(
+        84 => wire__crate__api__gateway_activity__tool_activity_update_index_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        80 => wire__crate__api__ws__ws_canonical_json_impl(ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__ws__ws_rejected_submission_id_impl(ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__ws__ws_canonical_json_impl(ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__ws__ws_rejected_submission_id_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
