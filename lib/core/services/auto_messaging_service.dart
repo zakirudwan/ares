@@ -14,6 +14,12 @@ import 'dashboard_api_client.dart';
 import 'mobile_push_service.dart';
 import 'normal_gateway_application_session.dart';
 import 'notification_prefs.dart';
+import '../../src/rust/api/auto_delegated.dart' as rust_ad;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+void _ensureRustAd() {
+  RustLib.init().catchError((Object _) {});
+}
 
 /// Existing-session actions only. Native claims are sealed, expiring and
 /// single-use BEFORE network work. Uncertain delivery never triggers a UI resend.
@@ -33,12 +39,25 @@ class AutoMessagingService {
     lookup,
     bool? supported,
   }) : channel = channel ?? platform,
-       supported =
-           !isParkedAutomotive &&
-           (supported ?? defaultTargetPlatform == TargetPlatform.android),
+       supported = _supportedCode(supported),
        _sessionFor = sessionFor ?? turns.normalSessionFor,
        _lookup = lookup ?? _findSession;
   static const platform = MethodChannel('com.hermesagent.hermes_android/auto');
+
+  static bool _supportedCode(bool? supported) {
+    try {
+      _ensureRustAd();
+      return rust_ad.autoSupportedCode(
+            parked: isParkedAutomotive,
+            supportedOverride: supported == null ? -1 : (supported ? 1 : 0),
+            isAndroid: defaultTargetPlatform == TargetPlatform.android,
+          ) ==
+          1;
+    } catch (_) {
+      return !isParkedAutomotive &&
+          (supported ?? defaultTargetPlatform == TargetPlatform.android);
+    }
+  }
 
   /// Whether this engine's native conversation owner has actually answered.
   /// Car conversations are attempted only after that proof; until then (other
@@ -125,14 +144,39 @@ class AutoMessagingService {
     final token = action['token'] as String?;
     final id = action['connectionId'] as String?;
     final sessionId = action['sessionId'] as String?;
-    if (token == null ||
-        id == null ||
-        sessionId == null ||
-        sessionId == '__new__') {
-      return;
+    bool claim;
+    try {
+      _ensureRustAd();
+      claim =
+          rust_ad.autoClaimCode(
+            hasToken: token != null,
+            hasId: id != null,
+            hasSession: sessionId != null,
+            sessionIsNew: sessionId == '__new__',
+          ) ==
+          1;
+    } catch (_) {
+      claim =
+          token != null &&
+          id != null &&
+          sessionId != null &&
+          sessionId != '__new__';
     }
-    final mutation = ConnectionMutationBarrier.capture(id);
-    final opening = action['kind'] == 'open';
+    if (!claim) return;
+    final mutation = ConnectionMutationBarrier.capture(id!);
+    int kindCode;
+    try {
+      _ensureRustAd();
+      kindCode = rust_ad.autoKindCode(kind: action['kind'] as String? ?? '');
+    } catch (_) {
+      kindCode = switch (action['kind']) {
+        'open' => 1,
+        'read' => 2,
+        'reply' => 3,
+        _ => 0,
+      };
+    }
+    final opening = kindCode == 1;
     SavedConnection? connection() =>
         manager.getConnections().where((c) => c.id == id).firstOrNull;
     // Account authority applies to every action. The reply-only gates (a
@@ -143,11 +187,26 @@ class AutoMessagingService {
         ConnectionMutationBarrier.isCurrent(id, mutation) &&
         connection() != null &&
         MobilePushService.binding(connection()!) == action['binding'];
-    bool current() =>
-        sameAccount() &&
-        (opening ||
-            (!nextGenTurnActive.value &&
-                notificationKindEnabled(HermesNotificationKind.turnDone)));
+    bool current() {
+      try {
+        _ensureRustAd();
+        return rust_ad.autoCurrentCode(
+              sameAccount: sameAccount(),
+              opening: opening,
+              turnActive: nextGenTurnActive.value,
+              notificationEnabled: notificationKindEnabled(
+                HermesNotificationKind.turnDone,
+              ),
+            ) ==
+            1;
+      } catch (_) {
+        return sameAccount() &&
+            (opening ||
+                (!nextGenTurnActive.value &&
+                    notificationKindEnabled(HermesNotificationKind.turnDone)));
+      }
+    }
+
     Future<bool> allowed() async {
       if (!current()) return false;
       final native = await channel.invokeMethod<bool>('current', {
@@ -169,7 +228,7 @@ class AutoMessagingService {
         // dashboard, a compressed session's newer tip or a slow first page
         // silently dropped the tap, leaving the last-open chat on screen.
         final open = onOpen;
-        if (open != null) await open(connection()!, sessionId);
+        if (open != null) await open(connection()!, sessionId!);
       } catch (_) {
         // Opening is best effort; never resend or create anything.
       } finally {
@@ -188,14 +247,23 @@ class AutoMessagingService {
       await manager.refreshConnectionCredentials(id);
       if (!await allowed()) return;
       final c = connection()!;
-      final session = await _lookup(c, sessionId, allowed, current);
-      if (!await allowed() ||
-          session == null ||
-          session.id != sessionId ||
-          session.isLocalDraft) {
-        return;
+      final session = await _lookup(c, sessionId!, allowed, current);
+      bool sessionOk;
+      try {
+        _ensureRustAd();
+        sessionOk =
+            rust_ad.autoSessionGateCode(
+              hasSession: session != null,
+              idMatches: session?.id == sessionId,
+              isLocalDraft: session?.isLocalDraft ?? false,
+            ) ==
+            1;
+      } catch (_) {
+        sessionOk =
+            session != null && session.id == sessionId && !session.isLocalDraft;
       }
-      if (action['kind'] == 'read') {
+      if (!await allowed() || !sessionOk) return;
+      if (kindCode == 2) {
         NgSeenStore(
           manager.prefs,
           supportsServerProfileSwitching(c)
@@ -204,9 +272,26 @@ class AutoMessagingService {
         ).markLooked(sessionId, DateTime.now().millisecondsSinceEpoch / 1000.0);
         return;
       }
-      if (action['kind'] != 'reply') return;
+      if (kindCode != 3) return;
       final text = action['text'] as String?;
-      if (text == null || text.trim().isEmpty || text.length > 16000) return;
+      int textCode;
+      try {
+        _ensureRustAd();
+        textCode = rust_ad.autoReplyTextCode(
+          hasText: text != null,
+          text: text ?? '',
+          utf16Len: text?.length ?? 0,
+        );
+      } catch (_) {
+        textCode = -1;
+      }
+      if (textCode == -1) {
+        if (text == null || text.trim().isEmpty || text.length > 16000) {
+          return;
+        }
+      } else if (textCode != 1) {
+        return;
+      }
       final owner = _sessionFor(c);
       await owner.ready;
       if (!await allowed()) return;
@@ -218,16 +303,26 @@ class AutoMessagingService {
           beforeRequest: allowed,
           acceptsResult: current,
         );
-        if (!await allowed() ||
-            resumed.running != false ||
-            resumed.openRequests.isNotEmpty) {
-          return;
+        bool resumeOk;
+        try {
+          _ensureRustAd();
+          resumeOk =
+              rust_ad.autoResumeGateCode(
+                running: resumed.running == null
+                    ? -1
+                    : (resumed.running! ? 1 : 0),
+                openRequestsEmpty: resumed.openRequests.isEmpty,
+              ) ==
+              1;
+        } catch (_) {
+          resumeOk = resumed.running == false && resumed.openRequests.isEmpty;
         }
+        if (!await allowed() || !resumeOk) return;
       }
       final chat = owner.chatFor(
         sessionId,
         storedSessionId: sessionId,
-        title: session.title,
+        title: session!.title,
       );
       final reservation = chat.reserve();
       if (reservation == null) return;
@@ -235,7 +330,7 @@ class AutoMessagingService {
         if (!await allowed()) return;
         await chat.submitPrepared(
           reservation: reservation,
-          text: text,
+          text: text!,
           localContent: text,
           knownStoredSessionId: sessionId,
           maySubmit: current,
@@ -257,8 +352,18 @@ class AutoMessagingService {
 
   void dispose() {
     _closed = true;
-    if (supported) channel.setMethodCallHandler(null);
+    int code;
+    try {
+      _ensureRustAd();
+      code = rust_ad.autoDisposeCode(
+        supported: supported,
+        ownsPlatform: _ownsPlatform,
+      );
+    } catch (_) {
+      code = (supported ? 1 : 0) + (supported && _ownsPlatform ? 2 : 0);
+    }
+    if (code & 1 != 0) channel.setMethodCallHandler(null);
     // A later owner must prove the native channel again.
-    if (supported && _ownsPlatform) _ownerAvailable = false;
+    if (code & 2 != 0) _ownerAvailable = false;
   }
 }

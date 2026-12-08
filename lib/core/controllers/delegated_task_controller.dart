@@ -5,6 +5,12 @@ import 'package:flutter/foundation.dart';
 import '../models/gateway_insight.dart';
 
 import '../services/delegated_task_history.dart';
+import '../../src/rust/api/auto_delegated.dart' as rust_ad;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+void _ensureRustAd() {
+  RustLib.init().catchError((Object _) {});
+}
 
 /// Owns only bounded, read-only history requests and its retry timer. The
 /// parent owns activity events; neither side owns/controls a child runtime.
@@ -41,18 +47,45 @@ class DelegatedTaskController extends ChangeNotifier {
   Timer? _timer;
 
   void start() {
-    if (_closed || _started) return;
+    int code;
+    try {
+      _ensureRustAd();
+      code = rust_ad.delegatedStartCode(closed: _closed, started: _started);
+    } catch (_) {
+      code = (!_closed && !_started) ? 1 : 0;
+    }
+    if (code != 1) return;
     _started = true;
     unawaited(refresh());
   }
 
   void updateTask(GatewaySubagentActivity next) {
-    if (_closed || !_task.matchesTask(next)) return;
     final wasComplete = _task.isComplete;
     final oldChild = _task.latestChildSessionId ?? _task.childSessionId;
-    _task = _task.merge(next);
-    if ((!wasComplete && _task.isComplete) ||
-        oldChild != (_task.latestChildSessionId ?? _task.childSessionId)) {
+    final merged = _task.merge(next);
+    int code;
+    try {
+      _ensureRustAd();
+      code = rust_ad.delegatedUpdateCode(
+        closed: _closed,
+        matches: _task.matchesTask(next),
+        wasComplete: wasComplete,
+        isComplete: merged.isComplete,
+        childChanged:
+            oldChild != (merged.latestChildSessionId ?? merged.childSessionId),
+      );
+    } catch (_) {
+      code = (_closed || !_task.matchesTask(next))
+          ? 0
+          : ((!wasComplete && merged.isComplete) ||
+                oldChild !=
+                    (merged.latestChildSessionId ?? merged.childSessionId))
+          ? 2
+          : 1;
+    }
+    if (code == 0) return;
+    _task = merged;
+    if (code == 2) {
       _generation++;
       _finalRetries = 0;
       _timer?.cancel();
@@ -62,18 +95,44 @@ class DelegatedTaskController extends ChangeNotifier {
   }
 
   void setForeground(bool foreground) {
-    if (_closed || _foreground == foreground) return;
+    int code;
+    try {
+      _ensureRustAd();
+      code = rust_ad.delegatedForegroundCode(
+        closed: _closed,
+        same: _foreground == foreground,
+        foreground: foreground,
+        started: _started,
+      );
+    } catch (_) {
+      code = (_closed || _foreground == foreground)
+          ? 0
+          : (foreground && _started)
+          ? 2
+          : 1;
+    }
+    if (code == 0) return;
     _foreground = foreground;
     _generation++;
     _timer?.cancel();
-    if (foreground && _started) _queueRefresh();
+    if (code == 2) _queueRefresh();
   }
 
   void _queueRefresh() {
-    if (!_foreground || _closed) return;
-    if (_flight != null) {
+    int code;
+    try {
+      _ensureRustAd();
+      code = rust_ad.delegatedQueueCode(
+        foreground: _foreground,
+        closed: _closed,
+        hasFlight: _flight != null,
+      );
+    } catch (_) {
+      code = (!_foreground || _closed) ? 0 : (_flight != null ? 1 : 2);
+    }
+    if (code == 1) {
       _refreshQueued = true;
-    } else {
+    } else if (code == 2) {
       unawaited(refresh());
     }
   }
@@ -82,12 +141,33 @@ class DelegatedTaskController extends ChangeNotifier {
   Future<void> loadOlder() => _read(older: true);
 
   Future<void> _read({required bool older}) {
-    if (_closed || !_foreground) return Future.value();
     final flight = _flight;
-    if (flight != null) return flight;
-    if (older && !_window.hasOlder) return Future.value();
     final childId = GatewaySubagentActivity.opaqueId(_task.childSessionId);
-    if (childId == null) {
+    int code;
+    try {
+      _ensureRustAd();
+      code = rust_ad.delegatedReadGateCode(
+        closed: _closed,
+        foreground: _foreground,
+        hasFlight: flight != null,
+        older: older,
+        hasOlder: _window.hasOlder,
+        hasChild: childId != null,
+      );
+    } catch (_) {
+      code = (_closed || !_foreground)
+          ? 0
+          : flight != null
+          ? 1
+          : (older && !_window.hasOlder)
+          ? 0
+          : childId == null
+          ? 2
+          : 3;
+    }
+    if (code == 0) return Future.value();
+    if (code == 1) return flight!;
+    if (code == 2) {
       unavailable = TaskHistoryProblem.missingReference;
       notifyListeners();
       return Future.value();
@@ -104,7 +184,7 @@ class DelegatedTaskController extends ChangeNotifier {
     _timer?.cancel();
     notifyListeners();
     unawaited(
-      _performRead(childId, older: older, generation: generation).whenComplete(
+      _performRead(childId!, older: older, generation: generation).whenComplete(
         () {
           _flight = null;
           if (!_closed) {
@@ -147,15 +227,35 @@ class DelegatedTaskController extends ChangeNotifier {
       if (_canonicalSessionId != page.sessionId) {
         // Commit identity, generation and coverage together, after proof. Keep
         // durable rows only when their previous segment is on this path.
-        _window.resetSegment(
-          retainRows:
+        bool retain;
+        try {
+          _ensureRustAd();
+          retain =
+              rust_ad.delegatedRetainCode(
+                canonicalIsNull: _canonicalSessionId == null,
+                lineageContains: page.lineage.contains(_canonicalSessionId),
+              ) ==
+              1;
+        } catch (_) {
+          retain =
               _canonicalSessionId == null ||
-              page.lineage.contains(_canonicalSessionId),
-        );
+              page.lineage.contains(_canonicalSessionId);
+        }
+        _window.resetSegment(retainRows: retain);
         _canonicalSessionId = page.sessionId;
         _generation++;
       }
-      if (older && page.offset != 0) {
+      int accept;
+      try {
+        _ensureRustAd();
+        accept = rust_ad.delegatedAcceptCode(
+          older: older,
+          offsetIsZero: page.offset == 0,
+        );
+      } catch (_) {
+        accept = (older && page.offset != 0) ? 1 : 0;
+      }
+      if (accept == 1) {
         _window.acceptOlder(page.rows);
       } else {
         _window.acceptRecent(page.rows);
@@ -177,21 +277,46 @@ class DelegatedTaskController extends ChangeNotifier {
 
   void _schedule() {
     _timer?.cancel();
-    if (!_started ||
-        !_foreground ||
-        _closed ||
-        unavailable != null ||
-        limitation == TaskHistoryProblem.partialCompression) {
-      return;
+    int code;
+    try {
+      _ensureRustAd();
+      code = rust_ad.delegatedScheduleCode(
+        started: _started,
+        foreground: _foreground,
+        closed: _closed,
+        hasUnavailable: unavailable != null,
+        limitationPartial: limitation == TaskHistoryProblem.partialCompression,
+        isComplete: _task.isComplete,
+        hasError: error != null,
+        finalRetries: _finalRetries,
+      );
+    } catch (_) {
+      code =
+          (!_started ||
+              !_foreground ||
+              _closed ||
+              unavailable != null ||
+              limitation == TaskHistoryProblem.partialCompression)
+          ? 0
+          : (!_task.isComplete || (error != null && _finalRetries <= 3))
+          ? 1
+          : 0;
     }
-    if (!_task.isComplete || (error != null && _finalRetries <= 3)) {
+    if (code == 1) {
       _timer = Timer(const Duration(seconds: 2), () => unawaited(refresh()));
     }
   }
 
   @override
   void dispose() {
-    if (_closed) return;
+    int code;
+    try {
+      _ensureRustAd();
+      code = rust_ad.delegatedDisposeCode(closed: _closed);
+    } catch (_) {
+      code = _closed ? 0 : 1;
+    }
+    if (code != 1) return;
     _closed = true;
     _generation++;
     _refreshQueued = false;
@@ -224,18 +349,36 @@ class _TaskHistoryWindow {
 
   void acceptRecent(List<Map<String, dynamic>> page) {
     final ids = page.map((row) => taskRowId(row)!).toSet();
-    if (ids.isNotEmpty && _coveredIds.intersection(ids).isEmpty) {
+    int code;
+    try {
+      _ensureRustAd();
+      code = rust_ad.delegatedRecentCode(
+        pageLen: page.length,
+        idsEmpty: ids.isEmpty,
+        intersectionEmpty: _coveredIds.intersection(ids).isEmpty,
+      );
+    } catch (_) {
+      code =
+          ((ids.isNotEmpty && _coveredIds.intersection(ids).isEmpty) ? 1 : 0) +
+          (page.length == 50 ? 2 : 0);
+    }
+    if (code & 1 != 0) {
       _coveredIds = ids;
     } else {
       _coveredIds.addAll(ids);
     }
-    if (page.length == 50) hasOlder = true;
+    if (code & 2 != 0) hasOlder = true;
     _merge(page);
   }
 
   void acceptOlder(List<Map<String, dynamic>> page) {
     _coveredIds.addAll(page.map((row) => taskRowId(row)!));
-    hasOlder = page.length == 50;
+    try {
+      _ensureRustAd();
+      hasOlder = rust_ad.delegatedOlderCode(pageLen: page.length) == 1;
+    } catch (_) {
+      hasOlder = page.length == 50;
+    }
     _merge(page);
   }
 

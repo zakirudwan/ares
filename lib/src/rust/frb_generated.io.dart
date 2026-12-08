@@ -14,6 +14,7 @@ import 'api/asset_projection.dart';
 import 'api/attachment.dart';
 import 'api/audio_refs.dart';
 import 'api/audio_voice.dart';
+import 'api/auto_delegated.dart';
 import 'api/background_report.dart';
 import 'api/backup_crypto.dart';
 import 'api/barge_desktop_background.dart';
