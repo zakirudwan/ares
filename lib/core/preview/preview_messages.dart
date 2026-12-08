@@ -3,6 +3,17 @@ import '../l10n/workspace_strings.dart';
 import '../services/attachment_draft_service.dart';
 import '../services/remote_workspace.dart';
 import 'reader_document.dart';
+import '../../src/rust/api/sensitive_preview.dart' as rust_sensitive;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustPreviewInitStarted = false;
+
+void _noteRustPreviewFailure() {
+  if (!_rustPreviewInitStarted) {
+    _rustPreviewInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Retained notices contain no resolved copy, so a locale change can rebuild
 /// them even if authentication or a reader request began before localization.
@@ -44,25 +55,47 @@ String previewNoticeText(AppLocalizations l10n, Object notice) =>
 String _attachmentNotice(
   AppLocalizations l10n,
   AttachmentDraftException error,
-) => switch (error.message) {
-  'Preview crop exceeds its limit.' => l10n.release_preview_crop_limit,
-  'The selected image is empty or unreadable.' =>
-    l10n.release_preview_image_unreadable,
-  'The selected image exceeds the 64 MiB draft budget.' =>
-    l10n.release_preview_image_budget,
-  'Unsupported image format. Choose a JPEG, PNG, or WebP image.' =>
-    l10n.release_preview_image_format,
-  'The selected JPEG, PNG, or WebP image could not be decoded safely.' =>
-    l10n.release_preview_image_decode,
-  'Unable to sanitize this image. Choose a valid JPEG, PNG, or WebP image.' =>
-    l10n.release_preview_image_sanitize,
-  'You can attach up to 10 items to one Remote Gateway draft.' =>
-    l10n.you_can_attach_up_to_items(maxRemoteAttachmentDrafts),
-  'Attachments are limited to 64 MiB total per draft.' =>
-    l10n.release_preview_draft_budget,
-  'Generic files are limited to 16 MiB each.' =>
-    l10n.release_preview_generic_file_limit,
-  'Remote images must be sanitized before upload.' =>
-    l10n.release_preview_image_not_sanitized,
-  _ => l10n.release_preview_stage_failed,
-};
+) {
+  try {
+    final code = rust_sensitive.previewAttachmentNoticeCode(
+      message: error.message,
+    );
+    return switch (code) {
+      0 => l10n.release_preview_crop_limit,
+      1 => l10n.release_preview_image_unreadable,
+      2 => l10n.release_preview_image_budget,
+      3 => l10n.release_preview_image_format,
+      4 => l10n.release_preview_image_decode,
+      5 => l10n.release_preview_image_sanitize,
+      6 => l10n.you_can_attach_up_to_items(maxRemoteAttachmentDrafts),
+      7 => l10n.release_preview_draft_budget,
+      8 => l10n.release_preview_generic_file_limit,
+      9 => l10n.release_preview_image_not_sanitized,
+      _ => l10n.release_preview_stage_failed,
+    };
+  } catch (_) {
+    _noteRustPreviewFailure();
+  }
+  return switch (error.message) {
+    'Preview crop exceeds its limit.' => l10n.release_preview_crop_limit,
+    'The selected image is empty or unreadable.' =>
+      l10n.release_preview_image_unreadable,
+    'The selected image exceeds the 64 MiB draft budget.' =>
+      l10n.release_preview_image_budget,
+    'Unsupported image format. Choose a JPEG, PNG, or WebP image.' =>
+      l10n.release_preview_image_format,
+    'The selected JPEG, PNG, or WebP image could not be decoded safely.' =>
+      l10n.release_preview_image_decode,
+    'Unable to sanitize this image. Choose a valid JPEG, PNG, or WebP image.' =>
+      l10n.release_preview_image_sanitize,
+    'You can attach up to 10 items to one Remote Gateway draft.' =>
+      l10n.you_can_attach_up_to_items(maxRemoteAttachmentDrafts),
+    'Attachments are limited to 64 MiB total per draft.' =>
+      l10n.release_preview_draft_budget,
+    'Generic files are limited to 16 MiB each.' =>
+      l10n.release_preview_generic_file_limit,
+    'Remote images must be sanitized before upload.' =>
+      l10n.release_preview_image_not_sanitized,
+    _ => l10n.release_preview_stage_failed,
+  };
+}

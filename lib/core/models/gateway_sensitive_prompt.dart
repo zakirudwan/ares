@@ -1,4 +1,15 @@
 import 'package:hermes_android/l10n/app_localizations.dart';
+import '../../src/rust/api/sensitive_preview.dart' as rust_sensitive;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustSensitiveInitStarted = false;
+
+void _noteRustSensitiveFailure() {
+  if (!_rustSensitiveInitStarted) {
+    _rustSensitiveInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 enum GatewaySensitivePromptKind { sudo, secret }
 
@@ -26,7 +37,24 @@ class GatewaySensitivePromptRequest {
     required Map<String, dynamic> data,
     AppLocalizations? l10n,
   }) {
-    final requestId = data['request_id']?.toString().trim() ?? '';
+    var requestId = data['request_id']?.toString().trim() ?? '';
+    var envVar = data['env_var']?.toString().trim() ?? '';
+    var prompt = data['prompt']?.toString().trim() ?? '';
+    try {
+      final plan = rust_sensitive.sensitivePromptPlan(
+        requestId: data['request_id']?.toString() ?? '',
+        envVar: data['env_var']?.toString() ?? '',
+        prompt: data['prompt']?.toString() ?? '',
+      );
+      if (plan != null) {
+        if (plan.isEmpty) return null;
+        requestId = plan[0];
+        envVar = plan[1];
+        prompt = plan[2];
+      }
+    } catch (_) {
+      _noteRustSensitiveFailure();
+    }
     if (requestId.isEmpty) return null;
 
     if (kind == GatewaySensitivePromptKind.sudo) {
@@ -41,8 +69,6 @@ class GatewaySensitivePromptRequest {
       );
     }
 
-    final envVar = data['env_var']?.toString().trim() ?? '';
-    final prompt = data['prompt']?.toString().trim() ?? '';
     return GatewaySensitivePromptRequest(
       kind: kind,
       requestId: requestId,
