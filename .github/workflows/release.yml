@@ -4,10 +4,10 @@ on:
   push:
     tags:
       - 'v*'
-    # Fork Rust optimization releases use release-apk-rust.yml (debug
-    # signing); this upstream workflow refuses unsigned tagged releases.
-    tags-ignore:
-      - 'v*-rust.*'
+      # Fork Rust optimization releases use release-apk-rust.yml (debug
+      # signing); this upstream workflow refuses unsigned tagged releases.
+      # Negation must stay in tags: tags and tags-ignore cannot be combined.
+      - '!v*-rust.*'
   workflow_dispatch:
     inputs:
       automotive_only:
