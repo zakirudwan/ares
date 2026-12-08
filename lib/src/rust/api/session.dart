@@ -48,3 +48,49 @@ String? chatCapStored({String? text}) =>
 /// Dart `ngNoticeIsLong`. None = Dart fallback (non-ASCII edge trim).
 bool? chatNoticeIsLong({required String text}) =>
     RustLib.instance.api.crateApiSessionChatNoticeIsLong(text: text);
+
+/// Dart `_coalesce` winner decision (SessionCore slice): 0 = source wins,
+/// 1 = canonical wins, 2 = both emitted independently (Dart throws).
+int sessionCoalesceWinner({
+  required bool sourceWireEmitted,
+  required bool sourceActive,
+  required bool canonicalWireEmitted,
+  required bool canonicalActive,
+}) => RustLib.instance.api.crateApiSessionSessionCoalesceWinner(
+  sourceWireEmitted: sourceWireEmitted,
+  sourceActive: sourceActive,
+  canonicalWireEmitted: canonicalWireEmitted,
+  canonicalActive: canonicalActive,
+);
+
+/// Dart `_bind` decision: whether another owner coalesces and whether the
+/// binding changed (notify when changed and not coalescing).
+/// Output JSON: coalescing, changed, notify.
+String sessionBindPlan({
+  required bool otherExists,
+  required bool otherIdentical,
+  required bool storedUnchanged,
+}) => RustLib.instance.api.crateApiSessionSessionBindPlan(
+  otherExists: otherExists,
+  otherIdentical: otherIdentical,
+  storedUnchanged: storedUnchanged,
+);
+
+/// Dart `_restore` marker order plan: emitted first, then newest, then key.
+/// Input rows: phase, created_at (epoch ms), key. Output: sorted indexes.
+/// Ties on all three keep input order only when keys differ; exact ties
+/// return None because Dart List.sort is not stable.
+String? sessionRestoreOrderPlan({required String rowsJson}) => RustLib
+    .instance
+    .api
+    .crateApiSessionSessionRestoreOrderPlan(rowsJson: rowsJson);
+
+/// Dart coalesce settled-id retention: union of loser then winner ids,
+/// capped at the newest 32 (insertion order, duplicates keep first slot).
+String? sessionSettledIdsPlan({
+  required String loserJson,
+  required String winnerJson,
+}) => RustLib.instance.api.crateApiSessionSessionSettledIdsPlan(
+  loserJson: loserJson,
+  winnerJson: winnerJson,
+);

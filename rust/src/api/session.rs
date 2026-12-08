@@ -225,6 +225,106 @@ pub fn chat_notice_is_long(text: String) -> Option<bool> {
     )
 }
 
+
+/// Dart `_coalesce` winner decision (SessionCore slice): 0 = source wins,
+/// 1 = canonical wins, 2 = both emitted independently (Dart throws).
+#[flutter_rust_bridge::frb(sync)]
+pub fn session_coalesce_winner(
+    source_wire_emitted: bool,
+    source_active: bool,
+    canonical_wire_emitted: bool,
+    canonical_active: bool,
+) -> i32 {
+    let source_on_wire = source_wire_emitted && source_active;
+    let canonical_on_wire = canonical_wire_emitted && canonical_active;
+    if source_on_wire && canonical_on_wire {
+        return 2;
+    }
+    if source_on_wire || !canonical_active {
+        0
+    } else {
+        1
+    }
+}
+
+/// Dart `_bind` decision: whether another owner coalesces and whether the
+/// binding changed (notify when changed and not coalescing).
+/// Output JSON: coalescing, changed, notify.
+#[flutter_rust_bridge::frb(sync)]
+pub fn session_bind_plan(
+    other_exists: bool,
+    other_identical: bool,
+    stored_unchanged: bool,
+) -> String {
+    let coalescing = other_exists && !other_identical;
+    let changed = !stored_unchanged || !other_identical;
+    format!(
+        r#"{{"coalescing":{coalescing},"changed":{changed},"notify":{}}}"#,
+        changed && !coalescing
+    )
+}
+
+/// Dart `_restore` marker order plan: emitted first, then newest, then key.
+/// Input rows: phase, created_at (epoch ms), key. Output: sorted indexes.
+/// Ties on all three keep input order only when keys differ; exact ties
+/// return None because Dart List.sort is not stable.
+#[flutter_rust_bridge::frb(sync)]
+pub fn session_restore_order_plan(rows_json: String) -> Option<String> {
+    let rows: Value = serde_json::from_str(&rows_json).ok()?;
+    let rows = rows.as_array()?;
+    let mut indexed: Vec<(usize, i64, i64, String)> = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let emitted = if row.get("phase").and_then(Value::as_str) == Some("emitted") {
+            1
+        } else {
+            0
+        };
+        let created = row.get("created_at")?.as_i64()?;
+        let key = row.get("key")?.as_str()?.to_string();
+        indexed.push((i, emitted, created, key));
+    }
+    for a in &indexed {
+        for b in &indexed {
+            if a.0 < b.0 && a.1 == b.1 && a.2 == b.2 && a.3 == b.3 {
+                return None;
+            }
+        }
+    }
+    indexed.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then(b.2.cmp(&a.2))
+            .then_with(|| {
+                a.3.encode_utf16()
+                    .collect::<Vec<u16>>()
+                    .cmp(&b.3.encode_utf16().collect::<Vec<u16>>())
+            })
+    });
+    let out: Vec<Value> = indexed.iter().map(|r| Value::from(r.0)).collect();
+    Some(Value::Array(out).to_string())
+}
+
+/// Dart coalesce settled-id retention: union of loser then winner ids,
+/// capped at the newest 32 (insertion order, duplicates keep first slot).
+#[flutter_rust_bridge::frb(sync)]
+pub fn session_settled_ids_plan(loser_json: String, winner_json: String) -> Option<String> {
+    let loser: Value = serde_json::from_str(&loser_json).ok()?;
+    let winner: Value = serde_json::from_str(&winner_json).ok()?;
+    let mut out: Vec<Value> = Vec::new();
+    for id in loser
+        .as_array()?
+        .iter()
+        .chain(winner.as_array()?.iter())
+    {
+        if !out.contains(id) {
+            out.push(id.clone());
+        }
+    }
+    while out.len() > 32 {
+        out.remove(0);
+    }
+    Some(Value::Array(out).to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,5 +378,21 @@ mod tests {
         assert_eq!(chat_cap_stored(Some("hi".into())).as_deref(), Some("hi"));
         assert_eq!(chat_notice_is_long("a\nb".into()), Some(true));
         assert_eq!(chat_notice_is_long("short".into()), Some(false));
+    }
+
+    #[test]
+    fn session_core_plans_match_dart() {
+        assert_eq!(session_coalesce_winner(true, true, true, true), 2);
+        assert_eq!(session_coalesce_winner(true, true, false, true), 0);
+        assert_eq!(session_coalesce_winner(false, false, false, false), 0);
+        assert_eq!(session_coalesce_winner(false, true, false, true), 1);
+        assert_eq!(session_bind_plan(false, false, true), r#"{"coalescing":false,"changed":true,"notify":true}"#);
+        assert_eq!(session_bind_plan(true, true, true), r#"{"coalescing":false,"changed":false,"notify":false}"#);
+        assert_eq!(session_bind_plan(true, false, false), r#"{"coalescing":true,"changed":true,"notify":false}"#);
+        let rows = r#"[{"phase":"pending","created_at":5,"key":"b"},{"phase":"emitted","created_at":1,"key":"a"},{"phase":"pending","created_at":9,"key":"c"}]"#;
+        assert_eq!(session_restore_order_plan(rows.into()).as_deref(), Some("[1,2,0]"));
+        let tie = r#"[{"phase":"pending","created_at":5,"key":"b"},{"phase":"pending","created_at":5,"key":"b"}]"#;
+        assert_eq!(session_restore_order_plan(tie.into()), None);
+        assert_eq!(session_settled_ids_plan(r#"["a","b"]"#.into(), r#"["b","c"]"#.into()).as_deref(), Some(r#"["a","b","c"]"#));
     }
 }

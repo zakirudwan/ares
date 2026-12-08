@@ -378,9 +378,26 @@ class NormalGatewayApplicationSession {
     owner = owner._root;
     if (_closed) return owner;
     final other = _aliases[stored];
-    final coalescing = other != null && !identical(other, owner);
+    var coalescing = other != null && !identical(other, owner);
+    bool? notify;
+    try {
+      final row = Map<String, dynamic>.from(
+        jsonDecode(
+              rust_session.sessionBindPlan(
+                otherExists: other != null,
+                otherIdentical: identical(other, owner),
+                storedUnchanged: owner.storedSessionId == stored,
+              ),
+            )
+            as Map,
+      );
+      coalescing = row['coalescing'] == true;
+      notify = row['notify'] == true;
+    } catch (_) {
+      _noteRustSessionFailure();
+    }
     if (coalescing) {
-      owner = _coalesce(owner, other, stored);
+      owner = _coalesce(owner, other!, stored);
     }
     final changed = owner.storedSessionId != stored || !identical(other, owner);
     owner.storedSessionId = stored;
@@ -413,7 +430,7 @@ class NormalGatewayApplicationSession {
     // A notification route can attach to this same owner while its previous
     // ChatScreen remains mounted. An unchanged binding is not a state change,
     // and synchronous fan-out here would dirty that sibling during its build.
-    if (changed && !coalescing) owner._notify();
+    if (notify ?? (changed && !coalescing)) owner._notify();
     return owner;
   }
 
@@ -424,15 +441,29 @@ class NormalGatewayApplicationSession {
   ) {
     // A published stored id can be opened before its original create reply.
     // Preserve the ongoing operation, never combine two turn generations.
-    final sourceOnWire = source.wireEmitted && source.snapshot.hasActiveTurn;
-    final canonicalOnWire =
-        canonical.wireEmitted && canonical.snapshot.hasActiveTurn;
-    if (sourceOnWire && canonicalOnWire) {
+    int winnerCode;
+    try {
+      winnerCode = rust_session.sessionCoalesceWinner(
+        sourceWireEmitted: source.wireEmitted,
+        sourceActive: source.snapshot.hasActiveTurn,
+        canonicalWireEmitted: canonical.wireEmitted,
+        canonicalActive: canonical.snapshot.hasActiveTurn,
+      );
+    } catch (_) {
+      _noteRustSessionFailure();
+      final sourceOnWire = source.wireEmitted && source.snapshot.hasActiveTurn;
+      final canonicalOnWire =
+          canonical.wireEmitted && canonical.snapshot.hasActiveTurn;
+      winnerCode = sourceOnWire && canonicalOnWire
+          ? 2
+          : sourceOnWire || !canonical.snapshot.hasActiveTurn
+          ? 0
+          : 1;
+    }
+    if (winnerCode == 2) {
       throw StateError('Cannot combine independently emitted gateway turns.');
     }
-    final winner = sourceOnWire || !canonical.snapshot.hasActiveTurn
-        ? source
-        : canonical;
+    final winner = winnerCode == 0 ? source : canonical;
     final loser = identical(winner, source) ? canonical : source;
     // Merge presentation first: a rejected old prompt cannot borrow a newer
     // canonical composer's authority during its rejection callback.
@@ -455,15 +486,27 @@ class NormalGatewayApplicationSession {
     loser._historyConfirmationRows = [];
     loser._historyPresentation.clear();
     loser._historyPresentationObservation = 0;
-    final settledIds = {
-      ...loser._settledWireTurnIds,
-      ...winner._settledWireTurnIds,
-    };
-    winner._settledWireTurnIds
-      ..clear()
-      ..addAll(settledIds);
-    while (winner._settledWireTurnIds.length > 32) {
-      winner._settledWireTurnIds.remove(winner._settledWireTurnIds.first);
+    try {
+      final plan = rust_session.sessionSettledIdsPlan(
+        loserJson: jsonEncode(loser._settledWireTurnIds.toList()),
+        winnerJson: jsonEncode(winner._settledWireTurnIds.toList()),
+      );
+      if (plan == null) throw StateError('settled plan unavailable');
+      winner._settledWireTurnIds
+        ..clear()
+        ..addAll((jsonDecode(plan) as List).cast<String>());
+    } catch (_) {
+      _noteRustSessionFailure();
+      final settledIds = {
+        ...loser._settledWireTurnIds,
+        ...winner._settledWireTurnIds,
+      };
+      winner._settledWireTurnIds
+        ..clear()
+        ..addAll(settledIds);
+      while (winner._settledWireTurnIds.length > 32) {
+        winner._settledWireTurnIds.remove(winner._settledWireTurnIds.first);
+      }
     }
     // Empty-create proof belongs to the original admission only. In
     // particular it cannot seed an already-active canonical unknown floor.
@@ -524,14 +567,34 @@ class NormalGatewayApplicationSession {
       // Prefer an emitted receipt for display identity, but retain every
       // unresolved WAL. A failed retirement followed by a crash cannot prove
       // that its write-ahead receipt never reached the wire.
-      markers.sort((a, b) {
-        final emitted = (b.phase == 'emitted' ? 1 : 0).compareTo(
-          a.phase == 'emitted' ? 1 : 0,
+      try {
+        final plan = rust_session.sessionRestoreOrderPlan(
+          rowsJson: jsonEncode([
+            for (final marker in markers)
+              {
+                'phase': marker.phase,
+                'created_at': marker.createdAt,
+                'key': marker.key,
+              },
+          ]),
         );
-        if (emitted != 0) return emitted;
-        final created = b.createdAt.compareTo(a.createdAt);
-        return created != 0 ? created : a.key.compareTo(b.key);
-      });
+        if (plan == null) throw StateError('restore plan unavailable');
+        final order = (jsonDecode(plan) as List).cast<int>();
+        final sorted = [for (final i in order) markers[i]];
+        markers
+          ..clear()
+          ..addAll(sorted);
+      } catch (_) {
+        _noteRustSessionFailure();
+        markers.sort((a, b) {
+          final emitted = (b.phase == 'emitted' ? 1 : 0).compareTo(
+            a.phase == 'emitted' ? 1 : 0,
+          );
+          if (emitted != 0) return emitted;
+          final created = b.createdAt.compareTo(a.createdAt);
+          return created != 0 ? created : a.key.compareTo(b.key);
+        });
+      }
       for (final marker in markers) {
         final chat = chatFor(
           marker.localSessionId,

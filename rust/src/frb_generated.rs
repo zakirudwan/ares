@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 331939202;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1864535082;
 
 // Section: executor
 
@@ -2641,6 +2641,80 @@ fn wire__crate__api__speech__sanitize_text_for_speech_impl(
         },
     )
 }
+fn wire__crate__api__session__session_bind_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "session_bind_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_other_exists = <bool>::sse_decode(&mut deserializer);
+            let api_other_identical = <bool>::sse_decode(&mut deserializer);
+            let api_stored_unchanged = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::session::session_bind_plan(
+                    api_other_exists,
+                    api_other_identical,
+                    api_stored_unchanged,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__session__session_coalesce_winner_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "session_coalesce_winner",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_source_wire_emitted = <bool>::sse_decode(&mut deserializer);
+            let api_source_active = <bool>::sse_decode(&mut deserializer);
+            let api_canonical_wire_emitted = <bool>::sse_decode(&mut deserializer);
+            let api_canonical_active = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::session::session_coalesce_winner(
+                    api_source_wire_emitted,
+                    api_source_active,
+                    api_canonical_wire_emitted,
+                    api_canonical_active,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__session__session_displayable_response_row_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2792,6 +2866,72 @@ fn wire__crate__api__session__session_response_row_impl(
                 let output_ok = Ok::<_, ()>(crate::api::session::session_response_row(
                     api_row_json,
                     api_floor,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__session__session_restore_order_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "session_restore_order_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_rows_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::session::session_restore_order_plan(
+                    api_rows_json,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__session__session_settled_ids_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "session_settled_ids_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_loser_json = <String>::sse_decode(&mut deserializer);
+            let api_winner_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::session::session_settled_ids_plan(
+                    api_loser_json,
+                    api_winner_json,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -3392,30 +3532,36 @@ fn pde_ffi_dispatcher_sync_impl(
             wire__crate__api__slash__rank_local_slash_suggestions_impl(ptr, rust_vec_len, data_len)
         }
         76 => wire__crate__api__speech__sanitize_text_for_speech_impl(ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__session__session_displayable_response_row_impl(
+        77 => wire__crate__api__session__session_bind_plan_impl(ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__session__session_coalesce_winner_impl(ptr, rust_vec_len, data_len),
+        79 => wire__crate__api__session__session_displayable_response_row_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        78 => wire__crate__api__session__session_failure_impl(ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__session__session_interactive_impl(ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__session__session_numeric_floor_impl(ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__session__session_response_row_impl(ptr, rust_vec_len, data_len),
-        82 => wire__crate__api__message_content__strip_tool_result_text_impl(
+        80 => wire__crate__api__session__session_failure_impl(ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__session__session_interactive_impl(ptr, rust_vec_len, data_len),
+        82 => wire__crate__api__session__session_numeric_floor_impl(ptr, rust_vec_len, data_len),
+        83 => wire__crate__api__session__session_response_row_impl(ptr, rust_vec_len, data_len),
+        84 => {
+            wire__crate__api__session__session_restore_order_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        85 => wire__crate__api__session__session_settled_ids_plan_impl(ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__message_content__strip_tool_result_text_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        83 => {
+        87 => {
             wire__crate__api__chat_timeline__timeline_bound_plan_impl(ptr, rust_vec_len, data_len)
         }
-        84 => wire__crate__api__gateway_activity__tool_activity_update_index_impl(
+        88 => wire__crate__api__gateway_activity__tool_activity_update_index_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        85 => wire__crate__api__ws__ws_canonical_json_impl(ptr, rust_vec_len, data_len),
-        86 => wire__crate__api__ws__ws_rejected_submission_id_impl(ptr, rust_vec_len, data_len),
+        89 => wire__crate__api__ws__ws_canonical_json_impl(ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__ws__ws_rejected_submission_id_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
