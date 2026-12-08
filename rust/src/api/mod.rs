@@ -51,3 +51,4 @@ pub mod delegated_labels;
 pub mod retention;
 pub mod pins;
 pub mod cron_prompt;
+pub mod memory_fact;

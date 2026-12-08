@@ -37,6 +37,7 @@ import 'api/layout_time.dart';
 import 'api/legacy.dart';
 import 'api/locale.dart';
 import 'api/media.dart';
+import 'api/memory_fact.dart';
 import 'api/mermaid.dart';
 import 'api/message_content.dart';
 import 'api/model_picker.dart';
