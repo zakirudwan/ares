@@ -964,12 +964,7 @@ class GatewayTurnCoordinator {
           }
           rethrow;
         }
-        if (result['automatic_resubmit'] != false ||
-            result['client_turn_id'] != clientTurnId ||
-            state.turnId != null && result['turn_id'] != state.turnId ||
-            GatewayRecoveryTurnStatus.fromWire(result['status']) == null ||
-            result['last_seq'] is! int ||
-            (result['last_seq'] as int) < state.lastSeq) {
+        if (!_interruptResultOk(result, clientTurnId, state)) {
           if (identical(_client, client) && client.isConnected) {
             return _reconcile(uncertain);
           }
@@ -2142,6 +2137,37 @@ class GatewayTurnCoordinator {
     return run;
   }
 }
+
+bool _interruptResultOk(
+  Map<String, dynamic> result,
+  String clientTurnId,
+  GatewayTurnRecoveryState state,
+) {
+  try {
+    final ok = rust_gateway.gatewayInterruptResultOk(
+      resultJson: jsonEncode(result),
+      clientTurnId: clientTurnId,
+      turnId: state.turnId,
+      lastSeq: state.lastSeq,
+    );
+    if (ok != null) return ok;
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+  }
+  return _interruptResultOkDart(result, clientTurnId, state);
+}
+
+bool _interruptResultOkDart(
+  Map<String, dynamic> result,
+  String clientTurnId,
+  GatewayTurnRecoveryState state,
+) =>
+    result['automatic_resubmit'] == false &&
+    result['client_turn_id'] == clientTurnId &&
+    (state.turnId == null || result['turn_id'] == state.turnId) &&
+    GatewayRecoveryTurnStatus.fromWire(result['status']) != null &&
+    result['last_seq'] is int &&
+    (result['last_seq'] as int) >= state.lastSeq;
 
 bool _canonicalV4Uuid(String value) {
   try {

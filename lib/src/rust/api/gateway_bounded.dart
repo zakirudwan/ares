@@ -182,3 +182,18 @@ int? gatewayValidatedAttachmentsPlan({required String inputJson}) =>
     RustLib.instance.api.crateApiGatewayBoundedGatewayValidatedAttachmentsPlan(
       inputJson: inputJson,
     );
+
+/// Dart interrupt result validation (TurnCore recovery slice): automatic
+/// resubmit off, ids match, status is a known recovery status, last_seq is
+/// an int not behind the known cursor. None = Dart fallback.
+bool? gatewayInterruptResultOk({
+  required String resultJson,
+  required String clientTurnId,
+  String? turnId,
+  required int lastSeq,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayInterruptResultOk(
+  resultJson: resultJson,
+  clientTurnId: clientTurnId,
+  turnId: turnId,
+  lastSeq: lastSeq,
+);

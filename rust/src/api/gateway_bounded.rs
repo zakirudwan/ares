@@ -366,9 +366,42 @@ pub fn gateway_validated_attachments_plan(input_json: String) -> Option<i32> {
     Some(if total > registry { 3 } else { 0 })
 }
 
+/// Dart interrupt result validation (TurnCore recovery slice): automatic
+/// resubmit off, ids match, status is a known recovery status, last_seq is
+/// an int not behind the known cursor. None = Dart fallback.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_interrupt_result_ok(
+    result_json: String,
+    client_turn_id: String,
+    turn_id: Option<String>,
+    last_seq: i32,
+) -> Option<bool> {
+    let result: serde_json::Value = serde_json::from_str(&result_json).ok()?;
+    let status_ok = matches!(
+        result.get("status").and_then(|v| v.as_str()),
+        Some("accepted"|"running"|"waiting_input"|"completed"|"failed"|"interrupted")
+    );
+    let seq = result.get("last_seq").and_then(|v| v.as_i64());
+    Some(
+        result.get("automatic_resubmit").and_then(|v| v.as_bool()) == Some(false)
+            && result.get("client_turn_id").and_then(|v| v.as_str()) == Some(client_turn_id.as_str())
+            && turn_id.as_deref().is_none_or(|t| result.get("turn_id").and_then(|v| v.as_str()) == Some(t))
+            && status_ok
+            && seq.is_some_and(|v| v >= i64::from(last_seq)),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interrupt_result_ok_matches_dart() {
+        let ok = r#"{"automatic_resubmit":false,"client_turn_id":"c1","turn_id":"t1","status":"interrupted","last_seq":5}"#;
+        assert_eq!(gateway_interrupt_result_ok(ok.into(), "c1".into(), Some("t1".into()), 5), Some(true));
+        assert_eq!(gateway_interrupt_result_ok(ok.into(), "c1".into(), None, 6), Some(false));
+        assert_eq!(gateway_interrupt_result_ok(r#"{"automatic_resubmit":true}"#.into(), "c1".into(), None, 0), Some(false));
+    }
 
     #[test]
     fn state_bytes_within_capability_matches_dart() {
