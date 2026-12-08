@@ -13,6 +13,24 @@ import '../render/contributions_page.dart';
 import '../render/render_scope.dart';
 import 'terminal_chat_link.dart';
 import 'terminal_page.dart';
+import '../../src/rust/api/bundle_registry.dart' as rust_br;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustBrInitStarted = false;
+void _rustBrFallbackInit() {
+  if (_rustBrInitStarted) return;
+  _rustBrInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustBr<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustBrFallbackInit();
+    return null;
+  }
+}
 
 /// Runtime-only context for trusted, compiled-in client features. Recheck
 /// [current] after awaiting consent or resolving a remote capability. A page
@@ -60,23 +78,47 @@ sealed class WorkspaceContribution {
   });
   final String id;
   final String label;
-  String localizedLabel(AppLocalizations l10n) => switch (id) {
-    'chat.terminals' => l10n.release_core_workspace_label_terminals,
-    'chat.details' => l10n.release_core_workspace_registry_chat_details,
-    'chat.copy-id' => l10n.release_core_workspace_label_copy_id,
-    'extensions.contributions' =>
-      l10n.release_core_workspace_label_contributions,
-    _ => label,
-  };
+  String localizedLabel(AppLocalizations l10n) =>
+      switch (_rustBr(() => rust_br.registryLabelCode(id: id))) {
+        0 => l10n.release_core_workspace_label_terminals,
+        1 => l10n.release_core_workspace_registry_chat_details,
+        2 => l10n.release_core_workspace_label_copy_id,
+        3 => l10n.release_core_workspace_label_contributions,
+        -1 => label,
+        _ => switch (id) {
+          'chat.terminals' => l10n.release_core_workspace_label_terminals,
+          'chat.details' => l10n.release_core_workspace_registry_chat_details,
+          'chat.copy-id' => l10n.release_core_workspace_label_copy_id,
+          'extensions.contributions' =>
+            l10n.release_core_workspace_label_contributions,
+          _ => label,
+        },
+      };
   final IconData icon;
   final bool requiresSession;
   final WorkspaceAvailability? unavailable;
-  String? reason(WorkspaceTarget target, [AppLocalizations? strings]) =>
-      !target.current()
-      ? (strings ?? serviceStrings).release_core_workspace_owner_inactive
-      : requiresSession && target.session == null
-      ? (strings ?? serviceStrings).release_core_workspace_select_chat
-      : unavailable?.call(target);
+  String? reason(WorkspaceTarget target, [AppLocalizations? strings]) {
+    final current = target.current();
+    return switch (_rustBr(
+      () => rust_br.registryReasonCode(
+        current: current,
+        requiresSession: requiresSession,
+        hasSession: target.session != null,
+        hasUnavailable: unavailable != null,
+      ),
+    )) {
+      0 => (strings ?? serviceStrings).release_core_workspace_owner_inactive,
+      1 => (strings ?? serviceStrings).release_core_workspace_select_chat,
+      2 => unavailable?.call(target),
+      3 => null,
+      _ =>
+        !current
+            ? (strings ?? serviceStrings).release_core_workspace_owner_inactive
+            : requiresSession && target.session == null
+            ? (strings ?? serviceStrings).release_core_workspace_select_chat
+            : unavailable?.call(target),
+    };
+  }
 }
 
 class WorkspacePage extends WorkspaceContribution {
@@ -109,7 +151,8 @@ class WorkspaceAction extends WorkspaceContribution {
 class WorkspaceRegistry {
   WorkspaceRegistry(Iterable<WorkspaceContribution> entries) {
     for (final entry in entries) {
-      if (!RegExp(r'^[a-z][a-z0-9.-]{0,95}$').hasMatch(entry.id) ||
+      if (!(_rustBr(() => rust_br.registryIdCode(id: entry.id) == 1) ??
+              RegExp(r'^[a-z][a-z0-9.-]{0,95}$').hasMatch(entry.id)) ||
           _entries.containsKey(entry.id)) {
         throw ArgumentError(
           'Invalid or duplicate workspace contribution: ${entry.id}',
