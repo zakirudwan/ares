@@ -2,6 +2,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'connection_manager.dart';
 import 'server_profile_switcher.dart';
+import '../../src/rust/api/local_pins.dart' as rust_pins;
+import '../../src/rust/frb_generated.dart' show RustLib;
 
 /// Device-only pins saved by Hermes Android 3.2.4 and earlier.
 ///
@@ -25,10 +27,21 @@ class LocalChatPinStore {
     return _read();
   }
 
-  List<String> _read() => List.unmodifiable({
-    for (final id in _preferences.getStringList(_key) ?? const <String>[])
-      if (id.isNotEmpty) id,
-  });
+  List<String> _read() {
+    final stored = _preferences.getStringList(_key) ?? const <String>[];
+    try {
+      final plan = rust_pins.pinReadPlan(ids: stored);
+      if (plan.isNotEmpty && plan.first == '1') {
+        return List.unmodifiable(plan.skip(1));
+      }
+    } catch (_) {
+      _noteRustPinsFailure();
+    }
+    return List.unmodifiable({
+      for (final id in stored)
+        if (id.isNotEmpty) id,
+    });
+  }
 
   /// New pins lead existing ones. Serialize writes across screens sharing a
   /// connection so concurrent changes cannot overwrite each other.
@@ -37,15 +50,30 @@ class LocalChatPinStore {
     final previous = _writes[_key] ?? Future<void>.value();
     final operation = previous.then((_) async {
       final current = _read();
-      final next = [
+      var next = <String>[
         if (pinned) sessionId,
         for (final id in current)
           if (id != sessionId) id,
       ];
-      if (next.length != current.length ||
+      var changed =
+          next.length != current.length ||
           !next.asMap().entries.every(
             (entry) => current[entry.key] == entry.value,
-          )) {
+          );
+      try {
+        final plan = rust_pins.pinNextPlan(
+          current: current,
+          sessionId: sessionId,
+          pinned: pinned,
+        );
+        if (plan.isNotEmpty && plan.first == '1') {
+          next = plan.skip(1).toList();
+          changed = rust_pins.pinChangedCode(current: current, next: next) == 1;
+        }
+      } catch (_) {
+        _noteRustPinsFailure();
+      }
+      if (changed) {
         final saved = await _preferences.setStringList(_key, next);
         if (!saved) throw StateError('Could not save chat pins on this device');
       }
@@ -73,15 +101,36 @@ class LocalChatPinStore {
     final baseKey = '$keyPrefix$connectionId';
     final profilePrefix =
         '$keyPrefix${connectionProfileScopePrefix(connectionId)}';
-    final keys = <String>{
+    var keys = <String>{
       baseKey,
       for (final key in preferences.getKeys())
         if (key.startsWith(profilePrefix)) key,
     };
+    try {
+      final plan = rust_pins.pinRemoveKeysPlan(
+        keys: preferences.getKeys().toList(),
+        baseKey: baseKey,
+        profilePrefix: profilePrefix,
+      );
+      if (plan.isNotEmpty && plan.first == '1') {
+        keys = plan.skip(1).toSet();
+      }
+    } catch (_) {
+      _noteRustPinsFailure();
+    }
     for (final key in keys) {
       await _writes[key];
       await preferences.remove(key);
     }
+  }
+}
+
+bool _rustPinsInitStarted = false;
+
+void _noteRustPinsFailure() {
+  if (!_rustPinsInitStarted) {
+    _rustPinsInitStarted = true;
+    RustLib.init().catchError((_) {});
   }
 }
 

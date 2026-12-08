@@ -115,3 +115,5 @@ pub mod render_provider;
 pub mod reference_completion;
 pub mod completion_tones;
 pub mod gateway_headers;
+pub mod session_sort;
+pub mod local_pins;
