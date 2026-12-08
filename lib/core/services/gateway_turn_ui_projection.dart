@@ -1,3 +1,5 @@
+import '../../src/rust/api/asset_projection.dart' as rust_projection;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/gateway_turn_contract.dart';
 import 'gateway_turn_recovery.dart';
 
@@ -40,7 +42,19 @@ class GatewayTurnUiProjection {
 
   static GatewayTurnUiProjection fromState(GatewayTurnRecoveryState state) {
     final snapshot = state.snapshot;
-    if (snapshot != null) {
+    var source = snapshot != null ? 0 : (state.terminalResult != null ? 1 : 2);
+    try {
+      final plan = rust_projection.gatewayProjectionPlan(
+        hasSnapshot: snapshot != null,
+        hasTerminal: state.terminalResult != null,
+        liveIdMatches: false,
+      );
+      if (plan.length != 2) throw StateError('declined');
+      source = plan[0];
+    } catch (_) {
+      RustLib.init().catchError((_) {});
+    }
+    if (source == 0 && snapshot != null) {
       return GatewayTurnUiProjection(
         clientTurnId: state.clientTurnId,
         turnId: snapshot.turnId,
@@ -58,7 +72,7 @@ class GatewayTurnUiProjection {
     }
 
     final terminalResult = state.terminalResult;
-    if (terminalResult != null) {
+    if (source == 1 && terminalResult != null) {
       return GatewayTurnUiProjection(
         clientTurnId: state.clientTurnId,
         turnId: state.turnId,

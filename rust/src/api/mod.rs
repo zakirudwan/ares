@@ -85,3 +85,4 @@ pub mod changed_files;
 pub mod provider_usage;
 pub mod cert_terminal;
 pub mod recovery_operational;
+pub mod asset_projection;

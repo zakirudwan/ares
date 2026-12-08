@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import '../../src/rust/api/asset_projection.dart' as rust_asset;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
 import '../utils/attachment_types.dart';
 import '../utils/delivered_files.dart';
 import '../utils/generated_media.dart';
@@ -33,11 +36,31 @@ class ChatAsset {
         'Cannot merge assets with different session/path IDs',
       );
     }
-    final newest = other.timestamp > timestamp ? other : this;
-    final older = identical(newest, this) ? other : this;
-    final suggestedFilename =
-        newest.ref.suggestedFilename ?? older.ref.suggestedFilename;
-    if (suggestedFilename == newest.ref.suggestedFilename) return newest;
+    ChatAsset newest;
+    ChatAsset older;
+    String? suggestedFilename;
+    try {
+      final plan = rust_asset.chatAssetMergePlan(
+        thisTimestamp: timestamp,
+        otherTimestamp: other.timestamp,
+        thisHasSuggested: ref.suggestedFilename != null,
+        otherHasSuggested: other.ref.suggestedFilename != null,
+      );
+      if (plan.length != 3) throw StateError('declined');
+      newest = plan[0] == 1 ? other : this;
+      older = identical(newest, this) ? other : this;
+      suggestedFilename = plan[1] == 1
+          ? newest.ref.suggestedFilename
+          : older.ref.suggestedFilename;
+      if (plan[2] == 0) return newest;
+    } catch (_) {
+      RustLib.init().catchError((_) {});
+      newest = other.timestamp > timestamp ? other : this;
+      older = identical(newest, this) ? other : this;
+      suggestedFilename =
+          newest.ref.suggestedFilename ?? older.ref.suggestedFilename;
+      if (suggestedFilename == newest.ref.suggestedFilename) return newest;
+    }
     return ChatAsset(
       session: newest.session,
       ref: MediaTagRef(
@@ -106,8 +129,19 @@ List<ChatAsset> chatAssetsFromMessages(
       assets[asset.id] = previous?.merge(asset) ?? asset;
     }
   }
-  return assets.values.toList()..sort((left, right) {
-    final byTime = right.timestamp.compareTo(left.timestamp);
-    return byTime == 0 ? left.id.compareTo(right.id) : byTime;
-  });
+  final values = assets.values.toList();
+  try {
+    final plan = rust_asset.chatAssetOrderPlan(
+      ids: [for (final asset in values) asset.id],
+      timestamps: [for (final asset in values) asset.timestamp],
+    );
+    if (plan.length != values.length) throw StateError('declined');
+    return [for (final index in plan) values[index]];
+  } catch (_) {
+    RustLib.init().catchError((_) {});
+    return values..sort((left, right) {
+      final byTime = right.timestamp.compareTo(left.timestamp);
+      return byTime == 0 ? left.id.compareTo(right.id) : byTime;
+    });
+  }
 }
