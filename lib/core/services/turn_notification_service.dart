@@ -21,8 +21,19 @@ import 'auto_messaging_service.dart';
 import 'connection_manager.dart';
 import 'connection_mutation_barrier.dart';
 import 'mobile_push_service.dart';
+import '../../src/rust/api/notify.dart' as rust_notify;
+import '../../src/rust/frb_generated.dart' show RustLib;
 
 part 'windows_toast_sink.dart';
+
+bool _rustNotifyInitStarted = false;
+
+void _noteRustNotifyFailure() {
+  if (!_rustNotifyInitStarted) {
+    _rustNotifyInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Delivered to the app root when the user taps a notification body or one of
 /// its action buttons. Set once by the root widget; every service instance
@@ -1003,26 +1014,52 @@ class TurnNotificationService {
   });
 
   /// The channel a [kind] posts on.
-  static TurnNotificationChannel channelFor(HermesNotificationKind kind) =>
-      switch (kind) {
-        HermesNotificationKind.approval ||
-        HermesNotificationKind.input => attentionChannel,
-        HermesNotificationKind.turnDone ||
-        HermesNotificationKind.turnError => turnChannel,
-        HermesNotificationKind.backgroundDone => backgroundChannel,
-        HermesNotificationKind.credits ||
-        HermesNotificationKind.plugin => noticesChannel,
+  static TurnNotificationChannel channelFor(HermesNotificationKind kind) {
+    try {
+      final code = rust_notify.notifyChannelCode(kind: kind.name);
+      final channel = switch (code) {
+        0 => attentionChannel,
+        1 => turnChannel,
+        2 => backgroundChannel,
+        3 => noticesChannel,
+        _ => null,
       };
+      if (channel != null) return channel;
+    } catch (_) {
+      _noteRustNotifyFailure();
+    }
+    return switch (kind) {
+      HermesNotificationKind.approval ||
+      HermesNotificationKind.input => attentionChannel,
+      HermesNotificationKind.turnDone ||
+      HermesNotificationKind.turnError => turnChannel,
+      HermesNotificationKind.backgroundDone => backgroundChannel,
+      HermesNotificationKind.credits ||
+      HermesNotificationKind.plugin => noticesChannel,
+    };
+  }
 
   /// Visual urgency a [kind] posts with.
-  static TurnNotificationImportance importanceFor(
-    HermesNotificationKind kind,
-  ) => switch (kind) {
-    HermesNotificationKind.approval ||
-    HermesNotificationKind.input => TurnNotificationImportance.high,
-    HermesNotificationKind.backgroundDone => TurnNotificationImportance.low,
-    _ => TurnNotificationImportance.defaultImportance,
-  };
+  static TurnNotificationImportance importanceFor(HermesNotificationKind kind) {
+    try {
+      final code = rust_notify.notifyImportanceCode(kind: kind.name);
+      final importance = switch (code) {
+        0 => TurnNotificationImportance.low,
+        1 => TurnNotificationImportance.defaultImportance,
+        2 => TurnNotificationImportance.high,
+        _ => null,
+      };
+      if (importance != null) return importance;
+    } catch (_) {
+      _noteRustNotifyFailure();
+    }
+    return switch (kind) {
+      HermesNotificationKind.approval ||
+      HermesNotificationKind.input => TurnNotificationImportance.high,
+      HermesNotificationKind.backgroundDone => TurnNotificationImportance.low,
+      _ => TurnNotificationImportance.defaultImportance,
+    };
+  }
 
   final TurnNotificationSink _sink;
 
@@ -1499,11 +1536,19 @@ class TurnNotificationService {
     String? sessionId,
     String? connectionId,
     String? profile,
-  }) => jsonEncode([
-    _scopedConnectionIdentity(connectionId, profile),
-    sessionId ?? '',
-    turnId,
-  ]);
+  }) {
+    final scoped = _scopedConnectionIdentity(connectionId, profile);
+    try {
+      return rust_notify.notifyTurnIdentity(
+        scopedConnection: scoped,
+        sessionId: sessionId,
+        turnId: turnId,
+      );
+    } catch (_) {
+      _noteRustNotifyFailure();
+      return jsonEncode([scoped, sessionId ?? '', turnId]);
+    }
+  }
 
   // De-dupe replayed events for the same full event identity. Self-evicting:
   // entries older than the window are pruned on every dispatch, so the map
@@ -1547,12 +1592,27 @@ class TurnNotificationService {
     final effectiveProfile = normalizeServerProfile(
       profile ?? origin?.gatewayProfile,
     );
-    final identity = jsonEncode([
-      kind.name,
-      _scopedConnectionIdentity(connectionId, effectiveProfile),
-      sessionId ?? '',
-      eventId,
-    ]);
+    final scopedIdentity = _scopedConnectionIdentity(
+      connectionId,
+      effectiveProfile,
+    );
+    String identity;
+    try {
+      identity = rust_notify.notifyKindIdentity(
+        kind: kind.name,
+        scopedConnection: scopedIdentity,
+        sessionId: sessionId,
+        eventId: eventId,
+      );
+    } catch (_) {
+      _noteRustNotifyFailure();
+      identity = jsonEncode([
+        kind.name,
+        scopedIdentity,
+        sessionId ?? '',
+        eventId,
+      ]);
+    }
     // An in-place update is silent: the replay throttle is for new alerts.
     if (!onlyAlertOnce && _throttled(identity)) return false;
 
@@ -1721,14 +1781,31 @@ class TurnNotificationService {
   /// Masking instead of negating keeps the id inside the 31-bit range Android
   /// accepts, and keeps one turn mapped to exactly one notification so a turn
   /// replaces its own notification instead of stacking duplicates.
-  static int notificationIdFor(String turnId) =>
-      0x10000000 | _stableHash(turnId);
+  static int notificationIdFor(String turnId) {
+    try {
+      return rust_notify.notifyTurnId(identity: turnId);
+    } catch (_) {
+      _noteRustNotifyFailure();
+      return 0x10000000 | _stableHash(turnId);
+    }
+  }
 
   /// The local id remains stable when a draft gains its canonical stored id.
   static int ongoingChatNotificationIdFor({
     required String connectionId,
     required String localSessionId,
-  }) => 0x20000000 | _stableHash(jsonEncode([connectionId, localSessionId]));
+  }) {
+    try {
+      return rust_notify.notifyOngoingChatId(
+        connectionId: connectionId,
+        localSessionId: localSessionId,
+      );
+    } catch (_) {
+      _noteRustNotifyFailure();
+      return 0x20000000 |
+          _stableHash(jsonEncode([connectionId, localSessionId]));
+    }
+  }
 
   // FNV-1a over UTF-8, explicitly bounded on every multiplication. Do not use
   // String.hashCode: the language does not guarantee it across processes.
