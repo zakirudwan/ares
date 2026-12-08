@@ -1,3 +1,15 @@
+import '../../src/rust/api/clarify.dart' as rust_clarify;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustClarifyInitStarted = false;
+
+void _noteRustClarifyFailure() {
+  if (!_rustClarifyInitStarted) {
+    _rustClarifyInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// A request-ID keyed clarification prompt emitted by Hermes.
 ///
 /// Stock Hermes gateways emit clarification prompts in three wire shapes:
@@ -41,6 +53,16 @@ class GatewayClarifyRequest {
   /// `prompt_id`, legacy `clarify` events carry `request_id` (an `id` fallback
   /// covers session-authority replay payloads).
   static String canonicalRequestId(Map<String, dynamic> data) {
+    try {
+      final plan = rust_clarify.clarifyRequestIdPlan(
+        prompt: data['prompt_id']?.toString() ?? '',
+        request: data['request_id']?.toString() ?? '',
+        id: data['id']?.toString() ?? '',
+      );
+      if (plan != null) return plan;
+    } catch (_) {
+      _noteRustClarifyFailure();
+    }
     final promptId = data['prompt_id']?.toString().trim() ?? '';
     if (promptId.isNotEmpty) return promptId;
     final requestId = data['request_id']?.toString().trim() ?? '';
@@ -100,6 +122,15 @@ class GatewayClarifyRequest {
 
   static List<String> _normalizeChoices(Object? rawChoices) {
     if (rawChoices is! List) return const <String>[];
+    try {
+      final strings = rawChoices.whereType<String>().toList(growable: false);
+      final plan = rust_clarify.clarifyChoicesPlan(choices: strings);
+      if (!(plan.length == 1 && plan.first == -1)) {
+        return [for (final i in plan) strings[i]];
+      }
+    } catch (_) {
+      _noteRustClarifyFailure();
+    }
     return rawChoices
         .whereType<String>()
         .where(
@@ -117,6 +148,17 @@ class GatewayClarifyRequest {
 
   /// Identity key for queue de-duplication: two prompts are the same prompt
   /// only when both the gateway request id and the per-question id agree.
-  String get identityKey =>
-      questionId == null ? requestId : '$requestId::$questionId';
+  String get identityKey {
+    try {
+      final plan = rust_clarify.clarifyIdentityKeyPlan(
+        request: requestId,
+        question: questionId ?? '',
+        hasQuestion: questionId != null,
+      );
+      if (plan != null) return plan;
+    } catch (_) {
+      _noteRustClarifyFailure();
+    }
+    return questionId == null ? requestId : '$requestId::$questionId';
+  }
 }
