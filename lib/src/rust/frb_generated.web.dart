@@ -57,6 +57,7 @@ import 'api/model_override.dart';
 import 'api/model_picker.dart';
 import 'api/new_chat.dart';
 import 'api/notify.dart';
+import 'api/oauth_url.dart';
 import 'api/persisted_cron.dart';
 import 'api/pins.dart';
 import 'api/popout_owner.dart';

@@ -1,6 +1,18 @@
 /// Public display fields only. Never retain token previews or auth-store data.
 library;
 
+import '../../src/rust/api/oauth_url.dart' as rust_oauth;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustOauthInitStarted = false;
+
+void _noteRustOauthFailure() {
+  if (!_rustOauthInitStarted) {
+    _rustOauthInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 enum OAuthProviderDisabledReason { hostCliRequired }
 
 enum OAuthTransportUnavailableReason { httpsRequired, authenticationRequired }
@@ -21,8 +33,14 @@ class OAuthProvider {
     this.cliCommand,
   });
 
-  static bool validId(String value) =>
-      RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(value);
+  static bool validId(String value) {
+    try {
+      return rust_oauth.oauthValidId(value: value);
+    } catch (_) {
+      _noteRustOauthFailure();
+    }
+    return RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(value);
+  }
 
   factory OAuthProvider.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
@@ -43,11 +61,7 @@ class OAuthProvider {
       flow: flow,
       loggedIn: status is Map && status['logged_in'] == true,
       statusKnown: status is Map && status['logged_in'] is bool,
-      cliCommand:
-          cliCommand is String &&
-              cliCommand.isNotEmpty &&
-              cliCommand.length <= 512 &&
-              !cliCommand.contains(RegExp(r'[\x00-\x1f\x7f]'))
+      cliCommand: cliCommand is String && _oauthCliCommandOk(cliCommand)
           ? cliCommand
           : null,
     );
@@ -58,7 +72,39 @@ class OAuthProvider {
       : OAuthProviderDisabledReason.hostCliRequired;
 }
 
+bool _oauthCliCommandOk(String value) {
+  try {
+    final code = rust_oauth.oauthCliCommandCode(value: value);
+    if (code >= 0) return code == 1;
+  } catch (_) {
+    _noteRustOauthFailure();
+  }
+  return value.isNotEmpty &&
+      value.length <= 512 &&
+      !value.contains(RegExp(r'[\x00-\x1f\x7f]'));
+}
+
 Uri? safeProviderOAuthUrl(String value) {
+  try {
+    final uri = Uri.tryParse(value);
+    final code = rust_oauth.oauthUrlCode(
+      allowHttpLoopback: false,
+      // This variant has no length limit in Dart; the browser one does.
+      valueLen: 0,
+      hasBadChars: value.contains(RegExp(r'[\s\x00-\x1f\x7f\\]')),
+      parsed: uri != null,
+      scheme: uri?.scheme ?? '',
+      host: uri?.host ?? '',
+      hasAuthority: uri?.hasAuthority ?? false,
+      userInfoEmpty: uri?.userInfo.isEmpty ?? false,
+      hasFragment: uri?.hasFragment ?? false,
+      hasPort: uri?.hasPort ?? false,
+      port: uri?.port ?? 0,
+    );
+    if (code >= 0) return code == 1 ? uri : null;
+  } catch (_) {
+    _noteRustOauthFailure();
+  }
   // No whitespace/control-character normalization or non-HTTPS schemes.
   if (value.contains(RegExp(r'[\s\x00-\x1f\x7f\\]'))) return null;
   final uri = Uri.tryParse(value);
@@ -125,8 +171,14 @@ class OAuthDeviceSession {
     );
   }
 
-  static bool validSessionId(String id) =>
-      RegExp(r'^[a-zA-Z0-9_-]{1,256}$').hasMatch(id);
+  static bool validSessionId(String id) {
+    try {
+      return rust_oauth.oauthValidSessionId(value: id);
+    } catch (_) {
+      _noteRustOauthFailure();
+    }
+    return RegExp(r'^[a-zA-Z0-9_-]{1,256}$').hasMatch(id);
+  }
 }
 
 enum OAuthLoginStatus { pending, approved, denied, expired, cancelled, error }
