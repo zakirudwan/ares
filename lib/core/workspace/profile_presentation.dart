@@ -2,7 +2,16 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../src/rust/api/rewind_profile.dart' as rust_rp;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'workspace_layout.dart';
+
+bool _rustRpInitStarted = false;
+void _rustRpFallbackInit() {
+  if (_rustRpInitStarted) return;
+  _rustRpInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 /// Presentation is data, never a persisted WorkspaceLayout. In particular,
 /// Desktop pane IDs can identify chats, plugins or processes on another host.
@@ -20,10 +29,41 @@ const _single = (paired: false, stacked: false, percent: 50);
 typedef ProfileColors = ({Color background, Color foreground, Color primary});
 
 String _hex(Color c) => '#${c.toARGB32().toRadixString(16).substring(2)}';
-Color? profileColor(Object? s) =>
-    s is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(s)
-    ? Color(0xff000000 | int.parse(s.substring(1), radix: 16))
-    : null;
+Color? profileColor(Object? s) {
+  if (s is String) {
+    try {
+      final plan = rust_rp.profileColorPlan(value: s);
+      return plan.isNotEmpty && plan[0] == 1
+          ? Color(0xff000000 | plan[1])
+          : null;
+    } catch (_) {
+      _rustRpFallbackInit();
+    }
+  }
+  return s is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(s)
+      ? Color(0xff000000 | int.parse(s.substring(1), radix: 16))
+      : null;
+}
+
+bool _skinOk(String id) {
+  try {
+    return rust_rp.profileSkinCode(id: id) == 1;
+  } catch (_) {
+    _rustRpFallbackInit();
+    return RegExp(r'^[a-zA-Z0-9_-]{1,64}$').hasMatch(id);
+  }
+}
+
+List<String>? _presetColors(String id) {
+  try {
+    final colors = rust_rp.profilePresetColors(id: id);
+    if (colors.isNotEmpty) return colors;
+  } catch (_) {
+    _rustRpFallbackInit();
+    return _presets[id]?.split(' ');
+  }
+  return null;
+}
 
 ProfileColors? _colors(Object? raw) {
   if (raw is! Map) return null;
@@ -50,6 +90,18 @@ const _presets = {
   'cyberpunk': '000a00 00ff41 00ff41',
   'slate': '0d1117 c9d1d9 c9d1d9',
 };
+
+ThemeMode? _modeOf(Object? raw) {
+  if (raw is String) {
+    try {
+      final index = rust_rp.profileModeIndex(name: raw);
+      return index >= 0 ? ThemeMode.values[index] : null;
+    } catch (_) {
+      _rustRpFallbackInit();
+    }
+  }
+  return ThemeMode.values.where((m) => m.name == raw).firstOrNull;
+}
 
 class ProfilePresentation {
   const ProfilePresentation({
@@ -81,10 +133,10 @@ class ProfilePresentation {
     final id = raw['skin'];
     String? skin;
     ProfileColors? light, dark;
-    if (id is String && RegExp(r'^[a-zA-Z0-9_-]{1,64}$').hasMatch(id)) {
-      final preset = _presets[id];
+    if (id is String && _skinOk(id)) {
+      final preset = _presetColors(id);
       if (preset != null) {
-        final c = preset.split(' ').map((s) => profileColor('#$s')!).toList();
+        final c = preset.map((s) => profileColor('#$s')!).toList();
         ProfileColors at(int i) =>
             (background: c[i], foreground: c[i + 1], primary: c[i + 2]);
         light = at(0);
@@ -98,9 +150,7 @@ class ProfilePresentation {
       }
       if (light != null) skin = id;
     }
-    final mode = ThemeMode.values
-        .where((m) => m.name == raw['mode'])
-        .firstOrNull;
+    final mode = _modeOf(raw['mode']);
     final rail = profileColor(raw['profileColor']);
     final geometry = _geometry(raw['layoutTree']);
     if (mode == null && skin == null && rail == null && geometry == null) {
@@ -147,15 +197,26 @@ class ProfilePresentation {
     if (!valid(tree, 0) || tree is! Map) return null;
     if (tree['type'] == 'group') return _single;
     final weights = (tree['weights'] as List).cast<num>();
-    final pct = weights.first / weights.fold<double>(0, (a, b) => a + b) * 100;
-    return (
-      paired: true,
-      stacked: tree['orientation'] == 'column',
-      percent: pct < 45
+    int percent;
+    try {
+      percent = rust_rp.profileGeometryPercent(
+        weights: weights.map((w) => w.toDouble()).toList(),
+      );
+      if (percent < 0) throw StateError('decline');
+    } catch (_) {
+      _rustRpFallbackInit();
+      final pct =
+          weights.first / weights.fold<double>(0, (a, b) => a + b) * 100;
+      percent = pct < 45
           ? 40
           : pct > 55
           ? 60
-          : 50,
+          : 50;
+    }
+    return (
+      paired: true,
+      stacked: tree['orientation'] == 'column',
+      percent: percent,
     );
   }
 
@@ -178,16 +239,34 @@ class ProfilePresentation {
     final matches =
         ThemeData.estimateBrightnessForColor(c.background) == brightness;
     if (!matches) return generated;
-    Color ink(Color bg) =>
-        bg.computeLuminance() > 0.179 ? Colors.black : Colors.white;
-    final contrast =
-        (c.background.computeLuminance() + 0.05) /
-        (c.foreground.computeLuminance() + 0.05);
+    Color ink(Color bg) {
+      try {
+        final code = rust_rp.profileInkCode(luminance: bg.computeLuminance());
+        if (code >= 0) return code == 1 ? Colors.black : Colors.white;
+      } catch (_) {
+        _rustRpFallbackInit();
+      }
+      return bg.computeLuminance() > 0.179 ? Colors.black : Colors.white;
+    }
+
+    bool legible;
+    try {
+      final code = rust_rp.profileContrastCode(
+        background: c.background.computeLuminance(),
+        foreground: c.foreground.computeLuminance(),
+      );
+      if (code < 0) throw StateError('decline');
+      legible = code == 1;
+    } catch (_) {
+      _rustRpFallbackInit();
+      final contrast =
+          (c.background.computeLuminance() + 0.05) /
+          (c.foreground.computeLuminance() + 0.05);
+      legible = contrast >= 4.5 || contrast <= 1 / 4.5;
+    }
     return generated.copyWith(
       surface: c.background,
-      onSurface: contrast >= 4.5 || contrast <= 1 / 4.5
-          ? c.foreground
-          : ink(c.background),
+      onSurface: legible ? c.foreground : ink(c.background),
       primary: c.primary,
       onPrimary: ink(c.primary),
     );

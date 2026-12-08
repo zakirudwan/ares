@@ -11,6 +11,16 @@
 /// Pure helpers, no socket: the transport ([WsClient.send]) owns the wire.
 library;
 
+import '../../src/rust/api/rewind_profile.dart' as rust_rp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustRpInitStarted = false;
+void _rustRpFallbackInit() {
+  if (_rustRpInitStarted) return;
+  _rustRpInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
 /// Desktop's `TRUNCATE_KEYS`: the legacy `prompt.submit` truncation keys
 /// (edit, regenerate, restore). The deep-cut confirm guards the legacy
 /// sidecar's implicit cut; the owner's rewind names its row and the user
@@ -74,6 +84,36 @@ typedef RewindSubmitSplit = ({
 ///  * a message id or ordinal without a durable row: [RewindTargetUnsaved];
 ///  * only confirmation flags: the plain submit, no rewind.
 RewindSubmitSplit? splitRewindSubmit(Map<String, dynamic> params) {
+  final rowValue = params['truncate_before_row_id'];
+  try {
+    final code = rust_rp.rewindSplitCode(
+      keys: params.keys.toList(),
+      rowIsInt: rowValue is int,
+      row: rowValue is int ? rowValue.toDouble() : 0,
+    );
+    if (code == 0) return null;
+    if (code == 2) throw const RewindTargetUnsaved();
+    if (code == 1 || code == 3) {
+      final submit = <String, dynamic>{
+        for (final entry in params.entries)
+          if (!truncateKeys.contains(entry.key)) entry.key: entry.value,
+      };
+      return (
+        rewind: code == 1
+            ? <String, dynamic>{
+                'session_id': params['session_id'],
+                'target_message_id': rowValue,
+                if (params['profile'] != null) 'profile': params['profile'],
+              }
+            : null,
+        submit: submit,
+      );
+    }
+  } on RewindTargetUnsaved {
+    rethrow;
+  } catch (_) {
+    _rustRpFallbackInit();
+  }
   if (!truncateKeys.any(params.containsKey)) return null;
   final row = params['truncate_before_row_id'];
   final submit = <String, dynamic>{
@@ -107,15 +147,47 @@ class CanonicalSessionRevisions {
 
   /// `session.info` states the revision; `session.updated` (another
   /// viewer's committed mutation) only ever moves it forwards.
+  void _note(
+    int mode,
+    bool matches,
+    String sessionId,
+    int revision, {
+    required bool raiseOnly,
+  }) {
+    try {
+      final code = rust_rp.rewindRevisionCode(
+        mode: mode,
+        matches: matches,
+        hasKnown: _revisions.containsKey(sessionId),
+        known: (_revisions[sessionId] ?? 0).toDouble(),
+        revision: revision.toDouble(),
+      );
+      if (code == 1) _revisions[sessionId] = revision;
+      if (code >= 0) return;
+    } catch (_) {
+      _rustRpFallbackInit();
+    }
+    if (raiseOnly) {
+      _raise(sessionId, revision);
+    } else {
+      _revisions[sessionId] = revision;
+    }
+  }
+
   void noteEvent(String type, String? sessionId, Map<String, dynamic> payload) {
     if (sessionId == null || sessionId.isEmpty) return;
     final revision = payload['revision'];
     if (revision is! int) return;
     if (type == 'session.info') {
-      _revisions[sessionId] = revision;
-    } else if (type == 'session.updated' &&
-        (payload['session_id'] ?? sessionId) == sessionId) {
-      _raise(sessionId, revision);
+      _note(0, true, sessionId, revision, raiseOnly: false);
+    } else if (type == 'session.updated') {
+      _note(
+        1,
+        (payload['session_id'] ?? sessionId) == sessionId,
+        sessionId,
+        revision,
+        raiseOnly: true,
+      );
     }
   }
 
@@ -128,9 +200,9 @@ class CanonicalSessionRevisions {
     final revision = result['revision'];
     if (sessionId is! String || sessionId.isEmpty || revision is! int) return;
     if (method == 'session.mutate') {
-      _raise(sessionId, revision);
+      _note(2, true, sessionId, revision, raiseOnly: true);
     } else {
-      _revisions[sessionId] = revision;
+      _note(3, true, sessionId, revision, raiseOnly: false);
     }
   }
 
@@ -140,7 +212,9 @@ class CanonicalSessionRevisions {
     if (sessionId is! String || sessionId.isEmpty || data is! Map) return;
     if (!isFenceRefusal(data)) return;
     final revision = data['revision'];
-    if (revision is int) _raise(sessionId, revision);
+    if (revision is int) {
+      _note(4, true, sessionId, revision, raiseOnly: true);
+    }
   }
 
   void _raise(String sessionId, int revision) {
@@ -151,9 +225,17 @@ class CanonicalSessionRevisions {
 
 /// Whether an error's `data` is a fence refusal: nothing was written, and
 /// it names the owner's current fences.
-bool isFenceRefusal(Map<dynamic, dynamic> data) =>
-    data['reason'] == 'revision_conflict' ||
-    data['reason'] == 'stale_generation';
+bool isFenceRefusal(Map<dynamic, dynamic> data) {
+  final reason = data['reason'];
+  if (reason is String) {
+    try {
+      return rust_rp.fenceRefusalCode(reason: reason) == 1;
+    } catch (_) {
+      _rustRpFallbackInit();
+    }
+  }
+  return reason == 'revision_conflict' || reason == 'stale_generation';
+}
 
 /// The wire form of Desktop's `session.rewind`: a `session.mutate` with
 /// operation `rewind`, fenced by the session's revision and generation

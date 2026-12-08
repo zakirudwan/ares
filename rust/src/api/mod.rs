@@ -132,3 +132,4 @@ pub mod oauth_cue;
 pub mod history_quick;
 pub mod held_tree;
 pub mod capability_operational;
+pub mod rewind_profile;
