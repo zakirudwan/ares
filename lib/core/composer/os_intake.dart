@@ -13,16 +13,43 @@ import 'package:path_provider/path_provider.dart';
 import '../l10n/l10n.dart';
 import 'windows_clipboard_image.dart';
 
+import '../../src/rust/api/intake_reading.dart' as rust_ir;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustIrInitStarted = false;
+void _rustIrFallbackInit() {
+  if (_rustIrInitStarted) return;
+  _rustIrInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustIr<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustIrFallbackInit();
+    return null;
+  }
+}
+
 /// Desktop targets, where windows take OS drops and Cmd/Ctrl+V can carry
 /// files or an image. Mobile pastes images through the keyboard instead
 /// ([composerImageInsertion]).
-bool get composerDesktopIntake =>
-    !kIsWeb &&
-    const {
-      TargetPlatform.macOS,
-      TargetPlatform.windows,
-      TargetPlatform.linux,
-    }.contains(defaultTargetPlatform);
+bool get composerDesktopIntake {
+  final code = _rustIr(
+    () => rust_ir.intakeDesktopCode(
+      isWeb: kIsWeb,
+      platformIndex: defaultTargetPlatform.index,
+    ),
+  );
+  if (code != null) return code == 1;
+  return !kIsWeb &&
+      const {
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      }.contains(defaultTargetPlatform);
+}
 
 /// Image types a keyboard (or the clipboard) may insert into the composer.
 const kComposerImageMimeTypes = [
@@ -42,8 +69,11 @@ class OsIntakeFile {
   /// macOS security-scoped bookmark for a file outside the sandbox.
   final Uint8List? bookmark;
 
-  String get name =>
-      path.split(RegExp(r'[\\/]')).where((part) => part.isNotEmpty).last;
+  String get name {
+    final plan = _rustIr(() => rust_ir.intakeFileNamePlan(path: path));
+    if (plan != null && plan.isNotEmpty) return plan.first;
+    return path.split(RegExp(r'[\\/]')).where((part) => part.isNotEmpty).last;
+  }
 }
 
 /// Files or an image on the clipboard, besides text.
@@ -66,10 +96,15 @@ Future<ClipboardAttachment?> readClipboardAttachment() async {
   if (!composerDesktopIntake) return null;
   try {
     final files = await Pasteboard.files();
-    final usable = [
-      for (final path in files)
-        if (path.trim().isNotEmpty) path,
-    ];
+    final rustUsable = _rustIr(() => rust_ir.intakeUsablePaths(paths: files));
+    final usable =
+        (rustUsable != null &&
+            !(rustUsable.length == 1 && rustUsable.first == '-1'))
+        ? rustUsable
+        : [
+            for (final path in files)
+              if (path.trim().isNotEmpty) path,
+          ];
     if (usable.isNotEmpty) return ClipboardAttachment(files: usable);
   } catch (_) {}
   try {
@@ -93,12 +128,19 @@ Future<String> stageComposerImageBytes(
   Uint8List bytes, {
   String? mimeType,
 }) async {
-  final extension = switch (mimeType) {
-    'image/jpeg' => 'jpg',
-    'image/webp' => 'webp',
-    'image/gif' => 'gif',
-    _ => 'png',
-  };
+  final extension =
+      _rustIr(
+        () => rust_ir.intakeImageExtension(
+          hasMime: mimeType != null,
+          mime: mimeType ?? '',
+        ),
+      ) ??
+      switch (mimeType) {
+        'image/jpeg' => 'jpg',
+        'image/webp' => 'webp',
+        'image/gif' => 'gif',
+        _ => 'png',
+      };
   final root = await getTemporaryDirectory();
   final dir = Directory('${root.path}/composer-paste');
   await dir.create(recursive: true);

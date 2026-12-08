@@ -66,6 +66,7 @@ import 'api/image.dart';
 import 'api/image_format.dart';
 import 'api/insight_session.dart';
 import 'api/intake_pending.dart';
+import 'api/intake_reading.dart';
 import 'api/journal.dart';
 import 'api/kanban.dart';
 import 'api/keepalive_route.dart';

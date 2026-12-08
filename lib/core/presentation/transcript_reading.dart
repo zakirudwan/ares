@@ -4,6 +4,25 @@ import '../theme/hermes_theme.dart';
 import 'inline_embeds.dart';
 import 'reading_controls.dart';
 
+import '../../src/rust/api/intake_reading.dart' as rust_ir;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustIrInitStarted = false;
+void _rustIrFallbackInit() {
+  if (_rustIrInitStarted) return;
+  _rustIrInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustIr<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustIrFallbackInit();
+    return null;
+  }
+}
+
 /// Chat face for prose. Missing scope keeps the surrounding theme.
 TextStyle? chatTypeface(BuildContext context, TextStyle? style) {
   final family = ReadingControls.maybeOf(context)?.chatFont.family;
@@ -22,6 +41,15 @@ TextStyle terminalTypeface(BuildContext context, TextStyle style) {
 /// body text keeps the contrast the palette already measured.
 Color userBubbleFill(BuildContext context, Color color) {
   final opacity = ReadingControls.maybeOf(context)?.bubbleOpacity;
+  final code = _rustIr(
+    () => rust_ir.readingBubbleCode(
+      hasOpacity: opacity != null,
+      opacity: opacity ?? 0,
+    ),
+  );
+  if (code != null) {
+    return code == 1 ? color.withValues(alpha: opacity!) : color;
+  }
   if (opacity == null || opacity >= 1) return color;
   return color.withValues(alpha: opacity);
 }
@@ -91,7 +119,15 @@ abstract final class _ReactionStore {
     if (chat is! String) return _byOwner[chat] ??= <String, String>{};
     final bucket = _byName.remove(chat) ?? <String, String>{};
     _byName[chat] = bucket;
-    if (_byName.length > maxChats) _byName.remove(_byName.keys.first);
+    final evict = _rustIr(
+      () => rust_ir.readingReactionEvictCode(
+        chats: _byName.length,
+        maxChats: maxChats,
+      ),
+    );
+    if (evict != null ? evict == 1 : _byName.length > maxChats) {
+      _byName.remove(_byName.keys.first);
+    }
     return bucket;
   }
 }
@@ -131,7 +167,24 @@ class _MessageReactionState extends State<MessageReaction> {
             selected: selected == emoji,
             onSelected: (_) => setState(() {
               final next = selected == emoji ? null : emoji;
-              if (saved == null) {
+              final tap = _rustIr(
+                () => rust_ir.readingReactionTapCode(
+                  hasSaved: saved != null,
+                  selectedSame: selected == emoji,
+                ),
+              );
+              if (tap != null) {
+                switch (tap) {
+                  case 0:
+                    _local = null;
+                  case 1:
+                    _local = emoji;
+                  case 2:
+                    saved!.remove(id);
+                  default:
+                    saved![id!] = emoji;
+                }
+              } else if (saved == null) {
                 _local = next;
               } else if (next == null) {
                 saved.remove(id);
@@ -178,6 +231,21 @@ class _CelebrationHeartsState extends State<CelebrationHearts>
     final enabled =
         widget.play &&
         (ReadingControls.maybeOf(context)?.celebrationHearts ?? false);
+    final code = _rustIr(
+      () => rust_ir.readingCelebrationCode(
+        play: widget.play,
+        prefEnabled:
+            ReadingControls.maybeOf(context)?.celebrationHearts ?? false,
+        disableAnimations: MediaQuery.disableAnimationsOf(context),
+        animating: _clock.isAnimating,
+        value: _clock.value,
+      ),
+    );
+    if (code != null) {
+      if (code == 0) _clock.reset();
+      if (code == 2) _clock.forward();
+      return;
+    }
     if (!enabled) {
       _clock.reset();
       return;
@@ -209,10 +277,14 @@ class _CelebrationHeartsState extends State<CelebrationHearts>
         // when one is selected.
         builder: (context, _) => Icon(
           Icons.favorite,
-          size: 16 + 8 * (1 - _clock.value),
-          color: HermesTokens.of(
-            context,
-          ).danger.withValues(alpha: 1 - _clock.value),
+          size:
+              _rustIr(() => rust_ir.readingHeartSize(value: _clock.value)) ??
+              16 + 8 * (1 - _clock.value),
+          color: HermesTokens.of(context).danger.withValues(
+            alpha:
+                _rustIr(() => rust_ir.readingHeartAlpha(value: _clock.value)) ??
+                1 - _clock.value,
+          ),
         ),
       ),
     );

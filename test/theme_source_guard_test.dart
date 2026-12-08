@@ -44,7 +44,9 @@ void main() {
         // The user's own profile colours (#RRGGBB) and the black/white ink
         // that keeps text on them readable; not app branding.
         '? Color(0xff000000 | int.parse(s.substring(1), radix: 16))',
-        'bg.computeLuminance() > 0.179 ? Colors.black : Colors.white;',
+        '? Color(0xff000000 | plan[1])',
+        'if (code >= 0) return code == 1 ? Colors.black : Colors.white;',
+        'return bg.computeLuminance() > 0.179 ? Colors.black : Colors.white;',
         'c.primary.computeLuminance() > 0.179 ? Colors.black : Colors.white,',
       },
     };
