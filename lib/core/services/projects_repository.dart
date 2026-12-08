@@ -24,6 +24,17 @@ import '../models/session.dart';
 import 'chat_space_store.dart';
 import 'project_folder_provisioner.dart';
 import 'projects_gateway_client.dart';
+import '../../src/rust/api/projects_signin.dart' as rust_ps;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int? _psCode(int Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
 
 /// Whether this gateway offers the native `projects.*` family.
 enum ProjectsSupport {
@@ -61,9 +72,25 @@ class ProjectsView {
 
   static const empty = ProjectsView();
 
-  bool get isEmpty => projects.isEmpty && archived.isEmpty;
+  bool get isEmpty {
+    final code = _psCode(
+      () => rust_ps.projectsViewEmptyCode(
+        projects: projects.length,
+        archived: archived.length,
+      ),
+    );
+    return code != null ? code == 1 : (projects.isEmpty && archived.isEmpty);
+  }
 
   HermesProject? get activeProject {
+    final index = _psCode(
+      () => rust_ps.projectsActiveIndex(
+        ids: [for (final p in projects) p.id],
+        activeId: activeId ?? '',
+        hasActive: activeId != null,
+      ),
+    );
+    if (index != null) return index >= 0 ? projects[index] : null;
     for (final project in projects) {
       if (project.id == activeId) return project;
     }
@@ -136,7 +163,17 @@ class SpaceMigrationResult {
   });
 
   /// Complete means every Project exists and every assigned chat moved.
-  bool get isComplete => failures.isEmpty && unlinkedSessions == 0;
+  bool get isComplete {
+    final code = _psCode(
+      () => rust_ps.migrationCompleteCode(
+        failures: failures.length,
+        unlinked: unlinkedSessions,
+      ),
+    );
+    return code != null
+        ? code == 1
+        : (failures.isEmpty && unlinkedSessions == 0);
+  }
 }
 
 /// A read-only description of what a Spaces migration *would* do.
@@ -147,10 +184,24 @@ class SpaceMigrationPlan {
 
   bool get isEmpty => entries.isEmpty;
 
+  List<int>? get _planCounts {
+    try {
+      RustLib.init().catchError((Object _) {});
+      final counts = rust_ps.migrationPlanCounts(
+        matched: [for (final e in entries) !e.needsCreation],
+        sessionCounts: [for (final e in entries) e.sessionCount],
+      );
+      return counts.length == 2 && counts[0] >= 0 ? counts : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   int get projectsToCreate =>
-      entries.where((entry) => entry.needsCreation).length;
+      _planCounts?[0] ?? entries.where((entry) => entry.needsCreation).length;
 
   int get sessionsToLink =>
+      _planCounts?[1] ??
       entries.fold(0, (total, entry) => total + entry.sessionCount);
 }
 

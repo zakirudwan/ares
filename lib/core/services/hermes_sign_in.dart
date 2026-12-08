@@ -27,6 +27,17 @@ import '../l10n/service_strings.dart';
 import '../models/client_certificate.dart';
 import 'gateway_headers.dart';
 import 'tls_client_factory.dart';
+import '../../src/rust/api/projects_signin.dart' as rust_ps;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int? _psCode(int Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
 
 /// Why an address isn't usable.
 enum GatewayUrlProblem { required, scheme, invalid, noHost }
@@ -64,7 +75,15 @@ class GatewayUrl {
   bool get isHttps => uri.scheme == 'https';
 
   /// The explicit port, or the scheme default.
-  int get port => uri.hasPort ? uri.port : (isHttps ? 443 : 80);
+  int get port =>
+      _psCode(
+        () => rust_ps.gatewayPortCode(
+          hasPort: uri.hasPort,
+          port: uri.hasPort ? uri.port : 0,
+          isHttps: isHttps,
+        ),
+      ) ??
+      (uri.hasPort ? uri.port : (isHttps ? 443 : 80));
 
   /// Path prefix (no trailing slash), '' at the root.
   String get pathPrefix {
@@ -89,7 +108,15 @@ class GatewayUrl {
 
   /// Plain http to a host that isn't on a private network: the password,
   /// session cookie and every message cross the internet readable.
-  bool get isExposed => !isHttps && !isPrivateHost(host);
+  bool get isExposed {
+    final code = _psCode(
+      () => rust_ps.gatewayExposedCode(
+        isHttps: isHttps,
+        isPrivate: isPrivateHost(host),
+      ),
+    );
+    return code != null ? code == 1 : (!isHttps && !isPrivateHost(host));
+  }
 
   String resolve(String path) =>
       '$value/${path.startsWith('/') ? path.substring(1) : path}';
@@ -153,6 +180,12 @@ String canonicalGatewayKey(String baseUrl) =>
 /// Loopback, LAN and Tailscale (100.64.0.0/10, MagicDNS `.ts.net`) hosts,
 /// and local-only names.
 bool isPrivateHost(String host) {
+  final code = _psCode(() => rust_ps.privateHostCode(host: host));
+  if (code != null && code >= 0) return code == 1;
+  return _isPrivateHostDart(host);
+}
+
+bool _isPrivateHostDart(String host) {
   var name = host.toLowerCase().trim();
   if (name.startsWith('[')) name = name.substring(1);
   if (name.endsWith(']')) name = name.substring(0, name.length - 1);
