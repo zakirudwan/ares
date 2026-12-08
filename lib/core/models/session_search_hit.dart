@@ -1,4 +1,15 @@
+import '../../src/rust/api/retired_search.dart' as rust_search;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/session.dart';
+
+bool _rustSearchInitStarted = false;
+
+void _noteRustSearchFailure() {
+  if (!_rustSearchInitStarted) {
+    _rustSearchInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// One session returned by the dashboard's full-text search endpoint.
 ///
@@ -28,6 +39,16 @@ class SessionSearchHit {
   /// must never crash the list on a sparse row.
   factory SessionSearchHit.fromJson(Map<String, dynamic> json) {
     final started = json['session_started'] ?? json['started_at'] ?? 0;
+    List<String>? textPlan;
+    try {
+      textPlan = rust_search.searchHitTextPlan(
+        snippet: (json['snippet'] as String?) ?? '',
+        role: (json['role'] as String?) ?? '',
+      );
+      if (textPlan.length != 2) textPlan = null;
+    } catch (_) {
+      _noteRustSearchFailure();
+    }
     return SessionSearchHit(
       session: Session.fromJson({
         ...json,
@@ -36,10 +57,12 @@ class SessionSearchHit {
         // the session list model expects `id`.
         'id': json['session_id'] ?? json['id'] ?? '',
       }),
-      snippet: (json['snippet'] as String?)?.trim() ?? '',
-      role: (json['role'] as String?)?.trim().isEmpty == false
-          ? (json['role'] as String).trim()
-          : null,
+      snippet: textPlan?[0] ?? (json['snippet'] as String?)?.trim() ?? '',
+      role: textPlan != null
+          ? (textPlan[1].isEmpty ? null : textPlan[1])
+          : ((json['role'] as String?)?.trim().isEmpty == false
+                ? (json['role'] as String).trim()
+                : null),
     );
   }
 }
