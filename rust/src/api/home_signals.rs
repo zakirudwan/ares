@@ -8,8 +8,8 @@
 
 use std::collections::HashMap;
 
-/// Plan encoding: `["A<count>", session_id, reason_code, ...,
-/// "R<count>", session_id, ...]`; reason 0 recovery failed,
+/// Plan encoding: `["A-count", session_id, reason_code, ...,
+/// "R-count", session_id, ...]`; reason 0 recovery failed,
 /// 1 waiting input, 2 last turn failed. Status codes follow the Dart
 /// enum order, -1 for null.
 #[allow(clippy::too_many_arguments)]

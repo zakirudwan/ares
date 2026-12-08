@@ -6,8 +6,8 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-/// Plan encoding: `["A<count>", session_id, reason_code, ...,
-/// "R<count>", session_id, ...]`; reason 0 recovery failed,
+/// Plan encoding: `["A-count", session_id, reason_code, ...,
+/// "R-count", session_id, ...]`; reason 0 recovery failed,
 /// 1 waiting input, 2 last turn failed. Status codes follow the Dart
 /// enum order, -1 for null.
 List<String> homeTurnSignalsPlan({

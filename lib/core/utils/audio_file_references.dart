@@ -1,9 +1,34 @@
+import '../../src/rust/api/audio_refs.dart' as rust_audio_refs;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'attachment_types.dart';
 import 'media_tags.dart';
+
+bool _rustAudioRefsInitStarted = false;
+
+void _noteRustAudioRefsFailure() {
+  if (!_rustAudioRefsInitStarted) {
+    _rustAudioRefsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Prompt `@file:` lines are gateway references, never client-local paths.
 /// Keep their full paths rather than reconstructing one from a display name.
 List<MediaTagRef> audioPromptFileRefs(String text) {
+  try {
+    final plan = rust_audio_refs.audioPromptFileRefsPlan(text: text);
+    if (plan.isEmpty || plan.first.isNotEmpty) {
+      return plan
+          .map((path) => MediaTagRef(path: path))
+          .toList(growable: false);
+    }
+  } catch (_) {
+    _noteRustAudioRefsFailure();
+  }
+  return _dartAudioPromptFileRefs(text);
+}
+
+List<MediaTagRef> _dartAudioPromptFileRefs(String text) {
   final refs = <String, MediaTagRef>{};
   for (final line in text.split('\n')) {
     final match = RegExp(r'^\s*@file:(\S.*)$').firstMatch(line);
