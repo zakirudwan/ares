@@ -1085,7 +1085,7 @@ class GatewayWakeWordController extends ChangeNotifier {
               epoch: _epoch,
             ),
           ) ??
-          (_epochCurrent(callEpoch) ? 1 : 0)) ==
+          (isOwnerCurrent && callEpoch == _epoch ? 1 : 0)) ==
       1;
 
   bool get _shouldPause =>
