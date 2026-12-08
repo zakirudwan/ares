@@ -5,10 +5,14 @@
 // `/reset`, `/stop` and `/model` are always offered when they match. Only
 // commands a send would run are listed (`NgSlashCatalog.resolve`), so the
 // box, the highlight and the send path agree.
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/models/slash_command.dart';
+import '../../src/rust/api/slash.dart' as rust_slash;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../../core/services/ws_client.dart';
 import 'nextgen_gateway.dart';
 import 'slash_catalog.dart';
@@ -299,6 +303,91 @@ typedef NgLocalCommandDescriptions = String Function(String name);
 /// first and Classic's fallback set (what a send would still run) follows
 /// when [fallback] says the catalogue is not merely on its way.
 List<NgSlashSuggestion> ngLocalSlashSuggestions(
+  String name,
+  NgSlashCatalog catalog, {
+  NgLocalCommandDescriptions? localDescription,
+  bool fallback = true,
+  int limit = 60,
+}) {
+  // Rust ranking (`rust/src/api/slash.rs`): Dart still decides which names
+  // resolve; Rust dedupes and orders prefix/alias/contains. Any native
+  // failure falls back to the Dart original below.
+  try {
+    final commands = catalog.commands;
+    final input = jsonEncode({
+      'query': name,
+      'limit': limit,
+      'rows': [
+        if (commands != null)
+          for (final command in commands)
+            {
+              'name': command.name,
+              'description': command.description,
+              'skill': command.category == 'Skills',
+              'resolvable': catalog.resolve(command.name) != null,
+            },
+        for (final local in kNgLocalSlashCommands)
+          {
+            'name': local,
+            'description': localDescription?.call(local) ?? '',
+            'skill': false,
+            'resolvable': catalog.resolve(local) != null,
+          },
+        if (commands == null && fallback)
+          for (final command in kSlashExecutableCommands)
+            {
+              'name': command,
+              'description': '',
+              'skill': false,
+              'resolvable': catalog.resolve(command) != null,
+            },
+      ],
+      'aliases': [
+        for (final MapEntry(key: alias, value: target)
+            in catalog.aliases.entries)
+          {
+            'alias': alias,
+            'target': target,
+            'description': catalog.resolve(alias)?.description ?? '',
+            'resolvable': catalog.resolve(alias) != null,
+          },
+      ],
+    });
+    final decoded = jsonDecode(
+      rust_slash.rankLocalSlashSuggestions(input: input),
+    );
+    if (decoded is List) {
+      return List.unmodifiable([
+        for (final entry in decoded)
+          if (entry is Map)
+            NgSlashSuggestion(
+              label: entry['label'] as String,
+              insert: entry['insert'] as String,
+              description: entry['description'] as String? ?? '',
+              kind: entry['kind'] == 'skill'
+                  ? NgSlashSuggestionKind.skill
+                  : NgSlashSuggestionKind.command,
+            ),
+      ]);
+    }
+  } catch (_) {
+    if (!_rustSlashInitStarted) {
+      _rustSlashInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+  }
+  return _ngLocalSlashSuggestionsDart(
+    name,
+    catalog,
+    localDescription: localDescription,
+    fallback: fallback,
+    limit: limit,
+  );
+}
+
+bool _rustSlashInitStarted = false;
+
+List<NgSlashSuggestion> _ngLocalSlashSuggestionsDart(
   String name,
   NgSlashCatalog catalog, {
   NgLocalCommandDescriptions? localDescription,

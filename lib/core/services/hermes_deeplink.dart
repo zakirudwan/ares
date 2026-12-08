@@ -13,8 +13,12 @@
 ///    no I/O and no side effects.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show ValueNotifier, immutable;
 import 'package:flutter/services.dart';
+import '../../src/rust/api/deeplink.dart' as rust_deeplink;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/provider_browser_oauth.dart';
 
 /// Allowlisted deep-link routes.
@@ -220,10 +224,62 @@ String? _sanitizePrefill(String? text) {
   return stripped.length > 4000 ? stripped.substring(0, 4000) : stripped;
 }
 
+bool _rustDeepLinkInitStarted = false;
+
 /// Parses and validates a `hermes://` URL. Returns `HermesDeepLink.ignore()`
 /// for anything that does not match a recognized route — it must never be
 /// acted on.
+///
+/// The Rust port (`rust/src/api/deeplink.rs`, same allowlists and rejection
+/// rules) answers when the native library is loaded; any failure falls back
+/// to the Dart original below.
 HermesDeepLink? parseHermesDeepLink(String? raw) {
+  try {
+    final decoded = jsonDecode(rust_deeplink.parseHermesDeepLink(raw: raw));
+    if (decoded is Map) {
+      final params = <String, String>{
+        if (decoded['params'] is Map)
+          for (final entry in (decoded['params'] as Map).entries)
+            entry.key.toString(): entry.value.toString(),
+      };
+      switch (decoded['kind']) {
+        case 'launch':
+          return const HermesDeepLink.launch();
+        case 'open':
+          return HermesDeepLink.open(
+            decoded['path'] as String,
+            prefill: decoded['prefill'] as String?,
+            params: params,
+          );
+        case 'settings':
+          return HermesDeepLink._(
+            kind: HermesDeepLinkKind.settings,
+            path: decoded['path'] as String,
+          );
+        case 'session':
+          return HermesDeepLink.session(
+            decoded['sessionId'] as String,
+            prefill: decoded['prefill'] as String?,
+          );
+        case 'install':
+          return HermesDeepLink.install(
+            target: decoded['installTarget'] as String,
+            identifier: decoded['installId'] as String,
+          );
+        case 'ignore':
+          return const HermesDeepLink.ignore();
+      }
+    }
+  } catch (_) {
+    if (!_rustDeepLinkInitStarted) {
+      _rustDeepLinkInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+  }
+  return _parseHermesDeepLinkDart(raw);
+}
+
+HermesDeepLink? _parseHermesDeepLinkDart(String? raw) {
   if (raw == null || raw.trim().isEmpty) return const HermesDeepLink.ignore();
   final text = raw.trim();
 
@@ -362,6 +418,18 @@ String describeHermesDeepLink(HermesDeepLink link) {
 /// never replaces what the user typed, and the same prefill is not added
 /// twice when the link is opened again.
 String appendComposerPrefill(String draft, String prefill) {
+  try {
+    return rust_deeplink.appendComposerPrefill(draft: draft, prefill: prefill);
+  } catch (_) {
+    if (!_rustDeepLinkInitStarted) {
+      _rustDeepLinkInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+  }
+  return _appendComposerPrefillDart(draft, prefill);
+}
+
+String _appendComposerPrefillDart(String draft, String prefill) {
   if (draft.trim().isEmpty) return prefill;
   final addition = prefill.trim();
   if (addition.isEmpty || draft.trimRight().endsWith(addition)) return draft;

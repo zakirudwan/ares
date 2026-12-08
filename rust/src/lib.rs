@@ -22,3 +22,11 @@ pub fn bench_extract_media(text: String) -> String {
 pub fn bench_parse_mermaid(source: String) -> String {
     api::mermaid::parse_mermaid(source)
 }
+
+pub fn bench_parse_deeplink(raw: Option<String>) -> String {
+    api::deeplink::parse_hermes_deep_link(raw)
+}
+
+pub fn bench_rank_slash(input: String) -> String {
+    api::slash::rank_local_slash_suggestions(input)
+}
