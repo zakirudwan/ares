@@ -9,6 +9,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
 import '../theme/hermes_theme.dart';
+import '../../src/rust/api/radio_quick.dart' as rust_rq;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+void _ensureRustRq() {
+  RustLib.init().catchError((Object _) {});
+}
 
 /// Only preset IDs are stored. Preferences cannot supply a URL to the player.
 enum AresRadioStation {
@@ -58,18 +64,34 @@ enum AresRadioStation {
   const AresRadioStation(this.id, this.label, this.provider, this.streamUrl);
 
   /// Every station's broadcaster, in list order: who a stream comes from.
-  static String get broadcasters =>
-      {for (final station in values) station.provider}.join(', ');
+  static String get broadcasters {
+    try {
+      _ensureRustRq();
+      return rust_rq.radioBroadcasters();
+    } catch (_) {
+      return {for (final station in values) station.provider}.join(', ');
+    }
+  }
 
   final String id;
   final String label;
   final String provider;
   final String streamUrl;
 
-  Uri? get _metadataEndpoint => switch (this) {
-    paradiseMain || paradiseMellow => null,
-    _ => Uri.parse(streamUrl).replace(path: '/status-json.xsl'),
-  };
+  Uri? get _metadataEndpoint {
+    bool hasEndpoint() {
+      try {
+        _ensureRustRq();
+        return rust_rq.radioMetadataCode(station: index) == 1;
+      } catch (_) {
+        return this != paradiseMain && this != paradiseMellow;
+      }
+    }
+
+    return hasEndpoint()
+        ? Uri.parse(streamUrl).replace(path: '/status-json.xsl')
+        : null;
+  }
 }
 
 enum AresRadioStatus { paused, connecting, playing, unavailable }
@@ -90,8 +112,33 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   }) {
     final storedPins = prefs.get('${_prefix}pins');
     final savedVolume = prefs.get('${_prefix}volume');
-    AresRadioStation? byId(Object? id) =>
-        AresRadioStation.values.where((s) => s.id == id).firstOrNull;
+    AresRadioStation? byId(Object? id) {
+      if (id is String) {
+        try {
+          _ensureRustRq();
+          final index = rust_rq.radioStationIndex(id: id);
+          return index < 0 ? null : AresRadioStation.values[index];
+        } catch (_) {
+          /* fall through to the Dart original */
+        }
+      }
+      return AresRadioStation.values.where((s) => s.id == id).firstOrNull;
+    }
+
+    double storedVolume() {
+      try {
+        _ensureRustRq();
+        return rust_rq.radioStoredVolume(
+          isNum: savedVolume is num,
+          value: savedVolume is num ? savedVolume.toDouble() : 0,
+        );
+      } catch (_) {
+        return savedVolume is num && savedVolume.isFinite
+            ? savedVolume.toDouble().clamp(0, 1).toDouble()
+            : 0.25;
+      }
+    }
+
     return AresRadio._(
       prefs,
       createPlayer,
@@ -99,9 +146,7 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
       prefs.get('${_prefix}enabled') == true,
       byId(prefs.get('${_prefix}station')) ?? AresRadioStation.chillsynth,
       {if (storedPins is List) ...storedPins.map(byId).nonNulls},
-      savedVolume is num && savedVolume.isFinite
-          ? savedVolume.toDouble().clamp(0, 1).toDouble()
-          : 0.25,
+      storedVolume(),
     );
   }
 
@@ -142,12 +187,32 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   double get volume => _volume;
   AresRadioStation get station => _station;
   AresRadioStatus get status => _status;
-  bool get active =>
-      status == AresRadioStatus.connecting || status == AresRadioStatus.playing;
+  bool get active {
+    try {
+      _ensureRustRq();
+      return rust_rq.radioActiveCode(status: status.index) == 1;
+    } catch (_) {
+      return status == AresRadioStatus.connecting ||
+          status == AresRadioStatus.playing;
+    }
+  }
+
   String? get nowPlaying => _track;
   bool isPinned(AresRadioStation station) => _pins.contains(station);
 
   List<AresRadioStation> search(String query) {
+    try {
+      _ensureRustRq();
+      final indices = rust_rq.radioSearchIndices(
+        query: query,
+        pins: [for (final pin in _pins) pin.index],
+      );
+      if (indices.length != 1 || indices.first >= 0) {
+        return [for (final index in indices) AresRadioStation.values[index]];
+      }
+    } catch (_) {
+      /* fall through to the Dart original */
+    }
     final text = query.trim().toLowerCase();
     return {..._pins, ...AresRadioStation.values}
         .where((s) => '${s.label} ${s.provider}'.toLowerCase().contains(text))
@@ -184,10 +249,24 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> setEnabled(bool value) async {
-    if (_closed || _enabled == value) return;
+    int plan() {
+      try {
+        _ensureRustRq();
+        return rust_rq.radioEnabledCode(
+          closed: _closed,
+          same: _enabled == value,
+          value: value,
+        );
+      } catch (_) {
+        return _closed || _enabled == value ? 0 : (value ? 2 : 1);
+      }
+    }
+
+    final code = plan();
+    if (code == 0) return;
     _enabled = value;
     final write = _save(() => _prefs.setBool('${_prefix}enabled', value));
-    if (!value) {
+    if (code == 1) {
       await pause();
     } else {
       notifyListeners();
@@ -207,11 +286,25 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> select(AresRadioStation value) async {
-    if (_closed || _station == value) return;
     final wasActive = active;
+    int plan() {
+      try {
+        _ensureRustRq();
+        return rust_rq.radioSelectCode(
+          closed: _closed,
+          same: _station == value,
+          wasActive: wasActive,
+        );
+      } catch (_) {
+        return _closed || _station == value ? 0 : (wasActive ? 1 : 2);
+      }
+    }
+
+    final code = plan();
+    if (code == 0) return;
     _station = value;
     final write = _save(() => _prefs.setString('${_prefix}station', value.id));
-    if (wasActive) {
+    if (code == 1) {
       await _start();
     } else {
       _status = AresRadioStatus.paused;
@@ -221,13 +314,34 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> next() {
+    try {
+      _ensureRustRq();
+      final index = rust_rq.radioNextIndex(
+        current: station.index,
+        pins: [for (final pin in _pins) pin.index],
+      );
+      if (index >= 0) return select(AresRadioStation.values[index]);
+    } catch (_) {
+      /* fall through to the Dart original */
+    }
     final queue = search('');
     return select(queue[(queue.indexOf(station) + 1) % queue.length]);
   }
 
   Future<void> setVolume(double value) async {
     if (_closed || !value.isFinite) return;
-    final level = value.clamp(0.0, 1.0).toDouble();
+    double clamped() {
+      try {
+        _ensureRustRq();
+        final level = rust_rq.radioClampVolume(value: value);
+        if (!level.isNaN) return level;
+      } catch (_) {
+        /* fall through to the Dart original */
+      }
+      return value.clamp(0.0, 1.0).toDouble();
+    }
+
+    final level = clamped();
     if (level == _volume) return;
     _volume = level;
     final write = _save(() => _prefs.setDouble('${_prefix}volume', level));
@@ -244,7 +358,21 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> play() async {
-    if (!_closed && enabled && !active) await _start();
+    bool allowed() {
+      try {
+        _ensureRustRq();
+        return rust_rq.radioPlayCode(
+              closed: _closed,
+              enabled: enabled,
+              active: active,
+            ) ==
+            1;
+      } catch (_) {
+        return !_closed && enabled && !active;
+      }
+    }
+
+    if (allowed()) await _start();
   }
 
   bool _current(int generation) => !_closed && _generation == generation;
@@ -336,27 +464,60 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached) {
+    bool mustPause() {
+      try {
+        _ensureRustRq();
+        return rust_rq.radioLifecycleCode(
+              paused: state == AppLifecycleState.paused,
+              hidden: state == AppLifecycleState.hidden,
+              detached: state == AppLifecycleState.detached,
+            ) ==
+            1;
+      } catch (_) {
+        return state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.detached;
+      }
+    }
+
+    if (mustPause()) {
       unawaited(pause());
     }
   }
 
   void _syncFeed() {
     final endpoint = station._metadataEndpoint;
-    if (_closed ||
-        _openSheets == 0 ||
-        status != AresRadioStatus.playing ||
-        endpoint == null) {
+    int plan() {
+      try {
+        _ensureRustRq();
+        return rust_rq.radioFeedCode(
+          closed: _closed,
+          openSheets: _openSheets,
+          status: status.index,
+          hasEndpoint: endpoint != null,
+          hasFeed: _feed != null,
+        );
+      } catch (_) {
+        if (_closed ||
+            _openSheets == 0 ||
+            status != AresRadioStatus.playing ||
+            endpoint == null) {
+          return 0;
+        }
+        return _feed != null ? 1 : 2;
+      }
+    }
+
+    final code = plan();
+    if (code == 0) {
       _feed?.close();
       _feed = null;
       _track = null;
       return;
     }
-    if (_feed != null) return;
+    if (code == 1) return;
     final feed = _feed = _MetadataFeed(
-      endpoint,
+      endpoint!,
       Uri.parse(station.streamUrl).path,
       _createMetadataClient,
       (track) {
@@ -391,9 +552,23 @@ String? _readCredit(Object? data, String mount) {
       continue;
     }
     String text(Object? value) => value is String ? value.trim() : '';
+    final metadata = source['metadata'];
+    try {
+      _ensureRustRq();
+      final plan = rust_rq.radioCreditPlan(
+        title: source['title'] is String ? source['title'] as String : '',
+        artist: source['artist'] is String ? source['artist'] as String : '',
+        metaArtist: metadata is Map && metadata['artist'] is String
+            ? metadata['artist'] as String
+            : '',
+      );
+      if (plan.first == '1') return plan[1];
+      if (plan.first == '0') continue;
+    } catch (_) {
+      /* fall through to the Dart original */
+    }
     final title = text(source['title']);
     if (title.isEmpty) continue;
-    final metadata = source['metadata'];
     final artist = text(source['artist']).isNotEmpty
         ? text(source['artist'])
         : text(metadata is Map ? metadata['artist'] : null);
@@ -440,12 +615,40 @@ class _MetadataFeed {
         ..followRedirects = false,
     );
     const limit = 256 * 1024;
-    if (response.statusCode != 200 || (response.contentLength ?? 0) > limit) {
+    bool readable() {
+      try {
+        _ensureRustRq();
+        return rust_rq.radioFetchCode(
+              status: response.statusCode,
+              contentLength: (response.contentLength ?? 0).toDouble(),
+            ) ==
+            1;
+      } catch (_) {
+        return response.statusCode == 200 &&
+            (response.contentLength ?? 0) <= limit;
+      }
+    }
+
+    if (!readable()) {
       return null;
     }
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in response.stream) {
-      if (_closed || bytes.length + chunk.length > limit) return null;
+      bool abort() {
+        try {
+          _ensureRustRq();
+          return rust_rq.radioChunkCode(
+                closed: _closed,
+                current: bytes.length.toDouble(),
+                chunk: chunk.length.toDouble(),
+              ) ==
+              1;
+        } catch (_) {
+          return _closed || bytes.length + chunk.length > limit;
+        }
+      }
+
+      if (abort()) return null;
       bytes.add(chunk);
     }
     return _readCredit(jsonDecode(utf8.decode(bytes.takeBytes())), mount);

@@ -150,3 +150,4 @@ pub mod capture_integration;
 pub mod discovery_search;
 pub mod auto_delegated;
 pub mod toast_tailnet_node;
+pub mod radio_quick;
