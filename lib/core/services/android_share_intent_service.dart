@@ -1,6 +1,31 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../../src/rust/api/android_share.dart' as rust_android_share;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustAndroidShareInitStarted = false;
+
+void _noteRustAndroidShareFailure() {
+  if (!_rustAndroidShareInitStarted) {
+    _rustAndroidShareInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+String? _rustShareText(String raw) {
+  try {
+    final plan = rust_android_share.shareTextPlan(raw: raw);
+    if (plan.length == 1 && plan.first != '-1') {
+      return plan.first.isEmpty ? null : plan.first;
+    }
+  } catch (_) {
+    _noteRustAndroidShareFailure();
+  }
+  final text = raw.trim();
+  return text.isEmpty ? null : text;
+}
+
 class AndroidSharedFile {
   final String path;
   final String name;
@@ -15,16 +40,56 @@ class AndroidSharedFile {
   });
 
   factory AndroidSharedFile.fromMap(Map<Object?, Object?> map) {
+    final byteLength = (map['byteLength'] as num?)?.toInt() ?? 0;
+    try {
+      final plan = rust_android_share.shareFilePlan(
+        path: map['path'] as String? ?? '',
+        name: map['name'] as String? ?? '',
+        mediaType: map['mediaType'] as String? ?? '',
+        hasMediaType: map['mediaType'] is String,
+        byteLength: byteLength.toDouble(),
+      );
+      if (plan.length == 3) {
+        return AndroidSharedFile(
+          path: plan[0],
+          name: plan[1],
+          mediaType: plan[2],
+          byteLength: byteLength,
+        );
+      }
+      if (plan.isEmpty) {
+        // Dropped by the caller's validity filter either way; keep
+        // the trimmed fields so direct callers see the same shape.
+        return AndroidSharedFile(
+          path: (map['path'] as String? ?? '').trim(),
+          name: (map['name'] as String? ?? '').trim(),
+          mediaType:
+              (map['mediaType'] as String? ?? 'application/octet-stream')
+                  .trim(),
+          byteLength: byteLength,
+        );
+      }
+    } catch (_) {
+      _noteRustAndroidShareFailure();
+    }
     return AndroidSharedFile(
       path: (map['path'] as String? ?? '').trim(),
       name: (map['name'] as String? ?? '').trim(),
       mediaType: (map['mediaType'] as String? ?? 'application/octet-stream')
           .trim(),
-      byteLength: (map['byteLength'] as num?)?.toInt() ?? 0,
+      byteLength: byteLength,
     );
   }
 
-  bool get isImage => mediaType.toLowerCase().startsWith('image/');
+  bool get isImage {
+    try {
+      final code = rust_android_share.shareIsImageCode(mediaType: mediaType);
+      if (code >= 0) return code == 1;
+    } catch (_) {
+      _noteRustAndroidShareFailure();
+    }
+    return mediaType.toLowerCase().startsWith('image/');
+  }
 }
 
 class AndroidSharePayload {
@@ -37,11 +102,11 @@ class AndroidSharePayload {
 
   factory AndroidSharePayload.fromPlatform(Object? raw) {
     if (raw is String) {
-      final text = raw.trim();
-      return AndroidSharePayload(text: text.isEmpty ? null : text);
+      return AndroidSharePayload(text: _rustShareText(raw));
     }
     if (raw is! Map) return const AndroidSharePayload();
-    final textValue = (raw['text'] as String?)?.trim();
+    final rawText = raw['text'] as String?;
+    final textValue = rawText == null ? null : _rustShareText(rawText);
     final rawFiles = raw['files'];
     final files = rawFiles is List
         ? rawFiles
@@ -62,7 +127,7 @@ class AndroidSharePayload {
               .toList(growable: false)
         : const <AndroidSharedFile>[];
     return AndroidSharePayload(
-      text: textValue == null || textValue.isEmpty ? null : textValue,
+      text: textValue,
       files: files,
     );
   }
@@ -99,7 +164,15 @@ class AndroidShareIntentService {
   }
 
   Future<void> _handleMethodCall(MethodCall call) async {
-    if (call.method == 'sharePayload' || call.method == 'shareText') {
+    int? methodCode;
+    try {
+      methodCode = rust_android_share.shareMethodCode(method: call.method);
+    } catch (_) {
+      _noteRustAndroidShareFailure();
+    }
+    if (methodCode == 1 ||
+        (methodCode == null &&
+            (call.method == 'sharePayload' || call.method == 'shareText'))) {
       _publish(call.arguments);
     }
   }

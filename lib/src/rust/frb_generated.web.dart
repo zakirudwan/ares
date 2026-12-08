@@ -10,6 +10,7 @@ import 'api/activity.dart';
 import 'api/adaptive_platform.dart';
 import 'api/ai_search_rewrite.dart';
 import 'api/android_prompt.dart';
+import 'api/android_share.dart';
 import 'api/approval.dart';
 import 'api/archive_approval.dart';
 import 'api/asset_projection.dart';
