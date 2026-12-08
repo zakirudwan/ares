@@ -9,7 +9,16 @@ import '../../core/services/dashboard_api_client.dart';
 import '../../core/services/desktop_gateway_client.dart';
 import '../../core/services/hermes_sign_in.dart';
 import '../../core/services/ws_client.dart';
+import '../../src/rust/api/catalog_check.dart' as rust_cc;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
+
+bool _rustCcInitStarted = false;
+void _rustCcFallbackInit() {
+  if (_rustCcInitStarted) return;
+  _rustCcInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 enum CheckStage { server, signIn, live }
 
@@ -34,16 +43,59 @@ class ConnectionReport {
   final Map<CheckStage, StageResult> results;
   const ConnectionReport(this.results);
 
-  CheckStage? get failedStage => CheckStage.values
-      .where((s) => results[s]?.outcome == CheckOutcome.failed)
-      .firstOrNull;
+  List<int> get _plan {
+    try {
+      final plan = rust_cc.checkReportPlan(
+        outcomes: [
+          for (final s in CheckStage.values) results[s]?.outcome.index ?? -1,
+        ],
+      );
+      if (plan.first == -2) throw StateError('decline');
+      return plan;
+    } catch (_) {
+      _rustCcFallbackInit();
+      rethrow;
+    }
+  }
 
-  bool get allPassed => CheckStage.values.every(
-    (s) => results[s]?.outcome == CheckOutcome.passed,
-  );
+  CheckStage? get failedStage {
+    try {
+      final failed = _plan.first;
+      return failed < 0 ? null : CheckStage.values[failed];
+    } catch (_) {
+      return CheckStage.values
+          .where((s) => results[s]?.outcome == CheckOutcome.failed)
+          .firstOrNull;
+    }
+  }
+
+  bool get allPassed {
+    try {
+      return _plan[1] == 1;
+    } catch (_) {
+      return CheckStage.values.every(
+        (s) => results[s]?.outcome == CheckOutcome.passed,
+      );
+    }
+  }
 }
 
 String _fixFor(GatewayUrl url) {
+  try {
+    final code = rust_cc.checkFixCode(
+      host: url.host,
+      isHttps: url.isHttps,
+      isPrivate: isPrivateHost(url.host),
+    );
+    return switch (code) {
+      0 => ngL.ng_check_that_tailscale_is_on_on,
+      1 => ngL.ng_check_the_address_and_that_the,
+      2 => ngL.ng_use_the_same_network_as_the,
+      _ => ngL.ng_check_the_address_vpn_or_tailscale,
+    };
+  } catch (_) {
+    _rustCcFallbackInit();
+  }
   if (url.host.endsWith('.ts.net') || url.host.startsWith('100.')) {
     return ngL.ng_check_that_tailscale_is_on_on;
   }

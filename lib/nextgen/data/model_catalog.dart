@@ -4,7 +4,16 @@
 // addresses and key names in those payloads are never kept, so nothing on
 // the page can show one.
 import '../../core/services/main_model_route.dart';
+import '../../src/rust/api/catalog_check.dart' as rust_cc;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
+
+bool _rustCcInitStarted = false;
+void _rustCcFallbackInit() {
+  if (_rustCcInitStarted) return;
+  _rustCcInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 /// Prices as the gateway formats them: `$3.00`, `free`, or empty when unknown.
 class NgModelPrice {
@@ -24,6 +33,27 @@ class NgModelPrice {
 
   static NgModelPrice? parse(Object? raw) {
     if (raw is! Map) return null;
+    try {
+      final plan = rust_cc.catalogPricePlan(
+        hasInput: raw['input'] is String,
+        input: raw['input'] is String ? raw['input'] as String : '',
+        hasOutput: raw['output'] is String,
+        output: raw['output'] is String ? raw['output'] as String : '',
+        hasCache: raw['cache'] is String,
+        cache: raw['cache'] is String ? raw['cache'] as String : '',
+        free: raw['free'] == true,
+      );
+      if (plan.first == '-1') throw StateError('decline');
+      if (plan.first == '0') return null;
+      return NgModelPrice(
+        input: plan[1],
+        output: plan[2],
+        cache: plan[3].isEmpty ? null : plan[3],
+        free: plan[4] == '1',
+      );
+    } catch (_) {
+      _rustCcFallbackInit();
+    }
     String text(Object? v) {
       final s = v is String ? v.trim() : '';
       return s == '?' ? '' : s;
@@ -83,10 +113,20 @@ class NgUsageWindow {
       if (row is Map && row['used_percent'] is num)
         NgUsageWindow(
           label: row['label'] is String ? row['label'] as String : '',
-          usedPercent: (row['used_percent'] as num).clamp(0, 100).toDouble(),
+          usedPercent: _usagePercent(row['used_percent'] as num),
           resetsAt: _time(row['resets_at']),
         ),
   ];
+}
+
+double _usagePercent(num value) {
+  try {
+    final percent = rust_cc.catalogUsagePercent(value: value.toDouble());
+    if (!percent.isNaN) return percent;
+  } catch (_) {
+    _rustCcFallbackInit();
+  }
+  return value.clamp(0, 100).toDouble();
 }
 
 /// One signed-in account of a provider that has several.
@@ -155,8 +195,18 @@ class NgModelCatalog {
   final List<NgCatalogProvider> providers;
 
   /// Providers a model can be assigned from.
-  Iterable<NgCatalogProvider> get assignable =>
-      providers.where((p) => !p.gatewayOnly && p.models.isNotEmpty);
+  Iterable<NgCatalogProvider> get assignable => providers.where((p) {
+    try {
+      return rust_cc.catalogAssignableCode(
+            gatewayOnly: p.gatewayOnly,
+            modelsLen: p.models.length,
+          ) ==
+          1;
+    } catch (_) {
+      _rustCcFallbackInit();
+      return !p.gatewayOnly && p.models.isNotEmpty;
+    }
+  });
 
   NgCatalogProvider? provider(String slug) {
     for (final p in providers) {
@@ -173,7 +223,18 @@ class NgModelCatalog {
   bool canAssign(String provider, String model) {
     final row = this.provider(provider);
     final entry = row?.model(model);
-    return row != null && !row.gatewayOnly && entry != null && !entry.locked;
+    try {
+      return rust_cc.catalogCanAssignCode(
+            rowExists: row != null,
+            gatewayOnly: row?.gatewayOnly ?? false,
+            entryExists: entry != null,
+            locked: entry?.locked ?? false,
+          ) ==
+          1;
+    } catch (_) {
+      _rustCcFallbackInit();
+      return row != null && !row.gatewayOnly && entry != null && !entry.locked;
+    }
   }
 
   factory NgModelCatalog.fromOptions(Map<String, dynamic> data) {
@@ -183,12 +244,25 @@ class NgModelCatalog {
     final seen = <String>{};
     for (final row in rows) {
       if (row is! Map) continue;
-      final slug = row['slug'] is String
+      var slug = row['slug'] is String
           ? row['slug'] as String
           : row['id'] is String
           ? row['id'] as String
           : '';
-      if (slug.isEmpty || slug == 'auto' || !seen.add(slug)) continue;
+      try {
+        final plan = rust_cc.catalogSlugPlan(
+          hasSlug: row['slug'] is String,
+          slug: row['slug'] is String ? row['slug'] as String : '',
+          hasId: row['id'] is String,
+          id: row['id'] is String ? row['id'] as String : '',
+        );
+        if (plan.first == '0') continue;
+        slug = plan[1];
+      } catch (_) {
+        _rustCcFallbackInit();
+        if (slug.isEmpty || slug == 'auto') continue;
+      }
+      if (!seen.add(slug)) continue;
 
       final locked = {
         for (final m
@@ -214,12 +288,25 @@ class NgModelCatalog {
       final ids = <String>{};
       for (final m
           in row['models'] is List ? row['models'] as List : const []) {
-        final id = m is String
+        var id = m is String
             ? m
             : m is Map && m['id'] is String
             ? m['id'] as String
             : '';
-        if (id.isEmpty || !ids.add(id)) continue;
+        try {
+          final plan = rust_cc.catalogModelIdPlan(
+            hasString: m is String,
+            stringId: m is String ? m : '',
+            hasMapId: m is Map && m['id'] is String,
+            mapId: m is Map && m['id'] is String ? m['id'] as String : '',
+          );
+          if (plan.first == '0') continue;
+          id = plan[1];
+        } catch (_) {
+          _rustCcFallbackInit();
+          if (id.isEmpty) continue;
+        }
+        if (!ids.add(id)) continue;
         final cap = caps[id];
         final ownLimit = limitedModels.containsKey(id);
         models.add(
@@ -246,9 +333,7 @@ class NgModelCatalog {
           if (account is! Map) continue;
           accounts.add(
             NgUsageAccount(
-              label: account['label'] is String
-                  ? (account['label'] as String).trim()
-                  : '',
+              label: _trimmedOrEmpty(account['label']),
               state: account['state'] is String
                   ? account['state'] as String
                   : 'unknown',
@@ -259,22 +344,16 @@ class NgModelCatalog {
         }
       }
 
-      final name = row['name'] is String ? (row['name'] as String).trim() : '';
-      final warning = row['warning'] is String
-          ? (row['warning'] as String).trim()
-          : '';
+      final name = _providerName(row['name'], slug);
+      final warning = _trimmedOrEmpty(row['warning']);
       final total = row['total_models'];
       out.add(
         NgCatalogProvider(
           slug: slug,
-          name: name.isEmpty ? slug : name,
+          name: name,
           models: List.unmodifiable(models),
-          totalModels: total is int && total > models.length
-              ? total
-              : models.length,
-          gatewayOnly:
-              isUnnamedEndpointProvider(slug) ||
-              slug.trim().toLowerCase().startsWith('custom:'),
+          totalModels: _totalModels(total, models.length),
+          gatewayOnly: _gatewayOnly(slug),
           warning: warning.isEmpty ? null : warning,
           windows: usage is Map
               ? NgUsageWindow.parseAll(usage['windows'])
@@ -286,6 +365,66 @@ class NgModelCatalog {
       );
     }
     return NgModelCatalog(List.unmodifiable(out));
+  }
+}
+
+String _trimmedOrEmpty(Object? raw) {
+  try {
+    final plan = rust_cc.catalogTrimmedPlan(
+      hasValue: raw is String,
+      value: raw is String ? raw : '',
+    );
+    if (plan.first == '-1') throw StateError('decline');
+    return plan.first == '1' ? plan[1] : '';
+  } catch (_) {
+    _rustCcFallbackInit();
+    return raw is String ? raw.trim() : '';
+  }
+}
+
+String _providerName(Object? raw, String slug) {
+  try {
+    final plan = rust_cc.catalogNamePlan(
+      hasName: raw is String,
+      name: raw is String ? raw : '',
+      slug: slug,
+    );
+    if (plan.first == '-1') throw StateError('decline');
+    return plan[1];
+  } catch (_) {
+    _rustCcFallbackInit();
+    final name = raw is String ? raw.trim() : '';
+    return name.isEmpty ? slug : name;
+  }
+}
+
+int _totalModels(Object? total, int modelsLength) {
+  try {
+    final plan = rust_cc.catalogTotalModels(
+      hasTotal: total is int,
+      total: total is int ? total.toDouble() : 0,
+      modelsLen: modelsLength,
+    );
+    if (plan < 0) throw StateError('decline');
+    return plan.toInt();
+  } catch (_) {
+    _rustCcFallbackInit();
+    return total is int && total > modelsLength ? total : modelsLength;
+  }
+}
+
+bool _gatewayOnly(String slug) {
+  try {
+    final code = rust_cc.catalogGatewayOnlyCode(
+      unnamed: isUnnamedEndpointProvider(slug),
+      slug: slug,
+    );
+    if (code < 0) throw StateError('decline');
+    return code == 1;
+  } catch (_) {
+    _rustCcFallbackInit();
+    return isUnnamedEndpointProvider(slug) ||
+        slug.trim().toLowerCase().startsWith('custom:');
   }
 }
 
@@ -317,11 +456,31 @@ class NgMainModel {
   final bool? reasoning;
   final int? maxOutput;
 
-  bool get assigned => provider.isNotEmpty && model.isNotEmpty;
+  bool get assigned {
+    try {
+      return rust_cc.catalogAssignedCode(provider: provider, model: model) == 1;
+    } catch (_) {
+      _rustCcFallbackInit();
+      return provider.isNotEmpty && model.isNotEmpty;
+    }
+  }
 
   factory NgMainModel.fromInfo(Map<String, dynamic> info) {
     String text(String key) => info[key] is String ? info[key] as String : '';
-    int count(Object? v) => v is int && v > 0 ? v : 0;
+    int count(Object? v) {
+      try {
+        final plan = rust_cc.catalogCountPlan(
+          hasInt: v is int,
+          value: v is int ? v.toDouble() : 0,
+        );
+        if (plan < 0) throw StateError('decline');
+        return plan.toInt();
+      } catch (_) {
+        _rustCcFallbackInit();
+        return v is int && v > 0 ? v : 0;
+      }
+    }
+
     final caps = info['capabilities'] is Map
         ? info['capabilities'] as Map
         : const {};
@@ -378,7 +537,15 @@ class NgAuxTask {
   final String? effectiveModel;
 
   /// No model of its own.
-  bool get usesDefault => provider == 'auto' && model.isEmpty;
+  bool get usesDefault {
+    try {
+      return rust_cc.catalogAuxDefaultCode(provider: provider, model: model) ==
+          1;
+    } catch (_) {
+      _rustCcFallbackInit();
+      return provider == 'auto' && model.isEmpty;
+    }
+  }
 
   static List<NgAuxTask> parseAll(Map<String, dynamic> data) {
     final rows = data['tasks'];
@@ -389,20 +556,38 @@ class NgAuxTask {
       if (row is! Map) continue;
       final task = row['task'];
       if (task is! String || task.isEmpty || !seen.add(task)) continue;
-      String? text(Object? v) =>
-          v is String && v.trim().isNotEmpty ? v.trim() : null;
-      final provider = row['provider'] is String && row['provider'] != ''
+      String? text(Object? v) {
+        try {
+          final plan = rust_cc.catalogTrimmedPlan(
+            hasValue: v is String,
+            value: v is String ? v : '',
+          );
+          if (plan.first == '-1') throw StateError('decline');
+          return plan.first == '1' ? plan[1] : null;
+        } catch (_) {
+          _rustCcFallbackInit();
+          return v is String && v.trim().isNotEmpty ? v.trim() : null;
+        }
+      }
+
+      var provider = row['provider'] is String && row['provider'] != ''
           ? row['provider'] as String
           : 'auto';
+      try {
+        provider = rust_cc.catalogAuxProvider(
+          hasProvider: row['provider'] is String,
+          provider: row['provider'] is String ? row['provider'] as String : '',
+        );
+      } catch (_) {
+        _rustCcFallbackInit();
+      }
       final effective = row['effective'];
       out.add(
         NgAuxTask(
           task: task,
           provider: provider,
           model: row['model'] is String ? row['model'] as String : '',
-          endpoint:
-              (row['base_url'] ?? '') != '' ||
-              isUnnamedEndpointProvider(provider),
+          endpoint: _auxEndpoint(row['base_url'], provider),
           effortSupported: row.containsKey('reasoning_effort'),
           effort: text(row['reasoning_effort']),
           label: text(row['label']),
@@ -418,8 +603,32 @@ class NgAuxTask {
   }
 }
 
+bool _auxEndpoint(Object? baseUrl, String provider) {
+  try {
+    return rust_cc.catalogAuxEndpointCode(
+          hasBaseUrl: (baseUrl ?? '') != '',
+          unnamed: isUnnamedEndpointProvider(provider),
+        ) ==
+        1;
+  } catch (_) {
+    _rustCcFallbackInit();
+    return (baseUrl ?? '') != '' || isUnnamedEndpointProvider(provider);
+  }
+}
+
 /// `200000` as `200K`, `1048576` as `1.05M`.
 String ngTokenCount(int n) {
+  try {
+    final plan = rust_cc.catalogTokenCountPlan(n: n.toDouble());
+    if (plan.first == '-1') throw StateError('decline');
+    return switch (plan.first) {
+      '2' => ngL.ng_release_compact_millions(plan[1]),
+      '1' => ngL.ng_release_token_thousands(plan[1]),
+      _ => plan[1],
+    };
+  } catch (_) {
+    _rustCcFallbackInit();
+  }
   String trim(double v, int digits) {
     final s = v.toStringAsFixed(digits);
     return s.contains('.') ? s.replaceFirst(RegExp(r'\.?0+$'), '') : s;
