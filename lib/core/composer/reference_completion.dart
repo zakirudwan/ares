@@ -1,4 +1,6 @@
 import '../../l10n/app_localizations.dart';
+import '../../src/rust/api/reference_completion.dart' as rust_ref;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/service_strings.dart';
 
 const kReferenceKinds = ['file', 'folder', 'url', 'image', 'tool', 'git'];
@@ -50,7 +52,7 @@ class ReferenceChip {
 
 /// Local starter rows. A gateway listing replaces these once it arrives;
 /// an empty or failed listing does not invent paths.
-List<ReferenceSuggestion> starterSuggestions(
+List<ReferenceSuggestion> _starterSuggestionsOriginal(
   String query, {
   AppLocalizations? strings,
 }) {
@@ -86,18 +88,18 @@ List<ReferenceSuggestion> starterSuggestions(
 }
 
 /// `complete.path` word. A bare kind asks for that kind's listing.
-String pathCompletionWord(String query) {
+String _pathCompletionWordOriginal(String query) {
   if (kReferenceKinds.contains(query)) return '@$query:';
   return '@$query';
 }
 
-Map<String, dynamic> pathCompletionParams({
+Map<String, dynamic> _pathCompletionParamsOriginal({
   required String query,
   String? sessionId,
   String? cwd,
 }) {
   return {
-    'word': pathCompletionWord(query),
+    'word': _pathCompletionWordOriginal(query),
     if (sessionId != null && sessionId.isNotEmpty) 'session_id': sessionId,
     if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
   };
@@ -114,7 +116,7 @@ List<ReferenceSuggestion> parseReferenceCompletions(Object? result) {
     if (text is! String || text.trim().isEmpty) continue;
     final display = item['display'];
     final meta = item['meta'];
-    final classified = _classify(text.trim());
+    final classified = _classifyWired(text.trim());
     rows.add(
       ReferenceSuggestion(
         insert: text.trim(),
@@ -154,7 +156,7 @@ String _leaf(String value) {
   return parts.last;
 }
 
-List<ReferenceChip> referenceChips(String text) {
+List<ReferenceChip> _referenceChipsOriginal(String text) {
   final chips = <ReferenceChip>[];
   var index = 0;
   while (index < text.length) {
@@ -236,9 +238,141 @@ String _unquote(String value) {
   return value;
 }
 
-String removeChip(String text, ReferenceChip chip) {
+String _removeChipOriginal(String text, ReferenceChip chip) {
   final next = text.replaceRange(chip.start, chip.end, '');
   return next
       .replaceAll(RegExp(r'[ \t]{2,}'), ' ')
       .replaceAll('\n\n\n', '\n\n');
+}
+
+bool _rustRefInitStarted = false;
+
+void _noteRustRefFailure() {
+  if (!_rustRefInitStarted) {
+    _rustRefInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+List<ReferenceSuggestion> starterSuggestions(
+  String query, {
+  AppLocalizations? strings,
+}) {
+  try {
+    final plan = rust_ref.referenceStarterPlan(query: query);
+    if (plan.isEmpty || plan.first >= 0) {
+      final referenceMeta = _referenceMeta(strings ?? serviceStrings);
+      const all = [...kReferenceKinds, ...kSimpleReferences];
+      return [
+        for (final index in plan)
+          ReferenceSuggestion(
+            insert: index < kReferenceKinds.length
+                ? '@${all[index]}:'
+                : '@${all[index]}',
+            label: index < kReferenceKinds.length
+                ? '@${all[index]}:'
+                : '@${all[index]}',
+            meta: referenceMeta[all[index]] ?? '',
+            kind: all[index],
+          ),
+      ];
+    }
+  } catch (_) {
+    _noteRustRefFailure();
+  }
+  return _starterSuggestionsOriginal(query, strings: strings);
+}
+
+String pathCompletionWord(String query) {
+  try {
+    return rust_ref.referencePathWord(query: query);
+  } catch (_) {
+    _noteRustRefFailure();
+  }
+  return _pathCompletionWordOriginal(query);
+}
+
+Map<String, dynamic> pathCompletionParams({
+  required String query,
+  String? sessionId,
+  String? cwd,
+}) {
+  try {
+    final plan = rust_ref.referenceParamsPlan(
+      sessionId: sessionId ?? '',
+      cwd: cwd ?? '',
+    );
+    return {
+      'word': pathCompletionWord(query),
+      if (plan[0] == 1) 'session_id': sessionId,
+      if (plan[1] == 1) 'cwd': cwd,
+    };
+  } catch (_) {
+    _noteRustRefFailure();
+  }
+  return _pathCompletionParamsOriginal(
+    query: query,
+    sessionId: sessionId,
+    cwd: cwd,
+  );
+}
+
+ReferenceSuggestion _classifyWired(String text) {
+  try {
+    final plan = rust_ref.referenceClassifyPlan(text: text);
+    if (plan.length == 2) {
+      return ReferenceSuggestion(insert: text, label: plan[1], kind: plan[0]);
+    }
+  } catch (_) {
+    _noteRustRefFailure();
+  }
+  return _classify(text);
+}
+
+List<ReferenceChip> referenceChips(String text) {
+  try {
+    final plan = rust_ref.referenceChipsPlan(text: text);
+    if (plan.isEmpty || plan.first >= 0) {
+      const all = [...kReferenceKinds, ...kSimpleReferences];
+      final chips = <ReferenceChip>[];
+      for (var i = 0; i + 2 < plan.length; i += 3) {
+        final start = plan[i];
+        final end = plan[i + 1];
+        final kind = all[plan[i + 2]];
+        final value = plan[i + 2] >= kReferenceKinds.length
+            ? kind
+            : _unquote(text.substring(start + kind.length + 2, end));
+        chips.add(
+          ReferenceChip(
+            start: start,
+            end: end,
+            raw: text.substring(start, end),
+            kind: kind,
+            value: value,
+          ),
+        );
+      }
+      return chips;
+    }
+  } catch (_) {
+    _noteRustRefFailure();
+  }
+  return _referenceChipsOriginal(text);
+}
+
+String removeChip(String text, ReferenceChip chip) {
+  try {
+    final plan = rust_ref.referenceRemoveChipPlan(
+      text: text,
+      start: chip.start,
+      end: chip.end,
+    );
+    if (plan.length == 1 && plan.first.isNotEmpty) return plan.first;
+    if (plan.length == 1 && text.length == chip.end - chip.start) {
+      return plan.first;
+    }
+  } catch (_) {
+    _noteRustRefFailure();
+  }
+  return _removeChipOriginal(text, chip);
 }

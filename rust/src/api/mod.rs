@@ -112,3 +112,4 @@ pub mod fleet_update;
 pub mod workspace_discovery;
 pub mod notification_tailnet;
 pub mod render_provider;
+pub mod reference_completion;
