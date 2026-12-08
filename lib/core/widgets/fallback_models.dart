@@ -3,6 +3,25 @@ import '../l10n/l10n.dart';
 import '../models/fallback_config.dart';
 import '../services/connection_manager.dart';
 
+import '../../src/rust/api/fallback_speed.dart' as rust_fs;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustFsInitStarted = false;
+void _rustFsFallbackInit() {
+  if (_rustFsInitStarted) return;
+  _rustFsInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustFs<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustFsFallbackInit();
+    return null;
+  }
+}
+
 /// Draft-only editor. Saving replaces the complete ordered primary chain after
 /// validation; legacy fallbacks remain separately visible and untouched.
 class FallbackModels extends StatefulWidget {
@@ -47,15 +66,29 @@ class _FallbackModelsState extends State<FallbackModels> {
   @override
   void didUpdateWidget(covariant FallbackModels oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.client, widget.client) ||
-        oldWidget.authorityToken != widget.authorityToken) {
+    final update =
+        _rustFs(
+          () => rust_fs.fallbackUpdateCode(
+            clientSame: identical(oldWidget.client, widget.client),
+            authoritySame: oldWidget.authorityToken == widget.authorityToken,
+            refreshSame: oldWidget.refreshToken == widget.refreshToken,
+            saving: _saving,
+          ),
+        ) ??
+        (!identical(oldWidget.client, widget.client) ||
+                oldWidget.authorityToken != widget.authorityToken
+            ? 1
+            : oldWidget.refreshToken != widget.refreshToken && !_saving
+            ? 2
+            : 0);
+    if (update == 1) {
       _generation++;
       _config = null;
       _rows = [];
       _models = {};
       _saving = false;
       _reload();
-    } else if (oldWidget.refreshToken != widget.refreshToken && !_saving) {
+    } else if (update == 2) {
       _reload();
     }
   }
@@ -66,9 +99,31 @@ class _FallbackModelsState extends State<FallbackModels> {
     super.dispose();
   }
 
-  bool get _editable =>
-      widget.enabled && !_loading && !_saving && _config != null;
-  bool _current(int generation) => mounted && generation == _generation;
+  bool get _editable {
+    final code = _rustFs(
+      () => rust_fs.fallbackEditableCode(
+        enabled: widget.enabled,
+        loading: _loading,
+        saving: _saving,
+        hasConfig: _config != null,
+      ),
+    );
+    if (code != null) return code == 1;
+    return widget.enabled && !_loading && !_saving && _config != null;
+  }
+
+  bool _current(int generation) {
+    final code = _rustFs(
+      () => rust_fs.fallbackCurrentCode(
+        mounted: mounted,
+        generation: generation,
+        current: _generation,
+      ),
+    );
+    if (code != null) return code == 1;
+    return mounted && generation == _generation;
+  }
+
   void _reload() {
     _loadConfig();
     _loadOptions();
@@ -123,16 +178,31 @@ class _FallbackModelsState extends State<FallbackModels> {
       for (final provider in providers.whereType<Map>()) {
         final slug = provider['slug'] ?? provider['id'];
         final raw = provider['models'];
-        if (slug is! String ||
-            slug.isEmpty ||
-            raw is! List ||
-            {'auto', 'custom', 'local'}.contains(slug) ||
-            provider['is_user_defined'] == true ||
-            (provider['api_url'] ?? '') != '' ||
-            (provider['base_url'] ?? '') != '') {
+        final keep =
+            _rustFs(
+              () => rust_fs.fallbackProviderKeepCode(
+                slug: slug is String ? slug : '',
+                slugIsString: slug is String,
+                rawIsList: raw is List,
+                userDefined: provider['is_user_defined'] == true,
+                apiUrlBlocks: (provider['api_url'] ?? '') != '',
+                baseUrlBlocks: (provider['base_url'] ?? '') != '',
+              ),
+            ) ??
+            (slug is String &&
+                    slug.isNotEmpty &&
+                    raw is List &&
+                    !{'auto', 'custom', 'local'}.contains(slug) &&
+                    provider['is_user_defined'] != true &&
+                    (provider['api_url'] ?? '') == '' &&
+                    (provider['base_url'] ?? '') == ''
+                ? 1
+                : 0);
+        if (keep != 1) {
           continue;
         }
-        final ids = raw
+        final rawList = raw as List;
+        final extracted = rawList
             .map(
               (m) => m is String
                   ? m
@@ -140,10 +210,21 @@ class _FallbackModelsState extends State<FallbackModels> {
                   ? m['id']
                   : null,
             )
-            .whereType<String>()
-            .where((m) => m.trim().isNotEmpty)
-            .toSet()
             .toList();
+        final idsPlan = _rustFs(
+          () => rust_fs.fallbackModelIdsPlan(
+            ids: [for (final m in extracted) m is String ? m : ''],
+            present: [for (final m in extracted) m is String],
+          ),
+        );
+        final ids =
+            idsPlan != null && !(idsPlan.length == 1 && idsPlan.first == '-1')
+            ? idsPlan
+            : extracted
+                  .whereType<String>()
+                  .where((m) => m.trim().isNotEmpty)
+                  .toSet()
+                  .toList();
         if (ids.isNotEmpty) models[slug] = ids;
       }
       if (models.isEmpty) {
@@ -173,7 +254,18 @@ class _FallbackModelsState extends State<FallbackModels> {
   }
 
   Future<void> _save() async {
-    if (!_editable || _optionsLoading || _rows.any((e) => !e.complete)) return;
+    final saveGate =
+        _rustFs(
+          () => rust_fs.fallbackSaveCode(
+            editable: _editable,
+            optionsLoading: _optionsLoading,
+            anyIncomplete: _rows.any((e) => !e.complete),
+          ),
+        ) ??
+        (!_editable || _optionsLoading || _rows.any((e) => !e.complete)
+            ? 0
+            : 1);
+    if (saveGate != 1) return;
     final generation = _generation;
     final client = widget.client;
     final before = _config!;
@@ -226,7 +318,17 @@ class _FallbackModelsState extends State<FallbackModels> {
           Text(l10n.fallback_unavailable),
           TextButton(
             key: const ValueKey('fallback-retry'),
-            onPressed: widget.enabled && !_saving ? _loadConfig : null,
+            onPressed:
+                (_rustFs(
+                          () => rust_fs.fallbackRetryCode(
+                            enabled: widget.enabled,
+                            saving: _saving,
+                          ),
+                        ) ??
+                        (widget.enabled && !_saving ? 1 : 0)) ==
+                    1
+                ? _loadConfig
+                : null,
             child: Text(l10n.retry),
           ),
         ],
@@ -254,7 +356,19 @@ class _FallbackModelsState extends State<FallbackModels> {
           FilledButton.icon(
             key: const ValueKey('fallback-save'),
             onPressed:
-                _editable && !_optionsLoading && _rows.every((e) => e.complete)
+                (_rustFs(
+                          () => rust_fs.fallbackSaveButtonCode(
+                            editable: _editable,
+                            optionsLoading: _optionsLoading,
+                            allComplete: _rows.every((e) => e.complete),
+                          ),
+                        ) ??
+                        (_editable &&
+                                !_optionsLoading &&
+                                _rows.every((e) => e.complete)
+                            ? 1
+                            : 0)) ==
+                    1
                 ? _save
                 : null,
             icon: const Icon(Icons.save_outlined),
@@ -280,10 +394,24 @@ class _FallbackModelsState extends State<FallbackModels> {
   Widget _row(int index) {
     final entry = _rows[index];
     final l10n = context.l10n;
-    final readOnly =
-        entry.hasMetadata ||
-        (entry.provider.isNotEmpty && !_models.containsKey(entry.provider));
-    final pick = _editable && !_optionsLoading && !_optionsFailed && !readOnly;
+    final rowPlan = _rustFs(
+      () => rust_fs.fallbackRowPlan(
+        hasMetadata: entry.hasMetadata,
+        providerNonempty: entry.provider.isNotEmpty,
+        providerKnown: _models.containsKey(entry.provider),
+        editable: _editable,
+        optionsLoading: _optionsLoading,
+        optionsFailed: _optionsFailed,
+      ),
+    );
+    final readOnly = rowPlan != null
+        ? rowPlan[0] == 1
+        : entry.hasMetadata ||
+              (entry.provider.isNotEmpty &&
+                  !_models.containsKey(entry.provider));
+    final pick = rowPlan != null
+        ? rowPlan[1] == 1
+        : _editable && !_optionsLoading && !_optionsFailed && !readOnly;
     final providers = <String>{
       ..._models.keys,
       if (entry.provider.isNotEmpty) entry.provider,
@@ -292,6 +420,18 @@ class _FallbackModelsState extends State<FallbackModels> {
       ...?_models[entry.provider],
       if (entry.model.isNotEmpty) entry.model,
     };
+    final movePlan = _rustFs(
+      () => rust_fs.fallbackMovePlan(
+        editable: _editable,
+        index: index,
+        length: _rows.length,
+      ),
+    );
+    final canUp = movePlan != null ? movePlan[0] == 1 : _editable && index > 0;
+    final canDown = movePlan != null
+        ? movePlan[1] == 1
+        : _editable && index < _rows.length - 1;
+    final canDelete = movePlan != null ? movePlan[2] == 1 : _editable;
     return Card(
       key: ValueKey('fallback-row-$index'),
       child: Padding(
@@ -358,7 +498,7 @@ class _FallbackModelsState extends State<FallbackModels> {
                 IconButton(
                   key: ValueKey('fallback-up-$index'),
                   tooltip: l10n.fallback_move_up,
-                  onPressed: _editable && index > 0
+                  onPressed: canUp
                       ? () => _edit(() {
                           _rows.removeAt(index);
                           _rows.insert(index - 1, entry);
@@ -369,7 +509,7 @@ class _FallbackModelsState extends State<FallbackModels> {
                 IconButton(
                   key: ValueKey('fallback-down-$index'),
                   tooltip: l10n.fallback_move_down,
-                  onPressed: _editable && index < _rows.length - 1
+                  onPressed: canDown
                       ? () => _edit(() {
                           _rows.removeAt(index);
                           _rows.insert(index + 1, entry);
@@ -380,7 +520,7 @@ class _FallbackModelsState extends State<FallbackModels> {
                 IconButton(
                   key: ValueKey('fallback-delete-$index'),
                   tooltip: l10n.delete,
-                  onPressed: _editable
+                  onPressed: canDelete
                       ? () => _edit(() => _rows.removeAt(index))
                       : null,
                   icon: const Icon(Icons.delete_outline),

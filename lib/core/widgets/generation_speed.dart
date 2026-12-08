@@ -2,14 +2,39 @@ import 'package:flutter/material.dart';
 import '../composer/generation_speed.dart';
 import '../theme/hermes_theme.dart';
 
+import '../../src/rust/api/fallback_speed.dart' as rust_fs;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustFsInitStarted = false;
+void _rustFsFallbackInit() {
+  if (_rustFsInitStarted) return;
+  _rustFsInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustFs<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustFsFallbackInit();
+    return null;
+  }
+}
+
 class GenerationSpeedScope extends InheritedWidget {
   const GenerationSpeedScope({super.key, this.speed, required super.child});
   final GenerationSpeed? speed;
   static GenerationSpeed? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<GenerationSpeedScope>()?.speed;
   @override
-  bool updateShouldNotify(GenerationSpeedScope oldWidget) =>
-      !identical(speed, oldWidget.speed);
+  bool updateShouldNotify(GenerationSpeedScope oldWidget) {
+    final code = _rustFs(
+      () =>
+          rust_fs.speedNotifyCode(identical: identical(speed, oldWidget.speed)),
+    );
+    if (code != null) return code == 1;
+    return !identical(speed, oldWidget.speed);
+  }
 }
 
 class GenerationSpeedLabel extends StatelessWidget {
@@ -20,17 +45,33 @@ class GenerationSpeedLabel extends StatelessWidget {
     final current = speed?.live?.sample;
     final active = speed?.live != null && !speed!.live!.closed;
     final rate = active ? current?.rate : speed?.latest?.rate;
+    final labelPlan = _rustFs(
+      () => rust_fs.speedLabelPlan(
+        hasLive: speed?.live != null,
+        liveClosed: speed?.live?.closed ?? false,
+        hasCurrentSample: current != null,
+        currentRatePresent: current?.rate != null,
+        latestRatePresent: speed?.latest?.rate != null,
+      ),
+    );
+    final labelKind = labelPlan != null
+        ? labelPlan[0]
+        : rate == null
+        ? 0
+        : current != null
+        ? 1
+        : 2;
     final band = speedBand(rate);
     final color = rate == null
         ? Theme.of(context).colorScheme.onSurfaceVariant
         : HermesTokens.of(context).colorForGenerationSpeed(rate);
-    final label = rate == null
+    final label = labelKind == 0
         ? generationRateLabel(null)
-        : '${current != null ? 'Current' : 'Last'} ${generationRateLabel(rate)}';
+        : '${labelKind == 1 ? 'Current' : 'Last'} ${generationRateLabel(rate)}';
     final description =
-        '$label · $band. ${rate == null
+        '$label · $band. ${labelKind == 0
             ? 'Provider has not reported measured speed.'
-            : current != null
+            : labelKind == 1
             ? 'Actual cumulative native output tokens / local server generation elapsed time, including prompt processing. Not a hardware decode benchmark.'
             : 'Last completed API response, not live inference speed. Includes prompt processing and network time.'}';
     return Tooltip(
@@ -77,7 +118,18 @@ class GenerationSpeedBreakdown extends StatelessWidget {
       ),
       if (speed != null)
         Text(
-          speed?.live?.sample == null
+          (_rustFs(
+                        () => rust_fs.speedBreakdownCode(
+                          hasSpeed: speed != null,
+                          hasLiveSample: speed?.live?.sample != null,
+                        ),
+                      ) ??
+                      (speed == null
+                          ? 0
+                          : speed?.live?.sample != null
+                          ? 1
+                          : 2)) !=
+                  1
               ? 'Last completed response; not live. API time includes prompt processing and network, excludes time between calls.'
               : 'Current: actual native counters / local server elapsed time including prompt processing. Averages use completed API responses including network, not progress. Other providers may not supply live counters.',
           style: Theme.of(context).textTheme.bodySmall,
