@@ -1,10 +1,34 @@
 import 'package:flutter/material.dart';
 
+import '../../src/rust/api/render_provider.dart' as rust_render;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../theme/nextgen_theme.dart';
+
+bool _rustLogoInitStarted = false;
+
+void _noteRustLogoFailure() {
+  if (!_rustLogoInitStarted) {
+    _rustLogoInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Resolves catalog aliases to the bundled brand used by the wheel picker.
 /// Provider IDs stay untouched; this is presentation only.
 String providerLogoKey(String provider, [String? model]) {
+  try {
+    final key = rust_render.providerLogoKey(
+      provider: provider,
+      model: model ?? '',
+    );
+    if (key.isNotEmpty) return key;
+  } catch (_) {
+    _noteRustLogoFailure();
+  }
+  return _providerLogoKeyOriginal(provider, model);
+}
+
+String _providerLogoKeyOriginal(String provider, [String? model]) {
   final p = provider.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
   final m = (model ?? '').toLowerCase();
   bool hasAny(String value, List<String> values) => values.any(value.contains);
@@ -74,9 +98,15 @@ class NgProviderLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final key = providerLogoKey(provider, model);
-    final asset = key == 'hermes'
-        ? 'assets/icon/ares_mark_white.png'
-        : 'assets/providers/$key.png';
+    String asset;
+    try {
+      asset = rust_render.providerLogoAsset(key: key);
+    } catch (_) {
+      _noteRustLogoFailure();
+      asset = key == 'hermes'
+          ? 'assets/icon/ares_mark_white.png'
+          : 'assets/providers/$key.png';
+    }
     Widget image = Image.asset(
       asset,
       width: size,
@@ -89,7 +119,14 @@ class NgProviderLogo extends StatelessWidget {
         color: NgColors.of(context).text3,
       ),
     );
-    if (_monochromeLogos.contains(key)) {
+    bool monochrome;
+    try {
+      monochrome = rust_render.providerLogoMonochromeCode(key: key) == 1;
+    } catch (_) {
+      _noteRustLogoFailure();
+      monochrome = _monochromeLogos.contains(key);
+    }
+    if (monochrome) {
       image = ColorFiltered(
         colorFilter: ColorFilter.mode(
           NgColors.of(context).text,

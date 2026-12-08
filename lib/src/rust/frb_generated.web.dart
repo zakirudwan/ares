@@ -92,6 +92,7 @@ import 'api/receipt.dart';
 import 'api/recovery_operational.dart';
 import 'api/redaction.dart';
 import 'api/regenerate.dart';
+import 'api/render_provider.dart';
 import 'api/retention.dart';
 import 'api/retired_search.dart';
 import 'api/scope_keys.dart';
