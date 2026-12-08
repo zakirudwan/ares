@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/presentation_prefs.dart' as rust_prefs;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../theme/hermes_theme.dart';
 
 /// Device-wide appearance preferences, independent of gateway profiles.
@@ -16,6 +18,16 @@ class ThemePreferenceStore {
   /// Unknown IDs and incorrectly typed backup values are read non-destructively.
   HermesPalette readPalette() {
     final value = _preferences.get(paletteKey);
+    try {
+      final code = rust_prefs.themePaletteCode(
+        storage: value is String ? value : null,
+      );
+      if (code >= 0 && code < HermesPalette.values.length) {
+        return HermesPalette.values[code];
+      }
+    } catch (_) {
+      _noteRustPrefsFailure();
+    }
     return HermesPalette.values.firstWhere(
       (palette) => palette.name == value,
       orElse: () => HermesPalette.gold,
@@ -23,6 +35,18 @@ class ThemePreferenceStore {
   }
 
   ThemeMode readMode() {
+    try {
+      final value = _preferences.get(modeKey);
+      return switch (rust_prefs.themeModeCode(
+        storage: value is String ? value : null,
+      )) {
+        1 => ThemeMode.light,
+        2 => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+    } catch (_) {
+      _noteRustPrefsFailure();
+    }
     return switch (_preferences.get(modeKey)) {
       'light' => ThemeMode.light,
       'dark' => ThemeMode.dark,
@@ -78,5 +102,14 @@ class _ThemeWriteQueue {
     final result = _tail.then((_) => operation());
     _tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return result;
+  }
+}
+
+bool _rustPrefsInitStarted = false;
+
+void _noteRustPrefsFailure() {
+  if (!_rustPrefsInitStarted) {
+    _rustPrefsInitStarted = true;
+    RustLib.init().catchError((_) {});
   }
 }

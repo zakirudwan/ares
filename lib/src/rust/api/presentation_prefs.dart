@@ -33,3 +33,13 @@ double textSizeMultiplier({required int code}) => RustLib.instance.api
 /// Non-finite input declines -1.
 int textSizePercent({required double multiplier}) => RustLib.instance.api
     .crateApiPresentationPrefsTextSizePercent(multiplier: multiplier);
+
+/// Dart `ThemePreferenceStore.readPalette` index into
+/// HermesPalette.values; unknown or null is gold (0).
+int themePaletteCode({String? storage}) => RustLib.instance.api
+    .crateApiPresentationPrefsThemePaletteCode(storage: storage);
+
+/// Dart `ThemePreferenceStore.readMode`: 1 light, 2 dark,
+/// 0 system for anything else including null.
+int themeModeCode({String? storage}) => RustLib.instance.api
+    .crateApiPresentationPrefsThemeModeCode(storage: storage);
