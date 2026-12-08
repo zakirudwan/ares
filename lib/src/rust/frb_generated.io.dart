@@ -44,6 +44,7 @@ import 'api/slash.dart';
 import 'api/slug.dart';
 import 'api/speech.dart';
 import 'api/sse.dart';
+import 'api/tap_paste.dart';
 import 'api/transcript.dart';
 import 'api/voice_stop.dart';
 import 'api/workspace.dart';

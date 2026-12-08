@@ -1,6 +1,17 @@
 import 'package:flutter/foundation.dart';
 
+import '../../src/rust/api/tap_paste.dart' as rust_tap;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
+
+bool _rustTapInitStarted = false;
+
+void _noteRustTapFailure() {
+  if (!_rustTapInitStarted) {
+    _rustTapInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// What a notification tap's payload resolves to before any navigation.
 enum NotificationTapOutcome {
@@ -34,6 +45,41 @@ class NotificationTapResolution {
   /// payloads without any connection fall back to the last-used connection,
   /// or the only saved one.
   static NotificationTapResolution resolve({
+    required String? connectionId,
+    required List<SavedConnection> connections,
+    String? lastConnectionId,
+  }) {
+    try {
+      final plan = rust_tap.notificationTapPlan(
+        connectionId: connectionId,
+        ids: [for (final c in connections) c.id],
+        lastConnectionId: lastConnectionId,
+      );
+      if (plan.isNotEmpty && plan[0] >= 0) {
+        return switch (plan[0]) {
+          0 => NotificationTapResolution._(
+            NotificationTapOutcome.open,
+            connections[plan[1]],
+          ),
+          1 => const NotificationTapResolution._(
+            NotificationTapOutcome.connectionMissing,
+          ),
+          _ => const NotificationTapResolution._(
+            NotificationTapOutcome.noConnection,
+          ),
+        };
+      }
+    } catch (_) {
+      _noteRustTapFailure();
+    }
+    return _dartResolve(
+      connectionId: connectionId,
+      connections: connections,
+      lastConnectionId: lastConnectionId,
+    );
+  }
+
+  static NotificationTapResolution _dartResolve({
     required String? connectionId,
     required List<SavedConnection> connections,
     String? lastConnectionId,
