@@ -11,6 +11,17 @@ import 'package:share_plus/share_plus.dart';
 import '../utils/media_tags.dart';
 import 'connection_manager.dart' show DownloadSizeLimitException;
 import 'remote_files_client.dart';
+import '../../src/rust/api/voice_attachment.dart' as rust_va;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+T? _va<T>(T Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
 
 enum AttachmentFeedback {
   /// Over the in-memory preview budget; Save/Share can still stream it.
@@ -89,6 +100,18 @@ class AttachmentController extends ChangeNotifier {
   /// 0..1 while a large delivery streams to disk with a known length.
   double? get largeProgress {
     final received = _largeReceived, total = _largeTotal;
+    final plan = _va(
+      () => rust_va.attProgressPlan(
+        hasDownload: _largeDownload != null,
+        hasReceived: received != null,
+        received: (received ?? 0).toDouble(),
+        hasTotal: total != null,
+        total: (total ?? 0).toDouble(),
+      ),
+    );
+    if (plan != null && plan.isNotEmpty && plan.first >= 0) {
+      return plan.first == 1 ? plan[1] : null;
+    }
     if (_largeDownload == null || received == null) return null;
     if (total == null || total <= 0) return null;
     return (received / total).clamp(0.0, 1.0);
@@ -100,9 +123,28 @@ class AttachmentController extends ChangeNotifier {
   bool _current(int generation) => active && generation == _generation;
 
   Future<Uint8List?> ensureBytes() {
-    if (!active) return Future.value();
-    if (_bytes case final bytes?) return Future.value(bytes);
-    if (_download case final download?) return download.future;
+    final code =
+        _va(
+          () => rust_va.attEnsureCode(
+            active: active,
+            hasBytes: _bytes != null,
+            hasDownload: _download != null,
+          ),
+        ) ??
+        (!active
+            ? 0
+            : _bytes != null
+            ? 1
+            : _download != null
+            ? 2
+            : 3);
+    if (code == 0) return Future.value();
+    if (code == 1) {
+      if (_bytes case final bytes?) return Future.value(bytes);
+    }
+    if (code == 2) {
+      if (_download case final download?) return download.future;
+    }
     final download = Completer<Uint8List?>();
     _download = download;
     _feedback = null;
@@ -123,7 +165,14 @@ class AttachmentController extends ChangeNotifier {
       if (!_current(generation)) return;
       // The real client caps the streaming response. This second check also
       // protects previews/native rendering from custom data sources.
-      if (result.bytes.length > maxAttachmentDownloadBytes) {
+      if ((_va(
+                () => rust_va.attFetchResultCode(
+                  length: result.bytes.length.toDouble(),
+                  maxBytes: maxAttachmentDownloadBytes.toDouble(),
+                ),
+              ) ??
+              (result.bytes.length > maxAttachmentDownloadBytes ? 1 : 0)) ==
+          1) {
         _feedback = AttachmentFeedback.downloadedTooLarge;
       } else {
         bytes = _bytes = result.bytes;
@@ -131,9 +180,14 @@ class AttachmentController extends ChangeNotifier {
     } catch (error) {
       if (!_current(generation)) return;
       lastError = error;
-      _feedback = error is DownloadSizeLimitException
-          ? AttachmentFeedback.downloadedTooLarge
-          : AttachmentFeedback.downloadFailed;
+      _feedback =
+          AttachmentFeedback.values[_va(
+                () => rust_va.attErrorFeedbackCode(
+                  kind: 0,
+                  isSizeLimit: error is DownloadSizeLimitException,
+                ),
+              ) ??
+              (error is DownloadSizeLimitException ? 0 : 2)];
     } finally {
       if (client is RemoteFilesClient && identical(_activeClient, client)) {
         _activeClient = null;
@@ -149,12 +203,27 @@ class AttachmentController extends ChangeNotifier {
 
   /// The in-memory budget refused this delivery, but the source can stream it.
   bool _shouldStreamLarge() =>
-      _bytes == null &&
-      _feedback == AttachmentFeedback.downloadedTooLarge &&
-      lastError is DownloadSizeLimitException;
+      (_va(
+            () => rust_va.attShouldStreamCode(
+              hasBytes: _bytes != null,
+              feedbackIsTooLarge:
+                  _feedback == AttachmentFeedback.downloadedTooLarge,
+              errorIsSizeLimit: lastError is DownloadSizeLimitException,
+            ),
+          ) ??
+          ((_bytes == null &&
+                  _feedback == AttachmentFeedback.downloadedTooLarge &&
+                  lastError is DownloadSizeLimitException)
+              ? 1
+              : 0)) ==
+      1;
 
   Future<File?> _ensureLargeFile(int generation) {
-    if (_largeFile case final file?) return Future.value(file);
+    if ((_va(() => rust_va.attEnsureLargeCode(hasFile: _largeFile != null)) ??
+            (_largeFile != null ? 1 : 0)) ==
+        1) {
+      if (_largeFile case final file?) return Future.value(file);
+    }
     return _largeDownload ??= _streamLarge(generation);
   }
 
@@ -183,13 +252,29 @@ class AttachmentController extends ChangeNotifier {
           _largeReceived = received;
           _largeTotal = total;
           final now = DateTime.now();
-          if (now.difference(lastNotify).inMilliseconds >= 200) {
+          if ((_va(
+                    () => rust_va.attProgressNotifyCode(
+                      elapsedMs: now
+                          .difference(lastNotify)
+                          .inMilliseconds
+                          .toDouble(),
+                    ),
+                  ) ??
+                  (now.difference(lastNotify).inMilliseconds >= 200 ? 1 : 0)) ==
+              1) {
             lastNotify = now;
             notifyListeners();
           }
         },
       );
-      if (!_current(generation) || name == null) {
+      if ((_va(
+                () => rust_va.attStreamFinishCode(
+                  current: _current(generation),
+                  hasName: name != null,
+                ),
+              ) ??
+              ((!_current(generation) || name == null) ? 1 : 0)) ==
+          1) {
         await _deleteDirectory(directory);
         return null;
       }
@@ -199,9 +284,14 @@ class AttachmentController extends ChangeNotifier {
       if (directory != null) await _deleteDirectory(directory);
       if (!_current(generation)) return null;
       lastError = error;
-      _feedback = error is DownloadSizeLimitException
-          ? AttachmentFeedback.overPhoneLimit
-          : AttachmentFeedback.downloadFailed;
+      _feedback =
+          AttachmentFeedback.values[_va(
+                () => rust_va.attErrorFeedbackCode(
+                  kind: 1,
+                  isSizeLimit: error is DownloadSizeLimitException,
+                ),
+              ) ??
+              (error is DownloadSizeLimitException ? 1 : 2)];
       return null;
     } finally {
       if (client is RemoteFilesClient) client.close();
@@ -218,7 +308,16 @@ class AttachmentController extends ChangeNotifier {
     required String dialogTitle,
     bool Function()? isOwnerCurrent,
   }) async {
-    if (!_active || _acting) return;
+    if ((_va(
+              () => rust_va.attActionGateCode(
+                activeFlag: _active,
+                acting: _acting,
+              ),
+            ) ??
+            ((!_active || _acting) ? 0 : 1)) ==
+        0) {
+      return;
+    }
     final generation = _generation;
     bool current() => _current(generation) && (isOwnerCurrent?.call() ?? true);
     if (!current()) return;
@@ -234,9 +333,14 @@ class AttachmentController extends ChangeNotifier {
         if (!current() || file == null) return;
         final destination = await _fileSaveHandler(file: file, ref: ref);
         if (!current()) return;
-        _feedback = destination == null || destination.isEmpty
-            ? AttachmentFeedback.saveCancelled
-            : AttachmentFeedback.saved;
+        _feedback =
+            AttachmentFeedback.values[_va(
+                  () => rust_va.attSaveFeedbackCode(
+                    hasDestination: destination != null,
+                    destinationEmpty: destination?.isEmpty ?? false,
+                  ),
+                ) ??
+                (destination == null || destination.isEmpty ? 4 : 3)];
         return;
       }
       // file_picker 10.3.3 writes these bytes (including on mobile). It is NOT
@@ -248,9 +352,14 @@ class AttachmentController extends ChangeNotifier {
         bytes: bytes,
       );
       if (!current()) return;
-      _feedback = destination == null || destination.isEmpty
-          ? AttachmentFeedback.saveCancelled
-          : AttachmentFeedback.saved;
+      _feedback =
+          AttachmentFeedback.values[_va(
+                () => rust_va.attSaveFeedbackCode(
+                  hasDestination: destination != null,
+                  destinationEmpty: destination?.isEmpty ?? false,
+                ),
+              ) ??
+              (destination == null || destination.isEmpty ? 4 : 3)];
     } catch (error) {
       if (!current()) return;
       lastError = error;
@@ -264,7 +373,16 @@ class AttachmentController extends ChangeNotifier {
   }
 
   Future<void> share({bool Function()? isOwnerCurrent}) async {
-    if (!_active || _acting) return;
+    if ((_va(
+              () => rust_va.attActionGateCode(
+                activeFlag: _active,
+                acting: _acting,
+              ),
+            ) ??
+            ((!_active || _acting) ? 0 : 1)) ==
+        0) {
+      return;
+    }
     final generation = _generation;
     bool current() => _current(generation) && (isOwnerCurrent?.call() ?? true);
     if (!current()) return;
@@ -297,7 +415,11 @@ class AttachmentController extends ChangeNotifier {
 
   @override
   void dispose() {
-    if (!_active) return;
+    if ((_va(() => rust_va.attDisposeCode(activeFlag: _active)) ??
+            (_active ? 1 : 0)) ==
+        0) {
+      return;
+    }
     _active = false;
     _generation++;
     final client = _activeClient;
@@ -351,6 +473,8 @@ Future<void> shareAttachmentBytes({
 }
 
 String _safeFilename(String name) {
+  final rust = _va(() => rust_va.attSafeFilename(name: name));
+  if (rust != null) return rust;
   final safeName = name.replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_');
   return safeName.isEmpty || safeName == '.' || safeName == '..'
       ? 'attachment'
@@ -397,7 +521,15 @@ Future<String?> saveAttachmentFile({
 
 // Leave unmapped formats to share_plus's filename-based MIME inference; forcing
 // generic binary here would hide compatible image/audio share recipients.
-String? attachmentMimeType(String extension) => switch (extension) {
+String? attachmentMimeType(String extension) {
+  final plan = _va(() => rust_va.attMimePlan(extension_: extension));
+  if (plan != null && plan.isNotEmpty) {
+    return plan.first == '1' ? plan[1] : null;
+  }
+  return _attachmentMimeTypeDart(extension);
+}
+
+String? _attachmentMimeTypeDart(String extension) => switch (extension) {
   'png' => 'image/png',
   'jpg' || 'jpeg' => 'image/jpeg',
   'gif' => 'image/gif',

@@ -163,3 +163,4 @@ pub mod profile_fleet;
 pub mod kanban_bots;
 pub mod projects_signin;
 pub mod composer_commands;
+pub mod voice_attachment;

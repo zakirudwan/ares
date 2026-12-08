@@ -16,6 +16,7 @@ jobs:
   quality:
     name: Analyze & Test
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -107,7 +108,7 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          flutter test --no-pub -j2 --exclude-tags perf --reporter=expanded 2>&1 | tee test_output.txt
+          flutter test --no-pub -j1 --exclude-tags perf --reporter=expanded 2>&1 | tee test_output.txt
           flutter test --no-pub -j1 --reporter=expanded test/delivered_files_perf_test.dart test/transcript_redaction_gateway_test.dart 2>&1 | tee -a test_output.txt
 
       - name: Run Play distribution tests

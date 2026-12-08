@@ -159,6 +159,7 @@ import 'api/transcript.dart';
 import 'api/transcript_export.dart';
 import 'api/video_owner.dart';
 import 'api/video_playback.dart';
+import 'api/voice_attachment.dart';
 import 'api/voice_legal.dart';
 import 'api/voice_stop.dart';
 import 'api/wake_voice.dart';

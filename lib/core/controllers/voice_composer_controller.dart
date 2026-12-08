@@ -3,6 +3,17 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../services/voice_composer_adapter.dart';
+import '../../src/rust/api/voice_attachment.dart' as rust_va;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+T? _va<T>(T Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
 
 /// Owns a single dictation session and edits only its controlled replacement
 /// range. Recognition callbacks never have access to chat submission.
@@ -58,14 +69,30 @@ class VoiceComposerController extends ChangeNotifier {
   String? get status => _status;
 
   void clearPaused() {
-    if (_disposed || !_paused) return;
+    if ((_va(
+              () => rust_va.vcClearPausedCode(
+                disposed: _disposed,
+                paused: _paused,
+              ),
+            ) ??
+            ((_disposed || !_paused) ? 0 : 1)) ==
+        0) {
+      return;
+    }
     _paused = false;
     _notify();
   }
 
   Future<bool> initialize({bool requestPermission = false}) async {
     try {
-      if (!requestPermission && !await adapter.hasPermission) {
+      if ((_va(
+                    () => rust_va.vcInitGateCode(
+                      requestPermission: requestPermission,
+                    ),
+                  ) ??
+                  (requestPermission ? 1 : 0)) ==
+              0 &&
+          !await adapter.hasPermission) {
         _available = false;
         _status = null;
         _notify();
@@ -75,7 +102,12 @@ class VoiceComposerController extends ChangeNotifier {
         onStatus: _handleStatus,
         onError: _handleError,
       );
-      _status = _available ? null : 'Speech recognition is unavailable';
+      _status =
+          (_va(() => rust_va.vcInitStatusCode(available: _available)) ??
+                  (_available ? 0 : 1)) ==
+              0
+          ? null
+          : 'Speech recognition is unavailable';
     } catch (error) {
       _available = false;
       _status = 'Voice setup failed: $error';
@@ -85,7 +117,17 @@ class VoiceComposerController extends ChangeNotifier {
   }
 
   Future<bool> start({String? localeId}) {
-    if (_disposed || _listening || starting) return Future.value(false);
+    if ((_va(
+              () => rust_va.vcStartGateCode(
+                disposed: _disposed,
+                listening: _listening,
+                starting: starting,
+              ),
+            ) ??
+            ((_disposed || _listening || starting) ? 0 : 1)) ==
+        0) {
+      return Future.value(false);
+    }
     final generation = ++_generation;
     if (_paused) {
       _paused = false;
@@ -108,16 +150,46 @@ class VoiceComposerController extends ChangeNotifier {
         await pendingStop;
       } catch (_) {}
     }
-    if (_disposed || generation != _generation) return false;
+    if ((_va(
+              () => rust_va.vcCurrentCode(
+                disposed: _disposed,
+                generation: generation,
+                current: _generation,
+              ),
+            ) ??
+            ((_disposed || generation != _generation) ? 0 : 1)) ==
+        0) {
+      return false;
+    }
     final release = _release;
     if (release != null) {
       try {
         await release;
       } catch (_) {}
     }
-    if (_disposed || generation != _generation) return false;
+    if ((_va(
+              () => rust_va.vcCurrentCode(
+                disposed: _disposed,
+                generation: generation,
+                current: _generation,
+              ),
+            ) ??
+            ((_disposed || generation != _generation) ? 0 : 1)) ==
+        0) {
+      return false;
+    }
     if (!_available && !await initialize(requestPermission: true)) return false;
-    if (_disposed || generation != _generation) return false;
+    if ((_va(
+              () => rust_va.vcCurrentCode(
+                disposed: _disposed,
+                generation: generation,
+                current: _generation,
+              ),
+            ) ??
+            ((_disposed || generation != _generation) ? 0 : 1)) ==
+        0) {
+      return false;
+    }
 
     _startValue = textController.value;
     final insertion = _validSelectionOrEnd(_startValue!);
@@ -139,9 +211,25 @@ class VoiceComposerController extends ChangeNotifier {
         },
         localeId: localeId,
       );
-      return !_disposed && generation == _generation;
+      return (_va(
+                () => rust_va.vcCurrentCode(
+                  disposed: _disposed,
+                  generation: generation,
+                  current: _generation,
+                ),
+              ) ??
+              ((!_disposed && generation == _generation) ? 1 : 0)) ==
+          1;
     } catch (error) {
-      if (!_disposed && generation == _generation) {
+      if ((_va(
+                () => rust_va.vcCurrentCode(
+                  disposed: _disposed,
+                  generation: generation,
+                  current: _generation,
+                ),
+              ) ??
+              ((!_disposed && generation == _generation) ? 1 : 0)) ==
+          1) {
         _handleError(error.toString());
       }
       return false;
@@ -149,15 +237,26 @@ class VoiceComposerController extends ChangeNotifier {
   }
 
   Future<void> stop() {
-    if (_disposed) return Future.value();
-    if (!_listening) {
-      if (starting) {
-        return _revokePendingStart();
-      }
-      return Future.value();
-    }
+    final code =
+        _va(
+          () => rust_va.vcStopCode(
+            disposed: _disposed,
+            listening: _listening,
+            starting: starting,
+            hasPendingStop: _pendingStop != null,
+          ),
+        ) ??
+        (_disposed
+            ? 0
+            : !_listening
+            ? (starting ? 1 : 0)
+            : _pendingStop != null
+            ? 2
+            : 3);
+    if (code == 0) return Future.value();
+    if (code == 1) return _revokePendingStart();
     final inFlight = _pendingStop;
-    if (inFlight != null) return inFlight;
+    if (code == 2 && inFlight != null) return inFlight;
 
     final generation = _generation;
     final future = _stopActive(generation);
@@ -197,10 +296,28 @@ class VoiceComposerController extends ChangeNotifier {
     } catch (error) {
       stopError = error;
     } finally {
-      if (!_disposed && generation == _generation) {
+      final code =
+          _va(
+            () => rust_va.vcStopFinishCode(
+              disposed: _disposed,
+              generation: generation,
+              current: _generation,
+              listening: _listening,
+              acceptResults: _acceptResults,
+              hasError: stopError != null,
+            ),
+          ) ??
+          ((_disposed || generation != _generation)
+              ? 0
+              : (_listening || _acceptResults)
+              ? 1
+              : stopError != null
+              ? 2
+              : 0);
+      if (code != 0) {
         _stopping = false;
         _awaitingFinal = false;
-        if (_listening || _acceptResults) {
+        if (code == 1) {
           _acceptResults = false;
           _finishListening(status: stopError?.toString());
           _clearSession();
@@ -220,7 +337,17 @@ class VoiceComposerController extends ChangeNotifier {
     _pendingStop = null;
     _awaitingFinal = false;
     _cancelFinalDeadline();
-    final snapshot = _listening ? _startValue : null;
+    final snapshot =
+        (_va(
+                  () => rust_va.vcCancelSnapshotCode(
+                    listening: _listening,
+                    hasStartValue: _startValue != null,
+                  ),
+                ) ??
+                ((_listening && _startValue != null) ? 1 : 0)) ==
+            1
+        ? _startValue
+        : null;
     _finishListening(status: null);
     if (snapshot != null) textController.value = snapshot;
     _clearSession();
@@ -244,12 +371,35 @@ class VoiceComposerController extends ChangeNotifier {
   }
 
   void _handleResult({required String transcript, required bool isFinal}) {
-    if (_disposed || !_acceptResults) return;
+    if ((_va(
+              () => rust_va.vcResultGateCode(
+                disposed: _disposed,
+                acceptResults: _acceptResults,
+              ),
+            ) ??
+            ((_disposed || !_acceptResults) ? 0 : 1)) ==
+        0) {
+      return;
+    }
     final recognized = transcript.trim();
     if (recognized.isEmpty) {
-      if (isFinal) {
+      final emptyCode =
+          _va(
+            () => rust_va.vcEmptyResultCode(
+              disposed: _disposed,
+              acceptResults: _acceptResults,
+              isFinal: isFinal,
+              stopping: _stopping,
+            ),
+          ) ??
+          (!isFinal
+              ? 0
+              : _stopping
+              ? 1
+              : 2);
+      if (emptyCode != 0) {
         _cancelFinalDeadline();
-        if (_stopping) {
+        if (emptyCode == 1) {
           _acceptResults = false;
           return;
         }
@@ -267,11 +417,23 @@ class VoiceComposerController extends ChangeNotifier {
     final value = textController.value;
     var start = _replacementStart;
     var end = _replacementEnd;
-    if (start == null ||
-        end == null ||
-        start < 0 ||
-        end < start ||
-        end > value.text.length) {
+    if ((_va(
+              () => rust_va.vcRangeValidCode(
+                hasStart: start != null,
+                hasEnd: end != null,
+                start: start ?? 0,
+                end: end ?? 0,
+                textLength: value.text.length,
+              ),
+            ) ??
+            ((start == null ||
+                    end == null ||
+                    start < 0 ||
+                    end < start ||
+                    end > value.text.length)
+                ? 0
+                : 1)) ==
+        0) {
       final fallback = _validSelectionOrEnd(value);
       start = fallback.start;
       end = fallback.end;
@@ -279,16 +441,39 @@ class VoiceComposerController extends ChangeNotifier {
     }
 
     final leading =
-        _needsLeadingSeparator && !_isClosingPunctuation(recognized[0])
+        (_va(
+                  () => rust_va.vcSeparatorCode(
+                    needs: _needsLeadingSeparator,
+                    isPunctuation: _isClosingPunctuation(recognized[0]),
+                  ),
+                ) ??
+                ((_needsLeadingSeparator &&
+                        !_isClosingPunctuation(recognized[0]))
+                    ? 1
+                    : 0)) ==
+            1
         ? ' '
         : '';
     final trailing =
-        _needsTrailingSeparator &&
-            !_isOpeningPunctuation(recognized[recognized.length - 1])
+        (_va(
+                  () => rust_va.vcSeparatorCode(
+                    needs: _needsTrailingSeparator,
+                    isPunctuation: _isOpeningPunctuation(
+                      recognized[recognized.length - 1],
+                    ),
+                  ),
+                ) ??
+                ((_needsTrailingSeparator &&
+                        !_isOpeningPunctuation(
+                          recognized[recognized.length - 1],
+                        ))
+                    ? 1
+                    : 0)) ==
+            1
         ? ' '
         : '';
     final replacement = '$leading$recognized$trailing';
-    final updated = value.text.replaceRange(start, end, replacement);
+    final updated = value.text.replaceRange(start!, end!, replacement);
     final caret = start + leading.length + recognized.length;
     textController.value = value.copyWith(
       text: updated,
@@ -299,7 +484,9 @@ class VoiceComposerController extends ChangeNotifier {
     _replacementEnd = start + replacement.length;
     if (isFinal) {
       _cancelFinalDeadline();
-      if (_stopping) {
+      if ((_va(() => rust_va.vcFinalCode(stopping: _stopping)) ??
+              (_stopping ? 1 : 2)) ==
+          1) {
         _acceptResults = false;
         _status = 'Dictation ready to edit';
         _notify();
@@ -311,7 +498,14 @@ class VoiceComposerController extends ChangeNotifier {
       _clearSession();
       unawaited(_setRelease(_stopAdapterAfterFinal(generation)));
     } else {
-      if (!_awaitingFinal && !_stopping) {
+      if ((_va(
+                () => rust_va.vcPartialStatusCode(
+                  awaitingFinal: _awaitingFinal,
+                  stopping: _stopping,
+                ),
+              ) ??
+              ((!_awaitingFinal && !_stopping) ? 1 : 0)) ==
+          1) {
         _status = 'Listening';
       }
       _notify();
@@ -337,17 +531,39 @@ class VoiceComposerController extends ChangeNotifier {
   }
 
   void _handleStatus(String status) {
-    if (_disposed) return;
     final normalized = status.toLowerCase();
-    if (normalized == 'listening') {
-      if (!_acceptResults || _awaitingFinal || _stopping) return;
+    var code = _va(
+      () => rust_va.vcStatusCode(
+        status: status,
+        disposed: _disposed,
+        acceptResults: _acceptResults,
+        awaitingFinal: _awaitingFinal,
+        stopping: _stopping,
+        listening: _listening,
+      ),
+    );
+    if (code == null || code < 0) {
+      code = _disposed
+          ? 0
+          : normalized == 'listening'
+          ? ((!_acceptResults || _awaitingFinal || _stopping) ? 0 : 1)
+          : normalized == 'notlistening'
+          ? ((_stopping || !_listening || !_acceptResults || _awaitingFinal)
+                ? 0
+                : 2)
+          : (normalized == 'stopped' || normalized == 'canceled')
+          ? ((_stopping || !_listening) ? 0 : 3)
+          : normalized == 'done'
+          ? ((_stopping || !_listening) ? 0 : 4)
+          : 0;
+    }
+    if (code == 1) {
       _listening = true;
       _status = 'Listening';
       _notify();
       return;
     }
-    if (normalized == 'notlistening') {
-      if (_stopping || !_listening || !_acceptResults || _awaitingFinal) return;
+    if (code == 2) {
       _awaitingFinal = true;
       _elapsedTimer?.cancel();
       _elapsedTimer = null;
@@ -355,16 +571,14 @@ class VoiceComposerController extends ChangeNotifier {
       _notify();
       return;
     }
-    if (normalized == 'stopped' || normalized == 'canceled') {
-      if (_stopping || !_listening) return;
+    if (code == 3) {
       _cancelFinalDeadline();
       _acceptResults = false;
       _finishListening(status: null, paused: false);
       _clearSession();
       return;
     }
-    if (normalized == 'done') {
-      if (_stopping || !_listening) return;
+    if (code == 4) {
       _cancelFinalDeadline();
       final shouldPause = _receivedSpeech;
       _acceptResults = false;
@@ -374,7 +588,17 @@ class VoiceComposerController extends ChangeNotifier {
   }
 
   void _handleError(String message) {
-    if (_disposed || (!_listening && !_acceptResults)) return;
+    if ((_va(
+              () => rust_va.vcErrorCode(
+                disposed: _disposed,
+                listening: _listening,
+                acceptResults: _acceptResults,
+              ),
+            ) ??
+            ((_disposed || (!_listening && !_acceptResults)) ? 0 : 1)) ==
+        0) {
+      return;
+    }
     _cancelFinalDeadline();
     _acceptResults = false;
     _stopping = false;
@@ -383,7 +607,20 @@ class VoiceComposerController extends ChangeNotifier {
   }
 
   void _armFinalDeadline(int generation) {
-    if (_finalDeadlineTimer != null || _disposed || generation != _generation) {
+    if ((_va(
+              () => rust_va.vcDeadlineArmCode(
+                hasTimer: _finalDeadlineTimer != null,
+                disposed: _disposed,
+                generation: generation,
+                current: _generation,
+              ),
+            ) ??
+            ((_finalDeadlineTimer != null ||
+                    _disposed ||
+                    generation != _generation)
+                ? 0
+                : 1)) ==
+        0) {
       return;
     }
     _finalDeadlineTimer = Timer(
@@ -393,11 +630,24 @@ class VoiceComposerController extends ChangeNotifier {
   }
 
   void _onFinalDeadline(int generation) {
-    if (_disposed ||
-        generation != _generation ||
-        _stopping ||
-        !_listening ||
-        !_awaitingFinal) {
+    if ((_va(
+              () => rust_va.vcDeadlineFireCode(
+                disposed: _disposed,
+                generation: generation,
+                current: _generation,
+                stopping: _stopping,
+                listening: _listening,
+                awaitingFinal: _awaitingFinal,
+              ),
+            ) ??
+            ((_disposed ||
+                    generation != _generation ||
+                    _stopping ||
+                    !_listening ||
+                    !_awaitingFinal)
+                ? 0
+                : 1)) ==
+        0) {
       return;
     }
     _finalDeadlineTimer = null;
@@ -428,10 +678,21 @@ class VoiceComposerController extends ChangeNotifier {
 
   TextSelection _validSelectionOrEnd(TextEditingValue value) {
     final selection = value.selection;
-    if (selection.isValid &&
-        selection.start >= 0 &&
-        selection.end >= selection.start &&
-        selection.end <= value.text.length) {
+    if ((_va(
+              () => rust_va.vcSelectionValidCode(
+                isValid: selection.isValid,
+                start: selection.start,
+                end: selection.end,
+                textLength: value.text.length,
+              ),
+            ) ??
+            ((selection.isValid &&
+                    selection.start >= 0 &&
+                    selection.end >= selection.start &&
+                    selection.end <= value.text.length)
+                ? 1
+                : 0)) ==
+        1) {
       return selection;
     }
     return TextSelection.collapsed(offset: value.text.length);
@@ -440,18 +701,31 @@ class VoiceComposerController extends ChangeNotifier {
   void _configureReplacement(TextEditingValue value, TextSelection selection) {
     _replacementStart = selection.start;
     _replacementEnd = selection.end;
-    _needsLeadingSeparator =
+    final beforeNonEmpty =
         selection.start > 0 &&
         value.text
             .substring(selection.start - 1, selection.start)
             .trim()
             .isNotEmpty;
-    _needsTrailingSeparator =
+    final afterNonEmpty =
         selection.end < value.text.length &&
         value.text
             .substring(selection.end, selection.end + 1)
             .trim()
             .isNotEmpty;
+    final mask =
+        _va(
+          () => rust_va.vcConfigureCode(
+            start: selection.start,
+            end: selection.end,
+            textLength: value.text.length,
+            beforeNonEmpty: beforeNonEmpty,
+            afterNonEmpty: afterNonEmpty,
+          ),
+        ) ??
+        ((beforeNonEmpty ? 1 : 0) | (afterNonEmpty ? 2 : 0));
+    _needsLeadingSeparator = mask & 1 != 0;
+    _needsTrailingSeparator = mask & 2 != 0;
   }
 
   bool _isClosingPunctuation(String character) =>
@@ -463,7 +737,16 @@ class VoiceComposerController extends ChangeNotifier {
     _elapsedTimer?.cancel();
     _elapsed = Duration.zero;
     _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_disposed || !_listening) return;
+      if ((_va(
+                () => rust_va.vcTickCode(
+                  disposed: _disposed,
+                  listening: _listening,
+                ),
+              ) ??
+              ((_disposed || !_listening) ? 0 : 1)) ==
+          0) {
+        return;
+      }
       _elapsed += const Duration(seconds: 1);
       _notify();
     });
@@ -495,7 +778,11 @@ class VoiceComposerController extends ChangeNotifier {
 
   @override
   void dispose() {
-    if (_disposed) return;
+    if ((_va(() => rust_va.vcDisposeCode(disposed: _disposed)) ??
+            (_disposed ? 0 : 1)) ==
+        0) {
+      return;
+    }
     _disposed = true;
     ++_generation;
     _acceptResults = false;
