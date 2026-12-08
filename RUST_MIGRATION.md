@@ -154,3 +154,13 @@ fallback Dart original bila native gagal. Bench VM: strip teks ~12k
 karakter x1000 = 63 ms. Tes: cargo message_content 2/2, clippy bersih,
 flutter message_content 6/6 (jalur fallback; port Rust dicover golden
 cargo).
+
+## Barge-in echo guard (Rust)
+
+`rust/src/api/barge_echo.rs` memport `isLikelyEcho` untuk input ASCII
+(normalize, words, bigram ratio, opening echo, sliding window sama);
+non-ASCII mengembalikan `None` supaya Dart mempertahankan semantik
+Unicode-nya. Spoken >= 512 karakter ke Rust, fallback Dart original.
+Bench VM: transcript 22 char lawan spoken 2.610 char x1000 = 1,2 dtk
+(sliding window penuh, kasus terburuk tidak ada match). Tes: cargo
+barge_echo 1/1, clippy bersih, flutter barge_in lulus.

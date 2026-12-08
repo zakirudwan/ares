@@ -84,3 +84,7 @@ pub async fn bench_derive_backup_key(
 pub fn bench_strip_tool_result_text(text: String) -> String {
     api::message_content::strip_tool_result_text(text)
 }
+
+pub fn bench_is_likely_echo(transcript: String, spoken: String) -> Option<bool> {
+    api::barge_echo::is_likely_echo(transcript, spoken)
+}
