@@ -13,7 +13,7 @@ void main() {
     'real staging snapshots bounded audio bytes and removes only its owned directory',
     () async {
       final root = Directory(
-        Platform.environment['TMPDIR']!,
+        Platform.environment['TMPDIR'] ?? Directory.systemTemp.path,
       ).createTempSync('ares-audio-store-');
       addTearDown(() => root.deleteSync(recursive: true));
       final sentinel = File('${root.path}/unrelated')
@@ -51,7 +51,7 @@ void main() {
     'local composer snapshot refuses over-budget files without unbounded buffering',
     () async {
       final root = Directory(
-        Platform.environment['TMPDIR']!,
+        Platform.environment['TMPDIR'] ?? Directory.systemTemp.path,
       ).createTempSync('ares-audio-read-');
       addTearDown(() => root.deleteSync(recursive: true));
       final file = File('${root.path}/synthetic.bin');
