@@ -1,12 +1,37 @@
 /// Provider-reported subscription windows, never inferred from token analytics.
 library;
 
+import '../../src/rust/api/provider_usage.dart' as rust_usage;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustUsageInitStarted = false;
+
+void _noteRustUsageFailure() {
+  if (!_rustUsageInitStarted) {
+    _rustUsageInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// OpenAI API billing and Codex subscriptions are distinct provider identities.
-String? subscriptionUsageProvider(String providerId) => switch (providerId) {
-  'openai' || 'openai-codex' => 'openai-codex',
-  'anthropic' => 'anthropic',
-  _ => null,
-};
+String? subscriptionUsageProvider(String providerId) {
+  try {
+    return switch (rust_usage.subscriptionUsageProviderCode(
+      providerId: providerId,
+    )) {
+      1 => 'openai-codex',
+      2 => 'anthropic',
+      _ => null,
+    };
+  } catch (_) {
+    _noteRustUsageFailure();
+    return switch (providerId) {
+      'openai' || 'openai-codex' => 'openai-codex',
+      'anthropic' => 'anthropic',
+      _ => null,
+    };
+  }
+}
 
 class ProviderUsageWindow {
   final String label;
@@ -21,8 +46,17 @@ class ProviderUsageWindow {
     this.resetsAt,
   });
 
-  double? get remainingPercent =>
-      usedPercent == null ? null : 100 - usedPercent!;
+  double? get remainingPercent {
+    final used = usedPercent;
+    if (used == null) return null;
+    try {
+      return rust_usage.providerUsageRemainingPlan(usedPercent: used) ??
+          100 - used;
+    } catch (_) {
+      _noteRustUsageFailure();
+      return 100 - used;
+    }
+  }
 
   static ProviderUsageWindow? parse(dynamic value) {
     if (value is! Map) return null;
@@ -33,7 +67,7 @@ class ProviderUsageWindow {
       label: label,
       scope: _text(value['scope']),
       usedPercent: percent is num && percent.isFinite
-          ? percent.toDouble().clamp(0, 100)
+          ? _percentPlan(percent.toDouble())
           : null,
       resetsAt: _reset(value['resets_at']),
     );
@@ -149,3 +183,13 @@ DateTime? _reset(dynamic value) {
 List<ProviderUsageWindow> _windows(dynamic value) => value is List
     ? List.unmodifiable(value.map(ProviderUsageWindow.parse).nonNulls)
     : const [];
+
+double _percentPlan(double percent) {
+  try {
+    return rust_usage.providerUsagePercentPlan(percent: percent) ??
+        percent.clamp(0, 100);
+  } catch (_) {
+    _noteRustUsageFailure();
+    return percent.clamp(0, 100);
+  }
+}

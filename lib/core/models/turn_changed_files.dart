@@ -4,6 +4,27 @@ library;
 
 import 'dart:convert';
 
+import '../../src/rust/api/changed_files.dart' as rust_changed;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustChangedInitStarted = false;
+
+void _noteRustChangedFailure() {
+  if (!_rustChangedInitStarted) {
+    _rustChangedInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _isEditTool(String name) {
+  try {
+    return rust_changed.changedFileEditToolCode(name: name) == 1;
+  } catch (_) {
+    _noteRustChangedFailure();
+    return turnFileEditTools.contains(name);
+  }
+}
+
 const turnFileEditTools = {'edit_file', 'patch', 'write_file'};
 
 final class TurnChangedFile {
@@ -28,7 +49,7 @@ List<TurnChangedFile> changedFilesFromToolParts(
 ) {
   final byPath = <String, TurnChangedFile>{};
   for (final part in parts) {
-    if (part.running || part.failed || !turnFileEditTools.contains(part.name)) {
+    if (part.running || part.failed || !_isEditTool(part.name)) {
       continue;
     }
     final result = _asMap(part.result);
@@ -159,6 +180,12 @@ String? _editPath(Map<String, Object?> args, Map<String, Object?> result) {
 }
 
 (int, int) _diffStats(String diff) {
+  try {
+    final plan = rust_changed.changedFileDiffStats(diff: diff);
+    if (plan.length == 2) return (plan[0], plan[1]);
+  } catch (_) {
+    _noteRustChangedFailure();
+  }
   var added = 0;
   var removed = 0;
   for (final line in diff.split('\n')) {
@@ -172,6 +199,12 @@ String? _editPath(Map<String, Object?> args, Map<String, Object?> result) {
 }
 
 String _basename(String path) {
+  try {
+    final plan = rust_changed.changedFileBasenamePlan(path: path);
+    if (plan != null) return plan;
+  } catch (_) {
+    _noteRustChangedFailure();
+  }
   final normalized = path.replaceAll(r'\', '/').trim();
   final parts = normalized.split('/').where((part) => part.isNotEmpty);
   return parts.isEmpty ? normalized : parts.last;

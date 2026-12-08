@@ -81,3 +81,5 @@ pub mod preview_barrier;
 pub mod screen_pane;
 pub mod desktop_os;
 pub mod video_owner;
+pub mod changed_files;
+pub mod provider_usage;
