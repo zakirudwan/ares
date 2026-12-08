@@ -140,8 +140,75 @@ final _candidate = RegExp(
   caseSensitive: false,
 );
 
+/// Candidate needles grouped by first letter, mirroring [_candidate].
+/// A manual scan keeps megabytes of prose off the case-insensitive regex,
+/// whose alternation costs ~1s per 2 MiB on CI. False positives are fine
+/// (the rules then decide); every [_candidate] alternative is covered.
+const _candidateNeedles = <int, List<String>>{
+  0x61: ['authorization', 'aiza', 'akia', 'aq.'],
+  0x62: ['bearer', 'bb_live_'],
+  0x63: ['credential'],
+  0x64: ['dop_v1_', 'doo_v1_'],
+  0x65: ['exa_'],
+  0x66: ['fal_', 'fc-'],
+  0x67: ['gho_', 'ghu_', 'ghs_', 'ghr_', 'ghp_', 'github_pat_', 'gocspx-',
+      'glsa_', 'gaaaa', 'gsk_'],
+  0x68: ['hf_'],
+  0x6b: ['key'],
+  0x6e: ['npm_', 'ntn_'],
+  0x70: ['passw', 'private key', 'pypi-', 'pplx-'],
+  0x72: ['rk_live_', 'r8_'],
+  0x73: ['secret', 'sk-', 'sk_', 'sg.', 'syt_'],
+  0x74: ['token', 'tvly-'],
+  0x78: ['xox', 'xapp-', 'xai-'],
+  0x79: ['ya29.'],
+  0x31: ['1//0'],
+  0x3a: ['://'],
+};
+
+bool _hasCandidate(String input) {
+  final units = input.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    var c = units[i];
+    if (c > 0x7f) return _candidate.hasMatch(input);
+    if (c >= 0x41 && c <= 0x5a) c += 0x20;
+    // gl[a-z]+- (glpat-, gloas-, ...), not a fixed needle.
+    if (c == 0x67 && i + 2 < units.length) {
+      var j = i + 1;
+      var d = units[j];
+      if (d >= 0x41 && d <= 0x5a) d += 0x20;
+      if (d == 0x6c) {
+        j++;
+        while (j < units.length) {
+          var e = units[j];
+          if (e >= 0x41 && e <= 0x5a) e += 0x20;
+          if (e < 0x61 || e > 0x7a) break;
+          j++;
+        }
+        if (j > i + 2 && j < units.length && units[j] == 0x2d) return true;
+      }
+    }
+    final needles = _candidateNeedles[c];
+    if (needles == null) continue;
+    for (final needle in needles) {
+      if (i + needle.length > units.length) continue;
+      var matched = true;
+      for (var k = 1; k < needle.length; k++) {
+        var u = units[i + k];
+        if (u >= 0x41 && u <= 0x5a) u += 0x20;
+        if (u != needle.codeUnitAt(k)) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) return true;
+    }
+  }
+  return false;
+}
+
 String redactSecrets(String input) {
-  if (!_candidate.hasMatch(input)) return input;
+  if (!_hasCandidate(input)) return input;
   var out = input.replaceAll(_privateKey, redactedMark);
   out = out.replaceAll(_token, redactedMark);
   out = out.replaceAllMapped(_authorization, (match) {
