@@ -11,6 +11,17 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../src/rust/api/color_contrast.dart' as rust_contrast;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustContrastInitStarted = false;
+
+void _rustContrastFallbackInit() {
+  if (_rustContrastInitStarted) return;
+  _rustContrastInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
 /// Complete palettes, not accent-only overrides. Persist [name], never [index].
 /// Seeds identify the palette; accessible foregrounds use brightness-aware tones.
 enum HermesPalette {
@@ -767,6 +778,18 @@ abstract final class ImportedThemeSeeds {
 /// Whichever opaque black/white foreground has the higher WCAG contrast.
 /// Composite translucent backgrounds onto their actual surface before calling.
 Color foregroundFor(Color background) {
+  try {
+    return rust_contrast.foregroundCode(
+              r: background.r,
+              g: background.g,
+              b: background.b,
+            ) ==
+            0
+        ? Colors.black
+        : Colors.white;
+  } catch (_) {
+    _rustContrastFallbackInit();
+  }
   return contrastRatio(Colors.black, background) >=
           contrastRatio(Colors.white, background)
       ? Colors.black
@@ -777,6 +800,18 @@ Color foregroundFor(Color background) {
 /// Normal-size body, secondary, and accent text must all clear 4.5:1.
 /// Composite translucent colors onto their actual background before measuring.
 double contrastRatio(Color foreground, Color background) {
+  try {
+    return rust_contrast.contrastRatio(
+      fr: foreground.r,
+      fg: foreground.g,
+      fb: foreground.b,
+      br: background.r,
+      bg: background.g,
+      bb: background.b,
+    );
+  } catch (_) {
+    _rustContrastFallbackInit();
+  }
   final a = _relativeLuminance(foreground);
   final b = _relativeLuminance(background);
   final lighter = math.max(a, b);

@@ -125,3 +125,4 @@ pub mod model_search;
 pub mod slash_catalog;
 pub mod failure_rewind;
 pub mod push_root_scan;
+pub mod color_contrast;

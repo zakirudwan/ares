@@ -30,6 +30,7 @@ import 'api/chat_time.dart';
 import 'api/chat_timeline.dart';
 import 'api/clarify.dart';
 import 'api/clipboard_recall.dart';
+import 'api/color_contrast.dart';
 import 'api/companion_search.dart';
 import 'api/completion_tones.dart';
 import 'api/composer_snippet.dart';

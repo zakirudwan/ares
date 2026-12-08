@@ -4,6 +4,34 @@ import '../theme/hermes_theme.dart';
 import '../../nextgen/nextgen_preferences.dart';
 import '../../nextgen/theme/nextgen_theme.dart';
 import 'imported_theme.dart';
+import '../../src/rust/api/color_contrast.dart' as rust_contrast;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustPaletteInitStarted = false;
+
+void _rustPaletteFallbackInit() {
+  if (_rustPaletteInitStarted) return;
+  _rustPaletteInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+List<double> _rgb(Color color) => [color.r, color.g, color.b];
+
+List<double> _flat(List<Color> colors) => [
+  for (final color in colors) ..._rgb(color),
+];
+
+/// Applies a Rust 32-step search result: 0 keep, 1..32 lerp step,
+/// 33 target. Null declines to the Dart original (translucent colour
+/// or native library unavailable).
+Color? _applyStep(int? step, Color ink, Color target) {
+  if (step == null || step < 0) return null;
+  if (step == 0) return ink;
+  if (step >= 33) return target;
+  return Color.lerp(ink, target, step / 32)!;
+}
+
+bool _opaque(Color color) => color.a == 1;
 
 /// Builds the whole theme for a saved import, in the import's own brightness.
 ///
@@ -74,6 +102,21 @@ ThemeData _build(ImportedTheme imported, {required bool nextGen}) {
 /// Text has to clear 4.5:1 on every surface it is drawn on. A theme that
 /// falls short keeps its hue and moves toward black or white.
 Color _legible(Color ink, List<Color> surfaces) {
+  if (_opaque(ink) && surfaces.every(_opaque)) {
+    final target = foregroundFor(surfaces.first);
+    int? step;
+    try {
+      step = rust_contrast.legibleStep(
+        ink: _rgb(ink),
+        surfacesFlat: _flat(surfaces),
+        target: _rgb(target),
+      );
+    } catch (_) {
+      _rustPaletteFallbackInit();
+    }
+    final applied = _applyStep(step, ink, target);
+    if (applied != null) return applied;
+  }
   bool passes(Color color) =>
       surfaces.every((surface) => contrastRatio(color, surface) >= 4.5);
   if (passes(ink)) return ink;
@@ -106,6 +149,22 @@ const _statusWash = 0.16;
 /// its own badge wash over each plain surface. One that falls short keeps
 /// its hue and moves toward black or white.
 Color _readableStatus(Color ink, List<Color> plain, List<Color> tinted) {
+  if (_opaque(ink) && plain.every(_opaque) && tinted.every(_opaque)) {
+    final target = foregroundFor(plain.first);
+    int? step;
+    try {
+      step = rust_contrast.statusStep(
+        ink: _rgb(ink),
+        plainFlat: _flat(plain),
+        tintedFlat: _flat(tinted),
+        target: _rgb(target),
+      );
+    } catch (_) {
+      _rustPaletteFallbackInit();
+    }
+    final applied = _applyStep(step, ink, target);
+    if (applied != null) return applied;
+  }
   bool passes(Color color) => [
     ...plain,
     ...tinted,
@@ -125,6 +184,20 @@ Color _readableStatus(Color ink, List<Color> plain, List<Color> tinted) {
 /// black or white text clears 4.5:1 on it again, with some headroom.
 Color _hostable(Color surface, Color background) {
   final target = foregroundFor(background);
+  if (_opaque(surface) && _opaque(background)) {
+    int? step;
+    try {
+      step = rust_contrast.hostableStep(
+        surface: _rgb(surface),
+        background: _rgb(background),
+        target: _rgb(target),
+      );
+    } catch (_) {
+      _rustPaletteFallbackInit();
+    }
+    final applied = _applyStep(step, surface, background);
+    if (applied != null) return applied;
+  }
   if (contrastRatio(target, surface) >= 4.5) return surface;
   final goal = contrastRatio(target, background).clamp(4.5, 7.0);
   for (var step = 1; step <= 32; step++) {
@@ -154,6 +227,22 @@ final class _ReadableImport {
     // The accent is also text (links, selected rows, focused labels), so it
     // has to read on its own selection tint and the error wash as well.
     Color readableAccent(Color start, Color error) {
+      if (_opaque(start) && _opaque(error) && plain.every(_opaque)) {
+        final target = foregroundFor(background);
+        int? step;
+        try {
+          step = rust_contrast.accentStep(
+            start: _rgb(start),
+            error: _rgb(error),
+            plainFlat: _flat(plain),
+            target: _rgb(target),
+          );
+        } catch (_) {
+          _rustPaletteFallbackInit();
+        }
+        final applied = _applyStep(step, start, target);
+        if (applied != null) return applied;
+      }
       bool passes(Color accent) => [
         for (final surface in plain) ...[
           surface,
