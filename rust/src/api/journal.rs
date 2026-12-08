@@ -232,6 +232,85 @@ pub fn journal_compact_plan(
     Some(Value::Object(out).to_string())
 }
 
+
+fn integer_numbers_only(value: &Value) -> bool {
+    match value {
+        Value::Number(n) => n.is_i64() || n.is_u64(),
+        Value::Array(items) => items.iter().all(integer_numbers_only),
+        Value::Object(map) => map.values().all(integer_numbers_only),
+        _ => true,
+    }
+}
+
+/// Dart `_writeData` encode plan (journal writer slice): the schema
+/// envelope JSON, empty string when both lists are empty (Dart deletes
+/// the slot), or the string too_large past the byte cap. The secure
+/// storage write/read-back/rollback itself stays Dart, single writer.
+#[flutter_rust_bridge::frb(sync)]
+pub fn journal_encode_plan(
+    bindings_json: String,
+    entries_json: String,
+    schema: String,
+    max_encoded_bytes: i32,
+) -> Option<String> {
+    let bindings: Value = serde_json::from_str(&bindings_json).ok()?;
+    let entries: Value = serde_json::from_str(&entries_json).ok()?;
+    if !integer_numbers_only(&bindings) || !integer_numbers_only(&entries) {
+        return None;
+    }
+    let bindings = bindings.as_array()?;
+    let entries = entries.as_array()?;
+    if bindings.is_empty() && entries.is_empty() {
+        return Some(String::new());
+    }
+    let mut root = Map::new();
+    root.insert("schema".into(), Value::String(schema));
+    root.insert("bindings".into(), Value::Array(bindings.clone()));
+    root.insert("entries".into(), Value::Array(entries.clone()));
+    let encoded = Value::Object(root).to_string();
+    if encoded.len() > max_encoded_bytes.max(0) as usize {
+        return Some("too_large".into());
+    }
+    Some(encoded)
+}
+
+/// Dart `_readData` root validation plan: legacy_v3 flag as JSON, or the
+/// string invalid. Per-binding/entry decoding stays Dart.
+#[flutter_rust_bridge::frb(sync)]
+pub fn journal_read_root_plan(
+    encoded: String,
+    schema: String,
+    legacy_schema: String,
+    max_encoded_bytes: i32,
+    max_bindings: i32,
+    max_entries: i32,
+) -> Option<String> {
+    if encoded.len() > max_encoded_bytes.max(0) as usize {
+        return Some("invalid".into());
+    }
+    let Ok(decoded) = serde_json::from_str::<Value>(&encoded) else {
+        return Some("invalid".into());
+    };
+    let Some(root) = decoded.as_object() else {
+        return Some("invalid".into());
+    };
+    let legacy = root.get("schema").and_then(Value::as_str) == Some(legacy_schema.as_str());
+    let schema_ok = root.get("schema").and_then(Value::as_str) == Some(schema.as_str()) || legacy;
+    let bindings = root.get("bindings").and_then(Value::as_array);
+    let entries = root.get("entries").and_then(Value::as_array);
+    let (Some(bindings), Some(entries)) = (bindings, entries) else {
+        return Some("invalid".into());
+    };
+    if root.len() != 3
+        || !schema_ok
+        || bindings.len() > max_bindings.max(0) as usize
+        || entries.len() > max_entries.max(0) as usize
+    {
+        return Some("invalid".into());
+    }
+    Some(format!(r#"{{"legacy_v3":{legacy}}}"#))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,5 +392,21 @@ mod tests {
             r#"[{"id":"a","binding":"b","updated":1,"terminal":false,"ack":false,"failure":false},{"id":"c","binding":"b","updated":1,"terminal":false,"ack":false,"failure":false}]"#.into(),
             "[]".into(), "2000".into(), None, 64, 64, 86_400_000, 604_800_000,
         ), None);
+    }
+
+    #[test]
+    fn journal_writer_plans_match_dart() {
+        assert_eq!(journal_encode_plan("[]".into(), "[]".into(), "v4".into(), 1024).as_deref(), Some(""));
+        assert_eq!(
+            journal_encode_plan(r#"[{"id":"b"}]"#.into(), "[]".into(), "v4".into(), 1024).as_deref(),
+            Some(r#"{"schema":"v4","bindings":[{"id":"b"}],"entries":[]}"#)
+        );
+        assert_eq!(journal_encode_plan(r#"[{"id":"b"}]"#.into(), "[]".into(), "v4".into(), 4).as_deref(), Some("too_large"));
+        assert_eq!(journal_encode_plan(r#"[{"x":1.5}]"#.into(), "[]".into(), "v4".into(), 1024), None);
+        let root = r#"{"schema":"v3","bindings":[],"entries":[]}"#;
+        assert_eq!(journal_read_root_plan(root.into(), "v4".into(), "v3".into(), 1024, 64, 64).as_deref(), Some(r#"{"legacy_v3":true}"#));
+        assert_eq!(journal_read_root_plan(r#"{"schema":"v9","bindings":[],"entries":[]}"#.into(), "v4".into(), "v3".into(), 1024, 64, 64).as_deref(), Some("invalid"));
+        assert_eq!(journal_read_root_plan("[]".into(), "v4".into(), "v3".into(), 1024, 64, 64).as_deref(), Some("invalid"));
+        assert_eq!(journal_read_root_plan("not json".into(), "v4".into(), "v3".into(), 1024, 64, 64).as_deref(), Some("invalid"));
     }
 }

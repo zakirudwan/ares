@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bounded`
+// These functions are ignored because they are not marked as `pub`: `bounded`, `integer_numbers_only`
 
 /// Dart `_boundedIdentity` (256 UTF-16 units). None = Dart fallback.
 bool? journalBoundedIdentity({required String value}) =>
@@ -80,4 +80,38 @@ String? journalCompactPlan({
   maxBindings: maxBindings,
   terminalRetentionMs: terminalRetentionMs,
   activeRetentionMs: activeRetentionMs,
+);
+
+/// Dart `_writeData` encode plan (journal writer slice): the schema
+/// envelope JSON, empty string when both lists are empty (Dart deletes
+/// the slot), or the string too_large past the byte cap. The secure
+/// storage write/read-back/rollback itself stays Dart, single writer.
+String? journalEncodePlan({
+  required String bindingsJson,
+  required String entriesJson,
+  required String schema,
+  required int maxEncodedBytes,
+}) => RustLib.instance.api.crateApiJournalJournalEncodePlan(
+  bindingsJson: bindingsJson,
+  entriesJson: entriesJson,
+  schema: schema,
+  maxEncodedBytes: maxEncodedBytes,
+);
+
+/// Dart `_readData` root validation plan: legacy_v3 flag as JSON, or the
+/// string invalid. Per-binding/entry decoding stays Dart.
+String? journalReadRootPlan({
+  required String encoded,
+  required String schema,
+  required String legacySchema,
+  required int maxEncodedBytes,
+  required int maxBindings,
+  required int maxEntries,
+}) => RustLib.instance.api.crateApiJournalJournalReadRootPlan(
+  encoded: encoded,
+  schema: schema,
+  legacySchema: legacySchema,
+  maxEncodedBytes: maxEncodedBytes,
+  maxBindings: maxBindings,
+  maxEntries: maxEntries,
 );

@@ -622,22 +622,45 @@ class GatewayTurnJournal {
     try {
       final encoded = await _readCurrentAfterLegacyPurge();
       if (encoded == null) return _JournalData.empty();
-      if (utf8.encode(encoded).length > maxEncodedBytes) {
-        throw const GatewayTurnJournalException();
+      bool? legacyPlan;
+      try {
+        final plan = rust_journal.journalReadRootPlan(
+          encoded: encoded,
+          schema: schema,
+          legacySchema: compatibleLegacySchema,
+          maxEncodedBytes: maxEncodedBytes,
+          maxBindings: maxBindings,
+          maxEntries: maxEntries,
+        );
+        if (plan == 'invalid') {
+          throw const GatewayTurnJournalException();
+        }
+        if (plan != null) {
+          legacyPlan = (jsonDecode(plan) as Map)['legacy_v3'] == true;
+        }
+      } on GatewayTurnJournalException {
+        rethrow;
+      } catch (_) {
+        _noteRustJournalFailure();
       }
       final decoded = jsonDecode(encoded);
       if (decoded is! Map) throw const GatewayTurnJournalException();
       final root = Map<String, dynamic>.from(decoded);
-      final legacyV3 = root['schema'] == compatibleLegacySchema;
-      if (root.length != 3 ||
-          root['schema'] != schema && !legacyV3 ||
-          root['bindings'] is! List ||
-          root['entries'] is! List) {
-        throw const GatewayTurnJournalException();
+      final legacyV3 = legacyPlan ?? root['schema'] == compatibleLegacySchema;
+      if (legacyPlan == null) {
+        if (utf8.encode(encoded).length > maxEncodedBytes ||
+            root.length != 3 ||
+            root['schema'] != schema && !legacyV3 ||
+            root['bindings'] is! List ||
+            root['entries'] is! List) {
+          throw const GatewayTurnJournalException();
+        }
       }
       final rawBindings = root['bindings'] as List;
       final rawEntries = root['entries'] as List;
-      if (rawBindings.length > maxBindings || rawEntries.length > maxEntries) {
+      if (legacyPlan == null &&
+          (rawBindings.length > maxBindings ||
+              rawEntries.length > maxEntries)) {
         throw const GatewayTurnJournalException();
       }
       final bindings = <GatewayTurnJournalBinding>[];
@@ -837,17 +860,44 @@ class GatewayTurnJournal {
   }
 
   Future<void> _writeData(_JournalData data) async {
-    final encoded = data.bindings.isEmpty && data.entries.isEmpty
-        ? null
-        : jsonEncode(<String, Object>{
-            'schema': schema,
-            'bindings': data.bindings
-                .map((binding) => binding.toJson())
-                .toList(),
-            'entries': data.entries.map((entry) => entry.toJson()).toList(),
-          });
-    if (encoded != null && utf8.encode(encoded).length > maxEncodedBytes) {
-      throw const GatewayTurnJournalException();
+    String? encoded;
+    var planned = false;
+    try {
+      final plan = rust_journal.journalEncodePlan(
+        bindingsJson: jsonEncode(
+          data.bindings.map((binding) => binding.toJson()).toList(),
+        ),
+        entriesJson: jsonEncode(
+          data.entries.map((entry) => entry.toJson()).toList(),
+        ),
+        schema: schema,
+        maxEncodedBytes: maxEncodedBytes,
+      );
+      if (plan == 'too_large') {
+        throw const GatewayTurnJournalException();
+      }
+      if (plan != null) {
+        planned = true;
+        encoded = plan.isEmpty ? null : plan;
+      }
+    } on GatewayTurnJournalException {
+      rethrow;
+    } catch (_) {
+      _noteRustJournalFailure();
+    }
+    if (!planned) {
+      encoded = data.bindings.isEmpty && data.entries.isEmpty
+          ? null
+          : jsonEncode(<String, Object>{
+              'schema': schema,
+              'bindings': data.bindings
+                  .map((binding) => binding.toJson())
+                  .toList(),
+              'entries': data.entries.map((entry) => entry.toJson()).toList(),
+            });
+      if (encoded != null && utf8.encode(encoded).length > maxEncodedBytes) {
+        throw const GatewayTurnJournalException();
+      }
     }
 
     String? previous;
