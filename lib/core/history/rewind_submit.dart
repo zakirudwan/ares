@@ -5,12 +5,32 @@
 /// owns the exact wire shape of a truncating `prompt.submit`.
 library;
 
+import '../../src/rust/api/failure_rewind.dart' as rust_rewind;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustRewindInitStarted = false;
+
+void _rustRewindFallbackInit() {
+  if (_rustRewindInitStarted) return;
+  _rustRewindInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
 /// Mirror of rewind.ts `isSyntheticRendererId`. Renderer-synthetic message ids
 /// (`timestamp-index-role` from chat-messages/hydration.ts, `user-…` /
 /// `assistant-…` shapes, Classic `_timeline_id`s and NextGen item keys) never
 /// reach the gateway — only durable `row_id` or platform `message_id` values
 /// may ride along as truncation targets.
 bool isSyntheticRendererId(String? messageId) {
+  try {
+    return rust_rewind.syntheticRendererCode(messageId: messageId) == 1;
+  } catch (_) {
+    _rustRewindFallbackInit();
+    return _isSyntheticRendererIdDart(messageId);
+  }
+}
+
+bool _isSyntheticRendererIdDart(String? messageId) {
   if (messageId == null || messageId.isEmpty) return true;
   return messageId.startsWith('user-') ||
       messageId.startsWith('assistant-') ||
@@ -39,11 +59,49 @@ Map<String, dynamic> truncateSubmitParams(
   int? truncateRowId, {
   bool confirmDeepTruncate = false,
 }) {
+  try {
+    final plan = rust_rewind.truncateParamsPlan(
+      hasOrdinal: truncateOrdinal != null,
+      ordinal: (truncateOrdinal ?? 0).toDouble(),
+      messageId: truncateMessageId,
+      hasRowId: truncateRowId != null,
+      rowId: (truncateRowId ?? 0).toDouble(),
+      confirmDeep: confirmDeepTruncate,
+    );
+    if (plan[0] == 0) return const {};
+    return <String, dynamic>{
+      'confirm_truncate': true,
+      if (plan[0] == 1)
+        'truncate_before_row_id': truncateRowId
+      else if (plan[0] == 2)
+        'truncate_before_message_id': truncateMessageId
+      else
+        'truncate_before_user_ordinal': truncateOrdinal,
+      if (plan[1] == 1) 'confirm_empty_truncate': true,
+      if (plan[2] == 1) 'confirm_deep_truncate': true,
+    };
+  } catch (_) {
+    _rustRewindFallbackInit();
+    return _truncateSubmitParamsDart(
+      truncateOrdinal,
+      truncateMessageId,
+      truncateRowId,
+      confirmDeepTruncate: confirmDeepTruncate,
+    );
+  }
+}
+
+Map<String, dynamic> _truncateSubmitParamsDart(
+  int? truncateOrdinal,
+  String? truncateMessageId,
+  int? truncateRowId, {
+  bool confirmDeepTruncate = false,
+}) {
   final hasRowId = truncateRowId != null && truncateRowId > 0;
   final hasMessageId =
       truncateMessageId != null &&
       truncateMessageId.isNotEmpty &&
-      !isSyntheticRendererId(truncateMessageId);
+      !_isSyntheticRendererIdDart(truncateMessageId);
   final hasOrdinal = truncateOrdinal != null && truncateOrdinal >= 0;
 
   if (!hasRowId && !hasMessageId && !hasOrdinal) {
@@ -87,12 +145,27 @@ class DurableRowLookup {
 }
 
 int? _parsePositiveInt(Object? raw) {
-  if (raw is int && raw > 0) return raw;
-  if (raw is String) {
-    final parsed = int.tryParse(raw);
-    if (parsed != null && parsed > 0) return parsed;
+  try {
+    final plan = rust_rewind.parsePositiveIntPlan(
+      kind: raw is int
+          ? 1
+          : raw is String
+          ? 2
+          : 0,
+      intValue: raw is int ? raw.toDouble() : 0,
+      text: raw is String ? raw : '',
+    );
+    if (plan.isNotEmpty && plan.first == -1) throw StateError('decline');
+    return plan.isEmpty ? null : plan.first.toInt();
+  } catch (_) {
+    _rustRewindFallbackInit();
+    if (raw is int && raw > 0) return raw;
+    if (raw is String) {
+      final parsed = int.tryParse(raw);
+      if (parsed != null && parsed > 0) return parsed;
+    }
+    return null;
   }
-  return null;
 }
 
 /// Mirror of rewind.ts `resolveDurableRowId`. Resolves the durable `row_id` of
@@ -382,21 +455,44 @@ bool isRejectedDeepTruncatePayload({
   required int? code,
   required String message,
   required Map<String, dynamic> sentParams,
-}) =>
-    code == 4000 &&
-    sentParams.containsKey('confirm_deep_truncate') &&
-    message.contains(
-      'invalid params for prompt.submit: confirm_deep_truncate:',
-    );
+}) {
+  try {
+    return rust_rewind.rejectedDeepTruncateCode(
+          hasCode: code != null,
+          code: (code ?? 0).toDouble(),
+          hasDeepKey: sentParams.containsKey('confirm_deep_truncate'),
+          message: message,
+        ) ==
+        1;
+  } catch (_) {
+    _rustRewindFallbackInit();
+    return code == 4000 &&
+        sentParams.containsKey('confirm_deep_truncate') &&
+        message.contains(
+          'invalid params for prompt.submit: confirm_deep_truncate:',
+        );
+  }
+}
 
 /// Returns a copy of [params] with ONLY `confirm_deep_truncate` removed.
 Map<String, dynamic> stripRejectedDeepTruncate(Map<String, dynamic> params) =>
     Map<String, dynamic>.of(params)..remove('confirm_deep_truncate');
 
 bool isSessionBusyPayload({required int? code, required String message}) {
-  if (code == 4002) return true;
-  final lower = message.toLowerCase();
-  return lower.contains('session is busy') || lower.contains('session_busy');
+  try {
+    final result = rust_rewind.sessionBusyCode(
+      hasCode: code != null,
+      code: (code ?? 0).toDouble(),
+      message: message,
+    );
+    if (result == -1) throw StateError('decline');
+    return result == 1;
+  } catch (_) {
+    _rustRewindFallbackInit();
+    if (code == 4002) return true;
+    final lower = message.toLowerCase();
+    return lower.contains('session is busy') || lower.contains('session_busy');
+  }
 }
 
 /// Post-rewrite durable row identity returned by a truncating `prompt.submit`.

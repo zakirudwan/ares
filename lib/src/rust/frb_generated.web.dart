@@ -43,6 +43,7 @@ import 'api/delivered.dart';
 import 'api/desktop_os.dart';
 import 'api/embeds.dart';
 import 'api/emoji.dart';
+import 'api/failure_rewind.dart';
 import 'api/fallback_entry.dart';
 import 'api/fleet_update.dart';
 import 'api/fork_lineage.dart';

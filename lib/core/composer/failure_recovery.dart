@@ -1,6 +1,20 @@
 /// Failure-card actions, following Desktop's one-primary-plus-one-link table.
 /// Actions this client cannot perform (billing, sign-in, local folders) are
 /// named and then left off the card rather than shown as dead buttons.
+
+library;
+
+import '../../src/rust/api/failure_rewind.dart' as rust_failure;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustFailureInitStarted = false;
+
+void _rustFailureFallbackInit() {
+  if (_rustFailureInitStarted) return;
+  _rustFailureInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
 const kMaxTimerDelayMs = 2147483647;
 
 const kFailureLayers = {
@@ -139,7 +153,7 @@ class FailureSurface {
   static FailureSurface? parse(Object? raw) {
     if (raw is! Map) return null;
     final layer = raw['layer'];
-    if (layer is! String || !kFailureLayers.contains(layer)) return null;
+    if (layer is! String || !_layerKnown(layer)) return null;
     final code = raw['code'];
     final provider = raw['provider'];
     final model = raw['model'];
@@ -153,18 +167,63 @@ class FailureSurface {
       retryable: raw['retryable'] != false,
       provider: provider is String && provider.isNotEmpty ? provider : null,
       model: model is String && model.isNotEmpty ? model : null,
-      authKind: auth == 'oauth' || auth == 'api_key' ? auth : null,
-      message: message is String && message.trim().isNotEmpty
-          ? message.trim()
-          : null,
-      resetsAt: resets is num && resets.isFinite && resets > 0
-          ? resets.round()
-          : null,
+      authKind: _authKind(auth),
+      message: _message(message),
+      resetsAt: _epoch(resets),
       usageLimit: _usageLimit(raw['usage_limit']),
-      failedAt: failed is num && failed.isFinite && failed > 0
-          ? failed.round()
-          : null,
+      failedAt: _epoch(failed),
     );
+  }
+}
+
+bool _layerKnown(String layer) {
+  try {
+    return rust_failure.failureLayerCode(layer: layer) == 1;
+  } catch (_) {
+    _rustFailureFallbackInit();
+    return kFailureLayers.contains(layer);
+  }
+}
+
+String? _authKind(Object? auth) {
+  try {
+    return rust_failure.failureAuthKindCode(
+              auth: auth is String ? auth : null,
+            ) ==
+            1
+        ? auth as String
+        : null;
+  } catch (_) {
+    _rustFailureFallbackInit();
+    return auth == 'oauth' || auth == 'api_key' ? auth as String : null;
+  }
+}
+
+String? _message(Object? message) {
+  try {
+    final plan = rust_failure.failureMessagePlan(
+      message: message is String ? message : null,
+    );
+    if (plan.first == '-1') throw StateError('decline');
+    return plan.first == '1' ? plan[1] : null;
+  } catch (_) {
+    _rustFailureFallbackInit();
+    return message is String && message.trim().isNotEmpty
+        ? message.trim()
+        : null;
+  }
+}
+
+int? _epoch(Object? raw) {
+  try {
+    final plan = rust_failure.failureEpochPlan(
+      hasNum: raw is num,
+      value: raw is num ? raw.toDouble() : 0,
+    );
+    return plan.isEmpty ? null : plan.first.toInt();
+  } catch (_) {
+    _rustFailureFallbackInit();
+    return raw is num && raw.isFinite && raw > 0 ? raw.round() : null;
   }
 }
 
@@ -192,13 +251,42 @@ UsageLimitInfo? _usageLimit(Object? raw) {
   }
   final credits = raw['credits'];
   final action = credits is Map ? credits['action'] : null;
-  const allowed = {'use_credits', 'add_credits', 'add_credits_and_keep_going'};
-  final credit = action is String && allowed.contains(action) ? action : null;
+  final credit = _credits(action);
   if (suggestions.isEmpty && credit == null) return null;
   return UsageLimitInfo(suggestions: suggestions, credits: credit);
 }
 
+String? _credits(Object? action) {
+  try {
+    return rust_failure.failureCreditsCode(
+              action: action is String ? action : null,
+            ) ==
+            1
+        ? action as String
+        : null;
+  } catch (_) {
+    _rustFailureFallbackInit();
+    const allowed = {
+      'use_credits',
+      'add_credits',
+      'add_credits_and_keep_going',
+    };
+    return action is String && allowed.contains(action) ? action : null;
+  }
+}
+
 String? providerSettingsUrl(String? provider) {
+  try {
+    final plan = rust_failure.providerSettingsUrlPlan(provider: provider);
+    if (plan.first == '-1') throw StateError('decline');
+    return plan.first == '1' ? plan[1] : null;
+  } catch (_) {
+    _rustFailureFallbackInit();
+    return _providerSettingsUrlDart(provider);
+  }
+}
+
+String? _providerSettingsUrlDart(String? provider) {
   return switch (provider?.toLowerCase()) {
     'openrouter' => 'https://openrouter.ai/settings/privacy',
     'nous' => 'https://portal.nousresearch.com',
@@ -207,6 +295,20 @@ String? providerSettingsUrl(String? provider) {
 }
 
 int? scheduledRetryDelayMs(int? resetsAtSeconds, int nowMs) {
+  try {
+    final plan = rust_failure.scheduledRetryDelayPlan(
+      hasResets: resetsAtSeconds != null,
+      resetsAt: (resetsAtSeconds ?? 0).toDouble(),
+      nowMs: nowMs.toDouble(),
+    );
+    return plan.isEmpty ? null : plan.first.toInt();
+  } catch (_) {
+    _rustFailureFallbackInit();
+    return _scheduledRetryDelayMsDart(resetsAtSeconds, nowMs);
+  }
+}
+
+int? _scheduledRetryDelayMsDart(int? resetsAtSeconds, int nowMs) {
   if (resetsAtSeconds == null) return null;
   final delay = resetsAtSeconds * 1000 - nowMs;
   if (delay <= 0 || delay > kMaxTimerDelayMs) return null;
@@ -223,12 +325,50 @@ String formatResetClock(int resetsAtSeconds) {
   return '$hour:$minute';
 }
 
-bool showsDiagnostics(FailureSurface? surface) =>
-    surface?.code != 'usage_window';
+bool showsDiagnostics(FailureSurface? surface) {
+  try {
+    return rust_failure.failureShowsDiagnostics(
+      hasSurface: surface != null,
+      code: surface?.code ?? '',
+    );
+  } catch (_) {
+    _rustFailureFallbackInit();
+    return surface?.code != 'usage_window';
+  }
+}
 
 bool _known(String code) => kKnownFailureCodes.contains(code);
 
 FailureActions actionsFor(FailureSurface? surface, {required int nowMs}) {
+  try {
+    final plan = rust_failure.failureActionsPlan(
+      hasSurface: surface != null,
+      layer: surface?.layer ?? '',
+      code: surface?.code ?? '',
+      retryable: surface?.retryable ?? true,
+      authKind: surface?.authKind ?? '',
+      provider: surface?.provider,
+      hasResets: surface?.resetsAt != null,
+      resetsAt: (surface?.resetsAt ?? 0).toDouble(),
+      usageState: surface?.usageLimit == null
+          ? 0
+          : surface!.usageLimit!.suggestions.isEmpty
+          ? 1
+          : 2,
+      credits: surface?.usageLimit?.credits ?? '',
+      nowMs: nowMs.toDouble(),
+    );
+    if (plan.first == -2) throw StateError('decline');
+    RecoveryAction? action(int index) =>
+        index < 0 ? null : RecoveryAction.values[index];
+    return FailureActions(action(plan[0]), action(plan[1]));
+  } catch (_) {
+    _rustFailureFallbackInit();
+    return _actionsForDart(surface, nowMs: nowMs);
+  }
+}
+
+FailureActions _actionsForDart(FailureSurface? surface, {required int nowMs}) {
   if (surface == null) return const FailureActions(RecoveryAction.retry);
   if (surface.layer == 'auth') {
     return FailureActions(
