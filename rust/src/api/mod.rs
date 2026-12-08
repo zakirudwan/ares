@@ -19,3 +19,4 @@ pub mod message_content;
 pub mod barge_echo;
 pub mod activity;
 pub mod gateway_activity;
+pub mod chat_timeline;

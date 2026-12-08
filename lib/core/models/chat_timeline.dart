@@ -1,5 +1,12 @@
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show Int64List;
+
 import 'gateway_activity.dart';
 import 'gateway_insight.dart';
+import '../../src/rust/api/chat_timeline.dart' as rust_chat_timeline;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustChatTimelineInitStarted = false;
 
 enum ChatTimelineKind { text, reasoning, tool }
 
@@ -191,6 +198,47 @@ class ChatTimeline {
     final ownedScopes = {...scopes, ...next.map((r) => r.scope)};
     final excess = next.length > maxRuns ? next.length - maxRuns : 0;
     final (tombstones, saturated) = _rememberEvictions(next.take(excess));
+    // Large timelines get their bounding plan from Rust; any native
+    // failure falls back to the Dart original below.
+    if (next.length >= 64) {
+      try {
+        final plan = rust_chat_timeline.timelineBoundPlan(
+          isTool: [for (final r in next) r.kind == ChatTimelineKind.tool],
+          textLengths: Int64List.fromList([
+            for (final r in next) r.text.length,
+          ]),
+          maxRuns: maxRuns,
+          maxTextCodeUnits: maxTextCodeUnits,
+        );
+        if (plan.length == next.length) {
+          final bounded = <ChatTimelineRun>[];
+          for (var i = 0; i < next.length; i++) {
+            final keep = plan[i].toInt();
+            if (keep < 0) continue;
+            final run = next[i];
+            bounded.add(
+              keep >= run.text.length
+                  ? run
+                  : run._copy(
+                      text: run.text.substring(run.text.length - keep),
+                    ),
+            );
+          }
+          return ChatTimeline._(
+            List.unmodifiable(bounded),
+            _nextId + (inserted ? 1 : 0),
+            Set.unmodifiable(ownedScopes),
+            tombstones,
+            saturated,
+          );
+        }
+      } catch (_) {
+        if (!_rustChatTimelineInitStarted) {
+          _rustChatTimelineInitStarted = true;
+          RustLib.init().catchError((_) {});
+        }
+      }
+    }
     if (next.length > maxRuns) {
       next = next.sublist(next.length - maxRuns);
     }

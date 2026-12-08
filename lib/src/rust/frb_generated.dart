@@ -7,6 +7,7 @@ import 'api/activity.dart';
 import 'api/backup_crypto.dart';
 import 'api/barge_echo.dart';
 import 'api/canonical.dart';
+import 'api/chat_timeline.dart';
 import 'api/deeplink.dart';
 import 'api/delivered.dart';
 import 'api/embeds.dart';
@@ -84,7 +85,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1914139684;
+  int get rustContentHash => -602385631;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -226,6 +227,13 @@ abstract class RustLibApi extends BaseApi {
   String crateApiSpeechSanitizeTextForSpeech({required String text});
 
   String crateApiMessageContentStripToolResultText({required String text});
+
+  Int64List crateApiChatTimelineTimelineBoundPlan({
+    required List<bool> isTool,
+    required Int64List textLengths,
+    required int maxRuns,
+    required int maxTextCodeUnits,
+  });
 
   int crateApiGatewayActivityToolActivityUpdateIndex({
     required List<String> toolIds,
@@ -1290,6 +1298,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Int64List crateApiChatTimelineTimelineBoundPlan({
+    required List<bool> isTool,
+    required Int64List textLengths,
+    required int maxRuns,
+    required int maxTextCodeUnits,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_bool(isTool, serializer);
+          sse_encode_list_prim_i_64_strict(textLengths, serializer);
+          sse_encode_i_32(maxRuns, serializer);
+          sse_encode_i_32(maxTextCodeUnits, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_i_64_strict,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiChatTimelineTimelineBoundPlanConstMeta,
+        argValues: [isTool, textLengths, maxRuns, maxTextCodeUnits],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiChatTimelineTimelineBoundPlanConstMeta =>
+      const TaskConstMeta(
+        debugName: "timeline_bound_plan",
+        argNames: ["isTool", "textLengths", "maxRuns", "maxTextCodeUnits"],
+      );
+
+  @override
   int crateApiGatewayActivityToolActivityUpdateIndex({
     required List<String> toolIds,
     required List<bool> hasToolId,
@@ -1312,7 +1354,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(updateName, serializer);
           sse_encode_bool(updateIsRunning, serializer);
           sse_encode_String(eventType, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 37)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_i_32,

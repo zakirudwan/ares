@@ -7,6 +7,7 @@ import 'api/activity.dart';
 import 'api/backup_crypto.dart';
 import 'api/barge_echo.dart';
 import 'api/canonical.dart';
+import 'api/chat_timeline.dart';
 import 'api/deeplink.dart';
 import 'api/delivered.dart';
 import 'api/embeds.dart';
