@@ -46,3 +46,4 @@ pub mod chat_time;
 pub mod tap_paste;
 pub mod adaptive_platform;
 pub mod companion_search;
+pub mod composer_snippet;
