@@ -52,7 +52,7 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
     if (retarget || _checkedRevision != widget.revision()) _check();
   }
 
-  void _check() async {
+  Future<void> _check() async {
     final generation = ++_checkGeneration;
     final target = widget.target;
     _checkedRevision = widget.revision();
@@ -180,6 +180,11 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
         );
         if (confirmed == true && current()) {
           await PreparedImageStore.retire(choice.entry);
+          // Re-read before busy clears: retire's change signal only starts
+          // an async check, so without this the button can reappear (busy
+          // off, stale _recoverable) until that disk read lands. Awaiting
+          // our own check also keeps other drafts' button up correctly.
+          if (current()) await _check();
         }
         return;
       }
