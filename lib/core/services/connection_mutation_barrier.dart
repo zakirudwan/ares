@@ -1,3 +1,15 @@
+import '../../src/rust/api/preview_barrier.dart' as rust_barrier;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustBarrierInitStarted = false;
+
+void _noteRustBarrierFailure() {
+  if (!_rustBarrierInitStarted) {
+    _rustBarrierInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Process-local ownership of saved-account transactions, shared by every
 /// manager/controller. Metadata fingerprints alone cannot see a secure write
 /// that has started but not committed. Native consent is separately revoked
@@ -23,7 +35,15 @@ class ConnectionMutationBarrier {
     final ids = connections.toSet();
     for (final id in ids) {
       _epochs[id] = Object();
-      _pending[id] = (_pending[id] ?? 0) + 1;
+      try {
+        _pending[id] = rust_barrier.barrierBeginCount(
+          present: _pending.containsKey(id),
+          count: _pending[id] ?? 0,
+        );
+      } catch (_) {
+        _noteRustBarrierFailure();
+        _pending[id] = (_pending[id] ?? 0) + 1;
+      }
     }
     for (final listener in _listeners.toList()) {
       try {
@@ -49,11 +69,25 @@ class ConnectionMutationLease {
     if (_released) return;
     _released = true;
     for (final id in connections) {
-      final remaining = ConnectionMutationBarrier._pending[id]! - 1;
-      if (remaining == 0) {
-        ConnectionMutationBarrier._pending.remove(id);
-      } else {
-        ConnectionMutationBarrier._pending[id] = remaining;
+      try {
+        final plan = rust_barrier.barrierReleasePlan(
+          count: ConnectionMutationBarrier._pending[id]!,
+        );
+        if (plan.length == 2 && plan[1] == 1) {
+          ConnectionMutationBarrier._pending.remove(id);
+        } else if (plan.length == 2) {
+          ConnectionMutationBarrier._pending[id] = plan[0];
+        } else {
+          throw StateError('bad barrier plan');
+        }
+      } catch (_) {
+        _noteRustBarrierFailure();
+        final remaining = ConnectionMutationBarrier._pending[id]! - 1;
+        if (remaining == 0) {
+          ConnectionMutationBarrier._pending.remove(id);
+        } else {
+          ConnectionMutationBarrier._pending[id] = remaining;
+        }
       }
     }
   }
