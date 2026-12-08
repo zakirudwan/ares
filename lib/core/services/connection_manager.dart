@@ -15,6 +15,8 @@ import '../models/connection.dart';
 import '../models/session.dart';
 import '../models/provider_oauth.dart';
 import '../models/fallback_config.dart';
+import '../../src/rust/api/sse.dart' as rust_sse;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../utils/android_prompt_context.dart';
 import '../utils/platform_capabilities.dart' show isWindowsPlatform;
 import 'credential_store.dart';
@@ -2418,6 +2420,52 @@ class GatewayChatClient {
     return token != null && token.isNotEmpty ? token : null;
   }
 
+  static bool _rustSseInitStarted = false;
+
+  /// Decodes every complete frame from one stream chunk in a single Rust
+  /// call (`rust/src/api/sse.rs`, same semantics and error strings) instead
+  /// of a Dart `jsonDecode` per token frame. Small batches stay Dart, and
+  /// any native-library failure falls back to the Dart decoder below.
+  static List<_SseFrame> _decodeSseFrames(List<String> frames) {
+    final totalChars = frames.fold<int>(0, (sum, frame) => sum + frame.length);
+    if (frames.length >= 2 || totalChars >= 1024) {
+      try {
+        final decoded = jsonDecode(rust_sse.decodeSseFrames(frames: frames));
+        if (decoded is List && decoded.length == frames.length) {
+          return [
+            for (final entry in decoded)
+              if (entry is Map)
+                _SseFrame(
+                  token: entry['token'] as String?,
+                  reasoning: entry['reasoning'] as String?,
+                  toolProgress: entry['toolProgress'] is Map
+                      ? Map<String, dynamic>.from(entry['toolProgress'] as Map)
+                      : null,
+                  status: entry['status'] is Map
+                      ? Map<String, dynamic>.from(entry['status'] as Map)
+                      : null,
+                  approval: entry['approval'] is Map
+                      ? Map<String, dynamic>.from(entry['approval'] as Map)
+                      : null,
+                  error: entry['error'] as String?,
+                  successfulFinish: entry['successfulFinish'] == true,
+                  hasToolCalls: entry['hasToolCalls'] == true,
+                  done: entry['done'] == true,
+                )
+              else
+                const _SseFrame(),
+          ];
+        }
+      } catch (_) {
+        if (!_rustSseInitStarted) {
+          _rustSseInitStarted = true;
+          RustLib.init().catchError((_) {});
+        }
+      }
+    }
+    return [for (final frame in frames) _decodeSseFrame(frame)];
+  }
+
   static _SseFrame _decodeSseFrame(String frame) {
     var eventType = '';
     final dataLines = <String>[];
@@ -2635,8 +2683,7 @@ class GatewayChatClient {
         if (!completion.isCompleted) completion.complete();
       }
 
-      void acceptFrame(String rawFrame) {
-        final frame = _decodeSseFrame(rawFrame);
+      void acceptFrame(_SseFrame frame) {
         if (frame.error case final error?) {
           finishBody(error);
           return;
@@ -2687,16 +2734,24 @@ class GatewayChatClient {
               buffer += chunk;
               // Keep delimiters buffered across TCP/UTF-8 chunks, including a
               // split between CR and LF. Never dispatch an unfinished EOF frame.
+              // Every complete frame in this chunk is decoded in one batch
+              // call, then accepted in order.
+              final rawFrames = <String>[];
               var boundary = RegExp(r'\r?\n\r?\n').firstMatch(buffer);
-              while (boundary != null && ownsStream() && !terminal) {
-                final frame = buffer.substring(0, boundary.start);
+              while (boundary != null) {
+                rawFrames.add(buffer.substring(0, boundary.start));
                 buffer = buffer.substring(boundary.end);
+                boundary = RegExp(r'\r?\n\r?\n').firstMatch(buffer);
+              }
+              if (rawFrames.isNotEmpty && ownsStream() && !terminal) {
                 try {
-                  acceptFrame(frame);
+                  for (final frame in _decodeSseFrames(rawFrames)) {
+                    if (!ownsStream() || terminal) break;
+                    acceptFrame(frame);
+                  }
                 } catch (error) {
                   finishBody(error.toString());
                 }
-                boundary = RegExp(r'\r?\n\r?\n').firstMatch(buffer);
               }
             },
             onError: (Object error, StackTrace stackTrace) {

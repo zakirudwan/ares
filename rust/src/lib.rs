@@ -5,3 +5,12 @@ mod frb_generated;
 pub fn bench_redact(input: String) -> String {
     api::redaction::redact_secrets_large(input)
 }
+
+/// Bench harness entries (example only).
+pub fn bench_decode_sse_frames(frames: Vec<String>) -> String {
+    api::sse::decode_sse_frames(frames)
+}
+
+pub fn bench_sanitize_speech(text: String) -> String {
+    api::speech::sanitize_text_for_speech(text)
+}

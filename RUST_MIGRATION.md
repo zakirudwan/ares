@@ -91,3 +91,28 @@ dan nambah ukuran APK demi puluhan ms di isolate. Tidak dipindah.
 Parsing markdown/highlight, pencarian sesi, crypto/backup, dan terminal
 dinilai tidak layak dipindah (sudah di isolate/FTS5, input kecil/langka,
 atau terikat UI/state).
+
+## Modul keempat: parser stream SSE + sanitasi speech (Rust)
+
+Mengikuti urutan inti headless: parser stream dulu, lalu konten pesan.
+`rust/src/api/sse.rs` memport `_decodeSseFrame`
+(`connection_manager.dart`) apa adanya — otoritas event error, `[DONE]`,
+anotasi partial/failed Hermes, event tool-progress/status/approval,
+finish-reason, dan string error malformed yang sama. Wiring-nya batch:
+semua frame lengkap dalam satu chunk stream didecode dalam satu panggilan
+FFI sinkron, bukan per token; batch kecil tetap Dart dan kegagalan
+library native fallback ke decoder Dart per frame.
+`rust/src/api/speech.rs` memport `sanitizeTextForSpeech`
+(`speech_text.dart`) dengan urutan pass yang sama; teks >= 256 karakter
+ke Rust, teks pendek tetap Dart, fallback Dart bila native gagal.
+Bench VM 1,5 CPU: 100 ribu frame token Dart `parseSseFrame` 269 ms vs
+Rust batch decode+serialize 219 ms; sanitize teks 24.960 karakter x50
+Dart 1.378 ms vs Rust 926 ms, output identik (12.599 karakter).
+`libares_rust.so` host release 3.402.088 byte (sebelumnya 3.285.232).
+Tes: cargo 25/25, clippy `-D warnings` bersih, flutter analyze targeted
+bersih, flutter test speech+connection_manager 122/122.
+
+Roadmap Rust dominan berikutnya: parsing markdown/konten pesan
+(media_tags, rich_blocks), token counting/context/prompt, storage/
+history/search, audio DSP, crypto bytes, orkestrasi agen, HTTP/TLS
+terakhir. UI/platform/plugin/Keystore/audio session tetap Dart.

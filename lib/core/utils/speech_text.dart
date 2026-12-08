@@ -10,6 +10,9 @@
 /// for every non-English voice.
 library;
 
+import '../../src/rust/api/speech.dart' as rust_speech;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
 final RegExp _emojiRe = RegExp(
   '(?:[\\u{1F000}-\\u{1FAFF}\\u{2600}-\\u{27BF}]|[\\u{FE0F}\\u{200D}]|[\\u{E0020}-\\u{E007F}])+',
   unicode: true,
@@ -379,9 +382,30 @@ class IncrementalSpeechSanitizer {
   }
 }
 
+bool _rustSpeechInitStarted = false;
+
 /// Rewrite a reply for a spoken voice: no markdown, no code, no links, no
 /// thinking preamble, no stale headings, no URL/PATH/identifier noise.
+///
+/// Longer text goes to the Rust port (`rust/src/api/speech.rs`, same
+/// passes in the same order); short text stays Dart because the FFI copy
+/// is not worth it, and any native-library failure falls back to the Dart
+/// original below.
 String sanitizeTextForSpeech(String text) {
+  if (text.length >= 256) {
+    try {
+      return rust_speech.sanitizeTextForSpeech(text: text);
+    } catch (_) {
+      if (!_rustSpeechInitStarted) {
+        _rustSpeechInitStarted = true;
+        RustLib.init().catchError((_) {});
+      }
+    }
+  }
+  return _sanitizeTextForSpeechDart(text);
+}
+
+String _sanitizeTextForSpeechDart(String text) {
   // Tables first: their right-align marker is a trailing colon (":-").
   final withoutTables = _summarizeMarkdownTables(text);
 
