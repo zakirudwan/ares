@@ -55,3 +55,29 @@ bool? journalEntryInvariantsOk({required String inputJson}) => RustLib
     .instance
     .api
     .crateApiJournalJournalEntryInvariantsOk(inputJson: inputJson);
+
+/// Dart `_compact` plan: retention, overflow eviction (safe terminal first,
+/// then last-resort stale/quarantined), and binding eviction. Output JSON
+/// entry_order/binding_order of kept ids, or throw true when Dart would
+/// raise GatewayTurnJournalException. Duplicate updated timestamps return
+/// None because Dart List.sort is unstable on ties. Writes and the
+/// secure-storage key stay Dart; no dual-write.
+String? journalCompactPlan({
+  required String entriesJson,
+  required String bindingsJson,
+  required String nowMs,
+  String? protectedBinding,
+  required int maxEntries,
+  required int maxBindings,
+  required int terminalRetentionMs,
+  required int activeRetentionMs,
+}) => RustLib.instance.api.crateApiJournalJournalCompactPlan(
+  entriesJson: entriesJson,
+  bindingsJson: bindingsJson,
+  nowMs: nowMs,
+  protectedBinding: protectedBinding,
+  maxEntries: maxEntries,
+  maxBindings: maxBindings,
+  terminalRetentionMs: terminalRetentionMs,
+  activeRetentionMs: activeRetentionMs,
+);

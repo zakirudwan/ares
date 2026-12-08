@@ -681,6 +681,61 @@ class GatewayTurnJournal {
     DateTime now, {
     String? protectedBindingIdentity,
   }) {
+    try {
+      final plan = rust_journal.journalCompactPlan(
+        entriesJson: jsonEncode([
+          for (final entry in data.entries)
+            {
+              'id': entry.entryIdentity,
+              'binding': entry.bindingIdentity,
+              'updated': entry.updatedAtEpochMs,
+              'terminal': entry.isTerminal,
+              'ack': entry.ackUncertain,
+              'failure': entry.failure != null,
+            },
+        ]),
+        bindingsJson: jsonEncode([
+          for (final binding in data.bindings)
+            {
+              'id': binding.bindingIdentity,
+              'updated': binding.updatedAtEpochMs,
+            },
+        ]),
+        nowMs: now.toUtc().millisecondsSinceEpoch.toString(),
+        protectedBinding: protectedBindingIdentity,
+        maxEntries: maxEntries,
+        maxBindings: maxBindings,
+        terminalRetentionMs: terminalRetention.inMilliseconds,
+        activeRetentionMs: activeRetention.inMilliseconds,
+      );
+      if (plan != null) {
+        final row = Map<String, dynamic>.from(jsonDecode(plan) as Map);
+        if (row['throw'] == true) {
+          throw const GatewayTurnJournalException();
+        }
+        final entryById = {
+          for (final entry in data.entries) entry.entryIdentity: entry,
+        };
+        final bindingById = {
+          for (final binding in data.bindings) binding.bindingIdentity: binding,
+        };
+        data.entries
+          ..clear()
+          ..addAll([
+            for (final id in row['entry_order'] as List) entryById[id]!,
+          ]);
+        data.bindings
+          ..clear()
+          ..addAll([
+            for (final id in row['binding_order'] as List) bindingById[id]!,
+          ]);
+        return data;
+      }
+    } on GatewayTurnJournalException {
+      rethrow;
+    } catch (_) {
+      _noteRustJournalFailure();
+    }
     final nowMs = now.toUtc().millisecondsSinceEpoch;
     data.entries.removeWhere((entry) {
       final ageMs = nowMs - entry.updatedAtEpochMs;
