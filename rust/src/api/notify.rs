@@ -86,6 +86,46 @@ pub fn notify_kind_identity(
     .unwrap_or_default()
 }
 
+/// Dart `CompletionCue.channelSuffixFor`; None for an unknown sound.
+#[flutter_rust_bridge::frb(sync)]
+pub fn notify_cue_suffix(sound: String) -> Option<String> {
+    match sound.as_str() {
+        "system" => Some(String::new()),
+        "mail" | "reminder" | "silent" => Some(sound),
+        _ => None,
+    }
+}
+
+/// Dart `CompletionCue.resolve` decision: 0 audible platform default,
+/// 1 silent on the silent channel, 2 system, 3 mail, 4 reminder,
+/// 5 inaudible on the default channel, -1 unknown sound (Dart falls back). The chosen sound only applies
+/// to turn-done and test alerts.
+#[flutter_rust_bridge::frb(sync)]
+pub fn notify_cue_plan(
+    silent: bool,
+    only_alert_once: bool,
+    ongoing: bool,
+    payload: String,
+    kind: Option<String>,
+    sound: String,
+) -> i32 {
+    let test = payload == "test" && kind.is_none() && !ongoing;
+    let completion = kind.as_deref() == Some("turnDone") || test;
+    if !completion {
+        return if silent { 5 } else { 0 };
+    }
+    if silent || only_alert_once {
+        return 1;
+    }
+    match sound.as_str() {
+        "system" => 2,
+        "silent" => 1,
+        "mail" => 3,
+        "reminder" => 4,
+        _ => -1,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,6 +159,12 @@ mod tests {
             notify_turn_identity("scope".into(), None, "t".into()),
             "[\"scope\",\"\",\"t\"]"
         );
+        assert_eq!(notify_cue_suffix("mail".into()).as_deref(), Some("mail"));
+        assert_eq!(notify_cue_suffix("system".into()).as_deref(), Some(""));
+        assert_eq!(notify_cue_plan(false, false, false, "x".into(), Some("approval".into()), "mail".into()), 0);
+        assert_eq!(notify_cue_plan(true, false, false, "x".into(), Some("approval".into()), "mail".into()), 5);
+        assert_eq!(notify_cue_plan(false, true, false, "x".into(), Some("turnDone".into()), "mail".into()), 1);
+        assert_eq!(notify_cue_plan(false, false, false, "test".into(), None, "reminder".into()), 4);
         assert_eq!(
             notify_kind_identity("turnDone".into(), "".into(), Some("s".into()), "e".into()),
             "[\"turnDone\",\"\",\"s\",\"e\"]"

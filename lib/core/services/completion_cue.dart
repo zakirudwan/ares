@@ -1,4 +1,15 @@
+import '../../src/rust/api/notify.dart' as rust_notify;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'notification_prefs.dart';
+
+bool _rustCueInitStarted = false;
+
+void _noteRustCueFailure() {
+  if (!_rustCueInitStarted) {
+    _rustCueInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Which completion alert sound to use, shared by every non-Windows sink.
 ///
@@ -41,13 +52,20 @@ class CompletionCue {
   static const choiceSuffixes = {'mail', 'reminder', 'silent'};
 
   /// The channel suffix a completion or test alert uses for [sound].
-  static String channelSuffixFor(WindowsCompletionSound sound) =>
-      switch (sound) {
-        WindowsCompletionSound.system => '',
-        WindowsCompletionSound.mail => 'mail',
-        WindowsCompletionSound.reminder => 'reminder',
-        WindowsCompletionSound.silent => 'silent',
-      };
+  static String channelSuffixFor(WindowsCompletionSound sound) {
+    try {
+      final suffix = rust_notify.notifyCueSuffix(sound: sound.name);
+      if (suffix != null) return suffix;
+    } catch (_) {
+      _noteRustCueFailure();
+    }
+    return switch (sound) {
+      WindowsCompletionSound.system => '',
+      WindowsCompletionSound.mail => 'mail',
+      WindowsCompletionSound.reminder => 'reminder',
+      WindowsCompletionSound.silent => 'silent',
+    };
+  }
 
   /// The Windows toast rule for a completion or test, and the historical
   /// rule for every other kind: the picker never changes approvals, errors
@@ -59,6 +77,39 @@ class CompletionCue {
     required String payload,
     required HermesNotificationKind? kind,
   }) {
+    try {
+      final plan = rust_notify.notifyCuePlan(
+        silent: silent,
+        onlyAlertOnce: onlyAlertOnce,
+        ongoing: ongoing,
+        payload: payload,
+        kind: kind?.name,
+        sound: notificationPrefs.value.completionSound.name,
+      );
+      final cue = switch (plan) {
+        0 || 2 => const CompletionCue(audible: true),
+        1 => const CompletionCue(audible: false, channelSuffix: 'silent'),
+        3 => const CompletionCue(
+          audible: true,
+          androidRaw: 'ares_mail',
+          darwinFile: 'ares_mail.wav',
+          linuxTheme: 'message-new-email',
+          channelSuffix: 'mail',
+        ),
+        4 => const CompletionCue(
+          audible: true,
+          androidRaw: 'ares_reminder',
+          darwinFile: 'ares_reminder.wav',
+          linuxTheme: 'alarm-clock-elapsed',
+          channelSuffix: 'reminder',
+        ),
+        5 => const CompletionCue(audible: false),
+        _ => null,
+      };
+      if (cue != null) return cue;
+    } catch (_) {
+      _noteRustCueFailure();
+    }
     final test = payload == 'test' && kind == null && !ongoing;
     final completion = kind == HermesNotificationKind.turnDone || test;
     if (!completion) {

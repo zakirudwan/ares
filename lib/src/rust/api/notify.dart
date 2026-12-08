@@ -54,3 +54,27 @@ String notifyKindIdentity({
   sessionId: sessionId,
   eventId: eventId,
 );
+
+/// Dart `CompletionCue.channelSuffixFor`; None for an unknown sound.
+String? notifyCueSuffix({required String sound}) =>
+    RustLib.instance.api.crateApiNotifyNotifyCueSuffix(sound: sound);
+
+/// Dart `CompletionCue.resolve` decision: 0 audible platform default,
+/// 1 silent on the silent channel, 2 system, 3 mail, 4 reminder,
+/// 5 inaudible on the default channel, -1 unknown sound (Dart falls back). The chosen sound only applies
+/// to turn-done and test alerts.
+int notifyCuePlan({
+  required bool silent,
+  required bool onlyAlertOnce,
+  required bool ongoing,
+  required String payload,
+  String? kind,
+  required String sound,
+}) => RustLib.instance.api.crateApiNotifyNotifyCuePlan(
+  silent: silent,
+  onlyAlertOnce: onlyAlertOnce,
+  ongoing: ongoing,
+  payload: payload,
+  kind: kind,
+  sound: sound,
+);
