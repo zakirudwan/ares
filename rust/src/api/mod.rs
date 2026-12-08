@@ -27,3 +27,4 @@ pub mod ws;
 pub mod transcript;
 pub mod notify;
 pub mod kanban;
+pub mod model_picker;

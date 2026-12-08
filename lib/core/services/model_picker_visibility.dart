@@ -22,8 +22,19 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/model_picker.dart' as rust_model_picker;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'connection_manager.dart';
 import 'desktop_gateway_client.dart';
+
+bool _rustModelPickerInitStarted = false;
+
+void _noteRustModelPickerFailure() {
+  if (!_rustModelPickerInitStarted) {
+    _rustModelPickerInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// A user's choice for one provider.
 enum ProviderVisibility {
@@ -31,11 +42,26 @@ enum ProviderVisibility {
   show,
   hide;
 
-  static ProviderVisibility? fromStorage(Object? value) => switch (value) {
-    'show' => show,
-    'hide' => hide,
-    _ => null,
-  };
+  static ProviderVisibility? fromStorage(Object? value) {
+    if (value is String) {
+      try {
+        return switch (rust_model_picker.modelPickerVisibilityCode(
+          value: value,
+        )) {
+          1 => show,
+          2 => hide,
+          _ => null,
+        };
+      } catch (_) {
+        _noteRustModelPickerFailure();
+      }
+    }
+    return switch (value) {
+      'show' => show,
+      'hide' => hide,
+      _ => null,
+    };
+  }
 }
 
 /// One provider-and-model pair.
@@ -159,12 +185,26 @@ abstract final class ModelPickerVisibilityStore {
   /// The connection id and the selected profile. A host or port edit keeps
   /// the overrides; choosing another profile starts from Automatic.
   static String identityOf(SavedConnection connection) {
+    try {
+      return rust_model_picker.modelPickerIdentity(
+        connectionId: connection.id,
+        profile: connection.gatewayProfile,
+      );
+    } catch (_) {
+      _noteRustModelPickerFailure();
+    }
     final profile = connection.gatewayProfile?.trim() ?? '';
     return jsonEncode([connection.id, profile]);
   }
 
-  static String keyFor(String identity) =>
-      '$_prefix.${Uri.encodeComponent(identity)}';
+  static String keyFor(String identity) {
+    try {
+      return rust_model_picker.modelPickerKey(identity: identity);
+    } catch (_) {
+      _noteRustModelPickerFailure();
+    }
+    return '$_prefix.${Uri.encodeComponent(identity)}';
+  }
 
   static ModelPickerVisibility read(
     SharedPreferences preferences,
