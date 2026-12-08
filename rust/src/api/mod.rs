@@ -50,3 +50,4 @@ pub mod composer_snippet;
 pub mod delegated_labels;
 pub mod retention;
 pub mod pins;
+pub mod cron_prompt;

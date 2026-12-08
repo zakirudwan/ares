@@ -20,6 +20,7 @@ import 'api/chat_time.dart';
 import 'api/chat_timeline.dart';
 import 'api/companion_search.dart';
 import 'api/composer_snippet.dart';
+import 'api/cron_prompt.dart';
 import 'api/cron_schedule.dart';
 import 'api/deeplink.dart';
 import 'api/delegated_labels.dart';

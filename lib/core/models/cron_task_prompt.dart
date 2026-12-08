@@ -1,10 +1,31 @@
 import '../utils/session_sources.dart';
+import '../../src/rust/api/cron_prompt.dart' as rust_cron_prompt;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustCronPromptInitStarted = false;
+
+void _noteRustCronPromptFailure() {
+  if (!_rustCronPromptInitStarted) {
+    _rustCronPromptInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Display compatibility for scheduled-job setup persisted as an ordinary user
 /// row. This is not provenance/authentication: explicit display metadata and
 /// human/merged rows must be handled by the caller before these text fallbacks.
 abstract final class CronTaskPrompt {
   static bool matches(String body, {Object? sessionId}) {
+    try {
+      final code = rust_cron_prompt.cronTaskPromptCode(body: body);
+      if (code == 1) return true;
+      if (code == 0) return false;
+      if (code == 2) {
+        return sessionId is String && isLegacyCronSessionId(sessionId);
+      }
+    } catch (_) {
+      _noteRustCronPromptFailure();
+    }
     final text = body.replaceAll('\r\n', '\n');
     if (text.startsWith(_cronHint)) return true;
 
