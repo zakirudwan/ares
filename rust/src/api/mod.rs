@@ -138,3 +138,4 @@ pub mod catalog_check;
 pub mod bundle_registry;
 pub mod connection_model;
 pub mod profile_store;
+pub mod overview;
