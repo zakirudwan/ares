@@ -27,6 +27,7 @@ import 'api/slash.dart';
 import 'api/slug.dart';
 import 'api/speech.dart';
 import 'api/sse.dart';
+import 'api/transcript.dart';
 import 'api/workspace.dart';
 import 'api/ws.dart';
 import 'dart:async';
@@ -89,7 +90,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1864535082;
+  int get rustContentHash => 1640705754;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -470,6 +471,28 @@ abstract class RustLibApi extends BaseApi {
     required String updateName,
     required bool updateIsRunning,
     required String eventType,
+  });
+
+  String? crateApiTranscriptTranscriptAttachmentKeepPlan({
+    required String itemsJson,
+    required String echoedPathsJson,
+  });
+
+  String? crateApiTranscriptTranscriptLiveToolKeepPlan({
+    required String queueJson,
+    required String liveJson,
+  });
+
+  bool crateApiTranscriptTranscriptStoredResultReplace({bool? storedIsFailure});
+
+  int? crateApiTranscriptTranscriptToolMatchPlan({
+    required String callIdJson,
+    required String queueToolIdsJson,
+  });
+
+  bool crateApiTranscriptTranscriptTrailingCard({
+    required bool queueNonempty,
+    required bool timelineScopesEmpty,
   });
 
   String? crateApiWsWsCanonicalJson({required String valueJson});
@@ -3219,13 +3242,161 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  String? crateApiTranscriptTranscriptAttachmentKeepPlan({
+    required String itemsJson,
+    required String echoedPathsJson,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(itemsJson, serializer);
+          sse_encode_String(echoedPathsJson, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 89)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTranscriptTranscriptAttachmentKeepPlanConstMeta,
+        argValues: [itemsJson, echoedPathsJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTranscriptTranscriptAttachmentKeepPlanConstMeta =>
+      const TaskConstMeta(
+        debugName: "transcript_attachment_keep_plan",
+        argNames: ["itemsJson", "echoedPathsJson"],
+      );
+
+  @override
+  String? crateApiTranscriptTranscriptLiveToolKeepPlan({
+    required String queueJson,
+    required String liveJson,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(queueJson, serializer);
+          sse_encode_String(liveJson, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 90)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTranscriptTranscriptLiveToolKeepPlanConstMeta,
+        argValues: [queueJson, liveJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTranscriptTranscriptLiveToolKeepPlanConstMeta =>
+      const TaskConstMeta(
+        debugName: "transcript_live_tool_keep_plan",
+        argNames: ["queueJson", "liveJson"],
+      );
+
+  @override
+  bool crateApiTranscriptTranscriptStoredResultReplace({
+    bool? storedIsFailure,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_box_autoadd_bool(storedIsFailure, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 91)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTranscriptTranscriptStoredResultReplaceConstMeta,
+        argValues: [storedIsFailure],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTranscriptTranscriptStoredResultReplaceConstMeta =>
+      const TaskConstMeta(
+        debugName: "transcript_stored_result_replace",
+        argNames: ["storedIsFailure"],
+      );
+
+  @override
+  int? crateApiTranscriptTranscriptToolMatchPlan({
+    required String callIdJson,
+    required String queueToolIdsJson,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(callIdJson, serializer);
+          sse_encode_String(queueToolIdsJson, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 92)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTranscriptTranscriptToolMatchPlanConstMeta,
+        argValues: [callIdJson, queueToolIdsJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTranscriptTranscriptToolMatchPlanConstMeta =>
+      const TaskConstMeta(
+        debugName: "transcript_tool_match_plan",
+        argNames: ["callIdJson", "queueToolIdsJson"],
+      );
+
+  @override
+  bool crateApiTranscriptTranscriptTrailingCard({
+    required bool queueNonempty,
+    required bool timelineScopesEmpty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(queueNonempty, serializer);
+          sse_encode_bool(timelineScopesEmpty, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 93)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTranscriptTranscriptTrailingCardConstMeta,
+        argValues: [queueNonempty, timelineScopesEmpty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTranscriptTranscriptTrailingCardConstMeta =>
+      const TaskConstMeta(
+        debugName: "transcript_trailing_card",
+        argNames: ["queueNonempty", "timelineScopesEmpty"],
+      );
+
+  @override
   String? crateApiWsWsCanonicalJson({required String valueJson}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(valueJson, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 89)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 94)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_String,
@@ -3251,7 +3422,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_opt_box_autoadd_i_32(code, serializer);
           sse_encode_String(message, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 90)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 95)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,

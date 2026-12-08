@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import '../../src/rust/api/transcript.dart' as rust_transcript;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
 import '../models/background_report.dart';
 import '../models/chat_timeline.dart';
 import '../models/received_scope_outcome.dart';
@@ -12,6 +15,14 @@ import 'generated_media.dart';
 import 'media_tags.dart';
 import 'message_content.dart';
 import 'chat_conversation_projection.dart';
+
+bool _rustTranscriptInitStarted = false;
+void _noteRustTranscriptFailure() {
+  if (!_rustTranscriptInitStarted) {
+    _rustTranscriptInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// UI provenance only. These sections never enter history, wire payloads or WAL.
 enum ChatDisplaySource { canonical, received, auxiliary }
@@ -250,9 +261,16 @@ List<dynamic> buildChatDisplayItems({
     storedResults[message] = result;
     final id = message['tool_call_id'] ?? message['toolCallId'];
     if (id is String && id.isNotEmpty) {
-      if (storedResultsById[id]?.isFailure != true) {
-        storedResultsById[id] = result;
+      bool replace;
+      try {
+        replace = rust_transcript.transcriptStoredResultReplace(
+          storedIsFailure: storedResultsById[id]?.isFailure,
+        );
+      } catch (_) {
+        _noteRustTranscriptFailure();
+        replace = storedResultsById[id]?.isFailure != true;
       }
+      if (replace) storedResultsById[id] = result;
     }
   }
   final suppressedDeliveryIds = <String>{
@@ -350,13 +368,35 @@ List<dynamic> buildChatDisplayItems({
       .where((r) => r.kind == ChatTimelineKind.tool)
       .map((r) => r.activity!)
       .toList();
-  toolQueue.removeWhere(
-    (activity) => liveTools.any(
-      (live) =>
-          live.identity == activity.identity ||
-          live.toolId != null && live.toolId == activity.toolId,
-    ),
-  );
+  try {
+    final plan = rust_transcript.transcriptLiveToolKeepPlan(
+      queueJson: jsonEncode([
+        for (final a in toolQueue)
+          {'identity': a.identity, 'tool_id': a.toolId},
+      ]),
+      liveJson: jsonEncode([
+        for (final a in liveTools) {'identity': a.identity, 'tool_id': a.toolId},
+      ]),
+    );
+    if (plan == null) throw StateError('keep plan unavailable');
+    final keep = (jsonDecode(plan) as List).cast<int>().toSet();
+    final kept = [
+      for (var i = 0; i < toolQueue.length; i++)
+        if (keep.contains(i)) toolQueue[i],
+    ];
+    toolQueue
+      ..clear()
+      ..addAll(kept);
+  } catch (_) {
+    _noteRustTranscriptFailure();
+    toolQueue.removeWhere(
+      (activity) => liveTools.any(
+        (live) =>
+            live.identity == activity.identity ||
+            live.toolId != null && live.toolId == activity.toolId,
+      ),
+    );
+  }
   final displayItems = <dynamic>[];
   final currentGroup = <GatewayToolActivity>[];
   final currentAttachments = <ChatAttachmentItem>[];
@@ -418,9 +458,22 @@ List<dynamic> buildChatDisplayItems({
       role == 'assistant' ? {...msg, 'content': publicDeliveryText(msg)} : msg,
     )) {
       final callId = msg['tool_call_id'] ?? msg['toolCallId'];
-      final match = callId == null || callId == ''
-          ? (toolQueue.isEmpty ? -1 : 0)
-          : toolQueue.indexWhere((activity) => activity.toolId == callId);
+      int match;
+      try {
+        match =
+            rust_transcript.transcriptToolMatchPlan(
+              callIdJson: jsonEncode(callId),
+              queueToolIdsJson: jsonEncode([
+                for (final a in toolQueue) a.toolId,
+              ]),
+            ) ??
+            (throw StateError('match plan unavailable'));
+      } catch (_) {
+        _noteRustTranscriptFailure();
+        match = callId == null || callId == ''
+            ? (toolQueue.isEmpty ? -1 : 0)
+            : toolQueue.indexWhere((activity) => activity.toolId == callId);
+      }
       final activity = match >= 0 ? toolQueue.removeAt(match) : null;
       if (!isPublicDeliveryMessage(msg)) continue;
       if (activity != null) {
@@ -565,7 +618,18 @@ List<dynamic> buildChatDisplayItems({
   // An active receipt projection is authoritative even after eviction. Only
   // legacy snapshots without receipt ownership get an unmatched trailing card;
   // otherwise this queue could resurrect tools removed by the live budget.
-  if (toolQueue.isNotEmpty && (timeline == null || timeline.scopes.isEmpty)) {
+  bool trailing;
+  try {
+    trailing = rust_transcript.transcriptTrailingCard(
+      queueNonempty: toolQueue.isNotEmpty,
+      timelineScopesEmpty: timeline == null || timeline.scopes.isEmpty,
+    );
+  } catch (_) {
+    _noteRustTranscriptFailure();
+    trailing =
+        toolQueue.isNotEmpty && (timeline == null || timeline.scopes.isEmpty);
+  }
+  if (trailing) {
     currentGroupId = toolQueue.first.identity;
     currentGroup.addAll(toolQueue);
     for (final activity in toolQueue) {
@@ -625,11 +689,35 @@ List<dynamic> buildChatDisplayItems({
       producerRefs.putIfAbsent(item.ref.path, () => item.ref);
     }
   }
+  Set<int>? keepIndexes;
+  try {
+    final plan = rust_transcript.transcriptAttachmentKeepPlan(
+      itemsJson: jsonEncode([
+        for (final item in displayItems)
+          item is ChatAttachmentItem
+              ? {'kind': 'attachment', 'path': item.ref.path}
+              : {'kind': 'other'},
+      ]),
+      echoedPathsJson: jsonEncode(echoedPaths.toList()),
+    );
+    if (plan != null) {
+      keepIndexes = (jsonDecode(plan) as List).cast<int>().toSet();
+    }
+  } catch (_) {
+    _noteRustTranscriptFailure();
+  }
   return [
-    for (final item in displayItems)
-      if (item is! ChatAttachmentItem ||
-          !echoedPaths.contains(item.ref.path) &&
-              deliveredPaths.add(item.ref.path))
+    for (var i = 0; i < displayItems.length; i++)
+      if (keepIndexes != null
+          ? keepIndexes.contains(i)
+          : displayItems[i] is! ChatAttachmentItem ||
+                !echoedPaths.contains(
+                      (displayItems[i] as ChatAttachmentItem).ref.path,
+                    ) &&
+                    deliveredPaths.add(
+                      (displayItems[i] as ChatAttachmentItem).ref.path,
+                    ))
+        if (displayItems[i] case final item)
         if (item is Map<String, dynamic> &&
             (item['role'] == 'assistant' || item['role'] == 'agent') &&
             isPublicDeliveryMessage(item))
