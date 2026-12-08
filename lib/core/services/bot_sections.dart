@@ -3,7 +3,18 @@ import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/bot_sections.dart' as rust_bot_sections;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'remote_workspace.dart';
+
+bool _rustBotSectionsInitStarted = false;
+
+void _noteRustBotSectionsFailure() {
+  if (!_rustBotSectionsInitStarted) {
+    _rustBotSectionsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 // Roster sections after Hermes Desktop b7ee21c14e
 // (apps/desktop/src/plugins/hermes-bots/user-sections.ts):
@@ -47,6 +58,30 @@ class BotSectionBlock {
 /// first of a repeated id wins.
 List<BotSection> normalizeBotSections(Object? value) {
   if (value is! List) return const [];
+  try {
+    final plan = rust_bot_sections.botSectionsNormalizePlan(
+      ids: [
+        for (final entry in value)
+          entry is Map ? (entry['id']?.toString() ?? '') : '',
+      ],
+      names: [
+        for (final entry in value)
+          entry is Map ? (entry['name']?.toString() ?? '') : '',
+      ],
+      isMap: [for (final entry in value) entry is Map],
+    );
+    if (!(plan.length == 1 && plan.first == -1)) {
+      return [
+        for (final index in plan)
+          BotSection(
+            ((value[index] as Map)['id']?.toString() ?? '').trim(),
+            ((value[index] as Map)['name']?.toString() ?? '').trim(),
+          ),
+      ];
+    }
+  } catch (_) {
+    _noteRustBotSectionsFailure();
+  }
   final seen = <String>{};
   return [
     for (final entry in value)
@@ -70,6 +105,18 @@ String newBotSectionId([Random? random]) {
 /// Desktop's `sortRosterBots`: pinned bots first, then the newest activity
 /// (creation or last message). Stable for ties.
 List<BotRosterProfile> sortBotRoster(List<BotRosterProfile> roster) {
+  try {
+    final plan = rust_bot_sections.botRosterSortPlan(
+      pinned: [for (final bot in roster) bot.pinned],
+      activity: [for (final bot in roster) bot.activity],
+    );
+    if (plan.length == roster.length &&
+        !(plan.length == 1 && plan.first == -1)) {
+      return [for (final index in plan) roster[index]];
+    }
+  } catch (_) {
+    _noteRustBotSectionsFailure();
+  }
   final indexed = roster.indexed.toList()
     ..sort((a, b) {
       final pinned = (b.$2.pinned ? 1 : 0) - (a.$2.pinned ? 1 : 0);
@@ -87,6 +134,27 @@ List<BotSectionBlock> groupBotsBySection(
   List<BotRosterProfile> rows,
   List<BotSection> sections,
 ) {
+  try {
+    final plan = rust_bot_sections.botSectionsGroupPlan(
+      rowSectionIds: [for (final row in rows) row.sectionId ?? ''],
+      rowHasSection: [for (final row in rows) row.sectionId != null],
+      sectionIds: [for (final s in sections) s.id],
+    );
+    if (plan.length == rows.length && !(plan.length == 1 && plan.first == -1)) {
+      final buckets = [for (final _ in sections) <BotRosterProfile>[]];
+      final looseRows = <BotRosterProfile>[];
+      for (var i = 0; i < rows.length; i++) {
+        (plan[i] < sections.length ? buckets[plan[i]] : looseRows).add(rows[i]);
+      }
+      return [
+        for (var i = 0; i < sections.length; i++)
+          BotSectionBlock(sections[i].id, sections[i].name, buckets[i]),
+        BotSectionBlock(null, '', looseRows),
+      ];
+    }
+  } catch (_) {
+    _noteRustBotSectionsFailure();
+  }
   final byId = {for (final s in sections) s.id: <BotRosterProfile>[]};
   final loose = <BotRosterProfile>[];
   for (final row in rows) {
@@ -108,6 +176,25 @@ List<BotSection> adoptBotSections(
   List<BotRosterProfile> roster,
   Set<String> pendingDeletes,
 ) {
+  try {
+    final plan = rust_bot_sections.botSectionsAdoptPlan(
+      localIds: [for (final s in local) s.id],
+      localNames: [for (final s in local) s.name],
+      rosterIds: [for (final bot in roster) bot.sectionId ?? ''],
+      rosterHasId: [for (final bot in roster) bot.sectionId != null],
+      rosterNames: [for (final bot in roster) bot.sectionName ?? ''],
+      rosterHasName: [for (final bot in roster) bot.sectionName != null],
+      pendingDeletes: pendingDeletes.toList(),
+    );
+    if (plan != null && plan.length.isEven) {
+      return [
+        for (var i = 0; i < plan.length; i += 2)
+          BotSection(plan[i], plan[i + 1]),
+      ];
+    }
+  } catch (_) {
+    _noteRustBotSectionsFailure();
+  }
   final names = <String, Set<String>>{};
   for (final bot in roster) {
     final id = bot.sectionId;
