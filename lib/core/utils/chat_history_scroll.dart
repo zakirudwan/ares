@@ -1,11 +1,49 @@
+import '../../src/rust/api/chat_scroll.dart' as rust_scroll;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'android_prompt_context.dart';
+
+bool _rustScrollInitStarted = false;
+
+void _noteRustScrollFailure() {
+  if (!_rustScrollInitStarted) {
+    _rustScrollInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Pure history and scroll rules shared by [ChatScreen] and its tests.
 List<Map<String, dynamic>> buildRestChatHistory(
   Iterable<Map<String, dynamic>> messages,
 ) {
+  final rows = messages.toList();
+  try {
+    final plan = rust_scroll.chatRestHistoryPlan(
+      hasRole: [for (final message in rows) message['role'] != null],
+      roleIsUser: [for (final message in rows) message['role'] == 'user'],
+      hasWireContent: [
+        for (final message in rows)
+          message.containsKey(AndroidPromptContext.wireContentKey),
+      ],
+      hasContent: [for (final message in rows) message['content'] != null],
+    );
+    if (plan.length == rows.length * 2) {
+      return [
+        for (var i = 0; i < rows.length; i++)
+          {
+            'role': plan[i * 2] == 1 ? 'user' : rows[i]['role'],
+            'content': switch (plan[i * 2 + 1]) {
+              0 => rows[i][AndroidPromptContext.wireContentKey],
+              1 => rows[i]['content'],
+              _ => '',
+            },
+          },
+      ];
+    }
+  } catch (_) {
+    _noteRustScrollFailure();
+  }
   return [
-    for (final message in messages)
+    for (final message in rows)
       {
         'role': message['role'] ?? 'user',
         // A local SSE bubble holds plain text while the history reload is
@@ -41,17 +79,53 @@ class ChatScrollCoordinator {
   bool get shouldFollowStreaming => _streaming && _followStreaming;
 
   bool isNearEnd({required double pixels, required double maxScrollExtent}) {
+    try {
+      return rust_scroll.chatScrollIsNearEnd(
+            pixels: pixels,
+            maxScrollExtent: maxScrollExtent,
+            threshold: nearEndThreshold,
+          ) ==
+          1;
+    } catch (_) {
+      _noteRustScrollFailure();
+    }
     return pixels >= maxScrollExtent - nearEndThreshold;
+  }
+
+  bool? _applyPlan(int event, {bool isNearEnd = false}) {
+    try {
+      final plan = rust_scroll.chatScrollCoordinatorPlan(
+        consumed: _initialEndAlignmentConsumed,
+        streaming: _streaming,
+        follow: _followStreaming,
+        event: event,
+        isNearEnd: isNearEnd,
+      );
+      if (plan.length == 5) {
+        _initialEndAlignmentConsumed = plan[0] == 1;
+        _streaming = plan[1] == 1;
+        _followStreaming = plan[2] == 1;
+        return plan[3] == 1;
+      }
+    } catch (_) {
+      _noteRustScrollFailure();
+    }
+    return null;
   }
 
   /// Arms normal opening-at-end exactly once for this screen instance.
   ChatScrollTarget? consumeInitialEndAlignment() {
+    final planned = _applyPlan(0);
+    if (planned != null) {
+      return planned ? const ChatScrollTarget.end() : null;
+    }
     if (_initialEndAlignmentConsumed) return null;
     _initialEndAlignmentConsumed = true;
     return const ChatScrollTarget.end();
   }
 
   void beginStreaming({required bool isNearEnd}) {
+    if (_applyPlan(1, isNearEnd: isNearEnd) != null) return;
     if (_streaming) return;
     _streaming = true;
     _followStreaming = isNearEnd;
@@ -59,16 +133,25 @@ class ChatScrollCoordinator {
 
   /// Only direct user scrolling changes the sticky streaming-follow choice.
   void updateFromUserScroll({required bool isNearEnd}) {
+    if (_applyPlan(2, isNearEnd: isNearEnd) != null) return;
     if (!_streaming) return;
     _followStreaming = isNearEnd;
   }
 
   ChatScrollTarget? streamingContentChanged() {
+    final planned = _applyPlan(3);
+    if (planned != null) {
+      return planned ? const ChatScrollTarget.end() : null;
+    }
     return shouldFollowStreaming ? const ChatScrollTarget.end() : null;
   }
 
   /// Completes streaming without consulting any historical position.
   ChatScrollTarget? endStreaming() {
+    final planned = _applyPlan(4);
+    if (planned != null) {
+      return planned ? const ChatScrollTarget.end() : null;
+    }
     final target = shouldFollowStreaming ? const ChatScrollTarget.end() : null;
     _streaming = false;
     _followStreaming = false;
@@ -76,6 +159,7 @@ class ChatScrollCoordinator {
   }
 
   void cancelStreaming() {
+    if (_applyPlan(5) != null) return;
     _streaming = false;
     _followStreaming = false;
   }
@@ -108,6 +192,26 @@ class ChatEndAffordanceController {
     required double maxScrollExtent,
     bool clearUnreadAtEnd = true,
   }) {
+    try {
+      final plan = rust_scroll.chatScrollAffordancePlan(
+        isAtEnd: _isAtEnd,
+        isVisible: _isVisible,
+        count: _newMessageCount,
+        pixels: pixels,
+        maxScrollExtent: maxScrollExtent,
+        showThreshold: showThreshold,
+        endTolerance: endTolerance,
+        clearUnreadAtEnd: clearUnreadAtEnd,
+      );
+      if (plan.length == 4) {
+        _isAtEnd = plan[0] == 1;
+        _isVisible = plan[1] == 1;
+        _newMessageCount = plan[2];
+        return plan[3] == 1;
+      }
+    } catch (_) {
+      _noteRustScrollFailure();
+    }
     final previousAtEnd = _isAtEnd;
     final previousVisible = _isVisible;
     final previousCount = _newMessageCount;
@@ -127,6 +231,18 @@ class ChatEndAffordanceController {
   /// Content that is already being followed will reach the end immediately and
   /// therefore does not briefly create unread state.
   bool registerMaterializedMessage({required bool willFollow}) {
+    try {
+      final plan = rust_scroll.chatScrollRegisterPlan(
+        count: _newMessageCount,
+        willFollow: willFollow,
+      );
+      if (plan.length == 2) {
+        _newMessageCount = plan[0];
+        return plan[1] == 1;
+      }
+    } catch (_) {
+      _noteRustScrollFailure();
+    }
     if (willFollow) return false;
     _newMessageCount += 1;
     return true;

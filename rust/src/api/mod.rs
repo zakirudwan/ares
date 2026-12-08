@@ -32,3 +32,4 @@ pub mod bot_sections;
 pub mod chat_pins;
 pub mod cron_schedule;
 pub mod voice_stop;
+pub mod chat_scroll;

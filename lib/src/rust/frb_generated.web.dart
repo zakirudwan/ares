@@ -12,6 +12,7 @@ import 'api/barge_echo.dart';
 import 'api/bot_sections.dart';
 import 'api/canonical.dart';
 import 'api/chat_pins.dart';
+import 'api/chat_scroll.dart';
 import 'api/chat_timeline.dart';
 import 'api/cron_schedule.dart';
 import 'api/deeplink.dart';
