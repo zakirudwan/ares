@@ -10,6 +10,25 @@ library;
 
 import 'dart:io';
 
+import '../../src/rust/api/audio_voice.dart' as rust_av;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustAvInitStarted = false;
+void _rustAvFallbackInit() {
+  if (_rustAvInitStarted) return;
+  _rustAvInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustAv<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustAvFallbackInit();
+    return null;
+  }
+}
+
 class WindowsVoiceTools {
   WindowsVoiceTools({this.ffprobePath, this.ffmpegPath});
 
@@ -21,8 +40,13 @@ class WindowsVoiceTools {
   static const int maxFileBytes = 6 * 1024 * 1024;
   static const int maxDurationMs = 600 * 1000;
 
-  static String _nameFor(String base) =>
-      Platform.isWindows ? '$base.exe' : base;
+  static String _nameFor(String base) {
+    final name = _rustAv(
+      () => rust_av.voiceToolName(base: base, isWindows: Platform.isWindows),
+    );
+    if (name != null) return name;
+    return Platform.isWindows ? '$base.exe' : base;
+  }
 
   /// Only the executables shipped beside the app are used: an `ffmpeg`
   /// folder next to the executable. Nothing is looked up on PATH, in the
@@ -32,7 +56,16 @@ class WindowsVoiceTools {
     String? explicit,
     required String base,
   }) async {
-    if (explicit != null && explicit.isNotEmpty) return explicit;
+    final resolveCode = _rustAv(
+      () => rust_av.voiceResolveCode(
+        hasExplicit: explicit != null && explicit.isNotEmpty,
+      ),
+    );
+    if (resolveCode == null
+        ? (explicit != null && explicit.isNotEmpty)
+        : resolveCode == 1) {
+      return explicit;
+    }
     try {
       final exeDir = File(Platform.resolvedExecutable).parent.path;
       final candidate =
@@ -49,9 +82,17 @@ class WindowsVoiceTools {
   ) async {
     final file = File(path);
     if (!await file.exists()) return false;
+    final length = await file.length();
+    final ownedCode = _rustAv(
+      () => rust_av.voiceOwnedCode(
+        parentMatch: file.parent.path == voiceDraftsRoot.path,
+        path: path,
+        length: length.toDouble(),
+      ),
+    );
+    if (ownedCode != null && ownedCode >= 0) return ownedCode == 1;
     if (file.parent.path != voiceDraftsRoot.path) return false;
     if (!path.toLowerCase().endsWith('.m4a')) return false;
-    final length = await file.length();
     return length >= 1 && length <= maxFileBytes;
   }
 
@@ -85,6 +126,8 @@ class WindowsVoiceTools {
       throw StateError('ffprobe failed (exit ${result.exitCode}).');
     }
     final seconds = double.tryParse(result.stdout.toString().trim()) ?? 0.0;
+    final plan = _rustAv(() => rust_av.voiceDurationPlan(seconds: seconds));
+    if (plan != null && plan.isNotEmpty) return plan.first.toInt();
     return (seconds * 1000).round();
   }
 
@@ -96,9 +139,17 @@ class WindowsVoiceTools {
     required String output,
     required Directory voiceDraftsRoot,
   }) async {
-    if (paths.length < 2) return false;
     final outputDirectory = File(output).parent.path;
-    if (!paths.every((p) => File(p).parent.path == outputDirectory)) {
+    final joinCode = _rustAv(
+      () => rust_av.voiceJoinGateCode(
+        count: paths.length,
+        allSameDir: paths.every((p) => File(p).parent.path == outputDirectory),
+      ),
+    );
+    if (joinCode == null
+        ? (paths.length < 2 ||
+              !paths.every((p) => File(p).parent.path == outputDirectory))
+        : joinCode == 0) {
       return false;
     }
     for (final path in paths) {
@@ -124,9 +175,19 @@ class WindowsVoiceTools {
       }
       if (result.exitCode != 0) return false;
       final seconds = double.tryParse(result.stdout.toString().trim()) ?? 0.0;
-      totalMs += (seconds * 1000).round();
+      final plan = _rustAv(() => rust_av.voiceDurationPlan(seconds: seconds));
+      totalMs += plan != null && plan.isNotEmpty
+          ? plan.first.toInt()
+          : (seconds * 1000).round();
     }
-    if (totalMs > maxDurationMs) return false;
+    final totalCode = _rustAv(
+      () => rust_av.voiceTotalCode(totalMs: totalMs.toDouble()),
+    );
+    if (totalCode == null || totalCode < 0
+        ? totalMs > maxDurationMs
+        : totalCode == 0) {
+      return false;
+    }
 
     final ffmpeg = await _resolve(explicit: ffmpegPath, base: 'ffmpeg');
     if (ffmpeg == null) return false;
@@ -135,7 +196,10 @@ class WindowsVoiceTools {
     for (final path in paths) {
       inputArgs.addAll(['-i', path]);
     }
-    final inputLabels = List.generate(paths.length, (i) => '[$i:a]').join();
+    final inputLabels =
+        _rustAv(() => rust_av.voiceConcatFilter(count: paths.length)) ??
+        '${List.generate(paths.length, (i) => '[$i:a]').join()}'
+            'concat=n=${paths.length}:v=0:a=1[out]';
     late ProcessResult result;
     try {
       result = await Process.run(ffmpeg, [
@@ -144,7 +208,7 @@ class WindowsVoiceTools {
         'error',
         ...inputArgs,
         '-filter_complex',
-        "${inputLabels}concat=n=${paths.length}:v=0:a=1[out]",
+        inputLabels,
         '-map',
         '[out]',
         '-c:a',
@@ -160,6 +224,15 @@ class WindowsVoiceTools {
     }
     if (result.exitCode != 0) return false;
     final out = File(output);
-    return await out.exists() && await out.length() > 0;
+    final outExists = await out.exists();
+    final outLength = outExists ? await out.length() : 0;
+    final outCode = _rustAv(
+      () => rust_av.voiceOutputCode(
+        exists: outExists,
+        length: outLength.toDouble(),
+      ),
+    );
+    if (outCode != null && outCode >= 0) return outCode == 1;
+    return outExists && outLength > 0;
   }
 }

@@ -145,3 +145,4 @@ pub mod catalog_power;
 pub mod intake_reading;
 pub mod fallback_speed;
 pub mod hotkey_tray;
+pub mod audio_voice;

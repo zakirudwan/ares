@@ -8,6 +8,25 @@ import '../utils/attachment_types.dart';
 import 'attachment_video_service.dart';
 import 'remote_files_client.dart' show maxAttachmentDownloadBytes;
 
+import '../../src/rust/api/audio_voice.dart' as rust_av;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustAvInitStarted = false;
+void _rustAvFallbackInit() {
+  if (_rustAvInitStarted) return;
+  _rustAvInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustAv<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustAvFallbackInit();
+    return null;
+  }
+}
+
 /// Uses the existing locked, app-private staging protocol. Neither gateway
 /// paths nor original filenames ever reach a native audio source.
 class AttachmentAudioFileStore extends AttachmentVideoFileStore {
@@ -21,7 +40,16 @@ class AttachmentAudioFileStore extends AttachmentVideoFileStore {
   Future<Uint8List> readLocal(String path) async {
     final builder = BytesBuilder(copy: false);
     await for (final chunk in File(path).openRead()) {
-      if (builder.length + chunk.length > maxAttachmentDownloadBytes) {
+      final chunkCode = _rustAv(
+        () => rust_av.audioChunkCode(
+          current: builder.length.toDouble(),
+          chunk: chunk.length.toDouble(),
+          max: maxAttachmentDownloadBytes.toDouble(),
+        ),
+      );
+      if (chunkCode == null || chunkCode < 0
+          ? builder.length + chunk.length > maxAttachmentDownloadBytes
+          : chunkCode == 0) {
         throw const FormatException('Audio exceeds preview bounds');
       }
       builder.add(chunk);
@@ -68,14 +96,27 @@ class AttachmentAudioSession {
     Future<Uint8List?> Function() bytes,
     String extension,
   ) async {
-    if (_closed) return false;
-    if (!attachmentIsAudio(extension)) {
+    final openCode = _rustAv(
+      () => rust_av.audioOpenCode(
+        closed: _closed,
+        isAudio: attachmentIsAudio(extension),
+      ),
+    );
+    if (openCode == null ? _closed : openCode == 0) {
+      return false;
+    }
+    if (openCode == null ? !attachmentIsAudio(extension) : openCode == 1) {
       throw const FormatException('Unsupported audio container');
     }
     final data = await bytes();
-    if (_closed) return false;
-    if (data == null) throw const FormatException('Audio unavailable');
-    _file = await fileStore.stage(data, extension);
+    final dataCode = _rustAv(
+      () => rust_av.audioDataCode(closed: _closed, hasData: data != null),
+    );
+    if (dataCode == null ? _closed : dataCode == 0) return false;
+    if (dataCode == null ? data == null : dataCode == 1) {
+      throw const FormatException('Audio unavailable');
+    }
+    _file = await fileStore.stage(data!, extension);
     if (_closed) return false;
     final player = _player = createPlayer();
     await player.setReleaseMode(ReleaseMode.stop);
@@ -85,28 +126,51 @@ class AttachmentAudioSession {
   }
 
   Future<void> setAllowed(bool allowed) {
-    if (_closed || allowed == _allowed) return Future<void>.value();
+    final code = _rustAv(
+      () => rust_av.audioAllowedCode(
+        closed: _closed,
+        allowed: allowed,
+        current: _allowed,
+      ),
+    );
+    if (code == null ? (_closed || allowed == _allowed) : code == 0) {
+      return Future<void>.value();
+    }
     _allowed = allowed;
-    if (allowed) return Future<void>.value();
+    if (code == null ? allowed : code == 1) return Future<void>.value();
     _epoch++;
     return pause();
   }
 
   Future<void> play({bool replay = false, int? playIntent}) {
-    if (_closed || !_allowed) return Future<void>.value();
+    final gate = _rustAv(
+      () => rust_av.audioPlayGateCode(closed: _closed, allowed: _allowed),
+    );
+    if (gate == null ? (_closed || !_allowed) : gate == 0) {
+      return Future<void>.value();
+    }
     final intent = playIntent ?? claimPlayIntent();
     final epoch = _epoch;
     final command = (_playTail ?? Future<void>.value()).then(
       (_) => _enqueue(() async {
         if (!_canPlay(epoch, intent)) return;
         final previous = _playing;
-        if (previous != null && !identical(previous, this)) {
+        final prevCode = _rustAv(
+          () => rust_av.audioPreviousCode(
+            hasPrev: previous != null,
+            identical: identical(previous, this),
+            prevClosed: previous?._closed ?? false,
+          ),
+        );
+        if (prevCode == null
+            ? (previous != null && !identical(previous, this))
+            : prevCode != 0) {
           // Do not relinquish the old owner if native pause fails: another
           // claimant must retry that stop rather than overlap an unknown reader.
-          if (previous._closed) {
-            await previous.close();
+          if (prevCode == null ? previous!._closed : prevCode == 1) {
+            await previous!.close();
           } else {
-            await previous.pause();
+            await previous!.pause();
             // Closing may have revoked that queued pause before it reached
             // native code. Join the old owner, not merely its skipped command.
             if (previous._closed) await previous.close();
@@ -137,8 +201,21 @@ class AttachmentAudioSession {
     return command;
   }
 
-  bool _canPlay(int epoch, int intent) =>
-      !_closed && _allowed && epoch == _epoch && intent == _latestPlayIntent;
+  bool _canPlay(int epoch, int intent) {
+    final code = _rustAv(
+      () => rust_av.audioCanPlayCode(
+        closed: _closed,
+        allowed: _allowed,
+        epochEq: epoch == _epoch,
+        intentEq: intent == _latestPlayIntent,
+      ),
+    );
+    if (code != null) return code == 1;
+    return !_closed &&
+        _allowed &&
+        epoch == _epoch &&
+        intent == _latestPlayIntent;
+  }
 
   Future<void> pause() {
     _epoch++;
@@ -149,7 +226,13 @@ class AttachmentAudioSession {
       _enqueue(() => _player!.seek(position));
 
   Future<void> _enqueue(Future<void> Function() action) {
-    if (_closed || _player == null) return Future<void>.value();
+    final code = _rustAv(
+      () =>
+          rust_av.audioEnqueueCode(closed: _closed, hasPlayer: _player != null),
+    );
+    if (code == null ? (_closed || _player == null) : code == 0) {
+      return Future<void>.value();
+    }
     final command = _commands.then((_) async {
       if (!_closed) await action();
     });
