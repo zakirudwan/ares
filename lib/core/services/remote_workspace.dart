@@ -28,6 +28,7 @@ import '../../src/rust/api/workspace.dart' as rust_workspace;
 import '../../src/rust/api/kanban.dart' as rust_kanban;
 import '../../src/rust/api/profile_license.dart' as rust_profile;
 import '../../src/rust/api/managed_ssh.dart' as rust_ssh;
+import '../../src/rust/api/workspace_discovery.dart' as rust_discovery;
 import '../../src/rust/frb_generated.dart';
 
 export 'host_operations.dart';
@@ -631,6 +632,16 @@ String _normalizeWorkspaceCwdDart(String path) {
 /// An absolute server spelling, not a client-side realpath. Reject ambiguous
 /// components (including the upstream second-decode fallback) instead of fixing them.
 bool _canonicalPath(String path) {
+  try {
+    final code = rust_discovery.canonicalPathCode(path: path);
+    if (code >= 0) return code == 1;
+  } catch (_) {
+    _rustWorkspaceFallbackInit();
+  }
+  return _canonicalPathDart(path);
+}
+
+bool _canonicalPathDart(String path) {
   if (path.isEmpty ||
       path.trim() != path ||
       RegExp(r'[\x00-\x1f\x7f]|%[0-9a-fA-F]{2}').hasMatch(path)) {

@@ -108,3 +108,5 @@ pub mod android_share;
 pub mod config_backup_io;
 pub mod background_report;
 pub mod context_status;
+pub mod fleet_update;
+pub mod workspace_discovery;

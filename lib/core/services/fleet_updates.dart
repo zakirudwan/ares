@@ -18,8 +18,23 @@ extension FleetUpdates on GatewayFleet {
       for (final r in _updates.values)
         if (r._offer != null) r._offer!.install,
     };
-    for (final r in rows) {
-      if (r.canStart && !seen.add(r._offer!.install)) {
+    List<int>? dedupe;
+    try {
+      dedupe = rust_fleet.fleetDedupePlan(
+        seen: seen.toList(),
+        installs: [for (final r in rows) r._offer?.install ?? ''],
+        canStart: [for (final r in rows) r.canStart ? 1 : 0],
+      );
+      if (dedupe.length != rows.length) dedupe = null;
+    } catch (_) {
+      _noteRustFleetFailure();
+    }
+    for (var i = 0; i < rows.length; i++) {
+      final r = rows[i];
+      final skip = dedupe != null
+          ? dedupe[i] == 1
+          : r.canStart && !seen.add(r._offer!.install);
+      if (skip) {
         r.state = 'Skipped: same installation';
         r._offer = null;
       }
@@ -52,17 +67,44 @@ final class FleetUpdateRow {
   String? _action;
   bool _handedOff = false;
   bool get hasReceipt => _action != null;
-  bool get canStart =>
-      _offer?.eligible == true &&
-      !_handedOff &&
-      _target?.isCurrent == true &&
-      !host.busyInstallation &&
-      !_busy(_offer!.install);
+  bool get canStart {
+    try {
+      return rust_fleet.fleetCanStartCode(
+            eligible: _offer?.eligible == true,
+            handedOff: _handedOff,
+            targetCurrent: _target?.isCurrent == true,
+            busyInstallation: host.busyInstallation,
+            busyOffer: _offer != null && _busy(_offer!.install),
+          ) ==
+          1;
+    } catch (_) {
+      _noteRustFleetFailure();
+      return _offer?.eligible == true &&
+          !_handedOff &&
+          _target?.isCurrent == true &&
+          !host.busyInstallation &&
+          !_busy(_offer!.install);
+    }
+  }
+
   String get description =>
       '${host.gateway.connection.label} · ${host.gateway.url.display}';
   Future<void> _check() async {
-    if (host.gateway.connection.fleetKind != 'direct') {
-      state = host.gateway.connection.fleetKind == 'cloud'
+    int kindSkip;
+    try {
+      kindSkip = rust_fleet.fleetKindSkipCode(
+        kind: host.gateway.connection.fleetKind ?? '',
+      );
+    } catch (_) {
+      _noteRustFleetFailure();
+      kindSkip = host.gateway.connection.fleetKind == 'direct'
+          ? 0
+          : host.gateway.connection.fleetKind == 'cloud'
+          ? 1
+          : 2;
+    }
+    if (kindSkip != 0) {
+      state = kindSkip == 1
           ? 'Skipped: Cloud-managed'
           : 'Skipped: not enrolled as a direct gateway';
       return;
@@ -126,7 +168,14 @@ final class FleetUpdateRow {
         return;
       }
       state = await t.fleetUpdateOutcome(_action!, _offer!.install);
-      if (fleetUpdateTerminalStates.contains(state)) _release();
+      bool terminal;
+      try {
+        terminal = rust_fleet.fleetTerminalCode(state: state) == 1;
+      } catch (_) {
+        _noteRustFleetFailure();
+        terminal = fleetUpdateTerminalStates.contains(state);
+      }
+      if (terminal) _release();
     } catch (_) {
       state = 'Receipt unavailable';
     }

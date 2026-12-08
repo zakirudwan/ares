@@ -66,12 +66,15 @@ WorkspaceScanPolicy _decodeScanPolicy(Object raw) {
   List<String> paths(String field) {
     final items = raw[field];
     if (items is! List ||
-        !items.every(
-          (p) =>
-              p is String &&
-              p.isNotEmpty &&
-              !RegExp(r'[\x00-\x1f\x7f]').hasMatch(p),
-        )) {
+        !items.every((p) {
+          if (p is! String) return false;
+          try {
+            return rust_discovery.discoveryPolicyPathCode(path: p) == 1;
+          } catch (_) {
+            _rustWorkspaceFallbackInit();
+            return p.isNotEmpty && !RegExp(r'[\x00-\x1f\x7f]').hasMatch(p);
+          }
+        })) {
       _fail(WorkspaceFailure.invalid);
     }
     return List<String>.unmodifiable(items);
@@ -106,10 +109,22 @@ class WorkspaceRepoFilters {
     return result;
   }
 
-  bool shows(String path) =>
-      !hidden.contains(path) &&
-      (roots.isEmpty || roots.any((root) => _under(path, root))) &&
-      !exclusions.any((root) => _under(path, root));
+  bool shows(String path) {
+    try {
+      return rust_discovery.discoveryShowsCode(
+            path: path,
+            roots: roots.toList(),
+            exclusions: exclusions.toList(),
+            hidden: hidden.toList(),
+          ) ==
+          1;
+    } catch (_) {
+      _rustWorkspaceFallbackInit();
+      return !hidden.contains(path) &&
+          (roots.isEmpty || roots.any((root) => _under(path, root))) &&
+          !exclusions.any((root) => _under(path, root));
+    }
+  }
 
   static bool _under(String path, String root) {
     // Compare gateway spellings, not client OS path semantics. A backslash

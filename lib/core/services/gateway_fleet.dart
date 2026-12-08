@@ -9,8 +9,19 @@ import '../../nextgen/data/nextgen_gateway.dart';
 import 'connection_manager.dart';
 import 'connection_mutation_barrier.dart';
 import 'remote_workspace.dart';
+import '../../src/rust/api/fleet_update.dart' as rust_fleet;
+import '../../src/rust/frb_generated.dart' show RustLib;
 
 part 'fleet_updates.dart';
+
+bool _rustFleetInitStarted = false;
+
+void _noteRustFleetFailure() {
+  if (!_rustFleetInitStarted) {
+    _rustFleetInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// A user's explicit attachment to a saved account. The gateway, all of its
 /// chats and their listeners outlive the currently visible route, but never
