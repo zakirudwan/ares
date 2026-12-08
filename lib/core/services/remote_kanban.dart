@@ -28,8 +28,18 @@ const Map<String, String> kanbanColumnLabels = <String, String>{
   'done': 'Done',
 };
 
-/// Manual card transitions permitted by `hermes_cli/kanban_workflow.py`.
-List<String> kanbanAllowedManualTargets(String status) => switch (status) {
+/// Manual card transitions permitted by `hermes_cli/kanban_workflow.py`
+/// (Rust port in `rust/src/api/kanban.rs`, Dart switch below is fallback).
+List<String> kanbanAllowedManualTargets(String status) {
+  try {
+    return rust_kanban.kanbanAllowedManualTargets(status: status);
+  } catch (_) {
+    _rustWorkspaceFallbackInit();
+  }
+  return _kanbanAllowedManualTargetsDart(status);
+}
+
+List<String> _kanbanAllowedManualTargetsDart(String status) => switch (status) {
   'triage' => const ['todo', 'ready'],
   'todo' => const ['triage', 'scheduled', 'ready'],
   'scheduled' => const ['triage', 'todo', 'ready'],
@@ -238,8 +248,23 @@ class KanbanColumn {
   final String name;
   final List<KanbanTaskCard> tasks;
 
-  bool get isDragLocked => kanbanLockedDragColumns.contains(name);
-  String get label => kanbanColumnLabels[name] ?? name;
+  bool get isDragLocked {
+    try {
+      return rust_kanban.kanbanDragLocked(column: name);
+    } catch (_) {
+      _rustWorkspaceFallbackInit();
+    }
+    return kanbanLockedDragColumns.contains(name);
+  }
+
+  String get label {
+    try {
+      return rust_kanban.kanbanColumnLabel(column: name) ?? name;
+    } catch (_) {
+      _rustWorkspaceFallbackInit();
+    }
+    return kanbanColumnLabels[name] ?? name;
+  }
 }
 
 class KanbanBoardSnapshot {

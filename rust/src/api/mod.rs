@@ -26,3 +26,4 @@ pub mod session;
 pub mod ws;
 pub mod transcript;
 pub mod notify;
+pub mod kanban;
