@@ -16,6 +16,7 @@ import 'api/cron_schedule.dart';
 import 'api/deeplink.dart';
 import 'api/delivered.dart';
 import 'api/embeds.dart';
+import 'api/emoji.dart';
 import 'api/gateway_activity.dart';
 import 'api/gateway_bounded.dart';
 import 'api/history.dart';
