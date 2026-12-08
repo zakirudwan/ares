@@ -155,3 +155,4 @@ pub mod lan_terminal;
 pub mod draft_pet;
 pub mod chrome_preparer;
 pub mod slash_voice;
+pub mod speech_live;
