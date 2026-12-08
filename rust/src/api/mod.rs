@@ -152,3 +152,4 @@ pub mod auto_delegated;
 pub mod toast_tailnet_node;
 pub mod radio_quick;
 pub mod lan_terminal;
+pub mod draft_pet;

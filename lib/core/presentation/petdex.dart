@@ -9,8 +9,24 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/draft_pet.dart' as rust_dp;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
+
 import '../theme/hermes_theme.dart';
+
+void _ensureRustDp() {
+  RustLib.init().catchError((Object _) {});
+}
+
+int? _petGate(int Function() rust) {
+  try {
+    _ensureRustDp();
+    return rust();
+  } catch (_) {
+    return null;
+  }
+}
 
 /// Only coarse, transient signals enter the pet. No messages or session IDs.
 enum PetActivity { idle, working, thinking, waiting, completed, failed }
@@ -41,12 +57,28 @@ final class PetDraft {
     if (files == null || files.files.isEmpty) return null;
     final file = files.files.single;
     final stream = file.readStream;
-    if (file.size <= 0 || file.size > maxFileBytes || stream == null) {
+    if ((_petGate(
+              () => rust_dp.petFileGate(
+                size: file.size.toDouble(),
+                hasStream: stream != null,
+              ),
+            ) ??
+            ((file.size > 0 && file.size <= maxFileBytes && stream != null)
+                ? 1
+                : 0)) ==
+        0) {
       throw const FormatException('Invalid image size');
     }
     final bytes = BytesBuilder(copy: false);
-    await for (final chunk in stream) {
-      if (chunk.length > maxFileBytes - bytes.length) {
+    await for (final chunk in stream!) {
+      if ((_petGate(
+                () => rust_dp.petChunkGate(
+                  chunkLen: chunk.length.toDouble(),
+                  currentLen: bytes.length.toDouble(),
+                ),
+              ) ??
+              (chunk.length <= maxFileBytes - bytes.length ? 1 : 0)) ==
+          0) {
         throw const FormatException('Image too large');
       }
       bytes.add(chunk);
@@ -56,10 +88,23 @@ final class PetDraft {
 
   static Future<PetDraft> fromImageBytes(Uint8List bytes) async {
     const png = [137, 80, 78, 71, 13, 10, 26, 10];
-    if (bytes.length < 8 ||
-        bytes.length > maxFileBytes ||
-        !(listEquals(bytes.sublist(0, 8), png) ||
-            (bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255))) {
+    final kind = _petGate(
+      () => rust_dp.petImageKind(
+        head: bytes.length >= 8 ? bytes.sublist(0, 8) : bytes,
+      ),
+    );
+    final bytesOk = _petGate(
+      () => rust_dp.petBytesGate(len: bytes.length.toDouble()),
+    );
+    if ((bytesOk ??
+                (bytes.length >= 8 && bytes.length <= maxFileBytes ? 1 : 0)) ==
+            0 ||
+        (kind ??
+                ((listEquals(bytes.sublist(0, 8), png) ||
+                        (bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255))
+                    ? 1
+                    : 0)) ==
+            0) {
       throw const FormatException('Choose a PNG or JPEG');
     }
     final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
@@ -69,17 +114,37 @@ final class PetDraft {
     try {
       descriptor = await ui.ImageDescriptor.encoded(buffer);
       final width = descriptor.width, height = descriptor.height;
-      if (width <= 0 ||
-          height <= 0 ||
-          width > maxImageEdge ||
-          height > maxImageEdge ||
-          width * height > maxImagePixels) {
+      if ((_petGate(
+                () => rust_dp.petDimensionsGate(
+                  width: width.toDouble(),
+                  height: height.toDouble(),
+                ),
+              ) ??
+              ((width > 0 &&
+                      height > 0 &&
+                      width <= maxImageEdge &&
+                      height <= maxImageEdge &&
+                      width * height <= maxImagePixels)
+                  ? 1
+                  : 0)) ==
+          0) {
         throw const FormatException('Image dimensions too large');
       }
       final ratio = edge / math.max(width, height);
+      List<int>? target;
+      try {
+        _ensureRustDp();
+        target = rust_dp.petTargetSize(
+          width: width.toDouble(),
+          height: height.toDouble(),
+        );
+        if (target[0] <= 0 || target[1] <= 0) target = null;
+      } catch (_) {
+        target = null;
+      }
       codec = await descriptor.instantiateCodec(
-        targetWidth: math.max(1, (width * ratio).round()),
-        targetHeight: math.max(1, (height * ratio).round()),
+        targetWidth: target?[0] ?? math.max(1, (width * ratio).round()),
+        targetHeight: target?[1] ?? math.max(1, (height * ratio).round()),
       );
       frame = (await codec.getNextFrame()).image;
       final w = frame.width, h = frame.height;
@@ -94,6 +159,20 @@ final class PetDraft {
       for (var y = 0; y < h; y++) {
         for (var x = 0; x < w; x++) {
           final i = (y * w + x) * 4;
+          final quantized = _petGate(
+            () => rust_dp.petQuantize(
+              r: data.getUint8(i),
+              g: data.getUint8(i + 1),
+              b: data.getUint8(i + 2),
+              a: data.getUint8(i + 3),
+            ),
+          );
+          if (quantized != null) {
+            if (quantized == 0) continue;
+            pixels[(top + y) * edge + left + x] = quantized;
+            visible = true;
+            continue;
+          }
           if (data.getUint8(i + 3) < 128) continue;
           final r = (data.getUint8(i) / 51).round();
           final g = (data.getUint8(i + 1) / 51).round();
@@ -115,9 +194,18 @@ final class PetDraft {
   static PetDraft? _restore(Object? value) {
     if (value is! String || value.length != edge * edge * 4 ~/ 3) return null;
     final pixels = base64Decode(value);
-    if (pixels.length != edge * edge ||
-        pixels.any((p) => p > 216) ||
-        !pixels.any((p) => p != 0)) {
+    if ((_petGate(
+              () => rust_dp.petRestoreGate(
+                encodedLen: value.length,
+                pixels: pixels,
+              ),
+            ) ??
+            ((pixels.length == edge * edge &&
+                    !pixels.any((p) => p > 216) &&
+                    pixels.any((p) => p != 0))
+                ? 1
+                : 0)) ==
+        0) {
       return null;
     }
     return PetDraft._(pixels);

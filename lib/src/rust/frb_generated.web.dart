@@ -52,6 +52,7 @@ import 'api/delegated_labels.dart';
 import 'api/delivered.dart';
 import 'api/desktop_os.dart';
 import 'api/discovery_search.dart';
+import 'api/draft_pet.dart';
 import 'api/embeds.dart';
 import 'api/emoji.dart';
 import 'api/failure_rewind.dart';

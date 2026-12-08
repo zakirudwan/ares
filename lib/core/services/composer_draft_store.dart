@@ -5,7 +5,13 @@ import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../src/rust/api/draft_pet.dart' as rust_dp;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'server_profile_switcher.dart';
+
+void _ensureRustDp() {
+  RustLib.init().catchError((Object _) {});
+}
 
 /// An unavailable read is not evidence that a draft is absent. Keep provider
 /// details out of this public error, including paths and stored values.
@@ -113,20 +119,40 @@ abstract final class ComposerDraftStore {
       connectionProfileScopeKey(connectionId, profile);
 
   static String _baseConnectionId(String storageConnectionId) {
-    final idx = storageConnectionId.indexOf('::profile:');
-    return idx < 0
-        ? storageConnectionId
-        : storageConnectionId.substring(0, idx);
+    try {
+      _ensureRustDp();
+      return rust_dp.draftBaseConnection(storageId: storageConnectionId);
+    } catch (_) {
+      final idx = storageConnectionId.indexOf('::profile:');
+      return idx < 0
+          ? storageConnectionId
+          : storageConnectionId.substring(0, idx);
+    }
   }
 
-  static String _legacyOwnerKey(String baseConnectionId) =>
-      '$_legacyOwnerPrefix.${base64Url.encode(utf8.encode(baseConnectionId)).replaceAll('=', '')}';
+  static String _legacyOwnerKey(String baseConnectionId) {
+    try {
+      _ensureRustDp();
+      return rust_dp.draftLegacyOwnerKey(baseId: baseConnectionId);
+    } catch (_) {
+      return '$_legacyOwnerPrefix.${base64Url.encode(utf8.encode(baseConnectionId)).replaceAll('=', '')}';
+    }
+  }
 
   static String _rekey(String prefix, String connectionId, String sessionId) {
-    final namespace = base64Url
-        .encode(utf8.encode('$connectionId\u0000$sessionId'))
-        .replaceAll('=', '');
-    return '$prefix.$namespace';
+    try {
+      _ensureRustDp();
+      return rust_dp.draftNamespacedKey(
+        prefix: prefix,
+        connectionId: connectionId,
+        sessionId: sessionId,
+      );
+    } catch (_) {
+      final namespace = base64Url
+          .encode(utf8.encode('$connectionId\u0000$sessionId'))
+          .replaceAll('=', '');
+      return '$prefix.$namespace';
+    }
   }
 
   /// One-owner migration of pre-upgrade raw-`connectionId` drafts, aliases,
@@ -252,9 +278,16 @@ abstract final class ComposerDraftStore {
 
   // The slash disambiguates this client-only namespace from a server ID.
   static String newLocalKey() => 'local-draft/${const Uuid().v4()}';
-  static bool isLocalKey(String id) => RegExp(
-    r'^local-draft/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$',
-  ).hasMatch(id);
+  static bool isLocalKey(String id) {
+    try {
+      _ensureRustDp();
+      return rust_dp.draftIsLocalKey(id: id) == 1;
+    } catch (_) {
+      return RegExp(
+        r'^local-draft/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$',
+      ).hasMatch(id);
+    }
+  }
 
   static Future<void>? _tail;
   static int _nextOwner = 0;
@@ -264,15 +297,17 @@ abstract final class ComposerDraftStore {
   static final Set<ComposerDraftHandle> _live = {};
   static SharedPreferences? _ownerPreferences;
 
-  static String _key(String connectionId, String sessionId) {
-    final namespace = base64Url
-        .encode(utf8.encode('$connectionId\u0000$sessionId'))
-        .replaceAll('=', '');
-    return '$_prefix.$namespace';
-  }
+  static String _key(String connectionId, String sessionId) =>
+      _rekey(_prefix, connectionId, sessionId);
 
-  static String _aliasKey(String key) =>
-      '$_aliasPrefix.${key.substring(_prefix.length + 1)}';
+  static String _aliasKey(String key) {
+    try {
+      _ensureRustDp();
+      final alias = rust_dp.draftAliasKey(key: key);
+      if (alias.isNotEmpty) return alias;
+    } catch (_) {}
+    return '$_aliasPrefix.${key.substring(_prefix.length + 1)}';
+  }
 
   static String _resolve(
     SharedPreferences prefs,
