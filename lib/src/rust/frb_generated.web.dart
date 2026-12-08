@@ -37,6 +37,7 @@ import 'api/slug.dart';
 import 'api/speech.dart';
 import 'api/sse.dart';
 import 'api/transcript.dart';
+import 'api/voice_stop.dart';
 import 'api/workspace.dart';
 import 'api/ws.dart';
 import 'dart:async';

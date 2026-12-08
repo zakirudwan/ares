@@ -4,6 +4,18 @@
 /// file download" does not.
 library;
 
+import '../../src/rust/api/voice_stop.dart' as rust_voice;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustVoiceInitStarted = false;
+
+void _noteRustVoiceFailure() {
+  if (!_rustVoiceInitStarted) {
+    _rustVoiceInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Canonical phrases that count as a stop instruction.
 const _stopPhrases = <String>{
   'stop',
@@ -86,6 +98,12 @@ const _trailingFillers = <String>[
 /// Normalize an utterance for matching: lowercase, trim, strip trailing
 /// punctuation and surrounding quotes, squash whitespace.
 String normalizeUtterance(String text) {
+  try {
+    final plan = rust_voice.voiceNormalizeUtterance(text: text);
+    if (plan.length == 1) return plan.first;
+  } catch (_) {
+    _noteRustVoiceFailure();
+  }
   var s = text.toLowerCase().trim();
   s = s.replaceAll(RegExp(r'[.!?,;:]+$'), '').trim();
   s = s.replaceAll(RegExp(r'["“”]'), '');
@@ -97,6 +115,12 @@ String normalizeUtterance(String text) {
 /// True iff [text] is a single stop instruction (optionally with grammar
 /// around it), never a sentence that happens to contain the word.
 bool isStopWordTurn(String text) {
+  try {
+    final plan = rust_voice.voiceIsStopWordTurn(text: text);
+    if (plan >= 0) return plan == 1;
+  } catch (_) {
+    _noteRustVoiceFailure();
+  }
   final utterance = normalizeUtterance(text);
   if (utterance.isEmpty) return false;
 

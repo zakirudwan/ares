@@ -34,6 +34,7 @@ import 'api/slug.dart';
 import 'api/speech.dart';
 import 'api/sse.dart';
 import 'api/transcript.dart';
+import 'api/voice_stop.dart';
 import 'api/workspace.dart';
 import 'api/ws.dart';
 import 'dart:async';
@@ -96,7 +97,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1583791135;
+  int get rustContentHash => -1052773425;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -727,6 +728,10 @@ abstract class RustLibApi extends BaseApi {
     required bool queueNonempty,
     required bool timelineScopesEmpty,
   });
+
+  int crateApiVoiceStopVoiceIsStopWordTurn({required String text});
+
+  List<String> crateApiVoiceStopVoiceNormalizeUtterance({required String text});
 
   String? crateApiWsWsCanonicalJson({required String valueJson});
 
@@ -5143,6 +5148,68 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  int crateApiVoiceStopVoiceIsStopWordTurn({required String text}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(text, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 134,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiVoiceStopVoiceIsStopWordTurnConstMeta,
+        argValues: [text],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVoiceStopVoiceIsStopWordTurnConstMeta =>
+      const TaskConstMeta(
+        debugName: "voice_is_stop_word_turn",
+        argNames: ["text"],
+      );
+
+  @override
+  List<String> crateApiVoiceStopVoiceNormalizeUtterance({
+    required String text,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(text, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 135,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiVoiceStopVoiceNormalizeUtteranceConstMeta,
+        argValues: [text],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVoiceStopVoiceNormalizeUtteranceConstMeta =>
+      const TaskConstMeta(
+        debugName: "voice_normalize_utterance",
+        argNames: ["text"],
+      );
+
+  @override
   String? crateApiWsWsCanonicalJson({required String valueJson}) {
     return handler.executeSync(
       SyncTask(
@@ -5152,7 +5219,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 134,
+            funcId: 136,
           )!;
         },
         codec: SseCodec(
@@ -5182,7 +5249,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 135,
+            funcId: 137,
           )!;
         },
         codec: SseCodec(
