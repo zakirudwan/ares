@@ -31,6 +31,18 @@
 /// zone is believed; today's host does not send one.
 library;
 
+import '../../src/rust/api/cron_schedule.dart' as rust_cron;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustCronInitStarted = false;
+
+void _noteRustCronFailure() {
+  if (!_rustCronInitStarted) {
+    _rustCronInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Where the zone shown beside a cron timestamp came from.
 enum CronZoneSource {
   /// The record named the schedule's zone explicitly.
@@ -117,6 +129,14 @@ final RegExp _isoPattern = RegExp(
 
 /// Formats a UTC offset the way a person reads it: `UTC`, `UTC+11:00`.
 String formatUtcOffset(Duration offset) {
+  if (offset.inMicroseconds % Duration.microsecondsPerSecond == 0 &&
+      offset.inSeconds.abs() < 2147483648) {
+    try {
+      return rust_cron.cronFormatUtcOffset(offsetSeconds: offset.inSeconds);
+    } catch (_) {
+      _noteRustCronFailure();
+    }
+  }
   if (offset == Duration.zero) return 'UTC';
   final sign = offset.isNegative ? '-' : '+';
   final total = offset.abs();
@@ -131,6 +151,17 @@ String formatUtcOffset(Duration offset) {
 /// label, and a fixed `YYYY-MM-DD HH:MM` cannot be misread as the device's
 /// idea of the date.
 String formatCronWallClock(DateTime wallClock) {
+  try {
+    return rust_cron.cronFormatWallClock(
+      year: wallClock.year,
+      month: wallClock.month,
+      day: wallClock.day,
+      hour: wallClock.hour,
+      minute: wallClock.minute,
+    );
+  } catch (_) {
+    _noteRustCronFailure();
+  }
   String two(int value) => value.toString().padLeft(2, '0');
   return '${wallClock.year}-${two(wallClock.month)}-${two(wallClock.day)} '
       '${two(wallClock.hour)}:${two(wallClock.minute)}';
@@ -153,6 +184,40 @@ String? cronJobZoneName(Map<String, dynamic> job) {
 /// Parses one ISO-8601 cron timestamp, keeping the zone the server expressed
 /// it in. Returns null when the field is absent or empty.
 CronTimestamp? parseCronTimestamp(String? value, {String? zoneName}) {
+  if (value != null) {
+    try {
+      final plan = rust_cron.cronTimestampPlan(
+        raw: value,
+        zoneName: zoneName ?? '',
+        hasZoneName: zoneName != null,
+      );
+      if (plan.length == 1 && plan.first == -2) return null;
+      if (plan.length == 10) {
+        return CronTimestamp(
+          raw: value.trim(),
+          wallClock: plan[0] == 1
+              ? DateTime.utc(
+                  plan[1],
+                  plan[2],
+                  plan[3],
+                  plan[4],
+                  plan[5],
+                  plan[6],
+                )
+              : null,
+          utcOffset: plan[7] == 1 ? Duration(minutes: plan[8]) : null,
+          zoneName: zoneName,
+          zoneSource: switch (plan[9]) {
+            0 => CronZoneSource.zoneName,
+            1 => CronZoneSource.utcOffset,
+            _ => CronZoneSource.unknown,
+          },
+        );
+      }
+    } catch (_) {
+      _noteRustCronFailure();
+    }
+  }
   final raw = value?.trim() ?? '';
   if (raw.isEmpty) return null;
   final match = _isoPattern.firstMatch(raw);
@@ -234,13 +299,41 @@ String cronScheduleDisplay(Map<String, dynamic> job) {
 }
 
 /// Whether the scheduler will skip this job.
-bool cronJobPaused(Map<String, dynamic> job) =>
-    job['paused_at'] != null ||
-    job['state'] == 'paused' ||
-    job['enabled'] == false;
+bool cronJobPaused(Map<String, dynamic> job) {
+  try {
+    return rust_cron.cronPausedPlan(
+          hasPausedAt: job['paused_at'] != null,
+          state: job['state'] is String ? job['state'] as String : '',
+          enabledCode: job['enabled'] == false
+              ? 0
+              : job['enabled'] == true
+              ? 1
+              : -1,
+        ) ==
+        1;
+  } catch (_) {
+    _noteRustCronFailure();
+  }
+  return job['paused_at'] != null ||
+      job['state'] == 'paused' ||
+      job['enabled'] == false;
+}
 
 /// The job's display name, falling back to its id.
 String cronJobName(Map<String, dynamic> job, {required String fallback}) {
+  try {
+    final plan = rust_cron.cronNamePlan(
+      name: (job['name'] as String?) ?? '',
+      hasName: job['name'] != null,
+      id: (job['id'] as String?) ?? '',
+      hasId: job['id'] != null,
+    );
+    if (plan.length == 2) {
+      return plan[0] == '2' ? fallback : plan[1];
+    }
+  } catch (_) {
+    _noteRustCronFailure();
+  }
   final name = job['name'] as String?;
   if (name != null && name.trim().isNotEmpty) return name.trim();
   final id = job['id'] as String?;
@@ -250,6 +343,15 @@ String cronJobName(Map<String, dynamic> job, {required String fallback}) {
 
 /// A bounded preview of the job's prompt.
 String cronJobPromptPreview(Map<String, dynamic> job, {int limit = 120}) {
+  try {
+    final plan = rust_cron.cronPromptPreview(
+      prompt: (job['prompt'] as String?) ?? '',
+      limit: limit,
+    );
+    if (plan.length == 1) return plan.first;
+  } catch (_) {
+    _noteRustCronFailure();
+  }
   final prompt = job['prompt'] as String? ?? '';
   if (prompt.length > limit) return '${prompt.substring(0, limit)}…';
   return prompt;
@@ -299,6 +401,21 @@ String? cronDeliveryTarget(Map<String, dynamic> job) {
 /// this split exists to fix.
 ({List<Map<String, dynamic>> upcoming, List<Map<String, dynamic>> inactive})
 partitionCronJobs(List<Map<String, dynamic>> jobs) {
+  try {
+    final plan = rust_cron.cronPartitionPlan(
+      raws: [for (final job in jobs) (job['next_run_at'] as String?) ?? ''],
+      hasRaw: [for (final job in jobs) job['next_run_at'] != null],
+    );
+    if (plan.isNotEmpty && plan.first >= 0 && plan.length == jobs.length + 1) {
+      final count = plan.first;
+      return (
+        upcoming: [for (var i = 0; i < count; i++) jobs[plan[1 + i]]],
+        inactive: [for (var i = count; i < jobs.length; i++) jobs[plan[1 + i]]],
+      );
+    }
+  } catch (_) {
+    _noteRustCronFailure();
+  }
   final upcoming = <Map<String, dynamic>>[];
   final inactive = <Map<String, dynamic>>[];
   for (final job in jobs) {
