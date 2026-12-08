@@ -3,6 +3,20 @@
 /// A `/new` reset keeps `parentSessionId` and sets `resetFrom`. That is a new
 /// conversation, not a nested fork. A real branch sets `branchedFrom`.
 /// Compression siblings share `lineageRootId` and are one conversation.
+library;
+
+import '../../src/rust/api/fork_lineage.dart' as rust_fork_lineage;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustForkLineageInitStarted = false;
+
+void _noteRustForkLineageFailure() {
+  if (!_rustForkLineageInitStarted) {
+    _rustForkLineageInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 class ForkMark {
   const ForkMark({
     required this.id,
@@ -97,6 +111,33 @@ List<ForkMark> collapseCompressionLineages(List<ForkMark> sessions) {
 /// Flat list with real forks nested under their parent. Compression rows and
 /// `/new` resets stay at the top level.
 List<ForkEntry> flattenForks(List<ForkMark> input) {
+  try {
+    final plan = rust_fork_lineage.forkFlattenPlan(
+      fields: [
+        for (final s in input) ...[
+          s.id,
+          s.parentSessionId ?? '',
+          s.branchedFrom ?? '',
+          s.resetFrom ?? '',
+          s.lineageRootId ?? '',
+          s.profile ?? '',
+        ],
+      ],
+      recency: [for (final s in input) _recency(s)],
+    );
+    if (plan.length % 3 == 0) {
+      return [
+        for (var i = 0; i < plan.length; i += 3)
+          ForkEntry(
+            input[plan[i]],
+            depth: plan[i + 1],
+            parentId: plan[i + 2] < 0 ? null : input[plan[i + 2]].id,
+          ),
+      ];
+    }
+  } catch (_) {
+    _noteRustForkLineageFailure();
+  }
   final sessions = collapseCompressionLineages(input);
   if (sessions.length < 2) {
     return [for (final session in sessions) ForkEntry(session)];
