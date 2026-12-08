@@ -109,6 +109,14 @@ jobs:
           flutter test --no-pub --dart-define=ARES_PARKED_AUTOMOTIVE=true test_automotive/parked_ui_test.dart
           flutter test --no-pub --dart-define=ARES_PLAY_BUILD=true test_play/play_distribution_test.dart
 
+      - name: Add swap headroom for test compilation
+        run: |
+          sudo fallocate -l 8G /swapfile-ci || sudo dd if=/dev/zero of=/swapfile-ci bs=1M count=8192
+          sudo chmod 600 /swapfile-ci
+          sudo mkswap /swapfile-ci
+          sudo swapon /swapfile-ci
+          free -m
+
       - name: Run tests
         id: test
         continue-on-error: true
@@ -117,6 +125,8 @@ jobs:
           # compiled kernel for every file (frb_generated alone is 1.4 MB)
           # until the runner kills it (exit 143, first seen d6c02df).
           # Fresh process per chunk bounds memory; every file runs once.
+          # Swap headroom: compiling frb_generated (50k lines) plus the
+          # app in the frontend server peaks past runner RAM (exit 143).
           python3 - <<'PYEOF'
           import glob, subprocess, sys
           shard = ${{ matrix.shard }}
@@ -126,9 +136,9 @@ jobs:
                    if i % 8 == shard and f not in perf]
           failed = 0
           with open("test_output.txt", "w") as log:
-              for start in range(0, len(files), 6):
-                  chunk = files[start:start + 6]
-                  print(f"chunk {start // 6}: {chunk}", flush=True)
+              for start in range(0, len(files), 3):
+                  chunk = files[start:start + 3]
+                  print(f"chunk {start // 3}: {chunk}", flush=True)
                   proc = subprocess.run(
                       ["flutter", "test", "--no-pub", "-j1", "--timeout=90s",
                        "--exclude-tags", "perf", "--reporter=expanded", *chunk],
