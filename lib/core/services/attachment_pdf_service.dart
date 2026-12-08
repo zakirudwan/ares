@@ -7,6 +7,18 @@ import 'package:pdfx/pdfx.dart';
 
 import 'remote_files_client.dart' show maxAttachmentDownloadBytes;
 
+import '../../src/rust/api/ca_pdf.dart' as rust_cp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+T? _cp<T>(T Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Whether this build has a PDF page renderer.
 ///
 /// Android (`attachment_pdf_preview.kt`, installed in `MainActivity`) and
@@ -16,8 +28,14 @@ import 'remote_files_client.dart' show maxAttachmentDownloadBytes;
 /// Linux has neither (pdfx has no Linux implementation) and web has no
 /// channel, so those keep the honest "save or share instead" message.
 bool attachmentPdfPreviewSupported({TargetPlatform? platform, bool? isWeb}) {
-  if (isWeb ?? kIsWeb) return false;
-  return switch (platform ?? defaultTargetPlatform) {
+  final web = isWeb ?? kIsWeb;
+  final target = platform ?? defaultTargetPlatform;
+  final code = _cp(
+    () => rust_cp.pdfSupportedCode(isWeb: web, platform: target.index),
+  );
+  if (code != null) return code == 1;
+  if (web) return false;
+  return switch (target) {
     TargetPlatform.android ||
     TargetPlatform.iOS ||
     TargetPlatform.macOS ||
@@ -48,7 +66,16 @@ class AttachmentPdfDocument {
   var _closed = false;
 
   static Future<AttachmentPdfDocument> open(Uint8List bytes) async {
-    if (bytes.isEmpty || bytes.length > maxAttachmentDownloadBytes) {
+    if ((_cp(
+              () => rust_cp.pdfOpenRejectCode(
+                len: bytes.length,
+                maxLen: maxAttachmentDownloadBytes,
+              ),
+            ) ??
+            ((bytes.isEmpty || bytes.length > maxAttachmentDownloadBytes)
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('PDF exceeds preview bounds');
     }
     if (defaultTargetPlatform == TargetPlatform.windows) {
@@ -59,12 +86,24 @@ class AttachmentPdfDocument {
     });
     final id = result?['id'];
     final pages = result?['pageCount'];
-    if (id is! String ||
-        id.isEmpty ||
-        pages is! int ||
-        pages < 1 ||
-        pages > maxPages) {
-      if (id is String && id.isNotEmpty) {
+    final handleCode =
+        _cp(
+          () => rust_cp.pdfHandleCode(
+            idIsString: id is String,
+            idEmpty: id is! String || id.isEmpty,
+            pagesIsInt: pages is int,
+            pages: pages is int ? pages : 0,
+          ),
+        ) ??
+        ((id is String &&
+                id.isNotEmpty &&
+                pages is int &&
+                pages >= 1 &&
+                pages <= maxPages)
+            ? 0
+            : (id is String && id.isNotEmpty ? 2 : 1));
+    if (handleCode != 0) {
+      if (handleCode == 2) {
         await channel.invokeMethod<void>('close', {'id': id});
       }
       throw const FormatException('Invalid PDF preview handle');
@@ -73,7 +112,15 @@ class AttachmentPdfDocument {
   }
 
   Future<Uint8List> render(int page) async {
-    if (_closed || page < 0 || page >= pageCount) {
+    if ((_cp(
+              () => rust_cp.pdfRenderRefuseCode(
+                closed: _closed,
+                page: page,
+                pageCount: pageCount,
+              ),
+            ) ??
+            ((_closed || page < 0 || page >= pageCount) ? 1 : 0)) ==
+        1) {
       throw StateError('PDF preview is closed or page is out of range');
     }
     final windows = _windows;
@@ -88,23 +135,40 @@ class AttachmentPdfDocument {
     final bytes = result?['bytes'];
     final width = result?['width'];
     final height = result?['height'];
-    if (bytes is! Uint8List ||
-        bytes.isEmpty ||
-        bytes.length > 16 * 1024 * 1024 ||
-        width is! int ||
-        height is! int ||
-        width < 1 ||
-        height < 1 ||
-        width > maxPageDimension ||
-        height > maxPageDimension ||
-        width * height > maxPagePixels) {
+    if ((_cp(
+              () => rust_cp.pdfResultInvalidCode(
+                bytesPresent: bytes is Uint8List,
+                bytesLen: bytes is Uint8List ? bytes.length : 0,
+                widthPresent: width is int,
+                heightPresent: height is int,
+                width: width is int ? width : 0,
+                height: height is int ? height : 0,
+              ),
+            ) ??
+            ((bytes is! Uint8List ||
+                    bytes.isEmpty ||
+                    bytes.length > 16 * 1024 * 1024 ||
+                    width is! int ||
+                    height is! int ||
+                    width < 1 ||
+                    height < 1 ||
+                    width > maxPageDimension ||
+                    height > maxPageDimension ||
+                    width * height > maxPagePixels)
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Invalid rendered PDF page');
     }
-    return bytes;
+    return bytes as Uint8List;
   }
 
   Future<void> close() async {
-    if (_closed) return;
+    if ((_cp(() => rust_cp.pdfCloseNoopCode(closed: _closed)) ??
+            (_closed ? 1 : 0)) ==
+        1) {
+      return;
+    }
     _closed = true;
     final windows = _windows;
     if (windows != null) {
@@ -127,7 +191,9 @@ class AttachmentPdfDocument {
       throw const FormatException('Invalid PDF preview handle');
     }
     final pages = document.pagesCount;
-    if (pages < 1 || pages > maxPages) {
+    if ((_cp(() => rust_cp.pdfWindowsPagesInvalidCode(pages: pages)) ??
+            ((pages < 1 || pages > maxPages) ? 1 : 0)) ==
+        1) {
       await document.close();
       throw const FormatException('Invalid PDF preview handle');
     }
@@ -139,18 +205,36 @@ class AttachmentPdfDocument {
     final source = await document.getPage(page + 1);
     try {
       if (_closed) throw StateError('PDF preview closed during render');
-      if (!(source.width > 0) || !(source.height > 0)) {
+      if ((_cp(
+                () => rust_cp.pdfWindowsDimInvalidCode(
+                  width: source.width,
+                  height: source.height,
+                ),
+              ) ??
+              ((!(source.width > 0) || !(source.height > 0)) ? 1 : 0)) ==
+          1) {
         throw const FormatException('Invalid rendered PDF page');
       }
       // Fit inside 1536x2048, the box the native renderers are asked for.
       final widthScale = 1536 / source.width;
       final heightScale = maxPageDimension / source.height;
       final scale = widthScale < heightScale ? widthScale : heightScale;
-      final targetWidth = (source.width * scale).floor().clamp(1, 1536);
-      final targetHeight = (source.height * scale).floor().clamp(
-        1,
-        maxPageDimension,
-      );
+      final targetWidth =
+          _cp(
+            () => rust_cp.pdfTargetWidth(
+              width: source.width,
+              height: source.height,
+            ),
+          ) ??
+          (source.width * scale).floor().clamp(1, 1536);
+      final targetHeight =
+          _cp(
+            () => rust_cp.pdfTargetHeight(
+              width: source.width,
+              height: source.height,
+            ),
+          ) ??
+          (source.height * scale).floor().clamp(1, maxPageDimension);
       // No background is passed: pdfx's Windows renderer fills the page white
       // and encodes without an alpha channel, so the page is opaque white
       // paper, as the native Android and Apple renderers produce.
@@ -163,19 +247,32 @@ class AttachmentPdfDocument {
       final bytes = image?.bytes;
       final width = image?.width;
       final height = image?.height;
-      if (bytes == null ||
-          bytes.isEmpty ||
-          bytes.length > 16 * 1024 * 1024 ||
-          width == null ||
-          height == null ||
-          width < 1 ||
-          height < 1 ||
-          width > maxPageDimension ||
-          height > maxPageDimension ||
-          width * height > maxPagePixels) {
+      if ((_cp(
+                () => rust_cp.pdfResultInvalidCode(
+                  bytesPresent: bytes != null,
+                  bytesLen: bytes?.length ?? 0,
+                  widthPresent: width != null,
+                  heightPresent: height != null,
+                  width: width ?? 0,
+                  height: height ?? 0,
+                ),
+              ) ??
+              ((bytes == null ||
+                      bytes.isEmpty ||
+                      bytes.length > 16 * 1024 * 1024 ||
+                      width == null ||
+                      height == null ||
+                      width < 1 ||
+                      height < 1 ||
+                      width > maxPageDimension ||
+                      height > maxPageDimension ||
+                      width * height > maxPagePixels)
+                  ? 1
+                  : 0)) ==
+          1) {
         throw const FormatException('Invalid rendered PDF page');
       }
-      return bytes;
+      return bytes!;
     } finally {
       // The page handle is already gone when the document was closed
       // mid-render; that must not replace the error being reported.
