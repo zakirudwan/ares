@@ -102,3 +102,4 @@ pub mod managed_ssh;
 pub mod seen_chats;
 pub mod workspace_layout;
 pub mod keepalive_route;
+pub mod ai_search_rewrite;

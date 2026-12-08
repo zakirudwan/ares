@@ -3,8 +3,19 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../l10n/service_strings.dart';
+import '../../src/rust/api/ai_search_rewrite.dart' as rust_ai_search;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/client_certificate.dart';
 import 'tls_client_factory.dart';
+
+bool _rustAiSearchInitStarted = false;
+
+void _noteRustAiSearchFailure() {
+  if (!_rustAiSearchInitStarted) {
+    _rustAiSearchInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Rewrites a natural-language question into a short lexical query through
 /// Hermes' lightweight provider endpoint.
@@ -68,17 +79,29 @@ class AiSearchQueryRewriter {
       return original;
     }
 
-    if (response.statusCode == 401 || response.statusCode == 403) {
+    int? statusCode;
+    try {
+      statusCode = rust_ai_search.aiSearchStatusCode(
+        status: response.statusCode,
+      );
+    } catch (_) {
+      _noteRustAiSearchFailure();
+    }
+    if (statusCode == 1 ||
+        (statusCode == null &&
+            (response.statusCode == 401 || response.statusCode == 403))) {
       throw AiSearchRewriteException(
         serviceStrings.rel_svc_backup_ai_search_api_key_rejected,
       );
     }
-    if (response.statusCode == 404 ||
-        response.statusCode == 429 ||
-        response.statusCode >= 500) {
+    if (statusCode == 2 ||
+        (statusCode == null &&
+            (response.statusCode == 404 ||
+                response.statusCode == 429 ||
+                response.statusCode >= 500))) {
       return original;
     }
-    if (response.statusCode != 200) {
+    if (statusCode == 3 || (statusCode == null && response.statusCode != 200)) {
       throw AiSearchRewriteException(
         _errorMessage(response.body) ??
             serviceStrings.rel_svc_backup_ai_search_http_failed(
@@ -88,6 +111,23 @@ class AiSearchQueryRewriter {
     }
 
     try {
+      List<String>? plan;
+      try {
+        plan = rust_ai_search.aiSearchRewrittenQueryPlan(body: response.body);
+      } catch (_) {
+        _noteRustAiSearchFailure();
+      }
+      if (plan != null && plan.isNotEmpty && plan.first != 'decline') {
+        if (plan.first == 'malformed') {
+          throw const FormatException('response is not an object');
+        }
+        if (plan.first == 'empty') {
+          throw AiSearchRewriteException(
+            serviceStrings.rel_svc_backup_ai_search_no_usable_query,
+          );
+        }
+        return plan[1];
+      }
       final decoded = jsonDecode(response.body);
       if (decoded is! Map<String, dynamic>) {
         throw const FormatException('response is not an object');
@@ -110,6 +150,13 @@ class AiSearchQueryRewriter {
 
   static String? _errorMessage(String body) {
     try {
+      final plan = rust_ai_search.aiSearchErrorMessagePlan(body: body);
+      if (plan.isEmpty) return null;
+      if (plan.first.isNotEmpty) return plan.first;
+    } catch (_) {
+      _noteRustAiSearchFailure();
+    }
+    try {
       final decoded = jsonDecode(body);
       if (decoded is! Map) return null;
       final error = decoded['error'];
@@ -122,6 +169,15 @@ class AiSearchQueryRewriter {
   }
 
   static String _joinBaseUrl(String baseUrl, String prefix) {
+    try {
+      final joined = rust_ai_search.aiSearchJoinBaseUrl(
+        baseUrl: baseUrl,
+        prefix: prefix,
+      );
+      if (joined != null) return joined;
+    } catch (_) {
+      _noteRustAiSearchFailure();
+    }
     final base = baseUrl.endsWith('/')
         ? baseUrl.substring(0, baseUrl.length - 1)
         : baseUrl;
