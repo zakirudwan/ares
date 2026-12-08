@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/controllers/delegated_task_controller.dart';
 import 'package:hermes_android/core/theme/hermes_theme.dart';
 import 'package:hermes_android/core/widgets/delegated_task_timeline.dart';
+import 'package:hermes_android/core/widgets/markdown_link_handler.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 
 import 'delegated_task_history_test.dart' show FakeHistory, task;
@@ -168,6 +169,49 @@ void main() {
       );
     }
   }
+
+  testWidgets('email and phone links open; other schemes stay inert', (
+    tester,
+  ) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (c) {
+            context = c;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    const opened = [
+      'mailto:someone@example.com',
+      'mailto:someone@example.com?subject=Hello%20there',
+      'tel:+61400000000',
+      _releaseUrl,
+    ];
+    for (final href in opened) {
+      await openMarkdownWebLink(context, href);
+    }
+    expect([for (final call in launches) call.arguments['url']], opened);
+    launches.clear();
+    for (final href in [
+      'sandbox:/mnt/data/report.pdf',
+      'mailto:',
+      'tel:',
+      'mailto://example.com/x',
+      'intent://scan/#Intent;scheme=zxing;end',
+      'javascript:alert(1)',
+      'file:///etc/hosts',
+      'ms-settings:privacy',
+      'https://user:pass@example.com/',
+      'docs/guide.md',
+    ]) {
+      await openMarkdownWebLink(context, href);
+    }
+    expect(launches, isEmpty);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
 
   testWidgets(
     'delegated transcript links open without fetching history again',
