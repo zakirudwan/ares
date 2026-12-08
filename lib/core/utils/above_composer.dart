@@ -2,6 +2,19 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../src/rust/api/layout_time.dart' as rust_layout;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustLayoutInitStarted = false;
+
+void _noteRustLayoutFailure() {
+  if (!_rustLayoutInitStarted) {
+    _rustLayoutInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+
 /// The tallest a card stacked above the composer may be. Classic's Kanban
 /// strip uses it; it is the same rule as NextGen's `ngAboveComposerMaxHeight`
 /// (lib/nextgen/ui/session_dock.dart), which core code cannot import.
@@ -24,6 +37,21 @@ double aboveComposerMaxHeight(
   final viewKeyboard = view == null
       ? 0.0
       : view.viewInsets.bottom / view.devicePixelRatio;
+  try {
+    final plan = rust_layout.aboveComposerHeightPlan(
+      available: available,
+      fraction: fraction,
+      hasWithKeyboard: withKeyboard != null,
+      withKeyboard: withKeyboard ?? 0,
+      mediaHeight: media.size.height,
+      mediaKeyboard: media.viewInsets.bottom,
+      viewKeyboard: viewKeyboard,
+      paddingTop: media.padding.top,
+    );
+    if (!plan.isNaN) return plan;
+  } catch (_) {
+    _noteRustLayoutFailure();
+  }
   final keyboard = math.max(media.viewInsets.bottom, viewKeyboard);
   final height = available.isFinite
       ? available
