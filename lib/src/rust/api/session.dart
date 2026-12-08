@@ -94,3 +94,9 @@ String? sessionSettledIdsPlan({
   loserJson: loserJson,
   winnerJson: winnerJson,
 );
+
+/// Dart `_event` dispatch classification (SessionCore slice): route flags
+/// for one StreamEvent type. Dart keeps all state/effects; original Dart
+/// classification is the fallback when native is unavailable.
+String sessionEventPlan({required String kind}) =>
+    RustLib.instance.api.crateApiSessionSessionEventPlan(kind: kind);

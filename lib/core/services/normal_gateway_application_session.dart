@@ -2212,38 +2212,31 @@ class NormalGatewayChatOwner {
 
   void _event(StreamEvent event) {
     if (_session._closed) return;
+    final plan = _eventPlan(event.type);
     // Context compression moved the chat to a continuation session: its
     // Kanban dock must count cards stamped with the new id as well. Told at
     // once, because an idle chat's session.info goes no further below.
     if (event.type == 'session.info' && _observeStoredSessionId(event.data)) {
       _notify();
     }
-    if (const {
-      'notification.show',
-      'notification.clear',
-      'background.complete',
-      'btw.complete',
-      'review.summary',
-      // manage_catalog install cards: the chat screen draws and answers them.
-      'connection.request',
-      'connection.update',
-    }.contains(event.type)) {
+    // manage_catalog install cards: the chat screen draws and answers them.
+    if (plan['auxiliary'] == true) {
       _auxiliaryEvents.add(event);
       if (_auxiliaryEvents.length > 20) _auxiliaryEvents.removeAt(0);
       _notifyAuxiliary(event);
       _notify();
       return;
     }
-    if (_interactive(event.type)) {
+    if (plan['interactive'] == true) {
       final id =
           event.data['server_request_id']?.toString() ??
           event.data['request_id']?.toString() ??
           event.data['id']?.toString();
-      if (!event.type.endsWith('.request')) {
+      if (plan['input_update'] == true) {
         _inputUpdates.add(event);
         if (_inputUpdates.length > 64) _inputUpdates.removeAt(0);
       }
-      if (event.type == 'clarify.remaining') {
+      if (plan['clarify_remaining'] == true) {
         final raw = event.data['remaining'];
         final remaining = raw is List
             ? raw.map((value) => value.toString()).toSet()
@@ -2272,7 +2265,7 @@ class NormalGatewayChatOwner {
         _notify();
         return;
       }
-      if (event.type == 'request.cancel' || event.type.endsWith('.expire')) {
+      if (plan['cancel_expire'] == true) {
         _pendingInput.remove(id);
         if (event.data['settled'] == false) {
           // Only this client's copy went (its socket closed): the server may
@@ -2291,7 +2284,7 @@ class NormalGatewayChatOwner {
       _notify();
       return;
     }
-    if (event.type.startsWith('subagent.')) {
+    if (plan['subagent'] == true) {
       // Child observers can settle after the parent turn. Updating them must
       // neither reopen/resubmit the parent nor require its active wire receipt.
       final update = GatewaySubagentActivity.fromGatewayEvent(
@@ -2334,7 +2327,7 @@ class NormalGatewayChatOwner {
       _notify(meaningfulActivity: update != null);
       return;
     }
-    final failureFrame = const {'error', 'turn.error'}.contains(event.type);
+    final failureFrame = plan['failure'] == true;
     if (failureFrame && !snapshot.hasActiveTurn) {
       // No turn is live here: a turn that settled on the server after this
       // client let go of it (detached) failed. The chat's failure card
@@ -2351,12 +2344,7 @@ class NormalGatewayChatOwner {
       return;
     }
     final wireTurn = event.turnId;
-    final terminal = const {
-      'message.complete',
-      'turn.end',
-      'turn.error',
-      'error',
-    }.contains(event.type);
+    final terminal = plan['terminal'] == true;
     if (wireTurn != null) {
       if (_settledWireTurnIds.contains(wireTurn) ||
           _wireTurnId != null && _wireTurnId != wireTurn) {
@@ -2378,10 +2366,7 @@ class NormalGatewayChatOwner {
       requestRecovery();
       return;
     }
-    if (!terminal &&
-        (event.type.startsWith('message.') ||
-            event.type.startsWith('tool.') ||
-            event.type.startsWith('reasoning.'))) {
+    if (!terminal && plan['body'] == true) {
       // New body activity after a completion is not covered by that earlier
       // persistence proof. A subsequent valid completion may establish a new
       // exact scope claim; lifecycle/status-only updates do not revoke it.
@@ -2392,15 +2377,13 @@ class NormalGatewayChatOwner {
       _ownedSuccessfulCompletion = false;
     }
     if (phase == NormalGatewayTurnPhase.reconciling &&
-        (event.type == 'message.delta' || event.type.startsWith('tool.'))) {
+        plan['reconciling_resume'] == true) {
       phase = NormalGatewayTurnPhase.running;
     }
     // A restored running turn can receive guidance before assistant activity.
     // A user-only projection must not prevent its response scaffold.
     if (!_display.any((row) => row['role'] == 'assistant') &&
-        (event.type.startsWith('message.') ||
-            event.type.startsWith('tool.') ||
-            event.type.startsWith('reasoning.'))) {
+        plan['body'] == true) {
       _display.add({
         'role': 'assistant',
         'content': '',
@@ -2412,11 +2395,7 @@ class NormalGatewayChatOwner {
       event.type,
       event.data,
     );
-    if (reasoning != null ||
-        event.type.startsWith('tool.') ||
-        event.type == 'message.delta' ||
-        event.type == 'message.interim' ||
-        event.type == 'message.complete') {
+    if (reasoning != null || plan['observation'] == true) {
       _receivedObservation ??= ++_session._presentationObservation;
     }
     final assistantIndex = _display.lastIndexWhere(
@@ -3592,6 +3571,56 @@ class _ReceivedTurnPersistence {
     afterObservation: afterObservation,
     settled: true,
   );
+}
+
+Map<String, dynamic> _eventPlan(String type) {
+  try {
+    return Map<String, dynamic>.from(
+      jsonDecode(rust_session.sessionEventPlan(kind: type)) as Map,
+    );
+  } catch (_) {
+    _noteRustSessionFailure();
+  }
+  return _eventPlanDart(type);
+}
+
+Map<String, dynamic> _eventPlanDart(String type) {
+  final interactive = _interactiveDart(type);
+  return {
+    'auxiliary': const {
+      'notification.show',
+      'notification.clear',
+      'background.complete',
+      'btw.complete',
+      'review.summary',
+      'connection.request',
+      'connection.update',
+    }.contains(type),
+    'interactive': interactive,
+    'input_update': interactive && !type.endsWith('.request'),
+    'clarify_remaining': type == 'clarify.remaining',
+    'cancel_expire': type == 'request.cancel' || type.endsWith('.expire'),
+    'subagent': type.startsWith('subagent.'),
+    'failure': const {'error', 'turn.error'}.contains(type),
+    'terminal': const {
+      'message.complete',
+      'turn.end',
+      'turn.error',
+      'error',
+    }.contains(type),
+    'body':
+        type.startsWith('message.') ||
+        type.startsWith('tool.') ||
+        type.startsWith('reasoning.'),
+    'reconciling_resume': type == 'message.delta' || type.startsWith('tool.'),
+    'observation':
+        type.startsWith('tool.') ||
+        const {
+          'message.delta',
+          'message.interim',
+          'message.complete',
+        }.contains(type),
+  };
 }
 
 bool _interactive(String type) {

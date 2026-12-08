@@ -917,6 +917,47 @@ pub fn canonical_prepare_plan(method: String, params_json: String) -> Option<Str
     Some(Value::Object(out).to_string())
 }
 
+/// Dart `_forget` map-state plan: retained-mutation keys whose request_id
+/// equals the wire request_id (JSON equality; missing equals missing, as
+/// Dart null == null). None = Dart fallback.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_forget_keys(mutations_json: String, wire_json: String) -> Option<String> {
+    let mutations: Value = serde_json::from_str(&mutations_json).ok()?;
+    let wire: Value = serde_json::from_str(&wire_json).ok()?;
+    let target = wire.get("request_id").cloned().unwrap_or(Value::Null);
+    let mut out = Vec::new();
+    for (key, mutation) in mutations.as_object()? {
+        if mutation.get("request_id").cloned().unwrap_or(Value::Null) == target {
+            out.push(Value::String(key.clone()));
+        }
+    }
+    Some(Value::Array(out).to_string())
+}
+
+/// Dart `_settleConfirmation` map-state plan: the confirmation key to
+/// remove, empty string for no removal, None = Dart fallback.
+/// `tokens_json` maps confirmation key to its held token.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_settle_confirmation_key(wire_json: String, tokens_json: String) -> Option<String> {
+    let wire: Value = serde_json::from_str(&wire_json).ok()?;
+    let tokens: Value = serde_json::from_str(&tokens_json).ok()?;
+    if wire.get("operation").and_then(Value::as_str) != Some("model") {
+        return Some(String::new());
+    }
+    let payload = wire.get("payload")?.as_object()?;
+    let confirm = payload.get("confirm")?.as_str()?;
+    let owner = canonical_owner_key(
+        wire.get("session_id").cloned().unwrap_or(Value::Null).to_string(),
+        wire.get("profile").cloned().unwrap_or(Value::Null).to_string(),
+    )?;
+    let key = canonical_confirmation_key(owner, Value::Object(payload.clone()).to_string())?;
+    if tokens.get(&key).and_then(Value::as_str) == Some(confirm) {
+        Some(key)
+    } else {
+        Some(String::new())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1226,6 +1267,29 @@ mod tests {
         assert!(stamped.contains("(@bot1@conn1): hello"), "{stamped}");
         assert_eq!(canonical_bot_delivery(r#"{"message":"hi"}"#.into()).as_deref(), Some(r#"{"message":"hi"}"#));
         assert_eq!(canonical_bot_delivery(r#"{"from_profile":"","from_handle":"x","a":1}"#.into()).as_deref(), Some(r#"{"a":1}"#));
+    }
+
+    #[test]
+    fn forget_and_settle_map_plans_match_dart() {
+        assert_eq!(
+            canonical_forget_keys(
+                r#"{"a":{"request_id":"r1"},"b":{"request_id":"r2"},"c":{}}"#.into(),
+                r#"{"request_id":"r1"}"#.into()
+            ).as_deref(),
+            Some(r#"["a"]"#)
+        );
+        assert_eq!(
+            canonical_forget_keys(r#"{"c":{}}"#.into(), "{}".into()).as_deref(),
+            Some(r#"["c"]"#)
+        );
+        let wire = r#"{"operation":"model","session_id":"s1","payload":{"model":"m","confirm":"tok"}}"#;
+        let key = canonical_confirmation_key(
+            canonical_owner_key(r#""s1""#.into(), "null".into()).unwrap(),
+            r#"{"model":"m","confirm":"tok"}"#.into(),
+        ).unwrap();
+        let tokens = serde_json::json!({key.clone(): "tok"}).to_string();
+        assert_eq!(canonical_settle_confirmation_key(wire.into(), tokens).as_deref(), Some(key.as_str()));
+        assert_eq!(canonical_settle_confirmation_key(r#"{"operation":"rename"}"#.into(), "{}".into()).as_deref(), Some(""));
     }
 
     #[test]

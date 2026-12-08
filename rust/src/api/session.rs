@@ -325,6 +325,30 @@ pub fn session_settled_ids_plan(loser_json: String, winner_json: String) -> Opti
     Some(Value::Array(out).to_string())
 }
 
+/// Dart `_event` dispatch classification (SessionCore slice): route flags
+/// for one StreamEvent type. Dart keeps all state/effects; original Dart
+/// classification is the fallback when native is unavailable.
+#[flutter_rust_bridge::frb(sync)]
+pub fn session_event_plan(kind: String) -> String {
+    let k = kind.as_str();
+    let auxiliary = matches!(k, "notification.show"|"notification.clear"|"background.complete"|"btw.complete"|"review.summary"|"connection.request"|"connection.update");
+    let interactive = session_interactive(kind.clone());
+    let body = k.starts_with("message.") || k.starts_with("tool.") || k.starts_with("reasoning.");
+    serde_json::json!({
+        "auxiliary": auxiliary,
+        "interactive": interactive,
+        "input_update": interactive && !k.ends_with(".request"),
+        "clarify_remaining": k == "clarify.remaining",
+        "cancel_expire": k == "request.cancel" || k.ends_with(".expire"),
+        "subagent": k.starts_with("subagent."),
+        "failure": matches!(k, "error"|"turn.error"),
+        "terminal": matches!(k, "message.complete"|"turn.end"|"turn.error"|"error"),
+        "body": body,
+        "reconciling_resume": k == "message.delta" || k.starts_with("tool."),
+        "observation": k.starts_with("tool.") || matches!(k, "message.delta"|"message.interim"|"message.complete"),
+    }).to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,6 +417,14 @@ mod tests {
         assert_eq!(session_restore_order_plan(rows.into()).as_deref(), Some("[1,2,0]"));
         let tie = r#"[{"phase":"pending","created_at":5,"key":"b"},{"phase":"pending","created_at":5,"key":"b"}]"#;
         assert_eq!(session_restore_order_plan(tie.into()), None);
+        let plan: Value = serde_json::from_str(&session_event_plan("approval.request".into())).unwrap();
+        assert_eq!(plan["interactive"], true);
+        assert_eq!(plan["input_update"], false);
+        let plan: Value = serde_json::from_str(&session_event_plan("message.delta".into())).unwrap();
+        assert_eq!(plan["body"], true);
+        assert_eq!(plan["terminal"], false);
+        let plan: Value = serde_json::from_str(&session_event_plan("notification.show".into())).unwrap();
+        assert_eq!(plan["auxiliary"], true);
         assert_eq!(session_settled_ids_plan(r#"["a","b"]"#.into(), r#"["b","c"]"#.into()).as_deref(), Some(r#"["a","b","c"]"#));
     }
 }

@@ -244,3 +244,25 @@ String? canonicalPreparePlan({
   method: method,
   paramsJson: paramsJson,
 );
+
+/// Dart `_forget` map-state plan: retained-mutation keys whose request_id
+/// equals the wire request_id (JSON equality; missing equals missing, as
+/// Dart null == null). None = Dart fallback.
+String? canonicalForgetKeys({
+  required String mutationsJson,
+  required String wireJson,
+}) => RustLib.instance.api.crateApiCanonicalCanonicalForgetKeys(
+  mutationsJson: mutationsJson,
+  wireJson: wireJson,
+);
+
+/// Dart `_settleConfirmation` map-state plan: the confirmation key to
+/// remove, empty string for no removal, None = Dart fallback.
+/// `tokens_json` maps confirmation key to its held token.
+String? canonicalSettleConfirmationKey({
+  required String wireJson,
+  required String tokensJson,
+}) => RustLib.instance.api.crateApiCanonicalCanonicalSettleConfirmationKey(
+  wireJson: wireJson,
+  tokensJson: tokensJson,
+);

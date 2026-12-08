@@ -1202,12 +1202,51 @@ class CanonicalWire {
   }
 
   void _forget(Map<String, dynamic> wire) {
+    if (_mutations.isNotEmpty) {
+      try {
+        final plan = rust_canonical.canonicalForgetKeys(
+          mutationsJson: jsonEncode(_mutations),
+          wireJson: jsonEncode(wire),
+        );
+        if (plan != null) {
+          for (final key in jsonDecode(plan) as List) {
+            _mutations.remove(key);
+          }
+          return;
+        }
+      } catch (_) {
+        _noteRustCanonicalFailure();
+      }
+    }
+    _forgetDart(wire);
+  }
+
+  void _forgetDart(Map<String, dynamic> wire) {
     _mutations.removeWhere(
       (_, mutation) => mutation['request_id'] == wire['request_id'],
     );
   }
 
   void _settleConfirmation(Map<String, dynamic> wire) {
+    try {
+      final key = rust_canonical.canonicalSettleConfirmationKey(
+        wireJson: jsonEncode(wire),
+        tokensJson: jsonEncode({
+          for (final entry in _modelConfirmations.entries)
+            entry.key: entry.value.token,
+        }),
+      );
+      if (key != null) {
+        if (key.isNotEmpty) _modelConfirmations.remove(key);
+        return;
+      }
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
+    _settleConfirmationDart(wire);
+  }
+
+  void _settleConfirmationDart(Map<String, dynamic> wire) {
     final payload = wire['payload'];
     if (wire['operation'] != 'model' ||
         payload is! Map ||
