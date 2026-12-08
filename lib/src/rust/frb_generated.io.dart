@@ -19,6 +19,7 @@ import 'api/companion_search.dart';
 import 'api/composer_snippet.dart';
 import 'api/cron_schedule.dart';
 import 'api/deeplink.dart';
+import 'api/delegated_labels.dart';
 import 'api/delivered.dart';
 import 'api/embeds.dart';
 import 'api/emoji.dart';

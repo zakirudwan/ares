@@ -1,3 +1,5 @@
+import '../../src/rust/api/delegated_labels.dart' as rust_labels;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../models/gateway_insight.dart';
 import '../services/delegated_task_history.dart';
@@ -22,7 +24,41 @@ String taskHistoryProblemLabel(
 String delegatedTaskGoal(AppLocalizations l10n, GatewaySubagentActivity task) =>
     task.goal.isEmpty ? l10n.task_default_goal : task.goal;
 
+bool _rustLabelsInitStarted = false;
+
+void _noteRustLabelsFailure() {
+  if (!_rustLabelsInitStarted) {
+    _rustLabelsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 String delegatedTaskStatus(
+  AppLocalizations l10n,
+  GatewaySubagentActivity task,
+) {
+  final status = task.status ?? task.phase.name;
+  try {
+    return switch (rust_labels.delegatedStatusCode(status: status)) {
+      0 => l10n.status_completed,
+      1 => l10n.status_failed,
+      2 => l10n.task_status_interrupted,
+      3 => l10n.task_status_cancelled,
+      4 => l10n.task_status_requested,
+      5 => l10n.task_status_thinking,
+      6 => l10n.task_status_tool,
+      7 => l10n.task_status_pending,
+      8 => l10n.task_status_dispatched,
+      9 => l10n.status_running,
+      _ => l10n.task_status_unknown(status),
+    };
+  } catch (_) {
+    _noteRustLabelsFailure();
+  }
+  return _dartDelegatedTaskStatus(l10n, task);
+}
+
+String _dartDelegatedTaskStatus(
   AppLocalizations l10n,
   GatewaySubagentActivity task,
 ) => switch (task.status ?? task.phase.name) {
@@ -39,10 +75,26 @@ String delegatedTaskStatus(
   final status => l10n.task_status_unknown(status),
 };
 
-String taskTranscriptRole(AppLocalizations l10n, String role) => switch (role) {
-  'assistant' => l10n.task_role_assistant,
-  'user' => l10n.task_role_user,
-  'tool' => l10n.task_role_tool,
-  'system' => l10n.system,
-  _ => role,
-};
+String taskTranscriptRole(AppLocalizations l10n, String role) {
+  try {
+    return switch (rust_labels.taskRoleCode(role: role)) {
+      0 => l10n.task_role_assistant,
+      1 => l10n.task_role_user,
+      2 => l10n.task_role_tool,
+      3 => l10n.system,
+      _ => role,
+    };
+  } catch (_) {
+    _noteRustLabelsFailure();
+  }
+  return _dartTaskTranscriptRole(l10n, role);
+}
+
+String _dartTaskTranscriptRole(AppLocalizations l10n, String role) =>
+    switch (role) {
+      'assistant' => l10n.task_role_assistant,
+      'user' => l10n.task_role_user,
+      'tool' => l10n.task_role_tool,
+      'system' => l10n.system,
+      _ => role,
+    };
