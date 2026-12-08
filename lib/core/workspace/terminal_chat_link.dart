@@ -2,6 +2,17 @@ import 'package:flutter/widgets.dart';
 
 import '../models/connection.dart';
 import '../services/remote_workspace.dart';
+import '../../src/rust/api/cert_terminal.dart' as rust_terminal;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustTerminalInitStarted = false;
+
+void _noteRustTerminalFailure() {
+  if (!_rustTerminalInitStarted) {
+    _rustTerminalInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Scoped to one mounted chat in one parallel workspace. No draft queue,
 /// global selection, persisted shell handle, or delivery after tab closure.
@@ -75,7 +86,16 @@ mixin TerminalComposerAttachment<T extends StatefulWidget> on State<T> {
     _attachment = link.attachment = TerminalChatAttachment(owner, (text) {
       if (!current() || text.isEmpty) return;
       final previous = terminalComposer.text;
-      final draft = previous.isEmpty ? text : '$previous\n$text';
+      String draft;
+      try {
+        draft = rust_terminal.terminalDraftAppendPlan(
+          previous: previous,
+          text: text,
+        );
+      } catch (_) {
+        _noteRustTerminalFailure();
+        draft = previous.isEmpty ? text : '$previous\n$text';
+      }
       terminalComposer.value = TextEditingValue(
         text: draft,
         selection: TextSelection.collapsed(offset: draft.length),

@@ -83,3 +83,4 @@ pub mod desktop_os;
 pub mod video_owner;
 pub mod changed_files;
 pub mod provider_usage;
+pub mod cert_terminal;

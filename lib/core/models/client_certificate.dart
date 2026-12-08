@@ -1,5 +1,17 @@
 import 'dart:io';
 
+import '../../src/rust/api/cert_terminal.dart' as rust_cert;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustCertInitStarted = false;
+
+void _noteRustCertFailure() {
+  if (!_rustCertInitStarted) {
+    _rustCertInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// A client certificate/key pair used for HTTP mutual TLS.
 ///
 /// The paths point into app-private storage. Key material itself is never
@@ -35,7 +47,15 @@ class ClientCertificateConfig {
   });
 
   /// Directory holding this identity's PEM files.
-  String get directoryPath => File(certificatePemPath).parent.path;
+  String get directoryPath {
+    try {
+      return rust_cert.certParentPathPlan(path: certificatePemPath) ??
+          File(certificatePemPath).parent.path;
+    } catch (_) {
+      _noteRustCertFailure();
+      return File(certificatePemPath).parent.path;
+    }
+  }
 
   ClientCertificateConfig copyWith({
     String? label,
