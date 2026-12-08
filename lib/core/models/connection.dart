@@ -1,4 +1,22 @@
+import '../../src/rust/api/connection_model.dart' as rust_cm;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'client_certificate.dart';
+
+bool _rustCmInitStarted = false;
+void _rustCmFallbackInit() {
+  if (_rustCmInitStarted) return;
+  _rustCmInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustCm<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustCmFallbackInit();
+    return null;
+  }
+}
 
 /// Connection model for remote Hermes Gateway API Server.
 class NormalizedConnectionHost {
@@ -119,22 +137,50 @@ class SavedConnection {
   String? get singleLoginUrl => singleLogin ? desktopGatewayUrl : null;
 
   /// Whether a browser (bearer-token) sign-in authenticates this connection.
-  bool get usesBrowserSignIn => singleLogin && signInMethod == 'browser';
+  bool get usesBrowserSignIn =>
+      _rustCm(
+        () =>
+            rust_cm.connBrowserSigninCode(
+              singleLogin: singleLogin,
+              method: signInMethod ?? '',
+            ) ==
+            1,
+      ) ??
+      (singleLogin && signInMethod == 'browser');
 
   /// Whether this connection targets the native on-device Hermes runtime on
   /// private loopback. Independent of ephemeral port or worker restarts.
   bool get isLocalDevice =>
-      singleLogin && signInMethod == localDeviceSignInMethod;
+      _rustCm(
+        () =>
+            rust_cm.connLocalDeviceCode(
+              singleLogin: singleLogin,
+              method: signInMethod ?? '',
+            ) ==
+            1,
+      ) ??
+      (singleLogin && signInMethod == localDeviceSignInMethod);
 
   /// Whether the dashboard and its `/api/ws` socket can be authenticated:
   /// a proxy in front, stored dashboard credentials, a browser sign-in, or an
   /// open single-login dashboard.
   bool get hasDashboardAuth =>
-      dashboardProxied ||
-      singleLogin ||
-      deploymentToken?.trim().isNotEmpty == true ||
-      (dashboardUsername?.trim().isNotEmpty == true &&
-          dashboardPassword?.trim().isNotEmpty == true);
+      _rustCm(
+        () =>
+            rust_cm.connDashboardAuthCode(
+              proxied: dashboardProxied,
+              singleLogin: singleLogin,
+              tokenPresent: deploymentToken?.trim().isNotEmpty == true,
+              userPresent: dashboardUsername?.trim().isNotEmpty == true,
+              passwordPresent: dashboardPassword?.trim().isNotEmpty == true,
+            ) ==
+            1,
+      ) ??
+      (dashboardProxied ||
+          singleLogin ||
+          deploymentToken?.trim().isNotEmpty == true ||
+          (dashboardUsername?.trim().isNotEmpty == true &&
+              dashboardPassword?.trim().isNotEmpty == true));
 
   String get baseUrl {
     final scheme = useHttps ? 'https' : 'http';
@@ -147,10 +193,25 @@ class SavedConnection {
   /// dashboard lives on 9119. HTTPS reverse-proxy deployments usually expose
   /// both API surfaces on the same external HTTPS port. An explicit
   /// [dashboardPortOverride] always wins.
-  int get dashboardPort => dashboardPortOverride ?? (useHttps ? port : 9119);
+  int get dashboardPort {
+    final rust = _rustCm(
+      () => rust_cm.connDashboardPort(
+        hasOverride: dashboardPortOverride != null,
+        overridePort: (dashboardPortOverride ?? 0).toDouble(),
+        useHttps: useHttps,
+        port: port.toDouble(),
+      ),
+    );
+    if (rust != null && rust != -1) return rust;
+    return dashboardPortOverride ?? (useHttps ? port : 9119);
+  }
 
   /// Joins a base URL with an optional path prefix, normalising slashes.
   static String joinBaseUrl(String baseUrl, String pathPrefix) {
+    final rust = _rustCm(
+      () => rust_cm.connJoinBaseUrl(baseUrl: baseUrl, pathPrefix: pathPrefix),
+    );
+    if (rust != null) return rust;
     var url = baseUrl.endsWith('/')
         ? baseUrl.substring(0, baseUrl.length - 1)
         : baseUrl;
@@ -179,8 +240,19 @@ class SavedConnection {
     int? fallbackPort,
   ) {
     var raw = input.trim();
-    final bool detectedHttps = raw.toLowerCase().startsWith('https://');
-    final int inferredPort = fallbackPort ?? (detectedHttps ? 443 : 8642);
+    final plan = _rustCm(
+      () => rust_cm.connNormalizePlan(
+        input: input,
+        hasFallback: fallbackPort != null,
+        fallbackPort: (fallbackPort ?? 0).toDouble(),
+      ),
+    );
+    final bool detectedHttps = (plan != null && plan.length == 3)
+        ? plan[0] == 1
+        : raw.toLowerCase().startsWith('https://');
+    final int inferredPort = (plan != null && plan.length == 3)
+        ? plan[1]
+        : fallbackPort ?? (detectedHttps ? 443 : 8642);
     if (raw.isEmpty) {
       return NormalizedConnectionHost(
         host: raw,
@@ -219,39 +291,74 @@ class SavedConnection {
       'use_https': useHttps,
       'dashboard_port': dashboardPortOverride,
     };
-    if (gatewayPrefix != null && gatewayPrefix!.isNotEmpty) {
+    final mask = _rustCm(
+      () => rust_cm.connToMapMask(
+        gatewayPrefix: gatewayPrefix?.isNotEmpty == true,
+        dashboardPrefix: dashboardPrefix?.isNotEmpty == true,
+        proxied: dashboardProxied,
+        desktopUrl: desktopGatewayUrl?.isNotEmpty == true,
+        username: dashboardUsername?.isNotEmpty == true,
+        profile: gatewayProfile?.isNotEmpty == true,
+        certificate: clientCertificate != null,
+        singleLogin: singleLogin,
+        fleetReconnect: fleetReconnect,
+        tailnet: tailnetEnabled,
+      ),
+    );
+    bool include(int bit, bool original) =>
+        mask == null ? original : (mask & (1 << bit)) != 0;
+    if (include(0, gatewayPrefix != null && gatewayPrefix!.isNotEmpty)) {
       m['gateway_prefix'] = gatewayPrefix;
     }
-    if (dashboardPrefix != null && dashboardPrefix!.isNotEmpty) {
+    if (include(1, dashboardPrefix != null && dashboardPrefix!.isNotEmpty)) {
       m['dashboard_prefix'] = dashboardPrefix;
     }
-    if (dashboardProxied) {
+    if (include(2, dashboardProxied)) {
       m['dashboard_proxied'] = dashboardProxied;
     }
-    if (desktopGatewayUrl != null && desktopGatewayUrl!.isNotEmpty) {
+    if (include(
+      3,
+      desktopGatewayUrl != null && desktopGatewayUrl!.isNotEmpty,
+    )) {
       m['desktop_gateway_url'] = desktopGatewayUrl;
     }
-    if (dashboardUsername != null && dashboardUsername!.isNotEmpty) {
+    if (include(
+      4,
+      dashboardUsername != null && dashboardUsername!.isNotEmpty,
+    )) {
       m['dashboard_username'] = dashboardUsername;
     }
-    if (gatewayProfile != null && gatewayProfile!.isNotEmpty) {
+    if (include(5, gatewayProfile != null && gatewayProfile!.isNotEmpty)) {
       m['gateway_profile'] = gatewayProfile;
     }
-    if (clientCertificate != null) {
+    if (include(6, clientCertificate != null)) {
       m['client_certificate'] = clientCertificate!.toJson();
     }
-    if (singleLogin) {
+    if (include(7, singleLogin)) {
       m['single_login'] = true;
       if (fleetKind != null) m['fleet_kind'] = fleetKind;
       if (signInMethod != null) m['sign_in_method'] = signInMethod;
     }
-    if (fleetReconnect) m['fleet_reconnect'] = true;
-    if (tailnetEnabled) m['tailnet_enabled'] = true;
+    if (include(8, fleetReconnect)) m['fleet_reconnect'] = true;
+    if (include(9, tailnetEnabled)) m['tailnet_enabled'] = true;
     return m;
   }
 
   factory SavedConnection.fromMap(Map<String, dynamic> map) {
     String? nonEmpty(Object? v) {
+      final s = v as String?;
+      final plan = _rustCm(
+        () => rust_cm.connNonEmptyPlan(value: s ?? '', present: s != null),
+      );
+      if (plan != null && plan.isNotEmpty && plan[0] != '-1') {
+        return plan[0] == '1' ? plan[1] : null;
+      }
+      final trimmed = s?.trim();
+      return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    }
+
+    // Secret values never enter Rust; keep the Dart original for these.
+    String? nonEmptySecret(Object? v) {
       final s = (v as String?)?.trim();
       return (s == null || s.isEmpty) ? null : s;
     }
@@ -271,7 +378,7 @@ class SavedConnection {
       desktopGatewayUrl: nonEmpty(map['desktop_gateway_url']),
       dashboardPortOverride: map['dashboard_port'] as int?,
       dashboardUsername: nonEmpty(map['dashboard_username']),
-      dashboardPassword: nonEmpty(map['dashboard_password']),
+      dashboardPassword: nonEmptySecret(map['dashboard_password']),
       gatewayProfile: nonEmpty(map['gateway_profile']),
       clientCertificate: switch (map['client_certificate']) {
         final Map<dynamic, dynamic> value => ClientCertificateConfig.fromJson(

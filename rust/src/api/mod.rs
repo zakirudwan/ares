@@ -136,3 +136,4 @@ pub mod rewind_profile;
 pub mod insight_session;
 pub mod catalog_check;
 pub mod bundle_registry;
+pub mod connection_model;
