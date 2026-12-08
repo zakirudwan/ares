@@ -20,6 +20,7 @@ import 'api/barge_echo.dart';
 import 'api/bool_prefs.dart';
 import 'api/bot_sections.dart';
 import 'api/canonical.dart';
+import 'api/capability_operational.dart';
 import 'api/cert_terminal.dart';
 import 'api/changed_files.dart';
 import 'api/chat_pins.dart';

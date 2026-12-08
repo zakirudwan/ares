@@ -20,7 +20,16 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import '../../src/rust/api/capability_operational.dart' as rust_cap;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'ws_client.dart';
+
+bool _rustCapInitStarted = false;
+void _rustCapFallbackInit() {
+  if (_rustCapInitStarted) return;
+  _rustCapInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 /// What the registry currently knows about one gateway method.
 enum CapabilitySupport {
@@ -109,6 +118,14 @@ class CapabilityRegistry extends ChangeNotifier {
   /// The current verdict for a fully qualified method such as `projects.list`.
   CapabilitySupport supportFor(String method) {
     final probed = _probed[method];
+    try {
+      return CapabilitySupport.values[rust_cap.capSupportCode(
+        probed: probed?.index ?? -1,
+        advertised: advertises(_familyOf(method)),
+      )];
+    } catch (_) {
+      _rustCapFallbackInit();
+    }
     if (probed != null) return probed;
     return advertises(_familyOf(method))
         ? CapabilitySupport.supported
@@ -137,6 +154,21 @@ class CapabilityRegistry extends ChangeNotifier {
   /// reconnect can still discover support.
   void recordFailure(String method, Object error) {
     if (error is! JsonRpcError) return;
+    try {
+      final code = rust_cap.capFailureCode(
+        hasCode: error.code != null,
+        code: (error.code ?? 0).toDouble(),
+        hasReason: error.reason != null,
+        reason: error.reason ?? '',
+        message: error.message,
+      );
+      if (code >= 0) {
+        if (code > 0) _record(method, CapabilitySupport.values[code]);
+        return;
+      }
+    } catch (_) {
+      _rustCapFallbackInit();
+    }
     if (_isUnknownMethod(error)) {
       _record(method, CapabilitySupport.unsupported);
       return;
@@ -155,12 +187,28 @@ class CapabilityRegistry extends ChangeNotifier {
   }
 
   void _record(String method, CapabilitySupport support) {
-    if (_probed[method] == support) return;
+    try {
+      if (rust_cap.capRecordChangedCode(
+            current: _probed[method]?.index ?? -1,
+            next: support.index,
+          ) ==
+          0) {
+        return;
+      }
+    } catch (_) {
+      _rustCapFallbackInit();
+      if (_probed[method] == support) return;
+    }
     _probed[method] = support;
     notifyListeners();
   }
 
   static String _familyOf(String method) {
+    try {
+      return rust_cap.capFamily(method: method);
+    } catch (_) {
+      _rustCapFallbackInit();
+    }
     final separator = method.indexOf('.');
     final prefix = separator < 0 ? method : method.substring(0, separator);
     return _familyAliases[prefix] ?? prefix;

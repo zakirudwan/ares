@@ -3,6 +3,16 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/capability_operational.dart' as rust_op;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustOpInitStarted = false;
+void _rustOpFallbackInit() {
+  if (_rustOpInitStarted) return;
+  _rustOpInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
 /// A presentation index, never recovery or transcript authority.
 enum OperationalActivityState {
   submitted,
@@ -39,12 +49,19 @@ class OperationalActivityRecord {
   // not the currently mounted chat alias, is the row's durable identity.
   String get key => jsonEncode([scope, turnId]);
 
-  bool get isUnresolved => switch (state) {
-    OperationalActivityState.completed ||
-    OperationalActivityState.failed ||
-    OperationalActivityState.unknown => false,
-    _ => true,
-  };
+  bool get isUnresolved {
+    try {
+      return rust_op.opUnresolvedCode(state: state.index) == 1;
+    } catch (_) {
+      _rustOpFallbackInit();
+    }
+    return switch (state) {
+      OperationalActivityState.completed ||
+      OperationalActivityState.failed ||
+      OperationalActivityState.unknown => false,
+      _ => true,
+    };
+  }
 
   OperationalActivityRecord withLineageRoot(String root) =>
       OperationalActivityRecord(
@@ -71,6 +88,17 @@ class OperationalActivityRecord {
     if (raw is! Map) return null;
     String? id(String key) {
       final value = raw[key];
+      try {
+        return rust_op.opIdCode(
+                  isString: value is String,
+                  length: value is String ? value.length : 0,
+                ) ==
+                1
+            ? value as String
+            : null;
+      } catch (_) {
+        _rustOpFallbackInit();
+      }
       return value is String && value.isNotEmpty && value.length <= 512
           ? value
           : null;
@@ -82,9 +110,18 @@ class OperationalActivityRecord {
     final root = id('lineageRootId');
     final turn = id('turnId');
     final updated = raw['updatedAtEpochMs'];
-    final state = OperationalActivityState.values
-        .where((state) => state.name == raw['state'])
-        .firstOrNull;
+    OperationalActivityState? state;
+    try {
+      final index = rust_op.opStateIndex(
+        name: raw['state'] is String ? raw['state'] as String : '',
+      );
+      state = index < 0 ? null : OperationalActivityState.values[index];
+    } catch (_) {
+      _rustOpFallbackInit();
+      state = OperationalActivityState.values
+          .where((state) => state.name == raw['state'])
+          .firstOrNull;
+    }
     if (scope == null ||
         local == null ||
         (raw['storedSessionId'] != null && stored == null) ||
@@ -172,6 +209,21 @@ class OperationalActivityStore {
   List<OperationalActivityRecord> _retained(
     Iterable<OperationalActivityRecord> records,
   ) {
+    final list = records.toList();
+    try {
+      final plan = rust_op.opRetainedPlan(
+        states: [for (final r in list) r.state.index],
+        updated: [for (final r in list) r.updatedAtEpochMs.toDouble()],
+        keys: [for (final r in list) r.key],
+        nowMs: _nowEpochMs().toDouble(),
+      );
+      if (plan.isEmpty || plan.first >= 0) {
+        return [for (final i in plan) list[i]];
+      }
+    } catch (_) {
+      _rustOpFallbackInit();
+    }
+    records = list;
     final cutoff = _nowEpochMs() - finishedRetention.inMilliseconds;
     final unresolved = <OperationalActivityRecord>[];
     final finished = <OperationalActivityRecord>[];
@@ -199,12 +251,26 @@ class OperationalActivityStore {
       final root =
           sessionRoots[record.storedSessionId] ??
           sessionRoots[record.localSessionId];
-      if (record.scope == scope &&
+      var applyRoot =
+          record.scope == scope &&
           root != null &&
           root.isNotEmpty &&
           root.length <= 512 &&
-          root != record.lineageRootId) {
-        resolved.add(record.withLineageRoot(root));
+          root != record.lineageRootId;
+      try {
+        applyRoot =
+            rust_op.opRootApplyCode(
+              scopeMatch: record.scope == scope,
+              hasRoot: root != null,
+              rootLength: root?.length ?? 0,
+              rootIsCurrent: root == record.lineageRootId,
+            ) ==
+            1;
+      } catch (_) {
+        _rustOpFallbackInit();
+      }
+      if (applyRoot) {
+        resolved.add(record.withLineageRoot(root!));
         changed = true;
       } else {
         resolved.add(record);
