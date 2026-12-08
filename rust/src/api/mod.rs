@@ -1,8 +1,10 @@
 pub mod canonical;
 pub mod deeplink;
+pub mod embeds;
 pub mod gateway_bounded;
 pub mod history;
 pub mod image;
+pub mod legacy;
 pub mod media;
 pub mod mermaid;
 pub mod redaction;

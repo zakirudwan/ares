@@ -8,9 +8,11 @@
 
 import 'api/canonical.dart';
 import 'api/deeplink.dart';
+import 'api/embeds.dart';
 import 'api/gateway_bounded.dart';
 import 'api/history.dart';
 import 'api/image.dart';
+import 'api/legacy.dart';
 import 'api/media.dart';
 import 'api/mermaid.dart';
 import 'api/redaction.dart';

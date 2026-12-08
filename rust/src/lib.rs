@@ -48,3 +48,11 @@ pub fn bench_canonical_adapt_shape(value: String) -> Option<String> {
 pub fn bench_gateway_bounded_event_outcome() -> i32 {
     api::gateway_bounded::gateway_bounded_event_outcome(50, 2, 1, 81, false, false, 100, 100, 20)
 }
+
+pub fn bench_detect_embed(raw: String) -> String {
+    api::embeds::detect_embed(raw)
+}
+
+pub fn bench_classify_legacy(body: String) -> i32 {
+    api::legacy::classify_legacy_background(body)
+}

@@ -21,6 +21,8 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../nextgen/theme/nextgen_theme.dart';
+import '../../src/rust/api/embeds.dart' as rust_embeds;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../theme/hermes_theme.dart';
 import 'reading_controls.dart';
@@ -200,8 +202,44 @@ const _googleDomains = [
 List<String> _segments(Uri uri) =>
     uri.pathSegments.where((segment) => segment.isNotEmpty).toList();
 
+bool _rustEmbedInitStarted = false;
+
 /// Resolves a link to a provider embed, or null. Pure and synchronous.
+///
+/// Classification runs in the Rust port (`rust/src/api/embeds.rs`, same
+/// provider rules); an empty reply means the URL shape is not claimed
+/// identical to Dart's [Uri] parsing, and any native-library failure
+/// falls back to the Dart original below.
 EmbedDescriptor? detectEmbed(String? raw) {
+  if (raw == null) return null;
+  try {
+    final reply = rust_embeds.detectEmbed(raw: raw);
+    if (reply == 'null') return null;
+    if (reply.isNotEmpty) {
+      final decoded = jsonDecode(reply);
+      if (decoded is Map) {
+        final provider = EmbedProvider.withId(decoded['provider'] as String);
+        final uri = _webUri(raw);
+        if (provider != null && uri != null) {
+          return EmbedDescriptor._(
+            provider: provider,
+            id: decoded['id'] as String,
+            source: uri,
+            detail: decoded['detail'] as String?,
+          );
+        }
+      }
+    }
+  } catch (_) {
+    if (!_rustEmbedInitStarted) {
+      _rustEmbedInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+  }
+  return _detectEmbedDart(raw);
+}
+
+EmbedDescriptor? _detectEmbedDart(String? raw) {
   if (raw == null) return null;
   final uri = _webUri(raw);
   if (uri == null) return null;

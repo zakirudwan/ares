@@ -1,8 +1,35 @@
+import '../../src/rust/api/legacy.dart' as rust_legacy;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustLegacyInitStarted = false;
+
+/// Rust classification bitmask (1 = task, 2 = process) for longer
+/// bodies, or null when the native library is unavailable and the
+/// Dart originals below should decide.
+int? _rustLegacyMask(String body) {
+  if (body.length < 128) return null;
+  try {
+    return rust_legacy.classifyLegacyBackground(body: body);
+  } catch (_) {
+    if (!_rustLegacyInitStarted) {
+      _rustLegacyInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+    return null;
+  }
+}
+
 /// Presentation-only compatibility for old untyped machine messages.
 /// Prefer backend display kinds; text matching never authenticates authorship.
 /// Use bounded field scans and fixed template boundaries, not wildcard regexes.
 abstract final class LegacyBackgroundMessage {
   static bool isTask(String body) {
+    final mask = _rustLegacyMask(body);
+    if (mask != null) return mask & 1 != 0;
+    return _isTaskDart(body);
+  }
+
+  static bool _isTaskDart(String body) {
     final text = body.replaceAll('\r\n', '\n');
     return _fixedTasks.contains(text) ||
         _isModelSwitch(text) ||
@@ -14,6 +41,12 @@ abstract final class LegacyBackgroundMessage {
   }
 
   static bool isProcess(String body) {
+    final mask = _rustLegacyMask(body);
+    if (mask != null) return mask & 2 != 0;
+    return _isProcessDart(body);
+  }
+
+  static bool _isProcessDart(String body) {
     final text = body.replaceAll('\r\n', '\n');
     if (!_singleBracketFrame(text)) return false;
     if (_processNotices.any((template) => template.matches(text))) return true;
