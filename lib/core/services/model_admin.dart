@@ -2,6 +2,34 @@ import 'dart:math';
 
 import '../../l10n/app_localizations.dart';
 import '../../l10n/app_localizations_en.dart';
+import '../../src/rust/api/cert_model.dart' as rust_cm;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+T? _cm<T>(T Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
+const _effortLevelNames = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra',
+];
+const _apiModeNames = [
+  '',
+  'chat_completions',
+  'codex_responses',
+  'anthropic_messages',
+];
 
 /// Provider, route and billing decisions that do not touch the network.
 ///
@@ -171,6 +199,13 @@ class EffortClamp {
 }
 
 EffortClamp? reasoningEffortClamp(String? effort, String? wire) {
+  final plan = _cm(
+    () => rust_cm.modelEffortClampPlan(effort: effort ?? '', wire: wire ?? ''),
+  );
+  if (plan != null && plan.isNotEmpty) {
+    if (plan[0] == 0) return null;
+    return EffortClamp(_effortLevelNames[plan[1]], _effortLevelNames[plan[2]]);
+  }
   final picked = (effort ?? '').trim().toLowerCase();
   final sent = (wire ?? '').trim().toLowerCase();
   if (sent.isEmpty || sent == picked) return null;
@@ -207,17 +242,48 @@ class MemoryModelPresetStore implements ModelPresetStore {
   @override
   Future<void> save(String provider, String model, ModelPreset preset) async {
     final key = keyFor(provider, model);
-    if (provider.trim().isEmpty || model.trim().isEmpty) {
+    final saveCode =
+        _cm(
+          () => rust_cm.modelPresetSaveCode(
+            provider: provider,
+            model: model,
+            effortPresent: preset.effort != null,
+            effort: preset.effort ?? '',
+          ),
+        ) ??
+        -1;
+    if (saveCode == 1 ||
+        (saveCode < 0 && (provider.trim().isEmpty || model.trim().isEmpty))) {
       throw const ModelAdminException(ModelAdminFailure.chooseProvider);
     }
-    if (preset.effort != null &&
-        !reasoningEffortLevels.contains(preset.effort)) {
+    if (saveCode == 2 ||
+        (saveCode < 0 &&
+            preset.effort != null &&
+            !reasoningEffortLevels.contains(preset.effort))) {
       throw const ModelAdminException(ModelAdminFailure.knownEffort);
     }
     final previous = values[key] ?? const ModelPreset();
     values[key] = ModelPreset(
-      effort: preset.effort ?? previous.effort,
-      fast: preset.fast ?? previous.fast,
+      effort:
+          ((_cm(
+                    () => rust_cm.modelPresetMergeCode(
+                      newPresent: preset.effort != null,
+                    ),
+                  ) ??
+                  (preset.effort != null ? 1 : 0)) ==
+              1)
+          ? preset.effort
+          : previous.effort,
+      fast:
+          ((_cm(
+                    () => rust_cm.modelPresetMergeCode(
+                      newPresent: preset.fast != null,
+                    ),
+                  ) ??
+                  (preset.fast != null ? 1 : 0)) ==
+              1)
+          ? preset.fast
+          : previous.fast,
     );
   }
 }
@@ -236,8 +302,17 @@ class ProviderKeyGroup {
 }
 
 bool _isKeyVar(String key, Map<String, dynamic> info) =>
-    info['is_password'] == true ||
-    RegExp(r'(?:_API_KEY|_TOKEN|_KEY)$').hasMatch(key);
+    ((_cm(
+          () => rust_cm.modelIsKeyVarCode(
+            key: key,
+            isPassword: info['is_password'] == true,
+          ),
+        ) ??
+        (info['is_password'] == true ||
+                RegExp(r'(?:_API_KEY|_TOKEN|_KEY)$').hasMatch(key)
+            ? 1
+            : 0)) ==
+    1);
 
 List<ProviderKeyGroup> providerKeyGroups(Map<String, dynamic> env) {
   final buckets = <String, List<MapEntry<String, Map<String, dynamic>>>>{};
@@ -245,47 +320,74 @@ List<ProviderKeyGroup> providerKeyGroups(Map<String, dynamic> env) {
     final info = entry.value;
     if (info is! Map || info['category'] != 'provider') continue;
     final row = Map<String, dynamic>.from(info);
-    final name =
-        (row['provider_label'] ?? row['provider'])?.toString().trim() ?? '';
-    if (name.isEmpty || name == 'Other') continue;
-    if (!RegExp(r'^[A-Z][A-Z0-9_]{0,127}$').hasMatch(entry.key)) continue;
+    final rawName =
+        (row['provider_label'] ?? row['provider'])?.toString() ?? '';
+    final name = rawName.trim();
+    final rowCode =
+        _cm(
+          () => rust_cm.modelProviderRowCode(
+            isMap: true,
+            categoryProvider: true,
+            name: rawName,
+            envKey: entry.key,
+          ),
+        ) ??
+        -1;
+    if (rowCode == 0) continue;
+    if (rowCode < 0) {
+      if (name.isEmpty || name == 'Other') continue;
+      if (!RegExp(r'^[A-Z][A-Z0-9_]{0,127}$').hasMatch(entry.key)) continue;
+    }
     buckets.putIfAbsent(name, () => []).add(MapEntry(entry.key, row));
   }
   final groups = <ProviderKeyGroup>[];
   for (final bucket in buckets.entries) {
     final entries = bucket.value;
-    MapEntry<String, Map<String, dynamic>>? primary;
-    for (final entry in entries) {
-      if (entry.value['provider_primary'] == true &&
-          _isKeyVar(entry.key, entry.value)) {
-        primary = entry;
-        break;
-      }
-    }
-    if (primary == null) {
-      for (final entry in entries) {
-        if (entry.value['advanced'] != true &&
-            _isKeyVar(entry.key, entry.value)) {
-          primary = entry;
-          break;
+    final flags = <bool>[
+      for (final entry in entries) ...[
+        entry.value['provider_primary'] == true,
+        entry.value['advanced'] == true,
+        _isKeyVar(entry.key, entry.value),
+      ],
+    ];
+    List<int>? primaryPlan = _cm(() => rust_cm.modelPrimaryPlan(flags: flags));
+    if (primaryPlan == null || primaryPlan.isEmpty) {
+      var best = -1;
+      for (var pass = 0; pass < 3 && best < 0; pass++) {
+        for (var i = 0; i < entries.length; i++) {
+          final hit = switch (pass) {
+            0 => flags[i * 3] && flags[i * 3 + 2],
+            1 => !flags[i * 3 + 1] && flags[i * 3 + 2],
+            _ => flags[i * 3 + 2],
+          };
+          if (hit) {
+            best = i;
+            break;
+          }
         }
       }
+      primaryPlan = [best];
     }
-    if (primary == null) {
-      for (final entry in entries) {
-        if (_isKeyVar(entry.key, entry.value)) {
-          primary = entry;
-          break;
-        }
-      }
-    }
-    if (primary == null) continue;
+    if (primaryPlan[0] < 0) continue;
+    final primary = entries[primaryPlan[0]];
     groups.add(
       ProviderKeyGroup(
         name: bucket.key,
         envKey: primary.key,
         description: primary.value['description']?.toString() ?? '',
-        saved: entries.any((entry) => entry.value['is_set'] == true),
+        saved:
+            ((_cm(
+                  () => rust_cm.modelSavedCode(
+                    isSet: [
+                      for (final entry in entries)
+                        entry.value['is_set'] == true,
+                    ],
+                  ),
+                ) ??
+                (entries.any((entry) => entry.value['is_set'] == true)
+                    ? 1
+                    : 0)) ==
+            1),
       ),
     );
   }
@@ -346,7 +448,12 @@ const endpointCredentialQueryKeys = <String>{
 /// credential could be hiding in it.
 bool endpointQueryHasCredential(Uri uri) {
   try {
-    for (final name in uri.queryParameters.keys) {
+    final names = uri.queryParameters.keys.toList();
+    final code = _cm(
+      () => rust_cm.modelQueryCredentialCode(names: names, decodeError: false),
+    );
+    if (code != null && code >= 0) return code == 1;
+    for (final name in names) {
       if (endpointCredentialQueryKeys.contains(name.toLowerCase())) {
         return true;
       }
@@ -358,6 +465,46 @@ bool endpointQueryHasCredential(Uri uri) {
 }
 
 void validateEndpointDraft(EndpointDraft draft) {
+  final uri0 = Uri.tryParse(draft.baseUrl.trim());
+  final host0 = uri0?.host.toLowerCase() ?? '';
+  final key0 = draft.apiKey?.trim();
+  final validateCode =
+      _cm(
+        () => rust_cm.modelEndpointValidateCode(
+          name: draft.name,
+          model: draft.model,
+          apiMode: draft.apiMode,
+          idPresent: draft.id != null,
+          id: draft.id ?? '',
+          uriOk: uri0 != null,
+          hasScheme: uri0?.hasScheme ?? false,
+          scheme: uri0?.scheme == 'https'
+              ? 1
+              : uri0?.scheme == 'http'
+              ? 2
+              : 0,
+          hostEmpty: host0.isEmpty,
+          loopback:
+              host0 == 'localhost' || host0 == '127.0.0.1' || host0 == '::1',
+          userinfoPresent: uri0?.userInfo.isNotEmpty ?? false,
+          queryCredential: uri0 != null && endpointQueryHasCredential(uri0),
+          keyPresent: key0 != null,
+          keyTrimmedLen: key0?.length ?? 0,
+          keyHasLf: key0?.contains('\n') ?? false,
+        ),
+      ) ??
+      -1;
+  if (validateCode >= 0) {
+    if (validateCode == 0) return;
+    throw ModelAdminException(switch (validateCode) {
+      1 => ModelAdminFailure.endpointNameRequired,
+      2 => ModelAdminFailure.endpointModelRequired,
+      3 => ModelAdminFailure.knownApiMode,
+      4 => ModelAdminFailure.endpointIdInvalid,
+      5 => ModelAdminFailure.endpointHttps,
+      _ => ModelAdminFailure.keyInvalid,
+    });
+  }
   final name = draft.name.trim();
   final model = draft.model.trim();
   if (name.isEmpty || name.length > 128 || name.contains(RegExp(r'[\r\n]'))) {
@@ -395,38 +542,72 @@ void validateEndpointDraft(EndpointDraft draft) {
 Map<String, dynamic> endpointRequestBody(EndpointDraft draft) {
   validateEndpointDraft(draft);
   final key = draft.apiKey?.trim();
+  final bodyPlan =
+      _cm(
+        () => rust_cm.modelEndpointBodyPlan(
+          idPresent: draft.id != null,
+          keyTrimmedLen: key?.length ?? 0,
+        ),
+      ) ??
+      [draft.id != null, key != null && key.isNotEmpty];
   return {
-    if (draft.id != null) 'id': draft.id,
+    if (bodyPlan[0]) 'id': draft.id,
     'name': draft.name.trim(),
     'base_url': draft.baseUrl.trim(),
     'model': draft.model.trim(),
     'api_mode': draft.apiMode,
     'discover_models': draft.discoverModels,
     'make_default': draft.makeDefault,
-    if (key != null && key.isNotEmpty) 'api_key': key,
+    if (bodyPlan[1]) 'api_key': key,
   };
 }
 
 List<NamedEndpoint> namedEndpoints(Map<String, dynamic> body) {
   final rows = body['endpoints'];
-  if (rows is! List) {
+  if ((_cm(() => rust_cm.modelResponseShapeCode(isList: rows is List)) ??
+          (rows is List ? 0 : 1)) ==
+      1) {
     throw const ModelAdminException(ModelAdminFailure.responseShape);
   }
   return [
-    for (final row in rows)
+    for (final row in rows as List)
       if (row is Map &&
-          row['id'] is String &&
-          row['name'] is String &&
-          row['base_url'] is String &&
-          row['model'] is String)
+          ((_cm(
+                    () => rust_cm.modelNamedRowCode(
+                      isMap: true,
+                      idString: row['id'] is String,
+                      nameString: row['name'] is String,
+                      baseUrlString: row['base_url'] is String,
+                      modelString: row['model'] is String,
+                    ),
+                  ) ??
+                  (row['id'] is String &&
+                          row['name'] is String &&
+                          row['base_url'] is String &&
+                          row['model'] is String
+                      ? 1
+                      : 0)) ==
+              1))
         NamedEndpoint(
           id: row['id'] as String,
           name: row['name'] as String,
           baseUrl: row['base_url'] as String,
           model: row['model'] as String,
-          apiMode: customEndpointApiModes.contains(row['api_mode'])
-              ? row['api_mode'] as String
-              : '',
+          apiMode: () {
+            final code =
+                _cm(
+                  () => rust_cm.modelApiModeCode(
+                    apiMode: row['api_mode'] is String
+                        ? row['api_mode'] as String
+                        : 'unknown',
+                  ),
+                ) ??
+                -1;
+            if (code >= 0) return _apiModeNames[code];
+            return customEndpointApiModes.contains(row['api_mode'])
+                ? row['api_mode'] as String
+                : '';
+          }(),
           current: row['is_current'] == true,
           hasKey: row['has_api_key'] == true,
         ),
@@ -457,13 +638,36 @@ class EndpointTestResult {
 
 EndpointTestResult endpointTestResult(Map<String, dynamic> body) {
   final models = body['models'];
+  final plan =
+      _cm(
+        () => rust_cm.modelEndpointTestPlan(
+          reachableTrue: body['reachable'] == true,
+          okFalse: body['ok'] == false,
+          messageTrimNonempty:
+              body['message']?.toString().trim().isNotEmpty == true,
+        ),
+      ) ??
+      [
+        body['reachable'] == true && body['ok'] != false,
+        body['reachable'] == true,
+        body['message']?.toString().trim().isNotEmpty == true,
+      ];
+  final transportCode =
+      _cm(
+        () => rust_cm.modelApiModeCode(
+          apiMode: body['transport_checked'] is String
+              ? body['transport_checked'] as String
+              : 'unknown',
+        ),
+      ) ??
+      -1;
   return EndpointTestResult(
-    reachable: body['reachable'] == true && body['ok'] != false,
-    answered: body['reachable'] == true,
-    serverMessage: body['message']?.toString().trim().isNotEmpty == true
-        ? body['message'].toString()
-        : null,
-    transport: customEndpointApiModes.contains(body['transport_checked'])
+    reachable: plan[0],
+    answered: plan[1],
+    serverMessage: plan[2] ? body['message'].toString() : null,
+    transport: transportCode >= 0
+        ? _apiModeNames[transportCode]
+        : customEndpointApiModes.contains(body['transport_checked'])
         ? body['transport_checked'] as String
         : '',
     models: models is List
@@ -490,19 +694,45 @@ class ProviderAccountRow {
 
 List<ProviderAccountRow> providerAccounts(Map<String, dynamic> body) {
   final rows = body['providers'];
-  if (rows is! List) {
+  if ((_cm(() => rust_cm.modelResponseShapeCode(isList: rows is List)) ??
+          (rows is List ? 0 : 1)) ==
+      1) {
     throw const ModelAdminException(ModelAdminFailure.responseShape);
   }
   return [
-    for (final row in rows)
+    for (final row in rows as List)
       if (row is Map &&
-          row['id'] is String &&
-          RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(row['id'] as String) &&
-          row['name'] is String)
+          ((_cm(
+                    () => rust_cm.modelAccountRowCode(
+                      isMap: true,
+                      id: row['id'] is String ? row['id'] as String : '',
+                      nameString: row['name'] is String,
+                    ),
+                  ) ??
+                  (row['id'] is String &&
+                          RegExp(
+                            r'^[a-zA-Z0-9_-]{1,128}$',
+                          ).hasMatch(row['id'] as String) &&
+                          row['name'] is String
+                      ? 1
+                      : 0)) ==
+              1))
         ProviderAccountRow(
           id: row['id'] as String,
           name: row['name'] as String,
-          loggedIn: row['status'] is Map && row['status']['logged_in'] == true,
+          loggedIn:
+              ((_cm(
+                    () => rust_cm.modelLoggedInCode(
+                      statusIsMap: row['status'] is Map,
+                      loggedInTrue:
+                          row['status'] is Map &&
+                          row['status']['logged_in'] == true,
+                    ),
+                  ) ??
+                  (row['status'] is Map && row['status']['logged_in'] == true
+                      ? 1
+                      : 0)) ==
+              1),
           disconnectable: row['disconnectable'] == true,
         ),
   ];
@@ -522,6 +752,15 @@ class DelegationLimits {
 }
 
 int? _boundedInt(Object? value, int max) {
+  if (value is! int) {
+    final plan = _cm(
+      () =>
+          rust_cm.modelBoundedIntPlan(text: value?.toString() ?? '', max: max),
+    );
+    if (plan != null && plan.isNotEmpty) {
+      return plan[0] == 1 ? plan[1] : null;
+    }
+  }
   final parsed = value is int ? value : int.tryParse(value?.toString() ?? '');
   if (parsed == null || parsed < 1 || parsed > max) return null;
   return parsed;
@@ -533,10 +772,20 @@ DelegationLimits delegationLimitsFromConfig(Map<String, dynamic> body) {
       : body;
   final delegation = root['delegation'];
   if (delegation is! Map) return const DelegationLimits();
-  final effort = delegation['reasoning_effort']
-      ?.toString()
-      .trim()
-      .toLowerCase();
+  final effortRaw = delegation['reasoning_effort']?.toString();
+  final effortCode =
+      _cm(
+        () => rust_cm.modelDelegationEffortCode(
+          effort: effortRaw ?? '',
+          present: effortRaw != null,
+        ),
+      ) ??
+      -2;
+  final effort = effortCode >= 0
+      ? _effortLevelNames[effortCode]
+      : effortCode == -1
+      ? null
+      : effortRaw?.trim().toLowerCase();
   return DelegationLimits(
     maxIterations: _boundedInt(delegation['max_iterations'], 10000),
     maxConcurrentChildren: _boundedInt(
@@ -557,11 +806,26 @@ Map<String, dynamic> delegationLimitsPatch(DelegationLimits limits) {
   final iterations = limits.maxIterations;
   final children = limits.maxConcurrentChildren;
   final timeout = limits.childTimeoutSeconds;
-  if (iterations == null || children == null || timeout == null) {
+  final patchCode =
+      _cm(
+        () => rust_cm.modelLimitsPatchCode(
+          iterationsPresent: iterations != null,
+          childrenPresent: children != null,
+          timeoutPresent: timeout != null,
+          effortPresent: limits.reasoningEffort != null,
+          effort: limits.reasoningEffort ?? '',
+        ),
+      ) ??
+      (iterations == null || children == null || timeout == null
+          ? 1
+          : limits.reasoningEffort != null &&
+                !reasoningEffortLevels.contains(limits.reasoningEffort)
+          ? 2
+          : 0);
+  if (patchCode == 1) {
     throw const ModelAdminException(ModelAdminFailure.limitsRequired);
   }
-  if (limits.reasoningEffort != null &&
-      !reasoningEffortLevels.contains(limits.reasoningEffort)) {
+  if (patchCode == 2) {
     throw const ModelAdminException(ModelAdminFailure.knownEffort);
   }
   return {
@@ -581,9 +845,35 @@ Map<String, dynamic> modelRouteBody({
   final options = <Map<String, dynamic>>[];
   for (final route in routes) {
     final copy = Map<String, dynamic>.from(route);
-    final name = copy['name']?.toString().trim() ?? '';
-    final model = copy['model']?.toString().trim() ?? '';
-    if (!RegExp(r'^[A-Za-z0-9_.:-]{1,64}$').hasMatch(name) || model.isEmpty) {
+    final name =
+        _cm(
+          () =>
+              rust_cm.modelRouteTrimPlan(value: copy['name']?.toString() ?? ''),
+        ) ??
+        copy['name']?.toString().trim() ??
+        '';
+    final model =
+        _cm(
+          () => rust_cm.modelRouteTrimPlan(
+            value: copy['model']?.toString() ?? '',
+          ),
+        ) ??
+        copy['model']?.toString().trim() ??
+        '';
+    final routeCode =
+        _cm(
+          () => rust_cm.modelRouteRowCode(
+            name: copy['name']?.toString() ?? '',
+            model: copy['model']?.toString() ?? '',
+            effort: copy['reasoning_effort']?.toString() ?? '',
+            effortPresent: copy['reasoning_effort'] != null,
+          ),
+        ) ??
+        -1;
+    if (routeCode == 1 ||
+        (routeCode < 0 &&
+            (!RegExp(r'^[A-Za-z0-9_.:-]{1,64}$').hasMatch(name) ||
+                model.isEmpty))) {
       throw const ModelAdminException(ModelAdminFailure.routeRequired);
     }
     if (!names.add(name)) {
@@ -591,10 +881,18 @@ Map<String, dynamic> modelRouteBody({
     }
     copy['name'] = name;
     copy['model'] = model;
-    final effort = copy['reasoning_effort']?.toString().trim().toLowerCase();
+    final effort =
+        _cm(
+          () => rust_cm.modelRouteEffortPlan(
+            effort: copy['reasoning_effort']?.toString() ?? '',
+            present: copy['reasoning_effort'] != null,
+          ),
+        ) ??
+        copy['reasoning_effort']?.toString().trim().toLowerCase();
     if (effort == null || effort.isEmpty) {
       copy.remove('reasoning_effort');
-    } else if (!reasoningEffortLevels.contains(effort)) {
+    } else if (routeCode == 2 ||
+        (routeCode < 0 && !reasoningEffortLevels.contains(effort))) {
       throw const ModelAdminException(ModelAdminFailure.knownEffort);
     } else {
       copy['reasoning_effort'] = effort;
@@ -614,19 +912,48 @@ Map<String, dynamic> editActiveMixture(
   required Map<String, dynamic> aggregator,
   required List<Map<String, dynamic>> references,
 }) {
-  if (policy != 'loud' && policy != 'silent') {
-    throw const ModelAdminException(ModelAdminFailure.policyRequired);
-  }
   final copy = _jsonMap(source);
   final presets = copy['presets'];
   final active = copy['active_preset']?.toString() ?? '';
-  if (presets is! Map || active.isEmpty || presets[active] is! Map) {
-    throw const ModelAdminException(ModelAdminFailure.mixtureMissing);
-  }
   bool complete(Map slot) {
     final provider = slot['provider']?.toString().trim() ?? '';
     final model = slot['model']?.toString().trim() ?? '';
-    return provider.isNotEmpty && model.isNotEmpty;
+    return ((_cm(
+              () => rust_cm.modelSlotCompleteCode(
+                providerNonempty: provider.isNotEmpty,
+                modelNonempty: model.isNotEmpty,
+              ),
+            ) ??
+            (provider.isNotEmpty && model.isNotEmpty ? 1 : 0)) ==
+        1);
+  }
+
+  final mixtureCode =
+      _cm(
+        () => rust_cm.modelMixtureCode(
+          policy: policy,
+          presetsIsMap: presets is Map,
+          activeNonempty: active.isNotEmpty,
+          activePresetIsMap: presets is Map && presets[active] is Map,
+          aggregatorComplete: complete(aggregator),
+          referencesEmpty: references.isEmpty,
+          anyReferenceIncomplete: references.any((slot) => !complete(slot)),
+        ),
+      ) ??
+      (policy != 'loud' && policy != 'silent'
+          ? 1
+          : presets is! Map || active.isEmpty || presets[active] is! Map
+          ? 2
+          : !complete(aggregator) ||
+                references.isEmpty ||
+                references.any((slot) => !complete(slot))
+          ? 3
+          : 0);
+  if (mixtureCode == 1) {
+    throw const ModelAdminException(ModelAdminFailure.policyRequired);
+  }
+  if (mixtureCode == 2) {
+    throw const ModelAdminException(ModelAdminFailure.mixtureMissing);
   }
 
   final preset = Map<String, dynamic>.from(presets[active] as Map);
@@ -634,9 +961,7 @@ Map<String, dynamic> editActiveMixture(
   final nextReferences = [
     for (final reference in references) Map<String, dynamic>.from(reference),
   ];
-  if (!complete(nextAggregator) ||
-      nextReferences.isEmpty ||
-      nextReferences.any((slot) => !complete(slot))) {
+  if (mixtureCode == 3) {
     throw const ModelAdminException(ModelAdminFailure.mixtureSlotsRequired);
   }
   preset['enabled'] = enabled;
@@ -672,33 +997,66 @@ Object? _jsonValue(Object? value) {
 
 /// Desktop allows a charge only when the account is signed in, remote
 /// spending is on, and a card or payment method is on file.
-bool chargeAccountReady(Map<String, dynamic> state) {
-  if (state['ok'] != true ||
-      state['logged_in'] != true ||
-      state['can_charge'] != true ||
-      state['cli_billing_enabled'] != true) {
-    return false;
-  }
-  return state['payment_method'] is Map || state['card'] is Map;
-}
+bool chargeAccountReady(Map<String, dynamic> state) =>
+    ((_cm(
+          () => rust_cm.modelChargeReadyCode(
+            ok: state['ok'] == true,
+            loggedIn: state['logged_in'] == true,
+            canCharge: state['can_charge'] == true,
+            cliBilling: state['cli_billing_enabled'] == true,
+            paymentMethodIsMap: state['payment_method'] is Map,
+            cardIsMap: state['card'] is Map,
+          ),
+        ) ??
+        (state['ok'] == true &&
+                state['logged_in'] == true &&
+                state['can_charge'] == true &&
+                state['cli_billing_enabled'] == true &&
+                (state['payment_method'] is Map || state['card'] is Map)
+            ? 1
+            : 0)) ==
+    1);
 
 bool creditsPurchasable(Map<String, dynamic> state) {
-  if (!chargeAccountReady(state)) return false;
   final presets = state['charge_presets'];
-  return presets is List &&
-      presets.any((amount) => amount is String && amount.isNotEmpty);
+  return ((_cm(
+            () => rust_cm.modelCreditsCode(
+              ready: chargeAccountReady(state),
+              presetsIsList: presets is List,
+              presetLens: presets is List
+                  ? [
+                      for (final amount in presets)
+                        amount is String ? amount.length : 0,
+                    ]
+                  : const [],
+            ),
+          ) ??
+          (chargeAccountReady(state) &&
+                  presets is List &&
+                  presets.any((amount) => amount is String && amount.isNotEmpty)
+              ? 1
+              : 0)) ==
+      1);
 }
 
 /// In-app auto-reload edits use the same charge gates. A distinct saved card
 /// stays on the portal, matching Desktop.
 bool autoReloadEditable(Map<String, dynamic> state) {
-  if (!chargeAccountReady(state)) return false;
   final reload = state['auto_reload'];
-  if (reload is Map) {
-    final card = reload['card'];
-    if (card is Map && card['kind'] == 'distinct') return false;
-  }
-  return true;
+  final card = reload is Map ? reload['card'] : null;
+  return ((_cm(
+            () => rust_cm.modelAutoReloadCode(
+              ready: chargeAccountReady(state),
+              reloadIsMap: reload is Map,
+              cardIsMap: card is Map,
+              kindDistinct: card is Map && card['kind'] == 'distinct',
+            ),
+          ) ??
+          (chargeAccountReady(state) &&
+                  !(reload is Map && card is Map && card['kind'] == 'distinct')
+              ? 1
+              : 0)) ==
+      1);
 }
 
 const fallbackBillingPortalUrl = 'https://portal.nousresearch.com/billing';
@@ -706,25 +1064,49 @@ const fallbackBillingPortalUrl = 'https://portal.nousresearch.com/billing';
 String billingPortalUrl(Map<String, dynamic>? state) {
   final raw = state?['portal_url']?.toString().trim() ?? '';
   final uri = Uri.tryParse(raw);
-  if (uri == null ||
-      !uri.hasScheme ||
-      uri.scheme != 'https' ||
-      uri.host.isEmpty ||
-      uri.userInfo.isNotEmpty ||
-      endpointQueryHasCredential(uri)) {
+  if ((_cm(
+            () => rust_cm.modelPortalCode(
+              uriOk: uri != null,
+              hasScheme: uri?.hasScheme ?? false,
+              schemeHttps: uri?.scheme == 'https',
+              hostEmpty: uri?.host.isEmpty ?? true,
+              userinfoPresent: uri?.userInfo.isNotEmpty ?? false,
+              queryCredential: uri != null && endpointQueryHasCredential(uri),
+            ),
+          ) ??
+          (uri != null &&
+                  uri.hasScheme &&
+                  uri.scheme == 'https' &&
+                  uri.host.isNotEmpty &&
+                  uri.userInfo.isEmpty &&
+                  !endpointQueryHasCredential(uri)
+              ? 1
+              : 0)) !=
+      1) {
     return fallbackBillingPortalUrl;
   }
   return uri.toString();
 }
 
-bool planChangeCanCommit(String? effect) => effect == 'scheduled';
+bool planChangeCanCommit(String? effect) =>
+    ((_cm(() => rust_cm.modelPlanCommitCode(effect: effect ?? '')) ??
+        (effect == 'scheduled' ? 1 : 0)) ==
+    1);
 
 /// Team plans are changed on the portal. Personal plans still need the
 /// gateway's can_change_plan flag.
-bool plansChangeInApp(Map<String, dynamic>? subscription) {
-  return subscription?['can_change_plan'] == true &&
-      subscription?['context'] != 'team';
-}
+bool plansChangeInApp(Map<String, dynamic>? subscription) =>
+    ((_cm(
+          () => rust_cm.modelPlansChangeCode(
+            canChange: subscription?['can_change_plan'] == true,
+            contextTeam: subscription?['context'] == 'team',
+          ),
+        ) ??
+        (subscription?['can_change_plan'] == true &&
+                subscription?['context'] != 'team'
+            ? 1
+            : 0)) ==
+    1);
 
 const chargePollInterval = Duration(seconds: 2);
 const chargePollCap = Duration(minutes: 5);
@@ -752,23 +1134,60 @@ const _retryChargeErrors = <String>{
 /// A thrown timeout or transport error means the charge may have been
 /// accepted. A typed gateway refusal is a definite answer.
 bool chargeSendIsAmbiguous(Object error) {
-  if (error is ModelAdminException) return false;
+  if (error is ModelAdminException) {
+    return ((_cm(
+              () => rust_cm.modelAmbiguousCode(
+                isModelAdminException: true,
+                needleFlags: const [],
+              ),
+            ) ??
+            0) ==
+        1);
+  }
   final text = error.toString().toLowerCase();
-  return text.contains('timeout') ||
-      text.contains('timed out') ||
-      text.contains('socketexception') ||
-      text.contains('clientexception') ||
-      text.contains('connection closed') ||
-      text.contains('connection reset') ||
-      text.contains('connection refused') ||
-      text.contains('failed host lookup') ||
-      text.contains('handshakeexception') ||
-      text.contains('network is unreachable');
+  const needles = [
+    'timeout',
+    'timed out',
+    'socketexception',
+    'clientexception',
+    'connection closed',
+    'connection reset',
+    'connection refused',
+    'failed host lookup',
+    'handshakeexception',
+    'network is unreachable',
+  ];
+  final flags = [for (final needle in needles) text.contains(needle)];
+  return ((_cm(
+            () => rust_cm.modelAmbiguousCode(
+              isModelAdminException: false,
+              needleFlags: flags,
+            ),
+          ) ??
+          (flags.any((flag) => flag) ? 1 : 0)) ==
+      1);
 }
 
 /// `settled` and `failed` are terminal. `unknown` must not start a second
 /// charge. `pending` keeps polling.
 String classifyChargeStatus(Map<String, dynamic> status) {
+  final code =
+      _cm(
+        () => rust_cm.modelChargeStatusCode(
+          okFalse: status['ok'] == false,
+          error: (status['error'] ?? '').toString(),
+          status: status['status']?.toString() ?? '',
+        ),
+      ) ??
+      -1;
+  if (code >= 0) {
+    return switch (code) {
+      0 => 'unknown',
+      3 => 'settled',
+      2 => 'failed',
+      _ => 'pending',
+    };
+  }
   if (status['ok'] == false) {
     final error = (status['error'] ?? '').toString();
     if (_ambiguousChargeErrors.contains(error)) return 'unknown';
@@ -786,13 +1205,22 @@ String classifyChargeStatus(Map<String, dynamic> status) {
 }
 
 Duration chargeStatusWait(Map<String, dynamic> status) {
+  final raw = status['retry_after'];
+  final seconds = raw is num ? raw.toDouble() : double.tryParse('${raw ?? ''}');
+  final plan =
+      _cm(
+        () => rust_cm.modelChargeWaitPlan(
+          okFalse: status['ok'] == false,
+          error: (status['error'] ?? '').toString(),
+          seconds: seconds ?? 0,
+          secondsOk: seconds != null,
+        ),
+      ) ??
+      -1;
+  if (plan >= 0) return Duration(milliseconds: plan);
   if (status['ok'] == false &&
       _retryChargeErrors.contains((status['error'] ?? '').toString())) {
-    final raw = status['retry_after'];
-    final seconds = raw is num
-        ? raw.toDouble()
-        : double.tryParse('${raw ?? ''}') ?? 5;
-    final milliseconds = (seconds * 1000).round();
+    final milliseconds = ((seconds ?? 5) * 1000).round();
     if (milliseconds <= 0) return Duration.zero;
     if (milliseconds > chargePollMaxRetryAfter.inMilliseconds) {
       return chargePollMaxRetryAfter;
@@ -804,7 +1232,17 @@ Duration chargeStatusWait(Map<String, dynamic> status) {
 
 String safeBillingMessage(Object? message, {AppLocalizations? l}) {
   final text = message?.toString().trim() ?? '';
-  if (text.isEmpty || text.contains('http') || text.length > 240) {
+  if ((_cm(
+            () => rust_cm.modelSafeMessageCode(
+              trimmedEmpty: text.isEmpty,
+              containsHttp: text.contains('http'),
+              trimmedLen: text.length,
+            ),
+          ) ??
+          (text.isNotEmpty && !text.contains('http') && text.length <= 240
+              ? 1
+              : 0)) !=
+      1) {
     return (l ?? AppLocalizationsEn()).rel_admin_billing_refused;
   }
   return text;
@@ -823,7 +1261,16 @@ String newIdempotencyKey() {
 
 String checkedSessionId(String value) {
   final id = value.trim();
-  if (id.isEmpty || id.length > 256 || id.contains(RegExp(r'\s'))) {
+  if ((_cm(
+            () => rust_cm.modelSessionIdCode(
+              trimmedLen: id.length,
+              hasWhitespace: id.contains(RegExp(r'\s')),
+            ),
+          ) ??
+          (id.isNotEmpty && id.length <= 256 && !id.contains(RegExp(r'\s'))
+              ? 1
+              : 0)) !=
+      1) {
     throw const ModelAdminException(ModelAdminFailure.chatIdRequired);
   }
   return id;

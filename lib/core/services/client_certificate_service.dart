@@ -7,8 +7,19 @@ import 'package:pkcs12_parser/pkcs12_parser.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/service_strings.dart';
+import '../../src/rust/api/cert_model.dart' as rust_cm;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/client_certificate.dart';
 import 'tls_client_factory.dart';
+
+T? _cm<T>(T Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
 
 /// A certificate import failure with a message that is safe to show to the
 /// user. Parser internals stay out of the UI; the actionable distinction is
@@ -46,7 +57,11 @@ class ClientCertificateFileLease {
   Completer<void>? _closing;
 
   Future<T> run<T>(Future<T> Function() action) async {
-    if (_closed) throw StateError('Certificate file owner is closed.');
+    if ((_cm(() => rust_cm.certLeaseRunThrowCode(closed: _closed)) ??
+            (_closed ? 1 : 0)) ==
+        1) {
+      throw StateError('Certificate file owner is closed.');
+    }
     _operations++;
     try {
       return await runZoned(action, zoneValues: {_zoneKey: this});
@@ -57,7 +72,15 @@ class ClientCertificateFileLease {
   }
 
   /// Completes after close and all admitted work have released their paths.
-  Future<void> get whenClosed => _closed && _operations == 0
+  Future<void> get whenClosed =>
+      ((_cm(
+                () => rust_cm.certLeaseWhenClosedCode(
+                  closed: _closed,
+                  operations: _operations,
+                ),
+              ) ??
+              (_closed && _operations == 0 ? 1 : 0)) ==
+          1)
       ? Future<void>.value()
       : (_closing ??= Completer<void>()).future;
 
@@ -65,12 +88,23 @@ class ClientCertificateFileLease {
   Future<void> close() {
     _closed = true;
     _releaseIfClosed();
-    if (_operations == 0) return Future<void>.value();
+    if ((_cm(() => rust_cm.certLeaseCloseCode(operations: _operations)) ??
+            (_operations == 0 ? 1 : 0)) ==
+        1) {
+      return Future<void>.value();
+    }
     return (_closing ??= Completer<void>()).future;
   }
 
   void _retain(String directory) {
-    if (_closed && _operations == 0) {
+    if ((_cm(
+              () => rust_cm.certLeaseRetainThrowCode(
+                closed: _closed,
+                operations: _operations,
+              ),
+            ) ??
+            (_closed && _operations == 0 ? 1 : 0)) ==
+        1) {
       throw StateError('Certificate file owner is closed.');
     }
     final path = ClientCertificateService._normalize(directory);
@@ -82,7 +116,11 @@ class ClientCertificateFileLease {
   /// Pins an existing selection synchronously, before validation can suspend.
   /// Repeated retention by this owner does not accumulate references.
   void retainIdentity(ClientCertificateConfig config) {
-    if (_closed) throw StateError('Certificate file owner is closed.');
+    if ((_cm(() => rust_cm.certLeaseRetainIdentityThrowCode(closed: _closed)) ??
+            (_closed ? 1 : 0)) ==
+        1) {
+      throw StateError('Certificate file owner is closed.');
+    }
     _retain(config.directoryPath);
   }
 
@@ -95,7 +133,9 @@ class ClientCertificateFileLease {
     final path = ClientCertificateService._normalize(directory);
     if (_directories.remove(path)) {
       final remaining = _references[path]! - 1;
-      if (remaining == 0) {
+      if ((_cm(() => rust_cm.certLeaseReleasePlan(remaining: remaining)) ??
+              (remaining == 0 ? -1 : remaining)) ==
+          -1) {
         _references.remove(path);
       } else {
         _references[path] = remaining;
@@ -104,7 +144,16 @@ class ClientCertificateFileLease {
   }
 
   void _releaseIfClosed() {
-    if (!_closed || _operations != 0) return;
+    if ((_cm(
+              () => rust_cm.certLeaseReleaseAllCode(
+                closed: _closed,
+                operations: _operations,
+              ),
+            ) ??
+            (_closed && _operations == 0 ? 1 : 0)) !=
+        1) {
+      return;
+    }
     for (final path in _directories.toList()) {
       _releaseDirectory(path);
     }
@@ -172,12 +221,26 @@ class ClientCertificateService implements ClientCertificateFileStore {
     try {
       parsed = Pkcs12.load(
         Uint8List.fromList(bytes),
-        password == null || password.isEmpty ? null : password,
+        ((_cm(
+                      () => rust_cm.certPasswordPresentCode(
+                        present: password != null && password.isNotEmpty,
+                      ),
+                    ) ??
+                    (password != null && password.isNotEmpty ? 1 : 0)) ==
+                1)
+            ? password
+            : null,
       );
     } on Pkcs12MacMismatchException {
       // The MAC covers the whole container, so a mismatch means either a
       // missing password or a wrong one. Only the first is worth prompting for.
-      if (password == null || password.isEmpty) {
+      if ((_cm(
+                () => rust_cm.certMacMismatchCode(
+                  passwordPresent: password != null && password.isNotEmpty,
+                ),
+              ) ??
+              (password == null || password.isEmpty ? 1 : 0)) ==
+          1) {
         throw ClientCertificateImportException(
           serviceStrings.rel_svc_backup_certificate_password_needed,
           passwordRelated: true,
@@ -254,11 +317,30 @@ class ClientCertificateService implements ClientCertificateFileStore {
     final privateKeyPem = privateKeyBlock == null
         ? null
         : _slicePemDocument(text, privateKeyBlock);
-    if (certificateBlocks.isNotEmpty && privateKeyPem != null) {
+    final route =
+        _cm(
+          () => rust_cm.certIdentityRouteCode(
+            hasCert: certificateBlocks.isNotEmpty,
+            hasKey: privateKeyPem != null,
+            hasStagedKey: false,
+            hasStagedCert: false,
+          ),
+        ) ??
+        (certificateBlocks.isNotEmpty && privateKeyPem != null ? 0 : -1);
+    if (route == 0) {
       return _importPemPair(
         certificatePem: certificateBlocks.join('\n'),
-        privateKeyPem: privateKeyPem,
-        password: _isEncryptedPrivateKey(privateKeyPem) ? password : null,
+        privateKeyPem: privateKeyPem!,
+        password:
+            ((_cm(
+                      () => rust_cm.certRetainPasswordCode(
+                        encrypted: _isEncryptedPrivateKey(privateKeyPem),
+                      ),
+                    ) ??
+                    (_isEncryptedPrivateKey(privateKeyPem) ? 1 : 0)) ==
+                1)
+            ? password
+            : null,
         label: _resolveLabel(label, certificateBlocks.first),
       );
     }
@@ -283,26 +365,60 @@ class ClientCertificateService implements ClientCertificateFileStore {
     final stagedKeyPem = stagedKey == null || stagedKeyBlock == null
         ? null
         : _slicePemDocument(stagedKey, stagedKeyBlock);
-    if (certificateBlocks.isNotEmpty && stagedKeyPem != null) {
+    final route2 =
+        _cm(
+          () => rust_cm.certIdentityRouteCode(
+            hasCert: certificateBlocks.isNotEmpty,
+            hasKey: privateKeyPem != null,
+            hasStagedKey: stagedKeyPem != null,
+            hasStagedCert: stagedCertBlocks.isNotEmpty,
+          ),
+        ) ??
+        (certificateBlocks.isNotEmpty && stagedKeyPem != null
+            ? 1
+            : privateKeyPem != null && stagedCertBlocks.isNotEmpty
+            ? 2
+            : certificateBlocks.isNotEmpty || privateKeyPem != null
+            ? 3
+            : 4);
+    if (route2 == 1) {
       return _importPemPair(
         certificatePem: certificateBlocks.join('\n'),
-        privateKeyPem: stagedKeyPem,
-        password: _isEncryptedPrivateKey(stagedKeyPem) ? password : null,
+        privateKeyPem: stagedKeyPem!,
+        password:
+            ((_cm(
+                      () => rust_cm.certRetainPasswordCode(
+                        encrypted: _isEncryptedPrivateKey(stagedKeyPem),
+                      ),
+                    ) ??
+                    (_isEncryptedPrivateKey(stagedKeyPem) ? 1 : 0)) ==
+                1)
+            ? password
+            : null,
         label: _resolveLabel(label, certificateBlocks.first),
       );
     }
-    if (privateKeyPem != null && stagedCertBlocks.isNotEmpty) {
+    if (route2 == 2) {
       return _importPemPair(
         certificatePem: stagedCertBlocks.join('\n'),
-        privateKeyPem: privateKeyPem,
-        password: _isEncryptedPrivateKey(privateKeyPem) ? password : null,
+        privateKeyPem: privateKeyPem!,
+        password:
+            ((_cm(
+                      () => rust_cm.certRetainPasswordCode(
+                        encrypted: _isEncryptedPrivateKey(privateKeyPem),
+                      ),
+                    ) ??
+                    (_isEncryptedPrivateKey(privateKeyPem) ? 1 : 0)) ==
+                1)
+            ? password
+            : null,
         label: _resolveLabel(
           stagedCertificateName ?? label,
           stagedCertBlocks.first,
         ),
       );
     }
-    if (certificateBlocks.isNotEmpty || privateKeyPem != null) {
+    if (route2 == 3) {
       // A lone half: the caller stages it and waits for its counterpart.
       return null;
     }
@@ -314,7 +430,15 @@ class ClientCertificateService implements ClientCertificateFileStore {
   /// PKCS#12 is DER: an ASN.1 SEQUENCE at the front. PEM is base64 text, so a
   /// leading `0x30 0x82` reliably separates the container from PEM material.
   static bool _looksLikePkcs12(List<int> bytes) =>
-      bytes.length > 2 && bytes[0] == 0x30 && bytes[1] == 0x82;
+      ((_cm(
+            () => rust_cm.certLooksPkcs12Code(
+              len: bytes.length,
+              first: bytes.isEmpty ? -1 : bytes[0],
+              second: bytes.length < 2 ? -1 : bytes[1],
+            ),
+          ) ??
+          (bytes.length > 2 && bytes[0] == 0x30 && bytes[1] == 0x82 ? 1 : 0)) ==
+      1);
 
   /// Extracts the full text of every `BEGIN <label> ... END <label>` block,
   /// preserving any headers above the first block (e.g. traditional OpenSSL
@@ -339,7 +463,19 @@ class ClientCertificateService implements ClientCertificateFileStore {
         final candidate = headerBoundary.last.end;
         final headerText = text.substring(candidate, beginIndex);
         if (headerText.trim().isNotEmpty &&
-            RegExp(r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$').hasMatch(headerText)) {
+            ((_cm(() => rust_cm.certPemHeaderCode(header: headerText)) ??
+                        (RegExp(
+                              r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$',
+                            ).hasMatch(headerText)
+                            ? 1
+                            : 0)) ==
+                    1 ||
+                ((_cm(() => rust_cm.certPemHeaderCode(header: headerText)) ??
+                            0) ==
+                        -1 &&
+                    RegExp(
+                      r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$',
+                    ).hasMatch(headerText)))) {
           blockStart = candidate;
         }
       }
@@ -349,16 +485,23 @@ class ClientCertificateService implements ClientCertificateFileStore {
   }
 
   static String? _firstPemBlock(String text, List<String> labels) {
-    String? earliest;
-    var earliestIndex = -1;
-    for (final label in labels) {
-      final begin = '-----BEGIN $label-----';
-      final index = text.indexOf(begin);
-      if (index >= 0 && (earliestIndex < 0 || index < earliestIndex)) {
-        earliestIndex = index;
-        earliest = label;
+    final indices = [
+      for (final label in labels) text.indexOf('-----BEGIN $label-----'),
+    ];
+    var plan = _cm(() => rust_cm.certEarliestBlockPlan(indices: indices));
+    if (plan == null) {
+      var best = -1;
+      var bestValue = -1;
+      for (var i = 0; i < indices.length; i++) {
+        if (indices[i] >= 0 && (bestValue < 0 || indices[i] < bestValue)) {
+          bestValue = indices[i];
+          best = i;
+        }
       }
+      plan = best;
     }
+    final earliest = plan < 0 ? null : labels[plan];
+    final earliestIndex = plan < 0 ? -1 : indices[plan];
     if (earliest == null) return null;
     final begin = '-----BEGIN $earliest-----';
     final end = '-----END $earliest-----';
@@ -384,8 +527,40 @@ class ClientCertificateService implements ClientCertificateFileStore {
     }
     final candidate = headerBoundary.last.end;
     final headerText = text.substring(candidate, blockIndex);
-    if (headerText.trim().isNotEmpty &&
-        RegExp(r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$').hasMatch(headerText)) {
+    if ((_cm(
+              () => rust_cm.certSliceHeadersCode(
+                hasBoundary: true,
+                headerTrimEmpty: headerText.trim().isEmpty,
+                headerValid:
+                    ((_cm(
+                              () =>
+                                  rust_cm.certPemHeaderCode(header: headerText),
+                            ) ??
+                            (RegExp(
+                                  r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$',
+                                ).hasMatch(headerText)
+                                ? 1
+                                : 0)) ==
+                        1) ||
+                    ((_cm(
+                                  () => rust_cm.certPemHeaderCode(
+                                    header: headerText,
+                                  ),
+                                ) ??
+                                0) ==
+                            -1 &&
+                        RegExp(
+                          r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$',
+                        ).hasMatch(headerText)),
+              ),
+            ) ??
+            (headerText.trim().isNotEmpty &&
+                    RegExp(
+                      r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$',
+                    ).hasMatch(headerText)
+                ? 1
+                : 0)) ==
+        1) {
       return text.substring(candidate, blockIndex + block.length);
     }
     if (headerText.trim().isEmpty) return block;
@@ -401,13 +576,28 @@ class ClientCertificateService implements ClientCertificateFileStore {
   }) async {
     final certificatePem = _asPemText(certificateBytes);
     final privateKeyPem = _asPemText(privateKeyBytes);
-    if (!certificatePem.contains('-----BEGIN CERTIFICATE-----')) {
+    final pairReject =
+        _cm(
+          () => rust_cm.certPemPairRejectCode(
+            hasCertBegin: certificatePem.contains(
+              '-----BEGIN CERTIFICATE-----',
+            ),
+            hasBegin: privateKeyPem.contains('-----BEGIN'),
+            hasPrivateKeyEnd: privateKeyPem.contains('PRIVATE KEY-----'),
+          ),
+        ) ??
+        (!certificatePem.contains('-----BEGIN CERTIFICATE-----')
+            ? 1
+            : !privateKeyPem.contains('-----BEGIN') ||
+                  !privateKeyPem.contains('PRIVATE KEY-----')
+            ? 2
+            : 0);
+    if (pairReject == 1) {
       throw ClientCertificateImportException(
         serviceStrings.rel_svc_backup_not_pem_certificate,
       );
     }
-    if (!privateKeyPem.contains('-----BEGIN') ||
-        !privateKeyPem.contains('PRIVATE KEY-----')) {
+    if (pairReject == 2) {
       throw ClientCertificateImportException(
         serviceStrings.rel_svc_backup_not_pem_private_key,
       );
@@ -416,7 +606,16 @@ class ClientCertificateService implements ClientCertificateFileStore {
       certificatePem: certificatePem,
       privateKeyPem: privateKeyPem,
       // Only an encrypted PEM key needs (and therefore retains) a password.
-      password: _isEncryptedPrivateKey(privateKeyPem) ? password : null,
+      password:
+          ((_cm(
+                    () => rust_cm.certRetainPasswordCode(
+                      encrypted: _isEncryptedPrivateKey(privateKeyPem),
+                    ),
+                  ) ??
+                  (_isEncryptedPrivateKey(privateKeyPem) ? 1 : 0)) ==
+              1)
+          ? password
+          : null,
       label: _resolveLabel(label, certificatePem),
     );
   }
@@ -430,7 +629,14 @@ class ClientCertificateService implements ClientCertificateFileStore {
     required String label,
   }) async {
     final encrypted = _isEncryptedPrivateKey(privateKeyPem);
-    if (encrypted && (password == null || password.isEmpty)) {
+    if ((_cm(
+              () => rust_cm.certEncryptedGateCode(
+                encrypted: encrypted,
+                passwordPresent: password != null && password.isNotEmpty,
+              ),
+            ) ??
+            (encrypted && (password == null || password.isEmpty) ? 1 : 0)) ==
+        1) {
       throw ClientCertificateImportException(
         serviceStrings.rel_svc_backup_certificate_password_needed,
         passwordRelated: true,
@@ -439,7 +645,12 @@ class ClientCertificateService implements ClientCertificateFileStore {
     final config = await _writePair(
       certificatePem: certificatePem,
       privateKeyPem: privateKeyPem,
-      password: encrypted ? password : null,
+      password:
+          ((_cm(() => rust_cm.certRetainPasswordCode(encrypted: encrypted)) ??
+                  (encrypted ? 1 : 0)) ==
+              1)
+          ? password
+          : null,
       label: label,
     );
     try {
@@ -455,7 +666,9 @@ class ClientCertificateService implements ClientCertificateFileStore {
       await discard(config);
       ClientCertificateFileLease._current?.releaseIdentity(config);
       throw ClientCertificateImportException(
-        encrypted
+        ((_cm(() => rust_cm.certUnloadableCode(encrypted: encrypted)) ??
+                    (encrypted ? 1 : 0)) ==
+                1)
             ? serviceStrings.rel_svc_backup_certificate_password_or_corrupt
             : serviceStrings.rel_svc_backup_certificate_pair_unloadable,
         passwordRelated: encrypted,
@@ -477,7 +690,16 @@ class ClientCertificateService implements ClientCertificateFileStore {
     return _writePair(
       certificatePem: certificatePem,
       privateKeyPem: privateKeyPem,
-      password: _isEncryptedPrivateKey(privateKeyPem) ? password : null,
+      password:
+          ((_cm(
+                    () => rust_cm.certRetainPasswordCode(
+                      encrypted: _isEncryptedPrivateKey(privateKeyPem),
+                    ),
+                  ) ??
+                  (_isEncryptedPrivateKey(privateKeyPem) ? 1 : 0)) ==
+              1)
+          ? password
+          : null,
       label: label,
       staged: false,
     );
@@ -507,7 +729,10 @@ class ClientCertificateService implements ClientCertificateFileStore {
   ///
   /// Returns [config] unchanged when it is already permanent.
   Future<ClientCertificateConfig> commit(ClientCertificateConfig config) async {
-    if (!await isStaged(config)) {
+    final stagedNow = await isStaged(config);
+    if ((_cm(() => rust_cm.certCommitCode(isStaged: stagedNow)) ??
+            (stagedNow ? 0 : 1)) ==
+        1) {
       ClientCertificateFileLease._retainMaterializedDirectory(
         config.directoryPath,
       );
@@ -549,15 +774,30 @@ class ClientCertificateService implements ClientCertificateFileStore {
   /// Permanent identities are left alone: they may still be referenced by the
   /// saved connection.
   Future<void> discard(ClientCertificateConfig config) async {
-    if (!await isStaged(config)) return;
+    final stagedNow = await isStaged(config);
+    if ((_cm(() => rust_cm.certDiscardCode(isStaged: stagedNow)) ??
+            (stagedNow ? 1 : 0)) !=
+        1) {
+      return;
+    }
     await _deleteDirectory(config.directoryPath);
   }
 
   /// Deletes a permanent identity. Only call once nothing references it.
   Future<void> delete(ClientCertificateConfig config) async {
     final root = await _rootDirectory();
-    if (!_isWithin(config.directoryPath, root.path)) return;
-    if (await isStaged(config)) return;
+    final withinRoot = _isWithin(config.directoryPath, root.path);
+    final stagedNow = await isStaged(config);
+    if ((_cm(
+              () => rust_cm.certDeleteCode(
+                withinRoot: withinRoot,
+                isStaged: stagedNow,
+              ),
+            ) ??
+            (withinRoot && !stagedNow ? 1 : 0)) !=
+        1) {
+      return;
+    }
     await _deleteDirectory(config.directoryPath, unlessLeased: true);
   }
 
@@ -567,7 +807,13 @@ class ClientCertificateService implements ClientCertificateFileStore {
       final staging = await _stagingRoot();
       if (!staging.existsSync()) return;
       await for (final entity in staging.list()) {
-        if (entity is Directory) {
+        if ((_cm(
+                  () => rust_cm.certCleanupEntityCode(
+                    isDirectory: entity is Directory,
+                  ),
+                ) ??
+                (entity is Directory ? 1 : 0)) ==
+            1) {
           await _deleteDirectory(entity.path, unlessLeased: true);
         }
       }
@@ -591,9 +837,21 @@ class ClientCertificateService implements ClientCertificateFileStore {
     final stagingPath = (await _stagingRoot()).path;
     try {
       await for (final entity in root.list()) {
-        if (entity is! Directory) continue;
-        if (_isWithin(entity.path, stagingPath)) continue;
-        if (referenced.contains(_normalize(entity.path))) continue;
+        if ((_cm(
+                  () => rust_cm.certUnreferencedCode(
+                    isDirectory: entity is Directory,
+                    withinStaging: _isWithin(entity.path, stagingPath),
+                    referenced: referenced.contains(_normalize(entity.path)),
+                  ),
+                ) ??
+                (entity is Directory &&
+                        !_isWithin(entity.path, stagingPath) &&
+                        !referenced.contains(_normalize(entity.path))
+                    ? 1
+                    : 0)) !=
+            1) {
+          continue;
+        }
         await _deleteDirectory(entity.path, unlessLeased: true);
       }
     } catch (_) {
@@ -629,7 +887,16 @@ class ClientCertificateService implements ClientCertificateFileStore {
       );
     }
 
-    final keyPassword = password == null || password.isEmpty ? null : password;
+    final keyPassword =
+        ((_cm(
+                  () => rust_cm.certPasswordPresentCode(
+                    present: password != null && password.isNotEmpty,
+                  ),
+                ) ??
+                (password != null && password.isNotEmpty ? 1 : 0)) ==
+            1)
+        ? password
+        : null;
     return ClientCertificateConfig(
       label: label,
       certificatePemPath: certificateFile.path,
@@ -675,15 +942,35 @@ class ClientCertificateService implements ClientCertificateFileStore {
     bool unlessLeased = false,
   }) async {
     try {
-      if (unlessLeased && ClientCertificateFileLease._isLeased(path)) return;
       final directory = Directory(path);
-      if (directory.existsSync()) await directory.delete(recursive: true);
+      if ((_cm(
+                () => rust_cm.certDeleteDirectoryCode(
+                  unlessLeased: unlessLeased,
+                  leased: ClientCertificateFileLease._isLeased(path),
+                  exists: directory.existsSync(),
+                ),
+              ) ??
+              (!(unlessLeased && ClientCertificateFileLease._isLeased(path)) &&
+                      directory.existsSync()
+                  ? 1
+                  : 0)) ==
+          1) {
+        await directory.delete(recursive: true);
+      }
     } catch (_) {
       // A leftover directory is harmless; the original failure is actionable.
     }
   }
 
   static bool _isWithin(String candidate, String parent) {
+    final code = _cm(
+      () => rust_cm.certIsWithinCode(
+        candidate: candidate,
+        parent: parent,
+        separator: Platform.pathSeparator.codeUnitAt(0),
+      ),
+    );
+    if (code != null && code >= 0) return code == 1;
     final normalizedCandidate = _normalize(candidate);
     final normalizedParent = _normalize(parent);
     return normalizedCandidate == normalizedParent ||
@@ -693,6 +980,13 @@ class ClientCertificateService implements ClientCertificateFileStore {
   }
 
   static String _normalize(String path) {
+    final planned = _cm(
+      () => rust_cm.certNormalizePathPlan(
+        path: path,
+        separator: Platform.pathSeparator.codeUnitAt(0),
+      ),
+    );
+    if (planned != null) return planned;
     var value = path;
     while (value.length > 1 && value.endsWith(Platform.pathSeparator)) {
       value = value.substring(0, value.length - 1);
@@ -700,23 +994,44 @@ class ClientCertificateService implements ClientCertificateFileStore {
     return value;
   }
 
-  static bool _isEncryptedPrivateKey(String privateKeyPem) =>
-      privateKeyPem.contains('ENCRYPTED PRIVATE KEY') ||
-      // Traditional RSA/EC PEM uses an encryption header, not a PKCS#8 label.
-      RegExp(
-        r'^Proc-Type:[ \t]*4,[ \t]*ENCRYPTED[ \t]*\r?$',
-        multiLine: true,
-      ).hasMatch(privateKeyPem);
+  static bool _isEncryptedPrivateKey(String privateKeyPem) {
+    final hasLabel = privateKeyPem.contains('ENCRYPTED PRIVATE KEY');
+    // Traditional RSA/EC PEM uses an encryption header, not a PKCS#8 label.
+    final hasProcType = RegExp(
+      r'^Proc-Type:[ \t]*4,[ \t]*ENCRYPTED[ \t]*\r?$',
+      multiLine: true,
+    ).hasMatch(privateKeyPem);
+    return ((_cm(
+              () => rust_cm.certEncryptedMarkerCode(
+                hasLabel: hasLabel,
+                hasProcType: hasProcType,
+              ),
+            ) ??
+            (hasLabel || hasProcType ? 1 : 0)) ==
+        1);
+  }
 
   /// Uses the caller-supplied label (usually the file name), falling back to
   /// the certificate CN when that label is blank.
   static String _resolveLabel(String label, String certificatePem) {
     final trimmed = label.trim();
-    if (trimmed.isNotEmpty) return trimmed;
+    if ((_cm(() => rust_cm.certLabelCode(trimmedEmpty: trimmed.isEmpty)) ??
+            (trimmed.isNotEmpty ? 1 : 0)) ==
+        1) {
+      return trimmed;
+    }
     try {
       final certificate = X509CertificateDer(decodePem(certificatePem));
       final commonName = certificate.subject['CN']?.trim();
-      if (commonName != null && commonName.isNotEmpty) return commonName;
+      if ((_cm(
+                () => rust_cm.certCnCode(
+                  cnPresent: commonName != null && commonName.isNotEmpty,
+                ),
+              ) ??
+              (commonName != null && commonName.isNotEmpty ? 1 : 0)) ==
+          1) {
+        return commonName!;
+      }
     } catch (_) {
       // A readable label is cosmetic; the import itself has already succeeded.
     }

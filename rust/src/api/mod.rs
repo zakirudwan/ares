@@ -165,3 +165,4 @@ pub mod projects_signin;
 pub mod composer_commands;
 pub mod voice_attachment;
 pub mod ca_pdf;
+pub mod cert_model;
