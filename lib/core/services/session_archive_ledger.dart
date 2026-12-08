@@ -1,11 +1,34 @@
+import '../../src/rust/api/archive_approval.dart' as rust_archive;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/session.dart';
 
+bool _rustArchiveInitStarted = false;
+
+void _noteRustArchiveFailure() {
+  if (!_rustArchiveInitStarted) {
+    _rustArchiveInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Whether two listed IDs represent the same compression lineage.
-bool sameSessionLineage(Session a, Session b) =>
-    a.id == b.id ||
-    a.lineageRootId == b.id ||
-    b.lineageRootId == a.id ||
-    (a.lineageRootId != null && a.lineageRootId == b.lineageRootId);
+bool sameSessionLineage(Session a, Session b) {
+  try {
+    final code = rust_archive.sameSessionLineageCode(
+      aId: a.id,
+      aRoot: a.lineageRootId ?? '',
+      bId: b.id,
+      bRoot: b.lineageRootId ?? '',
+    );
+    if (code >= 0) return code == 1;
+  } catch (_) {
+    _noteRustArchiveFailure();
+  }
+  return a.id == b.id ||
+      a.lineageRootId == b.id ||
+      b.lineageRootId == a.id ||
+      (a.lineageRootId != null && a.lineageRootId == b.lineageRootId);
+}
 
 class ConfirmedSessionArchive {
   final int revision;

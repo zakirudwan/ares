@@ -1,8 +1,20 @@
 import 'package:uuid/uuid.dart';
 
+import '../../src/rust/api/archive_approval.dart' as rust_archive;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
+
 import 'connection_mutation_barrier.dart';
 import 'mobile_push_service.dart';
+
+bool _rustApprovalInitStarted = false;
+
+void _noteRustApprovalFailure() {
+  if (!_rustApprovalInitStarted) {
+    _rustApprovalInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Client-local provenance, not server authorization. Provenance stores only
 /// the application's complete, secret-hashed binding; dispatch owners retain
@@ -22,6 +34,16 @@ class NotificationApprovalAuthority {
   static final _originPattern = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(?:initial|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$',
   );
+
+  static bool _originOk(String mutation) {
+    try {
+      return rust_archive.approvalOriginOk(mutation: mutation) == 1;
+    } catch (_) {
+      _noteRustApprovalFailure();
+      return _originPattern.hasMatch(mutation);
+    }
+  }
+
   static String _originMutation(String id) {
     final epoch = ConnectionMutationBarrier.capture(id);
     return '$_process:${epoch == null ? 'initial' : (_mutations[epoch] ??= const Uuid().v4())}';
@@ -40,7 +62,7 @@ class NotificationApprovalAuthority {
 
   static String? adoptWindowsMutation(String id, String mutation) {
     if (ConnectionMutationBarrier.isPending(id) ||
-        !_originPattern.hasMatch(mutation)) {
+        !_originOk(mutation)) {
       return null;
     }
     final current = _originMutation(id);
@@ -57,7 +79,7 @@ class NotificationApprovalAuthority {
       !ConnectionMutationBarrier.isPending(connection.id) &&
       account == MobilePushService.binding(connection) &&
       mutation != null &&
-      _originPattern.hasMatch(mutation) &&
+      _originOk(mutation) &&
       (!mutation.startsWith('$_process:') ||
           mutation == _originMutation(connection.id));
 

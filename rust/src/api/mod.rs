@@ -67,3 +67,4 @@ pub mod retired_search;
 pub mod fallback_entry;
 pub mod toast_ledger;
 pub mod image_format;
+pub mod archive_approval;
