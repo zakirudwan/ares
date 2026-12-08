@@ -45,3 +45,4 @@ pub mod audio_refs;
 pub mod chat_time;
 pub mod tap_paste;
 pub mod adaptive_platform;
+pub mod companion_search;

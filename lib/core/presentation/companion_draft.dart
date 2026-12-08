@@ -1,5 +1,17 @@
 import 'package:flutter/widgets.dart';
 
+import '../../src/rust/api/companion_search.dart' as rust_companion;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustCompanionInitStarted = false;
+
+void _noteRustCompanionFailure() {
+  if (!_rustCompanionInitStarted) {
+    _rustCompanionInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// A message typed in the popped-out companion. The pet window never receives
 /// a session id; the open chat applies the text to its own composer.
 class CompanionDraft {
@@ -12,6 +24,15 @@ class CompanionDraft {
   /// Accepts one short message. Control characters other than newlines are
   /// dropped so a companion window cannot smuggle terminal sequences.
   static void offer(String text) {
+    try {
+      final plan = rust_companion.companionCleanPlan(text: text);
+      if (plan != null) {
+        if (plan.isNotEmpty) pending.value = plan;
+        return;
+      }
+    } catch (_) {
+      _noteRustCompanionFailure();
+    }
     final cleaned = String.fromCharCodes(
       text.runes.where(
         (rune) => rune == 10 || rune == 9 || (rune >= 32 && rune != 127),
