@@ -5,6 +5,17 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/reading_controls.dart' as rust_reading;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustReadingInitStarted = false;
+
+void _rustReadingFallbackInit() {
+  if (_rustReadingInitStarted) return;
+  _rustReadingInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
 /// Faces shipped with Ares. The chooser does not enumerate fonts installed
 /// elsewhere on the computer: Flutter has no portable catalogue of those.
 enum AresTypeface {
@@ -75,9 +86,14 @@ class ReadingControls extends ChangeNotifier {
 
   /// A provider id (`youtube`) or `image:` and an image host.
   static bool isEmbedServiceKey(String service) {
-    if (_providerKey.hasMatch(service)) return true;
-    return service.startsWith('image:') &&
-        _hostKey.hasMatch(service.substring(6));
+    try {
+      return rust_reading.embedServiceKeyCode(service: service) == 1;
+    } catch (_) {
+      _rustReadingFallbackInit();
+      if (_providerKey.hasMatch(service)) return true;
+      return service.startsWith('image:') &&
+          _hostKey.hasMatch(service.substring(6));
+    }
   }
 
   static final _providerKey = RegExp(r'^[a-z]{1,32}$');
@@ -115,7 +131,16 @@ class ReadingControls extends ChangeNotifier {
 
   Future<void> setBubbleOpacity(double value) {
     if (!value.isFinite) return Future<void>.value();
-    final opacity = value.clamp(minBubbleOpacity, 1.0).toDouble();
+    double opacity;
+    try {
+      opacity = rust_reading.bubbleOpacityPlan(value: value);
+      if (!opacity.isFinite) {
+        opacity = value.clamp(minBubbleOpacity, 1.0).toDouble();
+      }
+    } catch (_) {
+      _rustReadingFallbackInit();
+      opacity = value.clamp(minBubbleOpacity, 1.0).toDouble();
+    }
     return _change((state) => state.copy(bubbleOpacity: opacity));
   }
 
@@ -126,7 +151,19 @@ class ReadingControls extends ChangeNotifier {
   Future<void> allowEmbedService(String service) {
     if (!isEmbedServiceKey(service)) return Future<void>.value();
     return _change((state) {
-      if (state.allowedEmbeds.contains(service)) return state;
+      int plan;
+      try {
+        plan = rust_reading.allowEmbedPlan(
+          present: state.allowedEmbeds.contains(service),
+          currentLen: state.allowedEmbeds.length,
+        );
+      } catch (_) {
+        _rustReadingFallbackInit();
+        plan = state.allowedEmbeds.contains(service)
+            ? 0
+            : (state.allowedEmbeds.length >= maxAllowedEmbeds ? 2 : 1);
+      }
+      if (plan == 0) return state;
       final next = [...state.allowedEmbeds, service];
       return state.copy(
         allowedEmbeds: next
@@ -281,17 +318,10 @@ final class _ReadingState {
         chatFont: chat,
         terminalFont: terminal,
         direction: direction,
-        bubbleOpacity: opacity.toDouble().clamp(
-          ReadingControls.minBubbleOpacity,
-          1.0,
-        ),
+        bubbleOpacity: _opacity(opacity.toDouble()),
         // The old on/off switch: on loaded every https image (Always), off
         // kept them as links, which Ask now does until the reader chooses.
-        embedMode:
-            InlineEmbedMode.named(map['embedMode']) ??
-            (map['externalEmbeds'] == true
-                ? InlineEmbedMode.always
-                : InlineEmbedMode.ask),
+        embedMode: _embedMode(map),
         allowedEmbeds: Set.unmodifiable(_allowed(map['allowedEmbeds'])),
         emojiReactions: map['emojiReactions'] as bool,
         celebrationHearts: map['celebrationHearts'] as bool,
@@ -301,8 +331,46 @@ final class _ReadingState {
     }
   }
 
+  static double _opacity(double value) {
+    try {
+      final plan = rust_reading.bubbleOpacityPlan(value: value);
+      if (plan.isFinite) return plan;
+    } catch (_) {
+      _rustReadingFallbackInit();
+    }
+    return value.clamp(ReadingControls.minBubbleOpacity, 1.0);
+  }
+
+  static InlineEmbedMode _embedMode(Map<dynamic, dynamic> map) {
+    try {
+      final name = map['embedMode'];
+      final index = rust_reading.embedModeIndex(
+        name: name is String ? name : null,
+        legacyExternal: map['externalEmbeds'] == true,
+      );
+      return InlineEmbedMode.values[index];
+    } catch (_) {
+      _rustReadingFallbackInit();
+      return InlineEmbedMode.named(map['embedMode']) ??
+          (map['externalEmbeds'] == true
+              ? InlineEmbedMode.always
+              : InlineEmbedMode.ask);
+    }
+  }
+
   static Iterable<String> _allowed(Object? raw) {
     if (raw is! List) return const [];
+    try {
+      final plan = rust_reading.allowedEmbedsPlan(
+        services: [for (final e in raw) e is String ? e : ''],
+        isString: [for (final e in raw) e is String],
+      );
+      if (!(plan.length == 1 && plan.first == -1)) {
+        return [for (final i in plan) raw[i] as String];
+      }
+    } catch (_) {
+      _rustReadingFallbackInit();
+    }
     final valid = <String>{
       for (final service in raw)
         if (service is String && ReadingControls.isEmbedServiceKey(service))
