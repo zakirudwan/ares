@@ -1,5 +1,17 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/context_status.dart' as rust_context;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustContextInitStarted = false;
+
+void _noteRustContextFailure() {
+  if (!_rustContextInitStarted) {
+    _rustContextInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Status items that stay hidden until the user turns them on. Matches the
 /// Desktop bar: cache, context, timers and throughput are diagnostics, not
 /// the default chrome.
@@ -19,11 +31,24 @@ class StatusBarLayout {
   factory StatusBarLayout.defaults() =>
       StatusBarLayout(Set<String>.of(kStatusHiddenByDefault));
 
-  bool visible(String id) => !hidden.contains(id);
+  bool visible(String id) {
+    try {
+      return rust_context.statusVisibleCode(hidden: hidden.toList(), id: id) ==
+          1;
+    } catch (_) {
+      _noteRustContextFailure();
+      return !hidden.contains(id);
+    }
+  }
 
   bool get isDefault {
-    return hidden.length == kStatusHiddenByDefault.length &&
-        kStatusHiddenByDefault.every(hidden.contains);
+    try {
+      return rust_context.statusIsDefaultCode(hidden: hidden.toList()) == 1;
+    } catch (_) {
+      _noteRustContextFailure();
+      return hidden.length == kStatusHiddenByDefault.length &&
+          kStatusHiddenByDefault.every(hidden.contains);
+    }
   }
 
   StatusBarLayout setVisible(String id, bool show) {
@@ -147,7 +172,7 @@ UsageReading parseUsageReading(Object? raw) {
   final rawPercent = hasPercent ? _int(raw['context_percent']) : null;
   int? percent = rawPercent != null && rawPercent >= 0 ? rawPercent : null;
   if (percent == null && used != null && max != null) {
-    percent = ((used / max) * 100).round().clamp(0, 100);
+    percent = _derivedPercent(used, max);
   }
   return UsageReading(
     cacheHitPct: raw.containsKey('cache_hit_pct')
@@ -200,9 +225,7 @@ ContextReading parseContextBreakdown(Object? raw) {
       : null;
   final percent =
       reportedPercent ??
-      (used != null && max > 0
-          ? ((used / max) * 100).round().clamp(0, 100)
-          : null);
+      (used != null && max > 0 ? _derivedPercent(used, max) : null);
   return ContextReading(
     categories: categories,
     contextUsed: used,
@@ -214,18 +237,58 @@ ContextReading parseContextBreakdown(Object? raw) {
 }
 
 /// `87%` when reported, including zero. Empty when the field was omitted.
+int _derivedPercent(int used, int max) {
+  try {
+    final code = rust_context.contextDerivedPercent(
+      used: used.toDouble(),
+      max: max.toDouble(),
+    );
+    if (code >= 0) return code;
+    if (code == -1) return ((used / max) * 100).round().clamp(0, 100);
+  } catch (_) {
+    _noteRustContextFailure();
+  }
+  return ((used / max) * 100).round().clamp(0, 100);
+}
+
 String cacheHitLabel(double? pct) {
+  try {
+    final plan = rust_context.cacheHitLabel(
+      pct: pct ?? 0,
+      present: pct != null,
+    );
+    if (plan.isNotEmpty) return plan.first;
+  } catch (_) {
+    _noteRustContextFailure();
+  }
   if (pct == null || !pct.isFinite) return '';
   return '${pct.round()}%';
 }
 
 /// `42 t/s` once a positive average was reported. Zero and omissions stay blank.
 String tokensPerSecondLabel(double? tps) {
+  try {
+    final plan = rust_context.tokensPerSecondLabel(
+      tps: tps ?? 0,
+      present: tps != null,
+    );
+    if (plan.isNotEmpty) return plan.first;
+  } catch (_) {
+    _noteRustContextFailure();
+  }
   if (tps == null || !tps.isFinite || tps <= 0) return '';
   return '${tps.round()} t/s';
 }
 
 String formatDuration(int elapsedMs) {
+  try {
+    final label = rust_context.formatDurationLabel(
+      elapsedMs: elapsedMs.toDouble(),
+    );
+    if (label != '-1') return label;
+  } catch (_) {
+    _noteRustContextFailure();
+  }
   final totalSeconds = elapsedMs <= 0 ? 0 : elapsedMs ~/ 1000;
   final seconds = totalSeconds % 60;
   final minutes = (totalSeconds ~/ 60) % 60;
@@ -238,6 +301,18 @@ String formatDuration(int elapsedMs) {
 String contextSummary(UsageReading usage) {
   final max = usage.contextMax;
   final used = usage.contextUsed;
+  try {
+    final plan = rust_context.contextSummaryLabel(
+      used: used?.toDouble() ?? 0,
+      hasUsed: used != null,
+      max: max?.toDouble() ?? 0,
+      hasMax: max != null,
+      estimated: usage.estimated,
+    );
+    if (plan.isNotEmpty) return plan.first;
+  } catch (_) {
+    _noteRustContextFailure();
+  }
   if (max == null || max <= 0 || used == null || used < 0) return '';
   final mark = usage.estimated ? '~' : '';
   return '$mark$used/$max';
@@ -246,18 +321,43 @@ String contextSummary(UsageReading usage) {
 int? contextUsagePercent(UsageReading usage) {
   final reported = usage.contextPercent;
   if (reported != null) {
+    try {
+      final code = rust_context.contextReportedPercent(
+        reported: reported.toDouble(),
+        present: true,
+      );
+      return code < 0 ? null : code;
+    } catch (_) {
+      _noteRustContextFailure();
+    }
     if (reported < 0) return null;
     return reported.clamp(0, 100).toInt();
   }
   final used = usage.contextUsed;
   final max = usage.contextMax;
   if (used == null || used < 0 || max == null || max <= 0) return null;
-  return ((used / max) * 100).round().clamp(0, 100).toInt();
+  return _derivedPercent(used, max);
 }
 
 /// Whether [breakdown] carries a reported context window or percent figure
 /// (not just category labels).
 bool hasBreakdownContextWindow(ContextReading? breakdown) {
+  if (breakdown != null) {
+    try {
+      return rust_context.breakdownWindowCode(
+            usable: breakdown.usable,
+            percent: breakdown.contextPercent?.toDouble() ?? 0,
+            hasPercent: breakdown.contextPercent != null,
+            used: breakdown.contextUsed?.toDouble() ?? 0,
+            hasUsed: breakdown.contextUsed != null,
+            max: breakdown.contextMax?.toDouble() ?? 0,
+            hasMax: breakdown.contextMax != null,
+          ) ==
+          1;
+    } catch (_) {
+      _noteRustContextFailure();
+    }
+  }
   if (breakdown == null || !breakdown.usable) return false;
   if (breakdown.contextPercent != null && breakdown.contextPercent! >= 0) {
     return true;
@@ -277,7 +377,19 @@ UsageReading resolveContextUsageReading({
 }) {
   final usageHasWindow = contextUsagePercent(usage) != null;
   final breakdownHasWindow = hasBreakdownContextWindow(breakdown);
-  if (!breakdownHasWindow || (preferUsageContext && usageHasWindow)) {
+  int? resolveCode;
+  try {
+    resolveCode = rust_context.resolveContextCode(
+      usageHasWindow: usageHasWindow,
+      breakdownHasWindow: breakdownHasWindow,
+      preferUsage: preferUsageContext,
+    );
+  } catch (_) {
+    _noteRustContextFailure();
+  }
+  if (resolveCode == 0 ||
+      (resolveCode == null &&
+          (!breakdownHasWindow || (preferUsageContext && usageHasWindow)))) {
     return usage;
   }
   return UsageReading(

@@ -1,8 +1,20 @@
 import 'dart:math' as math;
 
+import '../../src/rust/api/background_report.dart' as rust_report;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'cron_task_prompt.dart';
+
 import 'legacy_background_message.dart';
 import 'legacy_lcm_summary.dart';
+
+bool _rustReportInitStarted = false;
+
+void _noteRustReportFailure() {
+  if (!_rustReportInitStarted) {
+    _rustReportInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 enum BackgroundReportKind { task, process }
 
@@ -32,19 +44,53 @@ class BackgroundReport {
   static BackgroundReport? fromMessage(Map<String, dynamic> message) {
     final metadata = message['display_metadata'];
     final fields = metadata is Map ? metadata : const {};
-    if (fields['model_only'] == true || message['display_kind'] == 'hidden') {
+    int? hiddenCode;
+    try {
+      hiddenCode = rust_report.reportHiddenCode(
+        modelOnly: fields['model_only'] == true,
+        displayKind: message['display_kind'] is String
+            ? message['display_kind'] as String
+            : '',
+      );
+    } catch (_) {
+      _noteRustReportFailure();
+    }
+    if (hiddenCode == 1 ||
+        (hiddenCode == null &&
+            (fields['model_only'] == true ||
+                message['display_kind'] == 'hidden'))) {
       return null;
     }
-    var kind = switch (message['display_kind']) {
-      'async_delegation_complete' => BackgroundReportKind.task,
-      'process_complete' => BackgroundReportKind.process,
-      'model_switch' ||
-      'personality_switch' ||
-      'auto_continue' ||
-      'internal_notification' when message['role'] == 'user' =>
-        BackgroundReportKind.task,
-      _ => null,
-    };
+    BackgroundReportKind? rustKind;
+    var rustKindKnown = false;
+    try {
+      final code = rust_report.reportKindCode(
+        displayKind: message['display_kind'] is String
+            ? message['display_kind'] as String
+            : '',
+        role: message['role'] is String ? message['role'] as String : '',
+      );
+      rustKindKnown = true;
+      rustKind = switch (code) {
+        1 => BackgroundReportKind.task,
+        2 => BackgroundReportKind.process,
+        _ => null,
+      };
+    } catch (_) {
+      _noteRustReportFailure();
+    }
+    var kind = rustKindKnown
+        ? rustKind
+        : switch (message['display_kind']) {
+            'async_delegation_complete' => BackgroundReportKind.task,
+            'process_complete' => BackgroundReportKind.process,
+            'model_switch' ||
+            'personality_switch' ||
+            'auto_continue' ||
+            'internal_notification' when message['role'] == 'user' =>
+              BackgroundReportKind.task,
+            _ => null,
+          };
     // A public replacement (including null/empty) must not expose the private
     // carrier. Keep the raw row untouched and classify its public text only.
     final hasProjection = message.containsKey('display_content');
@@ -87,9 +133,20 @@ class BackgroundReport {
     final displayText = fields['display_text'];
     // Bound only the preview, never the original body (including whitespace,
     // literal escapes and tool-looking markup).
-    final preview = displayText is String
-        ? String.fromCharCodes(displayText.runes.take(240)).trim()
-        : '';
+    String? rustPreview;
+    if (displayText is String) {
+      try {
+        final plan = rust_report.reportPreviewPlan(displayText: displayText);
+        if (plan.isNotEmpty) rustPreview = plan.first;
+      } catch (_) {
+        _noteRustReportFailure();
+      }
+    }
+    final preview =
+        rustPreview ??
+        (displayText is String
+            ? String.fromCharCodes(displayText.runes.take(240)).trim()
+            : '');
     final failed = fields['failed_count'];
     final total = fields['task_count'];
     final completed = fields['completed_count'];
@@ -97,19 +154,55 @@ class BackgroundReport {
       kind: kind,
       body: body,
       summary: preview.isEmpty ? null : preview,
-      hasIssues:
-          fields['has_issues'] == true ||
-          (failed is int && failed > 0) ||
-          (total is int &&
-              total > 0 &&
-              completed is int &&
-              completed >= 0 &&
-              completed < total),
+      hasIssues: _hasIssues(fields, failed, total, completed),
     );
+  }
+
+  static bool _hasIssues(
+    Map<dynamic, dynamic> fields,
+    Object? failed,
+    Object? total,
+    Object? completed,
+  ) {
+    try {
+      final code = rust_report.reportHasIssuesCode(
+        hasIssues: fields['has_issues'] == true,
+        failed: failed is int ? failed.toDouble() : 0,
+        hasFailed: failed is int,
+        total: total is int ? total.toDouble() : 0,
+        hasTotal: total is int,
+        completed: completed is int ? completed.toDouble() : 0,
+        hasCompleted: completed is int,
+      );
+      if (code >= 0) return code == 1;
+    } catch (_) {
+      _noteRustReportFailure();
+    }
+    return fields['has_issues'] == true ||
+        (failed is int && failed > 0) ||
+        (total is int &&
+            total > 0 &&
+            completed is int &&
+            completed >= 0 &&
+            completed < total);
   }
 
   static bool _isMergedMessage(Map<String, dynamic> message) {
     final prefix = message['_merged_turn_prefix'];
+    try {
+      final first = message['absorbed_message_uids'];
+      final second = message['_absorbed_message_uids'];
+      return rust_report.reportMergedCode(
+            prefix: prefix is String ? prefix : '',
+            firstListNonempty: first is List && first.isNotEmpty,
+            firstString: first is String ? first : '',
+            secondListNonempty: second is List && second.isNotEmpty,
+            secondString: second is String ? second : '',
+          ) ==
+          1;
+    } catch (_) {
+      _noteRustReportFailure();
+    }
     if (prefix is String && prefix.isNotEmpty) return true;
     for (final key in ['absorbed_message_uids', '_absorbed_message_uids']) {
       final witness = message[key];
