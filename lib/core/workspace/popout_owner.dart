@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
+import '../../src/rust/api/popout_owner.dart' as rust_popout;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
 import '../services/desktop_gateway_client.dart';
 import '../services/hermes_sign_in.dart';
@@ -37,8 +39,31 @@ String popoutOwnerProof(String nonce, SavedConnection connection) {
   return proof.toString();
 }
 
-bool matchesPopoutOwner(PopoutTarget target, SavedConnection connection) =>
-    connection.id == target.connectionId &&
-    (connection.gatewayProfile ?? '') == target.profile &&
-    // Classic's legacy API has no profile-qualified history read.
-    (target.nextGen || connection.singleLogin || target.profile.isEmpty);
+bool _rustPopoutInitStarted = false;
+
+void _noteRustPopoutFailure() {
+  if (!_rustPopoutInitStarted) {
+    _rustPopoutInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool matchesPopoutOwner(PopoutTarget target, SavedConnection connection) {
+  try {
+    final code = rust_popout.popoutOwnerMatchCode(
+      connectionId: connection.id,
+      connectionProfile: connection.gatewayProfile ?? '',
+      singleLogin: connection.singleLogin,
+      targetConnectionId: target.connectionId,
+      targetProfile: target.profile,
+      targetNextGen: target.nextGen,
+    );
+    if (code >= 0) return code == 1;
+  } catch (_) {
+    _noteRustPopoutFailure();
+  }
+  return connection.id == target.connectionId &&
+      (connection.gatewayProfile ?? '') == target.profile &&
+      // Classic's legacy API has no profile-qualified history read.
+      (target.nextGen || connection.singleLogin || target.profile.isEmpty);
+}

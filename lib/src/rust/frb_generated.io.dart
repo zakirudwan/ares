@@ -54,6 +54,7 @@ import 'api/model_picker.dart';
 import 'api/new_chat.dart';
 import 'api/notify.dart';
 import 'api/pins.dart';
+import 'api/popout_owner.dart';
 import 'api/presentation_prefs.dart';
 import 'api/redaction.dart';
 import 'api/regenerate.dart';
