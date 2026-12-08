@@ -39,3 +39,5 @@ pub mod attachment;
 pub mod emoji;
 pub mod session_sources;
 pub mod layout_time;
+pub mod locale;
+pub mod gateway_errors;

@@ -10,10 +10,32 @@ library;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/locale.dart' as rust_locale;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustLocaleInitStarted = false;
+
+void _noteRustLocaleFailure() {
+  if (!_rustLocaleInitStarted) {
+    _rustLocaleInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Converts a stored voice locale (`es-ES`) into the identifier the speech
 /// plugin expects (`es_ES`). Returns null when no voice is selected, which
 /// leaves the recognizer on its own default.
 String? sttLocaleIdFromVoiceLocale(String? voiceLocale) {
+  try {
+    final plan = rust_locale.sttLocaleIdPlan(voiceLocale: voiceLocale);
+    if (plan.length == 1) return plan.single.isEmpty ? null : plan.single;
+  } catch (_) {
+    _noteRustLocaleFailure();
+  }
+  return _dartSttLocaleIdFromVoiceLocale(voiceLocale);
+}
+
+String? _dartSttLocaleIdFromVoiceLocale(String? voiceLocale) {
   final locale = voiceLocale?.trim();
   if (locale == null || locale.isEmpty) return null;
   return locale.replaceAll('-', '_');
