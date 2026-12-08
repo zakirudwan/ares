@@ -9,6 +9,18 @@ import 'connection_manager.dart';
 import 'desktop_gateway_client.dart';
 import 'tailnet_runtime.dart';
 
+import '../../src/rust/api/history_presentation.dart' as rust_hp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int? _hp(int Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
 enum TaskHistoryProblem {
   invalidReference,
   authRequired,
@@ -81,13 +93,27 @@ class DashboardTaskHistory implements TaskHistorySource {
     final base = Uri.parse(
       DesktopGatewayClient.normalizedGatewayBaseUrl(connection),
     );
-    final local = const {'localhost', '127.0.0.1', '::1'}.contains(base.host);
+    final local =
+        (_hp(() => rust_hp.histLocalHostCode(host: base.host)) ??
+            (const {'localhost', '127.0.0.1', '::1'}.contains(base.host)
+                ? 1
+                : 0)) ==
+        1;
     return DashboardTaskHistory(
       dashboard: DashboardClient(
         host: base.host,
         port: base.port,
         useHttps: base.scheme == 'https',
-        pathPrefix: base.path == '/' ? '' : base.path,
+        pathPrefix:
+            (_hp(
+                      () => rust_hp.histPathPrefixCode(
+                        pathIsRoot: base.path == '/',
+                      ),
+                    ) ??
+                    (base.path == '/' ? 0 : 1)) ==
+                1
+            ? base.path
+            : '',
         proxied: connection.dashboardProxied,
         username: connection.dashboardUsername,
         password: connection.dashboardPassword,
@@ -101,7 +127,15 @@ class DashboardTaskHistory implements TaskHistorySource {
         ),
       ),
       profile: connection.gatewayProfile,
-      authAvailable: local || connection.hasDashboardAuth,
+      authAvailable:
+          (_hp(
+                () => rust_hp.histAuthAvailableCode(
+                  local: local,
+                  hasDashboardAuth: connection.hasDashboardAuth,
+                ),
+              ) ??
+              ((local || connection.hasDashboardAuth) ? 1 : 0)) ==
+          1,
     );
   }
 
@@ -112,13 +146,31 @@ class DashboardTaskHistory implements TaskHistorySource {
     String? latestChildId,
     String? currentSessionId,
   }) async {
-    if ([childId, latestChildId, currentSessionId].whereType<String>().any(
-          (id) => GatewaySubagentActivity.opaqueId(id) == null,
-        ) ||
-        offset < 0) {
+    final gate =
+        _hp(
+          () => rust_hp.histFetchGateCode(
+            invalid:
+                [
+                  childId,
+                  latestChildId,
+                  currentSessionId,
+                ].whereType<String>().any(
+                  (id) => GatewaySubagentActivity.opaqueId(id) == null,
+                ) ||
+                offset < 0,
+            authAvailable: authAvailable,
+          ),
+        ) ??
+        (([childId, latestChildId, currentSessionId].whereType<String>().any(
+                  (id) => GatewaySubagentActivity.opaqueId(id) == null,
+                ) ||
+                offset < 0)
+            ? 1
+            : (!authAvailable ? 2 : 0));
+    if (gate == 1) {
       throw const TaskHistoryUnavailable(TaskHistoryProblem.invalidReference);
     }
-    if (!authAvailable) {
+    if (gate == 2) {
       throw const TaskHistoryUnavailable(TaskHistoryProblem.authRequired);
     }
     try {
@@ -131,14 +183,23 @@ class DashboardTaskHistory implements TaskHistorySource {
         bool fresh = false,
       }) async {
         if (!fresh && details.containsKey(id)) return details[id]!;
-        if (++reads > 100) {
+        if ((_hp(() => rust_hp.histReadBudgetCode(reads: ++reads)) ??
+                (reads > 100 ? 0 : 1)) ==
+            0) {
           throw const TaskHistoryUnavailable(
             TaskHistoryProblem.identityUnproven,
           );
         }
         final row = await _exactDetail(id);
         final owner = details[childId]?['profile'];
-        if (owner != null && row['profile'] != owner) {
+        if ((_hp(
+                  () => rust_hp.histOwnerCode(
+                    ownerKnown: owner != null,
+                    sameProfile: row['profile'] == owner,
+                  ),
+                ) ??
+                ((owner != null && row['profile'] != owner) ? 0 : 1)) ==
+            0) {
           throw const TaskHistoryUnavailable(
             TaskHistoryProblem.identityUnproven,
           );
@@ -149,11 +210,26 @@ class DashboardTaskHistory implements TaskHistorySource {
       await detail(childId); // Prefix resolution must never become identity.
       var lineage = <String>[childId];
       for (final candidate in [currentSessionId, latestChildId]) {
-        if (candidate == null || lineage.contains(candidate)) continue;
+        if ((_hp(
+                  () => rust_hp.histCandidateCode(
+                    present: candidate != null,
+                    inLineage: lineage.contains(candidate),
+                  ),
+                ) ??
+                ((candidate == null || lineage.contains(candidate)) ? 0 : 1)) ==
+            0) {
+          continue;
+        }
         final path = await _proveCompressionLineage(childId, candidate, detail);
         // Descendants of one compressed root can still be unrelated forks.
         // Only advance on the verified branch, never choose by time.
-        if (!path.contains(lineage.first)) {
+        if ((_hp(
+                  () => rust_hp.histPathCode(
+                    containsHead: path.contains(lineage.first),
+                  ),
+                ) ??
+                (path.contains(lineage.first) ? 1 : 0)) ==
+            0) {
           throw const TaskHistoryUnavailable(
             TaskHistoryProblem.identityUnproven,
           );
@@ -161,7 +237,17 @@ class DashboardTaskHistory implements TaskHistorySource {
         lineage = path;
       }
       var pageOffset =
-          currentSessionId != null && lineage.first != currentSessionId
+          (_hp(
+                    () => rust_hp.histZeroOffsetCode(
+                      hasCurrent: currentSessionId != null,
+                      headIsCurrent: lineage.first == currentSessionId,
+                    ),
+                  ) ??
+                  ((currentSessionId != null &&
+                          lineage.first != currentSessionId)
+                      ? 1
+                      : 0)) ==
+              1
           ? 0
           : offset;
       var data = await _messages(lineage.first, pageOffset);
@@ -170,13 +256,29 @@ class DashboardTaskHistory implements TaskHistorySource {
         data['session_id'],
         detail,
       );
-      if (!path.contains(lineage.first)) {
+      if ((_hp(
+                () => rust_hp.histPathCode(
+                  containsHead: path.contains(lineage.first),
+                ),
+              ) ??
+              (path.contains(lineage.first) ? 1 : 0)) ==
+          0) {
         throw const TaskHistoryUnavailable(TaskHistoryProblem.identityUnproven);
       }
       // OFFSET belongs to one canonical segment. Rotation found by messages
       // restarts at the head before any rows are published.
-      if (pageOffset != 0 &&
-          path.first != (currentSessionId ?? lineage.first)) {
+      if ((_hp(
+                () => rust_hp.histRestartCode(
+                  offsetNonzero: pageOffset != 0,
+                  headIsExpected:
+                      path.first == (currentSessionId ?? lineage.first),
+                ),
+              ) ??
+              ((pageOffset != 0 &&
+                      path.first != (currentSessionId ?? lineage.first))
+                  ? 1
+                  : 0)) ==
+          1) {
         pageOffset = 0;
         lineage = path;
         data = await _messages(lineage.first, 0);
@@ -185,7 +287,13 @@ class DashboardTaskHistory implements TaskHistorySource {
           data['session_id'],
           detail,
         );
-        if (!path.contains(lineage.first)) {
+        if ((_hp(
+                  () => rust_hp.histPathCode(
+                    containsHead: path.contains(lineage.first),
+                  ),
+                ) ??
+                (path.contains(lineage.first) ? 1 : 0)) ==
+            0) {
           throw const TaskHistoryUnavailable(
             TaskHistoryProblem.identityUnproven,
           );
@@ -193,17 +301,42 @@ class DashboardTaskHistory implements TaskHistorySource {
       }
       final messages = data['messages'];
       final pagination = data['pagination'];
-      if (messages is! List ||
-          messages.length > 50 ||
-          messages.any((row) => row is! Map<String, dynamic>) ||
-          pagination is! Map ||
-          pagination['limit'] != 50 ||
-          pagination['offset'] != pageOffset ||
-          pagination['order'] != 'latest' ||
-          pagination['returned'] != messages.length ||
-          (profile?.isNotEmpty == true && data['profile'] != profile) ||
-          (details[childId]?['profile'] != null &&
-              data['profile'] != details[childId]!['profile'])) {
+      final pageCode = _hp(
+        () => rust_hp.histPageValidCode(
+          flags: [
+            messages is List,
+            messages is List && messages.length <= 50,
+            messages is List &&
+                !messages.any((row) => row is! Map<String, dynamic>),
+            pagination is Map,
+            pagination is Map && pagination['limit'] == 50,
+            pagination is Map && pagination['offset'] == pageOffset,
+            pagination is Map && pagination['order'] == 'latest',
+            messages is List &&
+                pagination is Map &&
+                pagination['returned'] == messages.length,
+            !(profile?.isNotEmpty == true && data['profile'] != profile),
+            !(details[childId]?['profile'] != null &&
+                data['profile'] != details[childId]!['profile']),
+          ],
+        ),
+      );
+      if ((pageCode ??
+              ((messages is! List ||
+                      messages.length > 50 ||
+                      messages.any((row) => row is! Map<String, dynamic>) ||
+                      pagination is! Map ||
+                      pagination['limit'] != 50 ||
+                      pagination['offset'] != pageOffset ||
+                      pagination['order'] != 'latest' ||
+                      pagination['returned'] != messages.length ||
+                      (profile?.isNotEmpty == true &&
+                          data['profile'] != profile) ||
+                      (details[childId]?['profile'] != null &&
+                          data['profile'] != details[childId]!['profile']))
+                  ? 0
+                  : 1)) ==
+          0) {
         throw const TaskHistoryUnavailable(TaskHistoryProblem.incompatible);
       }
       final tip = await detail(path.first, fresh: true);
@@ -218,19 +351,32 @@ class DashboardTaskHistory implements TaskHistorySource {
         lineage: path,
         // Stock resume/latest-descendant exclude inherited delegation markers
         // and tool sources. The original may be only a partial snapshot.
-        limitation: tip['end_reason'] == 'compression'
-            ? TaskHistoryProblem.partialCompression
-            // Stock tool-source messages omit ancestors even at a verified
-            // tip. A short page proves only this segment is exhausted.
-            : missingAncestors
-            ? TaskHistoryProblem.partialAncestors
-            : null,
+        limitation: switch (_hp(
+              () => rust_hp.histLimitationCode(
+                endCompression: tip['end_reason'] == 'compression',
+                missingAncestors: missingAncestors,
+              ),
+            ) ??
+            (tip['end_reason'] == 'compression'
+                ? 1
+                : (missingAncestors ? 2 : 0))) {
+          1 => TaskHistoryProblem.partialCompression,
+          // Stock tool-source messages omit ancestors even at a verified
+          // tip. A short page proves only this segment is exhausted.
+          2 => TaskHistoryProblem.partialAncestors,
+          _ => null,
+        },
       );
     } on DashboardHttpException catch (error) {
-      if (error.statusCode == 401 || error.statusCode == 403) {
+      final httpCode =
+          _hp(() => rust_hp.histHttpCode(status: error.statusCode)) ??
+          ((error.statusCode == 401 || error.statusCode == 403)
+              ? 1
+              : (error.statusCode == 404 ? 2 : 0));
+      if (httpCode == 1) {
         throw const TaskHistoryUnavailable(TaskHistoryProblem.authRejected);
       }
-      if (error.statusCode == 404) {
+      if (httpCode == 2) {
         throw const TaskHistoryReadFailure(TaskHistoryProblem.notReady);
       }
       rethrow;
@@ -255,8 +401,20 @@ class DashboardTaskHistory implements TaskHistorySource {
       'sessions/${Uri.encodeComponent(id)}',
       queryParameters: {if (profile?.isNotEmpty == true) 'profile': profile!},
     );
-    if (detail['id'] != id ||
-        (profile?.isNotEmpty == true && detail['profile'] != profile)) {
+    if ((_hp(
+              () => rust_hp.histDetailCode(
+                idMatch: detail['id'] == id,
+                profileOk:
+                    !(profile?.isNotEmpty == true &&
+                        detail['profile'] != profile),
+              ),
+            ) ??
+            ((detail['id'] != id ||
+                    (profile?.isNotEmpty == true &&
+                        detail['profile'] != profile))
+                ? 0
+                : 1)) ==
+        0) {
       throw const TaskHistoryUnavailable(TaskHistoryProblem.identityUnproven);
     }
     return detail;
@@ -269,10 +427,22 @@ class DashboardTaskHistory implements TaskHistorySource {
   ) async {
     var current = GatewaySubagentActivity.opaqueId(canonical);
     final path = <String>[];
-    for (var hop = 0; hop < 32 && current != null; hop++) {
-      if (path.contains(current)) break;
-      path.add(current);
-      if (current == original) return path;
+    for (var hop = 0; ; hop++) {
+      final step =
+          _hp(
+            () => rust_hp.histLineageStepCode(
+              hop: hop,
+              hasCurrent: current != null,
+              inPath: current != null && path.contains(current),
+              isOriginal: current == original,
+            ),
+          ) ??
+          ((hop >= 32 || current == null || path.contains(current))
+              ? 0
+              : (current == original ? 1 : 2));
+      if (step == 0) break;
+      path.add(current!);
+      if (step == 1) return path;
       final child = await detail(current);
       final parentId = GatewaySubagentActivity.opaqueId(
         child['parent_session_id'],
@@ -293,14 +463,25 @@ class DashboardTaskHistory implements TaskHistorySource {
     Future<Map<String, dynamic>> Function(String id) detail,
   ) async {
     final parentId = GatewaySubagentActivity.opaqueId(tip['parent_session_id']);
-    if (parentId == null || parentId == tip['id']) return false;
     final config = decodeTaskJson(tip['model_config']);
     // A newly delegated/branched/reset task is not its parent's compression
     // continuation, even when that parent chat subsequently compressed.
-    if (config is Map && _forkMarkers.any((key) => config[key] == parentId)) {
+    final forkMarker =
+        config is Map && _forkMarkers.any((key) => config[key] == parentId);
+    if ((_hp(
+              () => rust_hp.histParentCode(
+                parentPresent: parentId != null,
+                parentIsTip: parentId == tip['id'],
+                forkMarker: forkMarker,
+              ),
+            ) ??
+            ((parentId == null || parentId == tip['id'] || forkMarker)
+                ? 0
+                : 1)) ==
+        0) {
       return false;
     }
-    return _isCompressionEdge(tip, await detail(parentId));
+    return _isCompressionEdge(tip, await detail(parentId!));
   }
 
   static const _forkMarkers = [
@@ -317,33 +498,62 @@ class DashboardTaskHistory implements TaskHistorySource {
     final ended = parent['ended_at'];
     final started = child['started_at'];
     final parentStarted = parent['started_at'];
-    // Publication inserts the child just BEFORE stamping parent closure.
-    if (parent['end_reason'] != 'compression' ||
-        ended is! num ||
-        started is! num ||
-        parentStarted is! num ||
-        !ended.isFinite ||
-        !started.isFinite ||
-        !parentStarted.isFinite ||
-        ended < parentStarted ||
-        started < parentStarted ||
-        child['source'] is! String ||
-        child['source'] != parent['source'] ||
-        !child.containsKey('model_config') ||
-        !parent.containsKey('model_config')) {
-      return false;
-    }
     final config = decodeTaskJson(child['model_config']);
     final parentConfig = decodeTaskJson(parent['model_config']);
-    if ((config != null && config is! Map) ||
-        (parentConfig != null && parentConfig is! Map)) {
+    // Publication inserts the child just BEFORE stamping parent closure.
+    if ((_hp(
+              () => rust_hp.histEdgeCode(
+                endCompression: parent['end_reason'] == 'compression',
+                ended: ended is num ? ended.toDouble() : 0,
+                started: started is num ? started.toDouble() : 0,
+                parentStarted: parentStarted is num
+                    ? parentStarted.toDouble()
+                    : 0,
+                endedFinite: ended is num && ended.isFinite,
+                startedFinite: started is num && started.isFinite,
+                parentStartedFinite:
+                    parentStarted is num && parentStarted.isFinite,
+                sourceIsString: child['source'] is String,
+                sourceSame: child['source'] == parent['source'],
+                childHasConfig: child.containsKey('model_config'),
+                parentHasConfig: parent.containsKey('model_config'),
+                configShapeOk:
+                    !((config != null && config is! Map) ||
+                        (parentConfig != null && parentConfig is! Map)),
+              ),
+            ) ??
+            ((parent['end_reason'] != 'compression' ||
+                    ended is! num ||
+                    started is! num ||
+                    parentStarted is! num ||
+                    !ended.isFinite ||
+                    !started.isFinite ||
+                    !parentStarted.isFinite ||
+                    ended < parentStarted ||
+                    started < parentStarted ||
+                    child['source'] is! String ||
+                    child['source'] != parent['source'] ||
+                    !child.containsKey('model_config') ||
+                    !parent.containsKey('model_config') ||
+                    (config != null && config is! Map) ||
+                    (parentConfig != null && parentConfig is! Map))
+                ? 0
+                : 1)) ==
+        0) {
       return false;
     }
     // Inherited grandparent markers are valid only when copied unchanged.
     return !_forkMarkers.any((key) {
       final marker = config is Map ? config[key] : null;
       final inherited = parentConfig is Map ? parentConfig[key] : null;
-      return marker == parentId || marker != inherited;
+      return (_hp(
+                () => rust_hp.histForkMarkerCode(
+                  markerIsParent: marker == parentId,
+                  markerEqInherited: marker == inherited,
+                ),
+              ) ??
+              ((marker == parentId || marker != inherited) ? 1 : 0)) ==
+          1;
     });
   }
 
