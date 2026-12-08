@@ -2,6 +2,17 @@ import 'package:flutter/widgets.dart' show Locale;
 
 import '../../l10n/app_localizations.dart';
 import '../services/ws_client.dart';
+import '../../src/rust/api/composer_commands.dart' as rust_cc;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+T? _cc<T>(T Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
 
 /// Commands the composer runs itself, the way Desktop does, instead of
 /// sending them as an ordinary prompt.
@@ -26,15 +37,31 @@ class SideAnswer {
   final String question;
 
   /// Desktop's `[btw "q" (id)]` / `[bg id]` line, without the brackets.
-  String get header => switch (kind) {
-    DedicatedSlash.sideQuestion =>
-      'btw${question.isEmpty ? '' : ' "$question"'}'
-          '${taskId.isEmpty ? '' : ' ($taskId)'}',
-    _ => taskId.isEmpty ? 'bg' : 'bg $taskId',
-  };
+  String get header =>
+      _cc(
+        () => rust_cc.sideHeader(
+          kind: kind.index + 1,
+          taskId: taskId,
+          question: question,
+        ),
+      ) ??
+      switch (kind) {
+        DedicatedSlash.sideQuestion =>
+          'btw${question.isEmpty ? '' : ' "$question"'}'
+              '${taskId.isEmpty ? '' : ' ($taskId)'}',
+        _ => taskId.isEmpty ? 'bg' : 'bg $taskId',
+      };
 
   /// Same task, same answer: a replayed event, not a second answer.
-  String get identity => '${kind.name}|$taskId|$text';
+  String get identity =>
+      _cc(
+        () => rust_cc.sideIdentity(
+          kindName: kind.name,
+          taskId: taskId,
+          text: text,
+        ),
+      ) ??
+      '${kind.name}|$taskId|$text';
 
   /// Parses the gateway event; null for other events and empty answers.
   static SideAnswer? fromEvent(String type, Map<String, dynamic> data) {
@@ -56,13 +83,19 @@ class SideAnswer {
     );
   }
 
-  static String _line(Object? value) =>
-      (value is String ? value : value?.toString() ?? '')
-          .replaceAll('\u0000', '')
-          .trim();
+  static String _line(Object? value) {
+    final raw = value is String ? value : value?.toString() ?? '';
+    final plan = _cc(() => rust_cc.sideLinePlan(value: raw));
+    if (plan != null && plan.isNotEmpty && plan[0] == '1') return plan[1];
+    return raw.replaceAll('\u0000', '').trim();
+  }
 }
 
 DedicatedSlash? dedicatedSlash(String name) {
+  final code = _cc(() => rust_cc.dedicatedSlashCode(name: name));
+  if (code != null && code >= 0) {
+    return code == 0 ? null : DedicatedSlash.values[code - 1];
+  }
   return switch (name.toLowerCase()) {
     'btw' => DedicatedSlash.sideQuestion,
     'bg' || 'background' => DedicatedSlash.background,
@@ -107,10 +140,17 @@ CommandPlan planDedicated({
   if (kind == null) return const CommandPlan();
   final strings = l10n ?? _english();
   final trimmed = arg.trim();
-  if (kind == DedicatedSlash.resume) {
+  final branch = _cc(
+    () => rust_cc.planDedicatedCode(
+      kind: kind.index + 1,
+      argEmpty: trimmed.isEmpty,
+      sessionEmpty: (sessionId?.trim() ?? '').isEmpty,
+    ),
+  );
+  if (branch == 1 || (branch == null && kind == DedicatedSlash.resume)) {
     return CommandPlan(consumed: true, openResume: true, resumeQuery: trimmed);
   }
-  if (trimmed.isEmpty) {
+  if (branch == 2 || (branch == null && trimmed.isEmpty)) {
     return CommandPlan(
       consumed: true,
       notice: switch (kind) {
@@ -122,22 +162,24 @@ CommandPlan planDedicated({
     );
   }
   final session = sessionId?.trim() ?? '';
-  if (session.isEmpty) {
+  if (branch == 3 || (branch == null && session.isEmpty)) {
     return CommandPlan(
       consumed: true,
       notice: strings.composer_command_needs_session,
     );
   }
-  final method = switch (kind) {
-    DedicatedSlash.sideQuestion => 'prompt.btw',
-    DedicatedSlash.background => 'prompt.background',
-    DedicatedSlash.handoff => 'handoff.request',
-    DedicatedSlash.resume => '',
-  };
-  final params = switch (kind) {
-    DedicatedSlash.handoff => {'session_id': session, 'platform': trimmed},
-    _ => {'session_id': session, 'text': trimmed},
-  };
+  final method =
+      _cc(() => rust_cc.dedicatedMethod(kind: kind.index + 1)) ??
+      switch (kind) {
+        DedicatedSlash.sideQuestion => 'prompt.btw',
+        DedicatedSlash.background => 'prompt.background',
+        DedicatedSlash.handoff => 'handoff.request',
+        DedicatedSlash.resume => '',
+      };
+  final paramKey =
+      _cc(() => rust_cc.dedicatedParamKey(kind: kind.index + 1)) ??
+      (kind == DedicatedSlash.handoff ? 'platform' : 'text');
+  final params = {'session_id': session, paramKey: trimmed};
   return CommandPlan(consumed: true, request: CommandRequest(method, params));
 }
 
@@ -174,6 +216,14 @@ class CommandAnswer {
 bool missingRpcMethod(Object error) {
   final code = error is JsonRpcError ? error.code : null;
   final message = error is JsonRpcError ? error.message : error.toString();
+  final verdict = _cc(
+    () => rust_cc.missingRpcCode(
+      hasCode: code != null,
+      code: code ?? 0,
+      message: message,
+    ),
+  );
+  if (verdict != null && verdict >= 0) return verdict == 1;
   if (code == -32601) return true;
   if (code == 4004) return _unknownMethod.hasMatch(message);
   if (code != null) return false;
@@ -287,6 +337,14 @@ HandoffPhase readHandoffPhase({
   required int nowMs,
   required int deadlineMs,
 }) {
+  final phase = _cc(
+    () => rust_cc.handoffPhaseCode(
+      state: state is String ? state : '',
+      nowMs: nowMs.toDouble(),
+      deadlineMs: deadlineMs.toDouble(),
+    ),
+  );
+  if (phase != null) return HandoffPhase.values[phase];
   if (state == 'completed') return HandoffPhase.completed;
   if (state == 'failed') return HandoffPhase.failed;
   if (nowMs >= deadlineMs) return HandoffPhase.timedOut;
@@ -381,6 +439,18 @@ List<ResumeCandidate> filterResume(
   Iterable<ResumeCandidate> rows,
   String query,
 ) {
+  final list = rows.toList();
+  final indices = _cc(
+    () => rust_cc.filterResumeIndices(
+      ids: [for (final r in list) r.id],
+      titles: [for (final r in list) r.title],
+      previews: [for (final r in list) r.preview],
+      query: query,
+    ),
+  );
+  if (indices != null && (indices.isEmpty || indices.first >= 0)) {
+    return [for (final i in indices) list[i]];
+  }
   final needle = query.trim().toLowerCase();
   if (needle.isEmpty) return rows.toList();
   return [
@@ -414,6 +484,17 @@ class ArgumentCompletion {
   /// [line] (the text sent as `text`) with [hint] in place of the part
   /// from `replace_from` on. Without a usable offset, the last word.
   String apply(String line, ArgumentHint hint) {
+    final rustFrom = _cc(
+      () => rust_cc.argumentApplyFrom(
+        hasReplaceFrom: replaceFrom != null,
+        replaceFrom: replaceFrom ?? 0,
+        lineLength: line.length,
+        lastSpace: line.lastIndexOf(' '),
+      ),
+    );
+    if (rustFrom != null) {
+      return line.replaceRange(rustFrom, line.length, hint.text);
+    }
     var from = replaceFrom;
     if (from == null || from < 0 || from > line.length) {
       final space = line.lastIndexOf(' ');
@@ -435,6 +516,37 @@ List<ArgumentHint> parseArgumentHints(Object? result) {
   if (result is! Map) return const [];
   final items = result['items'] ?? result['completions'];
   if (items is! List) return const [];
+  final texts = <String>[];
+  final displays = <String>[];
+  final hasDisplay = <bool>[];
+  for (final item in items) {
+    if (item is String) {
+      texts.add(item);
+      displays.add('');
+      hasDisplay.add(false);
+      continue;
+    }
+    if (item is! Map) continue;
+    final text = item['text'] ?? item['insert'] ?? item['value'];
+    if (text is! String) continue;
+    final display = item['display'];
+    texts.add(text);
+    displays.add(display is String ? display : '');
+    hasDisplay.add(display is String);
+  }
+  final plan = _cc(
+    () => rust_cc.argumentHintsPlan(
+      texts: texts,
+      displays: displays,
+      hasDisplay: hasDisplay,
+    ),
+  );
+  if (plan != null && (plan.isEmpty || plan.first != '-1')) {
+    return [
+      for (var i = 0; i + 1 < plan.length; i += 2)
+        ArgumentHint(plan[i], plan[i + 1]),
+    ];
+  }
   final hints = <ArgumentHint>[];
   for (final item in items) {
     if (item is String && item.trim().isNotEmpty) {
