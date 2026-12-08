@@ -26,6 +26,7 @@ import '../../src/rust/api/redaction.dart' as rust_redaction;
 import '../../src/rust/api/slug.dart' as rust_slug;
 import '../../src/rust/api/workspace.dart' as rust_workspace;
 import '../../src/rust/api/kanban.dart' as rust_kanban;
+import '../../src/rust/api/profile_license.dart' as rust_profile;
 import '../../src/rust/frb_generated.dart';
 
 export 'host_operations.dart';

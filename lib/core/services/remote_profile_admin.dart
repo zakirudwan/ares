@@ -1,7 +1,19 @@
 part of 'remote_workspace.dart';
 
-bool isProfileId(String value) =>
-    value != 'current' && RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$').hasMatch(value);
+bool _rustProfileInitStarted = false;
+
+bool isProfileId(String value) {
+  try {
+    return rust_profile.profileIdCode(value: value) == 1;
+  } catch (_) {
+    if (!_rustProfileInitStarted) {
+      _rustProfileInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+  }
+  return value != 'current' &&
+      RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$').hasMatch(value);
+}
 
 class ProfileRoster {
   static final _choices = Expando<({String name, String install})>();

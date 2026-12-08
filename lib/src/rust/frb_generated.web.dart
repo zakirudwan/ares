@@ -71,6 +71,7 @@ import 'api/popout_owner.dart';
 import 'api/presentation_prefs.dart';
 import 'api/preview_barrier.dart';
 import 'api/preview_release.dart';
+import 'api/profile_license.dart';
 import 'api/provider_usage.dart';
 import 'api/receipt.dart';
 import 'api/recovery_operational.dart';

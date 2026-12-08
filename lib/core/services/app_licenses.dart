@@ -1,6 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../../src/rust/api/profile_license.dart' as rust_license;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustLicenseInitStarted = false;
+
 bool _registered = false;
 
 /// One licence-page entry for the native WebRTC libraries on every platform.
@@ -49,7 +54,22 @@ void registerAppLicenses({AssetBundle? assetBundle}) {
       'third_party/licenses/Unicode-3.0.txt':
           'Unicode Character Database (unorm_dart 0.3.3 normalisation data)',
     };
-    for (final notice in notices.entries) {
+    var entries = notices.entries.toList();
+    try {
+      final plan = rust_license.licenseNoticesPlan();
+      if (plan.length.isEven && plan.isNotEmpty) {
+        entries = [
+          for (var i = 0; i < plan.length; i += 2)
+            MapEntry(plan[i], plan[i + 1]),
+        ];
+      }
+    } catch (_) {
+      if (!_rustLicenseInitStarted) {
+        _rustLicenseInitStarted = true;
+        RustLib.init().catchError((_) {});
+      }
+    }
+    for (final notice in entries) {
       yield LicenseEntryWithLineBreaks([
         notice.value,
       ], await bundle.loadString(notice.key));

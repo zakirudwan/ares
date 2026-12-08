@@ -90,3 +90,4 @@ pub mod slash_exec;
 pub mod voice_legal;
 pub mod launch_chat_end;
 pub mod clipboard_recall;
+pub mod profile_license;
