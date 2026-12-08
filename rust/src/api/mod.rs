@@ -49,3 +49,4 @@ pub mod companion_search;
 pub mod composer_snippet;
 pub mod delegated_labels;
 pub mod retention;
+pub mod pins;

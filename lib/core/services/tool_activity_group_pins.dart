@@ -10,6 +10,20 @@
 ///
 /// Keyed by the group id from `ChatToolActivityGroup`, the choice follows the
 /// group instead of the slot it occupies.
+library;
+
+import '../../src/rust/api/pins.dart' as rust_pins;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustPinsInitStarted = false;
+
+void _noteRustPinsFailure() {
+  if (!_rustPinsInitStarted) {
+    _rustPinsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 class ToolActivityGroupPins {
   static const maxPins = 100;
   final Map<String, bool> _pins = <String, bool>{};
@@ -46,6 +60,24 @@ class ToolActivityGroupPins {
   }
 
   void _trim() {
+    try {
+      final counts = rust_pins.pinsTrimCounts(
+        pinLen: _pins.length,
+        aliasLen: _aliases.length,
+        maxPins: maxPins,
+      );
+      if (counts.length == 2) {
+        for (var i = 0; i < counts[0]; i++) {
+          _pins.remove(_pins.keys.first);
+        }
+        for (var i = 0; i < counts[1]; i++) {
+          _aliases.remove(_aliases.keys.first);
+        }
+        return;
+      }
+    } catch (_) {
+      _noteRustPinsFailure();
+    }
     while (_pins.length > maxPins) {
       _pins.remove(_pins.keys.first);
     }
@@ -55,6 +87,30 @@ class ToolActivityGroupPins {
   }
 
   void mergeMissingFrom(ToolActivityGroupPins other) {
+    try {
+      final pinEntries = other._pins.entries.toList(growable: false);
+      final pinPlan = rust_pins.pinsMergePlan(
+        existing: _pins.keys.toList(growable: false),
+        incoming: [for (final entry in pinEntries) entry.key],
+      );
+      for (final index in pinPlan) {
+        final entry = pinEntries[index];
+        _pins.putIfAbsent(entry.key, () => entry.value);
+      }
+      final aliasEntries = other._aliases.entries.toList(growable: false);
+      final aliasPlan = rust_pins.pinsMergePlan(
+        existing: _aliases.keys.toList(growable: false),
+        incoming: [for (final entry in aliasEntries) entry.key],
+      );
+      for (final index in aliasPlan) {
+        final entry = aliasEntries[index];
+        _aliases.putIfAbsent(entry.key, () => entry.value);
+      }
+      _trim();
+      return;
+    } catch (_) {
+      _noteRustPinsFailure();
+    }
     for (final entry in other._pins.entries) {
       _pins.putIfAbsent(entry.key, () => entry.value);
     }
