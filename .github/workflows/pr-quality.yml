@@ -130,7 +130,7 @@ jobs:
           if [ "${{ steps.analyze.outcome }}" != "success" ]; then
             echo "### Static analysis failed" >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
-            cat analyze_output.txt >> $GITHUB_STEP_SUMMARY
+            head -c 60000 analyze_output.txt >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
           else
@@ -141,7 +141,9 @@ jobs:
           if [ "${{ steps.test.outcome }}" != "success" ]; then
             echo "### Tests failed" >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
-            cat test_output.txt >> $GITHUB_STEP_SUMMARY
+            grep -B2 -A25 -E '\[E\]|Some tests failed|failed to load' test_output.txt | head -c 200000 >> $GITHUB_STEP_SUMMARY
+            echo '--- tail ---' >> $GITHUB_STEP_SUMMARY
+            tail -c 20000 test_output.txt >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
           else
             echo "All tests: passing" >> $GITHUB_STEP_SUMMARY
@@ -150,10 +152,24 @@ jobs:
           if [ "${{ steps.play_test.outcome }}" != "success" ]; then
             echo "### Play distribution tests failed" >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
-            cat play_test_output.txt >> $GITHUB_STEP_SUMMARY
+            grep -B2 -A25 -E '\[E\]|Some tests failed|failed to load' play_test_output.txt | head -c 100000 >> $GITHUB_STEP_SUMMARY
+            echo '--- tail ---' >> $GITHUB_STEP_SUMMARY
+            tail -c 20000 play_test_output.txt >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
           fi
+
+      - name: Upload quality logs
+        if: steps.analyze.outcome != 'success' || steps.test.outcome != 'success' || steps.play_test.outcome != 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-logs-${{ github.sha }}
+          path: |
+            analyze_output.txt
+            test_output.txt
+            play_test_output.txt
+          if-no-files-found: ignore
+          retention-days: 7
 
       # ── Step 4: Pass/fail enforcement ────────────────────
       - name: Enforce checks
