@@ -75,3 +75,5 @@ pub mod clarify;
 pub mod sensitive_preview;
 pub mod persisted_cron;
 pub mod oauth_url;
+pub mod receipt;
+pub mod generated_media;

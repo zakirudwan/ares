@@ -1,12 +1,88 @@
+import '../../src/rust/api/receipt.dart' as rust_receipt;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/background_report.dart';
 import '../models/chat_timeline.dart';
 import 'android_prompt_context.dart';
 import 'generated_media.dart';
 import 'message_content.dart';
 
+bool _rustReceiptInitStarted = false;
+
+void _noteRustReceiptFailure() {
+  if (!_rustReceiptInitStarted) {
+    _rustReceiptInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+int _boolCode(Object? value) => value == true ? 1 : (value == false ? 0 : -1);
+
+int _receiptCode(
+  Map<String, dynamic> data, {
+  bool evidence = false,
+  bool received = false,
+}) {
+  final finish = data['finish_reason'];
+  try {
+    final args = (
+      partial: data['partial'] == true,
+      failed: data['failed'] == true,
+      completedCode: _boolCode(data['completed']),
+      successCode: _boolCode(data['success']),
+      errorPresent: data['error'] != null,
+      errorText: data['error']?.toString() ?? '',
+      statusPresent: data['status'] != null,
+      status: data['status']?.toString() ?? '',
+      finishPresent: finish != null,
+      finishIsString: finish is String,
+      finish: finish is String ? finish : '',
+    );
+    return evidence
+        ? rust_receipt.finalEvidenceCode(
+            partial: args.partial,
+            failed: args.failed,
+            completedCode: args.completedCode,
+            successCode: args.successCode,
+            errorPresent: args.errorPresent,
+            errorText: args.errorText,
+            statusPresent: args.statusPresent,
+            status: args.status,
+            finishPresent: args.finishPresent,
+            finishIsString: args.finishIsString,
+            finish: args.finish,
+            chatResponseCompleteCode: _boolCode(
+              data['_chat_response_complete'],
+            ),
+            received: received,
+          )
+        : rust_receipt.successfulReceiptCode(
+            partial: args.partial,
+            failed: args.failed,
+            completedCode: args.completedCode,
+            successCode: args.successCode,
+            errorPresent: args.errorPresent,
+            errorText: args.errorText,
+            statusPresent: args.statusPresent,
+            status: args.status,
+            finishPresent: args.finishPresent,
+            finishIsString: args.finishIsString,
+            finish: args.finish,
+          );
+  } catch (_) {
+    _noteRustReceiptFailure();
+    return -1;
+  }
+}
+
 /// A response receipt is different from lifecycle settlement or an idle socket.
 /// Missing status is valid on stock message.complete; explicit uncertainty is not.
 bool isSuccessfulResponseReceipt(Map<String, dynamic> data) {
+  final code = _receiptCode(data);
+  if (code >= 0) return code == 1;
+  return _isSuccessfulResponseReceiptDart(data);
+}
+
+bool _isSuccessfulResponseReceiptDart(Map<String, dynamic> data) {
   if (data['partial'] == true ||
       data['failed'] == true ||
       data['completed'] == false ||
@@ -34,7 +110,9 @@ bool isSuccessfulResponseReceipt(Map<String, dynamic> data) {
 /// Received scopes require their own selected response marker instead of
 /// borrowing completion from either lifecycle or the canonical source.
 bool _hasFinalResponseEvidence(Map<String, dynamic> row, bool received) {
-  if (!isSuccessfulResponseReceipt(row)) return false;
+  final code = _receiptCode(row, evidence: true, received: received);
+  if (code >= 0) return code == 1;
+  if (!_isSuccessfulResponseReceiptDart(row)) return false;
   if (row['_chat_response_complete'] == true) return true;
   if (received) return false;
   return row['completed'] == true ||

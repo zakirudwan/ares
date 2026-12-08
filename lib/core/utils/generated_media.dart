@@ -1,6 +1,17 @@
 import 'dart:convert';
 
+import '../../src/rust/api/generated_media.dart' as rust_media;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'media_tags.dart';
+
+bool _rustMediaInitStarted = false;
+
+void _noteRustMediaFailure() {
+  if (!_rustMediaInitStarted) {
+    _rustMediaInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Only the audited image_generate producer contract is recognised here. This
 /// is not a path/attachment scanner for arbitrary tool output or arguments.
@@ -43,10 +54,22 @@ GeneratedMediaResult generatedMediaFromToolResult(
   if (toolName != 'image_generate') return _emptyResult;
   final payload = _decodeJson(result);
   if (payload is! Map) return _emptyResult;
-  if (payload['success'] == false || payload['error'] != null) {
-    return _failedResult;
+  try {
+    final code = rust_media.generatedMediaPayloadCode(
+      successCode: payload['success'] == true
+          ? 1
+          : (payload['success'] == false ? 0 : -1),
+      errorPresent: payload['error'] != null,
+    );
+    if (code == 2) return _failedResult;
+    if (code == 0) return _emptyResult;
+  } catch (_) {
+    _noteRustMediaFailure();
+    if (payload['success'] == false || payload['error'] != null) {
+      return _failedResult;
+    }
+    if (payload['success'] != true) return _emptyResult;
   }
-  if (payload['success'] != true) return _emptyResult;
 
   for (final key in const ['host_image', 'image']) {
     final path = payload[key];
@@ -81,6 +104,24 @@ Object? _decodeJson(Object? value) {
 }
 
 bool _isDeliveredImageReference(String path) {
+  try {
+    final uri = Uri.tryParse(path);
+    final code = rust_media.generatedMediaReferenceCode(
+      path: path,
+      scheme: uri?.scheme ?? '',
+      hasAuthority: uri?.hasAuthority ?? false,
+      hostEmpty: (uri?.host ?? '').isEmpty,
+      userInfoEmpty: (uri?.userInfo ?? '').isEmpty,
+      extension_: MediaTagRef(path: path).extension,
+    );
+    if (code >= 0) return code == 1;
+  } catch (_) {
+    _noteRustMediaFailure();
+  }
+  return _isDeliveredImageReferenceDart(path);
+}
+
+bool _isDeliveredImageReferenceDart(String path) {
   if (path.isEmpty ||
       path.length > _maxReferenceCodeUnits ||
       path.trim() != path ||
