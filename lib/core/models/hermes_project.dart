@@ -5,6 +5,18 @@
 /// Hermes Desktop reads, instead of a client-only organization store.
 library;
 
+import '../../src/rust/api/project_record.dart' as rust_project;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustProjectInitStarted = false;
+
+void _initRustProject() {
+  if (!_rustProjectInitStarted) {
+    _rustProjectInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// One workspace folder attached to a [HermesProject].
 class ProjectFolder {
   final String path;
@@ -97,6 +109,17 @@ class HermesProject {
 
   /// The folder Hermes treats as this project's working directory, when known.
   String? get workingDirectory {
+    try {
+      final index = rust_project.projectWorkingDirIndex(
+        hasPrimaryPath: primaryPath != null,
+        primaryFlags: [for (final folder in folders) folder.isPrimary],
+      );
+      if (index == -2) return primaryPath;
+      if (index == -1) return null;
+      return folders[index].path;
+    } catch (_) {
+      _initRustProject();
+    }
     if (primaryPath != null) return primaryPath;
     for (final folder in folders) {
       if (folder.isPrimary) return folder.path;
@@ -127,19 +150,43 @@ class ProjectsSnapshot {
               .toList(growable: false)
         : const <HermesProject>[];
     final rawActiveId = _trimmedString(json['active_id']);
-    final activeId = projects.any((project) => project.id == rawActiveId)
-        ? rawActiveId
-        : null;
+    String? activeId;
+    try {
+      final index = rust_project.projectActiveIndex(
+        ids: [for (final project in projects) project.id],
+        activePresent: rawActiveId != null,
+        active: rawActiveId ?? '',
+      );
+      activeId = index >= 0 ? rawActiveId : null;
+    } catch (_) {
+      _initRustProject();
+      activeId = projects.any((project) => project.id == rawActiveId)
+          ? rawActiveId
+          : null;
+    }
     return ProjectsSnapshot(projects: projects, activeId: activeId);
   }
 
   static const empty = ProjectsSnapshot(projects: []);
 
-  List<HermesProject> get active =>
-      projects.where((project) => !project.archived).toList(growable: false);
+  List<HermesProject> get active => _filter(false);
 
-  List<HermesProject> get archived =>
-      projects.where((project) => project.archived).toList(growable: false);
+  List<HermesProject> get archived => _filter(true);
+
+  List<HermesProject> _filter(bool wantArchived) {
+    try {
+      final indices = rust_project.projectFilterIndices(
+        archived: [for (final project in projects) project.archived],
+        wantArchived: wantArchived,
+      );
+      return [for (final i in indices) projects[i]];
+    } catch (_) {
+      _initRustProject();
+    }
+    return projects
+        .where((project) => project.archived == wantArchived)
+        .toList(growable: false);
+  }
 
   HermesProject? get activeProject {
     final id = activeId;
@@ -153,6 +200,12 @@ class ProjectsSnapshot {
 
 String? _trimmedString(Object? value) {
   if (value is! String) return null;
+  try {
+    final plan = rust_project.projectTrimmedPlan(value: value);
+    if (plan.length == 1) return plan.single.isEmpty ? null : plan.single;
+  } catch (_) {
+    _initRustProject();
+  }
   final trimmed = value.trim();
   return trimmed.isEmpty ? null : trimmed;
 }

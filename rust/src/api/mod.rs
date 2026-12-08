@@ -93,3 +93,5 @@ pub mod clipboard_recall;
 pub mod profile_license;
 pub mod popout;
 pub mod whats_new;
+pub mod project_record;
+pub mod approval;

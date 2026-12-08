@@ -1,3 +1,15 @@
+import '../../src/rust/api/approval.dart' as rust_approval;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustApprovalInitStarted = false;
+
+void _initRustApproval() {
+  if (!_rustApprovalInitStarted) {
+    _rustApprovalInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 enum GatewayApprovalChoice {
   once('once'),
   session('session'),
@@ -58,10 +70,95 @@ class GatewayApprovalRequest {
 
   factory GatewayApprovalRequest.fromEventData(Map<String, dynamic> data) {
     final smartDenied = data['smart_denied'] == true;
-    final allowPermanent = data['allow_permanent'] != false && !smartDenied;
+    var allowPermanent = data['allow_permanent'] != false && !smartDenied;
+    final rawChoices = data['choices'];
+    List<GatewayApprovalChoice>? choices;
+    try {
+      final plan = rust_approval.approvalChoicesPlan(
+        rawChoices: rawChoices is List
+            ? [for (final raw in rawChoices) raw.toString()]
+            : const [],
+        smartDenied: smartDenied,
+        allowPermanentNotFalse: data['allow_permanent'] != false,
+      );
+      if (plan.length > 1) {
+        allowPermanent = plan.first == 1;
+        choices = [
+          for (final code in plan.skip(1)) GatewayApprovalChoice.values[code],
+        ];
+      }
+    } catch (_) {
+      _initRustApproval();
+    }
+    choices ??= _choicesDart(data, smartDenied, allowPermanent);
+
+    GatewayApprovalKind kind;
+    try {
+      kind =
+          GatewayApprovalKind.values[rust_approval.approvalKindCode(
+            kind: data['kind'] is String ? data['kind'] as String : '',
+          )];
+    } catch (_) {
+      _initRustApproval();
+      kind = switch (data['kind']) {
+        'access' => GatewayApprovalKind.access,
+        'network' => GatewayApprovalKind.network,
+        _ => GatewayApprovalKind.command,
+      };
+    }
+    final access = data['access'];
+    String? folderAccess;
+    try {
+      folderAccess = switch (rust_approval.approvalFolderAccessCode(
+        access: access is String ? access : '',
+      )) {
+        1 => 'read',
+        2 => 'read_write',
+        _ => null,
+      };
+    } catch (_) {
+      _initRustApproval();
+      folderAccess = access == 'read' || access == 'read_write'
+          ? access as String
+          : null;
+    }
+
+    return GatewayApprovalRequest(
+      command: data['command']?.toString().trim() ?? '',
+      description:
+          data['description']?.toString().trim() ??
+          data['reason']?.toString().trim() ??
+          'Hermes wants to run a command.',
+      allowPermanent: allowPermanent,
+      smartDenied: smartDenied,
+      choices: List.unmodifiable(choices),
+      runId:
+          data['run_id']?.toString() ??
+          data['_run_event']?['run_id']?.toString(),
+      // A present canonical identity must be a string. Do not crash ingress,
+      // stringify malformed IDs, or substitute an unrelated legacy identity.
+      requestId: data.containsKey('prompt_id')
+          ? (data['prompt_id'] is String ? data['prompt_id'] as String : null)
+          : data['request_id']?.toString() ??
+                data['server_request_id']?.toString(),
+      executionGeneration: data['execution_generation'],
+      canonicalControl:
+          data.containsKey('prompt_id') ||
+          data.containsKey('execution_generation'),
+      kind: kind,
+      folderPath: data['path']?.toString().trim(),
+      folderAccess: folderAccess,
+      host: data['host']?.toString().trim(),
+    );
+  }
+
+  static List<GatewayApprovalChoice> _choicesDart(
+    Map<String, dynamic> data,
+    bool smartDenied,
+    bool allowPermanent,
+  ) {
     final rawChoices = data['choices'];
     final parsedChoices = <GatewayApprovalChoice>[];
-
     if (rawChoices is List) {
       for (final rawChoice in rawChoices) {
         final choice = GatewayApprovalChoice.fromWireValue(
@@ -72,7 +169,6 @@ class GatewayApprovalRequest {
         }
       }
     }
-
     final choices = parsedChoices.isEmpty
         ? smartDenied
               ? <GatewayApprovalChoice>[
@@ -101,46 +197,9 @@ class GatewayApprovalRequest {
             }
             return true;
           }).toList();
-
     if (!choices.contains(GatewayApprovalChoice.deny)) {
       choices.add(GatewayApprovalChoice.deny);
     }
-
-    final kind = switch (data['kind']) {
-      'access' => GatewayApprovalKind.access,
-      'network' => GatewayApprovalKind.network,
-      _ => GatewayApprovalKind.command,
-    };
-    final access = data['access'];
-
-    return GatewayApprovalRequest(
-      command: data['command']?.toString().trim() ?? '',
-      description:
-          data['description']?.toString().trim() ??
-          data['reason']?.toString().trim() ??
-          'Hermes wants to run a command.',
-      allowPermanent: allowPermanent,
-      smartDenied: smartDenied,
-      choices: List.unmodifiable(choices),
-      runId:
-          data['run_id']?.toString() ??
-          data['_run_event']?['run_id']?.toString(),
-      // A present canonical identity must be a string. Do not crash ingress,
-      // stringify malformed IDs, or substitute an unrelated legacy identity.
-      requestId: data.containsKey('prompt_id')
-          ? (data['prompt_id'] is String ? data['prompt_id'] as String : null)
-          : data['request_id']?.toString() ??
-                data['server_request_id']?.toString(),
-      executionGeneration: data['execution_generation'],
-      canonicalControl:
-          data.containsKey('prompt_id') ||
-          data.containsKey('execution_generation'),
-      kind: kind,
-      folderPath: data['path']?.toString().trim(),
-      folderAccess: access == 'read' || access == 'read_write'
-          ? access as String
-          : null,
-      host: data['host']?.toString().trim(),
-    );
+    return choices;
   }
 }
