@@ -572,6 +572,29 @@ class GatewayTurnRecoveryState {
 GatewayTurnTerminalResult? _terminalResultFromEvents(
   Iterable<GatewayTurnEvent> events,
 ) {
+  try {
+    final plan = rust_gateway.gatewayTerminalResultPlan(
+      eventsJson: jsonEncode([
+        for (final event in events)
+          {
+            'seq': event.seq,
+            'type': event.type,
+            'message_id': event.messageId,
+            if (event.payload['text'] is String) 'text': event.payload['text'],
+          },
+      ]),
+    );
+    if (plan != null) {
+      if (plan.isEmpty) return null;
+      final decoded = jsonDecode(plan) as Map<String, dynamic>;
+      return GatewayTurnTerminalResult.tryCreate(
+        messageId: decoded['message_id'] as String,
+        assistantText: decoded['text'] as String,
+      );
+    }
+  } catch (_) {
+    _noteRustRecoveryFailure();
+  }
   final ordered = events.toList(growable: false)
     ..sort((left, right) => left.seq.compareTo(right.seq));
   String? messageId;

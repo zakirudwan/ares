@@ -276,3 +276,11 @@ bool? gatewayRecoveryRehydrateOk({
   hasFailure: hasFailure,
   ackUncertain: ackUncertain,
 );
+
+/// Dart `_terminalResultFromEvents`: fold ordered message events into the
+/// terminal assistant text. Returns JSON object, empty string for none,
+/// None for Dart fallback on unexpected shapes.
+String? gatewayTerminalResultPlan({required String eventsJson}) => RustLib
+    .instance
+    .api
+    .crateApiGatewayBoundedGatewayTerminalResultPlan(eventsJson: eventsJson);

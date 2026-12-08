@@ -548,10 +548,61 @@ pub fn gateway_recovery_rehydrate_ok(
     Some(structurally_valid && active_combination)
 }
 
+/// Dart `_terminalResultFromEvents`: fold ordered message events into the
+/// terminal assistant text. Returns JSON object, empty string for none,
+/// None for Dart fallback on unexpected shapes.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_terminal_result_plan(events_json: String) -> Option<String> {
+    let mut events: Vec<serde_json::Value> = serde_json::from_str(&events_json).ok()?;
+    events.sort_by_key(|e| e.get("seq").and_then(|v| v.as_i64()).unwrap_or(0));
+    let mut message_id: Option<String> = None;
+    let mut text = String::new();
+    for event in &events {
+        let kind = event.get("type").and_then(|v| v.as_str())?;
+        let mid = event.get("message_id").and_then(|v| v.as_str())?;
+        match kind {
+            "message.start" => {
+                if message_id.as_deref() != Some(mid) {
+                    text.clear();
+                }
+                message_id = Some(mid.to_string());
+            }
+            "message.delta" => {
+                if message_id.as_deref() != Some(mid) {
+                    message_id = Some(mid.to_string());
+                    text.clear();
+                }
+                text.push_str(event.get("text").and_then(|v| v.as_str())?);
+            }
+            "message.complete" => {
+                message_id = Some(mid.to_string());
+                text = event.get("text").and_then(|v| v.as_str())?.to_string();
+            }
+            "turn.status" => {}
+            _ => return None,
+        }
+    }
+    match message_id {
+        None => Some(String::new()),
+        Some(mid) => Some(
+            serde_json::json!({"message_id": mid, "text": text}).to_string(),
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+
+
+    #[test]
+    fn terminal_result_plan_matches_dart() {
+        let ev = r#"[{"seq":2,"type":"message.delta","message_id":"m1","text":"lo"},{"seq":1,"type":"message.start","message_id":"m1"},{"seq":3,"type":"turn.status","message_id":"m1"}]"#;
+        assert_eq!(gateway_terminal_result_plan(ev.into()).unwrap(), r#"{"message_id":"m1","text":"lo"}"#);
+        assert_eq!(gateway_terminal_result_plan("[]".into()), Some(String::new()));
+        assert_eq!(gateway_terminal_result_plan(r#"[{"seq":1,"type":"x","message_id":"m"}]"#.into()), None);
+    }
 
     #[test]
     fn recovery_plans_match_dart() {
