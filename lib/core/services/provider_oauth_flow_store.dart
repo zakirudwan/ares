@@ -9,9 +9,19 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/oauth_cue.dart' as rust_oauth_cue;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/provider_oauth.dart';
 import 'connection_manager.dart';
 import 'server_profile_switcher.dart';
+
+bool _rustOauthCueInitStarted = false;
+
+void _rustOauthCueFallbackInit() {
+  if (_rustOauthCueInitStarted) return;
+  _rustOauthCueInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 class PendingProviderOAuthFlow {
   const PendingProviderOAuthFlow({
@@ -35,6 +45,15 @@ class ProviderOAuthFlowStore {
   final SharedPreferences preferences;
 
   String keyFor(SavedConnection connection) {
+    try {
+      final key = rust_oauth_cue.oauthFlowKey(
+        connectionId: connection.id,
+        profile: connection.gatewayProfile,
+      );
+      if (key.isNotEmpty) return key;
+    } catch (_) {
+      _rustOauthCueFallbackInit();
+    }
     final profile =
         normalizeServerProfile(connection.gatewayProfile) ?? _defaultProfile;
     return '$keyPrefix${Uri.encodeComponent(connection.id)}::profile:'
@@ -57,7 +76,18 @@ class ProviderOAuthFlowStore {
         throw const FormatException('Invalid OAuth flow');
       }
       final expiresAt = DateTime.fromMillisecondsSinceEpoch(expiresMs);
-      if (!expiresAt.isAfter(now ?? DateTime.now())) {
+      final effectiveNow = now ?? DateTime.now();
+      var alive = expiresAt.isAfter(effectiveNow);
+      try {
+        final code = rust_oauth_cue.oauthFlowExpiryCode(
+          expiresMs: expiresMs.toDouble(),
+          nowMs: effectiveNow.millisecondsSinceEpoch.toDouble(),
+        );
+        if (code >= 0) alive = code == 1;
+      } catch (_) {
+        _rustOauthCueFallbackInit();
+      }
+      if (!alive) {
         unawaited(preferences.remove(key));
         return null;
       }
@@ -151,12 +181,26 @@ class ProviderOAuthFlowStore {
         final decoded = jsonDecode(raw);
         if (decoded is! Map) throw const FormatException('Invalid OAuth flow');
         final json = Map<String, dynamic>.from(decoded);
-        if (providerId != null && json['provider_id'] != providerId) return;
         final session = json['session'];
-        if (sessionId != null &&
-            (session is! Map || session['session_id'] != sessionId)) {
-          return;
+        var remove = true;
+        try {
+          final code = rust_oauth_cue.oauthFlowClearCode(
+            hasProviderFilter: providerId != null,
+            providerMatch: json['provider_id'] == providerId,
+            hasSessionFilter: sessionId != null,
+            sessionIsMap: session is Map,
+            sessionMatch: session is Map && session['session_id'] == sessionId,
+          );
+          remove = code == 1;
+        } catch (_) {
+          _rustOauthCueFallbackInit();
+          if (providerId != null && json['provider_id'] != providerId) return;
+          if (sessionId != null &&
+              (session is! Map || session['session_id'] != sessionId)) {
+            return;
+          }
         }
+        if (!remove) return;
       } catch (_) {
         // Malformed data is safe to remove; it cannot identify a live flow.
       }

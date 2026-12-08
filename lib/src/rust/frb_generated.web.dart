@@ -84,6 +84,7 @@ import 'api/model_search.dart';
 import 'api/new_chat.dart';
 import 'api/notification_tailnet.dart';
 import 'api/notify.dart';
+import 'api/oauth_cue.dart';
 import 'api/oauth_url.dart';
 import 'api/persisted_cron.dart';
 import 'api/pins.dart';

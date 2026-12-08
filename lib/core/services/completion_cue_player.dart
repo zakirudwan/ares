@@ -4,9 +4,19 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../src/rust/api/oauth_cue.dart' as rust_oauth_cue;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../utils/platform_capabilities.dart';
 import 'completion_tones.dart';
 import 'notification_prefs.dart';
+
+bool _rustCueInitStarted = false;
+
+void _rustCueFallbackInit() {
+  if (_rustCueInitStarted) return;
+  _rustCueInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 /// Where a cue is played. Tests record instead.
 abstract interface class CompletionCueOutput {
@@ -98,6 +108,15 @@ class CompletionCuePlayer {
   /// a phone. The same rule decides that no completion notification posts.
   static bool get appInFront {
     final state = WidgetsBinding.instance.lifecycleState;
+    try {
+      final code = rust_oauth_cue.cueInFrontCode(
+        stateIndex: state?.index ?? -1,
+        isWindows: isWindowsPlatform,
+      );
+      if (code >= 0) return code == 1;
+    } catch (_) {
+      _rustCueFallbackInit();
+    }
     return state == null ||
         state == AppLifecycleState.resumed ||
         (state == AppLifecycleState.inactive && !isWindowsPlatform);
@@ -106,6 +125,16 @@ class CompletionCuePlayer {
   /// The tone the current choice plays in the app, or null for none.
   static CompletionTone? get tone {
     final prefs = notificationPrefs.value;
+    try {
+      final index = rust_oauth_cue.cueToneIndex(
+        muteAppSounds: prefs.muteAppSounds,
+        soundIndex: prefs.completionSound.index,
+      );
+      if (index >= 0) return CompletionTone.values[index];
+      if (index == -1) return null;
+    } catch (_) {
+      _rustCueFallbackInit();
+    }
     if (prefs.muteAppSounds) return null;
     return switch (prefs.completionSound) {
       WindowsCompletionSound.silent => null,
@@ -122,8 +151,20 @@ class CompletionCuePlayer {
     if (tone == null || !appInFront) return;
     if (ownership?.call(key) == false) return;
     final now = _clock.elapsed;
-    _recent.removeWhere((_, at) => now - at > dedupeWindow);
-    if (_recent.containsKey(key)) return;
+    try {
+      final code = rust_oauth_cue.cueDedupeCode(
+        nowMs: now.inMicroseconds / 1000,
+        lastMs: _recent[key] == null
+            ? null
+            : _recent[key]!.inMicroseconds / 1000,
+      );
+      if (code == 0) return;
+      if (code < 0) throw StateError('cue dedupe declined');
+    } catch (_) {
+      _rustCueFallbackInit();
+      _recent.removeWhere((_, at) => now - at > dedupeWindow);
+      if (_recent.containsKey(key)) return;
+    }
     _recent[key] = now;
     final wav = _bytes[tone] ??= completionToneWav(tone);
     unawaited(
