@@ -56,3 +56,11 @@ pub fn bench_detect_embed(raw: String) -> String {
 pub fn bench_classify_legacy(body: String) -> i32 {
     api::legacy::classify_legacy_background(body)
 }
+
+pub fn bench_draft_git_commit_message(diff: String) -> String {
+    api::workspace::draft_git_commit_message(diff, String::new())
+}
+
+pub fn bench_is_safe_workspace_path(path: String) -> bool {
+    api::workspace::is_safe_workspace_path(path)
+}

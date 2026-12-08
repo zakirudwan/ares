@@ -186,9 +186,59 @@ final gitTurnMemory = GitTurnMemory();
 final _gitSha = RegExp(r'^[0-9a-f]{7,64}$');
 const _knownGitStatus = {'M', 'A', 'D', 'R', 'C', 'T', 'U', '?'};
 
+
+/// Git validators run in the Rust port (`rust/src/api/workspace.rs`, same
+/// rules); any native-library failure falls back to the Dart originals.
+bool _gitRelative(String file) {
+  try {
+    return rust_workspace.gitRelativeOk(file: file);
+  } catch (_) {
+    _rustWorkspaceFallbackInit();
+  }
+  return _gitRelativeDart(file);
+}
+
+bool _gitBranch(String name) {
+  try {
+    return rust_workspace.gitBranchOk(name: name);
+  } catch (_) {
+    _rustWorkspaceFallbackInit();
+  }
+  return _gitBranchDart(name);
+}
+
+String? _gitStatus(String status) {
+  try {
+    return rust_workspace.gitStatusShown(status: status);
+  } catch (_) {
+    _rustWorkspaceFallbackInit();
+  }
+  return _gitStatusDart(status);
+}
+
+bool _commitMessage(String message) {
+  try {
+    return rust_workspace.commitMessageOk(message: message);
+  } catch (_) {
+    _rustWorkspaceFallbackInit();
+  }
+  return _commitMessageDart(message);
+}
+
+/// A commit subject drafted from the files the gateway would commit
+/// (Rust port, Dart fallback).
+String draftGitCommitMessage(String diff, {String avoid = ''}) {
+  try {
+    return rust_workspace.draftGitCommitMessage(diff: diff, avoid: avoid);
+  } catch (_) {
+    _rustWorkspaceFallbackInit();
+  }
+  return _draftGitCommitMessageDart(diff, avoid: avoid);
+}
+
 /// A repository-relative path Git can return: a leading dot, spaces and a
 /// trailing slash are ordinary. Absolute paths, `..` and controls are not.
-bool _gitRelative(String file) {
+bool _gitRelativeDart(String file) {
   if (file.isEmpty || file.length > 1024) return false;
   if (file.startsWith('/') || file.startsWith('\\')) return false;
   if (RegExp(r'^[A-Za-z]:[/\\]').hasMatch(file)) return false;
@@ -200,7 +250,7 @@ bool _gitRelative(String file) {
 }
 
 /// `git check-ref-format` rules, including `@` inside a name.
-bool _gitBranch(String name) {
+bool _gitBranchDart(String name) {
   if (name.isEmpty || name.length > 200 || name == '@') return false;
   if (name.startsWith('/') ||
       name.endsWith('/') ||
@@ -220,7 +270,7 @@ bool _gitBranch(String name) {
       );
 }
 
-String? _gitStatus(String status) {
+String? _gitStatusDart(String status) {
   if (_knownGitStatus.contains(status)) return status;
   if (status.length == 1 && RegExp(r'^[A-Za-z]$').hasMatch(status)) {
     return 'changed';
@@ -232,7 +282,7 @@ String? _gitStatus(String status) {
 bool _isFolderRow(GitReviewFile file) =>
     file.path.endsWith('/') || file.path.endsWith('\\');
 
-bool _commitMessage(String message) {
+bool _commitMessageDart(String message) {
   final trimmed = message.trim();
   if (trimmed.isEmpty || trimmed.length > 2000) return false;
   return !RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]').hasMatch(trimmed);
@@ -240,7 +290,7 @@ bool _commitMessage(String message) {
 
 /// A commit subject drafted from the files the gateway would commit.
 /// This does not call a model: the diff is only scanned for paths.
-String draftGitCommitMessage(String diff, {String avoid = ''}) {
+String _draftGitCommitMessageDart(String diff, {String avoid = ''}) {
   final files = <String>[];
   for (final line in diff.split('\n')) {
     String? path;
@@ -250,7 +300,7 @@ String draftGitCommitMessage(String diff, {String avoid = ''}) {
     } else if (line.startsWith('#   ') && !line.startsWith('#   ...')) {
       path = line.substring(4).trim();
     }
-    if (path != null && _gitRelative(path) && !files.contains(path)) {
+    if (path != null && _gitRelativeDart(path) && !files.contains(path)) {
       files.add(path);
     }
   }

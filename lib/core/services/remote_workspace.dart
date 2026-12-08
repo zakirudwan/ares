@@ -24,6 +24,7 @@ import '../history/fork_lineage.dart';
 import '../history/transcript_redaction.dart';
 import '../../src/rust/api/redaction.dart' as rust_redaction;
 import '../../src/rust/api/slug.dart' as rust_slug;
+import '../../src/rust/api/workspace.dart' as rust_workspace;
 import '../../src/rust/frb_generated.dart';
 
 export 'host_operations.dart';
@@ -559,9 +560,40 @@ final class WorkspaceTarget {
   }
 }
 
+bool _rustWorkspaceInitStarted = false;
+
+void _rustWorkspaceFallbackInit() {
+  if (!_rustWorkspaceInitStarted) {
+    _rustWorkspaceInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+/// Workspace path safety runs in the Rust port
+/// (`rust/src/api/workspace.rs`, same rules); any native-library failure
+/// falls back to the Dart original below.
+bool isSafeWorkspacePath(String path) {
+  try {
+    return rust_workspace.isSafeWorkspacePath(path: path);
+  } catch (_) {
+    _rustWorkspaceFallbackInit();
+  }
+  return _isSafeWorkspacePathDart(path);
+}
+
+/// One trailing separator is the same directory (Rust port, Dart fallback).
+String normalizeWorkspaceCwd(String path) {
+  try {
+    return rust_workspace.normalizeWorkspaceCwd(path: path);
+  } catch (_) {
+    _rustWorkspaceFallbackInit();
+  }
+  return _normalizeWorkspaceCwdDart(path);
+}
+
 /// File operations accept literal host-native absolute paths, never URLs,
 /// network-device names, escaped separators, or Windows alternate streams.
-bool isSafeWorkspacePath(String path) {
+bool _isSafeWorkspacePathDart(String path) {
   if (!_canonicalPath(path) || path.startsWith(r'\\') || path.contains('%')) {
     return false;
   }
@@ -585,7 +617,7 @@ bool isSafeWorkspacePath(String path) {
 
 /// One trailing separator is the same directory. Anything else stays untouched
 /// so an ambiguous path is still rejected rather than repaired.
-String normalizeWorkspaceCwd(String path) {
+String _normalizeWorkspaceCwdDart(String path) {
   if (path.length > 1 && (path.endsWith('/') || path.endsWith(r'\'))) {
     final stripped = path.substring(0, path.length - 1);
     if (!stripped.endsWith(':') && !stripped.endsWith(r'\')) return stripped;

@@ -20,6 +20,7 @@ import 'api/slash.dart';
 import 'api/slug.dart';
 import 'api/speech.dart';
 import 'api/sse.dart';
+import 'api/workspace.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'frb_generated.dart';
