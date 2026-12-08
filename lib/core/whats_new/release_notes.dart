@@ -6,6 +6,8 @@
 import 'package:flutter/foundation.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../src/rust/api/preview_release.dart' as rust_preview;
+import '../../src/rust/frb_generated.dart' show RustLib;
 
 class ReleaseNoteItem {
   const ReleaseNoteItem(this.text, {this.platforms});
@@ -52,7 +54,22 @@ const List<ReleaseNote> releaseNotes = [
 
 /// Negative, zero or positive as [a] is older than, equal to or newer than
 /// [b]. Compares the dotted numbers; anything after a `-` or `+` is ignored.
+bool _rustReleaseInitStarted = false;
+
+void _noteRustReleaseFailure() {
+  if (!_rustReleaseInitStarted) {
+    _rustReleaseInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 int compareReleaseVersions(String a, String b) {
+  try {
+    final code = rust_preview.compareReleaseVersionsCode(a: a, b: b);
+    if (code != null) return code;
+  } catch (_) {
+    _noteRustReleaseFailure();
+  }
   List<int> parts(String v) => [
     for (final p in v.split(RegExp(r'[-+]')).first.split('.'))
       int.tryParse(p) ?? 0,

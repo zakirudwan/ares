@@ -56,6 +56,7 @@ import 'api/notify.dart';
 import 'api/pins.dart';
 import 'api/popout_owner.dart';
 import 'api/presentation_prefs.dart';
+import 'api/preview_release.dart';
 import 'api/redaction.dart';
 import 'api/regenerate.dart';
 import 'api/retention.dart';

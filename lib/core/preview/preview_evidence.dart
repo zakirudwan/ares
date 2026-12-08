@@ -3,6 +3,8 @@ import 'dart:ui';
 
 import '../models/attachment_draft.dart';
 import '../services/attachment_draft_service.dart';
+import '../../src/rust/api/preview_release.dart' as rust_preview;
+import '../../src/rust/frb_generated.dart' show RustLib;
 
 class PreviewPin {
   const PreviewPin(this.number, this.rect, this.selector, this.note, this.png);
@@ -46,12 +48,43 @@ Future<void> stagePreviewEvidence({
   }
 }
 
+bool _rustPreviewInitStarted = false;
+
+void _noteRustPreviewFailure() {
+  if (!_rustPreviewInitStarted) {
+    _rustPreviewInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 String annotationPrompt(
   String origin,
   List<PreviewPin> pins, {
   required String Function(String origin) introduction,
-}) => [
-  introduction(origin),
-  for (final p in pins)
-    '#${p.number} · ${p.selector} · ${p.rect.left.round()},${p.rect.top.round()} (${p.rect.width.round()} × ${p.rect.height.round()}): ${p.note}',
-].join('\n');
+}) {
+  final intro = introduction(origin);
+  try {
+    final plan = rust_preview.annotationPromptPlan(
+      intro: intro,
+      numbers: [for (final p in pins) p.number],
+      selectors: [for (final p in pins) p.selector],
+      notes: [for (final p in pins) p.note],
+      rects: [
+        for (final p in pins) ...[
+          p.rect.left,
+          p.rect.top,
+          p.rect.width,
+          p.rect.height,
+        ],
+      ],
+    );
+    if (plan != null) return plan;
+  } catch (_) {
+    _noteRustPreviewFailure();
+  }
+  return [
+    intro,
+    for (final p in pins)
+      '#${p.number} · ${p.selector} · ${p.rect.left.round()},${p.rect.top.round()} (${p.rect.width.round()} × ${p.rect.height.round()}): ${p.note}',
+  ].join('\n');
+}

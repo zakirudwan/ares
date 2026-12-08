@@ -70,3 +70,4 @@ pub mod image_format;
 pub mod archive_approval;
 pub mod scope_keys;
 pub mod popout_owner;
+pub mod preview_release;
