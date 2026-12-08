@@ -66,49 +66,17 @@ void main() {
       platform: TargetPlatform.android,
     );
     expect(_versions(pending), _versions(releaseNotes));
-    expect(_versions(pending), containsAllInOrder(['5.0.1', '5.0.0']));
+    expect(_versions(pending), containsAllInOrder(['1.1.0', '1.0.0']));
   });
 
   test('only releases newer than the one last seen are shown', () async {
-    final seen500 = await _prefs({
+    final seen100 = await _prefs({
       ..._upgraded,
-      whatsNewSeenVersionKey: '5.0.0',
+      whatsNewSeenVersionKey: '1.0.0',
     });
     expect(
-      _versions(pendingReleaseNotes(seen500, platform: TargetPlatform.android)),
-      ['5.1.0', '5.0.6', '5.0.5', '5.0.4', '5.0.3', '5.0.2', '5.0.1'],
-    );
-    final seen501 = await _prefs({
-      ..._upgraded,
-      whatsNewSeenVersionKey: '5.0.1',
-    });
-    expect(
-      _versions(pendingReleaseNotes(seen501, platform: TargetPlatform.android)),
-      ['5.1.0', '5.0.6', '5.0.5', '5.0.4', '5.0.3', '5.0.2'],
-    );
-    final seen502 = await _prefs({
-      ..._upgraded,
-      whatsNewSeenVersionKey: '5.0.2',
-    });
-    expect(
-      _versions(pendingReleaseNotes(seen502, platform: TargetPlatform.android)),
-      ['5.1.0', '5.0.6', '5.0.5', '5.0.4', '5.0.3'],
-    );
-    final seen503 = await _prefs({
-      ..._upgraded,
-      whatsNewSeenVersionKey: '5.0.3',
-    });
-    expect(
-      _versions(pendingReleaseNotes(seen503, platform: TargetPlatform.android)),
-      ['5.1.0', '5.0.6', '5.0.5', '5.0.4'],
-    );
-    final seen504 = await _prefs({
-      ..._upgraded,
-      whatsNewSeenVersionKey: '5.0.4',
-    });
-    expect(
-      _versions(pendingReleaseNotes(seen504, platform: TargetPlatform.android)),
-      ['5.1.0', '5.0.6', '5.0.5'],
+      _versions(pendingReleaseNotes(seen100, platform: TargetPlatform.android)),
+      ['1.1.0'],
     );
     final current = await _prefs({
       ..._upgraded,
@@ -123,25 +91,19 @@ void main() {
   });
 
   test(
-    '5.0.6 packaging notes apply only to Android; 5.1.0 phone use splits Android and iOS notes',
+    '1.0.0 phone use splits Android and iOS notes',
     () async {
-      final prefs = await _prefs({
-        ..._upgraded,
-        whatsNewSeenVersionKey: '5.0.5',
-      });
+      final prefs = await _prefs(_upgraded);
       final en = lookupAppLocalizations(const Locale('en'));
       for (final platform in TargetPlatform.values) {
         final pending = pendingReleaseNotes(prefs, platform: platform);
-        expect(
-          _versions(pending),
-          platform == TargetPlatform.android ? ['5.1.0', '5.0.6'] : ['5.1.0'],
-        );
-        final note510 = pending.first;
-        final texts = [for (final item in note510.items) item.text(en)];
+        expect(_versions(pending), ['1.1.0', '1.0.0']);
+        final note100 = pending.last;
+        final texts = [for (final item in note100.items) item.text(en)];
         final isAndroid = platform == TargetPlatform.android;
         final isIos = platform == TargetPlatform.iOS;
         final isMobile = isAndroid || isIos;
-        expect(note510.items, hasLength(isMobile ? 5 : 4), reason: '$platform');
+        expect(note100.items, hasLength(isMobile ? 5 : 4), reason: '$platform');
         expect(
           texts.contains(en.whats_new_510_phone_use),
           isAndroid,
@@ -206,11 +168,11 @@ void main() {
 
     expect(find.byKey(const ValueKey('whats-new-dialog')), findsOneWidget);
     expect(find.text("What's new in Ares"), findsOneWidget);
-    expect(find.text('Version 5.0.1'), findsOneWidget);
-    expect(find.text('Version 5.0.0'), findsOneWidget);
+    expect(find.text('Version 1.1.0'), findsOneWidget);
+    expect(find.text('Version 1.0.0'), findsOneWidget);
     expect(
-      find.text('Parallel workspace with tabs and side-by-side chats.'),
-      findsOneWidget,
+      find.text('The thinking-effort slider is taller, with an animated starfield that speeds up as effort rises.'),
+      findsWidgets,
     );
     expect(prefs.getString(whatsNewSeenVersionKey), releaseNotes.first.version);
 

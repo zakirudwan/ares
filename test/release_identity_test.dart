@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
-    'Stable 1.0.0 has the exact identity and upgrades every published split',
+    'Stable 1.1.0 has the exact identity and upgrades every published split',
     () {
       final pubspec = File('pubspec.yaml').readAsStringSync();
       final match = RegExp(
@@ -12,9 +12,9 @@ void main() {
         multiLine: true,
       ).firstMatch(pubspec);
       expect(match, isNotNull);
-      expect(match!.group(1), '1.0.0');
+      expect(match!.group(1), '1.1.0');
       final baseCode = int.parse(match.group(2)!);
-      expect(baseCode, 6011);
+      expect(baseCode, 6012);
       expect(baseCode, greaterThan(5006));
       // Every split must upgrade the highest 5.0.6 split and the 5.1.0
       // GitHub test builds (60004-60016) that replaced the installed app.
@@ -25,7 +25,7 @@ void main() {
         [
           for (final abiCode in [1, 2, 3]) baseCode * 10 + abiCode,
         ],
-        [60111, 60112, 60113],
+        [60121, 60122, 60123],
       );
     },
   );
@@ -50,7 +50,7 @@ void main() {
     );
     expect(gradle, contains('variant.versionCode * 10 + abiVersionCode'));
     expect(releaseWorkflow, contains("MINIMUM_INSTALLED_VERSION_CODE: '2127'"));
-    expect(releaseWorkflow, contains("REQUIRED_BASE_VERSION_CODE: '6011'"));
+    expect(releaseWorkflow, contains("REQUIRED_BASE_VERSION_CODE: '6012'"));
     expect(releaseWorkflow, contains("ARM64_ABI_CODE: '2'"));
     expect(
       releaseWorkflow,
@@ -75,7 +75,7 @@ void main() {
     );
     expect(releaseWorkflow, contains('if certs != {expected_cert}:'));
     expect(qualityWorkflow, contains("MINIMUM_INSTALLED_VERSION_CODE: '2127'"));
-    expect(qualityWorkflow, contains("REQUIRED_BASE_VERSION_CODE: '6011'"));
+    expect(qualityWorkflow, contains("REQUIRED_BASE_VERSION_CODE: '6012'"));
     expect(qualityWorkflow, contains('scripts.test_verify_release_apks'));
     expect(releaseWorkflow, contains('scripts.test_verify_play_bundle'));
     expect(
@@ -88,10 +88,10 @@ void main() {
 
   test('Store notes cover the base and every exact ABI split code', () {
     const directory = 'fastlane/metadata/android/en-US/changelogs';
-    final notes = File('$directory/6011.txt').readAsStringSync();
+    final notes = File('$directory/6012.txt').readAsStringSync();
     expect(notes.trim(), isNotEmpty);
     expect(notes.runes.length, lessThanOrEqualTo(500));
-    for (final splitCode in [60111, 60112, 60113]) {
+    for (final splitCode in [60121, 60122, 60123]) {
       expect(File('$directory/$splitCode.txt').readAsStringSync(), notes);
     }
   });

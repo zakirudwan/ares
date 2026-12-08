@@ -1,0 +1,1 @@
+Hermes Prime 1.1.0: more core logic in Rust (streaming, speech, links, workspace/git checks, backup key derivation), sandbox/mailto/tel link fixes, thinking slider fix.

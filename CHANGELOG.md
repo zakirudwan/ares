@@ -21,6 +21,25 @@ Publication correction: tag v4.0.6 has no published APK assets; its release
 workflow failed the identity gate because the tag preceded the version bump.
 The paging change it names (#284) first ships in the published 4.0.7 APKs.
 
+## [1.1.0] - 2026-12-08
+
+Hermes Prime `1.1.0+6012` (tag `v1.1.0-rust.1`), based on upstream
+5.1.2 fixes. MIT licence and Sam Russell attribution unchanged.
+
+### Changed
+- More core logic runs in Rust with the Dart original as fallback: SSE
+  stream decoding, speech sanitizing, MEDIA tag candidates, Mermaid
+  parsing, deeplink parsing, slash suggestion ranking, bot profile
+  slugs, canonical wire pieces, bounded gateway decisions, embed
+  detection, legacy background classification, workspace path and git
+  validators, delivered-file index bounding, and config backup
+  PBKDF2 key derivation (same iteration count).
+
+### Fixed
+- `sandbox:` file links open as delivered files; other schemes stay inert.
+- Chat links open http, https, mailto and tel only.
+- Thinking slider no longer breaks when dragged to either end.
+
 ## [1.0.0] - 2026-12-08
 
 Hermes Prime initial release `1.0.0+6011` (tag `v1.0.0-rust.1`), based on
