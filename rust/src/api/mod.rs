@@ -158,3 +158,4 @@ pub mod slash_voice;
 pub mod speech_live;
 pub mod speaker_connector;
 pub mod history_presentation;
+pub mod conversation_wake;

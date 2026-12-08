@@ -43,6 +43,7 @@ import 'api/composer_snippet.dart';
 import 'api/config_backup_io.dart';
 import 'api/connection_model.dart';
 import 'api/context_status.dart';
+import 'api/conversation_wake.dart';
 import 'api/cron_prompt.dart';
 import 'api/cron_schedule.dart';
 import 'api/deeplink.dart';
