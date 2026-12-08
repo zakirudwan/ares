@@ -142,6 +142,7 @@ import 'api/slash_exec.dart';
 import 'api/slash_voice.dart';
 import 'api/slug.dart';
 import 'api/space_keepawake.dart';
+import 'api/speaker_connector.dart';
 import 'api/speech.dart';
 import 'api/speech_live.dart';
 import 'api/sse.dart';

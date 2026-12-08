@@ -8,6 +8,18 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'connection_manager.dart';
 import 'turn_notification_service.dart';
 
+import '../../src/rust/api/speaker_connector.dart' as rust_sc;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int? _sc(int Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Native state of this phone's hermes-mobile-app-connector push pairing.
 @immutable
 class ConnectorPushState {
@@ -52,25 +64,39 @@ class ConnectorPushState {
   final int received;
   final int shown;
 
-  bool get hasEndpoint => endpoint != null && p256dh != null && auth != null;
+  bool get hasEndpoint =>
+      (_sc(
+            () => rust_sc.pushHasEndpointCode(
+              endpoint: endpoint != null,
+              p256Dh: p256dh != null,
+              auth: auth != null,
+            ),
+          ) ??
+          ((endpoint != null && p256dh != null && auth != null) ? 1 : 0)) ==
+      1;
 
   // Value equality: refresh() re-reads native status constantly; an unchanged
   // status must not notify listeners (a new-but-equal object did, and the
   // settings card's listener restarted its refresh forever).
   @override
-  bool operator ==(Object other) =>
-      other is ConnectorPushState &&
-      other.deviceId == deviceId &&
-      other.endpoint == endpoint &&
-      other.p256dh == p256dh &&
-      other.auth == auth &&
-      other.installId == installId &&
-      other.connectionId == connectionId &&
-      other.paired == paired &&
-      other.registering == registering &&
-      other.lastError == lastError &&
-      other.received == received &&
-      other.shown == shown;
+  bool operator ==(Object other) {
+    if (other is! ConnectorPushState) return false;
+    final fields = [
+      other.deviceId == deviceId,
+      other.endpoint == endpoint,
+      other.p256dh == p256dh,
+      other.auth == auth,
+      other.installId == installId,
+      other.connectionId == connectionId,
+      other.paired == paired,
+      other.registering == registering,
+      other.lastError == lastError,
+      other.received == received,
+      other.shown == shown,
+    ];
+    final code = _sc(() => rust_sc.pushStateEqualCode(fieldEq: fields));
+    return code != null && code >= 0 ? code == 1 : fields.every((eq) => eq);
+  }
 
   @override
   int get hashCode => Object.hash(
@@ -90,7 +116,14 @@ class ConnectorPushState {
   /// Server push owns reply alerts for this connection; Ares's own reply
   /// notifications stand down so the user does not get two.
   bool deliversRepliesFor(String connectionId) =>
-      paired && this.connectionId == connectionId;
+      (_sc(
+            () => rust_sc.pushDeliversCode(
+              paired: paired,
+              sameConnection: this.connectionId == connectionId,
+            ),
+          ) ??
+          ((paired && this.connectionId == connectionId) ? 1 : 0)) ==
+      1;
 }
 
 class ConnectorPairingException implements Exception {
@@ -128,11 +161,27 @@ class ConnectorPush {
   /// Registers the native change listener and drains a connector tap that
   /// launched or resumed the app. Safe to call repeatedly.
   Future<void> initialize() async {
-    if (defaultTargetPlatform != TargetPlatform.android) return;
-    if (!_initialized) {
+    final initCode =
+        _sc(
+          () => rust_sc.pushInitCode(
+            platform: defaultTargetPlatform.index,
+            initialized: _initialized,
+          ),
+        ) ??
+        (defaultTargetPlatform != TargetPlatform.android
+            ? 0
+            : (_initialized ? 2 : 1));
+    if (initCode == 0) return;
+    if (initCode == 1) {
       _initialized = true;
       _channel.setMethodCallHandler((call) async {
-        if (call.method == 'changed') {
+        if ((_sc(
+                  () => rust_sc.pushChangedCode(
+                    isChanged: call.method == 'changed',
+                  ),
+                ) ??
+                (call.method == 'changed' ? 1 : 0)) ==
+            1) {
           await refresh();
           await _drainTap();
         }
@@ -157,12 +206,20 @@ class ConnectorPush {
   Future<void> _drainTap() async {
     try {
       final tap = await _channel.invokeMethod<String>('takeTap');
-      if (tap == null || tap.isEmpty) return;
+      final tapCode =
+          _sc(
+            () => rust_sc.pushTapCode(
+              hasTap: tap != null,
+              tapEmpty: tap?.isEmpty ?? false,
+            ),
+          ) ??
+          ((tap != null && tap.isNotEmpty) ? 1 : 0);
+      if (tapCode == 0) return;
       notificationResponseHandler?.call(
         NotificationResponse(
           notificationResponseType:
               NotificationResponseType.selectedNotification,
-          payload: tap,
+          payload: tap!,
         ),
       );
     } on MissingPluginException {
@@ -186,15 +243,25 @@ class ConnectorPush {
       queryParameters: query,
       timeout: const Duration(seconds: 15),
     );
-    if (res.statusCode == 404) {
+    final httpCode =
+        _sc(
+          () => rust_sc.pushHttpCode(
+            status: res.statusCode,
+            isRelay: endpoint.startsWith('plugins/$relayPlugin'),
+          ),
+        ) ??
+        (res.statusCode == 404
+            ? (endpoint.startsWith('plugins/$relayPlugin') ? 1 : 2)
+            : (res.statusCode < 200 || res.statusCode >= 300 ? 3 : 0));
+    if (httpCode == 1 || httpCode == 2) {
       throw ConnectorPairingException(
-        endpoint.startsWith('plugins/$relayPlugin')
+        httpCode == 1
             ? 'The Ares push relay is not installed on the server '
                   '(server/ares-push-relay/install.sh).'
             : 'hermes-mobile-app-connector is not installed on the server.',
       );
     }
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    if (httpCode == 3) {
       String detail = 'HTTP ${res.statusCode}';
       try {
         final decoded = jsonDecode(res.body);
@@ -229,14 +296,25 @@ class ConnectorPush {
   }) async {
     final query = profile == null ? null : {'profile': profile};
     final relay = await _json(dashboard, 'GET', 'plugins/$relayPlugin/status');
-    if (relay['relay_running'] != true) {
+    final vapid = relay['vapid_public_key'] as String?;
+    final relayUrl = relay['relay_url'] as String?;
+    final relayCode =
+        _sc(
+          () => rust_sc.pushRelayCode(
+            running: relay['relay_running'] == true,
+            hasVapid: vapid != null,
+            hasRelayUrl: relayUrl != null,
+          ),
+        ) ??
+        (relay['relay_running'] != true
+            ? 1
+            : (vapid == null || relayUrl == null ? 2 : 0));
+    if (relayCode == 1) {
       throw ConnectorPairingException(
         'The Ares push relay service is not running on the server.',
       );
     }
-    final vapid = relay['vapid_public_key'] as String?;
-    final relayUrl = relay['relay_url'] as String?;
-    if (vapid == null || relayUrl == null) {
+    if (relayCode == 2) {
       throw ConnectorPairingException('The relay did not report its keys.');
     }
 
@@ -244,10 +322,16 @@ class ConnectorPush {
     try {
       await _channel.invokeMethod('register', {'vapid': vapid});
     } on PlatformException catch (e) {
-      throw ConnectorPairingException(switch (e.code) {
-        'push_transport_unavailable' =>
-          'No push distributor is available on this phone.',
-        'push_transport_choice' =>
+      final registerCode =
+          _sc(() => rust_sc.pushRegisterErrorCode(code: e.code)) ??
+          switch (e.code) {
+            'push_transport_unavailable' => 0,
+            'push_transport_choice' => 1,
+            _ => 2,
+          };
+      throw ConnectorPairingException(switch (registerCode) {
+        0 => 'No push distributor is available on this phone.',
+        1 =>
           'Several push distributors are installed; choose one in '
               'Notifications first.',
         _ => e.message ?? e.code,
@@ -255,11 +339,28 @@ class ConnectorPush {
     }
     final deadline = DateTime.now().add(endpointTimeout);
     var current = await refresh();
-    while (!current.hasEndpoint) {
-      if (current.lastError != null && !current.registering) {
+    while (true) {
+      final pollCode =
+          _sc(
+            () => rust_sc.pushPollCode(
+              hasEndpoint: current.hasEndpoint,
+              hasError: current.lastError != null,
+              registering: current.registering,
+              pastDeadline: DateTime.now().isAfter(deadline),
+            ),
+          ) ??
+          (current.hasEndpoint
+              ? 0
+              : (current.lastError != null && !current.registering)
+              ? 1
+              : DateTime.now().isAfter(deadline)
+              ? 2
+              : 3);
+      if (pollCode == 0) break;
+      if (pollCode == 1) {
         throw ConnectorPairingException(current.lastError!);
       }
-      if (DateTime.now().isAfter(deadline)) {
+      if (pollCode == 2) {
         throw ConnectorPairingException(
           'The push distributor did not return an endpoint in time.',
         );
@@ -278,7 +379,15 @@ class ConnectorPush {
     );
     final installId = pairing['install_id'] as String?;
     final previewKey = pairing['preview_key'] as String?;
-    if (installId == null || previewKey == null) {
+    final pairingCode =
+        _sc(
+          () => rust_sc.pushPairingCode(
+            hasInstall: installId != null,
+            hasPreview: previewKey != null,
+          ),
+        ) ??
+        ((installId != null && previewKey != null) ? 1 : 0);
+    if (pairingCode == 0) {
       throw ConnectorPairingException(
         'The connector did not return an install id and preview key.',
       );
@@ -312,10 +421,18 @@ class ConnectorPush {
   /// place: another phone may share the same install key.
   Future<ConnectorPushState> unpair({DashboardClient? dashboard}) async {
     final deviceId = state.value.deviceId;
-    if (dashboard != null && deviceId != null) {
+    final unpairCode =
+        _sc(
+          () => rust_sc.pushUnpairCode(
+            hasDashboard: dashboard != null,
+            hasDevice: deviceId != null,
+          ),
+        ) ??
+        ((dashboard != null && deviceId != null) ? 1 : 0);
+    if (unpairCode == 1) {
       try {
         await _json(
-          dashboard,
+          dashboard!,
           'DELETE',
           'plugins/$relayPlugin/devices/$deviceId',
         );
