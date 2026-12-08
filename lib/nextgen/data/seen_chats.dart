@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/models/session.dart';
+import '../../src/rust/api/seen_chats.dart' as rust_seen;
 
 /// Timestamps from the gateway and this phone's clock round differently.
 const double _slackSeconds = 1.0;
@@ -36,6 +37,10 @@ const _machineSources = {
 /// A chat from a messaging platform or bridge (Telegram, Discord...), read
 /// where it came in, so its activity alone doesn't make it unread here.
 bool ngIsExternalSource(String source) {
+  try {
+    final code = rust_seen.seenExternalSourceCode(source: source);
+    if (code >= 0) return code == 1;
+  } catch (_) {}
   final id = source.trim().toLowerCase();
   return id.isNotEmpty &&
       id != 'unknown' &&
@@ -72,6 +77,20 @@ class NgSeenChats {
   /// The gateway's watermark wins over a local look when it keeps one; with
   /// none, activity after the last look here counts as new.
   bool isUnread(Session s) {
+    try {
+      return rust_seen.seenUnreadCode(
+            markedUnread: markedUnread.contains(s.id),
+            lastActive: s.lastActive,
+            startedAt: s.startedAt,
+            lastReadAt: s.lastReadAt,
+            looked: chats[s.id],
+            since: since,
+            unread: s.unread,
+            external_: ngIsExternalSource(s.source),
+            leftRunning: leftRunning.contains(s.id),
+          ) ==
+          1;
+    } catch (_) {}
     if (markedUnread.contains(s.id)) return true;
     final activity = s.lastActive > 0 ? s.lastActive : s.startedAt;
     final shared = s.lastReadAt;
@@ -173,6 +192,19 @@ class NgSeenStore {
 
   void _trim() {
     if (chats.chats.length <= _maxChats) return;
+    try {
+      final keys = chats.chats.keys.toList();
+      final plan = rust_seen.seenTrimPlan(
+        values: [for (final k in keys) chats.chats[k]!],
+        max: _maxChats,
+      );
+      if (plan.isEmpty || plan.first >= 0) {
+        for (final i in plan) {
+          chats.chats.remove(keys[i]);
+        }
+        return;
+      }
+    } catch (_) {}
     final oldest = chats.chats.entries.toList()
       ..sort((a, b) => a.value.compareTo(b.value));
     for (final e in oldest.take(chats.chats.length - _maxChats)) {

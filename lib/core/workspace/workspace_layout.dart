@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../src/rust/api/workspace_layout.dart' as rust_layout;
+
 /// References contain exact storage IDs, never URLs, tokens or transcripts.
 /// Pages are keyed by contribution and chat so two sessions cannot share a PTY.
 typedef PaneRef = ({String sessionId, String page});
@@ -8,8 +10,16 @@ PaneRef chatPane(String sessionId) => (sessionId: sessionId, page: '');
 // Reserved local-only, unbound slots. Registry IDs cannot start with a colon.
 const firstWorkspaceSlot = (sessionId: '', page: ':choose-first');
 const secondWorkspaceSlot = (sessionId: '', page: ':choose-second');
-bool isWorkspaceSlot(PaneRef ref) =>
-    ref == firstWorkspaceSlot || ref == secondWorkspaceSlot;
+bool isWorkspaceSlot(PaneRef ref) {
+  try {
+    return rust_layout.workspaceSlotCode(
+          sessionId: ref.sessionId,
+          page: ref.page,
+        ) >
+        0;
+  } catch (_) {}
+  return ref == firstWorkspaceSlot || ref == secondWorkspaceSlot;
+}
 
 class WorkspaceLayout {
   static const maxTabs = 16;
@@ -91,19 +101,41 @@ class WorkspaceLayout {
   void cycle(int delta) {
     if (tabs.isEmpty) return;
     final i = primary == null ? -1 : tabs.indexOf(primary!);
+    try {
+      final target = rust_layout.workspaceCycleIndex(
+        current: i,
+        delta: delta,
+        len: tabs.length,
+      );
+      if (target >= 0) {
+        open(tabs[target]);
+        return;
+      }
+    } catch (_) {}
     open(tabs[(i + delta) % tabs.length]);
   }
 
   void move(PaneRef pane, int delta) {
     final i = tabs.indexOf(pane);
-    if (i < 0 || i + delta < 0 || i + delta >= tabs.length) return;
+    int target;
+    try {
+      target = rust_layout.workspaceMoveTarget(
+        index: i,
+        delta: delta,
+        len: tabs.length,
+      );
+    } catch (_) {
+      target = i < 0 || i + delta < 0 || i + delta >= tabs.length
+          ? -1
+          : i + delta;
+    }
+    if (target < 0) return;
     tabs.removeAt(i);
-    tabs.insert(i + delta, pane);
+    tabs.insert(target, pane);
   }
 
   bool save(String name) {
-    if (name.trim().isEmpty ||
-        name.length > 64 ||
+    if (!_saveNameOk(name) ||
         (!saved.containsKey(name) && saved.length >= maxLayouts)) {
       return false;
     }
@@ -125,16 +157,35 @@ class WorkspaceLayout {
     if (closed.length > maxTabs) closed.removeRange(0, closed.length - maxTabs);
   }
 
+  static bool _saveNameOk(String name) {
+    try {
+      final code = rust_layout.workspaceSaveNameCode(name: name);
+      if (code >= 0) return code == 1;
+    } catch (_) {}
+    return name.trim().isNotEmpty && name.length <= 64;
+  }
+
   static List<String>? _ref(PaneRef? p) =>
       p == null ? null : [p.sessionId, p.page];
   static PaneRef? _read(Object? raw) => switch (raw) {
     [final String id, final String page]
-        when (id.isNotEmpty || page.isNotEmpty) &&
-            id.length <= 512 &&
-            page.length <= 96 =>
+        when _refOk(id, page) =>
       (sessionId: id, page: page),
     _ => null,
   };
+  static bool _refOk(String id, String page) {
+    try {
+      return rust_layout.workspaceRefCode(
+            idLen: id.length,
+            pageLen: page.length,
+          ) ==
+          1;
+    } catch (_) {}
+    return (id.isNotEmpty || page.isNotEmpty) &&
+        id.length <= 512 &&
+        page.length <= 96;
+  }
+
   static List<PaneRef> _list(Object? raw) =>
       raw is List ? raw.take(maxTabs).map(_read).nonNulls.toSet().toList() : [];
 
@@ -156,11 +207,17 @@ class WorkspaceLayout {
       secondary = null;
     }
     stacked = value['stacked'] == true;
-    percent = switch (value['percent']) {
-      40 => 40,
-      60 => 60,
-      _ => 50,
-    };
+    try {
+      percent = rust_layout.workspacePercentCode(
+        percent: value['percent'] is int ? value['percent'] as int : -1,
+      );
+    } catch (_) {
+      percent = switch (value['percent']) {
+        40 => 40,
+        60 => 60,
+        _ => 50,
+      };
+    }
   }
 
   String encode() => jsonEncode({
@@ -185,7 +242,7 @@ class WorkspaceLayout {
           if (e.key is! String || e.value is! Map) continue;
           final clean = WorkspaceLayout().._apply(e.value as Map);
           final name = e.key as String;
-          if (name.trim().isNotEmpty && name.length <= 64) {
+          if (_saveNameOk(name)) {
             state.saved[name] = clean._snapshot();
           }
         }
