@@ -24,12 +24,30 @@ extension ManagedSshWorkspace on WorkspaceTarget {
       _fail(WorkspaceFailure.invalid);
     }
     return _fleetList<ManagedSshHost>(
-      (raw['connections'] as List)
-          .where((r) => r is Map && r['kind'] == 'ssh')
-          .toList(),
+      (raw['connections'] as List).where((r) {
+        if (r is! Map) return false;
+        try {
+          return rust_ssh.managedSshKindCode(
+                kind: r['kind'] is String ? r['kind'] as String : '',
+              ) ==
+              1;
+        } catch (_) {
+          return r['kind'] == 'ssh';
+        }
+      }).toList(),
       (r) {
-        final port = r['port'] ?? 22;
-        if (port is! int || port < 1 || port > 65535) {
+        final rawPort = r['port'] ?? 22;
+        int port;
+        try {
+          port = rust_ssh.managedSshPortCode(
+            port: rawPort is int ? (rawPort > 65535 ? 65536 : rawPort) : -1,
+          );
+        } catch (_) {
+          port = rawPort is int && rawPort >= 1 && rawPort <= 65535
+              ? rawPort
+              : -1;
+        }
+        if (port < 0) {
           _fail(WorkspaceFailure.invalid);
         }
         return (
@@ -47,7 +65,13 @@ extension ManagedSshWorkspace on WorkspaceTarget {
     ManagedSshHost row, {
     String method = 'GET',
   }) => _withOwner(() async {
-    if (!const {'GET', 'POST', 'DELETE'}.contains(method)) {
+    bool methodOk;
+    try {
+      methodOk = rust_ssh.managedSshMethodCode(method: method) >= 0;
+    } catch (_) {
+      methodOk = const {'GET', 'POST', 'DELETE'}.contains(method);
+    }
+    if (!methodOk) {
       _fail(WorkspaceFailure.invalid);
     }
     // Re-read after confirmation. An edited host/port/id must not inherit consent.
@@ -78,8 +102,16 @@ extension ManagedSshWorkspace on WorkspaceTarget {
     final data = raw;
     int port(String key) {
       final p = data[key];
-      if (p is! int || p < 1 || p > 65535) _fail(WorkspaceFailure.invalid);
-      return p;
+      int code;
+      try {
+        code = rust_ssh.managedSshPortCode(
+          port: p is int ? (p > 65535 ? 65536 : p) : -1,
+        );
+      } catch (_) {
+        code = p is int && p >= 1 && p <= 65535 ? p : -1;
+      }
+      if (code < 0) _fail(WorkspaceFailure.invalid);
+      return code;
     }
 
     return (
