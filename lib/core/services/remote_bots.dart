@@ -231,6 +231,22 @@ final botProfileIdPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
 /// (lowercase, anything outside `a-z0-9_-` to `-`, no `-` at either end);
 /// at most 64 characters, cut at a token boundary.
 String botProfileSlug(String value) {
+  // Rust port (`rust/src/api/slug.rs`, same Desktop grammar); the Dart
+  // original below stays as fallback when the native library is absent.
+  try {
+    return rust_slug.botProfileSlug(value: value);
+  } catch (_) {
+    if (!_rustSlugInitStarted) {
+      _rustSlugInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+  }
+  return _botProfileSlugDart(value);
+}
+
+bool _rustSlugInitStarted = false;
+
+String _botProfileSlugDart(String value) {
   final folded = unorm
       .nfc(value)
       .replaceAllMapped(_letterOrDigit, (match) {

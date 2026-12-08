@@ -5,5 +5,6 @@ pub mod media;
 pub mod mermaid;
 pub mod redaction;
 pub mod slash;
+pub mod slug;
 pub mod speech;
 pub mod sse;

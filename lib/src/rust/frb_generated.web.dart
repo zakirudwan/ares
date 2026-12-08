@@ -13,6 +13,7 @@ import 'api/media.dart';
 import 'api/mermaid.dart';
 import 'api/redaction.dart';
 import 'api/slash.dart';
+import 'api/slug.dart';
 import 'api/speech.dart';
 import 'api/sse.dart';
 import 'dart:async';
