@@ -1,6 +1,16 @@
 import 'dart:async';
 
+import '../../src/rust/api/push_root_scan.dart' as rust_scan;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'connection_manager.dart';
+
+bool _rustScanInitStarted = false;
+
+void _rustScanFallbackInit() {
+  if (_rustScanInitStarted) return;
+  _rustScanInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 typedef SessionScanProgress = void Function(List<Session> sessions);
 
@@ -20,9 +30,24 @@ class SharedSessionScan {
     SessionScanProgress? onProgress,
     void Function(int revision)? onRevision,
   }) async {
-    if (isClosed) throw StateError('Session browser is closed');
     var flight = _current;
-    if (flight == null || flight.revision != _revision) {
+    int? flightCode;
+    try {
+      flightCode = rust_scan.scanFlightCode(
+        closed: isClosed,
+        hasCurrent: flight != null,
+        flightRevision: (flight?.revision ?? 0).toDouble(),
+        revision: _revision.toDouble(),
+      );
+    } catch (_) {
+      _rustScanFallbackInit();
+    }
+    if (flightCode != null ? flightCode == -1 : isClosed) {
+      throw StateError('Session browser is closed');
+    }
+    if (flightCode != null
+        ? flightCode == 1
+        : flight == null || flight.revision != _revision) {
       flight = _SessionScanFlight(++_revision);
       final started = flight;
       _current = started;
@@ -41,25 +66,38 @@ class SharedSessionScan {
             if (identical(_current, started)) _current = null;
           });
     }
+    final activeFlight = flight!;
     try {
       // A subscriber inherits the physical read's revision, before any replay.
       // Joining an old read must never promote its cache-write authority.
-      onRevision?.call(flight.revision);
+      onRevision?.call(activeFlight.revision);
       if (onProgress != null) {
-        flight.listeners.add(onProgress);
-        if (flight.progress case final previous?) onProgress(previous);
+        activeFlight.listeners.add(onProgress);
+        if (activeFlight.progress case final previous?) onProgress(previous);
       }
-      final rows = await flight.result;
+      final rows = await activeFlight.result;
       if (isClosed) throw StateError('Session browser is closed');
       return rows;
     } finally {
-      if (onProgress != null) flight.listeners.remove(onProgress);
+      if (onProgress != null) activeFlight.listeners.remove(onProgress);
     }
   }
 
   void invalidate() => _revision++;
 
-  bool isCurrent(int revision) => !isClosed && revision == _revision;
+  bool isCurrent(int revision) {
+    try {
+      return rust_scan.scanIsCurrentCode(
+            closed: isClosed,
+            revision: revision.toDouble(),
+            currentRevision: _revision.toDouble(),
+          ) ==
+          1;
+    } catch (_) {
+      _rustScanFallbackInit();
+      return !isClosed && revision == _revision;
+    }
+  }
 
   void close() {
     _closed = true;
@@ -129,15 +167,33 @@ class SessionBrowserLoader {
       final pinsOnPage = page.sessions
           .where((session) => session.pinned)
           .length;
-      if (pinsOnPage > pinBound) pinBound = pinsOnPage;
-      // Stock appends pins beyond limit and can report has_more=false when
-      // pins occupy the base window. Repeated all-pin windows are not EOF.
-      if (newRows == 0) {
-        zeroNewPages++;
-        final required = pinBound == 0 ? 1 : pinBound ~/ pageSize + 1;
-        if (zeroNewPages >= required) break;
+      List<int>? pagePlan;
+      try {
+        pagePlan = rust_scan.scanPagePlan(
+          newRows: newRows,
+          pinsOnPage: pinsOnPage,
+          pinBound: pinBound,
+          zeroNewPages: zeroNewPages,
+          pageSize: pageSize,
+        );
+      } catch (_) {
+        _rustScanFallbackInit();
+      }
+      if (pagePlan != null) {
+        pinBound = pagePlan[1];
+        zeroNewPages = pagePlan[2];
+        if (pagePlan[0] == 1) break;
       } else {
-        zeroNewPages = 0;
+        if (pinsOnPage > pinBound) pinBound = pinsOnPage;
+        // Stock appends pins beyond limit and can report has_more=false when
+        // pins occupy the base window. Repeated all-pin windows are not EOF.
+        if (newRows == 0) {
+          zeroNewPages++;
+          final required = pinBound == 0 ? 1 : pinBound ~/ pageSize + 1;
+          if (zeroNewPages >= required) break;
+        } else {
+          zeroNewPages = 0;
+        }
       }
       offset += pageSize;
     }

@@ -1,7 +1,18 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/push_root_scan.dart' as rust_root;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
+
 import 'server_profile_switcher.dart';
+
+bool _rustRootInitStarted = false;
+
+void _rustRootFallbackInit() {
+  if (_rustRootInitStarted) return;
+  _rustRootInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 /// Why a typed Projects-root path was refused.
 ///
@@ -101,6 +112,26 @@ class ProjectsRootPreference {
   /// Accepts only absolute POSIX paths: duplicate and trailing slashes are
   /// collapsed, everything else is refused with a reason.
   static ProjectsRootValidation validate(String raw) {
+    try {
+      final plan = rust_root.projectsRootValidatePlan(raw: raw);
+      switch (plan.first) {
+        case '0':
+          return const ProjectsRootValidation.invalid(ProjectsRootIssue.empty);
+        case '1':
+          return const ProjectsRootValidation.invalid(
+            ProjectsRootIssue.notAbsolute,
+          );
+        case '2':
+          return const ProjectsRootValidation.invalid(
+            ProjectsRootIssue.unsafeSegments,
+          );
+        case '3':
+          return ProjectsRootValidation.valid(plan[1]);
+      }
+      throw StateError('decline');
+    } catch (_) {
+      _rustRootFallbackInit();
+    }
     final trimmed = raw.trim();
     if (trimmed.isEmpty) {
       return const ProjectsRootValidation.invalid(ProjectsRootIssue.empty);
@@ -148,6 +179,12 @@ class ProjectsRootPreference {
 
   /// Namespaces keys by connection so identical hosts across profiles cannot
   /// collide, without writing gateway URLs into preference key names.
-  static String _key(String connectionIdentity) =>
-      '$_prefix.${Uri.encodeComponent(connectionIdentity)}.path';
+  static String _key(String connectionIdentity) {
+    try {
+      return rust_root.projectsRootKey(identity: connectionIdentity);
+    } catch (_) {
+      _rustRootFallbackInit();
+      return '$_prefix.${Uri.encodeComponent(connectionIdentity)}.path';
+    }
+  }
 }
