@@ -113,9 +113,43 @@ jobs:
         id: test
         continue-on-error: true
         run: |
-          set -o pipefail
-          flutter test --no-pub -j1 --timeout=90s --total-shards=8 --shard-index=${{ matrix.shard }} --exclude-tags perf --reporter=expanded 2>&1 | tee test_output.txt
-          if [ "${{ matrix.shard }}" = "0" ]; then flutter test --no-pub -j1 --timeout=90s --reporter=expanded test/delivered_files_perf_test.dart test/transcript_redaction_gateway_test.dart 2>&1 | tee -a test_output.txt; fi
+          # Chunked invocations: one long flutter test process accumulates
+          # compiled kernel for every file (frb_generated alone is 1.4 MB)
+          # until the runner kills it (exit 143, first seen d6c02df).
+          # Fresh process per chunk bounds memory; every file runs once.
+          python3 - <<'PYEOF'
+          import glob, subprocess, sys
+          shard = ${{ matrix.shard }}
+          perf = {"test/delivered_files_perf_test.dart",
+                  "test/transcript_redaction_gateway_test.dart"}
+          files = [f for i, f in enumerate(sorted(glob.glob("test/*_test.dart")))
+                   if i % 8 == shard and f not in perf]
+          failed = 0
+          with open("test_output.txt", "w") as log:
+              for start in range(0, len(files), 6):
+                  chunk = files[start:start + 6]
+                  print(f"chunk {start // 6}: {chunk}", flush=True)
+                  proc = subprocess.run(
+                      ["flutter", "test", "--no-pub", "-j1", "--timeout=90s",
+                       "--exclude-tags", "perf", "--reporter=expanded", *chunk],
+                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                  log.write(proc.stdout)
+                  log.flush()
+                  print(proc.stdout[-2000:], flush=True)
+                  if proc.returncode != 0:
+                      failed = proc.returncode
+                      print(f"chunk failed rc={proc.returncode}: {chunk}", flush=True)
+              if shard == 0:
+                  proc = subprocess.run(
+                      ["flutter", "test", "--no-pub", "-j1", "--timeout=90s",
+                       "--reporter=expanded", *sorted(perf)],
+                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                  log.write(proc.stdout)
+                  print(proc.stdout[-2000:], flush=True)
+                  if proc.returncode != 0:
+                      failed = proc.returncode
+          sys.exit(failed)
+          PYEOF
 
       - name: Run Play distribution tests
         if: matrix.shard == 0
