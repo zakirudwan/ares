@@ -1,5 +1,16 @@
 import 'package:flutter/foundation.dart';
 
+import '../../src/rust/api/slash_catalog.dart' as rust_slash_catalog;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustSlashCatalogInitStarted = false;
+
+void _rustSlashCatalogFallbackInit() {
+  if (_rustSlashCatalogInitStarted) return;
+  _rustSlashCatalogInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
 /// One slash command advertised by the gateway's `commands.catalog` RPC.
 class SlashCommand {
   const SlashCommand({
@@ -102,6 +113,23 @@ class SlashCommandCatalog {
   final Set<String> executable;
 
   String canonicalName(String name) {
+    try {
+      final bare = _canonicalName(name) ?? '';
+      final plan = rust_slash_catalog.slashCanonicalResolvePlan(
+        name: name,
+        alias: _aliases[bare],
+      );
+      if (plan.length == 1 && plan.first.isNotEmpty) return plan.first;
+      if (plan.length == 1 && bare.isEmpty && !_aliases.containsKey(bare)) {
+        return '';
+      }
+    } catch (_) {
+      _rustSlashCatalogFallbackInit();
+    }
+    return _canonicalNameDart(name);
+  }
+
+  String _canonicalNameDart(String name) {
     final bare = _canonicalName(name) ?? '';
     return _aliases[bare]?.toLowerCase() ?? bare;
   }
@@ -273,7 +301,21 @@ class SlashCommandCatalog {
       final key = _canonicalName(entry.key);
       if (key == null) continue;
       final value = entry.value;
-      final mode = value is Map ? _text(value['argument_mode']) : '';
+      final rawMode = value is Map ? value['argument_mode'] : null;
+      var mode = '';
+      var resolved = false;
+      try {
+        final code = rust_slash_catalog.slashArgumentModeCode(
+          value: rawMode is String ? rawMode : null,
+        );
+        if (code >= 0) {
+          mode = const ['', 'options', 'text', 'mixed'][code];
+          resolved = true;
+        }
+      } catch (_) {
+        _rustSlashCatalogFallbackInit();
+      }
+      if (!resolved) mode = _text(rawMode);
       if (const {'options', 'text', 'mixed'}.contains(mode)) {
         modes[key] = mode;
       }
@@ -318,6 +360,19 @@ class SlashCommandCatalog {
   /// Canonical names are bare tokens. A gateway that echoes `/help` is
   /// normalised to `help`; anything with whitespace is not a command.
   static String? _bareName(Object? value) {
+    if (value is String) {
+      try {
+        final plan = rust_slash_catalog.slashBareNamePlan(value: value);
+        if (plan.isEmpty) return null;
+        if (plan.first.isNotEmpty) return plan.first;
+      } catch (_) {
+        _rustSlashCatalogFallbackInit();
+      }
+    }
+    return _bareNameDart(value);
+  }
+
+  static String? _bareNameDart(Object? value) {
     if (value is! String) return null;
     var name = value.trim();
     while (name.startsWith('/')) {
@@ -327,10 +382,32 @@ class SlashCommandCatalog {
     return name;
   }
 
-  static String? _canonicalName(Object? value) =>
-      _bareName(value)?.toLowerCase();
+  static String? _canonicalName(Object? value) {
+    if (value is String) {
+      try {
+        final plan = rust_slash_catalog.slashCanonicalNamePlan(value: value);
+        if (plan.isEmpty) return null;
+        if (plan.first.isNotEmpty) return plan.first;
+      } catch (_) {
+        _rustSlashCatalogFallbackInit();
+      }
+    }
+    return _bareName(value)?.toLowerCase();
+  }
 
   static String _text(Object? value) {
+    if (value is String) {
+      try {
+        final plan = rust_slash_catalog.slashTextPlan(value: value);
+        if (plan.length == 2) return plan[1];
+      } catch (_) {
+        _rustSlashCatalogFallbackInit();
+      }
+    }
+    return _textDart(value);
+  }
+
+  static String _textDart(Object? value) {
     if (value is! String) return '';
     return value.replaceAll('\u0000', '').trim();
   }
@@ -457,6 +534,39 @@ class SlashCommandResult {
   bool get isPrefill => kind == SlashCommandResultKind.prefill;
 
   static SlashCommandResult fromResult(Object? result) {
+    if (result is Map) {
+      String? field(String key) {
+        final value = result[key];
+        return value is String ? value : null;
+      }
+
+      try {
+        final plan = rust_slash_catalog.slashResultPlan(
+          output: field('output'),
+          warning: field('warning'),
+          kind: field('type'),
+          message: field('message'),
+          display: field('display'),
+          notice: field('notice'),
+          target: field('target'),
+        );
+        if (plan.length == 5) {
+          return SlashCommandResult._(
+            SlashCommandResultKind.values[int.parse(plan[0])],
+            plan[1],
+            display: plan[2],
+            notice: plan[3],
+            aliasTarget: plan[4],
+          );
+        }
+      } catch (_) {
+        _rustSlashCatalogFallbackInit();
+      }
+    }
+    return _fromResultDart(result);
+  }
+
+  static SlashCommandResult _fromResultDart(Object? result) {
     if (result is! Map) return const SlashCommandResult.exec('');
     final output = _resultText(result['output']);
     final warning = _resultText(result['warning']);
@@ -529,6 +639,18 @@ class SlashCommandResult {
   }
 
   static String _resultText(Object? value) {
+    if (value is String) {
+      try {
+        final plan = rust_slash_catalog.slashResultTextPlan(value: value);
+        if (plan.length == 2) return plan[1];
+      } catch (_) {
+        _rustSlashCatalogFallbackInit();
+      }
+    }
+    return _resultTextDart(value);
+  }
+
+  static String _resultTextDart(Object? value) {
     if (value is! String) return '';
     return value.replaceAll('\u0000', '').trimRight();
   }
@@ -549,7 +671,17 @@ class SlashCommandNotice {
   final String output;
   final int observedAt;
 
-  String get identity => '$command|$observedAt';
+  String get identity {
+    try {
+      return rust_slash_catalog.slashNoticeIdentity(
+        command: command,
+        observedAt: observedAt,
+      );
+    } catch (_) {
+      _rustSlashCatalogFallbackInit();
+    }
+    return '$command|$observedAt';
+  }
 }
 
 /// The narrow gateway surface the slash-command feature needs.

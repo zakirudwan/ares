@@ -111,6 +111,7 @@ import 'api/session_sort.dart';
 import 'api/session_sources.dart';
 import 'api/shortcuts.dart';
 import 'api/slash.dart';
+import 'api/slash_catalog.dart';
 import 'api/slash_exec.dart';
 import 'api/slug.dart';
 import 'api/speech.dart';

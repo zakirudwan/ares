@@ -122,3 +122,4 @@ pub mod intake_pending;
 pub mod worker_owner;
 pub mod shortcuts;
 pub mod model_search;
+pub mod slash_catalog;
