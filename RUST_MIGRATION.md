@@ -1,4 +1,4 @@
-# Migrasi Rust YurHermes (bertahap)
+# Migrasi Rust Hermes Prime (bertahap)
 
 Basis: rusty4444/ares (Ares) (Flutter/Dart). UI, state, dan network tetap Dart.
 Yang dipindah ke Rust hanya logika murni berat, satu modul sekali jalan,
@@ -49,7 +49,7 @@ verifikasi `libares_rust.so` ada di dalam APK, upload artifact
 `ares-apk-rust`. Tanpa keystore khusus APK memakai debug key: bisa
 dipasang di HP, belum siap Play Store.
 
-Push tag `v*-rust.*` (mis. `v5.1.1-rust.1`) menjalankan
+Push tag `v*-rust.*` (mis. `v5.1.1-rust.2`) menjalankan
 `.github/workflows/release-apk-rust.yml`: build yang sama lalu publish
 `ares-<tag>-arm64.apk` ke GitHub Release fork ini.
 

@@ -106,7 +106,7 @@ android {
        targetSdk = 36
        versionCode = if (parkedPlay) automotiveCodeOffset + flutter.versionCode else flutter.versionCode
        versionName = flutter.versionName
-       manifestPlaceholders["appLabel"] = if (localRuntime && !githubUpgrade) "YurHermes Local Test" else "YurHermes"
+       manifestPlaceholders["appLabel"] = if (localRuntime && !githubUpgrade) "Hermes Prime Local Test" else "Hermes Prime"
        buildConfigField("boolean", "PLAY_BUILD", playBuild.toString())
        buildConfigField("boolean", "PARKED_AUTOMOTIVE", parked.toString())
        buildConfigField("boolean", "LOCAL_RUNTIME_ENABLED", localRuntime.toString())
@@ -147,9 +147,9 @@ android {
                else -> "-dev"
            }
            manifestPlaceholders["appLabel"] = when {
-               localRuntime -> "YurHermes Local Test"
-               parkedPreview -> "YurHermes Parked"
-               else -> "YurHermes Dev"
+               localRuntime -> "Hermes Prime Local Test"
+               parkedPreview -> "Hermes Prime Parked"
+               else -> "Hermes Prime Dev"
            }
        }
        release {

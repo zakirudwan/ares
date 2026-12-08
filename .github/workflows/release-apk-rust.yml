@@ -1,6 +1,6 @@
 name: Release APK (Rust)
 
-# Tag pushes (e.g. v5.1.1-rust.1) build the arm64 APK with the Rust
+# Tag pushes (e.g. v5.1.1-rust.2) build the arm64 APK with the Rust
 # ports compiled in and publish it to a GitHub Release on this fork.
 # Branch builds live in build-apk-rust.yml and only upload artifacts.
 
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to create or update (e.g. v5.1.1-rust.1)'
+        description: 'Release tag to create or update (e.g. v5.1.1-rust.2)'
         required: true
         type: string
 
@@ -79,7 +79,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: yurhermes-apk-rust
+          name: hermes-prime-apk-rust
           path: build/app/outputs/flutter-apk/app-release.apk
 
       - name: Publish APK to GitHub Release
@@ -88,12 +88,12 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           APK=build/app/outputs/flutter-apk/app-release.apk
-          cp "$APK" "yurhermes-${TAG}-arm64.apk"
+          cp "$APK" "hermes-prime-${TAG}-arm64.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "yurhermes-${TAG}-arm64.apk" --clobber
+            gh release upload "$TAG" "hermes-prime-${TAG}-arm64.apk" --clobber
           else
-            gh release create "$TAG" "yurhermes-${TAG}-arm64.apk" \
-              --title "YurHermes ${TAG} (Rust, arm64)" \
+            gh release create "$TAG" "hermes-prime-${TAG}-arm64.apk" \
+              --title "Hermes Prime ${TAG} (Rust, arm64)" \
               --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. Signing debug key: bisa dipasang di HP, belum siap Play Store. Baseline build sebelumnya: artifact 76 MB."
           fi
           gh release view "$TAG" --json url,assets

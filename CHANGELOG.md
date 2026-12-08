@@ -23,7 +23,7 @@ The paging change it names (#284) first ships in the published 4.0.7 APKs.
 
 ## [5.1.1] - 2026-12-08
 
-YurHermes fork optimization release `5.1.1+6011` (tag `v5.1.1-rust.1`), based on
+Hermes Prime fork optimization release `5.1.1+6011` (tag `v5.1.1-rust.2`), based on
 upstream 5.1.0. MIT licence and Sam Russell attribution unchanged.
 
 ### Changed

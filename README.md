@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/icon/icon.png" alt="YurHermes app icon" width="144">
+  <img src="assets/icon/icon.png" alt="Hermes Prime app icon" width="144">
 </p>
 
-<h1 align="center">YurHermes</h1>
+<h1 align="center">Hermes Prime</h1>
 
 <p align="center">
   <strong>One Hermes Agent app on Android, iPhone, iPad, Mac and Windows.</strong><br>
