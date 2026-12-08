@@ -1,8 +1,12 @@
 import 'package:flutter/foundation.dart';
 
+import '../../src/rust/api/worker_owner.dart' as rust_worker;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'connection_manager.dart';
 import 'desktop_gateway_client.dart';
 import 'remote_workspace.dart';
+
+bool _rustOwnerInitStarted = false;
 
 /// Test seam for widget tests, whose binding blocks the real HTTP client.
 /// Production leaves this null and opens a profile-scoped gateway client.
@@ -40,7 +44,23 @@ Future<T> withProfileOwner<T>(
   final pane = gateway.workspace.pane();
   try {
     final target = await pane.bind(gateway.workspace.route());
-    if (!target.isCurrent || target.effectiveProfile != profile) {
+    var ownerMatches = target.isCurrent && target.effectiveProfile == profile;
+    try {
+      ownerMatches =
+          rust_worker.profileOwnerMatchCode(
+            isCurrent: target.isCurrent,
+            hasEffective: target.effectiveProfile != null,
+            effective: target.effectiveProfile ?? '',
+            profile: profile,
+          ) ==
+          1;
+    } catch (_) {
+      if (!_rustOwnerInitStarted) {
+        _rustOwnerInitStarted = true;
+        RustLib.init().catchError((_) {});
+      }
+    }
+    if (!ownerMatches) {
       throw const WorkspaceException(WorkspaceFailure.mismatch);
     }
     return await action(target);

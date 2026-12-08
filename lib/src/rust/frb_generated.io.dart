@@ -120,6 +120,7 @@ import 'api/voice_legal.dart';
 import 'api/voice_stop.dart';
 import 'api/wake_voice.dart';
 import 'api/whats_new.dart';
+import 'api/worker_owner.dart';
 import 'api/workspace.dart';
 import 'api/workspace_discovery.dart';
 import 'api/workspace_layout.dart';

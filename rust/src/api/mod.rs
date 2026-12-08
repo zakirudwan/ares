@@ -119,3 +119,4 @@ pub mod session_sort;
 pub mod local_pins;
 pub mod host_operations;
 pub mod intake_pending;
+pub mod worker_owner;

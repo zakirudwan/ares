@@ -29,6 +29,7 @@ import '../../src/rust/api/kanban.dart' as rust_kanban;
 import '../../src/rust/api/profile_license.dart' as rust_profile;
 import '../../src/rust/api/managed_ssh.dart' as rust_ssh;
 import '../../src/rust/api/workspace_discovery.dart' as rust_discovery;
+import '../../src/rust/api/worker_owner.dart' as rust_worker;
 import '../../src/rust/frb_generated.dart';
 
 export 'host_operations.dart';

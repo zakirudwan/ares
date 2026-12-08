@@ -1,3 +1,8 @@
+import '../../src/rust/api/worker_owner.dart' as rust_worker;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustDraftInitStarted = false;
+
 enum AttachmentDraftKind { image, genericFile }
 
 enum AttachmentDraftStatus { ready, uploading, attached, failed }
@@ -41,5 +46,15 @@ class AttachmentDraft {
     this.atlasIntakeAccepted,
   });
 
-  bool get isImage => kind == AttachmentDraftKind.image;
+  bool get isImage {
+    try {
+      return rust_worker.attachmentIsImageCode(kindIndex: kind.index) == 1;
+    } catch (_) {
+      if (!_rustDraftInitStarted) {
+        _rustDraftInitStarted = true;
+        RustLib.init().catchError((_) {});
+      }
+    }
+    return kind == AttachmentDraftKind.image;
+  }
 }

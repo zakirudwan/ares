@@ -57,13 +57,33 @@ final class WorkspaceWorker {
   final String? goal, status, _delegation;
   final bool? _accepting;
   final num? _startedAt;
-  bool get canSteer =>
-      _accepting == true && (status == 'running' || status == 'queued');
+  bool get canSteer {
+    try {
+      return rust_worker.workerCanSteerCode(
+            accepting: _accepting == null ? -1 : (_accepting == true ? 1 : 0),
+            status: status ?? '',
+          ) ==
+          1;
+    } catch (_) {
+      _rustWorkspaceFallbackInit();
+    }
+    return _accepting == true && (status == 'running' || status == 'queued');
+  }
 
   Future<WorkerSteerReceipt> steer(
     String instruction,
   ) => _parent._withOwner(() async {
-    final text = instruction.trim();
+    var text = instruction.trim();
+    try {
+      final plan = rust_worker.workerSteerTextPlan(text: instruction);
+      if (plan.first == '1') {
+        text = plan[1];
+      } else if (plan.first == '0') {
+        text = '';
+      }
+    } catch (_) {
+      _rustWorkspaceFallbackInit();
+    }
     if (text.isEmpty) _fail(WorkspaceFailure.invalid);
     if (!canSteer) _fail(WorkspaceFailure.unbound);
     // A dialog may have remained open across a child exit or ID reuse. Read
@@ -88,7 +108,21 @@ final class WorkspaceWorker {
     if (result['subagent_id'] != id || result['text'] != text) {
       _fail(WorkspaceFailure.invalid);
     }
-    return switch (result['status']) {
+    final receiptStatus = result['status'];
+    try {
+      return switch (rust_worker.workerSteerReceiptCode(
+        status: receiptStatus is String ? receiptStatus : '',
+      )) {
+        0 => WorkerSteerReceipt.queued,
+        1 => WorkerSteerReceipt.rejected,
+        _ => _fail(WorkspaceFailure.invalid),
+      };
+    } on WorkspaceException {
+      rethrow;
+    } catch (_) {
+      _rustWorkspaceFallbackInit();
+    }
+    return switch (receiptStatus) {
       'queued' => WorkerSteerReceipt.queued,
       'rejected' => WorkerSteerReceipt.rejected,
       _ => _fail(WorkspaceFailure.invalid),
@@ -108,10 +142,24 @@ extension WorkspaceWorkers on WorkspaceTarget {
         if (row is! Map) _fail(WorkspaceFailure.invalid);
         final id = _workerId(row['session_id'], ids);
         final children = row['subagents'], background = row['background'];
-        if (children is! int ||
-            children < 0 ||
-            background is! int ||
-            background < 0) {
+        var countsOk =
+            children is int &&
+            children >= 0 &&
+            background is int &&
+            background >= 0;
+        try {
+          countsOk =
+              rust_worker.workerCountsCode(
+                childrenIsInt: children is int,
+                children: children is int ? children.toDouble() : 0,
+                backgroundIsInt: background is int,
+                background: background is int ? background.toDouble() : 0,
+              ) ==
+              1;
+        } catch (_) {
+          _rustWorkspaceFallbackInit();
+        }
+        if (!countsOk) {
           _fail(WorkspaceFailure.invalid);
         }
         return WorkspaceWorkerGroup._(
@@ -144,6 +192,24 @@ extension WorkspaceWorkers on WorkspaceTarget {
 }
 
 String _workerId(Object? value, Set<String> seen) {
+  if (value is String) {
+    try {
+      final code = rust_worker.workerIdCode(
+        id: value,
+        seenContains: seen.contains(value),
+      );
+      if (code >= 0) {
+        if (code != 1 || !seen.add(value)) {
+          _fail(WorkspaceFailure.invalid);
+        }
+        return value;
+      }
+    } on WorkspaceException {
+      rethrow;
+    } catch (_) {
+      _rustWorkspaceFallbackInit();
+    }
+  }
   if (value is! String ||
       value.isEmpty ||
       value.trim() != value ||
