@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1014405758;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -521243127;
 
 // Section: executor
 
@@ -26687,6 +26687,1145 @@ fn wire__crate__api__slash__rank_local_slash_suggestions_impl(
         },
     )
 }
+fn wire__crate__api__kanban_bots__rb_activity_pick_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_activity_pick_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_has_canonical = <bool>::sse_decode(&mut deserializer);
+            let api_has_last = <bool>::sse_decode(&mut deserializer);
+            let api_canonical_active = <f64>::sse_decode(&mut deserializer);
+            let api_last_active = <f64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_activity_pick_code(
+                    api_has_canonical,
+                    api_has_last,
+                    api_canonical_active,
+                    api_last_active,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_activity_value_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_activity_value",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_created = <Option<f64>>::sse_decode(&mut deserializer);
+            let api_last_active = <f64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_activity_value(
+                    api_created,
+                    api_last_active,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_avatar_gate_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_avatar_gate_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_found = <bool>::sse_decode(&mut deserializer);
+            let api_has_data = <bool>::sse_decode(&mut deserializer);
+            let api_decode_ok = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_avatar_gate_code(
+                    api_found,
+                    api_has_data,
+                    api_decode_ok,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_canonical_match_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_canonical_match_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_title = <Option<String>>::sse_decode(&mut deserializer);
+            let api_id = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_canonical_match_plan(
+                    api_title, api_id,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_canonical_stored_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_canonical_stored_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_stored = <Option<String>>::sse_decode(&mut deserializer);
+            let api_runtime = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_canonical_stored_plan(
+                    api_stored,
+                    api_runtime,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_configured_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_configured_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_confirm_required = <bool>::sse_decode(&mut deserializer);
+            let api_confirm_message = <Option<String>>::sse_decode(&mut deserializer);
+            let api_applied_is_map = <bool>::sse_decode(&mut deserializer);
+            let api_conflicts_is_map = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_configured_plan(
+                    api_confirm_required,
+                    api_confirm_message,
+                    api_applied_is_map,
+                    api_conflicts_is_map,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_create_model_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_create_model_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_model = <String>::sse_decode(&mut deserializer);
+            let api_provider = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_create_model_plan(
+                    api_model,
+                    api_provider,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_desktop_name_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_desktop_name_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_own = <Option<String>>::sse_decode(&mut deserializer);
+            let api_display_name = <String>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_desktop_name_plan(
+                    api_own,
+                    api_display_name,
+                    api_name,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_display_path_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_display_path",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_display_path(api_path))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_failed_keys_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_failed_keys",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_keys = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_values = <Vec<bool>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_failed_keys(
+                    api_keys, api_values,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_filter_match_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_filter_match_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_texts = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_needle = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_filter_match_code(
+                    api_texts, api_needle,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_filter_needle_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_filter_needle_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_query = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::kanban_bots::rb_filter_needle_plan(api_query))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_handle_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_handle",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_handle(api_name))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_identity_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_identity_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            let api_title = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_identity_plan(
+                    api_name, api_title,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_install_event_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_install_event_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_event_type = <String>::sse_decode(&mut deserializer);
+            let api_profile_key = <Option<String>>::sse_decode(&mut deserializer);
+            let api_event_key = <Option<String>>::sse_decode(&mut deserializer);
+            let api_code = <Option<i64>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_install_event_plan(
+                    api_event_type,
+                    api_profile_key,
+                    api_event_key,
+                    api_code,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_last_active_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_last_active",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_canonical = <f64>::sse_decode(&mut deserializer);
+            let api_last = <f64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_last_active(
+                    api_canonical,
+                    api_last,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_lease_holder_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_lease_holder_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_holder = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::kanban_bots::rb_lease_holder_code(api_holder))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_legacy_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_legacy_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_prompt_preview = <String>::sse_decode(&mut deserializer);
+            let api_bot = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_legacy_code(
+                    api_prompt_preview,
+                    api_bot,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_look_revision_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_look_revision",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_has_map = <bool>::sse_decode(&mut deserializer);
+            let api_revision = <Option<i64>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_look_revision(
+                    api_has_map,
+                    api_revision,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_look_save_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_look_save_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_applied = <Option<bool>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::kanban_bots::rb_look_save_code(api_applied))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_max_log_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_max_log",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_value = <Option<i64>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_max_log(api_value))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_member_title_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_member_title",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_display_name = <String>::sse_decode(&mut deserializer);
+            let api_handle = <String>::sse_decode(&mut deserializer);
+            let api_profile = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_member_title(
+                    api_display_name,
+                    api_handle,
+                    api_profile,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_nonempty_or_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_nonempty_or",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_candidate = <Option<String>>::sse_decode(&mut deserializer);
+            let api_fallback = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_nonempty_or(
+                    api_candidate,
+                    api_fallback,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_profile_error_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_profile_error_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_code = <Option<i64>>::sse_decode(&mut deserializer);
+            let api_message = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_profile_error_plan(
+                    api_code,
+                    api_message,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_repeat_gate_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_repeat_gate_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_repeat = <Option<i64>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::kanban_bots::rb_repeat_gate_code(api_repeat))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_routine_enabled_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_routine_enabled_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_enabled_is_false = <bool>::sse_decode(&mut deserializer);
+            let api_state = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_routine_enabled_code(
+                    api_enabled_is_false,
+                    api_state,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_routine_resolve_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_routine_resolve_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_job_id = <String>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            let api_job = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_routine_resolve_code(
+                    api_job_id, api_name, api_job,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_routine_split_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_routine_split_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_raw_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::kanban_bots::rb_routine_split_plan(api_raw_name))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_rpc_error_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_rpc_error_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_code = <Option<i64>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_rpc_error_code(api_code))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_send_accepted_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_send_accepted_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_accepted_is_false = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_send_accepted_code(
+                    api_accepted_is_false,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_sudo_gate_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_sudo_gate_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_profile_key = <Option<String>>::sse_decode(&mut deserializer);
+            let api_event_key = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_sudo_gate_code(
+                    api_profile_key,
+                    api_event_key,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_thumbnail_bytes_gate_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_thumbnail_bytes_gate",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_len = <i64>::sse_decode(&mut deserializer);
+            let api_max_bytes = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_thumbnail_bytes_gate(
+                    api_len,
+                    api_max_bytes,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_thumbnail_gate_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_thumbnail_gate_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_data_url = <Option<String>>::sse_decode(&mut deserializer);
+            let api_max_bytes = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_thumbnail_gate_code(
+                    api_data_url,
+                    api_max_bytes,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rb_title_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rb_title_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_own = <Option<String>>::sse_decode(&mut deserializer);
+            let api_display_name = <String>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rb_title_plan(
+                    api_own,
+                    api_display_name,
+                    api_name,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__projects_readaloud__read_aloud_claim_code_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -28554,6 +29693,531 @@ fn wire__crate__api__rewind_profile__rewind_split_code_impl(
                     api_keys,
                     api_row_is_int,
                     api_row,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_active_count_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_active_count",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_running = <i64>::sse_decode(&mut deserializer);
+            let api_ready = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rk_active_count(
+                    api_running,
+                    api_ready,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_archived_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_archived_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_archived = <bool>::sse_decode(&mut deserializer);
+            let api_status = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rk_archived_code(
+                    api_archived,
+                    api_status,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_board_identity_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_board_identity_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_slug = <Option<String>>::sse_decode(&mut deserializer);
+            let api_name = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rk_board_identity_plan(
+                    api_slug, api_name,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_child_ids_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_child_ids_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_ids = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rk_child_ids_plan(api_ids))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_clean_list_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_clean_list_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_values = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::kanban_bots::rk_clean_list_plan(api_values))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_clean_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_clean_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_value = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rk_clean_plan(api_value))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_current_board_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_current_board_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_current = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::kanban_bots::rk_current_board_plan(api_current))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_events_gate_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_events_gate_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_has_cursor = <bool>::sse_decode(&mut deserializer);
+            let api_events_is_list = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rk_events_gate_code(
+                    api_has_cursor,
+                    api_events_is_list,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_move_pinned_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_move_pinned_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_current = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_slug = <String>::sse_decode(&mut deserializer);
+            let api_target = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rk_move_pinned_plan(
+                    api_current,
+                    api_slug,
+                    api_target,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_nonempty_gate_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_nonempty_gate_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_value = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::kanban_bots::rk_nonempty_gate_code(api_value))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_null_or_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_null_or",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_value = <Option<String>>::sse_decode(&mut deserializer);
+            let api_fallback = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::kanban_bots::rk_null_or(api_value, api_fallback))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_pinned_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_pinned_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_current = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_slug = <String>::sse_decode(&mut deserializer);
+            let api_pinned = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rk_pinned_plan(
+                    api_current,
+                    api_slug,
+                    api_pinned,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_prefs_scope_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_prefs_scope_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_connection_id = <String>::sse_decode(&mut deserializer);
+            let api_profile = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rk_prefs_scope_plan(
+                    api_connection_id,
+                    api_profile,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_snapshot_active_count_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_snapshot_active_count",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_names = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_lengths = <Vec<i64>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rk_snapshot_active_count(
+                    api_names,
+                    api_lengths,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_snapshot_order_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_snapshot_order_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_names = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::kanban_bots::rk_snapshot_order_plan(api_names))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__kanban_bots__rk_spawned_count_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "rk_spawned_count",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_is_list = <bool>::sse_decode(&mut deserializer);
+            let api_len = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::kanban_bots::rk_spawned_count(
+                    api_is_list,
+                    api_len,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -37103,6 +38767,17 @@ impl SseDecode for Option<i32> {
     }
 }
 
+impl SseDecode for Option<i64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<i64>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<Vec<String>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -37151,13 +38826,13 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        790 => wire__crate__api__redaction__redact_secrets_large_impl(
+        824 => wire__crate__api__redaction__redact_secrets_large_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        822 => wire__crate__api__image__sanitize_attachment_image_impl(
+        872 => wire__crate__api__image__sanitize_attachment_image_impl(
             port,
             ptr,
             rust_vec_len,
@@ -39647,903 +41322,1001 @@ fn pde_ffi_dispatcher_sync_impl(
         766 => {
             wire__crate__api__slash__rank_local_slash_suggestions_impl(ptr, rust_vec_len, data_len)
         }
-        767 => wire__crate__api__projects_readaloud__read_aloud_claim_code_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        768 => wire__crate__api__projects_readaloud__read_aloud_dispose_code_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        769 => wire__crate__api__projects_readaloud__read_aloud_finalize_code_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        770 => wire__crate__api__projects_readaloud__read_aloud_monitor_live_code_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        771 => wire__crate__api__projects_readaloud__read_aloud_prepared_code_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        772 => wire__crate__api__projects_readaloud__read_aloud_speak_gate_code_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        773 => wire__crate__api__projects_readaloud__read_aloud_speak_result_code_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        774 => wire__crate__api__projects_readaloud__read_aloud_speaker_plan_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        775 => wire__crate__api__projects_readaloud__read_aloud_start_plan_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        776 => wire__crate__api__projects_readaloud__read_aloud_stop_plan_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        777 => wire__crate__api__projects_readaloud__read_aloud_terminal_code_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        778 => wire__crate__api__projects_readaloud__read_aloud_voice_code_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        779 => {
-            wire__crate__api__intake_reading__reading_bubble_code_impl(ptr, rust_vec_len, data_len)
+        767 => {
+            wire__crate__api__kanban_bots__rb_activity_pick_code_impl(ptr, rust_vec_len, data_len)
         }
-        780 => wire__crate__api__intake_reading__reading_celebration_code_impl(
+        768 => wire__crate__api__kanban_bots__rb_activity_value_impl(ptr, rust_vec_len, data_len),
+        769 => wire__crate__api__kanban_bots__rb_avatar_gate_code_impl(ptr, rust_vec_len, data_len),
+        770 => {
+            wire__crate__api__kanban_bots__rb_canonical_match_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        771 => wire__crate__api__kanban_bots__rb_canonical_stored_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
+        772 => wire__crate__api__kanban_bots__rb_configured_plan_impl(ptr, rust_vec_len, data_len),
+        773 => {
+            wire__crate__api__kanban_bots__rb_create_model_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        774 => {
+            wire__crate__api__kanban_bots__rb_desktop_name_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        775 => wire__crate__api__kanban_bots__rb_display_path_impl(ptr, rust_vec_len, data_len),
+        776 => wire__crate__api__kanban_bots__rb_failed_keys_impl(ptr, rust_vec_len, data_len),
+        777 => {
+            wire__crate__api__kanban_bots__rb_filter_match_code_impl(ptr, rust_vec_len, data_len)
+        }
+        778 => {
+            wire__crate__api__kanban_bots__rb_filter_needle_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        779 => wire__crate__api__kanban_bots__rb_handle_impl(ptr, rust_vec_len, data_len),
+        780 => wire__crate__api__kanban_bots__rb_identity_plan_impl(ptr, rust_vec_len, data_len),
         781 => {
-            wire__crate__api__intake_reading__reading_heart_alpha_impl(ptr, rust_vec_len, data_len)
+            wire__crate__api__kanban_bots__rb_install_event_plan_impl(ptr, rust_vec_len, data_len)
         }
-        782 => {
-            wire__crate__api__intake_reading__reading_heart_size_impl(ptr, rust_vec_len, data_len)
+        782 => wire__crate__api__kanban_bots__rb_last_active_impl(ptr, rust_vec_len, data_len),
+        783 => {
+            wire__crate__api__kanban_bots__rb_lease_holder_code_impl(ptr, rust_vec_len, data_len)
         }
-        783 => wire__crate__api__intake_reading__reading_reaction_evict_code_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        784 => wire__crate__api__intake_reading__reading_reaction_tap_code_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        785 => wire__crate__api__insight_session__reasoning_apply_plan_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        786 => wire__crate__api__insight_session__reasoning_event_code_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        787 => wire__crate__api__clipboard_recall__recall_history_indices_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        788 => {
-            wire__crate__api__clipboard_recall__recall_step_plan_impl(ptr, rust_vec_len, data_len)
+        784 => wire__crate__api__kanban_bots__rb_legacy_code_impl(ptr, rust_vec_len, data_len),
+        785 => wire__crate__api__kanban_bots__rb_look_revision_impl(ptr, rust_vec_len, data_len),
+        786 => wire__crate__api__kanban_bots__rb_look_save_code_impl(ptr, rust_vec_len, data_len),
+        787 => wire__crate__api__kanban_bots__rb_max_log_impl(ptr, rust_vec_len, data_len),
+        788 => wire__crate__api__kanban_bots__rb_member_title_impl(ptr, rust_vec_len, data_len),
+        789 => wire__crate__api__kanban_bots__rb_nonempty_or_impl(ptr, rust_vec_len, data_len),
+        790 => {
+            wire__crate__api__kanban_bots__rb_profile_error_plan_impl(ptr, rust_vec_len, data_len)
         }
-        789 => {
-            wire__crate__api__screen_pane__recording_awake_plan_impl(ptr, rust_vec_len, data_len)
+        791 => wire__crate__api__kanban_bots__rb_repeat_gate_code_impl(ptr, rust_vec_len, data_len),
+        792 => {
+            wire__crate__api__kanban_bots__rb_routine_enabled_code_impl(ptr, rust_vec_len, data_len)
         }
-        791 => wire__crate__api__reference_completion__reference_chips_plan_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        792 => wire__crate__api__reference_completion__reference_classify_plan_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        793 => wire__crate__api__reference_completion__reference_params_plan_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        794 => wire__crate__api__reference_completion__reference_path_word_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        795 => wire__crate__api__reference_completion__reference_remove_chip_plan_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        796 => wire__crate__api__reference_completion__reference_starter_plan_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        797 => wire__crate__api__regenerate__regenerate_newest_user_row_impl(
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
+        793 => {
+            wire__crate__api__kanban_bots__rb_routine_resolve_code_impl(ptr, rust_vec_len, data_len)
+        }
+        794 => {
+            wire__crate__api__kanban_bots__rb_routine_split_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        795 => wire__crate__api__kanban_bots__rb_rpc_error_code_impl(ptr, rust_vec_len, data_len),
+        796 => {
+            wire__crate__api__kanban_bots__rb_send_accepted_code_impl(ptr, rust_vec_len, data_len)
+        }
+        797 => wire__crate__api__kanban_bots__rb_sudo_gate_code_impl(ptr, rust_vec_len, data_len),
         798 => {
-            wire__crate__api__regenerate__regenerate_truncate_plan_impl(ptr, rust_vec_len, data_len)
+            wire__crate__api__kanban_bots__rb_thumbnail_bytes_gate_impl(ptr, rust_vec_len, data_len)
         }
         799 => {
-            wire__crate__api__bundle_registry__registry_id_code_impl(ptr, rust_vec_len, data_len)
+            wire__crate__api__kanban_bots__rb_thumbnail_gate_code_impl(ptr, rust_vec_len, data_len)
         }
-        800 => {
-            wire__crate__api__bundle_registry__registry_label_code_impl(ptr, rust_vec_len, data_len)
-        }
-        801 => wire__crate__api__bundle_registry__registry_reason_code_impl(
+        800 => wire__crate__api__kanban_bots__rb_title_plan_impl(ptr, rust_vec_len, data_len),
+        801 => wire__crate__api__projects_readaloud__read_aloud_claim_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        802 => wire__crate__api__failure_rewind__rejected_deep_truncate_code_impl(
+        802 => wire__crate__api__projects_readaloud__read_aloud_dispose_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        803 => wire__crate__api__layout_time__relative_time_plan_impl(ptr, rust_vec_len, data_len),
-        804 => wire__crate__api__scope_keys__render_chat_key_plan_impl(ptr, rust_vec_len, data_len),
-        805 => wire__crate__api__scope_keys__render_connection_key_plan_impl(
+        803 => wire__crate__api__projects_readaloud__read_aloud_finalize_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        806 => wire__crate__api__background_report__report_has_issues_code_impl(
+        804 => wire__crate__api__projects_readaloud__read_aloud_monitor_live_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        807 => wire__crate__api__background_report__report_hidden_code_impl(
+        805 => wire__crate__api__projects_readaloud__read_aloud_prepared_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        808 => {
-            wire__crate__api__background_report__report_kind_code_impl(ptr, rust_vec_len, data_len)
-        }
-        809 => wire__crate__api__background_report__report_merged_code_impl(
+        806 => wire__crate__api__projects_readaloud__read_aloud_speak_gate_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        810 => wire__crate__api__background_report__report_preview_plan_impl(
+        807 => wire__crate__api__projects_readaloud__read_aloud_speak_result_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        811 => {
-            wire__crate__api__context_status__resolve_context_code_impl(ptr, rust_vec_len, data_len)
-        }
-        812 => wire__crate__api__recovery_operational__retained_scopes_plan_impl(
+        808 => wire__crate__api__projects_readaloud__read_aloud_speaker_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        809 => wire__crate__api__projects_readaloud__read_aloud_start_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        810 => wire__crate__api__projects_readaloud__read_aloud_stop_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        811 => wire__crate__api__projects_readaloud__read_aloud_terminal_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        812 => wire__crate__api__projects_readaloud__read_aloud_voice_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
         813 => {
+            wire__crate__api__intake_reading__reading_bubble_code_impl(ptr, rust_vec_len, data_len)
+        }
+        814 => wire__crate__api__intake_reading__reading_celebration_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        815 => {
+            wire__crate__api__intake_reading__reading_heart_alpha_impl(ptr, rust_vec_len, data_len)
+        }
+        816 => {
+            wire__crate__api__intake_reading__reading_heart_size_impl(ptr, rust_vec_len, data_len)
+        }
+        817 => wire__crate__api__intake_reading__reading_reaction_evict_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        818 => wire__crate__api__intake_reading__reading_reaction_tap_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        819 => wire__crate__api__insight_session__reasoning_apply_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        820 => wire__crate__api__insight_session__reasoning_event_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        821 => wire__crate__api__clipboard_recall__recall_history_indices_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        822 => {
+            wire__crate__api__clipboard_recall__recall_step_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        823 => {
+            wire__crate__api__screen_pane__recording_awake_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        825 => wire__crate__api__reference_completion__reference_chips_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        826 => wire__crate__api__reference_completion__reference_classify_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        827 => wire__crate__api__reference_completion__reference_params_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        828 => wire__crate__api__reference_completion__reference_path_word_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        829 => wire__crate__api__reference_completion__reference_remove_chip_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        830 => wire__crate__api__reference_completion__reference_starter_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        831 => wire__crate__api__regenerate__regenerate_newest_user_row_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        832 => {
+            wire__crate__api__regenerate__regenerate_truncate_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        833 => {
+            wire__crate__api__bundle_registry__registry_id_code_impl(ptr, rust_vec_len, data_len)
+        }
+        834 => {
+            wire__crate__api__bundle_registry__registry_label_code_impl(ptr, rust_vec_len, data_len)
+        }
+        835 => wire__crate__api__bundle_registry__registry_reason_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        836 => wire__crate__api__failure_rewind__rejected_deep_truncate_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        837 => wire__crate__api__layout_time__relative_time_plan_impl(ptr, rust_vec_len, data_len),
+        838 => wire__crate__api__scope_keys__render_chat_key_plan_impl(ptr, rust_vec_len, data_len),
+        839 => wire__crate__api__scope_keys__render_connection_key_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        840 => wire__crate__api__background_report__report_has_issues_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        841 => wire__crate__api__background_report__report_hidden_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        842 => {
+            wire__crate__api__background_report__report_kind_code_impl(ptr, rust_vec_len, data_len)
+        }
+        843 => wire__crate__api__background_report__report_merged_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        844 => wire__crate__api__background_report__report_preview_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        845 => {
+            wire__crate__api__context_status__resolve_context_code_impl(ptr, rust_vec_len, data_len)
+        }
+        846 => wire__crate__api__recovery_operational__retained_scopes_plan_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        847 => {
             wire__crate__api__retention__retention_admission_floor_impl(ptr, rust_vec_len, data_len)
         }
-        814 => wire__crate__api__retention__retention_prefix_plan_impl(ptr, rust_vec_len, data_len),
-        815 => wire__crate__api__retention__retention_reply_plan_impl(ptr, rust_vec_len, data_len),
-        816 => {
+        848 => wire__crate__api__retention__retention_prefix_plan_impl(ptr, rust_vec_len, data_len),
+        849 => wire__crate__api__retention__retention_reply_plan_impl(ptr, rust_vec_len, data_len),
+        850 => {
             wire__crate__api__retired_search__retired_remove_plan_impl(ptr, rust_vec_len, data_len)
         }
-        817 => wire__crate__api__main_model_route__reviewed_standard_endpoint_code_impl(
+        851 => wire__crate__api__main_model_route__reviewed_standard_endpoint_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        818 => {
+        852 => {
             wire__crate__api__rewind_profile__rewind_revision_code_impl(ptr, rust_vec_len, data_len)
         }
-        819 => {
+        853 => {
             wire__crate__api__rewind_profile__rewind_split_code_impl(ptr, rust_vec_len, data_len)
         }
-        820 => {
+        854 => wire__crate__api__kanban_bots__rk_active_count_impl(ptr, rust_vec_len, data_len),
+        855 => wire__crate__api__kanban_bots__rk_archived_code_impl(ptr, rust_vec_len, data_len),
+        856 => {
+            wire__crate__api__kanban_bots__rk_board_identity_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        857 => wire__crate__api__kanban_bots__rk_child_ids_plan_impl(ptr, rust_vec_len, data_len),
+        858 => wire__crate__api__kanban_bots__rk_clean_list_plan_impl(ptr, rust_vec_len, data_len),
+        859 => wire__crate__api__kanban_bots__rk_clean_plan_impl(ptr, rust_vec_len, data_len),
+        860 => {
+            wire__crate__api__kanban_bots__rk_current_board_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        861 => wire__crate__api__kanban_bots__rk_events_gate_code_impl(ptr, rust_vec_len, data_len),
+        862 => wire__crate__api__kanban_bots__rk_move_pinned_plan_impl(ptr, rust_vec_len, data_len),
+        863 => {
+            wire__crate__api__kanban_bots__rk_nonempty_gate_code_impl(ptr, rust_vec_len, data_len)
+        }
+        864 => wire__crate__api__kanban_bots__rk_null_or_impl(ptr, rust_vec_len, data_len),
+        865 => wire__crate__api__kanban_bots__rk_pinned_plan_impl(ptr, rust_vec_len, data_len),
+        866 => wire__crate__api__kanban_bots__rk_prefs_scope_plan_impl(ptr, rust_vec_len, data_len),
+        867 => wire__crate__api__kanban_bots__rk_snapshot_active_count_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        868 => {
+            wire__crate__api__kanban_bots__rk_snapshot_order_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        869 => wire__crate__api__kanban_bots__rk_spawned_count_impl(ptr, rust_vec_len, data_len),
+        870 => {
             wire__crate__api__keepalive_route__route_change_code_impl(ptr, rust_vec_len, data_len)
         }
-        821 => wire__crate__api__archive_approval__same_session_lineage_code_impl(
+        871 => wire__crate__api__archive_approval__same_session_lineage_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        823 => wire__crate__api__gateway_headers__sanitize_header_value_plan_impl(
+        873 => wire__crate__api__gateway_headers__sanitize_header_value_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        824 => wire__crate__api__speech__sanitize_text_for_speech_impl(ptr, rust_vec_len, data_len),
-        825 => wire__crate__api__push_root_scan__scan_flight_code_impl(ptr, rust_vec_len, data_len),
-        826 => {
+        874 => wire__crate__api__speech__sanitize_text_for_speech_impl(ptr, rust_vec_len, data_len),
+        875 => wire__crate__api__push_root_scan__scan_flight_code_impl(ptr, rust_vec_len, data_len),
+        876 => {
             wire__crate__api__push_root_scan__scan_is_current_code_impl(ptr, rust_vec_len, data_len)
         }
-        827 => wire__crate__api__push_root_scan__scan_page_plan_impl(ptr, rust_vec_len, data_len),
-        828 => wire__crate__api__failure_rewind__scheduled_retry_delay_plan_impl(
+        877 => wire__crate__api__push_root_scan__scan_page_plan_impl(ptr, rust_vec_len, data_len),
+        878 => wire__crate__api__failure_rewind__scheduled_retry_delay_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        829 => {
+        879 => {
             wire__crate__api__discovery_search__search_base_url_impl(ptr, rust_vec_len, data_len)
         }
-        830 => {
+        880 => {
             wire__crate__api__retired_search__search_hit_text_plan_impl(ptr, rust_vec_len, data_len)
         }
-        831 => wire__crate__api__model_search__search_identity_impl(ptr, rust_vec_len, data_len),
-        832 => {
+        881 => wire__crate__api__model_search__search_identity_impl(ptr, rust_vec_len, data_len),
+        882 => {
             wire__crate__api__discovery_search__search_limit_code_impl(ptr, rust_vec_len, data_len)
         }
-        833 => wire__crate__api__model_search__search_mode_code_impl(ptr, rust_vec_len, data_len),
-        834 => wire__crate__api__model_search__search_mode_value_impl(ptr, rust_vec_len, data_len),
-        835 => wire__crate__api__model_search__search_pref_key_impl(ptr, rust_vec_len, data_len),
-        836 => {
+        883 => wire__crate__api__model_search__search_mode_code_impl(ptr, rust_vec_len, data_len),
+        884 => wire__crate__api__model_search__search_mode_value_impl(ptr, rust_vec_len, data_len),
+        885 => wire__crate__api__model_search__search_pref_key_impl(ptr, rust_vec_len, data_len),
+        886 => {
             wire__crate__api__discovery_search__search_query_plan_impl(ptr, rust_vec_len, data_len)
         }
-        837 => wire__crate__api__discovery_search__search_results_gate_code_impl(
+        887 => wire__crate__api__discovery_search__search_results_gate_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        838 => {
+        888 => {
             wire__crate__api__discovery_search__search_row_code_impl(ptr, rust_vec_len, data_len)
         }
-        839 => {
+        889 => {
             wire__crate__api__discovery_search__search_status_code_impl(ptr, rust_vec_len, data_len)
         }
-        840 => wire__crate__api__seen_chats__seen_external_source_code_impl(
+        890 => wire__crate__api__seen_chats__seen_external_source_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        841 => wire__crate__api__seen_chats__seen_trim_plan_impl(ptr, rust_vec_len, data_len),
-        842 => wire__crate__api__seen_chats__seen_unread_code_impl(ptr, rust_vec_len, data_len),
-        843 => wire__crate__api__sensitive_preview__sensitive_prompt_plan_impl(
+        891 => wire__crate__api__seen_chats__seen_trim_plan_impl(ptr, rust_vec_len, data_len),
+        892 => wire__crate__api__seen_chats__seen_unread_code_impl(ptr, rust_vec_len, data_len),
+        893 => wire__crate__api__sensitive_preview__sensitive_prompt_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        844 => {
+        894 => {
             wire__crate__api__insight_session__session_active_code_impl(ptr, rust_vec_len, data_len)
         }
-        845 => wire__crate__api__session__session_bind_plan_impl(ptr, rust_vec_len, data_len),
-        846 => {
+        895 => wire__crate__api__session__session_bind_plan_impl(ptr, rust_vec_len, data_len),
+        896 => {
             wire__crate__api__failure_rewind__session_busy_code_impl(ptr, rust_vec_len, data_len)
         }
-        847 => wire__crate__api__session__session_coalesce_winner_impl(ptr, rust_vec_len, data_len),
-        848 => {
+        897 => wire__crate__api__session__session_coalesce_winner_impl(ptr, rust_vec_len, data_len),
+        898 => {
             wire__crate__api__session_sort__session_details_mask_impl(ptr, rust_vec_len, data_len)
         }
-        849 => wire__crate__api__session__session_displayable_response_row_impl(
+        899 => wire__crate__api__session__session_displayable_response_row_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        850 => wire__crate__api__session__session_event_plan_impl(ptr, rust_vec_len, data_len),
-        851 => wire__crate__api__session__session_failure_impl(ptr, rust_vec_len, data_len),
-        852 => {
+        900 => wire__crate__api__session__session_event_plan_impl(ptr, rust_vec_len, data_len),
+        901 => wire__crate__api__session__session_failure_impl(ptr, rust_vec_len, data_len),
+        902 => {
             wire__crate__api__session_sort__session_groups_plan_impl(ptr, rust_vec_len, data_len)
         }
-        853 => wire__crate__api__session__session_interactive_impl(ptr, rust_vec_len, data_len),
-        854 => wire__crate__api__session_sources__session_is_cron_impl(ptr, rust_vec_len, data_len),
-        855 => wire__crate__api__session_sources__session_is_internal_listing_impl(
+        903 => wire__crate__api__session__session_interactive_impl(ptr, rust_vec_len, data_len),
+        904 => wire__crate__api__session_sources__session_is_cron_impl(ptr, rust_vec_len, data_len),
+        905 => wire__crate__api__session_sources__session_is_internal_listing_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        856 => wire__crate__api__session_sources__session_is_legacy_cron_id_impl(
+        906 => wire__crate__api__session_sources__session_is_legacy_cron_id_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        857 => {
+        907 => {
             wire__crate__api__session_sources__session_is_machine_impl(ptr, rust_vec_len, data_len)
         }
-        858 => {
+        908 => {
             wire__crate__api__insight_session__session_number_plan_impl(ptr, rust_vec_len, data_len)
         }
-        859 => wire__crate__api__session__session_numeric_floor_impl(ptr, rust_vec_len, data_len),
-        860 => wire__crate__api__session__session_response_row_impl(ptr, rust_vec_len, data_len),
-        861 => {
+        909 => wire__crate__api__session__session_numeric_floor_impl(ptr, rust_vec_len, data_len),
+        910 => wire__crate__api__session__session_response_row_impl(ptr, rust_vec_len, data_len),
+        911 => {
             wire__crate__api__session__session_restore_order_plan_impl(ptr, rust_vec_len, data_len)
         }
-        862 => wire__crate__api__companion_search__session_search_plan_impl(
+        912 => wire__crate__api__companion_search__session_search_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        863 => {
+        913 => {
             wire__crate__api__session__session_settled_ids_plan_impl(ptr, rust_vec_len, data_len)
         }
-        864 => wire__crate__api__session_sort__session_sort_enabled_code_impl(
+        914 => wire__crate__api__session_sort__session_sort_enabled_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        865 => wire__crate__api__session_sort__session_sort_plan_impl(ptr, rust_vec_len, data_len),
-        866 => wire__crate__api__android_share__share_file_plan_impl(ptr, rust_vec_len, data_len),
-        867 => {
+        915 => wire__crate__api__session_sort__session_sort_plan_impl(ptr, rust_vec_len, data_len),
+        916 => wire__crate__api__android_share__share_file_plan_impl(ptr, rust_vec_len, data_len),
+        917 => {
             wire__crate__api__android_share__share_is_image_code_impl(ptr, rust_vec_len, data_len)
         }
-        868 => wire__crate__api__android_share__share_method_code_impl(ptr, rust_vec_len, data_len),
-        869 => wire__crate__api__android_share__share_text_plan_impl(ptr, rust_vec_len, data_len),
-        870 => {
+        918 => wire__crate__api__android_share__share_method_code_impl(ptr, rust_vec_len, data_len),
+        919 => wire__crate__api__android_share__share_text_plan_impl(ptr, rust_vec_len, data_len),
+        920 => {
             wire__crate__api__chrome_preparer__shared_cleanup_code_impl(ptr, rust_vec_len, data_len)
         }
-        871 => {
+        921 => {
             wire__crate__api__chrome_preparer__shared_route_code_impl(ptr, rust_vec_len, data_len)
         }
-        872 => wire__crate__api__shortcuts__shortcut_default_raw_impl(ptr, rust_vec_len, data_len),
-        873 => wire__crate__api__shortcuts__shortcut_format_chord_impl(ptr, rust_vec_len, data_len),
-        874 => {
+        922 => wire__crate__api__shortcuts__shortcut_default_raw_impl(ptr, rust_vec_len, data_len),
+        923 => wire__crate__api__shortcuts__shortcut_format_chord_impl(ptr, rust_vec_len, data_len),
+        924 => {
             wire__crate__api__shortcuts__shortcut_format_key_name_impl(ptr, rust_vec_len, data_len)
         }
-        875 => wire__crate__api__shortcuts__shortcut_parse_plan_impl(ptr, rust_vec_len, data_len),
-        876 => wire__crate__api__shortcuts__shortcut_plan_plan_impl(ptr, rust_vec_len, data_len),
-        877 => wire__crate__api__shortcuts__shortcut_serialize_impl(ptr, rust_vec_len, data_len),
-        878 => wire__crate__api__shortcuts__shortcut_text_editing_code_impl(
+        925 => wire__crate__api__shortcuts__shortcut_parse_plan_impl(ptr, rust_vec_len, data_len),
+        926 => wire__crate__api__shortcuts__shortcut_plan_plan_impl(ptr, rust_vec_len, data_len),
+        927 => wire__crate__api__shortcuts__shortcut_serialize_impl(ptr, rust_vec_len, data_len),
+        928 => wire__crate__api__shortcuts__shortcut_text_editing_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        879 => wire__crate__api__shortcuts__shortcut_twins_code_impl(ptr, rust_vec_len, data_len),
-        880 => wire__crate__api__speaker_connector__sink_complete_code_impl(
+        929 => wire__crate__api__shortcuts__shortcut_twins_code_impl(ptr, rust_vec_len, data_len),
+        930 => wire__crate__api__speaker_connector__sink_complete_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        881 => {
+        931 => {
             wire__crate__api__speaker_connector__sink_dispose_code_impl(ptr, rust_vec_len, data_len)
         }
-        882 => {
+        932 => {
             wire__crate__api__speaker_connector__sink_play_code_impl(ptr, rust_vec_len, data_len)
         }
-        883 => {
+        933 => {
             wire__crate__api__speaker_connector__sink_stop_code_impl(ptr, rust_vec_len, data_len)
         }
-        884 => wire__crate__api__slash_catalog__slash_argument_mode_code_impl(
+        934 => wire__crate__api__slash_catalog__slash_argument_mode_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        885 => {
+        935 => {
             wire__crate__api__slash_catalog__slash_bare_name_plan_impl(ptr, rust_vec_len, data_len)
         }
-        886 => wire__crate__api__slash_voice__slash_bare_plan_impl(ptr, rust_vec_len, data_len),
-        887 => wire__crate__api__slash_catalog__slash_canonical_name_plan_impl(
+        936 => wire__crate__api__slash_voice__slash_bare_plan_impl(ptr, rust_vec_len, data_len),
+        937 => wire__crate__api__slash_catalog__slash_canonical_name_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        888 => wire__crate__api__slash_catalog__slash_canonical_resolve_plan_impl(
+        938 => wire__crate__api__slash_catalog__slash_canonical_resolve_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        889 => wire__crate__api__slash_voice__slash_ensure_code_impl(ptr, rust_vec_len, data_len),
-        890 => wire__crate__api__gateway_errors__slash_error_plan_impl(ptr, rust_vec_len, data_len),
-        891 => wire__crate__api__slash_voice__slash_load_code_impl(ptr, rust_vec_len, data_len),
-        892 => wire__crate__api__slash_voice__slash_loaded_code_impl(ptr, rust_vec_len, data_len),
-        893 => {
+        939 => wire__crate__api__slash_voice__slash_ensure_code_impl(ptr, rust_vec_len, data_len),
+        940 => wire__crate__api__gateway_errors__slash_error_plan_impl(ptr, rust_vec_len, data_len),
+        941 => wire__crate__api__slash_voice__slash_load_code_impl(ptr, rust_vec_len, data_len),
+        942 => wire__crate__api__slash_voice__slash_loaded_code_impl(ptr, rust_vec_len, data_len),
+        943 => {
             wire__crate__api__slash_voice__slash_matches_indices_impl(ptr, rust_vec_len, data_len)
         }
-        894 => wire__crate__api__slash_voice__slash_name_plan_impl(ptr, rust_vec_len, data_len),
-        895 => {
+        944 => wire__crate__api__slash_voice__slash_name_plan_impl(ptr, rust_vec_len, data_len),
+        945 => {
             wire__crate__api__slash_catalog__slash_notice_identity_impl(ptr, rust_vec_len, data_len)
         }
-        896 => wire__crate__api__slash_voice__slash_open_code_impl(ptr, rust_vec_len, data_len),
-        897 => wire__crate__api__slash_voice__slash_query_plan_impl(ptr, rust_vec_len, data_len),
-        898 => wire__crate__api__slash_voice__slash_refused_plan_impl(ptr, rust_vec_len, data_len),
-        899 => wire__crate__api__slash_catalog__slash_result_plan_impl(ptr, rust_vec_len, data_len),
-        900 => wire__crate__api__slash_catalog__slash_result_text_plan_impl(
+        946 => wire__crate__api__slash_voice__slash_open_code_impl(ptr, rust_vec_len, data_len),
+        947 => wire__crate__api__slash_voice__slash_query_plan_impl(ptr, rust_vec_len, data_len),
+        948 => wire__crate__api__slash_voice__slash_refused_plan_impl(ptr, rust_vec_len, data_len),
+        949 => wire__crate__api__slash_catalog__slash_result_plan_impl(ptr, rust_vec_len, data_len),
+        950 => wire__crate__api__slash_catalog__slash_result_text_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        901 => wire__crate__api__slash_catalog__slash_text_plan_impl(ptr, rust_vec_len, data_len),
-        902 => wire__crate__api__slash_voice__slash_update_code_impl(ptr, rust_vec_len, data_len),
-        903 => {
+        951 => wire__crate__api__slash_catalog__slash_text_plan_impl(ptr, rust_vec_len, data_len),
+        952 => wire__crate__api__slash_voice__slash_update_code_impl(ptr, rust_vec_len, data_len),
+        953 => {
             wire__crate__api__profile_fleet__sp_active_gate_code_impl(ptr, rust_vec_len, data_len)
         }
-        904 => {
+        954 => {
             wire__crate__api__profile_fleet__sp_error_text_code_impl(ptr, rust_vec_len, data_len)
         }
-        905 => wire__crate__api__profile_fleet__sp_normalize_plan_impl(ptr, rust_vec_len, data_len),
-        906 => wire__crate__api__profile_fleet__sp_scope_key_plan_impl(ptr, rust_vec_len, data_len),
-        907 => wire__crate__api__profile_fleet__sp_scope_prefix_impl(ptr, rust_vec_len, data_len),
-        908 => wire__crate__api__profile_fleet__sp_status_code_impl(ptr, rust_vec_len, data_len),
-        909 => wire__crate__api__profile_fleet__sp_supports_code_impl(ptr, rust_vec_len, data_len),
-        910 => wire__crate__api__profile_fleet__sp_title_plan_impl(ptr, rust_vec_len, data_len),
-        911 => wire__crate__api__profile_fleet__sp_valid_code_impl(ptr, rust_vec_len, data_len),
-        912 => wire__crate__api__space_keepawake__space_assign_target_code_impl(
+        955 => wire__crate__api__profile_fleet__sp_normalize_plan_impl(ptr, rust_vec_len, data_len),
+        956 => wire__crate__api__profile_fleet__sp_scope_key_plan_impl(ptr, rust_vec_len, data_len),
+        957 => wire__crate__api__profile_fleet__sp_scope_prefix_impl(ptr, rust_vec_len, data_len),
+        958 => wire__crate__api__profile_fleet__sp_status_code_impl(ptr, rust_vec_len, data_len),
+        959 => wire__crate__api__profile_fleet__sp_supports_code_impl(ptr, rust_vec_len, data_len),
+        960 => wire__crate__api__profile_fleet__sp_title_plan_impl(ptr, rust_vec_len, data_len),
+        961 => wire__crate__api__profile_fleet__sp_valid_code_impl(ptr, rust_vec_len, data_len),
+        962 => wire__crate__api__space_keepawake__space_assign_target_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        913 => wire__crate__api__space_keepawake__space_assignments_plan_impl(
+        963 => wire__crate__api__space_keepawake__space_assignments_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        914 => wire__crate__api__space_keepawake__space_duplicate_code_impl(
+        964 => wire__crate__api__space_keepawake__space_duplicate_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        915 => wire__crate__api__space_keepawake__space_from_json_plan_impl(
+        965 => wire__crate__api__space_keepawake__space_from_json_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        916 => wire__crate__api__space_keepawake__space_index_impl(ptr, rust_vec_len, data_len),
-        917 => {
+        966 => wire__crate__api__space_keepawake__space_index_impl(ptr, rust_vec_len, data_len),
+        967 => {
             wire__crate__api__space_keepawake__space_latest_plan_impl(ptr, rust_vec_len, data_len)
         }
-        918 => wire__crate__api__space_keepawake__space_normalize_plan_impl(
+        968 => wire__crate__api__space_keepawake__space_normalize_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        919 => wire__crate__api__space_keepawake__space_preference_key_impl(
+        969 => wire__crate__api__space_keepawake__space_preference_key_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        920 => wire__crate__api__space_keepawake__space_session_id_code_impl(
+        970 => wire__crate__api__space_keepawake__space_session_id_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        921 => wire__crate__api__space_keepawake__space_sessions_indices_impl(
+        971 => wire__crate__api__space_keepawake__space_sessions_indices_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        922 => wire__crate__api__speaker_connector__speaker_owned_code_impl(
+        972 => wire__crate__api__speaker_connector__speaker_owned_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        923 => wire__crate__api__speaker_connector__speaker_route_code_impl(
+        973 => wire__crate__api__speaker_connector__speaker_route_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        924 => wire__crate__api__speech_live__speech_current_code_impl(ptr, rust_vec_len, data_len),
-        925 => wire__crate__api__speech_live__speech_finally_code_impl(ptr, rust_vec_len, data_len),
-        926 => {
+        974 => wire__crate__api__speech_live__speech_current_code_impl(ptr, rust_vec_len, data_len),
+        975 => wire__crate__api__speech_live__speech_finally_code_impl(ptr, rust_vec_len, data_len),
+        976 => {
             wire__crate__api__speech_live__speech_handlers_code_impl(ptr, rust_vec_len, data_len)
         }
-        927 => wire__crate__api__speech_live__speech_max_code_impl(ptr, rust_vec_len, data_len),
-        928 => wire__crate__api__speech_live__speech_maximum_code_impl(ptr, rust_vec_len, data_len),
-        929 => wire__crate__api__speech_live__speech_prepare_gate_impl(ptr, rust_vec_len, data_len),
-        930 => wire__crate__api__speech_live__speech_speak_gate_impl(ptr, rust_vec_len, data_len),
-        931 => wire__crate__api__speech_live__speech_split_plan_impl(ptr, rust_vec_len, data_len),
-        932 => wire__crate__api__speech_live__speech_step_code_impl(ptr, rust_vec_len, data_len),
-        933 => wire__crate__api__speech_live__speech_stop_code_impl(ptr, rust_vec_len, data_len),
-        934 => wire__crate__api__speech_live__speech_stop_gate_impl(ptr, rust_vec_len, data_len),
-        935 => wire__crate__api__tap_paste__speed_band_code_impl(ptr, rust_vec_len, data_len),
-        936 => {
+        977 => wire__crate__api__speech_live__speech_max_code_impl(ptr, rust_vec_len, data_len),
+        978 => wire__crate__api__speech_live__speech_maximum_code_impl(ptr, rust_vec_len, data_len),
+        979 => wire__crate__api__speech_live__speech_prepare_gate_impl(ptr, rust_vec_len, data_len),
+        980 => wire__crate__api__speech_live__speech_speak_gate_impl(ptr, rust_vec_len, data_len),
+        981 => wire__crate__api__speech_live__speech_split_plan_impl(ptr, rust_vec_len, data_len),
+        982 => wire__crate__api__speech_live__speech_step_code_impl(ptr, rust_vec_len, data_len),
+        983 => wire__crate__api__speech_live__speech_stop_code_impl(ptr, rust_vec_len, data_len),
+        984 => wire__crate__api__speech_live__speech_stop_gate_impl(ptr, rust_vec_len, data_len),
+        985 => wire__crate__api__tap_paste__speed_band_code_impl(ptr, rust_vec_len, data_len),
+        986 => {
             wire__crate__api__fallback_speed__speed_breakdown_code_impl(ptr, rust_vec_len, data_len)
         }
-        937 => wire__crate__api__fallback_speed__speed_label_plan_impl(ptr, rust_vec_len, data_len),
-        938 => {
+        987 => wire__crate__api__fallback_speed__speed_label_plan_impl(ptr, rust_vec_len, data_len),
+        988 => {
             wire__crate__api__fallback_speed__speed_notify_code_impl(ptr, rust_vec_len, data_len)
         }
-        939 => wire__crate__api__context_status__status_is_default_code_impl(
+        989 => wire__crate__api__context_status__status_is_default_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        940 => wire__crate__api__color_contrast__status_step_impl(ptr, rust_vec_len, data_len),
-        941 => {
+        990 => wire__crate__api__color_contrast__status_step_impl(ptr, rust_vec_len, data_len),
+        991 => {
             wire__crate__api__context_status__status_visible_code_impl(ptr, rust_vec_len, data_len)
         }
-        942 => wire__crate__api__notification_tailnet__stored_bool_code_impl(
+        992 => wire__crate__api__notification_tailnet__stored_bool_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        943 => wire__crate__api__message_content__strip_tool_result_text_impl(
+        993 => wire__crate__api__message_content__strip_tool_result_text_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        944 => wire__crate__api__locale__stt_locale_id_plan_impl(ptr, rust_vec_len, data_len),
-        945 => {
+        994 => wire__crate__api__locale__stt_locale_id_plan_impl(ptr, rust_vec_len, data_len),
+        995 => {
             wire__crate__api__insight_session__subagent_event_plan_impl(ptr, rust_vec_len, data_len)
         }
-        946 => {
+        996 => {
             wire__crate__api__insight_session__subagent_flags_code_impl(ptr, rust_vec_len, data_len)
         }
-        947 => wire__crate__api__insight_session__subagent_matches_code_impl(
+        997 => wire__crate__api__insight_session__subagent_matches_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        948 => wire__crate__api__provider_usage__subscription_usage_provider_code_impl(
+        998 => wire__crate__api__provider_usage__subscription_usage_provider_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        949 => wire__crate__api__receipt__successful_receipt_code_impl(ptr, rust_vec_len, data_len),
-        950 => wire__crate__api__failure_rewind__synthetic_renderer_code_impl(
+        999 => wire__crate__api__receipt__successful_receipt_code_impl(ptr, rust_vec_len, data_len),
+        1000 => wire__crate__api__failure_rewind__synthetic_renderer_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        951 => wire__crate__api__toast_tailnet_node__tailnet_close_code_impl(
+        1001 => wire__crate__api__toast_tailnet_node__tailnet_close_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        952 => wire__crate__api__notification_tailnet__tailnet_control_url_code_impl(
+        1002 => wire__crate__api__notification_tailnet__tailnet_control_url_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        953 => wire__crate__api__toast_tailnet_node__tailnet_forget_gate_code_impl(
+        1003 => wire__crate__api__toast_tailnet_node__tailnet_forget_gate_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        954 => wire__crate__api__notification_tailnet__tailnet_hostname_code_impl(
+        1004 => wire__crate__api__notification_tailnet__tailnet_hostname_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        955 => wire__crate__api__notification_tailnet__tailnet_masked_key_impl(
+        1005 => wire__crate__api__notification_tailnet__tailnet_masked_key_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        956 => wire__crate__api__toast_tailnet_node__tailnet_owns_code_impl(
+        1006 => wire__crate__api__toast_tailnet_node__tailnet_owns_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        957 => wire__crate__api__toast_tailnet_node__tailnet_resume_code_impl(
+        1007 => wire__crate__api__toast_tailnet_node__tailnet_resume_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        958 => wire__crate__api__toast_tailnet_node__tailnet_running_code_impl(
+        1008 => wire__crate__api__toast_tailnet_node__tailnet_running_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        959 => wire__crate__api__toast_tailnet_node__tailnet_same_settings_code_impl(
+        1009 => wire__crate__api__toast_tailnet_node__tailnet_same_settings_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        960 => wire__crate__api__toast_tailnet_node__tailnet_stale_close_code_impl(
+        1010 => wire__crate__api__toast_tailnet_node__tailnet_stale_close_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        961 => wire__crate__api__toast_tailnet_node__tailnet_stale_code_impl(
+        1011 => wire__crate__api__toast_tailnet_node__tailnet_stale_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        962 => wire__crate__api__toast_tailnet_node__tailnet_start_gate_code_impl(
+        1012 => wire__crate__api__toast_tailnet_node__tailnet_start_gate_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        963 => wire__crate__api__toast_tailnet_node__tailnet_state_dir_code_impl(
+        1013 => wire__crate__api__toast_tailnet_node__tailnet_state_dir_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        964 => wire__crate__api__delegated_labels__task_role_code_impl(ptr, rust_vec_len, data_len),
-        965 => wire__crate__api__lan_terminal__term_env_plan_impl(ptr, rust_vec_len, data_len),
-        966 => wire__crate__api__lan_terminal__term_helper_name_impl(ptr, rust_vec_len, data_len),
-        967 => wire__crate__api__lan_terminal__term_resize_plan_impl(ptr, rust_vec_len, data_len),
-        968 => wire__crate__api__lan_terminal__term_ssh_destination_code_impl(
+        1014 => {
+            wire__crate__api__delegated_labels__task_role_code_impl(ptr, rust_vec_len, data_len)
+        }
+        1015 => wire__crate__api__lan_terminal__term_env_plan_impl(ptr, rust_vec_len, data_len),
+        1016 => wire__crate__api__lan_terminal__term_helper_name_impl(ptr, rust_vec_len, data_len),
+        1017 => wire__crate__api__lan_terminal__term_resize_plan_impl(ptr, rust_vec_len, data_len),
+        1018 => wire__crate__api__lan_terminal__term_ssh_destination_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        969 => {
+        1019 => {
             wire__crate__api__lan_terminal__term_supported_code_impl(ptr, rust_vec_len, data_len)
         }
-        970 => wire__crate__api__lan_terminal__term_write_chunks_impl(ptr, rust_vec_len, data_len),
-        971 => wire__crate__api__cert_terminal__terminal_draft_append_plan_impl(
+        1020 => wire__crate__api__lan_terminal__term_write_chunks_impl(ptr, rust_vec_len, data_len),
+        1021 => wire__crate__api__cert_terminal__terminal_draft_append_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        972 => {
+        1022 => {
             wire__crate__api__presentation_prefs__text_size_code_impl(ptr, rust_vec_len, data_len)
         }
-        973 => wire__crate__api__presentation_prefs__text_size_multiplier_impl(
+        1023 => wire__crate__api__presentation_prefs__text_size_multiplier_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        974 => wire__crate__api__presentation_prefs__text_size_percent_impl(
+        1024 => wire__crate__api__presentation_prefs__text_size_percent_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        975 => {
+        1025 => {
             wire__crate__api__presentation_prefs__theme_mode_code_impl(ptr, rust_vec_len, data_len)
         }
-        976 => wire__crate__api__presentation_prefs__theme_palette_code_impl(
+        1026 => wire__crate__api__presentation_prefs__theme_palette_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        977 => {
+        1027 => {
             wire__crate__api__chat_timeline__timeline_bound_plan_impl(ptr, rust_vec_len, data_len)
         }
-        978 => wire__crate__api__toast_tailnet_node__toast_activation_gate_code_impl(
+        1028 => wire__crate__api__toast_tailnet_node__toast_activation_gate_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        979 => wire__crate__api__toast_tailnet_node__toast_capture_code_impl(
+        1029 => wire__crate__api__toast_tailnet_node__toast_capture_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        980 => wire__crate__api__toast_tailnet_node__toast_decode_code_impl(
+        1030 => wire__crate__api__toast_tailnet_node__toast_decode_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        981 => wire__crate__api__toast_tailnet_node__toast_delivery_code_impl(
+        1031 => wire__crate__api__toast_tailnet_node__toast_delivery_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        982 => wire__crate__api__toast_tailnet_node__toast_evict_count_impl(
+        1032 => wire__crate__api__toast_tailnet_node__toast_evict_count_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        983 => {
+        1033 => {
             wire__crate__api__toast_tailnet_node__toast_exact_code_impl(ptr, rust_vec_len, data_len)
         }
-        984 => wire__crate__api__toast_tailnet_node__toast_ledger_keep_code_impl(
+        1034 => wire__crate__api__toast_tailnet_node__toast_ledger_keep_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        985 => {
+        1035 => {
             wire__crate__api__toast_tailnet_node__toast_quiet_code_impl(ptr, rust_vec_len, data_len)
         }
-        986 => wire__crate__api__toast_tailnet_node__toast_resolve_plan_impl(
+        1036 => wire__crate__api__toast_tailnet_node__toast_resolve_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        987 => wire__crate__api__toast_ledger__toast_revoke_plan_impl(ptr, rust_vec_len, data_len),
-        988 => wire__crate__api__toast_tailnet_node__toast_show_gate_code_impl(
+        1037 => wire__crate__api__toast_ledger__toast_revoke_plan_impl(ptr, rust_vec_len, data_len),
+        1038 => wire__crate__api__toast_tailnet_node__toast_show_gate_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        989 => {
+        1039 => {
             wire__crate__api__toast_tailnet_node__toast_sound_code_impl(ptr, rust_vec_len, data_len)
         }
-        990 => wire__crate__api__toast_tailnet_node__toast_superseded_code_impl(
+        1040 => wire__crate__api__toast_tailnet_node__toast_superseded_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        991 => wire__crate__api__toast_tailnet_node__toast_ticket_code_impl(
+        1041 => wire__crate__api__toast_tailnet_node__toast_ticket_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        992 => wire__crate__api__host_operations__toggle_delivery_plan_impl(
+        1042 => wire__crate__api__host_operations__toggle_delivery_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        993 => wire__crate__api__context_status__tokens_per_second_label_impl(
+        1043 => wire__crate__api__context_status__tokens_per_second_label_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        994 => wire__crate__api__gateway_activity__tool_activity_update_index_impl(
+        1044 => wire__crate__api__gateway_activity__tool_activity_update_index_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        995 => wire__crate__api__model_search__toolset_list_impl(ptr, rust_vec_len, data_len),
-        996 => wire__crate__api__transcript__transcript_attachment_keep_plan_impl(
+        1045 => wire__crate__api__model_search__toolset_list_impl(ptr, rust_vec_len, data_len),
+        1046 => wire__crate__api__transcript__transcript_attachment_keep_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        997 => wire__crate__api__transcript_export__transcript_export_plan_impl(
+        1047 => wire__crate__api__transcript_export__transcript_export_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        998 => wire__crate__api__transcript__transcript_live_tool_keep_plan_impl(
+        1048 => wire__crate__api__transcript__transcript_live_tool_keep_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        999 => wire__crate__api__transcript__transcript_stored_result_replace_impl(
+        1049 => wire__crate__api__transcript__transcript_stored_result_replace_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        1000 => wire__crate__api__transcript__transcript_tool_match_plan_impl(
+        1050 => wire__crate__api__transcript__transcript_tool_match_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        1001 => {
+        1051 => {
             wire__crate__api__transcript__transcript_trailing_card_impl(ptr, rust_vec_len, data_len)
         }
-        1002 => wire__crate__api__hotkey_tray__tray_action_index_impl(ptr, rust_vec_len, data_len),
-        1003 => wire__crate__api__hotkey_tray__tray_apply_code_impl(ptr, rust_vec_len, data_len),
-        1004 => wire__crate__api__hotkey_tray__tray_call_plan_impl(ptr, rust_vec_len, data_len),
-        1005 => wire__crate__api__hotkey_tray__tray_menu_plan_impl(ptr, rust_vec_len, data_len),
-        1006 => wire__crate__api__hotkey_tray__tray_status_code_impl(ptr, rust_vec_len, data_len),
-        1007 => wire__crate__api__held_tree__tree_as_double_plan_impl(ptr, rust_vec_len, data_len),
-        1008 => wire__crate__api__held_tree__tree_as_int_plan_impl(ptr, rust_vec_len, data_len),
-        1009 => wire__crate__api__held_tree__tree_dedupe_indices_impl(ptr, rust_vec_len, data_len),
-        1010 => {
+        1052 => wire__crate__api__hotkey_tray__tray_action_index_impl(ptr, rust_vec_len, data_len),
+        1053 => wire__crate__api__hotkey_tray__tray_apply_code_impl(ptr, rust_vec_len, data_len),
+        1054 => wire__crate__api__hotkey_tray__tray_call_plan_impl(ptr, rust_vec_len, data_len),
+        1055 => wire__crate__api__hotkey_tray__tray_menu_plan_impl(ptr, rust_vec_len, data_len),
+        1056 => wire__crate__api__hotkey_tray__tray_status_code_impl(ptr, rust_vec_len, data_len),
+        1057 => wire__crate__api__held_tree__tree_as_double_plan_impl(ptr, rust_vec_len, data_len),
+        1058 => wire__crate__api__held_tree__tree_as_int_plan_impl(ptr, rust_vec_len, data_len),
+        1059 => wire__crate__api__held_tree__tree_dedupe_indices_impl(ptr, rust_vec_len, data_len),
+        1060 => {
             wire__crate__api__held_tree__tree_session_count_plan_impl(ptr, rust_vec_len, data_len)
         }
-        1011 => wire__crate__api__held_tree__tree_trimmed_plan_impl(ptr, rust_vec_len, data_len),
-        1012 => {
+        1061 => wire__crate__api__held_tree__tree_trimmed_plan_impl(ptr, rust_vec_len, data_len),
+        1062 => {
             wire__crate__api__model_search__trimmed_string_plan_impl(ptr, rust_vec_len, data_len)
         }
-        1013 => {
+        1063 => {
             wire__crate__api__failure_rewind__truncate_params_plan_impl(ptr, rust_vec_len, data_len)
         }
-        1014 => wire__crate__api__gateway_errors__turn_recovery_fallback_plan_impl(
+        1064 => wire__crate__api__gateway_errors__turn_recovery_fallback_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        1015 => {
+        1065 => {
             wire__crate__api__reading_controls__typeface_index_impl(ptr, rust_vec_len, data_len)
         }
-        1016 => wire__crate__api__main_model_route__unnamed_endpoint_provider_code_impl(
+        1066 => wire__crate__api__main_model_route__unnamed_endpoint_provider_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        1017 => {
+        1067 => {
             wire__crate__api__insight_session__untitled_cron_code_impl(ptr, rust_vec_len, data_len)
         }
-        1018 => {
+        1068 => {
             wire__crate__api__video_playback__video_evict_counts_impl(ptr, rust_vec_len, data_len)
         }
-        1019 => {
+        1069 => {
             wire__crate__api__video_owner__video_marker_ok_code_impl(ptr, rust_vec_len, data_len)
         }
-        1020 => {
+        1070 => {
             wire__crate__api__video_owner__video_owner_pid_plan_impl(ptr, rust_vec_len, data_len)
         }
-        1021 => wire__crate__api__video_playback__video_speed_ok_impl(ptr, rust_vec_len, data_len),
-        1022 => {
+        1071 => wire__crate__api__video_playback__video_speed_ok_impl(ptr, rust_vec_len, data_len),
+        1072 => {
             wire__crate__api__video_playback__video_start_speed_impl(ptr, rust_vec_len, data_len)
         }
-        1023 => wire__crate__api__slash_voice__voice_awake_code_impl(ptr, rust_vec_len, data_len),
-        1024 => {
+        1073 => wire__crate__api__slash_voice__voice_awake_code_impl(ptr, rust_vec_len, data_len),
+        1074 => {
             wire__crate__api__audio_voice__voice_concat_filter_impl(ptr, rust_vec_len, data_len)
         }
-        1025 => wire__crate__api__slash_voice__voice_discard_code_impl(ptr, rust_vec_len, data_len),
-        1026 => {
+        1075 => wire__crate__api__slash_voice__voice_discard_code_impl(ptr, rust_vec_len, data_len),
+        1076 => {
             wire__crate__api__audio_voice__voice_duration_plan_impl(ptr, rust_vec_len, data_len)
         }
-        1027 => {
+        1077 => {
             wire__crate__api__voice_stop__voice_is_stop_word_turn_impl(ptr, rust_vec_len, data_len)
         }
-        1028 => {
+        1078 => {
             wire__crate__api__audio_voice__voice_join_gate_code_impl(ptr, rust_vec_len, data_len)
         }
-        1029 => wire__crate__api__voice_stop__voice_normalize_utterance_impl(
+        1079 => wire__crate__api__voice_stop__voice_normalize_utterance_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        1030 => wire__crate__api__audio_voice__voice_output_code_impl(ptr, rust_vec_len, data_len),
-        1031 => wire__crate__api__audio_voice__voice_owned_code_impl(ptr, rust_vec_len, data_len),
-        1032 => wire__crate__api__slash_voice__voice_play_code_impl(ptr, rust_vec_len, data_len),
-        1033 => wire__crate__api__slash_voice__voice_receipt_code_impl(ptr, rust_vec_len, data_len),
-        1034 => wire__crate__api__audio_voice__voice_resolve_code_impl(ptr, rust_vec_len, data_len),
-        1035 => wire__crate__api__voice_legal__voice_result_plan_impl(ptr, rust_vec_len, data_len),
-        1036 => wire__crate__api__slash_voice__voice_resume_code_impl(ptr, rust_vec_len, data_len),
-        1037 => wire__crate__api__slash_voice__voice_send_code_impl(ptr, rust_vec_len, data_len),
-        1038 => wire__crate__api__voice_legal__voice_size_ok_impl(ptr, rust_vec_len, data_len),
-        1039 => wire__crate__api__slash_voice__voice_start_code_impl(ptr, rust_vec_len, data_len),
-        1040 => wire__crate__api__slash_voice__voice_stop_code_impl(ptr, rust_vec_len, data_len),
-        1041 => wire__crate__api__slash_voice__voice_tick_code_impl(ptr, rust_vec_len, data_len),
-        1042 => wire__crate__api__audio_voice__voice_tool_name_impl(ptr, rust_vec_len, data_len),
-        1043 => wire__crate__api__audio_voice__voice_total_code_impl(ptr, rust_vec_len, data_len),
-        1044 => wire__crate__api__wake_voice__wake_connection_index_plan_impl(
+        1080 => wire__crate__api__audio_voice__voice_output_code_impl(ptr, rust_vec_len, data_len),
+        1081 => wire__crate__api__audio_voice__voice_owned_code_impl(ptr, rust_vec_len, data_len),
+        1082 => wire__crate__api__slash_voice__voice_play_code_impl(ptr, rust_vec_len, data_len),
+        1083 => wire__crate__api__slash_voice__voice_receipt_code_impl(ptr, rust_vec_len, data_len),
+        1084 => wire__crate__api__audio_voice__voice_resolve_code_impl(ptr, rust_vec_len, data_len),
+        1085 => wire__crate__api__voice_legal__voice_result_plan_impl(ptr, rust_vec_len, data_len),
+        1086 => wire__crate__api__slash_voice__voice_resume_code_impl(ptr, rust_vec_len, data_len),
+        1087 => wire__crate__api__slash_voice__voice_send_code_impl(ptr, rust_vec_len, data_len),
+        1088 => wire__crate__api__voice_legal__voice_size_ok_impl(ptr, rust_vec_len, data_len),
+        1089 => wire__crate__api__slash_voice__voice_start_code_impl(ptr, rust_vec_len, data_len),
+        1090 => wire__crate__api__slash_voice__voice_stop_code_impl(ptr, rust_vec_len, data_len),
+        1091 => wire__crate__api__slash_voice__voice_tick_code_impl(ptr, rust_vec_len, data_len),
+        1092 => wire__crate__api__audio_voice__voice_tool_name_impl(ptr, rust_vec_len, data_len),
+        1093 => wire__crate__api__audio_voice__voice_total_code_impl(ptr, rust_vec_len, data_len),
+        1094 => wire__crate__api__wake_voice__wake_connection_index_plan_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        1045 => wire__crate__api__wake_voice__wake_pending_code_impl(ptr, rust_vec_len, data_len),
-        1046 => {
+        1095 => wire__crate__api__wake_voice__wake_pending_code_impl(ptr, rust_vec_len, data_len),
+        1096 => {
             wire__crate__api__wake_voice__wake_profile_key_plan_impl(ptr, rust_vec_len, data_len)
         }
-        1047 => {
+        1097 => {
             wire__crate__api__whats_new__whats_new_pending_plan_impl(ptr, rust_vec_len, data_len)
         }
-        1048 => wire__crate__api__render_provider__widget_origin_impl(ptr, rust_vec_len, data_len),
-        1049 => {
+        1098 => wire__crate__api__render_provider__widget_origin_impl(ptr, rust_vec_len, data_len),
+        1099 => {
             wire__crate__api__worker_owner__worker_can_steer_code_impl(ptr, rust_vec_len, data_len)
         }
-        1050 => {
+        1100 => {
             wire__crate__api__worker_owner__worker_counts_code_impl(ptr, rust_vec_len, data_len)
         }
-        1051 => wire__crate__api__worker_owner__worker_id_code_impl(ptr, rust_vec_len, data_len),
-        1052 => wire__crate__api__worker_owner__worker_steer_receipt_code_impl(
+        1101 => wire__crate__api__worker_owner__worker_id_code_impl(ptr, rust_vec_len, data_len),
+        1102 => wire__crate__api__worker_owner__worker_steer_receipt_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        1053 => {
+        1103 => {
             wire__crate__api__worker_owner__worker_steer_text_plan_impl(ptr, rust_vec_len, data_len)
         }
-        1054 => wire__crate__api__workspace_layout__workspace_cycle_index_impl(
+        1104 => wire__crate__api__workspace_layout__workspace_cycle_index_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        1055 => wire__crate__api__workspace_layout__workspace_move_target_impl(
+        1105 => wire__crate__api__workspace_layout__workspace_move_target_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        1056 => wire__crate__api__workspace_layout__workspace_percent_code_impl(
+        1106 => wire__crate__api__workspace_layout__workspace_percent_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        1057 => {
+        1107 => {
             wire__crate__api__workspace_layout__workspace_ref_code_impl(ptr, rust_vec_len, data_len)
         }
-        1058 => wire__crate__api__workspace_layout__workspace_save_name_code_impl(
+        1108 => wire__crate__api__workspace_layout__workspace_save_name_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        1059 => wire__crate__api__workspace_layout__workspace_slot_code_impl(
+        1109 => wire__crate__api__workspace_layout__workspace_slot_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        1060 => wire__crate__api__ws__ws_canonical_json_impl(ptr, rust_vec_len, data_len),
-        1061 => wire__crate__api__ws__ws_rejected_submission_id_impl(ptr, rust_vec_len, data_len),
+        1110 => wire__crate__api__ws__ws_canonical_json_impl(ptr, rust_vec_len, data_len),
+        1111 => wire__crate__api__ws__ws_rejected_submission_id_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -40681,6 +42454,16 @@ impl SseEncode for Option<i32> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <i32>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<i64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <i64>::sse_encode(value, serializer);
         }
     }
 }

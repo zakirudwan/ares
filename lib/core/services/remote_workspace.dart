@@ -6,7 +6,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
+import 'dart:typed_data' hide Int64List;
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show Int64List;
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
@@ -30,6 +32,7 @@ import '../../src/rust/api/profile_license.dart' as rust_profile;
 import '../../src/rust/api/managed_ssh.dart' as rust_ssh;
 import '../../src/rust/api/workspace_discovery.dart' as rust_discovery;
 import '../../src/rust/api/worker_owner.dart' as rust_worker;
+import '../../src/rust/api/kanban_bots.dart' as rust_kb;
 import '../../src/rust/frb_generated.dart';
 
 export 'host_operations.dart';
@@ -571,6 +574,53 @@ void _rustWorkspaceFallbackInit() {
   if (!_rustWorkspaceInitStarted) {
     _rustWorkspaceInitStarted = true;
     RustLib.init().catchError((_) {});
+  }
+}
+
+/// Kanban/bots Rust decisions (`rust/src/api/kanban_bots.rs`): any
+/// native-library failure falls back to the Dart original at the call site.
+int? _kbCode(int Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
+List<String>? _kbPlan(List<String> Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
+String? _kbText(String Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
+double? _kbDouble(double Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
+int? _kbCount(int Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f().toInt();
+  } catch (_) {
+    return null;
   }
 }
 

@@ -160,3 +160,4 @@ pub mod speaker_connector;
 pub mod history_presentation;
 pub mod conversation_wake;
 pub mod profile_fleet;
+pub mod kanban_bots;

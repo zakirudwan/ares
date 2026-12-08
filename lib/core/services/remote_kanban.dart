@@ -91,7 +91,14 @@ class KanbanBoardMeta {
   final String defaultWorkspaceKind;
   final bool archived;
 
-  int get activeWorkCount => (counts['running'] ?? 0) + (counts['ready'] ?? 0);
+  int get activeWorkCount =>
+      _kbCount(
+        () => rust_kb.rkActiveCount(
+          running: counts['running'] ?? 0,
+          ready: counts['ready'] ?? 0,
+        ),
+      ) ??
+      (counts['running'] ?? 0) + (counts['ready'] ?? 0);
 
   factory KanbanBoardMeta.fromJson(Map raw) {
     final rawCounts = raw['counts'];
@@ -101,11 +108,28 @@ class KanbanBoardMeta {
           if (entry.key is String && entry.value is num)
             entry.key as String: (entry.value as num).toInt(),
     };
-    final slug = (raw['slug'] as String? ?? 'default').trim();
-    final name = (raw['name'] as String? ?? slug).trim();
+    final identity = _kbPlan(
+      () => rust_kb.rkBoardIdentityPlan(
+        slug: raw['slug'] as String?,
+        name: raw['name'] as String?,
+      ),
+    );
+    final String slug;
+    final String name;
+    if (identity != null && identity.length > 2 && identity[0] == '1') {
+      slug = identity[1];
+      name = identity[2];
+    } else {
+      final slugTrimmed = (raw['slug'] as String? ?? 'default').trim();
+      final nameTrimmed = (raw['name'] as String? ?? slugTrimmed).trim();
+      slug = slugTrimmed.isEmpty ? 'default' : slugTrimmed;
+      name = nameTrimmed.isEmpty
+          ? (slugTrimmed.isEmpty ? 'default' : slugTrimmed)
+          : nameTrimmed;
+    }
     return KanbanBoardMeta(
-      slug: slug.isEmpty ? 'default' : slug,
-      name: name.isEmpty ? (slug.isEmpty ? 'default' : slug) : name,
+      slug: slug,
+      name: name,
       description: raw['description'] as String? ?? '',
       icon: raw['icon'] as String?,
       color: raw['color'] as String?,
@@ -116,7 +140,14 @@ class KanbanBoardMeta {
       counts: Map.unmodifiable(counts),
       total: (raw['total'] as num?)?.toInt() ?? 0,
       defaultWorkspaceKind:
-          raw['default_workspace_kind'] as String? ?? 'scratch',
+          _kbText(
+            () => rust_kb.rkNullOr(
+              value: raw['default_workspace_kind'] as String?,
+              fallback: 'scratch',
+            ),
+          ) ??
+          raw['default_workspace_kind'] as String? ??
+          'scratch',
       archived: raw['archived'] == true,
     );
   }
@@ -199,19 +230,49 @@ class KanbanTaskCard {
 
   factory KanbanTaskCard.fromJson(Map raw) {
     final rawSkills = raw['skills'];
-    final skills = <String>[
+    final rawSkillStrings = <String>[
       if (rawSkills is List)
         for (final s in rawSkills)
-          if (s is String && s.trim().isNotEmpty) s.trim(),
+          if (s is String) s,
     ];
-    final assignee = (raw['assignee'] as String?)?.trim();
+    final skillsPlan = _kbPlan(
+      () => rust_kb.rkCleanListPlan(values: rawSkillStrings),
+    );
+    final skills =
+        skillsPlan != null && skillsPlan.isNotEmpty && skillsPlan[0] == '1'
+        ? skillsPlan.sublist(1)
+        : <String>[
+            for (final s in rawSkillStrings)
+              if (s.trim().isNotEmpty) s.trim(),
+          ];
+    final assigneePlan = _kbPlan(
+      () => rust_kb.rkCleanPlan(value: raw['assignee'] as String?),
+    );
+    final assignee =
+        assigneePlan != null &&
+            assigneePlan.isNotEmpty &&
+            assigneePlan[0] != '-1'
+        ? (assigneePlan[0] == '1' ? assigneePlan[1] : null)
+        : () {
+            final trimmed = (raw['assignee'] as String?)?.trim();
+            return trimmed == null || trimmed.isEmpty ? null : trimmed;
+          }();
     final session = raw['session_id'];
+    final sessionPlan = _kbPlan(
+      () => rust_kb.rkCleanPlan(value: session is String ? session : null),
+    );
+    final archivedCode = _kbCode(
+      () => rust_kb.rkArchivedCode(
+        archived: raw['archived'] == true,
+        status: raw['status'] is String ? raw['status'] as String : '',
+      ),
+    );
     return KanbanTaskCard(
       id: raw['id']?.toString() ?? '',
       title: raw['title']?.toString() ?? '',
       status: raw['status']?.toString() ?? 'todo',
       body: raw['body']?.toString() ?? '',
-      assignee: assignee == null || assignee.isEmpty ? null : assignee,
+      assignee: assignee,
       tenant: raw['tenant'] as String?,
       priority: (raw['priority'] as num?)?.toInt() ?? 0,
       workspaceKind: raw['workspace_kind'] as String?,
@@ -232,11 +293,18 @@ class KanbanTaskCard {
       createdAt: (raw['created_at'] as num?)?.toInt(),
       startedAt: (raw['started_at'] as num?)?.toInt(),
       completedAt: (raw['completed_at'] as num?)?.toInt(),
-      archived: raw['archived'] == true || raw['status'] == 'archived',
+      archived: archivedCode != null
+          ? archivedCode == 1
+          : raw['archived'] == true || raw['status'] == 'archived',
       parentCount: (raw['parent_count'] as num?)?.toInt() ?? 0,
       openParentCount: (raw['open_parent_count'] as num?)?.toInt() ?? 0,
       childCount: (raw['child_count'] as num?)?.toInt() ?? 0,
-      sessionId: session is String && session.trim().isNotEmpty
+      sessionId:
+          sessionPlan != null &&
+              sessionPlan.isNotEmpty &&
+              sessionPlan[0] != '-1'
+          ? (sessionPlan[0] == '1' ? sessionPlan[1] : null)
+          : session is String && session.trim().isNotEmpty
           ? session.trim()
           : null,
     );
@@ -283,6 +351,15 @@ class KanbanBoardSnapshot {
   final int now;
 
   int get activeWorkCount {
+    final rustCount = _kbCount(
+      () => rust_kb.rkSnapshotActiveCount(
+        names: [for (final column in columns) column.name],
+        lengths: Int64List.fromList([
+          for (final column in columns) column.tasks.length,
+        ]),
+      ),
+    );
+    if (rustCount != null) return rustCount;
     var total = 0;
     for (final column in columns) {
       if (column.name == 'running' || column.name == 'ready') {
@@ -300,10 +377,12 @@ class KanbanBoardSnapshot {
     final rawCols = raw['columns'];
     final byName = <String, List<KanbanTaskCard>>{};
     final extraOrder = <String>[];
+    final wireNames = <String>[];
     if (rawCols is List) {
       for (final entry in rawCols) {
         if (entry is! Map || entry['name'] is! String) continue;
         final name = entry['name'] as String;
+        wireNames.add(name);
         final rawTasks = entry['tasks'];
         final tasks = <KanbanTaskCard>[
           if (rawTasks is List)
@@ -316,12 +395,20 @@ class KanbanBoardSnapshot {
         }
       }
     }
-    final columns = <KanbanColumn>[
-      for (final name in kanbanWorkflowColumns)
-        KanbanColumn(name: name, tasks: byName[name] ?? const []),
-      for (final name in extraOrder)
-        KanbanColumn(name: name, tasks: byName[name] ?? const []),
-    ];
+    final orderPlan = _kbPlan(
+      () => rust_kb.rkSnapshotOrderPlan(names: wireNames),
+    );
+    final columns = orderPlan != null
+        ? <KanbanColumn>[
+            for (final name in orderPlan)
+              KanbanColumn(name: name, tasks: byName[name] ?? const []),
+          ]
+        : <KanbanColumn>[
+            for (final name in kanbanWorkflowColumns)
+              KanbanColumn(name: name, tasks: byName[name] ?? const []),
+            for (final name in extraOrder)
+              KanbanColumn(name: name, tasks: byName[name] ?? const []),
+          ];
     return KanbanBoardSnapshot(
       columns: List.unmodifiable(columns),
       tenants: List.unmodifiable([
@@ -519,7 +606,11 @@ class KanbanTaskDetail {
       for (final item in raw['link_tasks'] as List) {
         if (item is Map) {
           final parsed = KanbanLinkedTask.fromJson(item);
-          if (parsed.id.isNotEmpty) linked[parsed.id] = parsed;
+          if ((_kbCode(() => rust_kb.rkNonemptyGateCode(value: parsed.id)) ??
+                  (parsed.id.isNotEmpty ? 1 : 0)) ==
+              1) {
+            linked[parsed.id] = parsed;
+          }
         }
       }
     }
@@ -553,13 +644,25 @@ class KanbanTaskDetail {
           for (final item in raw['diagnostics'] as List)
             if (item is Map) KanbanDiagnosticRecord.fromJson(item),
       ]),
-      warnings: List.unmodifiable([
-        if (raw['warnings'] is List)
-          for (final item in raw['warnings'] as List)
-            if (item is String && item.trim().isNotEmpty) item.trim(),
-      ]),
+      warnings: List.unmodifiable(_kanbanCleanWarnings(raw['warnings'])),
     );
   }
+}
+
+List<String> _kanbanCleanWarnings(Object? raw) {
+  final strings = <String>[
+    if (raw is List)
+      for (final item in raw)
+        if (item is String) item,
+  ];
+  final plan = _kbPlan(() => rust_kb.rkCleanListPlan(values: strings));
+  if (plan != null && plan.isNotEmpty && plan[0] == '1') {
+    return plan.sublist(1);
+  }
+  return [
+    for (final item in strings)
+      if (item.trim().isNotEmpty) item.trim(),
+  ];
 }
 
 class KanbanWorkerLog {
@@ -655,6 +758,12 @@ class KanbanOrchestration {
 
   factory KanbanOrchestration.fromJson(Map raw) {
     String? clean(Object? v) {
+      final plan = _kbPlan(
+        () => rust_kb.rkCleanPlan(value: v is String ? v : null),
+      );
+      if (plan != null && plan.isNotEmpty && plan[0] != '-1') {
+        return plan[0] == '1' ? plan[1] : null;
+      }
       final s = v is String ? v.trim() : null;
       return s == null || s.isEmpty ? null : s;
     }
@@ -708,7 +817,14 @@ class KanbanDispatchReceipt {
   final int reclaimed;
 
   factory KanbanDispatchReceipt.fromJson(Map raw) => KanbanDispatchReceipt(
-    spawnedCount: raw['spawned'] is List ? (raw['spawned'] as List).length : 0,
+    spawnedCount:
+        _kbCount(
+          () => rust_kb.rkSpawnedCount(
+            isList: raw['spawned'] is List,
+            len: raw['spawned'] is List ? (raw['spawned'] as List).length : 0,
+          ),
+        ) ??
+        (raw['spawned'] is List ? (raw['spawned'] as List).length : 0),
     promoted: (raw['promoted'] as num?)?.toInt() ?? 0,
     reclaimed: (raw['reclaimed'] as num?)?.toInt() ?? 0,
   );
@@ -734,16 +850,33 @@ class KanbanDecomposeOutcome {
 
   factory KanbanDecomposeOutcome.fromJson(Map<String, dynamic> raw) {
     final ids = raw['child_ids'];
-    String? text(Object? value) =>
-        value is String && value.trim().isNotEmpty ? value.trim() : null;
+    String? text(Object? value) {
+      final plan = _kbPlan(
+        () => rust_kb.rkCleanPlan(value: value is String ? value : null),
+      );
+      if (plan != null && plan.isNotEmpty && plan[0] != '-1') {
+        return plan[0] == '1' ? plan[1] : null;
+      }
+      return value is String && value.trim().isNotEmpty ? value.trim() : null;
+    }
+
+    final idStrings = <String>[
+      if (ids is List)
+        for (final id in ids)
+          if (id is String) id,
+    ];
+    final childPlan = _kbPlan(() => rust_kb.rkChildIdsPlan(ids: idStrings));
     return KanbanDecomposeOutcome(
       ok: raw['ok'] == true,
       fanout: raw['fanout'] == true,
-      childIds: List.unmodifiable([
-        if (ids is List)
-          for (final id in ids)
-            if (id is String && id.isNotEmpty) id,
-      ]),
+      childIds: List.unmodifiable(
+        childPlan != null && childPlan.isNotEmpty && childPlan[0] == '1'
+            ? childPlan.sublist(1)
+            : [
+                for (final id in idStrings)
+                  if (id.isNotEmpty) id,
+              ],
+      ),
       reason: text(raw['reason']),
       newTitle: text(raw['new_title']),
     );
@@ -766,13 +899,21 @@ class KanbanEventsFrame {
 /// Connection- and profile-scoped local board preferences, matching Desktop's
 /// `$boardSlug`, `$pinnedBoards`, `$lanesByProfile` and `$collapsedLanes`
 /// without mutating the gateway's CLI-shared `current` pointer.
+String _kanbanPrefsScope(String connectionId, String? profile) {
+  final plan = _kbPlan(
+    () =>
+        rust_kb.rkPrefsScopePlan(connectionId: connectionId, profile: profile),
+  );
+  if (plan != null && plan.length > 1 && plan[0] == '1') return plan[1];
+  return 'kanban.v1.$connectionId.${(profile == null || profile.trim().isEmpty) ? 'default' : profile.trim()}';
+}
+
 class KanbanBoardPreferences {
   KanbanBoardPreferences(
     this._prefs, {
     required String connectionId,
     required String? profile,
-  }) : _scope =
-           'kanban.v1.$connectionId.${(profile == null || profile.trim().isEmpty) ? 'default' : profile.trim()}';
+  }) : _scope = _kanbanPrefsScope(connectionId, profile);
 
   final SharedPreferences _prefs;
   final String _scope;
@@ -788,6 +929,12 @@ class KanbanBoardPreferences {
 
   Future<void> setBoardPinned(String slug, bool pinned) {
     final current = List<String>.from(pinnedBoards);
+    final next = _kbPlan(
+      () => rust_kb.rkPinnedPlan(current: current, slug: slug, pinned: pinned),
+    );
+    if (next != null) {
+      return _prefs.setStringList('$_scope.pinnedBoards', next);
+    }
     if (pinned && !current.contains(slug)) {
       current.add(slug);
     } else if (!pinned) {
@@ -797,6 +944,19 @@ class KanbanBoardPreferences {
   }
 
   Future<void> movePinnedBoard(String slug, String target) {
+    final plan = _kbPlan(
+      () => rust_kb.rkMovePinnedPlan(
+        current: List<String>.from(pinnedBoards),
+        slug: slug,
+        target: target,
+      ),
+    );
+    if (plan != null && plan.isNotEmpty) {
+      if (plan[0] == '0') return Future.value();
+      if (plan[0] == '1') {
+        return _prefs.setStringList('$_scope.pinnedBoards', plan.sublist(1));
+      }
+    }
     final next = List<String>.from(pinnedBoards);
     final from = next.indexOf(slug);
     final to = next.indexOf(target);
@@ -883,7 +1043,13 @@ extension WorkspaceKanban on WorkspaceTarget {
         for (final item in list)
           if (item is Map) KanbanBoardMeta.fromJson(item),
       ]),
-      current: (raw['current'] as String? ?? 'default').trim(),
+      current: () {
+        final plan = _kbPlan(
+          () => rust_kb.rkCurrentBoardPlan(current: raw['current'] as String?),
+        );
+        if (plan != null && plan.length > 1 && plan[0] == '1') return plan[1];
+        return (raw['current'] as String? ?? 'default').trim();
+      }(),
     );
   }
 
@@ -950,9 +1116,22 @@ extension WorkspaceKanban on WorkspaceTarget {
       ),
     );
     final archive = raw['archive'];
-    if (archive is! String || archive.isEmpty) _fail(WorkspaceFailure.invalid);
+    if (archive is! String ||
+        (_kbCode(() => rust_kb.rkNonemptyGateCode(value: archive)) ??
+                (archive.isEmpty ? 0 : 1)) ==
+            0) {
+      _fail(WorkspaceFailure.invalid);
+    }
     return (
-      board: raw['board']?.toString() ?? slug,
+      board:
+          _kbText(
+            () => rust_kb.rkNullOr(
+              value: raw['board']?.toString(),
+              fallback: slug,
+            ),
+          ) ??
+          raw['board']?.toString() ??
+          slug,
       archive: archive,
       size: (raw['size'] as num?)?.toInt() ?? 0,
     );
@@ -964,16 +1143,27 @@ extension WorkspaceKanban on WorkspaceTarget {
       KanbanBoardImport(archive: archive, slug: slug),
     );
     final board = raw['board'];
-    if (board is! String || board.isEmpty) _fail(WorkspaceFailure.invalid);
+    if (board is! String ||
+        (_kbCode(() => rust_kb.rkNonemptyGateCode(value: board)) ??
+                (board.isEmpty ? 0 : 1)) ==
+            0) {
+      _fail(WorkspaceFailure.invalid);
+    }
     return (
       board: board,
-      name: raw['name']?.toString() ?? board,
+      name:
+          _kbText(
+            () => rust_kb.rkNullOr(
+              value: raw['name']?.toString(),
+              fallback: board,
+            ),
+          ) ??
+          raw['name']?.toString() ??
+          board,
       renamed: raw['renamed'] == true,
-      warnings: List<String>.unmodifiable([
-        if (raw['warnings'] is List)
-          for (final w in raw['warnings'] as List)
-            if (w is String && w.trim().isNotEmpty) w.trim(),
-      ]),
+      warnings: List<String>.unmodifiable(
+        _kanbanCleanWarnings(raw['warnings']),
+      ),
     );
   }
 
@@ -1004,7 +1194,14 @@ extension WorkspaceKanban on WorkspaceTarget {
     final raw = await _kanbanMap(
       KanbanProfilePatch(name: name, description: description),
     );
-    return raw['description']?.toString() ?? description;
+    return _kbText(
+          () => rust_kb.rkNullOr(
+            value: raw['description']?.toString(),
+            fallback: description,
+          ),
+        ) ??
+        raw['description']?.toString() ??
+        description;
   }
 
   Future<({bool ok, String description, String? reason})>
@@ -1012,7 +1209,15 @@ extension WorkspaceKanban on WorkspaceTarget {
     final raw = await _kanbanMap(KanbanProfileDescribeAuto(name));
     return (
       ok: raw['ok'] == true,
-      description: raw['description']?.toString() ?? '',
+      description:
+          _kbText(
+            () => rust_kb.rkNullOr(
+              value: raw['description']?.toString(),
+              fallback: '',
+            ),
+          ) ??
+          raw['description']?.toString() ??
+          '',
       reason: raw['reason'] as String?,
     );
   }
@@ -1341,14 +1546,24 @@ extension WorkspaceKanban on WorkspaceTarget {
             if (decoded is! Map) return;
             final cursor = (decoded['cursor'] as num?)?.toInt();
             final rawEvents = decoded['events'];
-            if (cursor == null || rawEvents is! List) return;
+            final gate = _kbCode(
+              () => rust_kb.rkEventsGateCode(
+                hasCursor: cursor != null,
+                eventsIsList: rawEvents is List,
+              ),
+            );
+            if (gate != null
+                ? gate == 0
+                : cursor == null || rawEvents is! List) {
+              return;
+            }
             onFrame(
               KanbanEventsFrame(
                 events: List.unmodifiable([
                   for (final item in rawEvents)
                     if (item is Map) KanbanEventRecord.fromJson(item),
                 ]),
-                cursor: cursor,
+                cursor: cursor!,
               ),
             );
           } catch (_) {}
