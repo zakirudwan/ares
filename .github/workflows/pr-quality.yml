@@ -128,38 +128,43 @@ jobs:
           # Swap headroom: compiling frb_generated (50k lines) plus the
           # app in the frontend server peaks past runner RAM (exit 143).
           python3 - <<'PYEOF'
-          import glob, subprocess, sys
+          import glob, os, subprocess, sys
           shard = ${{ matrix.shard }}
           perf = {"test/delivered_files_perf_test.dart",
                   "test/transcript_redaction_gateway_test.dart"}
           files = [f for i, f in enumerate(sorted(glob.glob("test/*_test.dart")))
                    if i % 8 == shard and f not in perf]
+          def mem():
+              info = {}
+              for line in open("/proc/meminfo"):
+                  k, v = line.split(":", 1)
+                  info[k] = int(v.split()[0]) // 1024
+              return f"avail={info.get('MemAvailable')}MB swapfree={info.get('SwapFree')}MB"
           failed = 0
           with open("test_output.txt", "w") as log:
               for start in range(0, len(files), 3):
                   chunk = files[start:start + 3]
-                  print(f"::notice::chunk {start // 3} start {chunk}", flush=True)
-                  subprocess.run(["free", "-m"])
+                  idx = start // 3
+                  if idx % 4 == 0:
+                      print(f"::notice::chunk {idx} {mem()} {chunk}", flush=True)
                   proc = subprocess.run(
                       ["flutter", "test", "--no-pub", "-j1", "--timeout=90s",
                        "--exclude-tags", "perf", "--reporter=expanded", *chunk],
-                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-                  log.write(proc.stdout)
+                      stdout=log, stderr=subprocess.STDOUT)
                   log.flush()
-                  print(proc.stdout[-2000:], flush=True)
-                  print(f"::notice::chunk {start // 3} rc={proc.returncode}", flush=True)
+                  # Kill any orphaned tester/frontend from the chunk.
+                  subprocess.run("pkill -9 -f flutter_tester; pkill -9 -f frontend_server; true", shell=True)
+                  if idx % 4 == 3 or proc.returncode != 0:
+                      print(f"::notice::chunk {idx} rc={proc.returncode} {mem()}", flush=True)
                   if proc.returncode != 0:
                       failed = proc.returncode
-                      tail = proc.stdout[-1500:].replace(chr(10), " | ")
-                      print(f"::error::chunk failed rc={proc.returncode} {chunk} tail={tail}", flush=True)
-                      subprocess.run("sudo dmesg | tail -20", shell=True)
+                      print(f"::error::chunk {idx} failed rc={proc.returncode} {chunk} {mem()}", flush=True)
+                      subprocess.run("sudo dmesg | tail -20; df -h .; ps aux --sort=-%mem | head -8", shell=True)
               if shard == 0:
                   proc = subprocess.run(
                       ["flutter", "test", "--no-pub", "-j1", "--timeout=90s",
                        "--reporter=expanded", *sorted(perf)],
-                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-                  log.write(proc.stdout)
-                  print(proc.stdout[-2000:], flush=True)
+                      stdout=log, stderr=subprocess.STDOUT)
                   if proc.returncode != 0:
                       failed = proc.returncode
           sys.exit(failed)
