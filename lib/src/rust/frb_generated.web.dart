@@ -31,6 +31,7 @@ import 'api/clarify.dart';
 import 'api/clipboard_recall.dart';
 import 'api/companion_search.dart';
 import 'api/composer_snippet.dart';
+import 'api/config_backup_io.dart';
 import 'api/cron_prompt.dart';
 import 'api/cron_schedule.dart';
 import 'api/deeplink.dart';
