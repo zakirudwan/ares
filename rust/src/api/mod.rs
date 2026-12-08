@@ -23,3 +23,4 @@ pub mod chat_timeline;
 pub mod home_digest;
 pub mod journal;
 pub mod session;
+pub mod ws;

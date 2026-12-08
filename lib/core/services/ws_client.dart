@@ -15,6 +15,8 @@ import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../../src/rust/api/ws.dart' as rust_ws;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/client_certificate.dart';
 import '../models/slash_command.dart';
 import 'canonical_wire.dart';
@@ -25,6 +27,15 @@ import 'tls_client_factory.dart';
 import '../history/canonical_rewind.dart';
 import '../history/rewind_submit.dart'
     show isRejectedDeepTruncatePayload, stripRejectedDeepTruncate;
+
+bool _rustWsInitStarted = false;
+
+void _noteRustWsFailure() {
+  if (!_rustWsInitStarted) {
+    _rustWsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 Object? _deepFreezeJson(Object? value) {
   if (value is Map) {
@@ -56,7 +67,15 @@ Object? _canonicalJsonValue(Object? value) {
   return value;
 }
 
-String _canonicalJson(Object? value) => jsonEncode(_canonicalJsonValue(value));
+String _canonicalJson(Object? value) {
+  try {
+    final canonical = rust_ws.wsCanonicalJson(valueJson: jsonEncode(value));
+    if (canonical != null) return canonical;
+  } catch (_) {
+    _noteRustWsFailure();
+  }
+  return jsonEncode(_canonicalJsonValue(value));
+}
 
 /// A JSON-RPC error response from the gateway.
 class JsonRpcError implements Exception {
@@ -121,6 +140,18 @@ JsonRpcError _gatewayResponseError(
 /// unsupported parameter on `prompt.submit`, so the caller can retry once
 /// without it.
 bool isRejectedSubmissionIdError(JsonRpcError error) {
+  try {
+    return rust_ws.wsRejectedSubmissionId(
+      code: error.code,
+      message: error.message,
+    );
+  } catch (_) {
+    _noteRustWsFailure();
+  }
+  return _isRejectedSubmissionIdErrorDart(error);
+}
+
+bool _isRejectedSubmissionIdErrorDart(JsonRpcError error) {
   // Defensive branch for fork/legacy gateways that refuse the parameter with
   // 4094. Stock pre-0.23 gateways answer 4000 with the field path (below);
   // 0.23+ answers 4001 without naming the field and is satisfied by the id.

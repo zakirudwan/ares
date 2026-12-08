@@ -28,6 +28,7 @@ import 'api/slug.dart';
 import 'api/speech.dart';
 import 'api/sse.dart';
 import 'api/workspace.dart';
+import 'api/ws.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'frb_generated.dart';
@@ -88,7 +89,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1454229309;
+  int get rustContentHash => 947271057;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -357,6 +358,10 @@ abstract class RustLibApi extends BaseApi {
     required bool updateIsRunning,
     required String eventType,
   });
+
+  String? crateApiWsWsCanonicalJson({required String valueJson});
+
+  bool crateApiWsWsRejectedSubmissionId({int? code, required String message});
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -2403,6 +2408,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "updateIsRunning",
           "eventType",
         ],
+      );
+
+  @override
+  String? crateApiWsWsCanonicalJson({required String valueJson}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(valueJson, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 69)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsCanonicalJsonConstMeta,
+        argValues: [valueJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsCanonicalJsonConstMeta => const TaskConstMeta(
+    debugName: "ws_canonical_json",
+    argNames: ["valueJson"],
+  );
+
+  @override
+  bool crateApiWsWsRejectedSubmissionId({int? code, required String message}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_box_autoadd_i_32(code, serializer);
+          sse_encode_String(message, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 70)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsRejectedSubmissionIdConstMeta,
+        argValues: [code, message],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsRejectedSubmissionIdConstMeta =>
+      const TaskConstMeta(
+        debugName: "ws_rejected_submission_id",
+        argNames: ["code", "message"],
       );
 
   @protected
