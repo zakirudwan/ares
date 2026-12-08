@@ -11,6 +11,25 @@ import '../../core/widgets/slash_command_highlight.dart';
 import 'nextgen_gateway.dart';
 import 'slash_exec.dart';
 
+import '../../src/rust/api/catalog_power.dart' as rust_cp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustCpInitStarted = false;
+void _rustCpFallbackInit() {
+  if (_rustCpInitStarted) return;
+  _rustCpInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustCp<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustCpFallbackInit();
+    return null;
+  }
+}
+
 /// A cached, scoped `commands.catalog` reader for one composer.
 ///
 /// Answers are cached per gateway (one connection) and per profile and live
@@ -76,8 +95,27 @@ class NgSlashCatalog extends ChangeNotifier {
 
   /// Points this reader at [gateway] and the chat's live [sessionId].
   void scopeTo(NextGenGateway gateway, {String? sessionId}) {
-    final key = '${gateway.profile ?? ''}\u0000${sessionId ?? ''}';
-    if (identical(gateway, _gateway) && key == _key) return;
+    final key =
+        _rustCp(
+          () => rust_cp.catalogScopeKey(
+            hasProfile: gateway.profile != null,
+            profile: gateway.profile ?? '',
+            hasSession: sessionId != null,
+            sessionId: sessionId ?? '',
+          ),
+        ) ??
+        '${gateway.profile ?? ''}\u0000${sessionId ?? ''}';
+    final changed = _rustCp(
+      () => rust_cp.catalogScopeChangedCode(
+        identicalGateway: identical(gateway, _gateway),
+        keyEqual: key == _key,
+      ),
+    );
+    if (changed != null
+        ? changed == 0
+        : identical(gateway, _gateway) && key == _key) {
+      return;
+    }
     final before = lookup;
     _gateway = gateway;
     _sessionId = sessionId;
@@ -103,6 +141,34 @@ class NgSlashCatalog extends ChangeNotifier {
   SlashCommandTokenInfo? resolve(String name) {
     final bare = name.toLowerCase();
     final known = lookup?.resolve(name);
+    final code = _rustCp(
+      () => rust_cp.catalogResolveCode(
+        name: name,
+        isLocal: kNgLocalSlashCommands.contains(bare),
+        isScreen: kNgScreenSlashCommands.containsKey(bare),
+        execUnsupported: _execUnsupported,
+        hasLookup: lookup != null,
+        knownPresent: known != null,
+        inFallback: kSlashExecutableCommands.contains(bare),
+      ),
+    );
+    if (code != null && code >= 0) {
+      return switch (code) {
+        1 => known,
+        2 => SlashCommandTokenInfo(typed: name, canonical: bare),
+        3 => SlashCommandTokenInfo(
+          typed: name,
+          canonical: bare,
+          description: kNgScreenSlashCommands[bare]!,
+        ),
+        4 => SlashCommandTokenInfo(
+          typed: name,
+          canonical: bare,
+          detailsPending: true,
+        ),
+        _ => null,
+      };
+    }
     if (kNgLocalSlashCommands.contains(bare)) {
       return known ?? SlashCommandTokenInfo(typed: name, canonical: bare);
     }
@@ -138,6 +204,14 @@ class NgSlashCatalog extends ChangeNotifier {
     } on TimeoutException {
       // Decide with what is known now; the load carries on for next time.
     }
+    final runs = _rustCp(
+      () => rust_cp.catalogRunsCode(
+        execUnsupported: false,
+        disposed: _disposed,
+        resolved: !_disposed && resolve(name) != null,
+      ),
+    );
+    if (runs != null) return runs == 1;
     if (_disposed) return false;
     return resolve(name) != null;
   }
@@ -152,12 +226,28 @@ class NgSlashCatalog extends ChangeNotifier {
     }
     final entry = _entriesFor(gateway)[_key] ??= _NgCatalogEntry();
     final flight = entry.flight;
-    if (flight != null) return flight;
     final failedAt = entry.failedAt;
-    if ((entry.lookup != null && !entry.stale) ||
-        (failedAt != null &&
-            DateTime.now().difference(failedAt) < retryAfter)) {
-      return Future<void>.value();
+    final failedRecently =
+        failedAt != null && DateTime.now().difference(failedAt) < retryAfter;
+    final ensure = _rustCp(
+      () => rust_cp.catalogEnsureCode(
+        hasGateway: true,
+        disposed: _disposed,
+        connected: gateway.state.isConnected,
+        hasFlight: flight != null,
+        hasLookup: entry.lookup != null,
+        stale: entry.stale,
+        failedRecently: failedRecently,
+      ),
+    );
+    if (ensure != null) {
+      if (ensure == 0) return Future<void>.value();
+      if (ensure == 1) return flight!;
+    } else {
+      if (flight != null) return flight;
+      if ((entry.lookup != null && !entry.stale) || failedRecently) {
+        return Future<void>.value();
+      }
     }
     final done = Completer<void>();
     entry.flight = done.future;
@@ -196,6 +286,22 @@ class NgSlashCatalog extends ChangeNotifier {
   static Map<String, String> _aliasesOf(Object? result) {
     final canon = result is Map ? result['canon'] : null;
     if (canon is! Map) return const {};
+    final plan = _rustCp(
+      () => rust_cp.catalogAliasesPlan(
+        keys: [
+          for (final e in canon.entries) e.key is String ? e.key as String : '',
+        ],
+        values: [
+          for (final e in canon.entries)
+            e.value is String ? e.value as String : '',
+        ],
+      ),
+    );
+    if (plan != null && !(plan.length == 1 && plan.first == '-1')) {
+      return {
+        for (var i = 0; i + 1 < plan.length; i += 2) plan[i]: plan[i + 1],
+      };
+    }
     String bare(Object? v) => v is String
         ? v.trim().replaceFirst(RegExp(r'^/+'), '').toLowerCase()
         : '';
@@ -210,7 +316,8 @@ class NgSlashCatalog extends ChangeNotifier {
   }
 
   void _notify() {
-    if (!_disposed) notifyListeners();
+    final code = _rustCp(() => rust_cp.catalogNotifyCode(disposed: _disposed));
+    if (code != null ? code == 1 : !_disposed) notifyListeners();
   }
 
   @override

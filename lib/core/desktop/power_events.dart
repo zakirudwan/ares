@@ -22,6 +22,28 @@ import 'package:flutter/widgets.dart';
 import '../services/system_sleep_gate.dart';
 import 'desktop_os.dart';
 
+import '../../src/rust/api/catalog_power.dart' as rust_cp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustCpInitStarted = false;
+void _rustCpFallbackInit() {
+  if (_rustCpInitStarted) return;
+  _rustCpInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustCp<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustCpFallbackInit();
+    return null;
+  }
+}
+
+bool _powerGate(int? code, bool original) =>
+    code != null ? code == 1 : original;
+
 class PowerEventsListener with WidgetsBindingObserver {
   PowerEventsListener({
     this._channel = DesktopOsChannels.power,
@@ -34,7 +56,14 @@ class PowerEventsListener with WidgetsBindingObserver {
   bool _disposed = false;
 
   void start() {
-    if (_started || _disposed) return;
+    if (!_powerGate(
+      _rustCp(
+        () => rust_cp.powerStartCode(started: _started, disposed: _disposed),
+      ),
+      !_started && !_disposed,
+    )) {
+      return;
+    }
     _started = true;
     _channel.setMethodCallHandler(_onCall);
     _gate.lockProbe = _probeLock;
@@ -44,14 +73,29 @@ class PowerEventsListener with WidgetsBindingObserver {
   }
 
   Future<Object?> _onCall(MethodCall call) async {
-    if (_disposed || call.method != 'onPowerEvent') return null;
+    if (!_powerGate(
+      _rustCp(
+        () => rust_cp.powerCallCode(
+          disposed: _disposed,
+          isPowerEvent: call.method == 'onPowerEvent',
+        ),
+      ),
+      !_disposed && call.method == 'onPowerEvent',
+    )) {
+      return null;
+    }
     final event = PowerEvent.fromWire(call.arguments);
     if (event != null) _gate.apply(event);
     return null;
   }
 
   Future<bool?> _probeLock() async {
-    if (_disposed) return null;
+    if (!_powerGate(
+      _rustCp(() => rust_cp.powerProbeCode(disposed: _disposed)),
+      !_disposed,
+    )) {
+      return null;
+    }
     try {
       return await _channel.invokeMethod<bool>('isLocked');
     } on MissingPluginException {
@@ -64,35 +108,83 @@ class PowerEventsListener with WidgetsBindingObserver {
   /// The window regained focus: the user is back.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_disposed && state == AppLifecycleState.resumed) {
+    if (_powerGate(
+      _rustCp(
+        () => rust_cp.powerActivityCode(
+          disposed: _disposed,
+          isActivityEvent: state == AppLifecycleState.resumed,
+        ),
+      ),
+      !_disposed && state == AppLifecycleState.resumed,
+    )) {
       _gate.noteUserActivity();
     }
   }
 
   @override
   void didChangeViewFocus(ViewFocusEvent event) {
-    if (!_disposed && event.state == ViewFocusState.focused) {
+    if (_powerGate(
+      _rustCp(
+        () => rust_cp.powerActivityCode(
+          disposed: _disposed,
+          isActivityEvent: event.state == ViewFocusState.focused,
+        ),
+      ),
+      !_disposed && event.state == ViewFocusState.focused,
+    )) {
       _gate.noteUserActivity();
     }
   }
 
   void _onPointer(PointerEvent event) {
-    if (!_disposed && event is PointerDownEvent) _gate.noteUserActivity();
+    if (_powerGate(
+      _rustCp(
+        () => rust_cp.powerActivityCode(
+          disposed: _disposed,
+          isActivityEvent: event is PointerDownEvent,
+        ),
+      ),
+      !_disposed && event is PointerDownEvent,
+    )) {
+      _gate.noteUserActivity();
+    }
   }
 
   bool _onKey(KeyEvent event) {
-    if (!_disposed && event is KeyDownEvent) _gate.noteUserActivity();
+    if (_powerGate(
+      _rustCp(
+        () => rust_cp.powerActivityCode(
+          disposed: _disposed,
+          isActivityEvent: event is KeyDownEvent,
+        ),
+      ),
+      !_disposed && event is KeyDownEvent,
+    )) {
+      _gate.noteUserActivity();
+    }
     return false; // Observe only; the key still reaches the app.
   }
 
   /// Stops listening and lifts any pause, so sockets never stay paused
   /// without a runner to report the wake.
   void dispose() {
-    if (_disposed) return;
+    final code = _rustCp(
+      () => rust_cp.powerDisposeCode(disposed: _disposed, started: _started),
+    );
+    if (code != null ? code == 0 : _disposed) return;
     _disposed = true;
-    if (_started) {
+    if (code != null ? code == 2 : _started) {
       _channel.setMethodCallHandler(null);
-      if (_gate.lockProbe == _probeLock) _gate.lockProbe = null;
+      if (_powerGate(
+        _rustCp(
+          () => rust_cp.powerProbeClearCode(
+            probeIsOurs: _gate.lockProbe == _probeLock,
+          ),
+        ),
+        _gate.lockProbe == _probeLock,
+      )) {
+        _gate.lockProbe = null;
+      }
       WidgetsBinding.instance.removeObserver(this);
       GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
       HardwareKeyboard.instance.removeHandler(_onKey);

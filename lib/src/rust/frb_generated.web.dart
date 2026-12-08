@@ -26,6 +26,7 @@ import 'api/bundle_registry.dart';
 import 'api/canonical.dart';
 import 'api/capability_operational.dart';
 import 'api/catalog_check.dart';
+import 'api/catalog_power.dart';
 import 'api/cert_terminal.dart';
 import 'api/changed_files.dart';
 import 'api/chat_pins.dart';
