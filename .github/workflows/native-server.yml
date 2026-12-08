@@ -78,6 +78,27 @@ jobs:
           key: robolectric-${{ runner.os }}-${{ hashFiles('android/gradle.properties', 'android/app/src/test/**', 'android/flutter_tts_tests/**') }}
           restore-keys: |
             robolectric-${{ runner.os }}-
+      - name: Preinstall Android NDK (retry corrupt downloads)
+        run: |
+          NDK_VERSION=28.2.13676358
+          NDK_DIR="$ANDROID_HOME/ndk/$NDK_VERSION"
+          if [ -x "$NDK_DIR/ndk-build" ]; then
+            echo "NDK $NDK_VERSION already installed"
+            exit 0
+          fi
+          SDKMANAGER="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          for attempt in 1 2 3; do
+            rm -rf "$NDK_DIR"
+            if yes | "$SDKMANAGER" --install "ndk;$NDK_VERSION" && [ -x "$NDK_DIR/ndk-build" ]; then
+              echo "NDK $NDK_VERSION installed on attempt $attempt"
+              exit 0
+            fi
+            echo "NDK install attempt $attempt failed; retrying"
+            sleep 10
+          done
+          echo "NDK $NDK_VERSION install failed after 3 attempts"
+          exit 1
+
       - name: Run native lifecycle, voice ownership and push tests
         working-directory: android
         run: gradle :app:testDebugUnitTest :flutter_tts:testDebugUnitTest --no-daemon --stacktrace

@@ -80,6 +80,7 @@ import 'api/journal.dart';
 import 'api/kanban.dart';
 import 'api/keepalive_route.dart';
 import 'api/keyboard_room.dart';
+import 'api/lan_terminal.dart';
 import 'api/launch_chat_end.dart';
 import 'api/layout_time.dart';
 import 'api/legacy.dart';

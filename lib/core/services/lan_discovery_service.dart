@@ -4,6 +4,13 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../../src/rust/api/lan_terminal.dart' as rust_lt;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+void _ensureRustLt() {
+  RustLib.init().catchError((Object _) {});
+}
+
 typedef DiscoveryAddressResolver = Future<List<InternetAddress>> Function();
 
 /// Explicit, unauthenticated discovery only. Never runs during app startup.
@@ -28,18 +35,36 @@ class LanDiscoveryService {
     this.extraTargets = const [],
   }) : _resolveAddresses = resolveAddresses ?? _localAddresses,
        _clientFactory = clientFactory ?? http.Client.new {
-    if (port < 1 ||
-        port > 65535 ||
-        concurrency < 1 ||
-        concurrency > 64 ||
-        maxHosts < 1 ||
-        maxHosts > 1016 ||
-        probeTimeout <= Duration.zero ||
-        scanTimeout <= Duration.zero ||
-        extraPorts.length > 3 ||
-        extraPorts.any((p) => p < 1 || p > 65535) ||
-        extraTargets.length > 32 ||
-        extraTargets.any((t) => t.port < 1 || t.port > 65535)) {
+    bool invalid;
+    try {
+      _ensureRustLt();
+      invalid =
+          rust_lt.lanLimitsCode(
+            port: port,
+            concurrency: concurrency,
+            maxHosts: maxHosts,
+            probeMicros: probeTimeout.inMicroseconds.toDouble(),
+            scanMicros: scanTimeout.inMicroseconds.toDouble(),
+            extraPorts: extraPorts,
+            extraTargetPorts: [for (final t in extraTargets) t.port],
+          ) ==
+          0;
+    } catch (_) {
+      invalid =
+          port < 1 ||
+          port > 65535 ||
+          concurrency < 1 ||
+          concurrency > 64 ||
+          maxHosts < 1 ||
+          maxHosts > 1016 ||
+          probeTimeout <= Duration.zero ||
+          scanTimeout <= Duration.zero ||
+          extraPorts.length > 3 ||
+          extraPorts.any((p) => p < 1 || p > 65535) ||
+          extraTargets.length > 32 ||
+          extraTargets.any((t) => t.port < 1 || t.port > 65535);
+    }
+    if (invalid) {
       throw ArgumentError('Invalid discovery limits');
     }
   }
@@ -76,6 +101,30 @@ class LanDiscoveryService {
   /// Every (host, port) pair one run probes, in order: [extraTargets] first,
   /// then the local sweep on [port] and [extraPorts]. Deduplicated.
   List<DiscoveryTarget> candidateTargets(List<InternetAddress> addresses) {
+    final hosts = candidateHosts(addresses);
+    List<String>? plan;
+    try {
+      _ensureRustLt();
+      plan = rust_lt.lanCandidateTargets(
+        extraHosts: [for (final t in extraTargets) t.host],
+        extraTargetPorts: [for (final t in extraTargets) t.port],
+        port: port,
+        extraPorts: extraPorts,
+        hosts: hosts,
+      );
+      if (plan.length == 1 && plan.first == '-1') plan = null;
+    } catch (_) {
+      plan = null;
+    }
+    if (plan != null) {
+      return [
+        for (final row in plan)
+          DiscoveryTarget(
+            row.substring(0, row.lastIndexOf('|')),
+            int.parse(row.substring(row.lastIndexOf('|') + 1)),
+          ),
+      ];
+    }
     final seen = <String>{};
     final out = <DiscoveryTarget>[];
     void add(DiscoveryTarget t) {
@@ -83,7 +132,6 @@ class LanDiscoveryService {
     }
 
     extraTargets.forEach(add);
-    final hosts = candidateHosts(addresses);
     for (final p in {port, ...extraPorts}) {
       for (final host in hosts) {
         add(DiscoveryTarget(host, p));
@@ -100,38 +148,80 @@ class LanDiscoveryService {
     List<DiscoveryTarget> extraTargets = const [],
     DiscoveryAddressResolver? resolveAddresses,
     http.Client Function()? clientFactory,
-  }) => LanDiscoveryService(
-    port: port,
-    extraPorts: extraPorts.where((p) => p != port).toSet().toList(),
-    extraTargets: extraTargets,
-    // A second port doubles the sweep; give it the time to finish.
-    scanTimeout: Duration(seconds: extraPorts.isEmpty ? 30 : 50),
-    resolveAddresses: resolveAddresses,
-    clientFactory: clientFactory,
-    probePath: '/api/status',
-    matcher: looksLikeDashboard,
-    labeler: (host, body) {
-      try {
-        final data = jsonDecode(body);
-        final version = data is Map ? data['version'] : null;
-        if (version is String && version.isNotEmpty) {
-          return 'Hermes $version ($host)';
+  }) {
+    List<int> ports;
+    int timeoutSeconds;
+    try {
+      _ensureRustLt();
+      ports = rust_lt.lanDashboardPorts(port: port, extraPorts: extraPorts);
+      timeoutSeconds = rust_lt.lanDashboardTimeout(
+        extraEmpty: extraPorts.isEmpty,
+      );
+    } catch (_) {
+      ports = extraPorts.where((p) => p != port).toSet().toList();
+      timeoutSeconds = extraPorts.isEmpty ? 30 : 50;
+    }
+    return LanDiscoveryService(
+      port: port,
+      extraPorts: ports,
+      extraTargets: extraTargets,
+      // A second port doubles the sweep; give it the time to finish.
+      scanTimeout: Duration(seconds: timeoutSeconds),
+      resolveAddresses: resolveAddresses,
+      clientFactory: clientFactory,
+      probePath: '/api/status',
+      matcher: looksLikeDashboard,
+      labeler: (host, body) {
+        try {
+          final data = jsonDecode(body);
+          final version = data is Map ? data['version'] : null;
+          try {
+            _ensureRustLt();
+            return rust_lt.lanVersionLabel(
+              parseOk: true,
+              isMap: data is Map,
+              versionIsString: version is String,
+              version: version is String ? version : '',
+              host: host,
+            )[1];
+          } catch (_) {
+            if (version is String && version.isNotEmpty) {
+              return 'Hermes $version ($host)';
+            }
+          }
+        } on FormatException {
+          // Optional label.
         }
-      } on FormatException {
-        // Optional label.
-      }
-      return 'Hermes ($host)';
-    },
-  );
+        return 'Hermes ($host)';
+      },
+    );
+  }
 
   /// Whether [body] is a Hermes dashboard's `/api/status`.
   static bool looksLikeDashboard(String body) {
     try {
       final data = jsonDecode(body);
-      return data is Map<String, dynamic> &&
-          data['version'] is String &&
-          (data.containsKey('auth_required') ||
-              data.containsKey('gateway_running'));
+      try {
+        _ensureRustLt();
+        return rust_lt.lanDashboardBodyCode(
+              parseOk: true,
+              isMap: data is Map<String, dynamic>,
+              versionIsString:
+                  data is Map<String, dynamic> && data['version'] is String,
+              hasAuth:
+                  data is Map<String, dynamic> &&
+                  data.containsKey('auth_required'),
+              hasGateway:
+                  data is Map<String, dynamic> &&
+                  data.containsKey('gateway_running'),
+            ) ==
+            1;
+      } catch (_) {
+        return data is Map<String, dynamic> &&
+            data['version'] is String &&
+            (data.containsKey('auth_required') ||
+                data.containsKey('gateway_running'));
+      }
     } on FormatException {
       return false;
     }
@@ -166,10 +256,28 @@ class LanDiscoveryService {
 
       await Future.wait(List.generate(concurrency, (_) => worker()));
       if (timedOut) throw TimeoutException('LAN discovery timed out');
-      found.sort((a, b) {
-        final byHost = a.host.compareTo(b.host);
-        return byHost != 0 ? byHost : a.port.compareTo(b.port);
-      });
+      List<int>? order;
+      try {
+        _ensureRustLt();
+        order = rust_lt.lanSortIndices(
+          hosts: [for (final s in found) s.host],
+          ports: [for (final s in found) s.port],
+        );
+        if (order.length == 1 && order.first == -1) order = null;
+      } catch (_) {
+        order = null;
+      }
+      if (order != null) {
+        final sorted = [for (final i in order) found[i]];
+        found
+          ..clear()
+          ..addAll(sorted);
+      } else {
+        found.sort((a, b) {
+          final byHost = a.host.compareTo(b.host);
+          return byHost != 0 ? byHost : a.port.compareTo(b.port);
+        });
+      }
       return run.isCancelled ? [] : found;
     } finally {
       timer.cancel();
@@ -180,6 +288,21 @@ class LanDiscoveryService {
 
   /// Stable, deduplicated and bounded before any network request is made.
   List<String> candidateHosts(List<InternetAddress> addresses) {
+    List<String>? plan;
+    try {
+      _ensureRustLt();
+      plan = rust_lt.lanCandidateHosts(
+        maxHosts: maxHosts,
+        rows: [
+          for (final a in addresses)
+            '${a.type == InternetAddressType.IPv4 ? 4 : 6}|${a.isLoopback ? 1 : 0}|${a.isMulticast ? 1 : 0}|${a.rawAddress.join(',')}|${a.address}',
+        ],
+      );
+      if (plan.length == 1 && plan.first == '-1') plan = null;
+    } catch (_) {
+      plan = null;
+    }
+    if (plan != null) return plan;
     final hosts = <String>{};
     final prefixes = <String>{};
     for (final address in addresses) {
@@ -256,10 +379,29 @@ class LanDiscoveryService {
       ..followRedirects = false
       ..headers['Accept'] = 'application/json';
     final response = await client.send(request);
-    if (response.statusCode != 200) return null;
+    bool badStatus;
+    try {
+      _ensureRustLt();
+      badStatus = rust_lt.lanReadStatusCode(status: response.statusCode) == 0;
+    } catch (_) {
+      badStatus = response.statusCode != 200;
+    }
+    if (badStatus) return null;
     final bytes = <int>[];
     await for (final chunk in response.stream) {
-      if (bytes.length + chunk.length > 16384) return null;
+      bool tooBig;
+      try {
+        _ensureRustLt();
+        tooBig =
+            rust_lt.lanChunkCode(
+              current: bytes.length.toDouble(),
+              chunk: chunk.length.toDouble(),
+            ) ==
+            1;
+      } catch (_) {
+        tooBig = bytes.length + chunk.length > 16384;
+      }
+      if (tooBig) return null;
       bytes.addAll(chunk);
     }
     return utf8.decode(bytes);
@@ -271,9 +413,22 @@ class LanDiscoveryService {
       // gateway/platforms/api_server.py: APIServerAdapter._handle_health
       // returns {status: 'ok', platform: 'hermes-agent', version: ...}.
       // Identity + health are required; version is deliberately extensible.
-      return data is Map<String, dynamic> &&
-          data['status'] == 'ok' &&
-          data['platform'] == 'hermes-agent';
+      try {
+        _ensureRustLt();
+        return rust_lt.lanHermesBodyCode(
+              parseOk: true,
+              isMap: data is Map<String, dynamic>,
+              statusOk: data is Map<String, dynamic> && data['status'] == 'ok',
+              platformOk:
+                  data is Map<String, dynamic> &&
+                  data['platform'] == 'hermes-agent',
+            ) ==
+            1;
+      } catch (_) {
+        return data is Map<String, dynamic> &&
+            data['status'] == 'ok' &&
+            data['platform'] == 'hermes-agent';
+      }
     } on FormatException {
       return false;
     }
@@ -283,6 +438,21 @@ class LanDiscoveryService {
     try {
       final data = jsonDecode(body);
       final name = data is Map<String, dynamic> ? data['name'] : null;
+      List<String>? plan;
+      try {
+        _ensureRustLt();
+        plan = rust_lt.lanNameLabel(
+          parseOk: true,
+          isMap: data is Map<String, dynamic>,
+          nameIsString: name is String,
+          name: name is String ? name : '',
+          host: host,
+        );
+        if (plan.length == 1 && plan.first == '-1') plan = null;
+      } catch (_) {
+        plan = null;
+      }
+      if (plan != null) return plan[1];
       if (name is String && name.trim().isNotEmpty) return '$name ($host)';
     } on FormatException {
       // Optional label; never assume a JSON object's shape.
@@ -347,13 +517,27 @@ class DiscoveredHermesServer {
   });
 
   String get connectionUrl => Uri(
-    scheme: useHttps ? 'https' : 'http',
+    scheme: () {
+      try {
+        _ensureRustLt();
+        return rust_lt.lanScheme(useHttps: useHttps);
+      } catch (_) {
+        return useHttps ? 'https' : 'http';
+      }
+    }(),
     host: host,
     port: port,
   ).toString();
 
   String get displayName => Uri(
-    scheme: useHttps ? 'https' : 'http',
+    scheme: () {
+      try {
+        _ensureRustLt();
+        return rust_lt.lanScheme(useHttps: useHttps);
+      } catch (_) {
+        return useHttps ? 'https' : 'http';
+      }
+    }(),
     host: host,
     port: port,
   ).authority;
