@@ -3,6 +3,18 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/toast_ledger.dart' as rust_toast;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustToastInitStarted = false;
+
+void _noteRustToastFailure() {
+  if (!_rustToastInitStarted) {
+    _rustToastInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Per-process ordering for the one on-disk Windows activation ledger. All
 /// sinks and saved-account transactions must participate, not just one window.
 abstract final class WindowsToastLedger {
@@ -35,11 +47,46 @@ abstract final class WindowsToastLedger {
       if (raw == null) return;
       final entries = jsonDecode(raw) as Map<String, dynamic>;
       final count = entries.length;
-      entries.removeWhere((_, row) {
-        if (row is! Map) return true;
-        final target = row['target'];
-        return target is Map && ids.contains(target['connection']);
-      });
+      final keys = entries.keys.toList();
+      List<int>? plan;
+      try {
+        final kinds = <int>[];
+        final connections = <String>[];
+        for (final row in entries.values) {
+          if (row is! Map) {
+            kinds.add(0);
+            connections.add('');
+          } else {
+            final target = row['target'];
+            if (target is Map && target['connection'] is String) {
+              kinds.add(1);
+              connections.add(target['connection'] as String);
+            } else {
+              kinds.add(2);
+              connections.add('');
+            }
+          }
+        }
+        final result = rust_toast.toastRevokePlan(
+          rowKinds: kinds,
+          connections: connections,
+          changed: ids.toList(),
+        );
+        if (!(result.length == 1 && result[0] == -1)) plan = result;
+      } catch (_) {
+        _noteRustToastFailure();
+      }
+      if (plan != null) {
+        for (final index in plan) {
+          entries.remove(keys[index]);
+        }
+      } else {
+        entries.removeWhere((_, row) {
+          if (row is! Map) return true;
+          final target = row['target'];
+          return target is Map && ids.contains(target['connection']);
+        });
+      }
       if (entries.length == count) return;
       if (!await prefs.setString(key, jsonEncode(entries))) {
         throw StateError('Windows notification revocation failed');

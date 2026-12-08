@@ -7,6 +7,7 @@ import 'package:image/image.dart' as image_lib;
 import 'package:path_provider/path_provider.dart';
 
 import '../../src/rust/api/image.dart' as rust_image;
+import '../../src/rust/api/image_format.dart' as rust_format;
 import '../../src/rust/frb_generated.dart';
 import '../models/attachment_draft.dart';
 
@@ -596,6 +597,20 @@ class AttachmentDraftService {
   }
 
   AttachmentImageFormat? _detectImageFormat(Uint8List bytes) {
+    try {
+      final code = rust_format.imageFormatCode(
+        head: bytes.take(12).toList(),
+        fileLength: bytes.length,
+      );
+      return switch (code) {
+        0 => AttachmentImageFormat.jpeg,
+        1 => AttachmentImageFormat.png,
+        2 => AttachmentImageFormat.webp,
+        _ => null,
+      };
+    } catch (_) {
+      // Fall through to the Dart original below.
+    }
     if (bytes.length >= 3 &&
         bytes[0] == 0xff &&
         bytes[1] == 0xd8 &&
