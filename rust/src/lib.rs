@@ -72,3 +72,11 @@ pub fn bench_bound_index_lines(text: String) -> Option<String> {
 pub fn bench_protect_lazy_quote_links(text: String) -> Option<String> {
     api::delivered::protect_lazy_quote_links(text)
 }
+
+pub async fn bench_derive_backup_key(
+    passphrase: Vec<u8>,
+    salt: Vec<u8>,
+    iterations: u32,
+) -> Vec<u8> {
+    api::backup_crypto::derive_backup_key(passphrase, salt, iterations).await
+}

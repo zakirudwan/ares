@@ -13,6 +13,8 @@ flutter_rust_bridge = "=2.13.0"
 serde_json = { version = "1", features = ["preserve_order"] }
 unicode-normalization = "0.1.26"
 unicode_categories = "0.1.1"
+pbkdf2 = { version = "0.12", features = ["hmac"] }
+sha2 = "0.10"
 
 [profile.release]
 opt-level = 3

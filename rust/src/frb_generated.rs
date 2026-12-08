@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1488065349;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1041028045;
 
 // Section: executor
 
@@ -406,6 +406,51 @@ fn wire__crate__api__sse__decode_sse_frames_impl(
                 let output_ok = Ok::<_, ()>(crate::api::sse::decode_sse_frames(api_frames))?;
                 std::result::Result::Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__backup_crypto__derive_backup_key_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "derive_backup_key",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_passphrase = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_salt = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_iterations = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let output_ok = Ok::<_, ()>(
+                            crate::api::backup_crypto::derive_backup_key(
+                                api_passphrase,
+                                api_salt,
+                                api_iterations,
+                            )
+                            .await,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
         },
     )
 }
@@ -1064,6 +1109,13 @@ impl SseDecode for Option<String> {
     }
 }
 
+impl SseDecode for u32 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_u32::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for u8 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1088,13 +1140,19 @@ fn pde_ffi_dispatcher_primary_impl(
         10 => {
             wire__crate__api__history__decode_history_slim_impl(port, ptr, rust_vec_len, data_len)
         }
-        27 => wire__crate__api__redaction__redact_secrets_large_impl(
+        12 => wire__crate__api__backup_crypto__derive_backup_key_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        28 => wire__crate__api__image__sanitize_attachment_image_impl(
+        28 => wire__crate__api__redaction__redact_secrets_large_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        29 => wire__crate__api__image__sanitize_attachment_image_impl(
             port,
             ptr,
             rust_vec_len,
@@ -1128,42 +1186,42 @@ fn pde_ffi_dispatcher_sync_impl(
         8 => wire__crate__api__legacy__classify_legacy_background_impl(ptr, rust_vec_len, data_len),
         9 => wire__crate__api__workspace__commit_message_ok_impl(ptr, rust_vec_len, data_len),
         11 => wire__crate__api__sse__decode_sse_frames_impl(ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__embeds__detect_embed_impl(ptr, rust_vec_len, data_len),
-        13 => {
+        13 => wire__crate__api__embeds__detect_embed_impl(ptr, rust_vec_len, data_len),
+        14 => {
             wire__crate__api__workspace__draft_git_commit_message_impl(ptr, rust_vec_len, data_len)
         }
-        14 => wire__crate__api__media__extract_media_candidates_impl(ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__gateway_bounded__gateway_bounded_event_outcome_impl(
+        15 => wire__crate__api__media__extract_media_candidates_impl(ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__gateway_bounded__gateway_bounded_event_outcome_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        16 => wire__crate__api__gateway_bounded__gateway_bounded_snapshot_ok_impl(
+        17 => wire__crate__api__gateway_bounded__gateway_bounded_snapshot_ok_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        17 => wire__crate__api__gateway_bounded__gateway_state_bytes_within_capability_impl(
+        18 => wire__crate__api__gateway_bounded__gateway_state_bytes_within_capability_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        18 => wire__crate__api__workspace__git_branch_ok_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__workspace__git_relative_ok_impl(ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__workspace__git_status_shown_impl(ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__workspace__is_safe_workspace_path_impl(ptr, rust_vec_len, data_len),
-        22 => {
+        19 => wire__crate__api__workspace__git_branch_ok_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__workspace__git_relative_ok_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__workspace__git_status_shown_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__workspace__is_safe_workspace_path_impl(ptr, rust_vec_len, data_len),
+        23 => {
             wire__crate__api__workspace__normalize_workspace_cwd_impl(ptr, rust_vec_len, data_len)
         }
-        23 => wire__crate__api__deeplink__parse_hermes_deep_link_impl(ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__mermaid__parse_mermaid_impl(ptr, rust_vec_len, data_len),
-        25 => {
+        24 => wire__crate__api__deeplink__parse_hermes_deep_link_impl(ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__mermaid__parse_mermaid_impl(ptr, rust_vec_len, data_len),
+        26 => {
             wire__crate__api__delivered__protect_lazy_quote_links_impl(ptr, rust_vec_len, data_len)
         }
-        26 => {
+        27 => {
             wire__crate__api__slash__rank_local_slash_suggestions_impl(ptr, rust_vec_len, data_len)
         }
-        29 => wire__crate__api__speech__sanitize_text_for_speech_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__speech__sanitize_text_for_speech_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1218,6 +1276,13 @@ impl SseEncode for Option<String> {
         if let Some(value) = self {
             <String>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for u32 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_u32::<NativeEndian>(self).unwrap();
     }
 }
 

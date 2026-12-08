@@ -7,6 +7,8 @@ import 'package:cryptography/cryptography.dart';
 import '../l10n/service_strings.dart';
 import '../models/connection.dart';
 import 'gateway_headers.dart';
+import '../../src/rust/api/backup_crypto.dart' as rust_backup_crypto;
+import '../../src/rust/frb_generated.dart';
 
 /// Raised for every backup failure. The message is intentionally generic and
 /// never carries platform errors or secret material, so it can be surfaced
@@ -439,11 +441,30 @@ class ConfigBackupCodec {
     }
   }
 
+  static bool _rustBackupInitStarted = false;
+
   static Future<SecretKey> _deriveKey(
     String passphrase,
     List<int> salt,
     int iterations,
   ) async {
+    // Key derivation runs in the Rust port
+    // (`rust/src/api/backup_crypto.rs`, same PBKDF2-HMAC-SHA256 and the
+    // same iteration count) on the FRB thread pool; any native-library
+    // failure falls back to the Dart original below.
+    try {
+      final key = await rust_backup_crypto.deriveBackupKey(
+        passphrase: utf8.encode(passphrase),
+        salt: Uint8List.fromList(salt),
+        iterations: iterations,
+      );
+      if (key.length == 32) return SecretKey(key);
+    } catch (_) {
+      if (!_rustBackupInitStarted) {
+        _rustBackupInitStarted = true;
+        RustLib.init().catchError((_) {});
+      }
+    }
     final pbkdf2 = Pbkdf2(
       macAlgorithm: Hmac.sha256(),
       iterations: iterations,

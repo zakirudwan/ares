@@ -14,3 +14,4 @@ pub mod speech;
 pub mod sse;
 pub mod workspace;
 pub mod delivered;
+pub mod backup_crypto;
