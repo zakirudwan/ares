@@ -67,6 +67,7 @@ import 'api/preview_barrier.dart';
 import 'api/preview_release.dart';
 import 'api/provider_usage.dart';
 import 'api/receipt.dart';
+import 'api/recovery_operational.dart';
 import 'api/redaction.dart';
 import 'api/regenerate.dart';
 import 'api/retention.dart';

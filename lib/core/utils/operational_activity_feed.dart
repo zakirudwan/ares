@@ -1,6 +1,8 @@
 /// Combines observed turn outcomes with honest server activity hints.
 library;
 
+import '../../src/rust/api/recovery_operational.dart' as rust_operational;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../models/session.dart';
 import '../services/operational_activity_store.dart';
@@ -72,8 +74,26 @@ class ActivitySessionCache {
 /// order. A continuation beats its obsolete root; competing tips from one
 /// snapshot use activity then creation time and a deterministic id tie-break.
 Map<String, Session> _canonicalSessions(Iterable<Session> sessions) {
+  final rows = sessions.toList(growable: false);
+  try {
+    final plan = rust_operational.canonicalSessionWinners(
+      ids: [for (final r in rows) r.id],
+      roots: [for (final r in rows) r.lineageRootId ?? ''],
+      hasRoot: [for (final r in rows) r.lineageRootId != null],
+      lastActive: [for (final r in rows) r.lastActive],
+      startedAt: [for (final r in rows) r.startedAt],
+    );
+    if (plan.length == 1 && plan.first == -1) {
+      throw StateError('declined');
+    }
+    return {
+      for (final i in plan) rows[i].lineageRootId ?? rows[i].id: rows[i],
+    };
+  } catch (_) {
+    RustLib.init().catchError((_) {});
+  }
   final result = <String, Session>{};
-  for (final row in sessions) {
+  for (final row in rows) {
     final root = row.lineageRootId ?? row.id;
     final previous = result[root];
     if (previous == null || _compareSessionTips(row, previous, root) > 0) {

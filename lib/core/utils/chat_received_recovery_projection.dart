@@ -1,3 +1,5 @@
+import '../../src/rust/api/recovery_operational.dart' as rust_recovery;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/chat_timeline.dart';
 import '../models/gateway_activity.dart';
 import '../models/received_scope_outcome.dart';
@@ -20,12 +22,26 @@ class ChatReceivedRecoveryProjection {
     if (retainedOutcomeIds.isEmpty) {
       return ChatReceivedRecoveryProjection(sections: sections);
     }
-    final scopes = {
-      for (final outcome in outcomes)
-        if (retainedOutcomeIds.contains(outcome.id) &&
-            outcome.outcome == ReceivedLifecycleOutcome.unknown)
-          ...outcome.scopes,
-    };
+    Set<String> scopes;
+    try {
+      final plan = rust_recovery.retainedScopesPlan(
+        outcomeIds: [for (final o in outcomes) o.id],
+        outcomeCodes: [for (final o in outcomes) o.outcome.index],
+        scopeCounts: [for (final o in outcomes) o.scopes.length],
+        scopesFlat: [for (final o in outcomes) ...o.scopes],
+        retainedIds: retainedOutcomeIds.toList(),
+      );
+      if (plan == null) throw StateError('declined');
+      scopes = plan.toSet();
+    } catch (_) {
+      RustLib.init().catchError((_) {});
+      scopes = {
+        for (final outcome in outcomes)
+          if (retainedOutcomeIds.contains(outcome.id) &&
+              outcome.outcome == ReceivedLifecycleOutcome.unknown)
+            ...outcome.scopes,
+      };
+    }
     if (scopes.isEmpty) {
       return ChatReceivedRecoveryProjection(sections: sections);
     }
