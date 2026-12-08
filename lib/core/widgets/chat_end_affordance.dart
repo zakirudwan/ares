@@ -1,6 +1,23 @@
 import 'package:flutter/material.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
+import 'package:hermes_android/src/rust/api/launch_chat_end.dart'
+    as rust_chat_end;
+import 'package:hermes_android/src/rust/frb_generated.dart' show RustLib;
+
+bool _rustChatEndInitStarted = false;
+
+bool _hasNewMessages(int count) {
+  try {
+    return rust_chat_end.chatEndCountCode(newMessageCount: count) == 1;
+  } catch (_) {
+    if (!_rustChatEndInitStarted) {
+      _rustChatEndInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+  }
+  return count > 0;
+}
 
 /// Accessible floating action that returns a chat to its current end.
 class ChatEndAffordance extends StatelessWidget {
@@ -20,7 +37,7 @@ class ChatEndAffordance extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasNewMessages = newMessageCount > 0;
+    final hasNewMessages = _hasNewMessages(newMessageCount);
     final indicatorText = hasNewMessages
         ? context.l10n.new_count_indicator(newMessageCount)
         : context.l10n.latest_label;

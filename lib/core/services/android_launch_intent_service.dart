@@ -1,10 +1,26 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../../src/rust/api/launch_chat_end.dart' as rust_launch;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustLaunchInitStarted = false;
+
+bool _isQuickChatAction(String? action) {
+  try {
+    return rust_launch.launchActionCode(action: action) == 1;
+  } catch (_) {
+    if (!_rustLaunchInitStarted) {
+      _rustLaunchInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+  }
+  return action == 'quickChat';
+}
+
 /// Bridges Android launcher actions into the Flutter navigation lifecycle.
 class AndroidLaunchIntentService {
   static const channelName = 'com.hermesagent.hermes_android/launch';
-  static const _quickChatAction = 'quickChat';
 
   final MethodChannel _channel;
   final ValueNotifier<bool> pendingQuickChat = ValueNotifier(false);
@@ -32,7 +48,7 @@ class AndroidLaunchIntentService {
   }
 
   void _publish(String? action) {
-    if (action == _quickChatAction) pendingQuickChat.value = true;
+    if (_isQuickChatAction(action)) pendingQuickChat.value = true;
   }
 
   bool takePendingQuickChat() {
