@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
@@ -31,6 +33,7 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
   String? _checkedTarget;
   Object? _checkedRevision;
   int _checkGeneration = 0;
+  final _checkWaiters = <(int, Completer<void>)>[];
 
   @override
   void initState() {
@@ -52,26 +55,46 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
     if (retarget || _checkedRevision != widget.revision()) _check();
   }
 
+  // A check superseded by a newer one is discarded, so awaiting _check()
+  // alone does not prove fresh state landed: open() after discard could
+  // clear busy with a stale _recoverable=true while the newer read was
+  // still in flight. The returned future therefore completes only once a
+  // check at least as new as this one has been applied (or abandoned as
+  // the latest for a stale target/unmounted widget).
   Future<void> _check() async {
     final generation = ++_checkGeneration;
     final target = widget.target;
     _checkedRevision = widget.revision();
+    final waiter = Completer<void>();
+    _checkWaiters.add((generation, waiter));
     final found = await (widget.store ?? PreparedImageStore.shared)
         .hasRecoverable(target);
-    if (!mounted ||
-        generation != _checkGeneration ||
-        widget.target.key != target.key) {
-      return;
+    if (!mounted || widget.target.key != target.key) {
+      if (generation == _checkGeneration) _releaseCheckWaiters(generation);
+      return waiter.future;
     }
-    setState(() {
-      _checkedTarget = target.key;
-      _recoverable = found;
+    if (generation == _checkGeneration) {
+      setState(() {
+        _checkedTarget = target.key;
+        _recoverable = found;
+      });
+      _releaseCheckWaiters(generation);
+    }
+    return waiter.future;
+  }
+
+  void _releaseCheckWaiters(int appliedGeneration) {
+    _checkWaiters.removeWhere((w) {
+      if (w.$1 > appliedGeneration) return false;
+      if (!w.$2.isCompleted) w.$2.complete();
+      return true;
     });
   }
 
   @override
   void dispose() {
     PreparedImageStore.changes.removeListener(_check);
+    _releaseCheckWaiters(_checkGeneration);
     super.dispose();
   }
 
