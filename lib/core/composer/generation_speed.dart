@@ -1,3 +1,15 @@
+import '../../src/rust/api/tap_paste.dart' as rust_speed;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustSpeedInitStarted = false;
+
+void _noteRustSpeedFailure() {
+  if (!_rustSpeedInitStarted) {
+    _rustSpeedInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Provider-reported output tokens divided by monotonic completed API time.
 /// This is not a hardware inference benchmark or the rolling `avg_tps` field.
 class GenerationSample {
@@ -182,7 +194,22 @@ class GenerationSpeedTracker {
   }
 }
 
-String speedBand(double? rate) => rate == null
+String speedBand(double? rate) {
+  try {
+    return switch (rust_speed.speedBandCode(rate: rate)) {
+      0 => 'Not reported',
+      1 => 'Very slow',
+      2 => 'Slow',
+      3 => 'Fast',
+      _ => 'Very fast',
+    };
+  } catch (_) {
+    _noteRustSpeedFailure();
+  }
+  return _dartSpeedBand(rate);
+}
+
+String _dartSpeedBand(double? rate) => rate == null
     ? 'Not reported'
     : rate < 5
     ? 'Very slow'
@@ -192,6 +219,24 @@ String speedBand(double? rate) => rate == null
     ? 'Fast'
     : 'Very fast';
 
-String generationRateLabel(double? rate) => rate == null
+String generationRateLabel(double? rate) {
+  try {
+    final code = rust_speed.generationRateFormatCode(
+      rate: rate,
+    );
+    if (code >= 0) {
+      return switch (code) {
+        0 => '— tok/s',
+        1 => '${rate!.toStringAsExponential(1)} tok/s',
+        _ => '${rate!.toStringAsFixed(1)} tok/s',
+      };
+    }
+  } catch (_) {
+    _noteRustSpeedFailure();
+  }
+  return _dartGenerationRateLabel(rate);
+}
+
+String _dartGenerationRateLabel(double? rate) => rate == null
     ? '— tok/s'
     : '${rate >= 10000 ? rate.toStringAsExponential(1) : rate.toStringAsFixed(1)} tok/s';

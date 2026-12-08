@@ -137,4 +137,55 @@ mod tests {
             -2
         );
     }
+
+    #[test]
+    fn speed_codes_match_dart() {
+        assert_eq!(speed_band_code(None), 0);
+        assert_eq!(speed_band_code(Some(-1.0)), 1);
+        assert_eq!(speed_band_code(Some(4.9)), 1);
+        assert_eq!(speed_band_code(Some(5.0)), 2);
+        assert_eq!(speed_band_code(Some(15.0)), 3);
+        assert_eq!(speed_band_code(Some(40.0)), 4);
+        assert_eq!(speed_band_code(Some(f64::NAN)), 4);
+        assert_eq!(generation_rate_format_code(None), 0);
+        assert_eq!(generation_rate_format_code(Some(9999.9)), 2);
+        assert_eq!(generation_rate_format_code(Some(10000.0)), 1);
+        assert_eq!(generation_rate_format_code(Some(f64::INFINITY)), -1);
+    }
+}
+
+/// Dart `speedBand` code: 0 not reported (null rate), 1 very
+/// slow, 2 slow, 3 fast, 4 very fast. A NaN rate bands as very
+/// fast and negative rates as very slow, matching Dart.
+#[flutter_rust_bridge::frb(sync)]
+pub fn speed_band_code(rate: Option<f64>) -> i32 {
+    let Some(rate) = rate else {
+        return 0;
+    };
+    if rate < 5.0 {
+        1
+    } else if rate < 15.0 {
+        2
+    } else if rate < 40.0 {
+        3
+    } else {
+        4
+    }
+}
+
+/// Dart `generationRateLabel` format plan: 0 null rate,
+/// 1 exponential, 2 fixed one decimal, -1 declines non-finite
+/// rates so Dart formats them exactly as before.
+#[flutter_rust_bridge::frb(sync)]
+pub fn generation_rate_format_code(rate: Option<f64>) -> i32 {
+    let Some(rate) = rate else {
+        return 0;
+    };
+    if !rate.is_finite() {
+        -1
+    } else if rate >= 10000.0 {
+        1
+    } else {
+        2
+    }
 }

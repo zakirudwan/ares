@@ -47,3 +47,15 @@ int largePastePlan({
   newSelectionCollapsed: newSelectionCollapsed,
   newExtentOffset: newExtentOffset,
 );
+
+/// Dart `speedBand` code: 0 not reported (null rate), 1 very
+/// slow, 2 slow, 3 fast, 4 very fast. A NaN rate bands as very
+/// fast and negative rates as very slow, matching Dart.
+int speedBandCode({double? rate}) =>
+    RustLib.instance.api.crateApiTapPasteSpeedBandCode(rate: rate);
+
+/// Dart `generationRateLabel` format plan: 0 null rate,
+/// 1 exponential, 2 fixed one decimal, -1 declines non-finite
+/// rates so Dart formats them exactly as before.
+int generationRateFormatCode({double? rate}) =>
+    RustLib.instance.api.crateApiTapPasteGenerationRateFormatCode(rate: rate);
