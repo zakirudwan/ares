@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/model_override.dart' as rust_override;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
 class ChatModelOverride {
   final String provider;
   final String model;
@@ -42,6 +45,23 @@ class ChatModelOverrideStore {
     final reasoningEffort = _preferences.getString(
       _key(connectionIdentity, sessionId, 'reasoning_effort'),
     );
+    try {
+      final plan = rust_override.modelOverrideReadPlan(
+        provider: provider,
+        model: model,
+        reasoningEffort: reasoningEffort,
+      );
+      if (plan != null) {
+        if (plan.isEmpty) return null;
+        return ChatModelOverride(
+          provider: plan[0],
+          model: plan[1],
+          reasoningEffort: plan[2].isEmpty ? null : plan[2],
+        );
+      }
+    } catch (_) {
+      _noteRustOverrideFailure();
+    }
     if (provider == null ||
         provider.trim().isEmpty ||
         model == null ||
@@ -64,8 +84,28 @@ class ChatModelOverrideStore {
     required String model,
     String? reasoningEffort,
   }) async {
-    final normalizedProvider = provider.trim();
-    final normalizedModel = model.trim();
+    var normalizedProvider = provider.trim();
+    var normalizedModel = model.trim();
+    String? plannedEffort;
+    try {
+      final plan = rust_override.modelOverrideSavePlan(
+        provider: provider,
+        model: model,
+        reasoningEffort: reasoningEffort,
+      );
+      if (plan != null) {
+        if (plan.isEmpty) {
+          throw ArgumentError('Provider and model are required');
+        }
+        normalizedProvider = plan[0];
+        normalizedModel = plan[1];
+        plannedEffort = plan[2];
+      }
+    } on ArgumentError {
+      rethrow;
+    } catch (_) {
+      _noteRustOverrideFailure();
+    }
     if (normalizedProvider.isEmpty || normalizedModel.isEmpty) {
       throw ArgumentError('Provider and model are required');
     }
@@ -77,7 +117,8 @@ class ChatModelOverrideStore {
       _key(connectionIdentity, sessionId, 'model'),
       normalizedModel,
     );
-    final normalizedEffort = reasoningEffort?.trim().toLowerCase() ?? '';
+    final normalizedEffort =
+        plannedEffort ?? reasoningEffort?.trim().toLowerCase() ?? '';
     final effortKey = _key(connectionIdentity, sessionId, 'reasoning_effort');
     if (normalizedEffort.isEmpty) {
       await _preferences.remove(effortKey);
@@ -87,9 +128,27 @@ class ChatModelOverrideStore {
   }
 
   String _key(String connectionIdentity, String sessionId, String field) {
+    try {
+      return rust_override.modelOverrideKey(
+        connectionIdentity: connectionIdentity,
+        sessionId: sessionId,
+        field: field,
+      );
+    } catch (_) {
+      _noteRustOverrideFailure();
+    }
     final namespace = base64Url
         .encode(utf8.encode('$connectionIdentity\u0000$sessionId'))
         .replaceAll('=', '');
     return '$_prefix.$namespace.$field';
+  }
+}
+
+bool _rustOverrideInitStarted = false;
+
+void _noteRustOverrideFailure() {
+  if (!_rustOverrideInitStarted) {
+    _rustOverrideInitStarted = true;
+    RustLib.init().catchError((_) {});
   }
 }

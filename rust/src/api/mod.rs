@@ -55,3 +55,5 @@ pub mod memory_fact;
 pub mod regenerate;
 pub mod fork_lineage;
 pub mod presentation_prefs;
+pub mod model_override;
+pub mod video_playback;

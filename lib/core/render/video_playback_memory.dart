@@ -8,6 +8,9 @@
 /// the same file name in another chat or on another gateway starts fresh.
 library;
 
+import '../../src/rust/api/video_playback.dart' as rust_video;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
 class VideoPlayback {
   const VideoPlayback({required this.position, required this.speed});
 
@@ -18,8 +21,14 @@ class VideoPlayback {
 /// Playback rates the player offers.
 const videoPlaybackSpeeds = <double>[0.5, 1, 1.25, 1.5, 2];
 
-bool isVideoPlaybackSpeed(double speed) =>
-    speed.isFinite && speed >= 0.25 && speed <= 4;
+bool isVideoPlaybackSpeed(double speed) {
+  try {
+    return rust_video.videoSpeedOk(speed: speed);
+  } catch (_) {
+    _noteRustVideoFailure();
+  }
+  return speed.isFinite && speed >= 0.25 && speed <= 4;
+}
 
 class VideoPlaybackMemory {
   VideoPlaybackMemory._();
@@ -37,8 +46,21 @@ class VideoPlaybackMemory {
       _chats[chat]?[source];
 
   /// The speed a new player in [chat] starts at.
-  static double startSpeed(String chat, String source) =>
-      _chats[chat]?[source]?.speed ?? _chatSpeeds[chat] ?? 1;
+  static double startSpeed(String chat, String source) {
+    final sourceSpeed = _chats[chat]?[source]?.speed;
+    final chatSpeed = _chatSpeeds[chat];
+    try {
+      return rust_video.videoStartSpeed(
+        hasSource: sourceSpeed != null,
+        sourceSpeed: sourceSpeed ?? 0,
+        hasChat: chatSpeed != null,
+        chatSpeed: chatSpeed ?? 0,
+      );
+    } catch (_) {
+      _noteRustVideoFailure();
+    }
+    return sourceSpeed ?? chatSpeed ?? 1;
+  }
 
   static void remember(
     String chat,
@@ -56,13 +78,29 @@ class VideoPlaybackMemory {
       position: position.isNegative ? Duration.zero : position,
       speed: speed,
     );
-    while (sources.length > maxSourcesPerChat) {
-      sources.remove(sources.keys.first);
-    }
-    while (_chats.length > maxChats) {
-      final oldest = _chats.keys.first;
-      _chats.remove(oldest);
-      _chatSpeeds.remove(oldest);
+    try {
+      final counts = rust_video.videoEvictCounts(
+        sources: sources.length,
+        chats: _chats.length,
+      );
+      for (var i = 0; i < counts[0]; i++) {
+        sources.remove(sources.keys.first);
+      }
+      for (var i = 0; i < counts[1]; i++) {
+        final oldest = _chats.keys.first;
+        _chats.remove(oldest);
+        _chatSpeeds.remove(oldest);
+      }
+    } catch (_) {
+      _noteRustVideoFailure();
+      while (sources.length > maxSourcesPerChat) {
+        sources.remove(sources.keys.first);
+      }
+      while (_chats.length > maxChats) {
+        final oldest = _chats.keys.first;
+        _chats.remove(oldest);
+        _chatSpeeds.remove(oldest);
+      }
     }
   }
 
@@ -76,5 +114,14 @@ class VideoPlaybackMemory {
   static void reset() {
     _chats.clear();
     _chatSpeeds.clear();
+  }
+}
+
+bool _rustVideoInitStarted = false;
+
+void _noteRustVideoFailure() {
+  if (!_rustVideoInitStarted) {
+    _rustVideoInitStarted = true;
+    RustLib.init().catchError((_) {});
   }
 }
