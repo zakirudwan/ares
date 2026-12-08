@@ -389,6 +389,27 @@ sanitized implementation and validation record.
 NextGen adapts [Kyllene](https://github.com/Giton22/kyllene) by Giton22 (MIT).
 See [4.0.0 release notes](docs/releases/4.0.0.md).
 
+## What's new in v1.1.0
+
+- **More core logic in Rust.** SSE stream decoding, speech sanitizing, MEDIA
+  tag candidates, Mermaid parsing, deeplink parsing, slash suggestion
+  ranking, bot profile slugs, canonical wire pieces, bounded gateway
+  decisions, embed detection, legacy background classification, workspace
+  path and git validators, delivered-file index bounding, and config backup
+  PBKDF2 key derivation run in Rust, with the Dart original as fallback.
+- **Upstream fixes.** `sandbox:` file links open as delivered files, chat
+  links open http, https, mailto and tel only, and the thinking slider no
+  longer breaks when dragged to either end.
+
+## What's new in v1.0.0
+
+- **Hermes Prime.** The first Hermes Prime release, based on upstream 5.1.0,
+  with the MIT licence and Sam Russell attribution unchanged.
+- **Rust core begins.** Transcript redaction for large exports and still
+  attachment image sanitizing run in Rust via flutter_rust_bridge, with the
+  Dart original as fallback and a 50 MP decoded-pixel cap checked before
+  allocation. Animated PNG/WebP keep their frames.
+
 ## What's new in v5.1.0
 
 - **NextGen everywhere.** Classic mode has been removed; stay on 5.0.6 if you
@@ -402,34 +423,6 @@ See [4.0.0 release notes](docs/releases/4.0.0.md).
 - **Linux** tarball and AppImage builds.
 
 See [5.1.0 release notes](docs/releases/5.1.0.md).
-
-## What's new in v5.0.6
-
-- **Play phone compatibility.** The Google Play phone build no longer advertises
-  Android Auto support. Phone notifications, Reply and Mark as read remain
-  available. Other Android distributions and the separate parked Automotive OS
-  build retain their existing behaviour.
-- This is an Android-only packaging update; Apple and Windows remain on 5.0.5.
-
-See [5.0.6 release notes](docs/releases/5.0.6.md).
-
-## What's new in v5.0.5
-
-- **Always-on chat context meter (Classic and NextGen).** A persistent live
-  context meter stays near the composer in both interfaces, showing live
-  context-window usage as a percentage (never cumulative billing tokens) with
-  active theme colour bands (green under 65%, amber from 65%, red from 90%),
-  `~` for estimates and `—` when unavailable. Tap the meter to expand or fold
-  the category breakdown. Polling is bounded, purely observational on existing
-  sessions, and fenced against stale session, profile and socket replies.
-- **Optional mobile-push server companion compatibility.** The optional
-  self-hosted `mobile-push` server companion (installed separately on your
-  Hermes host) now works with older supported FastAPI versions
-  (`fastapi>=0.133.1,<1`), handles SQLite peer-worker lock contention quietly,
-  and survives codeless `OperationalError` exceptions without killing its
-  outbox worker.
-
-See [5.0.5 release notes](docs/releases/5.0.5.md).
 
 ## Features
 
