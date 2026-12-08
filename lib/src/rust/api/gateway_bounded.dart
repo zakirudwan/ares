@@ -6,6 +6,8 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These functions are ignored because they are not marked as `pub`: `ready_payload`, `uuid_shape`
+
 /// Dart `_stateBytesWithinCapability`: the retained event payload bytes fit
 /// the turn budget, holding back the terminal-event reserve until a
 /// terminal event is recorded.
@@ -62,3 +64,65 @@ bool gatewayBoundedSnapshotOk({
   assistantText: assistantText,
   maxTurnBytes: maxTurnBytes,
 );
+
+/// Dart `_canonicalV4Uuid`.
+bool gatewayCanonicalV4Uuid({required String value}) => RustLib.instance.api
+    .crateApiGatewayBoundedGatewayCanonicalV4Uuid(value: value);
+
+/// Dart `_canonicalPersistedUuid`.
+bool gatewayCanonicalPersistedUuid({required String value}) => RustLib
+    .instance
+    .api
+    .crateApiGatewayBoundedGatewayCanonicalPersistedUuid(value: value);
+
+/// Dart `_ambiguousJsonRpcFailure` on message + reason.
+bool gatewayAmbiguousFailure({required String message, String? reason}) =>
+    RustLib.instance.api.crateApiGatewayBoundedGatewayAmbiguousFailure(
+      message: message,
+      reason: reason,
+    );
+
+/// Dart `_coordinatorCapabilitySupported`.
+bool gatewayCapabilitySupported({
+  required bool supported,
+  int? maxTurnBytes,
+  int? terminalReserveBytes,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayCapabilitySupported(
+  supported: supported,
+  maxTurnBytes: maxTurnBytes,
+  terminalReserveBytes: terminalReserveBytes,
+);
+
+/// Dart coordinator `_boundedIdentity` (also rejects 127..=159).
+/// None = non-ASCII edge, Dart trim decides.
+bool? gatewayBoundedIdentity({required String value}) => RustLib.instance.api
+    .crateApiGatewayBoundedGatewayBoundedIdentity(value: value);
+
+/// Dart coordinator `_lowerHexDigest`.
+bool gatewayLowerHexDigest({required String value}) => RustLib.instance.api
+    .crateApiGatewayBoundedGatewayLowerHexDigest(value: value);
+
+/// Dart `_validMediaType`.
+bool? gatewayValidMediaType({required String value}) => RustLib.instance.api
+    .crateApiGatewayBoundedGatewayValidMediaType(value: value);
+
+/// Dart `_readyFailureAllowsLegacy` on failure name + frame JSON.
+/// None = frame does not parse as JSON object shape Dart would read.
+bool gatewayReadyFailureAllowsLegacy({
+  required String failure,
+  required String frameJson,
+}) =>
+    RustLib.instance.api.crateApiGatewayBoundedGatewayReadyFailureAllowsLegacy(
+      failure: failure,
+      frameJson: frameJson,
+    );
+
+/// Dart `_readyLacksRecoveryContractCleanly`.
+bool gatewayReadyLacksRecoveryCleanly({
+  required String failure,
+  required String frameJson,
+}) =>
+    RustLib.instance.api.crateApiGatewayBoundedGatewayReadyLacksRecoveryCleanly(
+      failure: failure,
+      frameJson: frameJson,
+    );

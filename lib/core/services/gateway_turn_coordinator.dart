@@ -2029,17 +2029,47 @@ class GatewayTurnCoordinator {
   }
 }
 
-bool _canonicalV4Uuid(String value) => RegExp(
+bool _canonicalV4Uuid(String value) {
+  try {
+    return rust_gateway.gatewayCanonicalV4Uuid(value: value);
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+  }
+  return _canonicalV4UuidDart(value);
+}
+
+bool _canonicalV4UuidDart(String value) => RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
 ).hasMatch(value);
 
-bool _canonicalPersistedUuid(String value) =>
+bool _canonicalPersistedUuid(String value) {
+  try {
+    return rust_gateway.gatewayCanonicalPersistedUuid(value: value);
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+  }
+  return _canonicalPersistedUuidDart(value);
+}
+
+bool _canonicalPersistedUuidDart(String value) =>
     value != '00000000-0000-0000-0000-000000000000' &&
     RegExp(
       r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
     ).hasMatch(value);
 
 bool _ambiguousJsonRpcFailure(JsonRpcError error) {
+  try {
+    return rust_gateway.gatewayAmbiguousFailure(
+      message: error.message,
+      reason: error.reason,
+    );
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+  }
+  return _ambiguousJsonRpcFailureDart(error);
+}
+
+bool _ambiguousJsonRpcFailureDart(JsonRpcError error) {
   if (error.message == 'Timeout') return true;
   return const <String>{
     'connection_closed',
@@ -2057,6 +2087,21 @@ bool gatewayTurnSubmissionWasDefinitelyRejected(Object error) =>
     error is JsonRpcError && !_ambiguousJsonRpcFailure(error);
 
 bool _coordinatorCapabilitySupported(GatewayTurnRecoveryCapability capability) {
+  try {
+    return rust_gateway.gatewayCapabilitySupported(
+      supported: capability.supported,
+      maxTurnBytes: capability.maxTurnBytes,
+      terminalReserveBytes: capability.terminalEventReserveBytes,
+    );
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+  }
+  return _coordinatorCapabilitySupportedDart(capability);
+}
+
+bool _coordinatorCapabilitySupportedDart(
+  GatewayTurnRecoveryCapability capability,
+) {
   final maxTurnBytes = capability.maxTurnBytes;
   final terminalReserveBytes = capability.terminalEventReserveBytes;
   return capability.supported &&
@@ -2066,6 +2111,21 @@ bool _coordinatorCapabilitySupported(GatewayTurnRecoveryCapability capability) {
 }
 
 bool _readyFailureAllowsLegacy(
+  GatewayTurnCapabilityFailure failure,
+  Map<String, dynamic> frame,
+) {
+  try {
+    return rust_gateway.gatewayReadyFailureAllowsLegacy(
+      failure: failure.name,
+      frameJson: jsonEncode(frame),
+    );
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+  }
+  return _readyFailureAllowsLegacyDart(failure, frame);
+}
+
+bool _readyFailureAllowsLegacyDart(
   GatewayTurnCapabilityFailure failure,
   Map<String, dynamic> frame,
 ) {
@@ -2119,6 +2179,21 @@ bool _readyLacksRecoveryContractCleanly(
   GatewayTurnCapabilityFailure failure,
   Map<String, dynamic> frame,
 ) {
+  try {
+    return rust_gateway.gatewayReadyLacksRecoveryCleanly(
+      failure: failure.name,
+      frameJson: jsonEncode(frame),
+    );
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+  }
+  return _readyLacksRecoveryContractCleanlyDart(failure, frame);
+}
+
+bool _readyLacksRecoveryContractCleanlyDart(
+  GatewayTurnCapabilityFailure failure,
+  Map<String, dynamic> frame,
+) {
   if (failure != GatewayTurnCapabilityFailure.missingProtocol &&
       failure != GatewayTurnCapabilityFailure.missingCapability) {
     return false;
@@ -2138,15 +2213,45 @@ bool _readyLacksRecoveryContractCleanly(
 int _causalTimestamp(int? durablePrior, int current) =>
     durablePrior != null && durablePrior > current ? durablePrior : current;
 
-bool _boundedIdentity(String value) =>
+bool _boundedIdentity(String value) {
+  try {
+    final ok = rust_gateway.gatewayBoundedIdentity(value: value);
+    if (ok != null) return ok;
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+  }
+  return _boundedIdentityDart(value);
+}
+
+bool _boundedIdentityDart(String value) =>
     value.isNotEmpty &&
     value.length <= 256 &&
     value.trim() == value &&
     !value.codeUnits.any((unit) => unit < 32 || unit >= 127 && unit <= 159);
 
-bool _lowerHexDigest(String value) => RegExp(r'^[0-9a-f]{64}$').hasMatch(value);
+bool _lowerHexDigest(String value) {
+  try {
+    return rust_gateway.gatewayLowerHexDigest(value: value);
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+  }
+  return _lowerHexDigestDart(value);
+}
 
-bool _validMediaType(String value) =>
+bool _lowerHexDigestDart(String value) =>
+    RegExp(r'^[0-9a-f]{64}$').hasMatch(value);
+
+bool _validMediaType(String value) {
+  try {
+    final ok = rust_gateway.gatewayValidMediaType(value: value);
+    if (ok != null) return ok;
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+  }
+  return _validMediaTypeDart(value);
+}
+
+bool _validMediaTypeDart(String value) =>
     value.isNotEmpty &&
     value.length <= 256 &&
     value.trim() == value &&

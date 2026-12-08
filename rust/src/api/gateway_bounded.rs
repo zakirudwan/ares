@@ -78,6 +78,150 @@ pub fn gateway_bounded_snapshot_ok(assistant_text: Option<String>, max_turn_byte
     }
 }
 
+
+fn uuid_shape(value: &str, version: fn(u8) -> bool) -> bool {
+    if value.len() != 36 { return false; }
+    let b = value.as_bytes();
+    let hex = |i: usize| b[i].is_ascii_digit() || (b'a'..=b'f').contains(&b[i]);
+    [8,13,18,23].iter().all(|&i| b[i]==b'-')
+        && (0..36).filter(|i| ![8,13,18,23].contains(i)).all(hex)
+        && version(b[14]) && matches!(b[19], b'8'|b'9'|b'a'|b'b')
+}
+
+/// Dart `_canonicalV4Uuid`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_canonical_v4_uuid(value: String) -> bool {
+    uuid_shape(&value, |v| v == b'4')
+}
+
+/// Dart `_canonicalPersistedUuid`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_canonical_persisted_uuid(value: String) -> bool {
+    value != "00000000-0000-0000-0000-000000000000"
+        && uuid_shape(&value, |v| (b'1'..=b'8').contains(&v))
+}
+
+/// Dart `_ambiguousJsonRpcFailure` on message + reason.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_ambiguous_failure(message: String, reason: Option<String>) -> bool {
+    message == "Timeout"
+        || matches!(
+            reason.as_deref(),
+            Some("connection_closed"|"transport_closed"|"transport_error"|"websocket_error"|"socket_error")
+        )
+}
+
+/// Dart `_coordinatorCapabilitySupported`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_capability_supported(
+    supported: bool,
+    max_turn_bytes: Option<i32>,
+    terminal_reserve_bytes: Option<i32>,
+) -> bool {
+    supported
+        && matches!((max_turn_bytes, terminal_reserve_bytes), (Some(m), Some(r)) if r <= m)
+}
+
+/// Dart coordinator `_boundedIdentity` (also rejects 127..=159).
+/// None = non-ASCII edge, Dart trim decides.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_bounded_identity(value: String) -> Option<bool> {
+    let first = value.chars().next();
+    let last = value.chars().next_back();
+    if first.is_some_and(|c| !c.is_ascii()) || last.is_some_and(|c| !c.is_ascii()) {
+        return None;
+    }
+    Some(
+        !value.is_empty()
+            && value.encode_utf16().count() <= 256
+            && value.trim_matches(|c: char| c.is_ascii_whitespace()) == value
+            && !value.encode_utf16().any(|u| u < 32 || (127..=159).contains(&u)),
+    )
+}
+
+/// Dart coordinator `_lowerHexDigest`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_lower_hex_digest(value: String) -> bool {
+    value.len() == 64
+        && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Dart `_validMediaType`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_valid_media_type(value: String) -> Option<bool> {
+    let first = value.chars().next();
+    let last = value.chars().next_back();
+    if first.is_some_and(|c| !c.is_ascii()) || last.is_some_and(|c| !c.is_ascii()) {
+        return None;
+    }
+    let token = |t: &str| {
+        !t.is_empty()
+            && t.bytes().all(|b| {
+                b.is_ascii_lowercase() || b.is_ascii_digit()
+                    || matches!(b, b'!'|b'#'|b'$'|b'&'|b'^'|b'_'|b'.'|b'+'|b'-')
+            })
+    };
+    let parts: Vec<&str> = value.split('/').collect();
+    Some(
+        !value.is_empty()
+            && value.encode_utf16().count() <= 256
+            && value.trim_matches(|c: char| c.is_ascii_whitespace()) == value
+            && parts.len() == 2
+            && token(parts[0])
+            && token(parts[1]),
+    )
+}
+
+fn ready_payload(frame_json: &str) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let frame: serde_json::Value = serde_json::from_str(frame_json).ok()?;
+    let params = frame.get("params")?.as_object()?;
+    if params.get("type").and_then(|t| t.as_str()) != Some("gateway.ready") {
+        return None;
+    }
+    params.get("payload")?.as_object().cloned()
+}
+
+/// Dart `_readyFailureAllowsLegacy` on failure name + frame JSON.
+/// None = frame does not parse as JSON object shape Dart would read.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_ready_failure_allows_legacy(failure: String, frame_json: String) -> bool {
+    let Some(payload) = ready_payload(&frame_json) else { return false };
+    let protocol = payload.get("protocol").and_then(|p| p.as_object());
+    match failure.as_str() {
+        "missingProtocol" => !payload.contains_key("protocol"),
+        "unsupportedProtocol" => protocol.is_some_and(|p| {
+            p.get("name").is_some_and(|n| n.is_string())
+                && p.get("major").and_then(|m| m.as_i64()).is_some()
+        }),
+        "missingCapability" => {
+            if protocol.is_none() { return false; }
+            if !payload.contains_key("capabilities") { return true; }
+            payload.get("capabilities").and_then(|c| c.as_object())
+                .is_some_and(|c| !c.contains_key("turn_recovery"))
+        }
+        "unsupportedCapabilityVersion" => {
+            protocol.is_some()
+                && payload.get("capabilities").and_then(|c| c.as_object())
+                    .is_some_and(|c| c.get("turn_recovery").is_some_and(|t| t.is_object()))
+        }
+        _ => false,
+    }
+}
+
+/// Dart `_readyLacksRecoveryContractCleanly`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_ready_lacks_recovery_cleanly(failure: String, frame_json: String) -> bool {
+    if !matches!(failure.as_str(), "missingProtocol" | "missingCapability") {
+        return false;
+    }
+    let Some(payload) = ready_payload(&frame_json) else { return false };
+    if !payload.contains_key("protocol") {
+        return true;
+    }
+    payload.get("capabilities").and_then(|c| c.as_object())
+        .is_some_and(|c| !c.contains_key("turn_recovery"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,5 +281,25 @@ mod tests {
         assert!(!gateway_bounded_snapshot_ok(Some("hé".into()), 2));
         assert!(gateway_bounded_snapshot_ok(Some("hé".into()), 3));
         assert!(!gateway_bounded_snapshot_ok(None, 100));
+    }
+    #[test]
+    fn coordinator_validators_match_dart() {
+        assert!(gateway_canonical_v4_uuid("00000000-0000-4000-8000-000000000001".into()));
+        assert!(!gateway_canonical_v4_uuid("00000000-0000-1000-8000-000000000001".into()));
+        assert!(gateway_canonical_persisted_uuid("00000000-0000-1000-8000-000000000001".into()));
+        assert!(gateway_ambiguous_failure("Timeout".into(), None));
+        assert!(gateway_ambiguous_failure("x".into(), Some("socket_error".into())));
+        assert!(!gateway_ambiguous_failure("x".into(), Some("invalid".into())));
+        assert!(gateway_capability_supported(true, Some(100), Some(20)));
+        assert!(!gateway_capability_supported(true, Some(100), None));
+        assert_eq!(gateway_bounded_identity("abc".into()), Some(true));
+        assert_eq!(gateway_bounded_identity("a\u{7f}b".into()), Some(false));
+        assert!(gateway_lower_hex_digest("a".repeat(64)));
+        assert_eq!(gateway_valid_media_type("image/png".into()), Some(true));
+        assert_eq!(gateway_valid_media_type("image/PNG".into()), Some(false));
+        let frame = r#"{"params":{"type":"gateway.ready","payload":{}}}"#;
+        assert!(gateway_ready_failure_allows_legacy("missingProtocol".into(), frame.into()));
+        assert!(gateway_ready_lacks_recovery_cleanly("missingCapability".into(), frame.into()));
+        assert!(!gateway_ready_failure_allows_legacy("none".into(), frame.into()));
     }
 }
