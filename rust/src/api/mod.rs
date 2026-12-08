@@ -97,3 +97,4 @@ pub mod project_record;
 pub mod approval;
 pub mod transcript_export;
 pub mod link_plugin;
+pub mod profile_memory;

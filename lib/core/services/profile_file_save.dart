@@ -3,6 +3,30 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 
+import '../../src/rust/api/profile_memory.dart' as rust_profile;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustProfileInitStarted = false;
+
+void _noteRustProfileFailure() {
+  if (!_rustProfileInitStarted) {
+    _rustProfileInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+int? _savePlan(bool hasPath) {
+  try {
+    return rust_profile.profileSavePlan(
+      isLinux: Platform.isLinux,
+      hasPath: hasPath,
+    );
+  } catch (_) {
+    _noteRustProfileFailure();
+    return null;
+  }
+}
+
 /// file_picker 10.3.3 writes supplied bytes on mobile, Windows and macOS.
 /// Its Linux XDG implementation only returns the user-selected destination.
 Future<String?> saveProfileFile({
@@ -15,11 +39,15 @@ Future<String?> saveProfileFile({
   final path = await FilePicker.saveFile(
     dialogTitle: title,
     fileName: filename,
-    bytes: Platform.isLinux ? null : bytes,
+    bytes: ((_savePlan(false) ?? (Platform.isLinux ? 1 : 0)) & 1) != 0
+        ? null
+        : bytes,
   );
   check();
-  if (path != null && Platform.isLinux) {
-    await writeSelectedProfileFile(path, bytes, check);
+  if (((_savePlan(path != null) ?? (path != null && Platform.isLinux ? 2 : 0)) &
+          2) !=
+      0) {
+    await writeSelectedProfileFile(path!, bytes, check);
   }
   return path;
 }
@@ -33,12 +61,31 @@ Future<void> writeSelectedProfileFile(
   void Function() check,
 ) async {
   final destination = File(path);
-  if (!destination.isAbsolute || bytes.isEmpty) {
+  final type = await FileSystemEntity.type(path, followLinks: false);
+  int? code;
+  try {
+    code = rust_profile.profileDestinationCode(
+      isAbsolute: destination.isAbsolute,
+      bytesEmpty: bytes.isEmpty,
+      typeCode: type == FileSystemEntityType.file
+          ? 0
+          : type == FileSystemEntityType.notFound
+          ? 1
+          : 2,
+    );
+  } catch (_) {
+    _noteRustProfileFailure();
+  }
+  code ??= !destination.isAbsolute || bytes.isEmpty
+      ? 1
+      : type != FileSystemEntityType.file &&
+            type != FileSystemEntityType.notFound
+      ? 2
+      : 0;
+  if (code == 1) {
     throw const FileSystemException('Invalid archive destination');
   }
-  final type = await FileSystemEntity.type(path, followLinks: false);
-  if (type != FileSystemEntityType.file &&
-      type != FileSystemEntityType.notFound) {
+  if (code == 2) {
     throw const FileSystemException('Choose a regular file');
   }
   check();
