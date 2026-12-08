@@ -54,3 +54,4 @@ pub mod cron_prompt;
 pub mod memory_fact;
 pub mod regenerate;
 pub mod fork_lineage;
+pub mod presentation_prefs;

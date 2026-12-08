@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/presentation_prefs.dart' as rust_prefs;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
 /// App-wide, non-secret reading-size choices stored independently of profiles.
 ///
 /// Explicit choices multiply the Android/OS [TextScaler], including its
@@ -26,11 +29,32 @@ enum TextSizePreference {
 
   bool get followsSystemExactly => this == TextSizePreference.system;
 
-  String get description => followsSystemExactly
-      ? 'Use Android accessibility text size exactly.'
-      : '${(multiplier * 100).round()}% of the Android text size.';
+  String get description {
+    if (followsSystemExactly) {
+      return 'Use Android accessibility text size exactly.';
+    }
+    var percent = (multiplier * 100).round();
+    try {
+      final rustMultiplier = rust_prefs.textSizeMultiplier(code: index);
+      final plan = rust_prefs.textSizePercent(
+        multiplier: rustMultiplier >= 0 ? rustMultiplier : multiplier,
+      );
+      if (plan >= 0) percent = plan;
+    } catch (_) {
+      _noteRustPrefsFailure();
+    }
+    return '$percent% of the Android text size.';
+  }
 
   static TextSizePreference fromStorage(String? value) {
+    try {
+      final code = rust_prefs.textSizeCode(storage: value);
+      if (code >= 0 && code < TextSizePreference.values.length) {
+        return TextSizePreference.values[code];
+      }
+    } catch (_) {
+      _noteRustPrefsFailure();
+    }
     return TextSizePreference.values.firstWhere(
       (preference) => preference.storageValue == value,
       orElse: () => TextSizePreference.system,
@@ -91,4 +115,13 @@ class _MultiplierTextScaler extends TextScaler {
 
   @override
   int get hashCode => Object.hash(systemTextScaler, multiplier);
+}
+
+bool _rustPrefsInitStarted = false;
+
+void _noteRustPrefsFailure() {
+  if (!_rustPrefsInitStarted) {
+    _rustPrefsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
 }
