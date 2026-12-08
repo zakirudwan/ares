@@ -3,6 +3,18 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/intake_pending.dart' as rust_pending;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustPendingInitStarted = false;
+
+void _noteRustPendingFailure() {
+  if (!_rustPendingInitStarted) {
+    _rustPendingInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// A receipt, not a prompt journal. No text, credentials, runtime session ids,
 /// approvals or sensitive answers may cross this persistence boundary.
 class NormalGatewayPendingMarker {
@@ -67,6 +79,34 @@ class NormalGatewayPendingMarker {
     final turn = id('local_turn_id');
     final phase = raw['phase'];
     final floor = raw['row_floor'];
+    try {
+      final code = rust_pending.pendingMarkerCode(
+        scope: scope ?? '',
+        localId: local ?? '',
+        storedId: stored ?? '',
+        turnId: turn ?? '',
+        phase: phase is String ? phase : '',
+        floorKind: floor == null ? 0 : (floor is int ? 1 : 2),
+        floorValue: floor is int ? floor.toDouble() : 0,
+        createdIsInt: raw['created_at'] is int,
+        updatedIsInt: raw['updated_at'] is int,
+      );
+      if (code == 0) return null;
+      if (code == 1) {
+        return NormalGatewayPendingMarker(
+          scope: scope!,
+          localSessionId: local!,
+          storedSessionId: stored!,
+          turnId: turn!,
+          rowFloor: floor as int?,
+          phase: phase as String,
+          createdAt: raw['created_at'] as int,
+          updatedAt: raw['updated_at'] as int,
+        );
+      }
+    } catch (_) {
+      _noteRustPendingFailure();
+    }
     if (scope == null ||
         local == null ||
         stored == null ||
@@ -141,16 +181,52 @@ class NormalGatewayPendingStore {
     return markers.cast<NormalGatewayPendingMarker>();
   }
 
-  Future<List<NormalGatewayPendingMarker>> load(String scope) => _serialized(
-    (prefs) async => _read(prefs)
+  Future<List<NormalGatewayPendingMarker>> load(String scope) => _serialized((
+    prefs,
+  ) async {
+    final rows = _read(prefs);
+    try {
+      final indices = rust_pending.pendingLoadIndices(
+        scopes: rows.map((row) => row.scope).toList(),
+        phases: rows.map((row) => row.phase).toList(),
+        scope: scope,
+      );
+      if (indices.isEmpty || indices.first >= 0) {
+        return [for (final i in indices) rows[i]];
+      }
+    } catch (_) {
+      _noteRustPendingFailure();
+    }
+    return rows
         .where((marker) => marker.scope == scope && marker.phase != 'settled')
-        .toList(growable: false),
-  );
+        .toList(growable: false);
+  });
 
   Future<void> put(NormalGatewayPendingMarker marker) => _serialized((
     prefs,
   ) async {
-    final rows = _read(prefs)
+    final all = _read(prefs);
+    List<NormalGatewayPendingMarker>? rows;
+    var capacityReached = false;
+    try {
+      final plan = rust_pending.pendingPutPlan(
+        keys: all.map((row) => row.key).toList(),
+        phases: all.map((row) => row.phase).toList(),
+        newKey: marker.key,
+        maxMarkers: maxMarkers,
+      );
+      if (plan.length == 1 && plan.first == -2) {
+        capacityReached = true;
+      } else if (plan.isEmpty || plan.first >= 0) {
+        rows = [for (final i in plan) all[i]];
+      }
+    } catch (_) {
+      _noteRustPendingFailure();
+    }
+    if (capacityReached) {
+      throw StateError('Pending turn receipt capacity reached.');
+    }
+    rows ??= all
       ..removeWhere((row) => row.key == marker.key || row.phase == 'settled');
     if (rows.length >= maxMarkers) {
       throw StateError('Pending turn receipt capacity reached.');
@@ -166,7 +242,18 @@ class NormalGatewayPendingStore {
 
   Future<void> remove(NormalGatewayPendingMarker marker) =>
       _serialized((prefs) async {
-        final rows = _read(prefs)..removeWhere((row) => row.key == marker.key);
+        final all = _read(prefs);
+        List<NormalGatewayPendingMarker> rows;
+        try {
+          final indices = rust_pending.pendingRemoveIndices(
+            keys: all.map((row) => row.key).toList(),
+            key: marker.key,
+          );
+          rows = [for (final i in indices) all[i]];
+        } catch (_) {
+          _noteRustPendingFailure();
+          rows = all..removeWhere((row) => row.key == marker.key);
+        }
         if (!await prefs.setString(
           preferenceKey,
           jsonEncode(rows.map((row) => row.toJson()).toList()),

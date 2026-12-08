@@ -2,8 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../../src/rust/api/intake_pending.dart' as rust_intake;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../utils/large_paste.dart';
 import 'composer_drag.dart';
+
+bool _rustIntakeInitStarted = false;
+
+void _noteRustIntakeFailure() {
+  if (!_rustIntakeInitStarted) {
+    _rustIntakeInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 const kLocalImageExtensions = {'png', 'jpg', 'jpeg', 'webp'};
 
@@ -55,6 +66,19 @@ class IntakePlan {
 
 /// A single pasted chunk that is a filesystem path or file URL, or null.
 String? clipboardPath(String text) {
+  try {
+    final plan = rust_intake.intakeClipboardPathPlan(text: text);
+    if (plan.isNotEmpty && plan.first == '1' && plan.length == 2) {
+      return plan[1];
+    }
+    if (plan.isNotEmpty && plan.first == '0') return null;
+  } catch (_) {
+    _noteRustIntakeFailure();
+  }
+  return _clipboardPathOriginal(text);
+}
+
+String? _clipboardPathOriginal(String text) {
   final trimmed = text.trim();
   if (trimmed.isEmpty || trimmed.contains('\n') || trimmed.contains('\r')) {
     return null;
@@ -71,6 +95,16 @@ String? clipboardPath(String text) {
 }
 
 bool looksLikeImagePath(String path) {
+  try {
+    final code = rust_intake.intakeImageCode(path: path);
+    if (code >= 0) return code == 1;
+  } catch (_) {
+    _noteRustIntakeFailure();
+  }
+  return _looksLikeImagePathOriginal(path);
+}
+
+bool _looksLikeImagePathOriginal(String path) {
   final dot = path.lastIndexOf('.');
   if (dot < 0 || dot == path.length - 1) return false;
   return kLocalImageExtensions.contains(path.substring(dot + 1).toLowerCase());
@@ -79,6 +113,28 @@ bool looksLikeImagePath(String path) {
 /// Classify a drag. Existence of a local file is the caller's check: a missing
 /// local path must not become an attachment.
 IntakePlan classifyDrag(ComposerDrag drag) {
+  try {
+    final plan = rust_intake.intakeDragPlan(
+      onGateway: drag.onGateway,
+      directory: drag.directory,
+      path: drag.path,
+    );
+    if (plan.length == 2 &&
+        plan[0] >= 0 &&
+        plan[0] < LocalIntake.values.length) {
+      return IntakePlan(
+        LocalIntake.values[plan[0]],
+        path: drag.path,
+        directory: plan[1] == 1,
+      );
+    }
+  } catch (_) {
+    _noteRustIntakeFailure();
+  }
+  return _classifyDragOriginal(drag);
+}
+
+IntakePlan _classifyDragOriginal(ComposerDrag drag) {
   if (drag.onGateway || drag.directory) {
     return IntakePlan(
       LocalIntake.reference,
@@ -95,6 +151,40 @@ IntakePlan classifyDrag(ComposerDrag drag) {
 /// A committed paste. Oversized text becomes a paste file. A single path is
 /// only an attachment after [pathExists] is true.
 IntakePlan classifyPaste(
+  String inserted, {
+  required bool pathExists,
+  required bool directory,
+}) {
+  try {
+    final plan = rust_intake.intakePastePlan(
+      inserted: inserted,
+      threshold: largePasteAttachmentThreshold,
+      pathExists: pathExists,
+      directory: directory,
+    );
+    if (plan.isNotEmpty) {
+      final kind = int.tryParse(plan.first);
+      if (kind != null && kind >= 0 && kind < LocalIntake.values.length) {
+        final value = plan.length == 2 ? plan[1] : null;
+        return IntakePlan(
+          LocalIntake.values[kind],
+          path: kind == LocalIntake.pastedText.index ? null : value,
+          text: kind == LocalIntake.pastedText.index ? value : null,
+          directory: kind == LocalIntake.reference.index,
+        );
+      }
+    }
+  } catch (_) {
+    _noteRustIntakeFailure();
+  }
+  return _classifyPasteOriginal(
+    inserted,
+    pathExists: pathExists,
+    directory: directory,
+  );
+}
+
+IntakePlan _classifyPasteOriginal(
   String inserted, {
   required bool pathExists,
   required bool directory,
@@ -129,6 +219,20 @@ class PastedChunk {
   /// earlier copy the person typed or pasted is never the first choice.
   /// -1 when the pasted text is gone.
   int offsetIn(String text) {
+    try {
+      final offset = rust_intake.pastedChunkOffset(
+        text: text,
+        chunk: this.text,
+        caret: caret,
+      );
+      if (offset >= -1) return offset;
+    } catch (_) {
+      _noteRustIntakeFailure();
+    }
+    return _offsetInOriginal(text);
+  }
+
+  int _offsetInOriginal(String text) {
     final end = caret + this.text.length;
     if (caret >= 0 &&
         end <= text.length &&
@@ -159,6 +263,29 @@ class PastedChunk {
 
   /// A single insertion at the caret. One-character typing is ignored.
   static PastedChunk? detect(String before, int start, int end, String after) {
+    try {
+      final plan = rust_intake.pastedChunkDetectPlan(
+        before: before,
+        start: start,
+        end: end,
+        after: after,
+      );
+      if (plan.isNotEmpty && plan.first == '1' && plan.length == 4) {
+        return PastedChunk(plan[1], plan[2], int.parse(plan[3]));
+      }
+      if (plan.isNotEmpty && plan.first == '0') return null;
+    } catch (_) {
+      _noteRustIntakeFailure();
+    }
+    return _detectOriginal(before, start, end, after);
+  }
+
+  static PastedChunk? _detectOriginal(
+    String before,
+    int start,
+    int end,
+    String after,
+  ) {
     if (start < 0 || end < start || end > before.length) return null;
     final prefix = before.substring(0, start);
     final suffix = before.substring(end);
