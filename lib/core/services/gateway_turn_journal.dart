@@ -236,21 +236,17 @@ class GatewayTurnJournalEntry {
     if (!_boundedReference(bindingIdentity) ||
         !_canonicalUuid(clientTurnId) ||
         turnId != null && !_boundedIdentity(turnId) ||
-        lastSeq < 0 ||
-        eventPayloadBytes < 0 ||
-        terminalEventRecorded &&
-            (status?.isTerminal != true || turnId == null || lastSeq == 0) ||
-        terminalResult != null &&
-            (status?.isTerminal != true ||
-                turnId == null ||
-                lastSeq == 0 ||
-                ackUncertain ||
-                failure != null) ||
-        status == GatewayRecoveryTurnStatus.completed &&
-            failure == null &&
-            terminalResult == null ||
-        failure != null && ackUncertain ||
-        updatedAtEpochMs <= 0) {
+        !_journalEntryInvariantsOk(
+          status: status,
+          hasTurnId: turnId != null,
+          lastSeq: lastSeq,
+          eventPayloadBytes: eventPayloadBytes,
+          terminalEventRecorded: terminalEventRecorded,
+          hasTerminalResult: terminalResult != null,
+          ackUncertain: ackUncertain,
+          hasFailure: failure != null,
+          updatedAtEpochMs: updatedAtEpochMs,
+        )) {
       throw ArgumentError('Invalid recovery journal entry.');
     }
     return GatewayTurnJournalEntry._(
@@ -1017,6 +1013,52 @@ bool _journalTransitionAllowedDart(
     GatewayRecoveryTurnStatus.failed ||
     GatewayRecoveryTurnStatus.interrupted => false,
   };
+}
+
+bool _journalEntryInvariantsOk({
+  required GatewayRecoveryTurnStatus? status,
+  required bool hasTurnId,
+  required int lastSeq,
+  required int eventPayloadBytes,
+  required bool terminalEventRecorded,
+  required bool hasTerminalResult,
+  required bool ackUncertain,
+  required bool hasFailure,
+  required int updatedAtEpochMs,
+}) {
+  try {
+    final ok = rust_journal.journalEntryInvariantsOk(
+      inputJson: jsonEncode({
+        'status': status?.wireValue,
+        'has_turn_id': hasTurnId,
+        'last_seq': lastSeq,
+        'event_payload_bytes': eventPayloadBytes,
+        'terminal_event_recorded': terminalEventRecorded,
+        'has_terminal_result': hasTerminalResult,
+        'ack_uncertain': ackUncertain,
+        'has_failure': hasFailure,
+        'updated_at_epoch_ms': updatedAtEpochMs,
+      }),
+    );
+    if (ok != null) return ok;
+  } catch (_) {
+    _noteRustJournalFailure();
+  }
+  return !(lastSeq < 0 ||
+      eventPayloadBytes < 0 ||
+      terminalEventRecorded &&
+          (status?.isTerminal != true || !hasTurnId || lastSeq == 0) ||
+      hasTerminalResult &&
+          (status?.isTerminal != true ||
+              !hasTurnId ||
+              lastSeq == 0 ||
+              ackUncertain ||
+              hasFailure) ||
+      status == GatewayRecoveryTurnStatus.completed &&
+          !hasFailure &&
+          !hasTerminalResult ||
+      hasFailure && ackUncertain ||
+      updatedAtEpochMs <= 0);
 }
 
 bool _boundedIdentity(String value) {

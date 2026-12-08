@@ -45,3 +45,13 @@ bool journalTransitionAllowed({required String from, required String to}) =>
 /// Dart `_hasLegacySchema`: encoded journal is a v1/v2 schema map.
 bool journalHasLegacySchema({String? encoded}) => RustLib.instance.api
     .crateApiJournalJournalHasLegacySchema(encoded: encoded);
+
+/// Dart `GatewayTurnJournalEntry` factory invariants (excluding the
+/// bounded-identity/uuid checks, which are already Rust above). Input JSON:
+/// status wire or null, has_turn_id, last_seq, event_payload_bytes,
+/// terminal_event_recorded, has_terminal_result, ack_uncertain,
+/// has_failure, updated_at_epoch_ms. None = Dart fallback.
+bool? journalEntryInvariantsOk({required String inputJson}) => RustLib
+    .instance
+    .api
+    .crateApiJournalJournalEntryInvariantsOk(inputJson: inputJson);

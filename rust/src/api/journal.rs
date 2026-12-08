@@ -96,6 +96,43 @@ pub fn journal_has_legacy_schema(encoded: Option<String>) -> bool {
     )
 }
 
+
+/// Dart `GatewayTurnJournalEntry` factory invariants (excluding the
+/// bounded-identity/uuid checks, which are already Rust above). Input JSON:
+/// status wire or null, has_turn_id, last_seq, event_payload_bytes,
+/// terminal_event_recorded, has_terminal_result, ack_uncertain,
+/// has_failure, updated_at_epoch_ms. None = Dart fallback.
+#[flutter_rust_bridge::frb(sync)]
+pub fn journal_entry_invariants_ok(input_json: String) -> Option<bool> {
+    let v: serde_json::Value = serde_json::from_str(&input_json).ok()?;
+    let status = match v.get("status")? {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(s) => Some(s.as_str()),
+        _ => return None,
+    };
+    let terminal = matches!(status, Some("completed" | "failed" | "interrupted"));
+    let b = |k: &str| v.get(k)?.as_bool();
+    let n = |k: &str| v.get(k)?.as_i64();
+    let has_turn_id = b("has_turn_id")?;
+    let last_seq = n("last_seq")?;
+    let bytes = n("event_payload_bytes")?;
+    let recorded = b("terminal_event_recorded")?;
+    let has_result = b("has_terminal_result")?;
+    let ack = b("ack_uncertain")?;
+    let has_failure = b("has_failure")?;
+    let updated = n("updated_at_epoch_ms")?;
+    Some(
+        !(last_seq < 0
+            || bytes < 0
+            || (recorded && (!terminal || !has_turn_id || last_seq == 0))
+            || (has_result
+                && (!terminal || !has_turn_id || last_seq == 0 || ack || has_failure))
+            || (status == Some("completed") && !has_failure && !has_result)
+            || (has_failure && ack)
+            || updated <= 0),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,5 +182,14 @@ mod tests {
         )));
         assert!(!journal_has_legacy_schema(None));
         assert!(!journal_has_legacy_schema(Some("nope".into())));
+    }
+
+    #[test]
+    fn entry_invariants_match_dart() {
+        let ok = r#"{"status":"running","has_turn_id":true,"last_seq":1,"event_payload_bytes":0,"terminal_event_recorded":false,"has_terminal_result":false,"ack_uncertain":false,"has_failure":false,"updated_at_epoch_ms":1}"#;
+        assert_eq!(journal_entry_invariants_ok(ok.into()), Some(true));
+        let bad = ok.replace(r#""status":"running""#, r#""status":"completed""#);
+        assert_eq!(journal_entry_invariants_ok(bad), Some(false));
+        assert_eq!(journal_entry_invariants_ok("{}".into()), None);
     }
 }
