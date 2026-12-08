@@ -61,3 +61,5 @@ pub mod bool_prefs;
 pub mod keyboard_room;
 pub mod main_model_route;
 pub mod android_prompt;
+pub mod wake_voice;
+pub mod legacy_lcm;

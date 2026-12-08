@@ -1,3 +1,15 @@
+import '../../src/rust/api/legacy_lcm.dart' as rust_lcm;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustLcmInitStarted = false;
+
+void _noteRustLcmFailure() {
+  if (!_rustLcmInitStarted) {
+    _rustLcmInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Compatibility recognition for unannotated LCM context-assembly rows.
 /// This is a display heuristic, not proof of authorship. Match the complete
 /// producer envelope, never an arbitrary summary-looking prefix or long reply.
@@ -32,6 +44,13 @@ abstract final class LegacyLcmSummary {
   /// non-summary content (a merged assistant tail), returns (envelope, tail).
   /// Returns null for pure envelopes (use [matches]) or non-summary bodies.
   static (String, String)? splitEnvelope(String body) {
+    try {
+      final plan = rust_lcm.legacyLcmSplitPlan(body: body);
+      if (plan.length == 2) return (plan[0], plan[1]);
+      if (plan.isEmpty) return null;
+    } catch (_) {
+      _noteRustLcmFailure();
+    }
     if (!body.startsWith('[Recent Summary (') &&
         !body.startsWith('[Session Arc Summary (') &&
         !body.startsWith('[Durable Summary (') &&
@@ -79,6 +98,12 @@ abstract final class LegacyLcmSummary {
   }
 
   static bool matches(String body) {
+    try {
+      final code = rust_lcm.legacyLcmMatchesCode(body: body);
+      if (code >= 0) return code == 1;
+    } catch (_) {
+      _noteRustLcmFailure();
+    }
     // Avoid splitting ordinary large messages. Line-ending normalisation is
     // local to recognition; BackgroundReport retains the exact original body.
     if (!body.startsWith('[Recent Summary (') &&
