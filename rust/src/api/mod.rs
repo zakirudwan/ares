@@ -73,3 +73,4 @@ pub mod popout_owner;
 pub mod preview_release;
 pub mod clarify;
 pub mod sensitive_preview;
+pub mod persisted_cron;
