@@ -1,6 +1,30 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/bool_prefs.dart' as rust_bool_prefs;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustBoolPrefsInitStarted = false;
+
+void _noteRustBoolPrefsFailure() {
+  if (!_rustBoolPrefsInitStarted) {
+    _rustBoolPrefsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _resolveBoolPref(bool? value, bool current) {
+  try {
+    return rust_bool_prefs.boolPrefResolve(
+      storedCode: value == null ? -1 : (value ? 1 : 0),
+      defaultValue: current,
+    );
+  } catch (_) {
+    _noteRustBoolPrefsFailure();
+  }
+  return value ?? current;
+}
+
 /// Whether the foreground hands-free voice feature is offered at all.
 ///
 /// Disabling it hides the composer start/stop control and the in-chat voice
@@ -19,7 +43,7 @@ abstract final class HandsFreePreferenceStore {
     try {
       final store = await SharedPreferences.getInstance();
       final value = store.getBool(storageKey);
-      if (value != null) handsFreeEnabled.value = value;
+      handsFreeEnabled.value = _resolveBoolPref(value, handsFreeEnabled.value);
     } catch (_) {
       // A failed read must never block startup; the default stays in place.
     }

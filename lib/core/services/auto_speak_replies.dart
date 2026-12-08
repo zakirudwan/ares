@@ -1,6 +1,18 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/bool_prefs.dart' as rust_bool_prefs;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustBoolPrefsInitStarted = false;
+
+void _noteRustBoolPrefsFailure() {
+  if (!_rustBoolPrefsInitStarted) {
+    _rustBoolPrefsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Whether replies are read aloud automatically after a turn completes.
 ///
 /// Opt-in, off by default: reading a reply aloud out loud is a visible side
@@ -21,7 +33,15 @@ abstract final class AutoSpeakRepliesStore {
     try {
       final store = await SharedPreferences.getInstance();
       final value = store.getBool(storageKey);
-      if (value != null) autoSpeakRepliesEnabled.value = value;
+      try {
+        autoSpeakRepliesEnabled.value = rust_bool_prefs.boolPrefResolve(
+          storedCode: value == null ? -1 : (value ? 1 : 0),
+          defaultValue: autoSpeakRepliesEnabled.value,
+        );
+      } catch (_) {
+        _noteRustBoolPrefsFailure();
+        if (value != null) autoSpeakRepliesEnabled.value = value;
+      }
     } catch (_) {
       // A failed read must never block startup; the default stays in place.
     }
@@ -59,6 +79,28 @@ abstract final class AutoReadLedger {
   static bool claim(String chatKey, Iterable<String> replyKeys) {
     final keys = replyKeys.where((key) => key.isNotEmpty).toSet();
     if (keys.isEmpty) return false;
+    try {
+      final plan = rust_bool_prefs.autoReadClaimPlan(
+        spoken: (_chats[chatKey] ?? const <String>{}).toList(),
+        replyKeys: keys.toList(),
+      );
+      final evict = rust_bool_prefs.autoReadChatEvict(
+        chatsAfterInsert: _chats.length + (_chats.containsKey(chatKey) ? 0 : 1),
+      );
+      final spoken = _chats.remove(chatKey) ?? <String>{};
+      _chats[chatKey] = spoken;
+      for (var i = 0; i < evict; i++) {
+        _chats.remove(_chats.keys.first);
+      }
+      spoken.addAll(keys);
+      if (plan[0] == 1) return false;
+      for (var i = 0; i < plan[1]; i++) {
+        spoken.remove(spoken.first);
+      }
+      return true;
+    } catch (_) {
+      _noteRustBoolPrefsFailure();
+    }
     final spoken = _chats.remove(chatKey) ?? <String>{};
     _chats[chatKey] = spoken;
     while (_chats.length > _maxChats) {

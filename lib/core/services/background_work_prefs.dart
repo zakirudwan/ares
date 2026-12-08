@@ -2,6 +2,30 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/bool_prefs.dart' as rust_bool_prefs;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustBoolPrefsInitStarted = false;
+
+void _noteRustBoolPrefsFailure() {
+  if (!_rustBoolPrefsInitStarted) {
+    _rustBoolPrefsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _resolveBoolPref(bool? value, bool current) {
+  try {
+    return rust_bool_prefs.boolPrefResolve(
+      storedCode: value == null ? -1 : (value ? 1 : 0),
+      defaultValue: current,
+    );
+  } catch (_) {
+    _noteRustBoolPrefsFailure();
+  }
+  return value ?? current;
+}
+
 /// Device-local policy, independent of optional notification preferences.
 final ValueNotifier<bool> backgroundWorkEnabled = ValueNotifier(true);
 
@@ -35,7 +59,7 @@ abstract final class BackgroundWorkPrefsStore {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       final raw = prefs.get(storageKey);
-      _confirmedEnabled = raw is bool ? raw : true;
+      _confirmedEnabled = _resolveBoolPref(raw is bool ? raw : null, true);
       if (revision == _revision) {
         backgroundWorkEnabled.value = _confirmedEnabled;
       }
