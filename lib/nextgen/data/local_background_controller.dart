@@ -7,6 +7,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/services/local_runtime_platform.dart';
 import '../../core/services/turn_notification_service.dart';
+import '../../src/rust/api/barge_desktop_background.dart' as rust_barge;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustBargeDesktopInitStarted = false;
+
+void _rustBargeDesktopFallbackInit() {
+  if (_rustBargeDesktopInitStarted) return;
+  _rustBargeDesktopInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 enum LocalBackgroundIssue {
   /// Notifications were not allowed, so the persistent notice cannot show.
@@ -69,8 +79,19 @@ class LocalCloudBackgroundController extends ChangeNotifier {
     }
     final result = await _platform.setBackgroundEnabled(true);
     if (revision != _revision) return;
-    _enabled = result.ok && result.enabled;
-    if (!_enabled) _issue = _issueFor(result);
+    try {
+      final plan = rust_barge.backgroundResultPlan(
+        ok: result.ok,
+        enabled: result.enabled,
+        errorCode: result.errorCode,
+      );
+      _enabled = plan[0] == 1;
+      if (!_enabled) _issue = LocalBackgroundIssue.values[plan[1]];
+    } catch (_) {
+      _rustBargeDesktopFallbackInit();
+      _enabled = result.ok && result.enabled;
+      if (!_enabled) _issue = _issueFor(result);
+    }
     notifyListeners();
   }
 
@@ -123,10 +144,18 @@ class LocalCloudBackgroundController extends ChangeNotifier {
     }
   }
 
-  static LocalBackgroundIssue _issueFor(LocalRuntimeBackgroundResult result) =>
-      result.errorCode == 'unavailable' || result.errorCode == null
-      ? LocalBackgroundIssue.unavailable
-      : result.errorCode == 'permission_denied'
-      ? LocalBackgroundIssue.permissionDenied
-      : LocalBackgroundIssue.failed;
+  static LocalBackgroundIssue _issueFor(LocalRuntimeBackgroundResult result) {
+    try {
+      return LocalBackgroundIssue.values[rust_barge.backgroundIssueCode(
+        errorCode: result.errorCode,
+      )];
+    } catch (_) {
+      _rustBargeDesktopFallbackInit();
+      return result.errorCode == 'unavailable' || result.errorCode == null
+          ? LocalBackgroundIssue.unavailable
+          : result.errorCode == 'permission_denied'
+          ? LocalBackgroundIssue.permissionDenied
+          : LocalBackgroundIssue.failed;
+    }
+  }
 }

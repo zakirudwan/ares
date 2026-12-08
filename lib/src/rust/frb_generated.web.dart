@@ -18,6 +18,7 @@ import 'api/attachment.dart';
 import 'api/audio_refs.dart';
 import 'api/background_report.dart';
 import 'api/backup_crypto.dart';
+import 'api/barge_desktop_background.dart';
 import 'api/barge_echo.dart';
 import 'api/bool_prefs.dart';
 import 'api/bot_sections.dart';

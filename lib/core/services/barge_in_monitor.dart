@@ -3,6 +3,16 @@ import 'dart:async';
 import '../utils/barge_echo.dart';
 import 'android_voice_composer_adapter.dart';
 import 'voice_composer_adapter.dart';
+import '../../src/rust/api/barge_desktop_background.dart' as rust_barge;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustBargeDesktopInitStarted = false;
+
+void _rustBargeDesktopFallbackInit() {
+  if (_rustBargeDesktopInitStarted) return;
+  _rustBargeDesktopInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 /// A speech monitor that fires [onInterrupt] the moment the user starts
 /// speaking during read-aloud playback.
@@ -56,7 +66,14 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
         unawaited(stop());
       },
     );
-    if (!ok || _stopping) return false;
+    int startCode;
+    try {
+      startCode = rust_barge.bargeStartCode(ok: ok, stopping: _stopping);
+    } catch (_) {
+      _rustBargeDesktopFallbackInit();
+      startCode = (ok && !_stopping) ? 1 : 0;
+    }
+    if (startCode == 0) return false;
     _active = true;
     // Fire-and-forget: the monitor's job is to surface speech from the
     // adapter's event path; the listen future completes when recognition
@@ -73,15 +90,36 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
         // The interrupt path cancels the listen itself; no final result is
         // delivered after the mic is stopped.
         onResult: ({required transcript, required isFinal}) {
-          if (!_active || _stopping || _consumed) return;
           final text = transcript.trim();
-          if (text.isEmpty) return;
-          if (_isCurrent != null && !_isCurrent!()) {
+          final echo = _echoText;
+          int code;
+          try {
+            code = rust_barge.bargeResultCode(
+              active: _active,
+              stopping: _stopping,
+              consumed: _consumed,
+              textEmpty: text.isEmpty,
+              hasIsCurrent: _isCurrent != null,
+              isCurrent: _isCurrent?.call() ?? false,
+              hasEcho: echo != null,
+              isEcho: echo != null && isLikelyEcho(text, echo),
+            );
+          } catch (_) {
+            _rustBargeDesktopFallbackInit();
+            if (!_active || _stopping || _consumed) return;
+            if (text.isEmpty) return;
+            if (_isCurrent != null && !_isCurrent!()) {
+              unawaited(stop());
+              return;
+            }
+            if (echo != null && isLikelyEcho(text, echo)) return;
+            code = 2;
+          }
+          if (code == 0) return;
+          if (code == 1) {
             unawaited(stop());
             return;
           }
-          final echo = _echoText;
-          if (echo != null && isLikelyEcho(text, echo)) return;
           _consumed = true;
           unawaited(stop());
           _onInterrupt?.call();

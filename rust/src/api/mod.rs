@@ -126,3 +126,4 @@ pub mod slash_catalog;
 pub mod failure_rewind;
 pub mod push_root_scan;
 pub mod color_contrast;
+pub mod barge_desktop_background;
