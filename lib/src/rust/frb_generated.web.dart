@@ -80,6 +80,7 @@ import 'api/preview_release.dart';
 import 'api/profile_license.dart';
 import 'api/profile_memory.dart';
 import 'api/project_record.dart';
+import 'api/projects_root.dart';
 import 'api/provider_usage.dart';
 import 'api/receipt.dart';
 import 'api/recovery_operational.dart';

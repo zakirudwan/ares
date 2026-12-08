@@ -1,4 +1,15 @@
+import '../../src/rust/api/projects_root.dart' as rust_projects_root;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'connection_manager.dart';
+
+bool _rustProjectsRootInitStarted = false;
+
+void _noteRustProjectsRootFailure() {
+  if (!_rustProjectsRootInitStarted) {
+    _rustProjectsRootInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Where the effective Projects root came from.
 enum ProjectsRootSource {
@@ -92,6 +103,37 @@ class ProjectsRootResolver {
     }
     final locked = res['locked_root'];
     final home = res['path'];
+    String? configuredRead;
+    var configuredWasRead = false;
+    try {
+      // The configured-root callback is only read when no usable
+      // locked root outranks it, exactly as the Dart path below.
+      final lockedUsable = locked is String && locked.trim().isNotEmpty;
+      final plan = rust_projects_root.projectsRootPlan(
+        lockedRoot: locked is String ? locked : '',
+        home: home is String ? home : '',
+        configuredRoot: lockedUsable
+            ? ''
+            : () {
+                configuredWasRead = true;
+                configuredRead = readConfiguredRoot == null
+                    ? configuredRoot
+                    : readConfiguredRoot!();
+                return configuredRead ?? '';
+              }(),
+      );
+      if (plan.length == 4) {
+        String? orNull(String value) => value.isEmpty ? null : value;
+        return ProjectsRootResolution(
+          path: orNull(plan[1]),
+          source: ProjectsRootSource.values[int.parse(plan[0])],
+          lockedRoot: orNull(plan[2]),
+          serverDefault: orNull(plan[3]),
+        );
+      }
+    } catch (_) {
+      _noteRustProjectsRootFailure();
+    }
     final serverDefault = home is String && home.trim().isNotEmpty
         ? '${trimTrailingSlash(home.trim())}/Projects'
         : null;
@@ -105,7 +147,11 @@ class ProjectsRootResolver {
       );
     }
     final configured =
-        (readConfiguredRoot == null ? configuredRoot : readConfiguredRoot!())
+        (configuredWasRead
+                ? configuredRead
+                : (readConfiguredRoot == null
+                      ? configuredRoot
+                      : readConfiguredRoot!()))
             ?.trim();
     if (configured != null && configured.isNotEmpty) {
       return ProjectsRootResolution(
