@@ -1,4 +1,16 @@
 import '../services/gateway_turn_coordinator.dart';
+import '../../src/rust/api/gateway_errors.dart' as rust_errors;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustGatewayErrorsInitStarted = false;
+
+void _noteRustGatewayErrorsFailure() {
+  if (!_rustGatewayErrorsInitStarted) {
+    _rustGatewayErrorsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 
 /// What the chat surface may do after `recoverPending` failed.
 ///
@@ -25,12 +37,35 @@ TurnRecoveryFallback classifyTurnRecoveryFailure(
   Object error, {
   required bool allowLegacyFallback,
 }) {
+  final plan = _turnRecoveryPlan(error, allowLegacyFallback);
+  if (plan != null) {
+    return plan[0] == 1
+        ? TurnRecoveryFallback.legacyTransport
+        : TurnRecoveryFallback.reportUnavailable;
+  }
   if (allowLegacyFallback &&
       error is GatewayTurnCoordinatorException &&
       error.failure == GatewayTurnCoordinatorFailure.unsupportedCapability) {
     return TurnRecoveryFallback.legacyTransport;
   }
   return TurnRecoveryFallback.reportUnavailable;
+}
+
+List<int>? _turnRecoveryPlan(Object error, bool allowLegacyFallback) {
+  try {
+    final unsupported =
+        error is GatewayTurnCoordinatorException &&
+        error.failure == GatewayTurnCoordinatorFailure.unsupportedCapability;
+    final plan = rust_errors.turnRecoveryFallbackPlan(
+      allowLegacyFallback: allowLegacyFallback,
+      unsupportedCapability: unsupported,
+      stockGateway: unsupported && error.stockGateway,
+    );
+    if (plan.length == 2) return plan;
+  } catch (_) {
+    _noteRustGatewayErrorsFailure();
+  }
+  return null;
 }
 
 /// Whether a legacy-fallback-eligible failure came from a gateway that
@@ -41,7 +76,10 @@ TurnRecoveryFallback classifyTurnRecoveryFailure(
 /// background recovery" notice instead of the failure-toned banner, so a
 /// stock-gateway user is not shown a permanent error for a state that is
 /// working exactly as designed.
-bool turnRecoveryFailureIsStockGateway(Object error) =>
-    error is GatewayTurnCoordinatorException &&
-    error.failure == GatewayTurnCoordinatorFailure.unsupportedCapability &&
-    error.stockGateway;
+bool turnRecoveryFailureIsStockGateway(Object error) {
+  final plan = _turnRecoveryPlan(error, false);
+  if (plan != null) return plan[1] == 1;
+  return error is GatewayTurnCoordinatorException &&
+      error.failure == GatewayTurnCoordinatorFailure.unsupportedCapability &&
+      error.stockGateway;
+}
