@@ -4,13 +4,36 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/model_search.dart' as rust_model_search;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
+
+bool _rustSearchInitStarted = false;
+
+void _rustSearchFallbackInit() {
+  if (_rustSearchInitStarted) return;
+  _rustSearchInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 /// Consent belongs to one saved connection AND its exact profile selector.
 /// A structured, versioned identity cannot collide on separators or reuse the
 /// old gateway-wide key. No legacy grant is migrated: the inspected Desktop
 /// search hook has no equivalent consent migration, so each scope opts in anew.
 String sessionSearchIdentity(SavedConnection connection) {
+  try {
+    return rust_model_search.searchIdentity(
+      id: connection.id,
+      baseUrl: connection.baseUrl,
+      gatewayPrefix: connection.gatewayPrefix,
+      desktopGatewayUrl: connection.desktopGatewayUrl,
+      dashboardPrefix: connection.dashboardPrefix,
+      dashboardPort: connection.dashboardPort,
+      gatewayProfile: connection.gatewayProfile,
+    );
+  } catch (_) {
+    _rustSearchFallbackInit();
+  }
   final scope = [
     connection.id,
     connection.baseUrl,
@@ -39,13 +62,27 @@ enum SessionSearchMode {
 }
 
 extension SessionSearchModeCodec on SessionSearchMode {
-  String get storageValue => switch (this) {
-    SessionSearchMode.local => 'local',
-    SessionSearchMode.server => 'server',
-    SessionSearchMode.ai => 'ai',
-  };
+  String get storageValue {
+    try {
+      final value = rust_model_search.searchModeValue(index: index);
+      if (value.isNotEmpty) return value;
+    } catch (_) {
+      _rustSearchFallbackInit();
+    }
+    return switch (this) {
+      SessionSearchMode.local => 'local',
+      SessionSearchMode.server => 'server',
+      SessionSearchMode.ai => 'ai',
+    };
+  }
 
   static SessionSearchMode fromStorage(String? raw) {
+    try {
+      final code = rust_model_search.searchModeCode(raw: raw);
+      if (code >= 0) return SessionSearchMode.values[code];
+    } catch (_) {
+      _rustSearchFallbackInit();
+    }
     return switch (raw?.trim()) {
       'server' => SessionSearchMode.server,
       'ai' => SessionSearchMode.ai,
@@ -61,7 +98,15 @@ class AiSearchModel {
 
   const AiSearchModel({required this.provider, required this.model});
 
-  bool get isRecommended => model.toLowerCase().contains('gpt-oss-20b');
+  bool get isRecommended {
+    try {
+      final code = rust_model_search.aiModelRecommendedCode(model: model);
+      if (code >= 0) return code == 1;
+    } catch (_) {
+      _rustSearchFallbackInit();
+    }
+    return model.toLowerCase().contains('gpt-oss-20b');
+  }
 
   /// Returns configured provider/model pairs, with the inexpensive GPT-OSS
   /// recommendation first and all other choices sorted predictably.
@@ -83,6 +128,17 @@ class AiSearchModel {
           }
         }
       }
+    }
+    try {
+      final plan = rust_model_search.aiChoicesSortPlan(
+        providers: [for (final c in choices) c.provider],
+        models: [for (final c in choices) c.model],
+      );
+      if (plan.isEmpty || plan[0] >= 0) {
+        return [for (final i in plan) choices[i]];
+      }
+    } catch (_) {
+      _rustSearchFallbackInit();
     }
     choices.sort((a, b) {
       final byRecommendation = (b.isRecommended ? 1 : 0).compareTo(
@@ -206,6 +262,18 @@ class SessionSearchPreferences {
       _key(connectionIdentity, 'ai_provider'),
     );
     final model = _preferences.getString(_key(connectionIdentity, 'ai_model'));
+    try {
+      final plan = rust_model_search.aiModelReadPlan(
+        provider: provider,
+        model: model,
+      );
+      if (plan.isEmpty) return null;
+      if (plan.length == 2) {
+        return AiSearchModel(provider: plan[0], model: plan[1]);
+      }
+    } catch (_) {
+      _rustSearchFallbackInit();
+    }
     if (provider == null ||
         provider.trim().isEmpty ||
         model == null ||
@@ -247,6 +315,14 @@ class SessionSearchPreferences {
   /// Namespaces keys by connection so identical hosts across profiles cannot
   /// collide, without writing gateway URLs into preference key names.
   static String _key(String connectionIdentity, String field) {
+    try {
+      return rust_model_search.searchPrefKey(
+        identity: connectionIdentity,
+        field: field,
+      );
+    } catch (_) {
+      _rustSearchFallbackInit();
+    }
     final namespace = Uri.encodeComponent(connectionIdentity);
     return '$_prefix.$namespace.$field';
   }

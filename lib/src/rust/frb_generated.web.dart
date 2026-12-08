@@ -77,6 +77,7 @@ import 'api/mermaid.dart';
 import 'api/message_content.dart';
 import 'api/model_override.dart';
 import 'api/model_picker.dart';
+import 'api/model_search.dart';
 import 'api/new_chat.dart';
 import 'api/notification_tailnet.dart';
 import 'api/notify.dart';

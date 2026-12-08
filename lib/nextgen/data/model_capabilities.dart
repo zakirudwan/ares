@@ -7,7 +7,17 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../../core/services/connection_manager.dart';
+import '../../src/rust/api/model_search.dart' as rust_model_search;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
+
+bool _rustModelSearchInitStarted = false;
+
+void _rustModelSearchFallbackInit() {
+  if (_rustModelSearchInitStarted) return;
+  _rustModelSearchInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 /// The custom provider the embedded runtime registers for its llama.cpp
 /// server (Qwen3 0.6B), in any of the spellings Hermes uses for it.
@@ -16,6 +26,16 @@ const String kAresLocalProvider = 'ares-local';
 /// True for the on-device llama.cpp provider: `ares-local` or a
 /// `custom:ares-local` / `custom-ares-local` named endpoint.
 bool ngIsOnDeviceProvider(String? provider) {
+  try {
+    final code = rust_model_search.onDeviceProviderCode(provider: provider);
+    if (code >= 0) return code == 1;
+  } catch (_) {
+    _rustModelSearchFallbackInit();
+  }
+  return _ngIsOnDeviceProviderDart(provider);
+}
+
+bool _ngIsOnDeviceProviderDart(String? provider) {
   final slug = provider?.trim().toLowerCase();
   if (slug == null || slug.isEmpty) return false;
   return slug == kAresLocalProvider ||
@@ -121,15 +141,35 @@ class NgModelCapabilities extends ChangeNotifier {
   /// Loads once; concurrent callers share the read. [force] re-reads after a
   /// provider, key or model change.
   Future<void> load({bool force = false}) {
-    if (_disposed) return Future.value();
-    if (!force && _pending != null) return _pending!;
-    // Rebuilds call this freely: a settled answer is reused, and a failed
-    // one is retried only after a pause (or an explicit [invalidate]).
-    if (!force && _loaded) {
-      final last = _attemptedAt;
-      if (_error == null ||
-          (last != null && DateTime.now().difference(last) < _retryAfter)) {
-        return Future.value();
+    int? gate;
+    try {
+      gate = rust_model_search.capabilityLoadGateCode(
+        disposed: _disposed,
+        force: force,
+        pending: _pending != null,
+        loaded: _loaded,
+        hasError: _error != null,
+        ageMs: _attemptedAt == null
+            ? -1
+            : DateTime.now().difference(_attemptedAt!).inMilliseconds,
+      );
+    } catch (_) {
+      _rustModelSearchFallbackInit();
+    }
+    if (gate != null) {
+      if (gate == 0) return Future.value();
+      if (gate == 1) return _pending!;
+    } else {
+      if (_disposed) return Future.value();
+      if (!force && _pending != null) return _pending!;
+      // Rebuilds call this freely: a settled answer is reused, and a failed
+      // one is retried only after a pause (or an explicit [invalidate]).
+      if (!force && _loaded) {
+        final last = _attemptedAt;
+        if (_error == null ||
+            (last != null && DateTime.now().difference(last) < _retryAfter)) {
+          return Future.value();
+        }
       }
     }
     _attemptedAt = DateTime.now();
@@ -227,6 +267,17 @@ class NgModelCapabilities extends ChangeNotifier {
 
   /// False only after a successful inventory read omitted this provider.
   bool isProviderOffered(String? provider) {
+    try {
+      return rust_model_search.providerOfferedCode(
+            providerPresent: provider != null,
+            loaded: _loaded,
+            inventoryLoaded: _inventoryLoaded,
+            contains: provider != null && _offeredProviders.contains(provider),
+          ) ==
+          1;
+    } catch (_) {
+      _rustModelSearchFallbackInit();
+    }
     if (provider == null || !_loaded || !_inventoryLoaded) return true;
     return _offeredProviders.contains(provider);
   }
@@ -236,6 +287,35 @@ class NgModelCapabilities extends ChangeNotifier {
   NgModelCapability forModel(String? provider, String? model) {
     final slug = provider ?? _defaultProvider;
     final meta = slug == null ? null : _providers[slug];
+    try {
+      int tri(bool? v) => v == null ? -1 : (v ? 1 : 0);
+      final plan = rust_model_search.capabilityPlan(
+        metaOnDevice: tri(meta?.onDevice),
+        metaTools: tri(meta?.tools),
+        metaBackground: tri(meta?.background),
+        slugOnDevice: ngIsOnDeviceProvider(slug),
+        enabledCount: _enabledToolsets?.length ?? -1,
+        loaded: _loaded,
+        metaPresent: meta != null,
+      );
+      if (plan.length == 4) {
+        if (plan[0] == 0) return NgModelCapability.unknown;
+        return NgModelCapability(
+          onDevice: plan[1] == 1,
+          tools: NgToolAvailability.values[plan[2]],
+          toolsetLabels: plan[2] != 2 || _enabledToolsets == null
+              ? const []
+              : List.unmodifiable(_enabledToolsets!),
+          foregroundOnly: plan[3] == 1,
+        );
+      }
+    } catch (_) {
+      _rustModelSearchFallbackInit();
+    }
+    return _forModelDart(slug, meta);
+  }
+
+  NgModelCapability _forModelDart(String? slug, _ProviderRuntime? meta) {
     final onDevice = meta?.onDevice ?? ngIsOnDeviceProvider(slug);
     final background = meta?.background ?? !onDevice;
     final NgToolAvailability tools;
@@ -268,15 +348,32 @@ class NgModelCapabilities extends ChangeNotifier {
   }
 
   static String? _string(Object? value) {
+    try {
+      final plan = rust_model_search.trimmedStringPlan(
+        value: value?.toString(),
+      );
+      if (plan.isEmpty) return null;
+      if (plan.length == 1 && plan[0].isNotEmpty) return plan[0];
+    } catch (_) {
+      _rustModelSearchFallbackInit();
+    }
     final text = value?.toString().trim();
     return text == null || text.isEmpty ? null : text;
   }
 }
 
 /// Labels joined for display, at most [max] then an ellipsis.
-String ngToolsetList(List<String> labels, {int max = 4}) => labels.length <= max
-    ? labels.join(', ')
-    : '${labels.take(max).join(', ')}, …';
+String ngToolsetList(List<String> labels, {int max = 4}) {
+  try {
+    final listed = rust_model_search.toolsetList(labels: labels, max: max);
+    if (listed != null) return listed;
+  } catch (_) {
+    _rustModelSearchFallbackInit();
+  }
+  return labels.length <= max
+      ? labels.join(', ')
+      : '${labels.take(max).join(', ')}, …';
+}
 
 /// The empty-chat line for the device account: what [provider]/[model] (or
 /// the dashboard default) can do here, claiming nothing the server has not
@@ -289,6 +386,26 @@ String ngLocalGreeting(
   final route = provider ?? caps.defaultProvider;
   final name = model ?? caps.defaultModel;
   final cap = caps.forModel(route, name);
+  try {
+    final code = rust_model_search.greetingCode(
+      routeOnDevice: ngIsOnDeviceProvider(route),
+      offered: caps.isProviderOffered(route),
+      capOnDevice: cap.onDevice,
+      namePresent: name != null && name.isNotEmpty,
+      loaded: caps.loaded,
+      confirmedModelInfo: caps.hasConfirmedModelInfo,
+      tools: cap.tools.index,
+    );
+    return switch (code) {
+      0 => ngL.ng_local_greeting_provider_required,
+      1 => ngL.ng_local_greeting_on_device,
+      3 => ngL.ng_local_greeting_tools(name!, ngToolsetList(cap.toolsetLabels)),
+      4 => ngL.ng_local_greeting_no_tools(name!),
+      _ => ngL.ng_local_greeting_checking,
+    };
+  } catch (_) {
+    _rustModelSearchFallbackInit();
+  }
   if (ngIsOnDeviceProvider(route) && !caps.isProviderOffered(route)) {
     return ngL.ng_local_greeting_provider_required;
   }
