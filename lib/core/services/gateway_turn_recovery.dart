@@ -1,6 +1,17 @@
 import 'dart:convert';
 
+import '../../src/rust/api/gateway_bounded.dart' as rust_gateway;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/gateway_turn_contract.dart';
+
+bool _rustRecoveryInitStarted = false;
+
+void _noteRustRecoveryFailure() {
+  if (!_rustRecoveryInitStarted) {
+    _rustRecoveryInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 enum GatewayTurnRecoveryAction { none, reconcile, stopFailClosed }
 
@@ -143,7 +154,26 @@ class GatewayTurnRecoveryState {
         ((hasServerState || ackUncertain) &&
             (status != null || ackUncertain) &&
             !(status?.isTerminal == true && ackUncertain));
-    final validCombination = structurallyValid && activeCombination;
+    bool validCombination;
+    try {
+      validCombination =
+          rust_gateway.gatewayRecoveryRehydrateOk(
+            canonicalClientId: _canonicalRecoveryUuid(clientTurnId),
+            validTurnId: validTurnId,
+            hasTurnId: hasServerState,
+            status: status?.wireValue ?? '',
+            lastSeq: lastSeq,
+            eventPayloadBytes: eventPayloadBytes,
+            terminalEventRecorded: terminalEventRecorded,
+            hasTerminalResult: terminalResult != null,
+            hasFailure: failure != null,
+            ackUncertain: ackUncertain,
+          ) ??
+          (structurallyValid && activeCombination);
+    } catch (_) {
+      _noteRustRecoveryFailure();
+      validCombination = structurallyValid && activeCombination;
+    }
     if (!validCombination) {
       return initial._fail(GatewayTurnRecoveryFailure.protocolViolation);
     }
@@ -224,6 +254,49 @@ class GatewayTurnRecoveryState {
   }
 
   GatewayTurnRecoveryState applyAck(GatewayTurnAck ack) {
+    try {
+      final plan = rust_gateway.gatewayRecoveryAckPlan(
+        hasFailure: failure != null,
+        clientMatches: ack.clientTurnId == clientTurnId,
+        turnMatches: turnId == null || turnId == ack.turnId,
+        ackLastSeq: ack.lastSeq,
+        lastSeq: lastSeq,
+        status: status?.wireValue,
+        ackStatus: ack.status.wireValue,
+        hasTerminalResult: terminalResult != null,
+      );
+      if (plan != null) {
+        switch (plan) {
+          case 0:
+            return this;
+          case 1:
+            return _fail(GatewayTurnRecoveryFailure.clientTurnMismatch);
+          case 2:
+            return _fail(GatewayTurnRecoveryFailure.turnMismatch);
+          case 3:
+            return _fail(GatewayTurnRecoveryFailure.protocolViolation);
+          case 4:
+            return _copyWith(
+              turnId: ack.turnId,
+              ackUncertain: true,
+              reconcilePending: false,
+            );
+          case 5:
+            return _fail(GatewayTurnRecoveryFailure.invalidTransition);
+          case 6:
+          case 7:
+            final completedWithoutMaterial = plan == 7;
+            return _copyWith(
+              turnId: ack.turnId,
+              status: completedWithoutMaterial ? status : ack.status,
+              ackUncertain: completedWithoutMaterial,
+              reconcilePending: completedWithoutMaterial,
+            );
+        }
+      }
+    } catch (_) {
+      _noteRustRecoveryFailure();
+    }
     if (failure != null) return this;
     if (ack.clientTurnId != clientTurnId) {
       return _fail(GatewayTurnRecoveryFailure.clientTurnMismatch);
@@ -267,11 +340,42 @@ class GatewayTurnRecoveryState {
     GatewayTurnEvent event, {
     int? payloadBytes,
   }) {
-    if (failure != null) return this;
-    if (turnId != null && turnId != event.turnId) {
-      return _fail(GatewayTurnRecoveryFailure.turnMismatch);
-    }
     final duplicate = eventsBySeq[event.seq];
+    try {
+      final plan = rust_gateway.gatewayRecoveryEventPlan(
+        hasFailure: failure != null,
+        turnMatches: turnId == null || turnId == event.turnId,
+        duplicate: duplicate == null
+            ? 0
+            : duplicate.sameWireEvent(event)
+            ? 1
+            : 2,
+        isTerminal: isTerminal,
+        seq: event.seq,
+        lastSeq: lastSeq,
+        payloadNegative: (payloadBytes ?? 0) < 0,
+      );
+      switch (plan) {
+        case 0:
+          return this;
+        case 1:
+          return _fail(GatewayTurnRecoveryFailure.turnMismatch);
+        case 2:
+          return _fail(GatewayTurnRecoveryFailure.duplicateConflict);
+        case 3:
+          return _fail(GatewayTurnRecoveryFailure.invalidTransition);
+        case 4:
+          return _copyWith(reconcilePending: true);
+        case 5:
+          return _fail(GatewayTurnRecoveryFailure.protocolViolation);
+      }
+    } catch (_) {
+      _noteRustRecoveryFailure();
+      if (failure != null) return this;
+      if (turnId != null && turnId != event.turnId) {
+        return _fail(GatewayTurnRecoveryFailure.turnMismatch);
+      }
+    }
     if (duplicate != null) {
       return duplicate.sameWireEvent(event)
           ? this
@@ -516,6 +620,15 @@ bool _transitionAllowed(
   GatewayRecoveryTurnStatus from,
   GatewayRecoveryTurnStatus to,
 ) {
+  try {
+    final allowed = rust_gateway.gatewayRecoveryTransitionAllowed(
+      from: from.wireValue,
+      to: to.wireValue,
+    );
+    if (allowed != null) return allowed;
+  } catch (_) {
+    _noteRustRecoveryFailure();
+  }
   if (from == to) return true;
   if (from.isTerminal) return false;
   return switch (from) {

@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `ready_payload`, `uuid_shape`
+// These functions are ignored because they are not marked as `pub`: `ready_payload`, `recovery_status_terminal`, `uuid_shape`
 
 /// Dart `_stateBytesWithinCapability`: the retained event payload bytes fit
 /// the turn budget, holding back the terminal-event reserve until a
@@ -196,4 +196,83 @@ bool? gatewayInterruptResultOk({
   clientTurnId: clientTurnId,
   turnId: turnId,
   lastSeq: lastSeq,
+);
+
+/// Dart `_transitionAllowed` for recovery statuses. None = unknown status,
+/// Dart fallback keeps the original semantics.
+bool? gatewayRecoveryTransitionAllowed({
+  required String from,
+  required String to,
+}) => RustLib.instance.api
+    .crateApiGatewayBoundedGatewayRecoveryTransitionAllowed(from: from, to: to);
+
+/// Dart `applyAck` decision plan. Codes: 0 keep, 1 fail client mismatch,
+/// 2 fail turn mismatch, 3 fail protocol, 4 ahead-reconcile, 5 fail invalid
+/// transition, 6 apply, 7 apply completed-without-material. None = fallback.
+int? gatewayRecoveryAckPlan({
+  required bool hasFailure,
+  required bool clientMatches,
+  required bool turnMatches,
+  required int ackLastSeq,
+  required int lastSeq,
+  String? status,
+  required String ackStatus,
+  required bool hasTerminalResult,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayRecoveryAckPlan(
+  hasFailure: hasFailure,
+  clientMatches: clientMatches,
+  turnMatches: turnMatches,
+  ackLastSeq: ackLastSeq,
+  lastSeq: lastSeq,
+  status: status,
+  ackStatus: ackStatus,
+  hasTerminalResult: hasTerminalResult,
+);
+
+/// Dart `applyEvent` pre-accept decision plan. duplicate: 0 none, 1 same,
+/// 2 conflict. Codes: 0 keep, 1 fail turn mismatch, 2 fail duplicate
+/// conflict, 3 fail invalid transition, 4 gap-reconcile, 5 fail protocol,
+/// 6 accept.
+int gatewayRecoveryEventPlan({
+  required bool hasFailure,
+  required bool turnMatches,
+  required int duplicate,
+  required bool isTerminal,
+  required int seq,
+  required int lastSeq,
+  required bool payloadNegative,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayRecoveryEventPlan(
+  hasFailure: hasFailure,
+  turnMatches: turnMatches,
+  duplicate: duplicate,
+  isTerminal: isTerminal,
+  seq: seq,
+  lastSeq: lastSeq,
+  payloadNegative: payloadNegative,
+);
+
+/// Dart `rehydrate` combination validity. Status is the wire value or empty
+/// for null; unknown status returns None for Dart fallback.
+bool? gatewayRecoveryRehydrateOk({
+  required bool canonicalClientId,
+  required bool validTurnId,
+  required bool hasTurnId,
+  required String status,
+  required int lastSeq,
+  required int eventPayloadBytes,
+  required bool terminalEventRecorded,
+  required bool hasTerminalResult,
+  required bool hasFailure,
+  required bool ackUncertain,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayRecoveryRehydrateOk(
+  canonicalClientId: canonicalClientId,
+  validTurnId: validTurnId,
+  hasTurnId: hasTurnId,
+  status: status,
+  lastSeq: lastSeq,
+  eventPayloadBytes: eventPayloadBytes,
+  terminalEventRecorded: terminalEventRecorded,
+  hasTerminalResult: hasTerminalResult,
+  hasFailure: hasFailure,
+  ackUncertain: ackUncertain,
 );

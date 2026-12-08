@@ -391,9 +391,184 @@ pub fn gateway_interrupt_result_ok(
     )
 }
 
+fn recovery_status_terminal(status: &str) -> Option<bool> {
+    match status {
+        "accepted" | "running" | "waiting_input" => Some(false),
+        "completed" | "failed" | "interrupted" => Some(true),
+        _ => None,
+    }
+}
+
+/// Dart `_transitionAllowed` for recovery statuses. None = unknown status,
+/// Dart fallback keeps the original semantics.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_recovery_transition_allowed(from: String, to: String) -> Option<bool> {
+    let from_terminal = recovery_status_terminal(&from)?;
+    recovery_status_terminal(&to)?;
+    if from == to {
+        return Some(true);
+    }
+    if from_terminal {
+        return Some(false);
+    }
+    Some(match from.as_str() {
+        "accepted" => matches!(to.as_str(), "running" | "failed" | "interrupted"),
+        "running" => matches!(
+            to.as_str(),
+            "waiting_input" | "completed" | "failed" | "interrupted"
+        ),
+        "waiting_input" => matches!(to.as_str(), "running" | "failed" | "interrupted"),
+        _ => false,
+    })
+}
+
+/// Dart `applyAck` decision plan. Codes: 0 keep, 1 fail client mismatch,
+/// 2 fail turn mismatch, 3 fail protocol, 4 ahead-reconcile, 5 fail invalid
+/// transition, 6 apply, 7 apply completed-without-material. None = fallback.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn gateway_recovery_ack_plan(
+    has_failure: bool,
+    client_matches: bool,
+    turn_matches: bool,
+    ack_last_seq: i32,
+    last_seq: i32,
+    status: Option<String>,
+    ack_status: String,
+    has_terminal_result: bool,
+) -> Option<i32> {
+    recovery_status_terminal(&ack_status)?;
+    if let Some(s) = &status {
+        recovery_status_terminal(s)?;
+    }
+    if has_failure {
+        return Some(0);
+    }
+    if !client_matches {
+        return Some(1);
+    }
+    if !turn_matches {
+        return Some(2);
+    }
+    if ack_last_seq < last_seq {
+        return Some(3);
+    }
+    if ack_last_seq > last_seq {
+        return Some(4);
+    }
+    if let Some(s) = &status {
+        if gateway_recovery_transition_allowed(s.clone(), ack_status.clone()) != Some(true) {
+            return Some(5);
+        }
+    }
+    Some(if ack_status == "completed" && !has_terminal_result {
+        7
+    } else {
+        6
+    })
+}
+
+/// Dart `applyEvent` pre-accept decision plan. duplicate: 0 none, 1 same,
+/// 2 conflict. Codes: 0 keep, 1 fail turn mismatch, 2 fail duplicate
+/// conflict, 3 fail invalid transition, 4 gap-reconcile, 5 fail protocol,
+/// 6 accept.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_recovery_event_plan(
+    has_failure: bool,
+    turn_matches: bool,
+    duplicate: i32,
+    is_terminal: bool,
+    seq: i32,
+    last_seq: i32,
+    payload_negative: bool,
+) -> i32 {
+    if has_failure {
+        return 0;
+    }
+    if !turn_matches {
+        return 1;
+    }
+    match duplicate {
+        1 => return 0,
+        2 => return 2,
+        _ => {}
+    }
+    if is_terminal {
+        return 3;
+    }
+    if seq <= last_seq {
+        return 0;
+    }
+    if seq != last_seq + 1 {
+        return 4;
+    }
+    if payload_negative {
+        return 5;
+    }
+    6
+}
+
+/// Dart `rehydrate` combination validity. Status is the wire value or empty
+/// for null; unknown status returns None for Dart fallback.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn gateway_recovery_rehydrate_ok(
+    canonical_client_id: bool,
+    valid_turn_id: bool,
+    has_turn_id: bool,
+    status: String,
+    last_seq: i32,
+    event_payload_bytes: i32,
+    terminal_event_recorded: bool,
+    has_terminal_result: bool,
+    has_failure: bool,
+    ack_uncertain: bool,
+) -> Option<bool> {
+    let terminal = if status.is_empty() {
+        None
+    } else {
+        Some(recovery_status_terminal(&status)?)
+    };
+    let is_terminal = terminal == Some(true);
+    let structurally_valid = canonical_client_id
+        && valid_turn_id
+        && last_seq >= 0
+        && event_payload_bytes >= 0
+        && (!terminal_event_recorded || (is_terminal && has_turn_id && last_seq > 0))
+        && (!has_terminal_result
+            || (is_terminal && has_turn_id && last_seq > 0 && !has_failure))
+        && (status != "completed" || has_failure || has_terminal_result)
+        && (has_turn_id || (status.is_empty() && last_seq == 0))
+        && (!status.is_empty() || last_seq == 0)
+        && (!has_failure || !ack_uncertain);
+    let active_combination = has_failure
+        || ((has_turn_id || ack_uncertain)
+            && (!status.is_empty() || ack_uncertain)
+            && !(is_terminal && ack_uncertain));
+    Some(structurally_valid && active_combination)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn recovery_plans_match_dart() {
+        assert_eq!(gateway_recovery_transition_allowed("accepted".into(), "running".into()), Some(true));
+        assert_eq!(gateway_recovery_transition_allowed("accepted".into(), "completed".into()), Some(false));
+        assert_eq!(gateway_recovery_transition_allowed("completed".into(), "completed".into()), Some(true));
+        assert_eq!(gateway_recovery_transition_allowed("x".into(), "running".into()), None);
+        assert_eq!(gateway_recovery_ack_plan(false, true, true, 5, 5, Some("running".into()), "completed".into(), false), Some(7));
+        assert_eq!(gateway_recovery_ack_plan(false, true, true, 6, 5, None, "running".into(), false), Some(4));
+        assert_eq!(gateway_recovery_ack_plan(true, false, false, 0, 9, None, "running".into(), false), Some(0));
+        assert_eq!(gateway_recovery_event_plan(false, true, 0, false, 3, 1, false), 4);
+        assert_eq!(gateway_recovery_event_plan(false, true, 1, true, 3, 1, false), 0);
+        assert_eq!(gateway_recovery_event_plan(false, true, 0, false, 2, 1, true), 5);
+        assert_eq!(gateway_recovery_rehydrate_ok(true, true, true, "running".into(), 2, 0, false, false, false, false), Some(true));
+        assert_eq!(gateway_recovery_rehydrate_ok(true, true, false, "".into(), 0, 0, false, false, false, true), Some(true));
+        assert_eq!(gateway_recovery_rehydrate_ok(true, true, false, "running".into(), 0, 0, false, false, false, false), Some(false));
+    }
 
     #[test]
     fn interrupt_result_ok_matches_dart() {
