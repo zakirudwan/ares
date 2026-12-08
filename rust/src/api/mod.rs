@@ -87,3 +87,4 @@ pub mod cert_terminal;
 pub mod recovery_operational;
 pub mod asset_projection;
 pub mod slash_exec;
+pub mod voice_legal;
