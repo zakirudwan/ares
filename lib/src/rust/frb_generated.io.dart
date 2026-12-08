@@ -64,6 +64,7 @@ import 'api/notify.dart';
 import 'api/oauth_url.dart';
 import 'api/persisted_cron.dart';
 import 'api/pins.dart';
+import 'api/popout.dart';
 import 'api/popout_owner.dart';
 import 'api/presentation_prefs.dart';
 import 'api/preview_barrier.dart';

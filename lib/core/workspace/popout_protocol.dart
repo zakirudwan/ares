@@ -1,5 +1,17 @@
 import 'dart:convert';
 
+import '../../src/rust/api/popout.dart' as rust_popout;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustPopoutInitStarted = false;
+
+void _noteRustPopoutFailure() {
+  if (!_rustPopoutInitStarted) {
+    _rustPopoutInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// The OS command line contains this marker only. No deep links or account
 /// data are accepted there. Identity and the parent's lifetime use stdin.
 const workspacePopoutMarker = '--ares-workspace-chat-v1';
@@ -27,9 +39,15 @@ class PopoutTarget {
 
   // Fail closed on unsupported IDs instead of interpreting paths, URLs,
   // switches, free text or an empty string as a stored session.
-  static bool _id(String value) =>
-      value.length <= 200 &&
-      RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_.-]*$').stringMatch(value) == value;
+  static bool _id(String value) {
+    try {
+      return rust_popout.popoutIdCode(value: value) == 1;
+    } catch (_) {
+      _noteRustPopoutFailure();
+    }
+    return value.length <= 200 &&
+        RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_.-]*$').stringMatch(value) == value;
+  }
 
   Map<String, Object> toJson() => {
     'connectionId': connectionId,
@@ -55,10 +73,34 @@ class PopoutTarget {
     throw const FormatException('Invalid chat identity.');
   }
 
-  String get key => jsonEncode(toJson());
+  String get key {
+    try {
+      final plan = rust_popout.popoutTargetKey(
+        connectionId: connectionId,
+        sessionId: sessionId,
+        profile: profile,
+        nextGen: nextGen,
+      );
+      if (plan != null) return plan;
+    } catch (_) {
+      _noteRustPopoutFailure();
+    }
+    return jsonEncode(toJson());
+  }
 
   /// The chat as its completion cue names it in either window.
-  String get cueKey => '$connectionId|$sessionId';
+  String get cueKey {
+    try {
+      final plan = rust_popout.popoutCueKey(
+        connectionId: connectionId,
+        sessionId: sessionId,
+      );
+      if (plan != null) return plan;
+    } catch (_) {
+      _noteRustPopoutFailure();
+    }
+    return '$connectionId|$sessionId';
+  }
 }
 
 /// A line a parent may send after the launch frame: the user turned off
