@@ -4,6 +4,8 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:xml/xml.dart';
 
+import '../../src/rust/api/mermaid.dart' as rust_mermaid;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'artifact_library.dart';
 
 class DiagramNode {
@@ -159,9 +161,50 @@ final _mermaidModels = ContentMemo<DiagramModel?>(32);
 
 /// A bounded flowchart or sequence diagram. Anything else stays a code fence.
 /// Memoised by source, so a streaming reply re-parses only a changed diagram.
+bool _rustMermaidInitStarted = false;
+
 DiagramModel? parseMermaid(String source) {
   if (source.length > mermaidMaxChars) return null;
-  return _mermaidModels.lookup(source, () => _parseMermaid(source));
+  return _mermaidModels.lookup(source, () {
+    // Longer diagrams go to the Rust port (`rust/src/api/mermaid.rs`, same
+    // bounds and rules); short ones and any native-library failure stay on
+    // the Dart original below.
+    if (source.length >= 128) {
+      try {
+        final encoded = rust_mermaid.parseMermaid(source: source);
+        if (encoded.isEmpty) return null;
+        final decoded = jsonDecode(encoded);
+        if (decoded is Map) {
+          return DiagramModel(
+            kind: decoded['kind'] as String,
+            direction: decoded['direction'] as String,
+            nodes: [
+              for (final node in decoded['nodes'] as List)
+                DiagramNode(
+                  (node as Map)['id'] as String,
+                  node['label'] as String,
+                  node['shape'] as String,
+                ),
+            ],
+            edges: [
+              for (final edge in decoded['edges'] as List)
+                DiagramEdge(
+                  (edge as Map)['from'] as String,
+                  edge['to'] as String,
+                  edge['label'] as String?,
+                ),
+            ],
+          );
+        }
+      } catch (_) {
+        if (!_rustMermaidInitStarted) {
+          _rustMermaidInitStarted = true;
+          RustLib.init().catchError((_) {});
+        }
+      }
+    }
+    return _parseMermaid(source);
+  });
 }
 
 /// Drops memoised diagrams and prose splits, for a renderer reset or a cold

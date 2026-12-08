@@ -5,6 +5,8 @@
 
 import 'api/history.dart';
 import 'api/image.dart';
+import 'api/media.dart';
+import 'api/mermaid.dart';
 import 'api/redaction.dart';
 import 'api/speech.dart';
 import 'api/sse.dart';
@@ -68,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -175041908;
+  int get rustContentHash => 1779874180;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -83,6 +85,13 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiHistoryDecodeHistorySlim({required List<int> body});
 
   String crateApiSseDecodeSseFrames({required List<String> frames});
+
+  String crateApiMediaExtractMediaCandidates({
+    required String text,
+    required bool isFinal,
+  });
+
+  String crateApiMermaidParseMermaid({required String source});
 
   Future<String> crateApiRedactionRedactSecretsLarge({required String input});
 
@@ -154,6 +163,59 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "decode_sse_frames", argNames: ["frames"]);
 
   @override
+  String crateApiMediaExtractMediaCandidates({
+    required String text,
+    required bool isFinal,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(text, serializer);
+          sse_encode_bool(isFinal, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiMediaExtractMediaCandidatesConstMeta,
+        argValues: [text, isFinal],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiMediaExtractMediaCandidatesConstMeta =>
+      const TaskConstMeta(
+        debugName: "extract_media_candidates",
+        argNames: ["text", "isFinal"],
+      );
+
+  @override
+  String crateApiMermaidParseMermaid({required String source}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(source, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiMermaidParseMermaidConstMeta,
+        argValues: [source],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiMermaidParseMermaidConstMeta =>
+      const TaskConstMeta(debugName: "parse_mermaid", argNames: ["source"]);
+
+  @override
   Future<String> crateApiRedactionRedactSecretsLarge({required String input}) {
     return handler.executeNormal(
       NormalTask(
@@ -163,7 +225,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 5,
             port: port_,
           );
         },
@@ -198,7 +260,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 6,
             port: port_,
           );
         },
@@ -226,7 +288,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(text, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,

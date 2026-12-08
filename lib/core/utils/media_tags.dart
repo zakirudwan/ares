@@ -9,7 +9,12 @@
 /// non-path is worse than no card.
 library;
 
+import 'dart:convert';
+
 import 'package:markdown/markdown.dart' as md;
+
+import '../../src/rust/api/media.dart' as rust_media;
+import '../../src/rust/frb_generated.dart' show RustLib;
 
 /// Extensions the gateway treats as deliverable media. Kept in sync with
 /// `MEDIA_DELIVERY_EXTS` in the gateway's `gateway/platforms/base.py` —
@@ -171,8 +176,61 @@ bool _unclosedInlineCodeBefore(String text, int offset) {
 /// fence metadata and other non-prose syntax never produce an eligible node.
 /// All paths, quoting and rendering offsets still come from the original text,
 /// not normalized AST text (which strips container prefixes and encodes HTML).
-List<RegExpMatch> _deliveryMatches(String text, {required bool isFinal}) {
-  final matches = _mediaTagPattern.allMatches(text).toList();
+typedef _Candidate = ({int start, int end, _ParsedMediaTag? parsed});
+
+bool _rustMediaInitStarted = false;
+
+/// Candidates from the Rust port (`rust/src/api/media.rs`, same pattern and
+/// parse rules) for longer messages; short text and any native-library
+/// failure stay on the Dart original below.
+List<_Candidate> _candidates(String text, {required bool isFinal}) {
+  if (text.length >= 512) {
+    try {
+      final decoded = jsonDecode(
+        rust_media.extractMediaCandidates(text: text, isFinal: isFinal),
+      );
+      if (decoded is List) {
+        return [
+          for (final entry in decoded)
+            if (entry is Map)
+              (
+                start: entry['start'] as int,
+                end: entry['end'] as int,
+                parsed: entry['path'] is String
+                    ? _ParsedMediaTag(
+                        MediaTagRef(
+                          path: entry['path'] as String,
+                          quoted: entry['quoted'] == true,
+                        ),
+                        entry['punctuation'] as String? ?? '',
+                      )
+                    : null,
+              ),
+        ];
+      }
+    } catch (_) {
+      if (!_rustMediaInitStarted) {
+        _rustMediaInitStarted = true;
+        RustLib.init().catchError((_) {});
+      }
+    }
+  }
+  return [
+    for (final match in _mediaTagPattern.allMatches(text))
+      (
+        start: match.start,
+        end: match.end,
+        parsed: _parseMediaTag(
+          match,
+          textLength: text.length,
+          isFinal: isFinal,
+        ),
+      ),
+  ];
+}
+
+List<_Candidate> _deliveryMatches(String text, {required bool isFinal}) {
+  final matches = _candidates(text, isFinal: isFinal);
   if (matches.isEmpty) return const [];
 
   var prefix = 'HERMESMEDIA';
@@ -350,11 +408,7 @@ String? mediaPathFromArtifactHref(String href) {
 List<MediaTagRef> extractMediaTagRefs(String text, {bool isFinal = true}) {
   final refs = <MediaTagRef>[];
   for (final match in _deliveryMatches(text, isFinal: isFinal)) {
-    final parsed = _parseMediaTag(
-      match,
-      textLength: text.length,
-      isFinal: isFinal,
-    );
+    final parsed = match.parsed;
     if (parsed != null) refs.add(parsed.ref);
   }
   return refs;
@@ -367,11 +421,7 @@ String inlineMediaTagsAsLinks(String text, {bool isFinal = true}) {
   final output = StringBuffer();
   var cursor = 0;
   for (final match in _deliveryMatches(text, isFinal: isFinal)) {
-    final parsed = _parseMediaTag(
-      match,
-      textLength: text.length,
-      isFinal: isFinal,
-    );
+    final parsed = match.parsed;
     if (parsed == null) continue;
     output
       ..write(text.substring(cursor, match.start))
@@ -398,11 +448,7 @@ List<MediaTextSegment> splitMediaTags(String text, {bool isFinal = true}) {
   final segments = <MediaTextSegment>[];
   var cursor = 0;
   for (final match in _deliveryMatches(text, isFinal: isFinal)) {
-    final parsed = _parseMediaTag(
-      match,
-      textLength: text.length,
-      isFinal: isFinal,
-    );
+    final parsed = match.parsed;
     if (parsed == null) continue;
 
     // A card is a block widget, so it may only replace a tag that occupies its

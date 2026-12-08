@@ -14,3 +14,11 @@ pub fn bench_decode_sse_frames(frames: Vec<String>) -> String {
 pub fn bench_sanitize_speech(text: String) -> String {
     api::speech::sanitize_text_for_speech(text)
 }
+
+pub fn bench_extract_media(text: String) -> String {
+    api::media::extract_media_candidates(text, true)
+}
+
+pub fn bench_parse_mermaid(source: String) -> String {
+    api::mermaid::parse_mermaid(source)
+}
