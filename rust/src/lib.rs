@@ -64,3 +64,11 @@ pub fn bench_draft_git_commit_message(diff: String) -> String {
 pub fn bench_is_safe_workspace_path(path: String) -> bool {
     api::workspace::is_safe_workspace_path(path)
 }
+
+pub fn bench_bound_index_lines(text: String) -> Option<String> {
+    api::delivered::bound_index_lines(text)
+}
+
+pub fn bench_protect_lazy_quote_links(text: String) -> Option<String> {
+    api::delivered::protect_lazy_quote_links(text)
+}

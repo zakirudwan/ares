@@ -13,3 +13,4 @@ pub mod slug;
 pub mod speech;
 pub mod sse;
 pub mod workspace;
+pub mod delivered;

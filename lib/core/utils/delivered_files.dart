@@ -1,6 +1,8 @@
 import 'package:markdown/markdown.dart' as md;
 
 import 'media_tags.dart';
+import '../../src/rust/api/delivered.dart' as rust_delivered;
+import '../../src/rust/frb_generated.dart';
 
 /// A Markdown file destination, never an arbitrary path found in prose.
 ///
@@ -75,9 +77,42 @@ final _markdownRefCache = <String, List<MediaTagRef>>{};
 bool _mayHoldFileLink(String text) =>
     text.contains('](') || text.contains(']:') || text.contains('<');
 
+
+bool _rustDeliveredInitStarted = false;
+
+void _rustDeliveredFallbackInit() {
+  if (!_rustDeliveredInitStarted) {
+    _rustDeliveredInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+/// Index-copy bounding runs in the Rust port
+/// (`rust/src/api/delivered.rs`, same rules); a null reply or any
+/// native-library failure falls back to the Dart original.
+String _boundIndexLines(String text) {
+  try {
+    return rust_delivered.boundIndexLines(text: text) ??
+        _boundIndexLinesDart(text);
+  } catch (_) {
+    _rustDeliveredFallbackInit();
+  }
+  return _boundIndexLinesDart(text);
+}
+
+String _protectLazyQuoteLinks(String text) {
+  try {
+    return rust_delivered.protectLazyQuoteLinks(text: text) ??
+        _protectLazyQuoteLinksDart(text);
+  } catch (_) {
+    _rustDeliveredFallbackInit();
+  }
+  return _protectLazyQuoteLinksDart(text);
+}
+
 /// Bound expensive, irrelevant parser work in the indexer's private copy.
 /// Rendering and explicit destinations are never changed.
-String _boundIndexLines(String text) {
+String _boundIndexLinesDart(String text) {
   const limit = 2048;
   if (text.length <= limit) return text;
   final lines = text.split('\n');
@@ -150,7 +185,7 @@ List<MediaTagRef> _parseMarkdownFileRefs(String text) {
 /// markdown 7.3 treats a link-led lazy continuation as a possible reference
 /// definition and detaches it from its quotation. Make only that continuation
 /// explicit in the parser copy; rendering text and destinations stay exact.
-String _protectLazyQuoteLinks(String text) {
+String _protectLazyQuoteLinksDart(String text) {
   var quoteParagraph = false;
   // Match Markdown's CRLF handling before classifying lazy continuations.
   final lines = text.replaceAll('\r\n', '\n').split('\n');
