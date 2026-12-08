@@ -1,10 +1,31 @@
 import 'package:flutter/widgets.dart';
 
+import '../../src/rust/api/scope_keys.dart' as rust_scope;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
 
+bool _rustScopeInitStarted = false;
+
+void _noteRustScopeFailure() {
+  if (!_rustScopeInitStarted) {
+    _rustScopeInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// The saved connection and gateway profile a render surface belongs to.
-String renderConnectionKey(SavedConnection connection) =>
-    '${connection.id}\u0000${connection.gatewayProfile ?? ''}';
+String renderConnectionKey(SavedConnection connection) {
+  try {
+    final plan = rust_scope.renderConnectionKeyPlan(
+      id: connection.id,
+      profile: connection.gatewayProfile ?? '',
+    );
+    if (plan != null) return plan;
+  } catch (_) {
+    _noteRustScopeFailure();
+  }
+  return '${connection.id}\u0000${connection.gatewayProfile ?? ''}';
+}
 
 /// Names the chat that rich transcript pieces render for. Per-chat render
 /// state is keyed by [chatKey] and contribution grants by [connection], so
@@ -25,7 +46,18 @@ class RenderScope extends InheritedWidget {
   final String chat;
 
   /// Connection, profile and chat together.
-  String get chatKey => '$connection\u0000$chat';
+  String get chatKey {
+    try {
+      final plan = rust_scope.renderChatKeyPlan(
+        connection: connection,
+        chat: chat,
+      );
+      if (plan != null) return plan;
+    } catch (_) {
+      _noteRustScopeFailure();
+    }
+    return '$connection\u0000$chat';
+  }
 
   static RenderScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<RenderScope>();
