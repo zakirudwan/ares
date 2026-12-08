@@ -668,21 +668,52 @@ class CanonicalWire {
       _noteRustCanonicalFailure();
     }
     final key = rustKey ?? jsonEncode([owner, operation, _sorted(payload)]);
-    // Only a session's very next control may retry an ambiguous one.
-    _mutations.removeWhere(
-      (other, _) => other != key && (jsonDecode(other) as List).first == owner,
-    );
-    final retained = _mutations[key];
-    if (retained != null) return retained;
     final revision = _revisions[owner];
-    if (revision == null) {
+    final generation = withGeneration ? generationFor(sessionId) : null;
+    // Rust decides prune/retained/fence; Dart applies it to its maps and
+    // keeps the original below as fallback.
+    String? action;
+    try {
+      final plan = rust_canonical.canonicalMutationPlan(
+        mutationsJson: jsonEncode(_mutations),
+        key: key,
+        owner: owner,
+        revision: revision,
+        withGeneration: withGeneration,
+        generation: generation,
+      );
+      if (plan != null) {
+        final row = Map<String, dynamic>.from(jsonDecode(plan) as Map);
+        for (final prune in row['prune'] as List) {
+          _mutations.remove(prune);
+        }
+        action = row['action'] as String;
+      }
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
+    if (action == null) {
+      // Only a session's very next control may retry an ambiguous one.
+      _mutations.removeWhere(
+        (other, _) =>
+            other != key && (jsonDecode(other) as List).first == owner,
+      );
+      action = _mutations.containsKey(key)
+          ? 'retained'
+          : revision == null
+          ? 'revision'
+          : withGeneration && generation == null
+          ? 'generation'
+          : 'create';
+    }
+    if (action == 'retained') return _mutations[key]!;
+    if (action == 'revision') {
       throw CanonicalFencesNeeded(
         sessionId,
         CanonicalWireRefusal(CanonicalRefusalKind.revisionUnavailable, method),
       );
     }
-    final generation = withGeneration ? generationFor(sessionId) : null;
-    if (withGeneration && generation == null) {
+    if (action == 'generation') {
       throw CanonicalFencesNeeded(
         sessionId,
         CanonicalWireRefusal(
@@ -978,7 +1009,42 @@ class CanonicalWire {
     final requested = params['session_id'];
     _Prompt? prompt;
     String? id;
-    if (named is String && named.isNotEmpty) {
+    try {
+      final plan = rust_canonical.canonicalPromptResponsePlan(
+        promptsJson: jsonEncode([
+          for (final entry in _prompts.entries)
+            {
+              'id': entry.key,
+              'kind': entry.value.kind,
+              'session_id': entry.value.sessionId,
+              'generation': entry.value.generation,
+            },
+        ]),
+        approval: approval,
+        namedJson: jsonEncode(named),
+        requestedJson: jsonEncode(requested),
+        generationsJson: jsonEncode({
+          for (final prompt in _prompts.values)
+            prompt.sessionId: generationFor(prompt.sessionId),
+        }),
+      );
+      if (plan != null) {
+        final chosen = (jsonDecode(plan) as Map)['id'];
+        if (chosen is String) {
+          id = chosen;
+          prompt = _prompts[chosen];
+        } else {
+          throw CanonicalWireRefusal(CanonicalRefusalKind.promptStale, method);
+        }
+      }
+    } on CanonicalWireRefusal {
+      rethrow;
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
+    if (prompt != null) {
+      // Rust plan already selected this prompt.
+    } else if (named is String && named.isNotEmpty) {
       id = named;
       prompt = _prompts[named];
     } else if (requested is String) {
@@ -1022,6 +1088,20 @@ class CanonicalWire {
   // `from_*` sender fields: a bot author keyed by the sender's connection,
   // and the message's `(@handle)` stamp qualified with that connection.
   static Map<String, dynamic> _botDelivery(Map<String, dynamic> params) {
+    try {
+      final shaped = rust_canonical.canonicalBotDelivery(
+        paramsJson: jsonEncode(params),
+      );
+      if (shaped != null) {
+        return Map<String, dynamic>.from(jsonDecode(shaped) as Map);
+      }
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
+    return _botDeliveryDart(params);
+  }
+
+  static Map<String, dynamic> _botDeliveryDart(Map<String, dynamic> params) {
     if (!params.keys.any((key) => key.startsWith('from_'))) return params;
     final rest = {
       for (final entry in params.entries)
@@ -1111,17 +1191,36 @@ class CanonicalWire {
   /// The owner's error for [request]: a typed refusal settles a retained
   /// edit; a fence refusal also names the fences the next attempt presents.
   void noteFailure(CanonicalRequest request, Object? error) {
-    if (request.operation == null || error is! Map) return;
+    if (error is! Map) return;
+    final owner = _owner(
+      request.params['session_id'],
+      request.params['profile'],
+    );
+    try {
+      final plan = rust_canonical.canonicalFailurePlan(
+        operation: request.operation,
+        errorJson: jsonEncode(error),
+        currentRevision: _revisions[owner],
+      );
+      if (plan != null) {
+        final row = Map<String, dynamic>.from(jsonDecode(plan) as Map);
+        if (row['apply'] != true) return;
+        _settleConfirmation(request.params);
+        _forget(request.params);
+        final revision = row['revision'];
+        if (revision is int) _revisions[owner] = revision;
+        return;
+      }
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
+    if (request.operation == null) return;
     final data = error['data'];
     final reason = data is Map ? data['reason'] : null;
     if (reason is! String) return; // transport: the outcome is unknown
     _settleConfirmation(request.params);
     _forget(request.params);
     final revision = data is Map ? data['revision'] : null;
-    final owner = _owner(
-      request.params['session_id'],
-      request.params['profile'],
-    );
     if (revision is int && revision > (_revisions[owner] ?? -1)) {
       _revisions[owner] = revision;
     }

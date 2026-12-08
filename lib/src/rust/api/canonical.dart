@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `dart_number_safe`, `parse_payload`, `sorted_top_level`
+// These functions are ignored because they are not marked as `pub`: `dart_number_safe`, `parse_payload`, `sorted_top_level`, `stamp_sender`
 
 /// Dart `_confirmationKey`: `jsonEncode([owner, _sorted(payload - confirm)])`.
 String? canonicalConfirmationKey({
@@ -170,3 +170,63 @@ String? canonicalSettlePromptId({
   eventType: eventType,
   payloadJson: payloadJson,
 );
+
+/// Dart `_mutation` state plan (CanonicalWireCore slice): which retained
+/// mutations to prune (another control of the same owner), and whether the
+/// retained request answers, a fence is missing, or a new mutation is made.
+/// Dart applies prune first, exactly like the original, then acts on action:
+/// retained, revision, generation, or create. None means Dart original.
+String? canonicalMutationPlan({
+  required String mutationsJson,
+  required String key,
+  required String owner,
+  int? revision,
+  required bool withGeneration,
+  int? generation,
+}) => RustLib.instance.api.crateApiCanonicalCanonicalMutationPlan(
+  mutationsJson: mutationsJson,
+  key: key,
+  owner: owner,
+  revision: revision,
+  withGeneration: withGeneration,
+  generation: generation,
+);
+
+/// Dart `_promptResponse` selection plan: which held prompt answers, or a
+/// stale refusal. prompts_json is a list of id/kind/session_id/generation;
+/// generations_json maps session_id to its current generation or null.
+/// Output JSON: id (string or null). None means Dart original.
+String? canonicalPromptResponsePlan({
+  required String promptsJson,
+  required bool approval,
+  required String namedJson,
+  required String requestedJson,
+  required String generationsJson,
+}) => RustLib.instance.api.crateApiCanonicalCanonicalPromptResponsePlan(
+  promptsJson: promptsJson,
+  approval: approval,
+  namedJson: namedJson,
+  requestedJson: requestedJson,
+  generationsJson: generationsJson,
+);
+
+/// Dart `noteFailure` plan: whether the typed refusal settles the retained
+/// edit, and the revision to store (null keeps the current one). A missing
+/// operation or a transport error (no string reason) applies nothing.
+String? canonicalFailurePlan({
+  String? operation,
+  required String errorJson,
+  int? currentRevision,
+}) => RustLib.instance.api.crateApiCanonicalCanonicalFailurePlan(
+  operation: operation,
+  errorJson: errorJson,
+  currentRevision: currentRevision,
+);
+
+/// Dart `_botDelivery`: closed key set, author keyed by sender connection,
+/// sender stamp qualified with that connection. ASCII-only sender fields;
+/// anything else returns None so Dart trims and stamps itself.
+String? canonicalBotDelivery({required String paramsJson}) => RustLib
+    .instance
+    .api
+    .crateApiCanonicalCanonicalBotDelivery(paramsJson: paramsJson);

@@ -551,6 +551,249 @@ pub fn canonical_settle_prompt_id(event_type: String, payload_json: String) -> O
     )
 }
 
+
+/// Dart `_mutation` state plan (CanonicalWireCore slice): which retained
+/// mutations to prune (another control of the same owner), and whether the
+/// retained request answers, a fence is missing, or a new mutation is made.
+/// Dart applies prune first, exactly like the original, then acts on action:
+/// retained, revision, generation, or create. None means Dart original.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_mutation_plan(
+    mutations_json: String,
+    key: String,
+    owner: String,
+    revision: Option<i32>,
+    with_generation: bool,
+    generation: Option<i32>,
+) -> Option<String> {
+    let value: Value = serde_json::from_str(&mutations_json).ok()?;
+    let map = value.as_object()?;
+    let mut prune: Vec<Value> = Vec::new();
+    for other in map.keys() {
+        if other == &key {
+            continue;
+        }
+        let parts: Value = serde_json::from_str(other).ok()?;
+        let parts = parts.as_array()?;
+        if parts.first().and_then(Value::as_str) == Some(owner.as_str()) {
+            prune.push(Value::String(other.clone()));
+        }
+    }
+    let action = if map.contains_key(&key) {
+        "retained"
+    } else if revision.is_none() {
+        "revision"
+    } else if with_generation && generation.is_none() {
+        "generation"
+    } else {
+        "create"
+    };
+    let mut out = Map::new();
+    out.insert("prune".into(), Value::Array(prune));
+    out.insert("action".into(), Value::String(action.into()));
+    Some(Value::Object(out).to_string())
+}
+
+/// Dart `_promptResponse` selection plan: which held prompt answers, or a
+/// stale refusal. prompts_json is a list of id/kind/session_id/generation;
+/// generations_json maps session_id to its current generation or null.
+/// Output JSON: id (string or null). None means Dart original.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_prompt_response_plan(
+    prompts_json: String,
+    approval: bool,
+    named_json: String,
+    requested_json: String,
+    generations_json: String,
+) -> Option<String> {
+    let prompts: Value = serde_json::from_str(&prompts_json).ok()?;
+    let prompts = prompts.as_array()?;
+    let named: Value = serde_json::from_str(&named_json).ok()?;
+    let requested: Value = serde_json::from_str(&requested_json).ok()?;
+    let generations: Value = serde_json::from_str(&generations_json).ok()?;
+    let generations = generations.as_object()?;
+    let want_kind = if approval { "approval" } else { "clarify" };
+    let mut chosen: Option<&Map<String, Value>> = None;
+    if let Some(named) = named.as_str().filter(|n| !n.is_empty()) {
+        chosen = prompts
+            .iter()
+            .filter_map(Value::as_object)
+            .find(|row| row.get("id").and_then(Value::as_str) == Some(named));
+        if chosen.is_none() {
+            // Named but not held: Dart refuses (prompt null).
+            return Some(r#"{"id":null}"#.into());
+        }
+    } else if let Some(requested) = requested.as_str() {
+        let open: Vec<&Map<String, Value>> = prompts
+            .iter()
+            .filter_map(Value::as_object)
+            .filter(|row| {
+                row.get("session_id").and_then(Value::as_str) == Some(requested)
+                    && row.get("kind").and_then(Value::as_str) == Some(want_kind)
+            })
+            .collect();
+        if open.len() == 1 {
+            chosen = Some(open[0]);
+        }
+    }
+    let Some(prompt) = chosen else {
+        return Some(r#"{"id":null}"#.into());
+    };
+    let session_id = prompt.get("session_id").and_then(Value::as_str)?;
+    let kind_ok = prompt.get("kind").and_then(Value::as_str) == Some(want_kind);
+    let requested_ok = requested
+        .as_str()
+        .is_none_or(|r| r == session_id);
+    let generation_ok = prompt.get("generation").and_then(Value::as_i64)
+        == generations
+            .get(session_id)
+            .and_then(Value::as_i64)
+            .map(Some)
+            .unwrap_or(None)
+            .filter(|_| generations.contains_key(session_id));
+    if !kind_ok || !requested_ok || !generation_ok {
+        return Some(r#"{"id":null}"#.into());
+    }
+    let id = prompt.get("id").and_then(Value::as_str)?;
+    let mut out = Map::new();
+    out.insert("id".into(), Value::String(id.into()));
+    Some(Value::Object(out).to_string())
+}
+
+/// Dart `noteFailure` plan: whether the typed refusal settles the retained
+/// edit, and the revision to store (null keeps the current one). A missing
+/// operation or a transport error (no string reason) applies nothing.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_failure_plan(
+    operation: Option<String>,
+    error_json: String,
+    current_revision: Option<i32>,
+) -> Option<String> {
+    let error: Value = serde_json::from_str(&error_json).ok()?;
+    let mut out = Map::new();
+    out.insert("apply".into(), Value::Bool(false));
+    out.insert("revision".into(), Value::Null);
+    if operation.is_none() {
+        return Some(Value::Object(out).to_string());
+    }
+    let Some(data) = error.get("data").and_then(Value::as_object) else {
+        return Some(Value::Object(out).to_string());
+    };
+    if data.get("reason").and_then(Value::as_str).is_none() {
+        return Some(Value::Object(out).to_string());
+    }
+    out.insert("apply".into(), Value::Bool(true));
+    if let Some(revision) = data.get("revision").and_then(Value::as_i64) {
+        if revision > i64::from(current_revision.unwrap_or(-1)) {
+            out.insert("revision".into(), Value::from(revision));
+        }
+    }
+    Some(Value::Object(out).to_string())
+}
+
+/// Dart `_botDelivery`: closed key set, author keyed by sender connection,
+/// sender stamp qualified with that connection. ASCII-only sender fields;
+/// anything else returns None so Dart trims and stamps itself.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_bot_delivery(params_json: String) -> Option<String> {
+    let params: Value = serde_json::from_str(&params_json).ok()?;
+    let params = params.as_object()?;
+    if !dart_number_safe(&Value::Object(params.clone())) {
+        return None;
+    }
+    if !params.keys().any(|k| k.starts_with("from_")) {
+        return Some(Value::Object(params.clone()).to_string());
+    }
+    let text = |key: &str| -> Option<String> {
+        match params.get(key) {
+            None | Some(Value::Null) => Some(String::new()),
+            Some(Value::String(s)) if s.is_ascii() => Some(s.trim().to_string()),
+            Some(Value::Number(n)) => Some(n.to_string()),
+            Some(Value::Bool(b)) => Some(b.to_string()),
+            _ => None,
+        }
+    };
+    let profile = text("from_profile")?;
+    let connection = text("from_connection")?;
+    let handle_raw = text("from_handle")?;
+    let handle = handle_raw.strip_prefix('@').unwrap_or(&handle_raw);
+    let mut rest = Map::new();
+    for (key, value) in params {
+        if !matches!(
+            key.as_str(),
+            "from_profile" | "from_handle" | "from_connection"
+        ) {
+            rest.insert(key.clone(), value.clone());
+        }
+    }
+    if profile.is_empty() {
+        return Some(Value::Object(rest).to_string());
+    }
+    let relay_ok = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 64
+            && s.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
+    if let Some(message) = rest.get("message").and_then(Value::as_str) {
+        if relay_ok(handle) && relay_ok(&connection) {
+            if let Some(stamped) = stamp_sender(message, handle, &connection) {
+                rest.insert("message".into(), Value::String(stamped));
+            }
+        }
+    }
+    let mut author = Map::new();
+    author.insert(
+        "id".into(),
+        Value::String(if connection.is_empty() {
+            format!("bot:{profile}")
+        } else {
+            format!("bot:{connection}/{profile}")
+        }),
+    );
+    author.insert(
+        "name".into(),
+        Value::String(if handle.is_empty() {
+            profile.clone()
+        } else {
+            handle.to_string()
+        }),
+    );
+    author.insert("is_bot".into(), Value::Bool(true));
+    rest.insert("author".into(), Value::Object(author));
+    Some(Value::Object(rest).to_string())
+}
+
+/// Dart `_relaySenderStamp` replace: a leading sender stamp gains the
+/// connection after its handle. None when the stamp does not match.
+fn stamp_sender(message: &str, handle: &str, connection: &str) -> Option<String> {
+    let prefix = "Message from \u{1f916} ";
+    let rest = message.strip_prefix(prefix)?;
+    // Non-greedy up to the first " (@HANDLE): " with a relay handle inside.
+    let mut search = 0;
+    while let Some(at) = rest[search..].find(" (@") {
+        let start = search + at;
+        let after = &rest[start + 3..];
+        if let Some(close) = after.find("): ") {
+            let inside = &after[..close];
+            if !inside.is_empty()
+                && inside
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
+                return Some(format!(
+                    "{prefix}{} (@{handle}@{connection}): {}",
+                    &rest[..start],
+                    &after[close + 3..]
+                ));
+            }
+        }
+        search = start + 3;
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -825,5 +1068,40 @@ mod tests {
             canonical_settle_prompt_id("clarify.request".into(), r#"{"prompt_id":"p9"}"#.into()).as_deref(),
             Some("")
         );
+    }
+
+    #[test]
+    fn mutation_prompt_failure_bot_plans_match_dart() {
+        let mutations = r#"{"[\"o1\",\"model\",{}]":{"request_id":"r1"},"[\"o1\",\"rename\",{}]":{},"[\"o2\",\"model\",{}]":{}}"#;
+        let plan = canonical_mutation_plan(mutations.into(), r#"["o1","model",{}]"#.into(), "o1".into(), Some(3), true, Some(7)).unwrap();
+        assert_eq!(plan, r#"{"prune":["[\"o1\",\"rename\",{}]"],"action":"retained"}"#);
+        let plan = canonical_mutation_plan("{}".into(), "k".into(), "o1".into(), None, true, Some(7)).unwrap();
+        assert!(plan.contains(r#""action":"revision""#));
+        let plan = canonical_mutation_plan("{}".into(), "k".into(), "o1".into(), Some(3), true, None).unwrap();
+        assert!(plan.contains(r#""action":"generation""#));
+        let plan = canonical_mutation_plan("{}".into(), "k".into(), "o1".into(), Some(3), false, None).unwrap();
+        assert!(plan.contains(r#""action":"create""#));
+
+        let prompts = r#"[{"id":"p1","kind":"approval","session_id":"s1","generation":7},{"id":"p2","kind":"clarify","session_id":"s1","generation":7}]"#;
+        let gens = r#"{"s1":7}"#;
+        assert_eq!(canonical_prompt_response_plan(prompts.into(), true, "null".into(), r#""s1""#.into(), gens.into()).as_deref(), Some(r#"{"id":"p1"}"#));
+        // Named prompt of the wrong kind refuses; unknown generation refuses.
+        assert_eq!(canonical_prompt_response_plan(prompts.into(), true, r#""p2""#.into(), "null".into(), gens.into()).as_deref(), Some(r#"{"id":null}"#));
+        assert_eq!(canonical_prompt_response_plan(prompts.into(), true, r#""p1""#.into(), "null".into(), "{}".into()).as_deref(), Some(r#"{"id":null}"#));
+        assert_eq!(canonical_prompt_response_plan(prompts.into(), true, r#""nope""#.into(), "null".into(), gens.into()).as_deref(), Some(r#"{"id":null}"#));
+
+        let plan = canonical_failure_plan(Some("model".into()), r#"{"data":{"reason":"revision_conflict","revision":9}}"#.into(), Some(3)).unwrap();
+        assert_eq!(plan, r#"{"apply":true,"revision":9}"#);
+        let plan = canonical_failure_plan(Some("model".into()), r#"{"data":{}}"#.into(), Some(3)).unwrap();
+        assert_eq!(plan, r#"{"apply":false,"revision":null}"#);
+        let plan = canonical_failure_plan(None, r#"{"data":{"reason":"x","revision":9}}"#.into(), None).unwrap();
+        assert_eq!(plan, r#"{"apply":false,"revision":null}"#);
+
+        let shaped = canonical_bot_delivery(r#"{"message":"hi","from_profile":"prof","from_handle":"@bot1","from_connection":"conn1"}"#.into()).unwrap();
+        assert_eq!(shaped, r#"{"message":"hi","author":{"id":"bot:conn1/prof","name":"bot1","is_bot":true}}"#);
+        let stamped = canonical_bot_delivery("{\"message\":\"Message from \u{1f916} Bot (@bot1): hello\",\"from_profile\":\"prof\",\"from_handle\":\"bot1\",\"from_connection\":\"conn1\"}".into()).unwrap();
+        assert!(stamped.contains("(@bot1@conn1): hello"), "{stamped}");
+        assert_eq!(canonical_bot_delivery(r#"{"message":"hi"}"#.into()).as_deref(), Some(r#"{"message":"hi"}"#));
+        assert_eq!(canonical_bot_delivery(r#"{"from_profile":"","from_handle":"x","a":1}"#.into()).as_deref(), Some(r#"{"a":1}"#));
     }
 }
