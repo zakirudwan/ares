@@ -22,6 +22,7 @@ import 'connection_manager.dart';
 import 'connection_mutation_barrier.dart';
 import 'mobile_push_service.dart';
 import '../../src/rust/api/notify.dart' as rust_notify;
+import '../../src/rust/api/toast_tailnet_node.dart' as rust_tt;
 import '../../src/rust/frb_generated.dart' show RustLib;
 
 part 'windows_toast_sink.dart';

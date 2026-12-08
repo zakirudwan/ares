@@ -3,6 +3,12 @@ import 'tailnet_native.dart';
 import 'tailnet_settings.dart';
 import 'tailnet_transport.dart';
 import 'tls_client_factory.dart';
+import '../../src/rust/api/toast_tailnet_node.dart' as rust_tt;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+void _ensureRustTt() {
+  RustLib.init().catchError((Object _) {});
+}
 
 /// Process-wide embedded-node lifecycle. No global socket or proxy is installed.
 /// Callers must explicitly inject [tlsClientFactoryFor] into saved-connection
@@ -14,7 +20,18 @@ final class TailnetNodeService {
     required String stateDirectory,
   }) : _settings = settingsStore,
        _stateDirectory = stateDirectory {
-    if (stateDirectory.trim().isEmpty) {
+    bool stateDirBlank() {
+      try {
+        _ensureRustTt();
+        final code = rust_tt.tailnetStateDirCode(directory: stateDirectory);
+        if (code < 0) return stateDirectory.trim().isEmpty;
+        return code == 0;
+      } catch (_) {
+        return stateDirectory.trim().isEmpty;
+      }
+    }
+
+    if (stateDirBlank()) {
       throw ArgumentError.value(
         stateDirectory,
         'stateDirectory',
@@ -38,35 +55,90 @@ final class TailnetNodeService {
 
   TailnetNodeStatus get status => _status;
   String? get activeConnectionId => _connectionId;
-  bool ownsConnection(String connectionId) =>
-      _connectionId == connectionId || _startingConnectionId == connectionId;
-  bool isRunningFor(SavedConnection connection) =>
-      _connectionId == connection.id &&
-      _activeConnection?.host == connection.host &&
-      _activeConnection?.port == connection.port &&
-      _dialer != null;
+  bool ownsConnection(String connectionId) {
+    try {
+      _ensureRustTt();
+      return rust_tt.tailnetOwnsCode(
+            activeMatches: _connectionId == connectionId,
+            startingMatches: _startingConnectionId == connectionId,
+          ) ==
+          1;
+    } catch (_) {
+      return _connectionId == connectionId ||
+          _startingConnectionId == connectionId;
+    }
+  }
+
+  bool isRunningFor(SavedConnection connection) {
+    try {
+      _ensureRustTt();
+      return rust_tt.tailnetRunningCode(
+            idMatches: _connectionId == connection.id,
+            hostMatches: _activeConnection?.host == connection.host,
+            portMatches: _activeConnection?.port == connection.port,
+            hasDialer: _dialer != null,
+          ) ==
+          1;
+    } catch (_) {
+      return _connectionId == connection.id &&
+          _activeConnection?.host == connection.host &&
+          _activeConnection?.port == connection.port &&
+          _dialer != null;
+    }
+  }
+
   Future<TailnetStoredSettings> settingsFor(String connectionId) =>
       _settings.read(connectionId);
 
   static bool _sameSettings(
     TailnetConnectionSettings a,
     TailnetConnectionSettings b,
-  ) =>
-      a.enabled == b.enabled &&
-      a.controlUrl == b.controlUrl &&
-      a.hostname == b.hostname &&
-      a.ephemeral == b.ephemeral;
+  ) {
+    try {
+      _ensureRustTt();
+      return rust_tt.tailnetSameSettingsCode(
+            enabledSame: a.enabled == b.enabled,
+            controlSame: a.controlUrl == b.controlUrl,
+            hostnameSame: a.hostname == b.hostname,
+            ephemeralSame: a.ephemeral == b.ephemeral,
+          ) ==
+          1;
+    } catch (_) {
+      return a.enabled == b.enabled &&
+          a.controlUrl == b.controlUrl &&
+          a.hostname == b.hostname &&
+          a.ephemeral == b.ephemeral;
+    }
+  }
 
   Future<TailnetNodeStatus> start(SavedConnection connection) async {
-    if (_transitioning) {
+    int startGate;
+    try {
+      _ensureRustTt();
+      startGate = rust_tt.tailnetStartGateCode(
+        transitioning: _transitioning,
+        hasOwner: _connectionId != null,
+        ownerMatches: _connectionId == connection.id,
+        hasDialer: _dialer != null,
+      );
+    } catch (_) {
+      startGate = _transitioning
+          ? 0
+          : _connectionId != null && _connectionId != connection.id
+          ? 1
+          : _connectionId == connection.id && _dialer != null
+          ? 2
+          : 3;
+    }
+    if (startGate == 0) {
       throw StateError('An embedded Tailscale lifecycle change is in progress');
     }
-    if (_connectionId != null && _connectionId != connection.id) {
+    if (startGate == 1) {
       throw StateError(
         'The embedded node is already owned by another connection',
       );
     }
-    if (_connectionId == connection.id && _dialer != null) {
+    if (startGate == 2) {
       return _status;
     }
     // Claim the transition before the first await so concurrent callers cannot
@@ -88,16 +160,38 @@ final class TailnetNodeService {
         settings: stored.settings,
       );
       final current = await _settings.read(connection.id);
-      final stale =
-          generation != _lifecycleGeneration ||
-          !current.settings.enabled ||
-          !_sameSettings(current.settings, stored.settings);
+      bool stale;
+      try {
+        _ensureRustTt();
+        stale =
+            rust_tt.tailnetStaleCode(
+              generationMatches: generation == _lifecycleGeneration,
+              enabled: current.settings.enabled,
+              sameSettings: _sameSettings(current.settings, stored.settings),
+            ) ==
+            1;
+      } catch (_) {
+        stale =
+            generation != _lifecycleGeneration ||
+            !current.settings.enabled ||
+            !_sameSettings(current.settings, stored.settings);
+      }
       if (stale) {
         // A disable or replacement configuration won while native registration
         // was in flight. Close only that stale native node; never write the old
         // settings or auth key back over the user's newer configuration.
         await _backend.close();
-        if (generation == _lifecycleGeneration) {
+        int staleClose;
+        try {
+          _ensureRustTt();
+          staleClose = rust_tt.tailnetStaleCloseCode(
+            stale: true,
+            generationMatches: generation == _lifecycleGeneration,
+          );
+        } catch (_) {
+          staleClose = generation == _lifecycleGeneration ? 1 : 2;
+        }
+        if (staleClose == 1) {
           _clearTransport();
           _suspendedConnection = null;
           _status = const TailnetNodeStatus(state: 'disabled');
@@ -149,10 +243,25 @@ final class TailnetNodeService {
   /// A factory for the active SavedConnection only. An opted-in connection can
   /// never silently fall back to direct networking when its node is unavailable.
   TlsClientFactory tlsClientFactoryFor(SavedConnection connection) {
-    if (_connectionId != connection.id ||
-        _activeConnection?.host != connection.host ||
-        _activeConnection?.port != connection.port ||
-        _dialer == null) {
+    bool running;
+    try {
+      _ensureRustTt();
+      running =
+          rust_tt.tailnetRunningCode(
+            idMatches: _connectionId == connection.id,
+            hostMatches: _activeConnection?.host == connection.host,
+            portMatches: _activeConnection?.port == connection.port,
+            hasDialer: _dialer != null,
+          ) ==
+          1;
+    } catch (_) {
+      running =
+          _connectionId == connection.id &&
+          _activeConnection?.host == connection.host &&
+          _activeConnection?.port == connection.port &&
+          _dialer != null;
+    }
+    if (!running) {
       throw StateError('The embedded Tailscale node is not running');
     }
     return TlsClientFactory(tailnetDialer: _dialer);
@@ -175,7 +284,15 @@ final class TailnetNodeService {
   Future<void> close() async {
     _lifecycleGeneration++;
     _startingConnectionId = null;
-    if (_transitioning) {
+    bool invalidateNow;
+    try {
+      _ensureRustTt();
+      invalidateNow =
+          rust_tt.tailnetCloseCode(transitioning: _transitioning) == 1;
+    } catch (_) {
+      invalidateNow = _transitioning;
+    }
+    if (invalidateNow) {
       // Native start holds its own mutex, so waiting here would make the
       // disable control hang. Invalidate it now; the late start closes itself.
       _clearTransport();
@@ -204,10 +321,17 @@ final class TailnetNodeService {
   Future<TailnetNodeStatus> resumeFromBackground() async {
     final connection = _suspendedConnection;
     _suspendedConnection = null;
-    if (connection == null) {
+    bool resume;
+    try {
+      _ensureRustTt();
+      resume = rust_tt.tailnetResumeCode(hasSuspended: connection != null) == 1;
+    } catch (_) {
+      resume = connection != null;
+    }
+    if (!resume) {
       return _status;
     }
-    return start(connection);
+    return start(connection!);
   }
 
   /// Account deletion/import cleanup is local and unconditional even if the
@@ -233,7 +357,15 @@ final class TailnetNodeService {
   /// connection's auth key and opt-in settings. This is the Forget-node action's
   /// service boundary; UI activation must ask for explicit confirmation first.
   Future<void> forgetNode(String connectionId) async {
-    if (_transitioning) {
+    bool forgetAllowed;
+    try {
+      _ensureRustTt();
+      forgetAllowed =
+          rust_tt.tailnetForgetGateCode(transitioning: _transitioning) == 1;
+    } catch (_) {
+      forgetAllowed = !_transitioning;
+    }
+    if (!forgetAllowed) {
       throw StateError('An embedded Tailscale lifecycle change is in progress');
     }
     _transitioning = true;

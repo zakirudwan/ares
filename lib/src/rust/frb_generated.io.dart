@@ -141,6 +141,7 @@ import 'api/speech.dart';
 import 'api/sse.dart';
 import 'api/tap_paste.dart';
 import 'api/toast_ledger.dart';
+import 'api/toast_tailnet_node.dart';
 import 'api/transcript.dart';
 import 'api/transcript_export.dart';
 import 'api/video_owner.dart';
