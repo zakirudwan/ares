@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1005974409;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1914139684;
 
 // Section: executor
 
@@ -868,6 +868,42 @@ fn wire__crate__api__workspace__is_safe_workspace_path_impl(
         },
     )
 }
+fn wire__crate__api__gateway_activity__latest_known_tool_activity_index_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "latest_known_tool_activity_index",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_times_ms = <Vec<i64>>::sse_decode(&mut deserializer);
+            let api_has_time = <Vec<bool>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::gateway_activity::latest_known_tool_activity_index(
+                        api_times_ms,
+                        api_has_time,
+                    ),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__message_content__normalise_display_text_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1185,6 +1221,53 @@ fn wire__crate__api__message_content__strip_tool_result_text_impl(
         },
     )
 }
+fn wire__crate__api__gateway_activity__tool_activity_update_index_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "tool_activity_update_index",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_tool_ids = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_has_tool_id = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_names = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_is_terminal = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_update_tool_id = <String>::sse_decode(&mut deserializer);
+            let api_update_name = <String>::sse_decode(&mut deserializer);
+            let api_update_is_running = <bool>::sse_decode(&mut deserializer);
+            let api_event_type = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::gateway_activity::tool_activity_update_index(
+                        api_tool_ids,
+                        api_has_tool_id,
+                        api_names,
+                        api_is_terminal,
+                        api_update_tool_id,
+                        api_update_name,
+                        api_update_is_running,
+                        api_event_type,
+                    ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 
 // Section: dart2rust
 
@@ -1336,13 +1419,13 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        31 => wire__crate__api__redaction__redact_secrets_large_impl(
+        32 => wire__crate__api__redaction__redact_secrets_large_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        32 => wire__crate__api__image__sanitize_attachment_image_impl(
+        33 => wire__crate__api__image__sanitize_attachment_image_impl(
             port,
             ptr,
             rust_vec_len,
@@ -1402,24 +1485,34 @@ fn pde_ffi_dispatcher_sync_impl(
         22 => wire__crate__api__workspace__git_status_shown_impl(ptr, rust_vec_len, data_len),
         23 => wire__crate__api__barge_echo__is_likely_echo_impl(ptr, rust_vec_len, data_len),
         24 => wire__crate__api__workspace__is_safe_workspace_path_impl(ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__message_content__normalise_display_text_impl(
+        25 => wire__crate__api__gateway_activity__latest_known_tool_activity_index_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        26 => {
+        26 => wire__crate__api__message_content__normalise_display_text_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        27 => {
             wire__crate__api__workspace__normalize_workspace_cwd_impl(ptr, rust_vec_len, data_len)
         }
-        27 => wire__crate__api__deeplink__parse_hermes_deep_link_impl(ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__mermaid__parse_mermaid_impl(ptr, rust_vec_len, data_len),
-        29 => {
+        28 => wire__crate__api__deeplink__parse_hermes_deep_link_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__mermaid__parse_mermaid_impl(ptr, rust_vec_len, data_len),
+        30 => {
             wire__crate__api__delivered__protect_lazy_quote_links_impl(ptr, rust_vec_len, data_len)
         }
-        30 => {
+        31 => {
             wire__crate__api__slash__rank_local_slash_suggestions_impl(ptr, rust_vec_len, data_len)
         }
-        33 => wire__crate__api__speech__sanitize_text_for_speech_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__message_content__strip_tool_result_text_impl(
+        34 => wire__crate__api__speech__sanitize_text_for_speech_impl(ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__message_content__strip_tool_result_text_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        36 => wire__crate__api__gateway_activity__tool_activity_update_index_impl(
             ptr,
             rust_vec_len,
             data_len,

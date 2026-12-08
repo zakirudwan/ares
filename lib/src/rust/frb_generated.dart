@@ -10,6 +10,7 @@ import 'api/canonical.dart';
 import 'api/deeplink.dart';
 import 'api/delivered.dart';
 import 'api/embeds.dart';
+import 'api/gateway_activity.dart';
 import 'api/gateway_bounded.dart';
 import 'api/history.dart';
 import 'api/image.dart';
@@ -83,7 +84,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1005974409;
+  int get rustContentHash => -1914139684;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -198,6 +199,11 @@ abstract class RustLibApi extends BaseApi {
 
   bool crateApiWorkspaceIsSafeWorkspacePath({required String path});
 
+  int crateApiGatewayActivityLatestKnownToolActivityIndex({
+    required Int64List timesMs,
+    required List<bool> hasTime,
+  });
+
   String crateApiMessageContentNormaliseDisplayText({required String text});
 
   String crateApiWorkspaceNormalizeWorkspaceCwd({required String path});
@@ -220,6 +226,17 @@ abstract class RustLibApi extends BaseApi {
   String crateApiSpeechSanitizeTextForSpeech({required String text});
 
   String crateApiMessageContentStripToolResultText({required String text});
+
+  int crateApiGatewayActivityToolActivityUpdateIndex({
+    required List<String> toolIds,
+    required List<bool> hasToolId,
+    required List<String> names,
+    required List<bool> isTerminal,
+    required String updateToolId,
+    required String updateName,
+    required bool updateIsRunning,
+    required String eventType,
+  });
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -970,13 +987,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  int crateApiGatewayActivityLatestKnownToolActivityIndex({
+    required Int64List timesMs,
+    required List<bool> hasTime,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_prim_i_64_strict(timesMs, serializer);
+          sse_encode_list_bool(hasTime, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta:
+            kCrateApiGatewayActivityLatestKnownToolActivityIndexConstMeta,
+        argValues: [timesMs, hasTime],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiGatewayActivityLatestKnownToolActivityIndexConstMeta =>
+      const TaskConstMeta(
+        debugName: "latest_known_tool_activity_index",
+        argNames: ["timesMs", "hasTime"],
+      );
+
+  @override
   String crateApiMessageContentNormaliseDisplayText({required String text}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(text, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1002,7 +1051,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(path, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1028,7 +1077,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_opt_String(raw, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1054,7 +1103,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(source, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1077,7 +1126,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(text, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_String,
@@ -1103,7 +1152,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(input, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1132,7 +1181,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1167,7 +1216,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1195,7 +1244,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(text, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 33)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1221,7 +1270,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(text, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 35)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1238,6 +1287,66 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "strip_tool_result_text",
         argNames: ["text"],
+      );
+
+  @override
+  int crateApiGatewayActivityToolActivityUpdateIndex({
+    required List<String> toolIds,
+    required List<bool> hasToolId,
+    required List<String> names,
+    required List<bool> isTerminal,
+    required String updateToolId,
+    required String updateName,
+    required bool updateIsRunning,
+    required String eventType,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_String(toolIds, serializer);
+          sse_encode_list_bool(hasToolId, serializer);
+          sse_encode_list_String(names, serializer);
+          sse_encode_list_bool(isTerminal, serializer);
+          sse_encode_String(updateToolId, serializer);
+          sse_encode_String(updateName, serializer);
+          sse_encode_bool(updateIsRunning, serializer);
+          sse_encode_String(eventType, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiGatewayActivityToolActivityUpdateIndexConstMeta,
+        argValues: [
+          toolIds,
+          hasToolId,
+          names,
+          isTerminal,
+          updateToolId,
+          updateName,
+          updateIsRunning,
+          eventType,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGatewayActivityToolActivityUpdateIndexConstMeta =>
+      const TaskConstMeta(
+        debugName: "tool_activity_update_index",
+        argNames: [
+          "toolIds",
+          "hasToolId",
+          "names",
+          "isTerminal",
+          "updateToolId",
+          "updateName",
+          "updateIsRunning",
+          "eventType",
+        ],
       );
 
   @protected

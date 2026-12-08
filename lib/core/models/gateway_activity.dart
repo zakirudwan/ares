@@ -1,6 +1,20 @@
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show Int64List;
+
 import '../utils/generated_media.dart';
 import '../utils/media_tags.dart';
 import '../l10n/service_strings.dart';
+import '../../src/rust/api/gateway_activity.dart' as rust_gateway_activity;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustGatewayActivityInitStarted = false;
+
+void _initRustGatewayActivity() {
+  if (!_rustGatewayActivityInitStarted) {
+    _rustGatewayActivityInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 enum GatewayToolActivityPhase {
   running,
@@ -16,6 +30,35 @@ enum GatewayToolTimeSource { observed, storedResult }
 /// A late ID can identify the sole active anonymous call, never a new start or
 /// one of several same-name calls. Both transports use the same correlation.
 int toolActivityUpdateIndex(
+  List<GatewayToolActivity> activities,
+  GatewayToolActivity update,
+  String eventType,
+) {
+  // Large activity lists correlate in Rust; any native failure or a
+  // non-ASCII name (-2) falls back to the Dart original below.
+  if (activities.length >= 16 &&
+      update.toolId != null &&
+      update.toolId!.isNotEmpty) {
+    try {
+      final index = rust_gateway_activity.toolActivityUpdateIndex(
+        toolIds: [for (final a in activities) a.toolId ?? ''],
+        hasToolId: [for (final a in activities) a.toolId != null],
+        names: [for (final a in activities) a.name],
+        isTerminal: [for (final a in activities) a.isTerminal],
+        updateToolId: update.toolId!,
+        updateName: update.name,
+        updateIsRunning: update.phase == GatewayToolActivityPhase.running,
+        eventType: eventType,
+      );
+      if (index != -2) return index;
+    } catch (_) {
+      _initRustGatewayActivity();
+    }
+  }
+  return _toolActivityUpdateIndexDart(activities, update, eventType);
+}
+
+int _toolActivityUpdateIndexDart(
   List<GatewayToolActivity> activities,
   GatewayToolActivity update,
   String eventType,
@@ -40,6 +83,28 @@ int toolActivityUpdateIndex(
 
 /// Most recent evidenced time within a group, irrespective of row order.
 GatewayToolActivity? latestKnownToolActivity(
+  Iterable<GatewayToolActivity> activities,
+) {
+  final list = activities is List<GatewayToolActivity>
+      ? activities
+      : activities.toList();
+  if (list.length >= 16) {
+    try {
+      final index = rust_gateway_activity.latestKnownToolActivityIndex(
+        timesMs: Int64List.fromList([
+          for (final a in list) a.lastActivityAt?.millisecondsSinceEpoch ?? 0,
+        ]),
+        hasTime: [for (final a in list) a.lastActivityAt != null],
+      );
+      return index < 0 ? null : list[index];
+    } catch (_) {
+      _initRustGatewayActivity();
+    }
+  }
+  return _latestKnownToolActivityDart(list);
+}
+
+GatewayToolActivity? _latestKnownToolActivityDart(
   Iterable<GatewayToolActivity> activities,
 ) {
   GatewayToolActivity? latest;
