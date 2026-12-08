@@ -37,6 +37,7 @@ import 'api/new_chat.dart';
 import 'api/notify.dart';
 import 'api/redaction.dart';
 import 'api/session.dart';
+import 'api/session_sources.dart';
 import 'api/slash.dart';
 import 'api/slug.dart';
 import 'api/speech.dart';
