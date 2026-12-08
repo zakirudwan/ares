@@ -15,3 +15,4 @@ pub mod sse;
 pub mod workspace;
 pub mod delivered;
 pub mod backup_crypto;
+pub mod message_content;

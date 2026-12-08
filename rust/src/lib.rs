@@ -80,3 +80,7 @@ pub async fn bench_derive_backup_key(
 ) -> Vec<u8> {
     api::backup_crypto::derive_backup_key(passphrase, salt, iterations).await
 }
+
+pub fn bench_strip_tool_result_text(text: String) -> String {
+    api::message_content::strip_tool_result_text(text)
+}

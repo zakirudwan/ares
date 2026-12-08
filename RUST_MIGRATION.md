@@ -142,3 +142,15 @@ JSON). Ini pemindahan logika inti, bukan klaim speedup.
 Tes: cargo 49/49, clippy `-D warnings` bersih, flutter analyze targeted
 bersih, flutter test canonical_wire capture + gateway coordinator/recovery
 133/133 (jalur fallback Dart; port Rust dicover golden test cargo).
+
+## Message content text transforms (Rust)
+
+`rust/src/api/message_content.rs` memport `normaliseDisplayText` dan
+`stripToolResultText` dari `message_content.dart`: urutan replace
+`\r\n`/`\n`/`\r` literal sama, strip blok `<untrusted_tool_result>`
+non-greedy dengan word-boundary yang sama, trim memakai set whitespace
+Dart. Teks >= 4096 karakter ke Rust sinkron, teks pendek tetap Dart,
+fallback Dart original bila native gagal. Bench VM: strip teks ~12k
+karakter x1000 = 63 ms. Tes: cargo message_content 2/2, clippy bersih,
+flutter message_content 6/6 (jalur fallback; port Rust dicover golden
+cargo).

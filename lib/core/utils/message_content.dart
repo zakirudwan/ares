@@ -1,3 +1,38 @@
+import '../../src/rust/api/message_content.dart' as rust_message;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustMessageInitStarted = false;
+
+/// Long text goes to the Rust port (`rust/src/api/message_content.rs`,
+/// same passes in the same order); short text stays Dart because the FFI
+/// copy is not worth it, and any native-library failure falls back to
+/// the Dart originals below.
+String? _rustNormalise(String text) {
+  if (text.length < 4096) return null;
+  try {
+    return rust_message.normaliseDisplayText(text: text);
+  } catch (_) {
+    if (!_rustMessageInitStarted) {
+      _rustMessageInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+    return null;
+  }
+}
+
+String? _rustStrip(String text) {
+  if (text.length < 4096) return null;
+  try {
+    return rust_message.stripToolResultText(text: text);
+  } catch (_) {
+    if (!_rustMessageInitStarted) {
+      _rustMessageInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+    return null;
+  }
+}
+
 /// Convert Hermes/OpenAI message content into displayable text.
 ///
 /// Legacy messages carry a String. Multimodal messages carry a list of typed
@@ -25,7 +60,10 @@ String messageContentToText(dynamic content) {
 /// `jsonDecode` leaves literal two-character `\\n` sequences in the message
 /// content. Markdown needs real newline characters to render paragraphs, lists,
 /// and headings correctly.
-String normaliseDisplayText(String text) {
+String normaliseDisplayText(String text) =>
+    _rustNormalise(text) ?? _normaliseDisplayTextDart(text);
+
+String _normaliseDisplayTextDart(String text) {
   if (!text.contains(r'\n') && !text.contains(r'\r')) return text;
   return text
       .replaceAll(r'\r\n', '\n')
@@ -60,8 +98,11 @@ bool looksLikeToolResultText(String text) {
 ///
 /// If the whole message is tool output, this returns an empty string so the chat
 /// screen can suppress the bubble and show only the compact tool progress card.
-String stripToolResultText(String text) {
-  final normalised = normaliseDisplayText(text);
+String stripToolResultText(String text) =>
+    _rustStrip(text) ?? _stripToolResultTextDart(text);
+
+String _stripToolResultTextDart(String text) {
+  final normalised = _normaliseDisplayTextDart(text);
   final stripped = normalised
       .replaceAll(
         RegExp(
