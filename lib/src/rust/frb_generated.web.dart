@@ -8,6 +8,7 @@
 
 import 'api/activity.dart';
 import 'api/adaptive_platform.dart';
+import 'api/android_prompt.dart';
 import 'api/attachment.dart';
 import 'api/audio_refs.dart';
 import 'api/backup_crypto.dart';
@@ -42,6 +43,7 @@ import 'api/keyboard_room.dart';
 import 'api/layout_time.dart';
 import 'api/legacy.dart';
 import 'api/locale.dart';
+import 'api/main_model_route.dart';
 import 'api/media.dart';
 import 'api/memory_fact.dart';
 import 'api/mermaid.dart';

@@ -1,3 +1,15 @@
+import '../../src/rust/api/main_model_route.dart' as rust_route;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustRouteInitStarted = false;
+
+void _noteRustRouteFailure() {
+  if (!_rustRouteInitStarted) {
+    _rustRouteInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 // Reviewed canonical defaults from Hermes auth.PROVIDER_REGISTRY (bf0203a).
 // This is deliberately an exact provider + URL allowlist, not host inference.
 // New/changed defaults remain read-only until reviewed; never accept catalogue
@@ -46,6 +58,15 @@ const _canonicalEndpoints = <String, String>{
 /// Only trailing slashes are equivalent: paths, query, userinfo and fragments
 /// must never be discarded to turn an override into a standard assignment.
 bool mainModelUsesCustomEndpoint(String provider, String baseUrl) {
+  try {
+    final code = rust_route.mainModelCustomEndpointCode(
+      provider: provider,
+      baseUrl: baseUrl,
+    );
+    if (code >= 0) return code == 1;
+  } catch (_) {
+    _noteRustRouteFailure();
+  }
   if (provider == 'custom' ||
       provider == 'local' ||
       provider.startsWith('custom:')) {
@@ -70,18 +91,44 @@ const _unnamedEndpointProviders = {
   'llama-cpp',
 };
 
-bool isUnnamedEndpointProvider(String provider) =>
-    _unnamedEndpointProviders.contains(provider.trim().toLowerCase());
+bool isUnnamedEndpointProvider(String provider) {
+  try {
+    final code = rust_route.unnamedEndpointProviderCode(provider: provider);
+    if (code >= 0) return code == 1;
+  } catch (_) {
+    _noteRustRouteFailure();
+  }
+  return _unnamedEndpointProviders.contains(provider.trim().toLowerCase());
+}
 
 /// An endpoint address as the gateway compares them: no surrounding space,
 /// no trailing slash, any letter case.
-String normaliseEndpointAddress(Object? raw) => raw is String
-    ? raw.trim().replaceFirst(RegExp(r'/+$'), '').toLowerCase()
-    : '';
+String normaliseEndpointAddress(Object? raw) {
+  if (raw is String) {
+    try {
+      final plan = rust_route.normaliseEndpointAddressPlan(raw: raw);
+      if (plan != null) return plan;
+    } catch (_) {
+      _noteRustRouteFailure();
+    }
+    return raw.trim().replaceFirst(RegExp(r'/+$'), '').toLowerCase();
+  }
+  return '';
+}
 
 /// [provider] has a reviewed standard address and [baseUrl] is that address.
 /// Null when the app has no reviewed address for [provider].
 bool? isReviewedStandardEndpoint(String provider, String baseUrl) {
+  try {
+    final code = rust_route.reviewedStandardEndpointCode(
+      provider: provider,
+      baseUrl: baseUrl,
+    );
+    if (code == 2) return null;
+    if (code >= 0) return code == 1;
+  } catch (_) {
+    _noteRustRouteFailure();
+  }
   final canonical = _canonicalEndpoints[provider.trim().toLowerCase()];
   if (canonical == null) return null;
   return normaliseEndpointAddress(baseUrl) ==

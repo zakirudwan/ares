@@ -1,3 +1,15 @@
+import '../../src/rust/api/android_prompt.dart' as rust_prompt;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustPromptInitStarted = false;
+
+void _noteRustPromptFailure() {
+  if (!_rustPromptInitStarted) {
+    _rustPromptInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// App-owned guidance carried by stock Hermes' ordinary user-text contract.
 ///
 /// This is not system metadata: legacy gateways persist it with the user turn.
@@ -39,6 +51,16 @@ class AndroidPromptContext {
     String text, {
     Iterable<String> stopPhrases = const [],
   }) {
+    try {
+      final code = rust_prompt.androidPromptAppendCode(
+        text: text,
+        stopPhrases: stopPhrases.toList(),
+      );
+      if (code == 1) return '$text$suffix';
+      if (code == 0) return text;
+    } catch (_) {
+      _noteRustPromptFailure();
+    }
     final trimmed = text.trim();
     final control = trimmed.toLowerCase().replaceAll(_controlPunctuation, '');
     if (trimmed.isEmpty ||
@@ -55,10 +77,23 @@ class AndroidPromptContext {
       text.trim().isEmpty ? '$text$suffix' : forModel(text);
 
   /// Remove one complete known suffix, preserving the user's exact text.
-  static String userText(String text) =>
-      !text.trimLeft().startsWith('/') && text.endsWith(suffix)
-      ? text.substring(0, text.length - suffix.length)
-      : text;
+  static String userText(String text) {
+    try {
+      final code = rust_prompt.androidPromptStripCode(
+        text: text,
+        suffix: suffix,
+      );
+      if (code == 1) {
+        return text.substring(0, text.length - suffix.length);
+      }
+      if (code == 0) return text;
+    } catch (_) {
+      _noteRustPromptFailure();
+    }
+    return !text.trimLeft().startsWith('/') && text.endsWith(suffix)
+        ? text.substring(0, text.length - suffix.length)
+        : text;
+  }
 
   /// Decode text parts only; retain image/file parts and the original payload.
   static dynamic userContent(dynamic content) {

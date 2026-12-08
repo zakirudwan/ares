@@ -59,3 +59,5 @@ pub mod model_override;
 pub mod video_playback;
 pub mod bool_prefs;
 pub mod keyboard_room;
+pub mod main_model_route;
+pub mod android_prompt;
