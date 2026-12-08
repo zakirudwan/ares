@@ -16,7 +16,6 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/parked_automotive.dart';
 import '../../core/models/attachment_draft.dart';
@@ -59,6 +58,7 @@ import '../../core/widgets/prompt_snippet_sheet.dart';
 import '../../core/widgets/resume_session_picker.dart';
 import '../../core/widgets/orphan_draft_recovery.dart';
 import '../../core/widgets/markdown_code_block.dart';
+import '../../core/widgets/markdown_link_handler.dart';
 import '../../core/widgets/media_artifact_card.dart';
 import '../../core/widgets/attachment_audio_preview.dart';
 import '../../core/utils/audio_file_references.dart';
@@ -4707,10 +4707,9 @@ class _AssistantBlockState extends State<_AssistantBlock> {
       ),
       onTapLink: (_, href, _) {
         if (_openDelivered(href)) return;
-        final uri = href == null ? null : Uri.tryParse(href);
-        if (uri != null) {
-          launchUrl(uri, mode: LaunchMode.externalApplication);
-        }
+        // Web links only: handing any other scheme to the system makes
+        // Windows offer the Store ("get an app to open this link").
+        unawaited(openMarkdownWebLink(context, href));
       },
       styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
         p: chatTypeface(context, NgType.body.copyWith(color: c.text)),

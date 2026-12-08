@@ -10,6 +10,9 @@ void main() {
       '[report](/srv/report.pdf)': '/srv/report.pdf',
       '[notes](file:///srv/data/notes.txt)': '/srv/data/notes.txt',
       '[todo](~/todo.md)': '~/todo.md',
+      '[article](sandbox:/srv/out/article.md)': '/srv/out/article.md',
+      '[article](sandbox:///srv/out/my%20article.md)':
+          '/srv/out/my article.md',
       '[notes](<~/My Notes/todo with spaces.md>)':
           '~/My Notes/todo with spaces.md',
       r'[log](C:\logs\run.txt)': r'C:\logs\run.txt',
@@ -51,6 +54,9 @@ void main() {
         '[script](javascript:alert(1))',
         '[data](data:text/plain,hello)',
         '[remote](file://other-host/out/report.pdf)',
+        '[remote](sandbox://mnt/data/report.pdf)',
+        '[query](sandbox:/out/a.pdf?x=1)',
+        '[bare](sandbox:)',
         '/out/unlinked.pdf',
       ]) {
         expect(extractDeliveredFileRefs(text), isEmpty, reason: text);
