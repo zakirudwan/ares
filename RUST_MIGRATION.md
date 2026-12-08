@@ -116,3 +116,29 @@ Roadmap Rust dominan berikutnya: parsing markdown/konten pesan
 (media_tags, rich_blocks), token counting/context/prompt, storage/
 history/search, audio DSP, crypto bytes, orkestrasi agen, HTTP/TLS
 terakhir. UI/platform/plugin/Keystore/audio session tetap Dart.
+
+## Canonical wire murni + bounded gateway (Rust)
+
+`rust/src/api/canonical.rs` memport bagian murni `canonical_wire.dart`:
+kunci konfirmasi model dan kunci mutasi tertahan (sortir kunci top-level
+urutan UTF-16, `confirm` dibuang untuk kunci konfirmasi), predikat
+`retryableFence` dengan error datar, dan transformasi bentuk
+`adaptResult`/`_receipt` (confirm_required, branch, deferred, reasoning,
+ok, clarify.lock). Bookkeeping stateful (revisi, prompt, mutasi tertahan,
+token konfirmasi, side effect receipt) tetap Dart; API publik dan kontrak
+wire tidak berubah. Angka double non-integer membuat Rust menolak kunci
+(`None`) dan Dart menghitung sendiri, karena format `jsonEncode` Dart
+tidak diklaim sama di situ.
+`rust/src/api/gateway_bounded.rs` memport keputusan bounded coordinator:
+`_stateBytesWithinCapability`, outcome `_applyBoundedEvent`, dan guard
+snapshot `_applyBoundedReconcilePage`. Reducer
+`GatewayTurnRecoveryState`, `_entryFromState`, persistensi, dan observer
+tetap Dart. Semua jalur fallback ke Dart original bila native gagal.
+Bench VM 1,5 CPU jujur: kunci konfirmasi 100k Rust 999 ms vs Dart langsung
+1.115 ms (sisi Dart tetap `jsonEncode` payload sebelum FFI); bentuk branch
+100k Rust 430 ms vs Dart langsung 289 ms (Rust termasuk parse+serialize
+JSON). Ini pemindahan logika inti, bukan klaim speedup.
+`libares_rust.so` host release 3.792.192 byte (sebelumnya 3.747.744).
+Tes: cargo 49/49, clippy `-D warnings` bersih, flutter analyze targeted
+bersih, flutter test canonical_wire capture + gateway coordinator/recovery
+133/133 (jalur fallback Dart; port Rust dicover golden test cargo).

@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:uuid/uuid.dart';
 
+import '../../src/rust/api/gateway_bounded.dart' as rust_gateway;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/gateway_turn_contract.dart';
 import 'gateway_turn_journal.dart';
 import 'gateway_turn_recovery.dart';
@@ -13,6 +15,18 @@ import 'ws_client.dart';
 typedef GatewayTurnFreshSocketFactory = Future<WsClient> Function();
 typedef GatewayTurnIdFactory = String Function();
 typedef GatewayTurnClock = DateTime Function();
+bool _rustGatewayBoundedInitStarted = false;
+
+/// The bounded-apply capability arithmetic lives in Rust
+/// (`rust/src/api/gateway_bounded.rs`); any native failure falls back to
+/// the Dart arithmetic in this file. The reducer stays Dart.
+void _noteRustGatewayBoundedFailure() {
+  if (!_rustGatewayBoundedInitStarted) {
+    _rustGatewayBoundedInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 typedef GatewayTurnStateCallback =
     void Function(GatewayTurnRecoveryState state);
 typedef GatewayTurnSettledCallback =
@@ -1538,9 +1552,20 @@ class GatewayTurnCoordinator {
   ) {
     if (page.mode == GatewayTurnReconcileMode.snapshot) {
       final snapshot = page.snapshot;
-      if (snapshot == null ||
-          utf8.encode(snapshot.assistant.text).length >
-              capability.maxTurnBytes!) {
+      final maxTurnBytes = capability.maxTurnBytes!;
+      bool snapshotOk;
+      try {
+        snapshotOk = rust_gateway.gatewayBoundedSnapshotOk(
+          assistantText: snapshot?.assistant.text,
+          maxTurnBytes: maxTurnBytes,
+        );
+      } catch (_) {
+        _noteRustGatewayBoundedFailure();
+        snapshotOk =
+            snapshot != null &&
+            utf8.encode(snapshot.assistant.text).length <= maxTurnBytes;
+      }
+      if (!snapshotOk) {
         return state.failReconcile(
           GatewayTurnRecoveryFailure.protocolViolation,
         );
@@ -1564,23 +1589,64 @@ class GatewayTurnCoordinator {
     GatewayTurnRecoveryCapability capability,
   ) {
     final payloadBytes = GatewayTurnRecoveryState.payloadBytesFor(event);
-    if (payloadBytes > capability.maxEventBytes!) {
+    final maxEventBytes = capability.maxEventBytes!;
+    final newlyAccepted = event.seq == state.lastSeq + 1;
+    // An oversized event fails closed without being applied, as before.
+    final next = payloadBytes > maxEventBytes
+        ? null
+        : state.applyEvent(
+            event,
+            payloadBytes: newlyAccepted ? payloadBytes : 0,
+          );
+    final probe = next ?? state;
+    // The original only dereferenced the turn budget for a newly accepted,
+    // not-yet-failed event; keep that exact failure surface.
+    final budgetApplies = next != null && newlyAccepted && !probe.isFailClosed;
+    int outcome;
+    try {
+      outcome = rust_gateway.gatewayBoundedEventOutcome(
+        payloadBytes: payloadBytes,
+        seq: event.seq,
+        lastSeq: state.lastSeq,
+        nextEventPayloadBytes: probe.eventPayloadBytes,
+        nextTerminalEventRecorded: probe.terminalEventRecorded,
+        nextFailClosed: probe.isFailClosed,
+        maxEventBytes: maxEventBytes,
+        maxTurnBytes: budgetApplies
+            ? capability.maxTurnBytes!
+            : capability.maxTurnBytes ?? 0,
+        terminalEventReserveBytes: budgetApplies
+            ? capability.terminalEventReserveBytes!
+            : capability.terminalEventReserveBytes ?? 0,
+      );
+    } catch (_) {
+      _noteRustGatewayBoundedFailure();
+      outcome = _boundedEventOutcomeDart(
+        payloadBytes: payloadBytes,
+        newlyAccepted: newlyAccepted,
+        next: probe,
+        capability: capability,
+      );
+    }
+    if (outcome == 0) {
       return state.failReconcile(GatewayTurnRecoveryFailure.protocolViolation);
     }
-    final newlyAccepted = event.seq == state.lastSeq + 1;
-    final next = state.applyEvent(
-      event,
-      payloadBytes: newlyAccepted ? payloadBytes : 0,
-    );
-    if (!newlyAccepted || next.isFailClosed) return next;
+    return next!;
+  }
+
+  int _boundedEventOutcomeDart({
+    required int payloadBytes,
+    required bool newlyAccepted,
+    required GatewayTurnRecoveryState next,
+    required GatewayTurnRecoveryCapability capability,
+  }) {
+    if (payloadBytes > capability.maxEventBytes!) return 0;
+    if (!newlyAccepted || next.isFailClosed) return 1;
     final maxTurnBytes = capability.maxTurnBytes!;
     final allowed = next.terminalEventRecorded
         ? maxTurnBytes
         : maxTurnBytes - capability.terminalEventReserveBytes!;
-    if (allowed < 0 || next.eventPayloadBytes > allowed) {
-      return state.failReconcile(GatewayTurnRecoveryFailure.protocolViolation);
-    }
-    return next;
+    return allowed < 0 || next.eventPayloadBytes > allowed ? 0 : 1;
   }
 
   bool _stateBytesWithinCapability(
@@ -1588,9 +1654,20 @@ class GatewayTurnCoordinator {
     GatewayTurnRecoveryCapability capability,
   ) {
     final maxTurnBytes = capability.maxTurnBytes!;
+    final reserve = capability.terminalEventReserveBytes!;
+    try {
+      return rust_gateway.gatewayStateBytesWithinCapability(
+        eventPayloadBytes: state.eventPayloadBytes,
+        terminalEventRecorded: state.terminalEventRecorded,
+        maxTurnBytes: maxTurnBytes,
+        terminalEventReserveBytes: reserve,
+      );
+    } catch (_) {
+      _noteRustGatewayBoundedFailure();
+    }
     final allowed = state.terminalEventRecorded
         ? maxTurnBytes
-        : maxTurnBytes - capability.terminalEventReserveBytes!;
+        : maxTurnBytes - reserve;
     return allowed >= 0 && state.eventPayloadBytes <= allowed;
   }
 

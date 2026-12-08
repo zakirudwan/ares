@@ -21,7 +21,21 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:uuid/uuid.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../src/rust/api/canonical.dart' as rust_canonical;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart' show resolvePreferredLocale;
+
+bool _rustCanonicalInitStarted = false;
+
+/// The pure key/fence/shape pieces live in Rust
+/// (`rust/src/api/canonical.rs`); any native failure falls back to the Dart
+/// originals below. Stateful bookkeeping never leaves this file.
+void _noteRustCanonicalFailure() {
+  if (!_rustCanonicalInitStarted) {
+    _rustCanonicalInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// What a refusal before the wire is about.
 enum CanonicalRefusalKind {
@@ -426,11 +440,21 @@ class CanonicalWire {
     }
   }
 
-  String _confirmationKey(String owner, Map<String, dynamic> payload) =>
-      jsonEncode([
-        owner,
-        _sorted({...payload}..remove('confirm')),
-      ]);
+  String _confirmationKey(String owner, Map<String, dynamic> payload) {
+    try {
+      final key = rust_canonical.canonicalConfirmationKey(
+        owner: owner,
+        payloadJson: jsonEncode(payload),
+      );
+      if (key != null) return key;
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
+    return jsonEncode([
+      owner,
+      _sorted({...payload}..remove('confirm')),
+    ]);
+  }
 
   static Map<String, dynamic> _sorted(Map<String, dynamic> map) => {
     for (final key in map.keys.toList()..sort()) key: map[key],
@@ -451,7 +475,17 @@ class CanonicalWire {
       );
     }
     final owner = _owner(sessionId, profile);
-    final key = jsonEncode([owner, operation, _sorted(payload)]);
+    String? rustKey;
+    try {
+      rustKey = rust_canonical.canonicalMutationKey(
+        owner: owner,
+        operation: operation,
+        payloadJson: jsonEncode(payload),
+      );
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
+    final key = rustKey ?? jsonEncode([owner, operation, _sorted(payload)]);
     // Only a session's very next control may retry an ambiguous one.
     _mutations.removeWhere(
       (other, _) => other != key && (jsonDecode(other) as List).first == owner,
@@ -873,6 +907,14 @@ class CanonicalWire {
   /// fences the owner named: re-applying a value pick is harmless.
   bool retryableFence(CanonicalRequest request, Object? error) {
     if (error is! Map) return false;
+    try {
+      return rust_canonical.canonicalRetryableFence(
+        operation: request.operation,
+        errorJson: jsonEncode(error),
+      );
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
     final data = error['data'];
     return const {'model', 'reasoning'}.contains(request.operation) &&
         data is Map &&
@@ -988,7 +1030,10 @@ class CanonicalWire {
         _revisions[owner] = revision;
       }
     }
-    if (mutation) return _receipt(request, result);
+    if (mutation) {
+      _receiptSideEffects(request, result);
+      return _adaptShape(request, result) ?? _receiptShapeDart(request, result);
+    }
     if (request.method == 'session.resume' ||
         request.method == 'session.create') {
       final prompts = _adoptSnapshotPrompts(result);
@@ -1002,12 +1047,38 @@ class CanonicalWire {
     if (request.sourceMethod == 'clarify.lock' &&
         request.method == 'clarify.respond') {
       // The one question of a projected prompt is now answered.
-      return {...result, 'status': 'ok', 'remaining': const <String>[]};
+      return _adaptShape(request, result) ??
+          {...result, 'status': 'ok', 'remaining': const <String>[]};
     }
     return result;
   }
 
-  Map<String, dynamic> _receipt(
+  /// The Rust shape transform, or null when it does not apply or the native
+  /// library is unavailable (the Dart shapes below then answer).
+  Map<String, dynamic>? _adaptShape(
+    CanonicalRequest request,
+    Map<String, dynamic> value,
+  ) {
+    try {
+      final shaped = rust_canonical.canonicalAdaptShape(
+        sourceMethod: request.sourceMethod,
+        method: request.method,
+        operation: request.operation,
+        valueJson: jsonEncode(value),
+        wireSessionIdJson: jsonEncode(request.params['session_id']),
+      );
+      if (shaped != null) {
+        return Map<String, dynamic>.from(jsonDecode(shaped) as Map);
+      }
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
+    return null;
+  }
+
+  /// Receipt bookkeeping that stays Dart: forget the retained edit, settle
+  /// its confirmation, retire superseded edits, keep a confirmation token.
+  void _receiptSideEffects(
     CanonicalRequest request,
     Map<String, dynamic> value,
   ) {
@@ -1021,8 +1092,7 @@ class CanonicalWire {
     if (request.operation == 'model' &&
         value['status'] == 'confirmation_required' &&
         value['confirm'] is String) {
-      // Nothing was written: answer in the legacy handshake and keep the
-      // owner's token for the confirmed resend.
+      // Nothing was written: keep the owner's token for the confirmed resend.
       _modelConfirmations[_confirmationKey(
         _owner(wire['session_id'], wire['profile']),
         Map<String, dynamic>.from(wire['payload'] as Map),
@@ -1030,6 +1100,17 @@ class CanonicalWire {
         token: value['confirm'] as String,
         sent: false,
       );
+    }
+  }
+
+  Map<String, dynamic> _receiptShapeDart(
+    CanonicalRequest request,
+    Map<String, dynamic> value,
+  ) {
+    final wire = request.params;
+    if (request.operation == 'model' &&
+        value['status'] == 'confirmation_required' &&
+        value['confirm'] is String) {
       return {...value, 'confirm_required': true};
     }
     if (request.operation == 'branch') {
