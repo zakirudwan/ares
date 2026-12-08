@@ -1,4 +1,15 @@
+import '../../src/rust/api/chat_pins.dart' as rust_chat_pins;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/session.dart';
+
+bool _rustChatPinsInitStarted = false;
+
+void _noteRustChatPinsFailure() {
+  if (!_rustChatPinsInitStarted) {
+    _rustChatPinsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Whether [session] belongs in the Pinned section. [Session.pinned] is the
 /// server flag Hermes Desktop also uses; an archived chat is never shown as
@@ -9,9 +20,21 @@ bool isPinnedChat(Session session) => session.pinned && !session.archived;
 /// group. The gateway back-fills pinned rows onto every page, so a row can
 /// arrive twice; the first occurrence wins.
 List<Session> orderPinnedChatsFirst(Iterable<Session> sessions) {
+  final rows0 = sessions.toList();
+  try {
+    final plan = rust_chat_pins.chatPinsOrderPlan(
+      ids: [for (final session in rows0) session.id],
+      pinned: [for (final session in rows0) isPinnedChat(session)],
+    );
+    if (!(plan.length == 1 && plan.first == -1)) {
+      return [for (final index in plan) rows0[index]];
+    }
+  } catch (_) {
+    _noteRustChatPinsFailure();
+  }
   final seen = <String>{};
   final rows = [
-    for (final session in sessions)
+    for (final session in rows0)
       if (seen.add(session.id)) session,
   ];
   return [...rows.where(isPinnedChat), ...rows.where((s) => !isPinnedChat(s))];
@@ -39,7 +62,29 @@ class ConfirmedChatPins {
 
   /// Records [pinned] for [session]'s whole lineage at [revision].
   void record(Session session, bool pinned, int revision) {
-    _pins.removeWhere((id, pin) => _matches(id, pin, session));
+    var removed = false;
+    try {
+      final entries = _pins.entries.toList();
+      final plan = rust_chat_pins.chatPinRecordRemovePlan(
+        keys: [for (final entry in entries) entry.key],
+        rootIds: [for (final entry in entries) entry.value.rootId ?? ''],
+        hasRoot: [for (final entry in entries) entry.value.rootId != null],
+        sessionId: session.id,
+        sessionRootId: session.lineageRootId ?? '',
+        sessionHasRoot: session.lineageRootId != null,
+      );
+      if (!(plan.length == 1 && plan.first == -1)) {
+        for (final index in plan) {
+          _pins.remove(entries[index].key);
+        }
+        removed = true;
+      }
+    } catch (_) {
+      _noteRustChatPinsFailure();
+    }
+    if (!removed) {
+      _pins.removeWhere((id, pin) => _matches(id, pin, session));
+    }
     _pins[session.id] = (
       revision: revision,
       pinned: pinned,
@@ -49,6 +94,28 @@ class ConfirmedChatPins {
 
   /// The newest confirmed flag for [row] written after [observedRevision].
   bool? pinnedAfter(Session row, int observedRevision) {
+    try {
+      final entries = _pins.entries.toList();
+      final plan = rust_chat_pins.chatPinLatestPlan(
+        keys: [for (final entry in entries) entry.key],
+        rootIds: [for (final entry in entries) entry.value.rootId ?? ''],
+        hasRoot: [for (final entry in entries) entry.value.rootId != null],
+        revisions: [
+          for (final entry in entries) entry.value.revision.toDouble(),
+        ],
+        pinned: [for (final entry in entries) entry.value.pinned],
+        rowId: row.id,
+        rowRootId: row.lineageRootId ?? '',
+        rowHasRoot: row.lineageRootId != null,
+        observedRevision: observedRevision.toDouble(),
+      );
+      if (plan >= 0) return plan == 1;
+      // -1 is also the genuine "none" answer; only a native failure
+      // throws, so reaching here with -1 means no confirmed pin.
+      return null;
+    } catch (_) {
+      _noteRustChatPinsFailure();
+    }
     _ConfirmedPin? latest;
     for (final entry in _pins.entries) {
       final pin = entry.value;

@@ -11,6 +11,7 @@ import 'api/backup_crypto.dart';
 import 'api/barge_echo.dart';
 import 'api/bot_sections.dart';
 import 'api/canonical.dart';
+import 'api/chat_pins.dart';
 import 'api/chat_timeline.dart';
 import 'api/deeplink.dart';
 import 'api/delivered.dart';

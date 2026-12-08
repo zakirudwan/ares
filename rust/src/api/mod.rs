@@ -29,3 +29,4 @@ pub mod notify;
 pub mod kanban;
 pub mod model_picker;
 pub mod bot_sections;
+pub mod chat_pins;
