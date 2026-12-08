@@ -54,6 +54,7 @@ import 'api/generated_media.dart';
 import 'api/history.dart';
 import 'api/home_digest.dart';
 import 'api/home_signals.dart';
+import 'api/host_operations.dart';
 import 'api/image.dart';
 import 'api/image_format.dart';
 import 'api/journal.dart';
