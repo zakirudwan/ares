@@ -2,13 +2,39 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as image_lib;
 
+import '../../src/rust/api/clipboard_recall.dart' as rust_clip;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustClipInitStarted = false;
+
+int? _bmpPlan(Uint8List bytes) {
+  try {
+    return rust_clip.bmpClipboardPlan(
+      header: bytes.sublist(0, bytes.length < 54 ? bytes.length : 54),
+      totalLen: bytes.length.toDouble(),
+    );
+  } catch (_) {
+    if (!_rustClipInitStarted) {
+      _rustClipInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+  }
+  return null;
+}
+
 /// pasteboard 0.6.2's Windows `image` method converts CF_DIB (including
 /// Windows-synthesized bitmap formats) to a BMP FILE, not PNG. Convert only
 /// that native transport here; picked/dropped BMPs remain outside the draft
 /// service's supported-image policy. PNG/JPEG/WebP still pass to that service
 /// unchanged for its normal signature validation and metadata sanitization.
 Uint8List normalizeWindowsClipboardImage(Uint8List bytes) {
-  if (bytes.length < 2 || bytes[0] != 0x42 || bytes[1] != 0x4d) {
+  final plan = _bmpPlan(bytes);
+  if (plan == 0) return bytes;
+  if (plan == -1) {
+    throw const FormatException('Invalid clipboard bitmap');
+  }
+  if (plan == null &&
+      (bytes.length < 2 || bytes[0] != 0x42 || bytes[1] != 0x4d)) {
     return bytes;
   }
 
@@ -17,7 +43,9 @@ Uint8List normalizeWindowsClipboardImage(Uint8List bytes) {
   // Raw CF_DIB/CF_DIBV5 buffers lack a file header and are not BMP files.
   const budget = 64 * 1024 * 1024;
   Never invalid() => throw const FormatException('Invalid clipboard bitmap');
-  if (bytes.length < 54 || bytes.length > budget) invalid();
+  if (plan == null && (bytes.length < 54 || bytes.length > budget)) {
+    invalid();
+  }
   final data = ByteData.sublistView(bytes);
   int u32(int offset) => data.getUint32(offset, Endian.little);
   int i32(int offset) => data.getInt32(offset, Endian.little);
@@ -25,24 +53,26 @@ Uint8List normalizeWindowsClipboardImage(Uint8List bytes) {
   final height = i32(22).abs();
   final depth = data.getUint16(28, Endian.little);
   final offset = u32(10);
-  if (u32(14) != 40 ||
-      data.getUint16(26, Endian.little) != 1 ||
-      (depth != 24 && depth != 32) ||
-      u32(30) != 0 ||
-      u32(46) != 0 ||
-      width <= 0 ||
-      height <= 0 ||
-      width > budget ~/ 4 ||
-      height > budget ~/ (width * 4) ||
-      offset != 54) {
+  if (plan == null &&
+      (u32(14) != 40 ||
+          data.getUint16(26, Endian.little) != 1 ||
+          (depth != 24 && depth != 32) ||
+          u32(30) != 0 ||
+          u32(46) != 0 ||
+          width <= 0 ||
+          height <= 0 ||
+          width > budget ~/ 4 ||
+          height > budget ~/ (width * 4) ||
+          offset != 54)) {
     invalid();
   }
   final stride = ((width * depth + 31) ~/ 32) * 4;
   final size = stride * height;
-  if (size > budget ||
-      offset + size != bytes.length ||
-      u32(2) != bytes.length ||
-      (u32(34) != 0 && u32(34) != size)) {
+  if (plan == null &&
+      (size > budget ||
+          offset + size != bytes.length ||
+          u32(2) != bytes.length ||
+          (u32(34) != 0 && u32(34) != size))) {
     invalid();
   }
   final decoded = image_lib.decodeBmp(bytes);

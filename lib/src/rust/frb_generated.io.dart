@@ -22,6 +22,7 @@ import 'api/chat_scroll.dart';
 import 'api/chat_time.dart';
 import 'api/chat_timeline.dart';
 import 'api/clarify.dart';
+import 'api/clipboard_recall.dart';
 import 'api/companion_search.dart';
 import 'api/composer_snippet.dart';
 import 'api/cron_prompt.dart';
