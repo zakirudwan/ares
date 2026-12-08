@@ -2,6 +2,8 @@
 // and Classic do: `slash.exec` first, then `command.dispatch` only after a
 // definite refusal. Rules shared by the chat controller, the composer and
 // the highlight.
+import '../../src/rust/api/slash_exec.dart' as rust_slash;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
 import '../../core/services/ws_client.dart';
 import '../../core/widgets/slash_command_highlight.dart';
@@ -43,7 +45,14 @@ class NgSlashLine {
   /// The command as shown on its card.
   String get label => '/$line';
 
-  bool get isLocal => kNgLocalSlashCommands.contains(name);
+  bool get isLocal {
+    try {
+      return rust_slash.ngSlashLocalCode(name: name) == 1;
+    } catch (_) {
+      RustLib.init().catchError((_) {});
+      return kNgLocalSlashCommands.contains(name);
+    }
+  }
 
   /// The command at the start of [text], parsed with the highlight's token
   /// rule: leading whitespace skipped, a lone `/`, a slash mid-sentence or a
@@ -71,20 +80,45 @@ class NgSlashLine {
 /// once by `-32601`: nothing ran, so the line goes out as a prompt, and later
 /// commands on the same socket skip the call. A reconnect forgets it, since
 /// the gateway may have been upgraded meanwhile.
-bool ngIsMethodNotFound(JsonRpcError error) => error.code == -32601;
+int _ngSlashErrorMask(JsonRpcError error) {
+  try {
+    final mask = rust_slash.ngSlashErrorMask(
+      code: error.code ?? 0,
+      hasReason: error.reason != null,
+      message: error.message,
+    );
+    if (mask < 0) throw StateError('declined');
+    return mask;
+  } catch (_) {
+    RustLib.init().catchError((_) {});
+    var mask = 0;
+    if (error.code == -32601) mask |= 1;
+    if (error.reason == null &&
+        error.code == 4018 &&
+        error.message.contains('use command.dispatch')) {
+      mask |= 2;
+    }
+    if (RegExp(
+      r'not a quick/plugin/(?:bundle/)?skill command',
+      caseSensitive: false,
+    ).hasMatch(error.message)) {
+      mask |= 4;
+    }
+    return mask;
+  }
+}
+
+bool ngIsMethodNotFound(JsonRpcError error) =>
+    _ngSlashErrorMask(error) & 1 != 0;
 
 /// The TUI gateway's explicit "use command.dispatch for /x" refusal (skills,
 /// `/snapshot restore`). It answers before running anything.
 bool ngIsDispatchRedirect(JsonRpcError error) =>
-    error.reason == null &&
-    error.code == 4018 &&
-    error.message.contains('use command.dispatch');
+    _ngSlashErrorMask(error) & 2 != 0;
 
 /// `command.dispatch` had nothing for the name either.
-bool ngIsNotDispatchable(JsonRpcError error) => RegExp(
-  r'not a quick/plugin/(?:bundle/)?skill command',
-  caseSensitive: false,
-).hasMatch(error.message);
+bool ngIsNotDispatchable(JsonRpcError error) =>
+    _ngSlashErrorMask(error) & 4 != 0;
 
 final Expando<bool> _execUnsupported = Expando('nextgen slash.exec missing');
 
@@ -99,4 +133,11 @@ void ngMarkSlashExecUnsupported(Object connection) =>
 /// The colour codes a terminal slash worker prints mean nothing on a card.
 final RegExp _ansi = RegExp(r'\x1B\[[0-?]*[ -/]*[@-~]');
 
-String ngStripAnsi(String text) => text.replaceAll(_ansi, '');
+String ngStripAnsi(String text) {
+  try {
+    return rust_slash.ngStripAnsiPlan(text: text);
+  } catch (_) {
+    RustLib.init().catchError((_) {});
+    return text.replaceAll(_ansi, '');
+  }
+}
