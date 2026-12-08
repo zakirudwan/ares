@@ -12,6 +12,25 @@ import 'package:flutter/services.dart';
 
 import 'desktop_os.dart';
 
+import '../../src/rust/api/hotkey_tray.dart' as rust_ht;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustHtInitStarted = false;
+void _rustHtFallbackInit() {
+  if (_rustHtInitStarted) return;
+  _rustHtInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustHt<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustHtFallbackInit();
+    return null;
+  }
+}
+
 /// What a tray menu item does. The wire id is what the runner reports.
 enum TrayAction {
   open('open'),
@@ -25,6 +44,13 @@ enum TrayAction {
   final String wireId;
 
   static TrayAction? fromWire(Object? id) {
+    final index = _rustHt(
+      () => rust_ht.trayActionIndex(
+        wire: id is String ? id : '',
+        isString: id is String,
+      ),
+    );
+    if (index != null) return index < 0 ? null : values[index];
     for (final action in values) {
       if (action.wireId == id) return action;
     }
@@ -95,7 +121,10 @@ class TrayController {
   bool _installed = false;
 
   void start() {
-    if (_started || _disposed) return;
+    final startCode = _rustHt(
+      () => rust_ht.desktopStartCode(started: _started, disposed: _disposed),
+    );
+    if (startCode != null ? startCode == 0 : (_started || _disposed)) return;
     _started = true;
     _channel.setMethodCallHandler(_onCall);
     desktopOsPrefsChanges.addListener(_refresh);
@@ -128,10 +157,30 @@ class TrayController {
   @visibleForTesting
   List<Map<String, Object>> menuItems() {
     final labels = _labels();
+    final quick = _quickEntryAvailable?.call() ?? false;
+    final plan = _rustHt(() => rust_ht.trayMenuPlan(quickAvailable: quick));
+    if (plan != null) {
+      final byIndex = <int, Map<String, Object>>{
+        0: {'id': TrayAction.open.wireId, 'label': labels.open},
+        1: {'id': TrayAction.newChat.wireId, 'label': labels.newChat},
+        2: {'id': TrayAction.quickEntry.wireId, 'label': labels.quickEntry},
+        3: {
+          'id': TrayAction.pauseNotifications.wireId,
+          'label': labels.pauseNotifications,
+          'checked': _notificationsPaused(),
+        },
+        4: {
+          'id': TrayAction.quit.wireId,
+          'label': labels.quit,
+          'separatorBefore': true,
+        },
+      };
+      return [for (final i in plan) byIndex[i]!];
+    }
     return [
       {'id': TrayAction.open.wireId, 'label': labels.open},
       {'id': TrayAction.newChat.wireId, 'label': labels.newChat},
-      if (_quickEntryAvailable?.call() ?? false)
+      if (quick)
         {'id': TrayAction.quickEntry.wireId, 'label': labels.quickEntry},
       {
         'id': TrayAction.pauseNotifications.wireId,
@@ -148,7 +197,14 @@ class TrayController {
 
   Future<void> _apply() async {
     final enabled = !_disposed && _prefs.trayEnabled;
-    if (!enabled && !_installed) {
+    final applyCode = _rustHt(
+      () => rust_ht.trayApplyCode(
+        disposed: _disposed,
+        enabledPref: _prefs.trayEnabled,
+        installed: _installed,
+      ),
+    );
+    if (applyCode != null ? applyCode == 0 : (!enabled && !_installed)) {
       if (!_disposed) status.value = TrayStatus.off;
       return;
     }
@@ -170,7 +226,12 @@ class TrayController {
     }
     _installed = enabled && shown;
     if (_disposed) return;
-    status.value = !enabled
+    final statusCode = _rustHt(
+      () => rust_ht.trayStatusCode(enabled: enabled, shown: shown),
+    );
+    status.value = statusCode != null
+        ? TrayStatus.values[statusCode]
+        : !enabled
         ? TrayStatus.off
         : shown
         ? TrayStatus.shown
@@ -178,6 +239,34 @@ class TrayController {
   }
 
   Future<Object?> _onCall(MethodCall call) async {
+    final action = TrayAction.fromWire(call.arguments);
+    final plan = _rustHt(
+      () => rust_ht.trayCallPlan(
+        method: call.method,
+        disposed: _disposed,
+        trayEnabled: _prefs.trayEnabled,
+        actionIndex: action?.index ?? -1,
+        quickAvailable: _quickEntryAvailable?.call() ?? false,
+      ),
+    );
+    if (plan != null) {
+      if (plan.first == 1) {
+        final shown = call.arguments == true;
+        _installed = shown;
+        final statusCode = _rustHt(
+          () => rust_ht.trayStatusCode(enabled: true, shown: shown),
+        );
+        status.value = statusCode != null
+            ? TrayStatus.values[statusCode]
+            : shown
+            ? TrayStatus.shown
+            : TrayStatus.unsupported;
+        if (shown) supported.value = true;
+      } else if (plan.first == 2) {
+        _onAction(TrayAction.values[plan[1]]);
+      }
+      return null;
+    }
     if (_disposed) return null;
     if (call.method == 'onTrayStatus') {
       // The icon appeared or went away after setTray answered (a tray host
@@ -190,20 +279,23 @@ class TrayController {
       return null;
     }
     if (call.method != 'onTrayAction') return null;
-    final action = TrayAction.fromWire(call.arguments);
+    final fallbackAction = TrayAction.fromWire(call.arguments);
     // Unknown ids (or a quick-entry item that is not offered) do nothing.
-    if (action == null) return null;
-    if (action == TrayAction.quickEntry &&
+    if (fallbackAction == null) return null;
+    if (fallbackAction == TrayAction.quickEntry &&
         !(_quickEntryAvailable?.call() ?? false)) {
       return null;
     }
-    _onAction(action);
+    _onAction(fallbackAction);
     return null;
   }
 
   /// Removes the icon and stops listening. Safe to call more than once.
   Future<void> dispose() async {
-    if (_disposed) return;
+    final disposeCode = _rustHt(
+      () => rust_ht.desktopDisposeCode(disposed: _disposed),
+    );
+    if (disposeCode != null ? disposeCode == 0 : _disposed) return;
     _disposed = true;
     desktopOsPrefsChanges.removeListener(_refresh);
     _refreshOn?.removeListener(_refresh);

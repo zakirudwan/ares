@@ -14,6 +14,25 @@ import 'package:flutter/services.dart';
 import '../services/shortcuts_store.dart';
 import 'desktop_os.dart';
 
+import '../../src/rust/api/hotkey_tray.dart' as rust_ht;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustHtInitStarted = false;
+void _rustHtFallbackInit() {
+  if (_rustHtInitStarted) return;
+  _rustHtInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustHt<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustHtFallbackInit();
+    return null;
+  }
+}
+
 enum HotkeyStatus {
   /// Off (the default).
   off,
@@ -59,8 +78,11 @@ class HotkeyCheck {
   bool get isOk => problem == null;
 }
 
-bool _isApple(TargetPlatform platform) =>
-    platform == TargetPlatform.macOS || platform == TargetPlatform.iOS;
+bool _isApple(TargetPlatform platform) {
+  final code = _rustHt(() => rust_ht.hotkeyAppleCode(platform: platform.index));
+  if (code != null) return code == 1;
+  return platform == TargetPlatform.macOS || platform == TargetPlatform.iOS;
+}
 
 /// Cmd+Shift+Space on macOS, Ctrl+Shift+Space elsewhere (Desktop's default).
 KeyChord defaultQuickEntryChord(TargetPlatform platform) => _isApple(platform)
@@ -101,6 +123,38 @@ const _reservedOther = {
 /// effective in-app shortcuts). On Windows and Linux an uncustomized Cmd
 /// shortcut also answers to Ctrl, so both forms collide.
 HotkeyCheck checkGlobalHotkey(
+  KeyChord chord, {
+  required TargetPlatform platform,
+  required Map<ShortcutAction, KeyChord> inApp,
+}) {
+  final entries = inApp.entries.toList();
+  final plan = _rustHt(
+    () => rust_ht.hotkeyCheckPlan(
+      platform: platform.index,
+      meta: chord.meta,
+      ctrl: chord.ctrl,
+      alt: chord.alt,
+      serialized: chord.serialize(),
+      bindingKeys: [for (final e in entries) e.value.keyName],
+      bindingMeta: [for (final e in entries) e.value.meta],
+      bindingCtrl: [for (final e in entries) e.value.ctrl],
+      bindingShift: [for (final e in entries) e.value.shift],
+      bindingAlt: [for (final e in entries) e.value.alt],
+    ),
+  );
+  if (plan != null && plan.first >= 0) {
+    return switch (plan.first) {
+      0 => HotkeyCheck.ok,
+      1 => const HotkeyCheck(HotkeyProblem.noModifier),
+      2 => const HotkeyCheck(HotkeyProblem.superKey),
+      3 => const HotkeyCheck(HotkeyProblem.reserved),
+      _ => HotkeyCheck(HotkeyProblem.inAppShortcut, entries[plan[1]].key),
+    };
+  }
+  return _checkGlobalHotkeyDart(chord, platform: platform, inApp: inApp);
+}
+
+HotkeyCheck _checkGlobalHotkeyDart(
   KeyChord chord, {
   required TargetPlatform platform,
   required Map<ShortcutAction, KeyChord> inApp,
@@ -183,7 +237,10 @@ class GlobalHotkeyController {
   };
 
   void start() {
-    if (_started || _disposed) return;
+    final startCode = _rustHt(
+      () => rust_ht.desktopStartCode(started: _started, disposed: _disposed),
+    );
+    if (startCode != null ? startCode == 0 : (_started || _disposed)) return;
     _started = true;
     _channel.setMethodCallHandler(_onCall);
     desktopOsPrefsChanges.addListener(_refresh);
@@ -212,20 +269,29 @@ class GlobalHotkeyController {
   Future<void> sync() => _queue = _queue.then((_) => _apply());
 
   Future<void> _apply() async {
-    if (_disposed || !_prefs.hotkeyEnabled) {
+    final wanted = chord;
+    final verdict = check(wanted);
+    final applyCode = _rustHt(
+      () => rust_ht.hotkeyApplyCode(
+        disposed: _disposed,
+        enabled: _prefs.hotkeyEnabled,
+        verdictOk: verdict.isOk,
+        registeredSame: _registered == wanted,
+      ),
+    );
+    if (applyCode == 0 ||
+        (applyCode == null && (_disposed || !_prefs.hotkeyEnabled))) {
       await _unregister();
       if (!_disposed) status.value = HotkeyStatus.off;
       return;
     }
-    final wanted = chord;
-    final verdict = check(wanted);
     lastCheck = verdict;
-    if (!verdict.isOk) {
+    if (applyCode == 1 || (applyCode == null && !verdict.isOk)) {
       await _unregister();
       status.value = HotkeyStatus.invalid;
       return;
     }
-    if (_registered == wanted) {
+    if (applyCode == 2 || (applyCode == null && _registered == wanted)) {
       status.value = HotkeyStatus.registered;
       return;
     }
@@ -251,17 +317,36 @@ class GlobalHotkeyController {
       }
       return;
     }
-    switch (result) {
-      case 'registered':
+    final resultCode = _rustHt(
+      () => rust_ht.hotkeyResultCode(
+        result: result ?? '',
+        present: result != null,
+      ),
+    );
+    switch (resultCode) {
+      case 0:
         _registered = wanted;
         status.value = HotkeyStatus.registered;
-      case 'conflict':
+      case 1:
         status.value = HotkeyStatus.conflict;
-      case 'invalid':
+      case 2:
         status.value = HotkeyStatus.invalid;
-      default:
+      case 3:
         status.value = HotkeyStatus.unsupported;
         supported.value = false;
+      default:
+        switch (result) {
+          case 'registered':
+            _registered = wanted;
+            status.value = HotkeyStatus.registered;
+          case 'conflict':
+            status.value = HotkeyStatus.conflict;
+          case 'invalid':
+            status.value = HotkeyStatus.invalid;
+          default:
+            status.value = HotkeyStatus.unsupported;
+            supported.value = false;
+        }
     }
   }
 
@@ -278,7 +363,16 @@ class GlobalHotkeyController {
   }
 
   Future<Object?> _onCall(MethodCall call) async {
-    if (call.method == 'onHotKey' && !_disposed && _registered != null) {
+    final callCode = _rustHt(
+      () => rust_ht.hotkeyCallCode(
+        method: call.method,
+        disposed: _disposed,
+        registered: _registered != null,
+      ),
+    );
+    if (callCode != null
+        ? callCode == 1
+        : (call.method == 'onHotKey' && !_disposed && _registered != null)) {
       _onPressed();
     }
     return null;
@@ -286,7 +380,10 @@ class GlobalHotkeyController {
 
   /// Unregisters the hotkey and stops listening (app exit).
   Future<void> dispose() async {
-    if (_disposed) return;
+    final disposeCode = _rustHt(
+      () => rust_ht.desktopDisposeCode(disposed: _disposed),
+    );
+    if (disposeCode != null ? disposeCode == 0 : _disposed) return;
     _disposed = true;
     desktopOsPrefsChanges.removeListener(_refresh);
     shortcutsStoreChanges.removeListener(_refresh);

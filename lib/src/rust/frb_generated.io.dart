@@ -63,6 +63,7 @@ import 'api/history_quick.dart';
 import 'api/home_digest.dart';
 import 'api/home_signals.dart';
 import 'api/host_operations.dart';
+import 'api/hotkey_tray.dart';
 import 'api/image.dart';
 import 'api/image_format.dart';
 import 'api/insight_session.dart';
