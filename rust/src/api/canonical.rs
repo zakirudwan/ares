@@ -176,6 +176,123 @@ pub fn canonical_adapt_shape(
     }
 }
 
+
+/// Dart `canonicalConfigAvailable`: owner-served `config.set` keys, with
+/// `scope` only on reasoning/yolo. Sets copied verbatim from Dart.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_config_available(key: String, scope: Option<String>) -> bool {
+    const KEYS: &[&str] = &[
+        "busy", "verbose", "yolo", "model", "reasoning", "fast", "daybreak",
+        "personality", "approvals.mode", "voice.voice_chat_mode",
+        "display.message_reactions", "display.in_app_tips",
+        "display.in_app_tours",
+    ];
+    KEYS.contains(&key.as_str())
+        && (scope.is_none() || matches!(key.as_str(), "reasoning" | "yolo"))
+}
+
+/// Dart `canonicalModelPick`: model name plus optional `--provider id` and
+/// trailing `--session`. Returns the payload JSON, or `None` for no canonical
+/// form (Dart fallback then answers the same null). Non-ASCII input returns
+/// `None`: Dart trim/`\s` whitespace semantics stay Dart's there.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_model_pick(value: Option<String>) -> Option<String> {
+    let value = value.unwrap_or_default();
+    if !value.is_ascii() {
+        return None;
+    }
+    let tokens: Vec<&str> = value
+        .trim_matches(|c: char| c.is_ascii_whitespace())
+        .split(|c: char| c.is_ascii_whitespace())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let model = *tokens.first()?;
+    if model.starts_with('-') {
+        return None;
+    }
+    let mut flags = &tokens[1..];
+    if flags.last() == Some(&"--session") {
+        flags = &flags[..flags.len() - 1];
+    }
+    let mut out = Map::new();
+    out.insert("model".into(), Value::String(model.into()));
+    if flags.is_empty() {
+        return serde_json::to_string(&Value::Object(out)).ok();
+    }
+    if flags.len() != 2 || flags[0] != "--provider" || flags[1].starts_with('-') {
+        return None;
+    }
+    out.insert("provider".into(), Value::String(flags[1].into()));
+    serde_json::to_string(&Value::Object(out)).ok()
+}
+
+/// Dart `CanonicalWire.promptRequestParams`: legacy-shaped server-request
+/// params for a canonical approval/clarify prompt. Values pass through as
+/// JSON; field order matches Dart's map literals. `None` = Dart fallback.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_prompt_request_params(
+    kind: String,
+    session_id: String,
+    prompt_json: String,
+) -> Option<String> {
+    let prompt: Value = serde_json::from_str(&prompt_json).ok()?;
+    let prompt = prompt.as_object()?;
+    let choices = match prompt.get("choices") {
+        Some(Value::Array(items)) => Value::Array(items.clone()),
+        _ => Value::Array(vec![]),
+    };
+    let mut out = Map::new();
+    out.insert("session_id".into(), Value::String(session_id));
+    if kind == "clarify" {
+        if let Some(answers) = prompt.get("answers").filter(|v| !v.is_null()) {
+            out.insert("answers".into(), answers.clone());
+        }
+        let questions = match prompt.get("questions") {
+            Some(Value::Array(_)) => prompt["questions"].clone(),
+            _ => {
+                let mut q = Map::new();
+                q.insert(
+                    "qid".into(),
+                    prompt.get("prompt_id").cloned().unwrap_or(Value::Null),
+                );
+                q.insert(
+                    "question".into(),
+                    prompt.get("question").cloned().unwrap_or(Value::Null),
+                );
+                q.insert("choices".into(), choices);
+                q.insert(
+                    "multi_select".into(),
+                    Value::Bool(prompt.get("multi_select") == Some(&Value::Bool(true))),
+                );
+                Value::Array(vec![Value::Object(q)])
+            }
+        };
+        out.insert("questions".into(), questions);
+    } else {
+        let allow_permanent = choices
+            .as_array()
+            .is_some_and(|items| items.iter().any(|c| c.as_str() == Some("always")));
+        out.insert(
+            "request_id".into(),
+            prompt.get("prompt_id").cloned().unwrap_or(Value::Null),
+        );
+        out.insert(
+            "command".into(),
+            prompt.get("command").cloned().unwrap_or(Value::Null),
+        );
+        out.insert(
+            "description".into(),
+            prompt.get("description").cloned().unwrap_or(Value::Null),
+        );
+        out.insert("choices".into(), choices);
+        out.insert("allow_permanent".into(), Value::Bool(allow_permanent));
+        if let Some(edit) = prompt.get("edit").filter(|v| !v.is_null()) {
+            out.insert("edit".into(), edit.clone());
+        }
+    }
+    serde_json::to_string(&Value::Object(out)).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,6 +448,49 @@ mod tests {
                 "null".into(),
             ),
             None
+        );
+    }
+    #[test]
+    fn config_available_matches_dart_sets() {
+        assert!(canonical_config_available("model".into(), None));
+        assert!(canonical_config_available("reasoning".into(), Some("global".into())));
+        assert!(canonical_config_available("yolo".into(), Some("global".into())));
+        assert!(!canonical_config_available("model".into(), Some("global".into())));
+        assert!(!canonical_config_available("wake_word.capture".into(), None));
+        assert!(canonical_config_available("voice.voice_chat_mode".into(), None));
+    }
+
+    #[test]
+    fn model_pick_matches_dart() {
+        assert_eq!(canonical_model_pick(Some("gpt-x".into())).as_deref(), Some(r#"{"model":"gpt-x"}"#));
+        assert_eq!(
+            canonical_model_pick(Some(" gpt-x --provider openai --session ".into())).as_deref(),
+            Some(r#"{"model":"gpt-x","provider":"openai"}"#)
+        );
+        assert_eq!(canonical_model_pick(Some("gpt-x --session".into())).as_deref(), Some(r#"{"model":"gpt-x"}"#));
+        assert_eq!(canonical_model_pick(Some("-x".into())), None);
+        assert_eq!(canonical_model_pick(Some("gpt-x --bogus".into())), None);
+        assert_eq!(canonical_model_pick(Some("gpt-x --provider -y".into())), None);
+        assert_eq!(canonical_model_pick(None), None);
+        assert_eq!(canonical_model_pick(Some("gpt-\u{e9}".into())), None);
+    }
+
+    #[test]
+    fn prompt_params_match_dart() {
+        assert_eq!(
+            canonical_prompt_request_params("approval".into(), "s1".into(),
+                r#"{"prompt_id":"p1","command":"rm","description":"d","choices":["once","always"],"edit":{"x":1}}"#.into()).as_deref(),
+            Some(r#"{"session_id":"s1","request_id":"p1","command":"rm","description":"d","choices":["once","always"],"allow_permanent":true,"edit":{"x":1}}"#)
+        );
+        assert_eq!(
+            canonical_prompt_request_params("clarify".into(), "s1".into(),
+                r#"{"prompt_id":"p2","question":"q?","choices":["a"],"multi_select":true}"#.into()).as_deref(),
+            Some(r#"{"session_id":"s1","questions":[{"qid":"p2","question":"q?","choices":["a"],"multi_select":true}]}"#)
+        );
+        assert_eq!(
+            canonical_prompt_request_params("clarify".into(), "s1".into(),
+                r#"{"answers":[1],"questions":[{"qid":"p"}]}"#.into()).as_deref(),
+            Some(r#"{"session_id":"s1","answers":[1],"questions":[{"qid":"p"}]}"#)
         );
     }
 }

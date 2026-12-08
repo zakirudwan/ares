@@ -58,3 +58,30 @@ String? canonicalAdaptShape({
   valueJson: valueJson,
   wireSessionIdJson: wireSessionIdJson,
 );
+
+/// Dart `canonicalConfigAvailable`: owner-served `config.set` keys, with
+/// `scope` only on reasoning/yolo. Sets copied verbatim from Dart.
+bool canonicalConfigAvailable({required String key, String? scope}) => RustLib
+    .instance
+    .api
+    .crateApiCanonicalCanonicalConfigAvailable(key: key, scope: scope);
+
+/// Dart `canonicalModelPick`: model name plus optional `--provider id` and
+/// trailing `--session`. Returns the payload JSON, or `None` for no canonical
+/// form (Dart fallback then answers the same null). Non-ASCII input returns
+/// `None`: Dart trim/`\s` whitespace semantics stay Dart's there.
+String? canonicalModelPick({String? value}) =>
+    RustLib.instance.api.crateApiCanonicalCanonicalModelPick(value: value);
+
+/// Dart `CanonicalWire.promptRequestParams`: legacy-shaped server-request
+/// params for a canonical approval/clarify prompt. Values pass through as
+/// JSON; field order matches Dart's map literals. `None` = Dart fallback.
+String? canonicalPromptRequestParams({
+  required String kind,
+  required String sessionId,
+  required String promptJson,
+}) => RustLib.instance.api.crateApiCanonicalCanonicalPromptRequestParams(
+  kind: kind,
+  sessionId: sessionId,
+  promptJson: promptJson,
+);

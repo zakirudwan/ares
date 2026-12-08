@@ -216,15 +216,33 @@ const _canonicalSources = <String>{
 
 /// Whether a `config.set` for [key] can be sent on a session-authority
 /// socket; a control for one that cannot is hidden or disabled there.
-bool canonicalConfigAvailable(String key, {String? scope}) =>
-    canonicalConfigKeys.contains(key) &&
-    (scope == null || canonicalScopedConfigKeys.contains(key));
+bool canonicalConfigAvailable(String key, {String? scope}) {
+  try {
+    return rust_canonical.canonicalConfigAvailable(key: key, scope: scope);
+  } catch (_) {
+    _noteRustCanonicalFailure();
+  }
+  return canonicalConfigKeys.contains(key) &&
+      (scope == null || canonicalScopedConfigKeys.contains(key));
+}
 
 /// The composer picker's `config.set key=model` value (a model name, then
 /// an optional `--provider id` and an optional `--session`) as the owner's
 /// model mutation payload; null for a value with any other flag, which has
 /// no canonical field.
 Map<String, dynamic>? canonicalModelPick(Object? value) {
+  try {
+    final picked = rust_canonical.canonicalModelPick(value: value?.toString());
+    if (picked != null) {
+      return Map<String, dynamic>.from(jsonDecode(picked) as Map);
+    }
+  } catch (_) {
+    _noteRustCanonicalFailure();
+  }
+  return _canonicalModelPickDart(value);
+}
+
+Map<String, dynamic>? _canonicalModelPickDart(Object? value) {
   final tokens = (value?.toString() ?? '').trim().split(RegExp(r'\s+'));
   if (tokens.isEmpty || tokens.first.isEmpty || tokens.first.startsWith('-')) {
     return null;
@@ -320,6 +338,26 @@ class CanonicalWire {
   /// like the legacy server request of the same kind so both layouts show
   /// their existing card (Desktop's `canonicalPromptParams`).
   static Map<String, dynamic> promptRequestParams(
+    String kind,
+    String sessionId,
+    Map<String, dynamic> prompt,
+  ) {
+    try {
+      final shaped = rust_canonical.canonicalPromptRequestParams(
+        kind: kind,
+        sessionId: sessionId,
+        promptJson: jsonEncode(prompt),
+      );
+      if (shaped != null) {
+        return Map<String, dynamic>.from(jsonDecode(shaped) as Map);
+      }
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
+    return _promptRequestParamsDart(kind, sessionId, prompt);
+  }
+
+  static Map<String, dynamic> _promptRequestParamsDart(
     String kind,
     String sessionId,
     Map<String, dynamic> prompt,
