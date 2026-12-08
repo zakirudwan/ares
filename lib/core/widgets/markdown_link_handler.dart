@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../src/rust/api/link_plugin.dart' as rust_link;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 
 /// Opens web, email and phone links only after an explicit tap. Gateway
@@ -9,7 +11,7 @@ import '../l10n/l10n.dart';
 Future<void> openMarkdownWebLink(BuildContext context, String? href) async {
   if (!context.mounted || href == null) return;
   final uri = Uri.tryParse(href);
-  if (uri == null || !(_isWebLink(uri) || _isContactLink(uri))) return;
+  if (uri == null || !_isOpenableLink(uri)) return;
 
   final originatingRoute = ModalRoute.of(context);
   var opened = false;
@@ -46,3 +48,31 @@ bool _isContactLink(Uri uri) =>
     (uri.scheme == 'mailto' || uri.scheme == 'tel') &&
     !uri.hasAuthority &&
     uri.path.trim().isNotEmpty;
+
+bool _rustLinkInitStarted = false;
+
+/// Rust link code, or null to use the original Dart checks.
+int? _linkCode(Uri uri) {
+  try {
+    final code = rust_link.markdownLinkCode(
+      scheme: uri.scheme,
+      hostEmpty: uri.host.isEmpty,
+      userInfoEmpty: uri.userInfo.isEmpty,
+      hasAuthority: uri.hasAuthority,
+      path: uri.path,
+    );
+    if (code >= 0) return code;
+  } catch (_) {
+    if (!_rustLinkInitStarted) {
+      _rustLinkInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+  }
+  return null;
+}
+
+bool _isOpenableLink(Uri uri) {
+  final code = _linkCode(uri);
+  if (code != null) return code != 0;
+  return _isWebLink(uri) || _isContactLink(uri);
+}

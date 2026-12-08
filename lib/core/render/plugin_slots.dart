@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../../src/rust/api/link_plugin.dart' as rust_plugin;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'artifact_library.dart';
 import 'rich_blocks.dart';
 import 'rich_transcript.dart';
@@ -26,7 +28,26 @@ const reviewedPlugins = <PluginDescriptor>[
   PluginDescriptor(id: 'notes', title: 'Notes', directive: 'notes'),
 ];
 
+bool _rustPluginInitStarted = false;
+
+void _noteRustPluginFailure() {
+  if (!_rustPluginInitStarted) {
+    _rustPluginInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 PluginDescriptor? reviewedPlugin(String id) {
+  try {
+    final index = rust_plugin.pluginIndex(
+      ids: [for (final plugin in reviewedPlugins) plugin.id],
+      id: id,
+    );
+    if (index >= 0) return reviewedPlugins[index];
+    if (index == -1) return null;
+  } catch (_) {
+    _noteRustPluginFailure();
+  }
   for (final plugin in reviewedPlugins) {
     if (plugin.id == id) return plugin;
   }
@@ -53,6 +74,19 @@ class PluginGrants extends ChangeNotifier {
   }
 
   bool showsDirective(String scope, String name) {
+    try {
+      final index = rust_plugin.pluginShowsIndex(
+        directives: [for (final plugin in reviewedPlugins) plugin.directive],
+        granted: [
+          for (final plugin in reviewedPlugins) granted(scope, plugin.id),
+        ],
+        name: name,
+      );
+      if (index >= 0) return true;
+      if (index == -1) return false;
+    } catch (_) {
+      _noteRustPluginFailure();
+    }
     for (final plugin in reviewedPlugins) {
       if (plugin.directive == name && granted(scope, plugin.id)) {
         return true;
