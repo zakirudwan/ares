@@ -113,6 +113,28 @@ class CanonicalWireRefusal implements Exception {
   /// null when it is any other error. Lets a view show [message] in its own
   /// language instead of the device language the service used.
   static CanonicalWireRefusal? fromData(Object? data) {
+    if (data is Map) {
+      try {
+        final parsed = rust_canonical.canonicalRefusalFromData(
+          dataJson: jsonEncode(data),
+        );
+        if (parsed != null) {
+          final map = Map<String, dynamic>.from(jsonDecode(parsed) as Map);
+          final kind = CanonicalRefusalKind.values
+              .where((value) => value.name == map['kind'])
+              .firstOrNull;
+          if (kind != null) {
+            return CanonicalWireRefusal(
+              kind,
+              map['method'] as String,
+              subject: map['subject'] as String,
+            );
+          }
+        }
+      } catch (_) {
+        _noteRustCanonicalFailure();
+      }
+    }
     if (data is! Map || data['reason'] != canonicalRefusalReason) return null;
     final kind = CanonicalRefusalKind.values
         .where((value) => value.name == data['kind'])
@@ -321,10 +343,21 @@ class CanonicalWire {
   // [owner, model payload] -> the owner's one-time token for a guarded model.
   final _modelConfirmations = <String, ({String token, bool sent})>{};
 
-  static String _owner(Object? sessionId, Object? profile) => jsonEncode([
-    profile is String && profile.isNotEmpty ? profile : 'default',
-    sessionId,
-  ]);
+  static String _owner(Object? sessionId, Object? profile) {
+    try {
+      final key = rust_canonical.canonicalOwnerKey(
+        sessionIdJson: jsonEncode(sessionId),
+        profileJson: jsonEncode(profile),
+      );
+      if (key != null) return key;
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
+    return jsonEncode([
+      profile is String && profile.isNotEmpty ? profile : 'default',
+      sessionId,
+    ]);
+  }
 
   /// The revision the next edit of [sessionId] must present, when known.
   int? revisionFor(String sessionId, {Object? profile}) =>
@@ -770,6 +803,31 @@ class CanonicalWire {
   }
 
   Map<String, dynamic> _create(String method, Map<String, dynamic> input) {
+    try {
+      final shaped = rust_canonical.canonicalCreateParams(
+        inputJson: jsonEncode(input),
+      );
+      if (shaped != null) {
+        final map = Map<String, dynamic>.from(jsonDecode(shaped) as Map);
+        final unsupported = map['unsupported'];
+        if (unsupported is List) {
+          throw CanonicalWireRefusal(
+            CanonicalRefusalKind.sessionOptions,
+            method,
+            subject: unsupported.join(', '),
+          );
+        }
+        return Map<String, dynamic>.from(map['ok'] as Map);
+      }
+    } on CanonicalWireRefusal {
+      rethrow;
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
+    return _createDart(method, input);
+  }
+
+  Map<String, dynamic> _createDart(String method, Map<String, dynamic> input) {
     final params = {...input};
     final effort = params.remove('reasoning_effort');
     final fast = params.remove('fast');

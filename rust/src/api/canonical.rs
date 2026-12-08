@@ -293,6 +293,103 @@ pub fn canonical_prompt_request_params(
     serde_json::to_string(&Value::Object(out)).ok()
 }
 
+
+/// Dart `CanonicalWire._owner`: jsonEncode([profile-or-default, sessionId]).
+/// Inputs are Dart jsonEncode of each value.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_owner_key(session_id_json: String, profile_json: String) -> Option<String> {
+    let session: Value = serde_json::from_str(&session_id_json).ok()?;
+    let profile: Value = serde_json::from_str(&profile_json).ok()?;
+    let profile = match profile.as_str() {
+        Some(p) if !p.is_empty() => Value::String(p.into()),
+        _ => Value::String("default".into()),
+    };
+    serde_json::to_string(&Value::Array(vec![profile, session])).ok()
+}
+
+/// Dart `CanonicalWireRefusal.fromData` parse: returns
+/// {"kind","method","subject"} JSON or None when not a refusal.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_refusal_from_data(data_json: String) -> Option<String> {
+    let data: Value = serde_json::from_str(&data_json).ok()?;
+    let data = data.as_object()?;
+    if data.get("reason").and_then(Value::as_str) != Some("canonical_unavailable") {
+        return None;
+    }
+    let kind = data.get("kind").and_then(Value::as_str)?;
+    if !matches!(
+        kind,
+        "setting" | "method" | "sessionOptions" | "promptStale"
+            | "revisionUnavailable" | "generationUnavailable" | "messageNotSaved"
+    ) {
+        return None;
+    }
+    // Non-string method/subject: Dart toString() formatting stays Dart's.
+    let text = |v: Option<&Value>| match v {
+        None | Some(Value::Null) => Some(String::new()),
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(_) => None,
+    };
+    let mut out = Map::new();
+    out.insert("kind".into(), Value::String(kind.into()));
+    out.insert("method".into(), Value::String(text(data.get("method"))?));
+    out.insert("subject".into(), Value::String(text(data.get("subject"))?));
+    serde_json::to_string(&Value::Object(out)).ok()
+}
+
+/// Dart `CanonicalWire._create` transform. Returns {"ok": params} or
+/// {"unsupported": [keys]} (Dart then throws the refusal itself).
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_create_params(input_json: String) -> Option<String> {
+    const CREATE_KEYS: &[&str] = &[
+        "request_id", "source", "cwd", "model", "provider", "toolsets",
+        "reasoning", "profile", "title", "hidden", "follow_profile_config",
+        "service_tier", "cwd_explicit",
+    ];
+    const SOURCES: &[&str] = &["cli", "tui", "gui", "acp", "tool", "oneshot"];
+    let input: Value = serde_json::from_str(&input_json).ok()?;
+    let mut params = input.as_object()?.clone();
+    let effort = params.shift_remove("reasoning_effort");
+    let fast = params.shift_remove("fast");
+    let picked = params.get("service_tier").cloned();
+    let room_plumbing = params.shift_remove("room_plumbing");
+    if room_plumbing == Some(Value::Bool(true)) {
+        params.insert("follow_profile_config".into(), Value::Bool(true));
+    }
+    if let Some(Value::String(e)) = &effort {
+        if !e.is_empty() {
+            params.insert("reasoning".into(), Value::String(e.clone()));
+        }
+    }
+    if !matches!(&picked, Some(Value::String(s)) if !s.is_empty()) {
+        params.shift_remove("service_tier");
+        if fast == Some(Value::Bool(true)) {
+            params.insert("service_tier".into(), Value::String("priority".into()));
+        }
+        if fast == Some(Value::Bool(false)) {
+            params.insert("service_tier".into(), Value::String("normal".into()));
+        }
+    }
+    if !matches!(params.get("cwd_explicit"), Some(Value::Bool(_))) {
+        params.shift_remove("cwd_explicit");
+    }
+    let unsupported: Vec<Value> = params
+        .keys()
+        .filter(|k| !CREATE_KEYS.contains(&k.as_str()))
+        .map(|k| Value::String(k.clone()))
+        .collect();
+    let mut out = Map::new();
+    if unsupported.is_empty() {
+        if !matches!(params.get("source").and_then(Value::as_str), Some(s) if SOURCES.contains(&s)) {
+            params.insert("source".into(), Value::String("gui".into()));
+        }
+        out.insert("ok".into(), Value::Object(params));
+    } else {
+        out.insert("unsupported".into(), Value::Array(unsupported));
+    }
+    serde_json::to_string(&Value::Object(out)).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -491,6 +588,24 @@ mod tests {
             canonical_prompt_request_params("clarify".into(), "s1".into(),
                 r#"{"answers":[1],"questions":[{"qid":"p"}]}"#.into()).as_deref(),
             Some(r#"{"session_id":"s1","answers":[1],"questions":[{"qid":"p"}]}"#)
+        );
+    }
+    #[test]
+    fn owner_refusal_create_match_dart() {
+        assert_eq!(canonical_owner_key(r#""s1""#.into(), "null".into()).as_deref(), Some(r#"["default","s1"]"#));
+        assert_eq!(canonical_owner_key("null".into(), r#""prof""#.into()).as_deref(), Some(r#"["prof",null]"#));
+        assert_eq!(
+            canonical_refusal_from_data(r#"{"reason":"canonical_unavailable","kind":"setting","method":"config.set","subject":"x"}"#.into()).as_deref(),
+            Some(r#"{"kind":"setting","method":"config.set","subject":"x"}"#)
+        );
+        assert_eq!(canonical_refusal_from_data(r#"{"reason":"other"}"#.into()), None);
+        assert_eq!(
+            canonical_create_params(r#"{"source":"desktop","reasoning_effort":"high","fast":true,"cwd_explicit":"yes"}"#.into()).as_deref(),
+            Some(r#"{"ok":{"source":"gui","reasoning":"high","service_tier":"priority"}}"#)
+        );
+        assert_eq!(
+            canonical_create_params(r#"{"bogus":1,"also":2}"#.into()).as_deref(),
+            Some(r#"{"unsupported":["bogus","also"]}"#)
         );
     }
 }

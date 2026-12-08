@@ -85,3 +85,27 @@ String? canonicalPromptRequestParams({
   sessionId: sessionId,
   promptJson: promptJson,
 );
+
+/// Dart `CanonicalWire._owner`: jsonEncode([profile-or-default, sessionId]).
+/// Inputs are Dart jsonEncode of each value.
+String? canonicalOwnerKey({
+  required String sessionIdJson,
+  required String profileJson,
+}) => RustLib.instance.api.crateApiCanonicalCanonicalOwnerKey(
+  sessionIdJson: sessionIdJson,
+  profileJson: profileJson,
+);
+
+/// Dart `CanonicalWireRefusal.fromData` parse: returns
+/// {"kind","method","subject"} JSON or None when not a refusal.
+String? canonicalRefusalFromData({required String dataJson}) => RustLib
+    .instance
+    .api
+    .crateApiCanonicalCanonicalRefusalFromData(dataJson: dataJson);
+
+/// Dart `CanonicalWire._create` transform. Returns {"ok": params} or
+/// {"unsupported": [keys]} (Dart then throws the refusal itself).
+String? canonicalCreateParams({required String inputJson}) => RustLib
+    .instance
+    .api
+    .crateApiCanonicalCanonicalCreateParams(inputJson: inputJson);
