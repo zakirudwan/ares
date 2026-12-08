@@ -1,6 +1,18 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../../src/rust/api/video_owner.dart' as rust_video_owner;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustVideoOwnerInitStarted = false;
+
+void _noteRustVideoOwnerFailure() {
+  if (!_rustVideoOwnerInitStarted) {
+    _rustVideoOwnerInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Process-owned cache protocol. A native reader may outlive its Dart widget:
 /// retain the OS lock (and its descriptor) until confirmed native disposal, or
 /// process death. Never infer reader death from a directory's age or a PID.
@@ -53,9 +65,24 @@ class AttachmentVideoDirectoryOwner {
       await for (final entity in root.list(followLinks: false)) {
         if (entity is! Directory) continue;
         final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
-        final match = _name.firstMatch(name);
-        if (match == null) continue;
-        final ownerPid = int.tryParse(match[1]!);
+        int? ownerPid;
+        try {
+          final plan = rust_video_owner.videoOwnerPidPlan(name: name);
+          if (plan == '-1') {
+            final match = _name.firstMatch(name);
+            if (match == null) continue;
+            ownerPid = int.tryParse(match[1]!);
+          } else if (plan.isEmpty) {
+            continue;
+          } else {
+            ownerPid = int.tryParse(plan);
+          }
+        } catch (_) {
+          _noteRustVideoOwnerFailure();
+          final match = _name.firstMatch(name);
+          if (match == null) continue;
+          ownerPid = int.tryParse(match[1]!);
+        }
         // POSIX fcntl locks are process-wide, not isolate/descriptor-wide.
         // Even opening/closing a second descriptor can release our own lock.
         // Skip this PID BEFORE opening the marker, including reused PIDs.
@@ -73,7 +100,19 @@ class AttachmentVideoDirectoryOwner {
           if (await marker.length() > 64) continue;
           await marker.setPosition(0);
           final contents = utf8.decode(await marker.read(64));
-          if (contents != 'hermes-video-v1:$ownerPid\n') continue;
+          bool markerOk;
+          try {
+            markerOk =
+                rust_video_owner.videoMarkerOkCode(
+                  contents: contents,
+                  ownerPid: '$ownerPid',
+                ) ==
+                1;
+          } catch (_) {
+            _noteRustVideoOwnerFailure();
+            markerOk = contents == 'hermes-video-v1:$ownerPid\n';
+          }
+          if (!markerOk) continue;
           await entity.delete(recursive: true);
         } on FileSystemException {
           // Busy owner, disappeared path, or rejected deletion: retain it.

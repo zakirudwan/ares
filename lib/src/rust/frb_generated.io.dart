@@ -80,6 +80,7 @@ import 'api/sse.dart';
 import 'api/tap_paste.dart';
 import 'api/toast_ledger.dart';
 import 'api/transcript.dart';
+import 'api/video_owner.dart';
 import 'api/video_playback.dart';
 import 'api/voice_stop.dart';
 import 'api/wake_voice.dart';
