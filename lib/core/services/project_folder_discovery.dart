@@ -1,3 +1,5 @@
+import '../../src/rust/api/discovery_search.dart' as rust_ds;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/hermes_project.dart';
 import 'connection_manager.dart';
 import 'projects_root_resolver.dart';
@@ -11,6 +13,10 @@ import 'remote_files_client.dart';
 /// and the dashboard here is shared with the live gateway.
 typedef RemoteDirectoryLister =
     Future<List<RemoteFileEntry>> Function(String path);
+
+void _ensureRustDs() {
+  RustLib.init().catchError((Object _) {});
+}
 
 /// Whether the connection could be asked for candidate folders at all.
 enum ProjectFolderDiscoveryStatus {
@@ -143,13 +149,20 @@ class DashboardProjectFolderDiscovery extends ProjectFolderDiscovery {
       // 404 here is the route, not the path: the stock `fs/list` answers 200
       // with an `error` field for an unreadable path, so an HTTP 404 means the
       // dashboard has no such route. 401/403 means we may not ask.
-      final unsupported = const {
-        401,
-        403,
-        404,
-        405,
-        501,
-      }.contains(error.statusCode);
+      bool unsupported;
+      try {
+        _ensureRustDs();
+        unsupported =
+            rust_ds.discoveryStatusCode(status: error.statusCode) == 1;
+      } catch (_) {
+        unsupported = const {
+          401,
+          403,
+          404,
+          405,
+          501,
+        }.contains(error.statusCode);
+      }
       return ProjectFolderDiscoveryResult(
         status: unsupported
             ? ProjectFolderDiscoveryStatus.unsupported
@@ -169,9 +182,33 @@ class DashboardProjectFolderDiscovery extends ProjectFolderDiscovery {
 
     final folders = <DiscoveredProjectFolder>[];
     for (final entry in entries) {
-      if (!entry.isDirectory) continue;
-      if (entry.name.isEmpty || entry.name.startsWith('.')) continue;
-      final path = entry.path.trim().isEmpty
+      bool keep;
+      try {
+        _ensureRustDs();
+        keep =
+            rust_ds.discoveryEntryCode(
+              isDirectory: entry.isDirectory,
+              name: entry.name,
+            ) ==
+            1;
+      } catch (_) {
+        keep =
+            entry.isDirectory &&
+            entry.name.isNotEmpty &&
+            !entry.name.startsWith('.');
+      }
+      if (!keep) continue;
+      String? path;
+      try {
+        _ensureRustDs();
+        final plan = rust_ds.discoveryPathPlan(
+          root: root,
+          name: entry.name,
+          entryPath: entry.path,
+        );
+        if (plan[0] == '1') path = plan[1];
+      } catch (_) {}
+      path ??= entry.path.trim().isEmpty
           ? '$root/${entry.name}'
           : entry.path.trim();
       final key = _normalize(path);
@@ -185,10 +222,25 @@ class DashboardProjectFolderDiscovery extends ProjectFolderDiscovery {
         ),
       );
     }
-    folders.sort(
-      (left, right) =>
-          left.name.toLowerCase().compareTo(right.name.toLowerCase()),
-    );
+    List<int>? order;
+    try {
+      _ensureRustDs();
+      final plan = rust_ds.discoverySortPlan(
+        names: [for (final folder in folders) folder.name],
+      );
+      if (plan.length == folders.length) order = plan;
+    } catch (_) {}
+    if (order != null) {
+      final sorted = [for (final i in order) folders[i]];
+      folders
+        ..clear()
+        ..addAll(sorted);
+    } else {
+      folders.sort(
+        (left, right) =>
+            left.name.toLowerCase().compareTo(right.name.toLowerCase()),
+      );
+    }
     return ProjectFolderDiscoveryResult(
       status: ProjectFolderDiscoveryStatus.ready,
       root: root,
@@ -204,6 +256,12 @@ class DashboardProjectFolderDiscovery extends ProjectFolderDiscovery {
   /// that is already a Project under another path.
   static String? _normalize(String? path) {
     if (path == null) return null;
+    try {
+      _ensureRustDs();
+      final plan = rust_ds.discoveryNormalizePlan(path: path);
+      if (plan[0] == '1') return plan[1];
+      if (plan[0] == '0') return null;
+    } catch (_) {}
     final trimmed = path.trim();
     if (trimmed.isEmpty) return null;
     return ProjectsRootResolver.trimTrailingSlash(trimmed);

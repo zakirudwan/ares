@@ -147,3 +147,4 @@ pub mod fallback_speed;
 pub mod hotkey_tray;
 pub mod audio_voice;
 pub mod capture_integration;
+pub mod discovery_search;
