@@ -11,16 +11,38 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/desktop_os.dart' as rust_desktop;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustDesktopInitStarted = false;
+
+void _noteRustDesktopFailure() {
+  if (!_rustDesktopInitStarted) {
+    _rustDesktopInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// True on the desktop runners (Windows, macOS, Linux). Android and iOS use
 /// the narrow-device alternatives (command palette takeover, share sheet).
-bool get isDesktopOs =>
-    !kIsWeb &&
-    switch (defaultTargetPlatform) {
-      TargetPlatform.linux ||
-      TargetPlatform.macOS ||
-      TargetPlatform.windows => true,
-      _ => false,
-    };
+bool get isDesktopOs {
+  try {
+    final code = rust_desktop.isDesktopOsCode(
+      isWeb: kIsWeb,
+      platformIndex: defaultTargetPlatform.index,
+    );
+    if (code >= 0) return code == 1;
+  } catch (_) {
+    _noteRustDesktopFailure();
+  }
+  return !kIsWeb &&
+      switch (defaultTargetPlatform) {
+        TargetPlatform.linux ||
+        TargetPlatform.macOS ||
+        TargetPlatform.windows => true,
+        _ => false,
+      };
+}
 
 /// Runner channels. Each is implemented by the primary window only.
 abstract final class DesktopOsChannels {
@@ -60,8 +82,19 @@ class DesktopOsPrefs {
 
   /// Closing the main window hides it to the tray. Only applies while the
   /// tray icon is on, so the window can always be brought back.
-  bool get closeToTray =>
-      trayEnabled && (_prefs.getBool(closeToTrayKey) ?? false);
+  bool get closeToTray {
+    final setting = _prefs.getBool(closeToTrayKey) ?? false;
+    try {
+      return rust_desktop.closeToTrayCode(
+            trayEnabled: trayEnabled,
+            closeSetting: setting,
+          ) ==
+          1;
+    } catch (_) {
+      _noteRustDesktopFailure();
+      return trayEnabled && setting;
+    }
+  }
 
   bool get closeToTraySetting => _prefs.getBool(closeToTrayKey) ?? false;
 

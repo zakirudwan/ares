@@ -79,3 +79,4 @@ pub mod receipt;
 pub mod generated_media;
 pub mod preview_barrier;
 pub mod screen_pane;
+pub mod desktop_os;

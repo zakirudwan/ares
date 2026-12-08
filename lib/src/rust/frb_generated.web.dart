@@ -29,6 +29,7 @@ import 'api/cron_schedule.dart';
 import 'api/deeplink.dart';
 import 'api/delegated_labels.dart';
 import 'api/delivered.dart';
+import 'api/desktop_os.dart';
 import 'api/embeds.dart';
 import 'api/emoji.dart';
 import 'api/fallback_entry.dart';
