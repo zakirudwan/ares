@@ -30,6 +30,17 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/history_quick.dart' as rust_quick;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustQuickInitStarted = false;
+
+void _rustQuickFallbackInit() {
+  if (_rustQuickInitStarted) return;
+  _rustQuickInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
 /// Where a chat sits in the Quick chat lifecycle. `null` from
 /// [QuickChatState.statusFor] means the chat was never a Quick chat.
 enum QuickChatStatus {
@@ -68,8 +79,20 @@ class QuickChatState {
 
   /// This chat's lifecycle state at [now], or null when it was never Quick.
   QuickChatStatus? statusFor(String sessionId, DateTime now) {
-    if (promoted.contains(sessionId)) return QuickChatStatus.promoted;
     final expiresAt = expiries[sessionId];
+    try {
+      final code = rust_quick.quickStatusCode(
+        promoted: promoted.contains(sessionId),
+        hasExpiry: expiresAt != null,
+        expiryMs: (expiresAt?.millisecondsSinceEpoch ?? 0).toDouble(),
+        nowMs: now.millisecondsSinceEpoch.toDouble(),
+      );
+      if (code >= 0) return QuickChatStatus.values[code];
+      if (code == -1) return null;
+    } catch (_) {
+      _rustQuickFallbackInit();
+    }
+    if (promoted.contains(sessionId)) return QuickChatStatus.promoted;
     if (expiresAt == null) return null;
     // The deadline itself has not passed yet.
     return now.isAfter(expiresAt)
@@ -160,8 +183,19 @@ class QuickChatStore {
     final id = _requireId(sessionId);
     return _serialized(() async {
       final state = await load();
-      if (state.promoted.contains(id)) return;
-      if (state.expiries.containsKey(id)) return;
+      var record =
+          !state.promoted.contains(id) && !state.expiries.containsKey(id);
+      try {
+        record =
+            rust_quick.quickRecordCode(
+              promoted: state.promoted.contains(id),
+              exists: state.expiries.containsKey(id),
+            ) ==
+            1;
+      } catch (_) {
+        _rustQuickFallbackInit();
+      }
+      if (!record) return;
       await _save(
         QuickChatState(
           expiries: {...state.expiries, id: expiresAt},
@@ -176,8 +210,19 @@ class QuickChatStore {
     final id = _requireId(sessionId);
     return _serialized(() async {
       final state = await load();
-      if (!state.expiries.containsKey(id)) return;
-      if (state.promoted.contains(id)) return;
+      var promote =
+          state.expiries.containsKey(id) && !state.promoted.contains(id);
+      try {
+        promote =
+            rust_quick.quickPromoteCode(
+              exists: state.expiries.containsKey(id),
+              promoted: state.promoted.contains(id),
+            ) ==
+            1;
+      } catch (_) {
+        _rustQuickFallbackInit();
+      }
+      if (!promote) return;
       await _save(
         QuickChatState(
           expiries: state.expiries,
@@ -198,8 +243,19 @@ class QuickChatStore {
     return _serialized(() async {
       final state = await load();
       bool keep(String id) {
-        if (liveSessionIds.contains(id)) return true;
         final expiresAt = state.expiries[id];
+        try {
+          final code = rust_quick.quickPruneKeepCode(
+            live: liveSessionIds.contains(id),
+            hasExpiry: expiresAt != null,
+            expiryMs: (expiresAt?.millisecondsSinceEpoch ?? 0).toDouble(),
+            nowMs: now.millisecondsSinceEpoch.toDouble(),
+          );
+          if (code >= 0) return code == 1;
+        } catch (_) {
+          _rustQuickFallbackInit();
+        }
+        if (liveSessionIds.contains(id)) return true;
         // A promoted record has no deadline of its own; it is kept until its
         // chat is gone, exactly like a live one.
         if (expiresAt == null) return false;
@@ -223,6 +279,17 @@ class QuickChatStore {
   }
 
   String _requireId(String sessionId) {
+    try {
+      final plan = rust_quick.quickRequireIdPlan(sessionId: sessionId);
+      if (plan.isNotEmpty && plan[0] == '1') return plan[1];
+      if (plan.isNotEmpty && plan[0] == '0') {
+        throw ArgumentError.value(sessionId, 'sessionId', 'must not be blank');
+      }
+    } on ArgumentError {
+      rethrow;
+    } catch (_) {
+      _rustQuickFallbackInit();
+    }
     final id = sessionId.trim();
     if (id.isEmpty) {
       throw ArgumentError.value(sessionId, 'sessionId', 'must not be blank');

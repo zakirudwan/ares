@@ -1,4 +1,14 @@
+import '../../src/rust/api/history_quick.dart' as rust_history;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../utils/chat_display_items.dart';
+
+bool _rustHistoryInitStarted = false;
+
+void _rustHistoryFallbackInit() {
+  if (_rustHistoryInitStarted) return;
+  _rustHistoryInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 typedef MessagePageFetcher =
     Future<List<Map<String, dynamic>>> Function(int offset);
@@ -29,6 +39,23 @@ class ChatHistoryWindow {
   static int? _rowId(Map<String, dynamic> row) {
     final id = row['id'];
     if (id is int) return id;
+    try {
+      final plan = rust_history.historyRowIdPlan(
+        isNum: id is num,
+        numValue: id is num ? id.toDouble() : 0,
+        text: id is num ? '' : (id?.toString() ?? ''),
+      );
+      if (plan.isNotEmpty && plan[0] == 1) return plan[1].toInt();
+      if (plan.isNotEmpty && plan[0] == 0) return null;
+    } catch (_) {
+      _rustHistoryFallbackInit();
+    }
+    return _rowIdDart(row);
+  }
+
+  static int? _rowIdDart(Map<String, dynamic> row) {
+    final id = row['id'];
+    if (id is int) return id;
     if (id is num && id.isFinite && id == id.truncate()) return id.toInt();
     return int.tryParse(id?.toString() ?? '');
   }
@@ -51,16 +78,44 @@ class ChatHistoryWindow {
     var hasMore = first.length == pageSize;
     // An owner seed can already offer a valid Load more cursor while the
     // route's first physical read still owes its bounded cold-open scan.
-    if (!_initialized || forceColdScan || needsContext?.call(first) == true) {
+    final needsFirst = needsContext?.call(first);
+    var scanGate = !_initialized || forceColdScan || needsFirst == true;
+    try {
+      scanGate =
+          rust_history.historyScanGateCode(
+            initialized: _initialized,
+            forceCold: forceColdScan,
+            needsContext: needsFirst == null ? -1 : (needsFirst ? 1 : 0),
+          ) ==
+          1;
+    } catch (_) {
+      _rustHistoryFallbackInit();
+    }
+    if (scanGate) {
       while (hasMore && pages.length < initialPageBudget) {
         if (shouldContinue != null && !shouldContinue()) break;
         final combined = pages.reversed.expand((page) => page).toList();
         final bubbles = buildChatDisplayItems(
           messages: combined,
         ).whereType<Map<String, dynamic>>();
-        if (bubbles.any((row) => row['role'] == 'user') &&
-            bubbles.any((row) => row['role'] == 'assistant') &&
-            needsContext?.call(combined) != true) {
+        final hasUser = bubbles.any((row) => row['role'] == 'user');
+        final hasAssistant = bubbles.any((row) => row['role'] == 'assistant');
+        final needsCombined = needsContext?.call(combined);
+        var stopScan = hasUser && hasAssistant && needsCombined != true;
+        try {
+          stopScan =
+              rust_history.historyScanStopCode(
+                hasUser: hasUser,
+                hasAssistant: hasAssistant,
+                needsContext: needsCombined == null
+                    ? -1
+                    : (needsCombined ? 1 : 0),
+              ) ==
+              1;
+        } catch (_) {
+          _rustHistoryFallbackInit();
+        }
+        if (stopScan) {
           break;
         }
         try {
@@ -92,28 +147,52 @@ class ChatHistoryWindow {
       // there, so the fresh page is the truth and the rows come back.
       _cut = null;
     }
-    final previousMax = rows
-        .map(_rowId)
-        .whereType<int>()
-        .fold<int>(0, (maximum, id) => id > maximum ? id : maximum);
-    if (!_initialized) {
-      _olderOffset = batch.rawCount;
-      hasOlder = batch.hasOlder;
-      _initialized = true;
-    } else {
-      final previousIds = rows.map(_rowId).whereType<int>().toSet();
-      final incomingIds = batch.rows.map(_rowId).whereType<int>().toSet();
-      if (incomingIds.isNotEmpty &&
-          previousIds.isNotEmpty &&
-          incomingIds.intersection(previousIds).isEmpty) {
-        // The latest page jumped past the previously loaded window. Restart
-        // the older scan at this page's boundary so Load more can fill the
-        // gap instead of skipping it with a stale OFFSET.
-        _olderOffset = batch.rawCount;
-      } else {
-        _olderOffset += incomingIds.where((id) => id > previousMax).length;
+    var cursorDone = false;
+    try {
+      final plan = rust_history.historyAcceptPlan(
+        initialized: _initialized,
+        olderOffset: _olderOffset.toDouble(),
+        rawCount: batch.rawCount.toDouble(),
+        batchHasOlder: batch.hasOlder,
+        wasHasOlder: hasOlder,
+        previousIds: [
+          for (final id in rows.map(_rowId).whereType<int>()) id.toDouble(),
+        ],
+        incomingIds: [
+          for (final id in batch.rows.map(_rowId).whereType<int>().toSet())
+            id.toDouble(),
+        ],
+      );
+      if (plan.length == 3) {
+        _olderOffset = plan[0].toInt();
+        hasOlder = plan[1] == 1;
+        _initialized = plan[2] == 1;
+        cursorDone = true;
       }
-      if (batch.hasOlder) hasOlder = true;
+    } catch (_) {
+      _rustHistoryFallbackInit();
+    }
+    if (!cursorDone) {
+      final previousMax = rows
+          .map(_rowId)
+          .whereType<int>()
+          .fold<int>(0, (maximum, id) => id > maximum ? id : maximum);
+      if (!_initialized) {
+        _olderOffset = batch.rawCount;
+        hasOlder = batch.hasOlder;
+        _initialized = true;
+      } else {
+        final previousIds = rows.map(_rowId).whereType<int>().toSet();
+        final incomingIds = batch.rows.map(_rowId).whereType<int>().toSet();
+        if (incomingIds.isNotEmpty &&
+            previousIds.isNotEmpty &&
+            incomingIds.intersection(previousIds).isEmpty) {
+          _olderOffset = batch.rawCount;
+        } else {
+          _olderOffset += incomingIds.where((id) => id > previousMax).length;
+        }
+        if (batch.hasOlder) hasOlder = true;
+      }
     }
     rows = _merge(rows, batch.rows);
   }
@@ -141,6 +220,17 @@ class ChatHistoryWindow {
     ({int from, int through}) cut,
   ) {
     final id = _rowId(row);
+    try {
+      final code = rust_history.historyArchivedCode(
+        hasId: id != null,
+        id: (id ?? 0).toDouble(),
+        from: cut.from.toDouble(),
+        through: cut.through.toDouble(),
+      );
+      if (code >= 0) return code == 1;
+    } catch (_) {
+      _rustHistoryFallbackInit();
+    }
     return id != null && id >= cut.from && id <= cut.through;
   }
 
@@ -150,6 +240,26 @@ class ChatHistoryWindow {
   /// back. [through] is the newest row the transcript had then. The next
   /// fresh latest page reconciles ([acceptRecent]).
   void applyRewind(int from, {int? through}) {
+    try {
+      final ids = [for (final row in rows) _rowId(row)];
+      final plan = rust_history.historyRewindPlan(
+        ids: [for (final id in ids) (id ?? 0).toDouble()],
+        has: [for (final id in ids) id != null],
+        from: from.toDouble(),
+        hasThrough: through != null,
+        through: (through ?? 0).toDouble(),
+        olderOffset: _olderOffset.toDouble(),
+      );
+      final sep = plan.indexOf(-1);
+      if (plan.length >= 3 && sep > 0) {
+        _cut = (from: from, through: plan[0].toInt());
+        rows = [for (var i = 1; i < sep; i++) rows[plan[i].toInt()]];
+        _olderOffset = plan[sep + 1].toInt();
+        return;
+      }
+    } catch (_) {
+      _rustHistoryFallbackInit();
+    }
     final newest = rows
         .map(_rowId)
         .whereType<int>()
@@ -172,6 +282,27 @@ class ChatHistoryWindow {
     List<Map<String, dynamic>> older,
     List<Map<String, dynamic>> newer,
   ) {
+    try {
+      final combined = [...older, ...newer];
+      final ids = [for (final row in combined) _rowId(row)];
+      final plan = rust_history.historyMergePlan(
+        ids: [for (final id in ids) (id ?? 0).toDouble()],
+        has: [for (final id in ids) id != null],
+        newerStart: older.length,
+        hasCut: _cut != null,
+        cutFrom: (_cut?.from ?? 0).toDouble(),
+        cutThrough: (_cut?.through ?? 0).toDouble(),
+      );
+      final sep = plan.indexOf(-1);
+      if (sep >= 0) {
+        return [
+          for (var i = 0; i < sep; i++) combined[plan[i]],
+          for (var i = sep + 1; i < plan.length; i++) combined[plan[i]],
+        ];
+      }
+    } catch (_) {
+      _rustHistoryFallbackInit();
+    }
     final cut = _cut;
     final byId = <int, Map<String, dynamic>>{};
     // Without a durable key, old latest-window rows cannot be reconciled.
