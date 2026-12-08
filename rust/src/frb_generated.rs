@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -602385631;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 954542781;
 
 // Section: executor
 
@@ -803,6 +803,58 @@ fn wire__crate__api__workspace__git_status_shown_impl(
         },
     )
 }
+fn wire__crate__api__home_digest__home_digest_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "home_digest_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_skip = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_has_ended = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_ended_at = <Vec<f64>>::sse_decode(&mut deserializer);
+            let api_last_active = <Vec<f64>>::sse_decode(&mut deserializer);
+            let api_started_at = <Vec<f64>>::sse_decode(&mut deserializer);
+            let api_attention = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_running = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_archived_set = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_continue_floor = <f64>::sse_decode(&mut deserializer);
+            let api_completed_floor = <f64>::sse_decode(&mut deserializer);
+            let api_section_limit = <i32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::home_digest::home_digest_plan(
+                    api_skip,
+                    api_has_ended,
+                    api_ended_at,
+                    api_last_active,
+                    api_started_at,
+                    api_attention,
+                    api_running,
+                    api_archived_set,
+                    api_continue_floor,
+                    api_completed_floor,
+                    api_section_limit,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__barge_echo__is_likely_echo_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1324,6 +1376,13 @@ impl SseDecode for bool {
     }
 }
 
+impl SseDecode for f64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_f64::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1357,6 +1416,18 @@ impl SseDecode for Vec<bool> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<bool>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<f64>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -1457,13 +1528,13 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        32 => wire__crate__api__redaction__redact_secrets_large_impl(
+        33 => wire__crate__api__redaction__redact_secrets_large_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        33 => wire__crate__api__image__sanitize_attachment_image_impl(
+        34 => wire__crate__api__image__sanitize_attachment_image_impl(
             port,
             ptr,
             rust_vec_len,
@@ -1521,39 +1592,40 @@ fn pde_ffi_dispatcher_sync_impl(
         20 => wire__crate__api__workspace__git_branch_ok_impl(ptr, rust_vec_len, data_len),
         21 => wire__crate__api__workspace__git_relative_ok_impl(ptr, rust_vec_len, data_len),
         22 => wire__crate__api__workspace__git_status_shown_impl(ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__barge_echo__is_likely_echo_impl(ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__workspace__is_safe_workspace_path_impl(ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__gateway_activity__latest_known_tool_activity_index_impl(
+        23 => wire__crate__api__home_digest__home_digest_plan_impl(ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__barge_echo__is_likely_echo_impl(ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__workspace__is_safe_workspace_path_impl(ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__gateway_activity__latest_known_tool_activity_index_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        26 => wire__crate__api__message_content__normalise_display_text_impl(
+        27 => wire__crate__api__message_content__normalise_display_text_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        27 => {
+        28 => {
             wire__crate__api__workspace__normalize_workspace_cwd_impl(ptr, rust_vec_len, data_len)
         }
-        28 => wire__crate__api__deeplink__parse_hermes_deep_link_impl(ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__mermaid__parse_mermaid_impl(ptr, rust_vec_len, data_len),
-        30 => {
+        29 => wire__crate__api__deeplink__parse_hermes_deep_link_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__mermaid__parse_mermaid_impl(ptr, rust_vec_len, data_len),
+        31 => {
             wire__crate__api__delivered__protect_lazy_quote_links_impl(ptr, rust_vec_len, data_len)
         }
-        31 => {
+        32 => {
             wire__crate__api__slash__rank_local_slash_suggestions_impl(ptr, rust_vec_len, data_len)
         }
-        34 => wire__crate__api__speech__sanitize_text_for_speech_impl(ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__message_content__strip_tool_result_text_impl(
+        35 => wire__crate__api__speech__sanitize_text_for_speech_impl(ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__message_content__strip_tool_result_text_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        36 => {
+        37 => {
             wire__crate__api__chat_timeline__timeline_bound_plan_impl(ptr, rust_vec_len, data_len)
         }
-        37 => wire__crate__api__gateway_activity__tool_activity_update_index_impl(
+        38 => wire__crate__api__gateway_activity__tool_activity_update_index_impl(
             ptr,
             rust_vec_len,
             data_len,
@@ -1575,6 +1647,13 @@ impl SseEncode for bool {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_u8(self as _).unwrap();
+    }
+}
+
+impl SseEncode for f64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_f64::<NativeEndian>(self).unwrap();
     }
 }
 
@@ -1608,6 +1687,16 @@ impl SseEncode for Vec<bool> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <bool>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <f64>::sse_encode(item, serializer);
         }
     }
 }

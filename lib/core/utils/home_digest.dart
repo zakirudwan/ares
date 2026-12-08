@@ -19,6 +19,11 @@ import 'package:hermes_android/core/l10n/l10n.dart';
 import '../models/session.dart';
 import '../theme/hermes_theme.dart';
 
+import '../../src/rust/api/home_digest.dart' as rust_home_digest;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustHomeDigestInitStarted = false;
+
 /// A Home section, declared in descending attention rank.
 enum HomeSectionKind {
   /// Hermes cannot continue without the user: approval, clarification,
@@ -166,12 +171,49 @@ HomeDigest buildHomeDigest({
   final continueFloor = nowSeconds - continueWindow.inMilliseconds / 1000.0;
   final completedFloor = nowSeconds - completedWindow.inMilliseconds / 1000.0;
 
+  final sessionList = sessions.toList();
+  // Large lists rank in one Rust batch call; Dart rebuilds the items and
+  // labels. An empty plan (tie/non-finite) or native failure falls back
+  // to the Dart original below.
+  if (sessionList.length >= 32) {
+    try {
+      final plan = rust_home_digest.homeDigestPlan(
+        skip: [
+          for (final s in sessionList) s.archived || s.isUntitledCronShell,
+        ],
+        hasEnded: [for (final s in sessionList) s.endedAt != null],
+        endedAt: [for (final s in sessionList) s.endedAt ?? 0],
+        lastActive: [for (final s in sessionList) s.lastActive],
+        startedAt: [for (final s in sessionList) s.startedAt],
+        attention: [for (final s in sessionList) attention.containsKey(s.id)],
+        running: [for (final s in sessionList) running.contains(s.id)],
+        archivedSet: [for (final s in sessionList) archived.contains(s.id)],
+        continueFloor: continueFloor,
+        completedFloor: completedFloor,
+        sectionLimit: sectionLimit,
+      );
+      final digest = _digestFromRustPlan(
+        [for (final value in plan) value.toInt()],
+        sessionList,
+        nowSeconds: nowSeconds,
+        attention: attention,
+        projectNames: projectNames,
+      );
+      if (digest != null) return digest;
+    } catch (_) {
+      if (!_rustHomeDigestInitStarted) {
+        _rustHomeDigestInitStarted = true;
+        RustLib.init().catchError((_) {});
+      }
+    }
+  }
+
   final buckets = <HomeSectionKind, List<HomeItem>>{
     for (final kind in HomeSectionKind.values) kind: <HomeItem>[],
   };
   var blockedCount = 0;
 
-  for (final session in sessions) {
+  for (final session in sessionList) {
     // Explicit server archiving is a deliberate user choice, unlike local
     // Quick Chat expiry (which still exempts blocked/running work below).
     if (session.archived || session.isUntitledCronShell) continue;
@@ -260,5 +302,71 @@ HomeDigest buildHomeDigest({
   return HomeDigest(
     sections: List.unmodifiable(sections),
     blockedCount: blockedCount,
+  );
+}
+
+/// Rebuilds a digest from the Rust ranking plan, or null when the plan
+/// is empty/malformed so the caller falls back to the Dart original.
+HomeDigest? _digestFromRustPlan(
+  List<int> plan,
+  List<Session> sessionList, {
+  required double nowSeconds,
+  required Map<String, String> attention,
+  required Map<String, String> projectNames,
+}) {
+  if (plan.length < 9) return null;
+  var cursor = 1;
+  final sections = <HomeSection>[];
+  for (final kind in HomeSectionKind.values) {
+    if (cursor + 1 >= plan.length) return null;
+    final total = plan[cursor++];
+    final shown = plan[cursor++];
+    if (total < 0 || shown < 0 || shown > total) return null;
+    if (cursor + shown > plan.length) return null;
+    final items = <HomeItem>[];
+    for (var i = 0; i < shown; i++) {
+      final index = plan[cursor++];
+      if (index < 0 || index >= sessionList.length) return null;
+      final session = sessionList[index];
+      final activityAt =
+          session.endedAt ??
+          (session.lastActive > 0 ? session.lastActive : session.startedAt);
+      items.add(
+        HomeItem(
+          session: session,
+          status: switch (kind) {
+            HomeSectionKind.needsYou => HermesStatus.blocked,
+            HomeSectionKind.running => HermesStatus.running,
+            HomeSectionKind.continueWorking => HermesStatus.idle,
+            HomeSectionKind.completedRecently => HermesStatus.completed,
+          },
+          activityAt: activityAt,
+          recentlyActive:
+              kind == HomeSectionKind.continueWorking &&
+              activityAt <= nowSeconds &&
+              activityAt >=
+                  nowSeconds -
+                      kHomeRecentlyActiveWindow.inMilliseconds / 1000.0,
+          attentionLabel: kind == HomeSectionKind.needsYou
+              ? attention[session.id]
+              : null,
+          projectName: projectNames[session.id],
+        ),
+      );
+    }
+    if (total > 0) {
+      sections.add(
+        HomeSection(
+          kind: kind,
+          items: List.unmodifiable(items),
+          totalCount: total,
+        ),
+      );
+    }
+  }
+  if (cursor != plan.length) return null;
+  return HomeDigest(
+    sections: List.unmodifiable(sections),
+    blockedCount: plan[0],
   );
 }

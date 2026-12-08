@@ -20,3 +20,4 @@ pub mod barge_echo;
 pub mod activity;
 pub mod gateway_activity;
 pub mod chat_timeline;
+pub mod home_digest;

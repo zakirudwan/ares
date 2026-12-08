@@ -88,3 +88,19 @@ pub fn bench_strip_tool_result_text(text: String) -> String {
 pub fn bench_is_likely_echo(transcript: String, spoken: String) -> Option<bool> {
     api::barge_echo::is_likely_echo(transcript, spoken)
 }
+
+pub fn bench_home_digest_plan(n: usize) -> Vec<i64> {
+    api::home_digest::home_digest_plan(
+        vec![false; n],
+        (0..n).map(|i| i % 4 == 3).collect(),
+        (0..n).map(|i| 900.0 + i as f64).collect(),
+        (0..n).map(|i| 800.0 + i as f64).collect(),
+        vec![0.0; n],
+        (0..n).map(|i| i % 17 == 0).collect(),
+        (0..n).map(|i| i % 13 == 0).collect(),
+        vec![false; n],
+        500.0,
+        500.0,
+        5,
+    )
+}
