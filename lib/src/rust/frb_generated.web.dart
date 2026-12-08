@@ -98,6 +98,7 @@ import 'api/video_playback.dart';
 import 'api/voice_legal.dart';
 import 'api/voice_stop.dart';
 import 'api/wake_voice.dart';
+import 'api/whats_new.dart';
 import 'api/workspace.dart';
 import 'api/ws.dart';
 import 'dart:async';

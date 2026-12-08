@@ -95,6 +95,7 @@ import 'api/video_playback.dart';
 import 'api/voice_legal.dart';
 import 'api/voice_stop.dart';
 import 'api/wake_voice.dart';
+import 'api/whats_new.dart';
 import 'api/workspace.dart';
 import 'api/ws.dart';
 import 'dart:async';
@@ -157,7 +158,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1495864672;
+  int get rustContentHash => -1389789713;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -1537,6 +1538,16 @@ abstract class RustLibApi extends BaseApi {
   });
 
   String? crateApiWakeVoiceWakeProfileKeyPlan({required String name});
+
+  Int32List crateApiWhatsNewWhatsNewPendingPlan({
+    required List<String> versions,
+    required List<int> itemCounts,
+    required List<int> itemPlatformMasks,
+    required bool hasSavedConnections,
+    required bool seenPresent,
+    required String seen,
+    required int targetIndex,
+  });
 
   String? crateApiWsWsCanonicalJson({required String valueJson});
 
@@ -11482,6 +11493,66 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Int32List crateApiWhatsNewWhatsNewPendingPlan({
+    required List<String> versions,
+    required List<int> itemCounts,
+    required List<int> itemPlatformMasks,
+    required bool hasSavedConnections,
+    required bool seenPresent,
+    required String seen,
+    required int targetIndex,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_String(versions, serializer);
+          sse_encode_list_prim_i_32_loose(itemCounts, serializer);
+          sse_encode_list_prim_i_32_loose(itemPlatformMasks, serializer);
+          sse_encode_bool(hasSavedConnections, serializer);
+          sse_encode_bool(seenPresent, serializer);
+          sse_encode_String(seen, serializer);
+          sse_encode_i_32(targetIndex, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 286,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_i_32_strict,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWhatsNewWhatsNewPendingPlanConstMeta,
+        argValues: [
+          versions,
+          itemCounts,
+          itemPlatformMasks,
+          hasSavedConnections,
+          seenPresent,
+          seen,
+          targetIndex,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWhatsNewWhatsNewPendingPlanConstMeta =>
+      const TaskConstMeta(
+        debugName: "whats_new_pending_plan",
+        argNames: [
+          "versions",
+          "itemCounts",
+          "itemPlatformMasks",
+          "hasSavedConnections",
+          "seenPresent",
+          "seen",
+          "targetIndex",
+        ],
+      );
+
+  @override
   String? crateApiWsWsCanonicalJson({required String valueJson}) {
     return handler.executeSync(
       SyncTask(
@@ -11491,7 +11562,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 286,
+            funcId: 287,
           )!;
         },
         codec: SseCodec(
@@ -11521,7 +11592,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 287,
+            funcId: 288,
           )!;
         },
         codec: SseCodec(

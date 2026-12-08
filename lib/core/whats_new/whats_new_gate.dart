@@ -5,8 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/whats_new.dart' as rust_whats_new;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import 'release_notes.dart';
+
+bool _rustWhatsNewInitStarted = false;
 
 /// The newest release whose notes this install has been shown.
 const whatsNewSeenVersionKey = 'whats_new_seen_version';
@@ -19,6 +23,53 @@ const _savedConnectionsKey = 'saved_connections';
 /// show. An install that never recorded a version (it updated from a build
 /// without this screen) gets every entry in [notes].
 List<ReleaseNote> pendingReleaseNotes(
+  SharedPreferences prefs, {
+  List<ReleaseNote> notes = releaseNotes,
+  TargetPlatform? platform,
+}) {
+  final seen = prefs.getString(whatsNewSeenVersionKey);
+  final target = platform ?? defaultTargetPlatform;
+  try {
+    final plan = rust_whats_new.whatsNewPendingPlan(
+      versions: [for (final note in notes) note.version],
+      itemCounts: [for (final note in notes) note.items.length],
+      itemPlatformMasks: [
+        for (final note in notes)
+          for (final item in note.items)
+            item.platforms == null
+                ? -1
+                : item.platforms!.fold(0, (mask, p) => mask | (1 << p.index)),
+      ],
+      hasSavedConnections: prefs.containsKey(_savedConnectionsKey),
+      seenPresent: seen != null,
+      seen: seen ?? '',
+      targetIndex: target.index,
+    );
+    if (plan.isEmpty || plan.first >= 0) {
+      final pending = <ReleaseNote>[];
+      var i = 0;
+      while (i < plan.length) {
+        final note = notes[plan[i]];
+        final count = plan[i + 1];
+        pending.add(
+          ReleaseNote(note.version, [
+            for (var j = 0; j < count; j++) note.items[plan[i + 2 + j]],
+          ]),
+        );
+        i += 2 + count;
+      }
+      if (i == plan.length) return pending;
+    }
+  } catch (_) {
+    if (!_rustWhatsNewInitStarted) {
+      _rustWhatsNewInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+  }
+  return _pendingReleaseNotesDart(prefs, notes: notes, platform: platform);
+}
+
+List<ReleaseNote> _pendingReleaseNotesDart(
   SharedPreferences prefs, {
   List<ReleaseNote> notes = releaseNotes,
   TargetPlatform? platform,

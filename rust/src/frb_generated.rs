@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1495864672;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1389789713;
 
 // Section: executor
 
@@ -9971,6 +9971,50 @@ fn wire__crate__api__wake_voice__wake_profile_key_plan_impl(
         },
     )
 }
+fn wire__crate__api__whats_new__whats_new_pending_plan_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "whats_new_pending_plan",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_versions = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_item_counts = <Vec<i32>>::sse_decode(&mut deserializer);
+            let api_item_platform_masks = <Vec<i32>>::sse_decode(&mut deserializer);
+            let api_has_saved_connections = <bool>::sse_decode(&mut deserializer);
+            let api_seen_present = <bool>::sse_decode(&mut deserializer);
+            let api_seen = <String>::sse_decode(&mut deserializer);
+            let api_target_index = <i32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::whats_new::whats_new_pending_plan(
+                    api_versions,
+                    api_item_counts,
+                    api_item_platform_masks,
+                    api_has_saved_connections,
+                    api_seen_present,
+                    api_seen,
+                    api_target_index,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__ws__ws_canonical_json_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -11105,8 +11149,11 @@ fn pde_ffi_dispatcher_sync_impl(
         285 => {
             wire__crate__api__wake_voice__wake_profile_key_plan_impl(ptr, rust_vec_len, data_len)
         }
-        286 => wire__crate__api__ws__ws_canonical_json_impl(ptr, rust_vec_len, data_len),
-        287 => wire__crate__api__ws__ws_rejected_submission_id_impl(ptr, rust_vec_len, data_len),
+        286 => {
+            wire__crate__api__whats_new__whats_new_pending_plan_impl(ptr, rust_vec_len, data_len)
+        }
+        287 => wire__crate__api__ws__ws_canonical_json_impl(ptr, rust_vec_len, data_len),
+        288 => wire__crate__api__ws__ws_rejected_submission_id_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
