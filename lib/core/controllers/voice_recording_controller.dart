@@ -4,6 +4,17 @@ import 'package:flutter/foundation.dart';
 
 import '../services/local_voice_recorder.dart';
 import '../services/recording_screen_awake.dart';
+import '../../src/rust/api/slash_voice.dart' as rust_sv;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int? _sv(int Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
 
 enum VoiceRecordingFailure {
   microphonePermission,
@@ -38,7 +49,18 @@ class VoiceRecordingController extends ChangeNotifier {
   Duration _savedDuration = Duration.zero;
   Duration get elapsed => _savedDuration + _clock.elapsed;
   void _notify() {
-    _screenAwake.setEnabled(recording && !busy && !_backgrounded && !_disposed);
+    _screenAwake.setEnabled(
+      (_sv(
+                () => rust_sv.voiceAwakeCode(
+                  recording: recording,
+                  busy: busy,
+                  backgrounded: _backgrounded,
+                  disposed: _disposed,
+                ),
+              ) ??
+              ((recording && !busy && !_backgrounded && !_disposed) ? 1 : 0)) ==
+          1,
+    );
     if (!_disposed) notifyListeners();
   }
 
@@ -54,7 +76,21 @@ class VoiceRecordingController extends ChangeNotifier {
 
   Future<void> start() async {
     await ready;
-    if (_disposed || _backgrounded || busy || recording || hasDraft) return;
+    if ((_sv(
+              () => rust_sv.voiceStartCode(
+                disposed: _disposed,
+                backgrounded: _backgrounded,
+                busy: busy,
+                recording: recording,
+                hasDraft: hasDraft,
+              ),
+            ) ??
+            ((!_disposed && !_backgrounded && !busy && !recording && !hasDraft)
+                ? 1
+                : 0)) !=
+        1) {
+      return;
+    }
     busy = true;
     error = null;
     _notify();
@@ -75,7 +111,13 @@ class VoiceRecordingController extends ChangeNotifier {
         ..reset()
         ..start();
       _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (elapsed >= const Duration(minutes: 10)) {
+        if ((_sv(
+                  () => rust_sv.voiceTickCode(
+                    elapsedMs: elapsed.inMicroseconds / 1000,
+                  ),
+                ) ??
+                (elapsed >= const Duration(minutes: 10) ? 1 : 0)) ==
+            1) {
           unawaited(stop());
         } else {
           _notify();
@@ -90,7 +132,11 @@ class VoiceRecordingController extends ChangeNotifier {
   }
 
   Future<void> stop() async {
-    if (!recording || busy) return;
+    if ((_sv(() => rust_sv.voiceStopCode(recording: recording, busy: busy)) ??
+            ((recording && !busy) ? 1 : 0)) !=
+        1) {
+      return;
+    }
     busy = true;
     _timer?.cancel();
     _clock.stop();
@@ -113,8 +159,24 @@ class VoiceRecordingController extends ChangeNotifier {
 
   Future<void> resumeRecording() async {
     await ready;
-    if (_disposed || _backgrounded || busy || recording || !hasDraft) return;
-    if (elapsed >= const Duration(minutes: 10)) {
+    final resume =
+        _sv(
+          () => rust_sv.voiceResumeCode(
+            disposed: _disposed,
+            backgrounded: _backgrounded,
+            busy: busy,
+            recording: recording,
+            hasDraft: hasDraft,
+            elapsedMs: elapsed.inMicroseconds / 1000,
+          ),
+        ) ??
+        ((_disposed || _backgrounded || busy || recording || !hasDraft)
+            ? 0
+            : elapsed >= const Duration(minutes: 10)
+            ? 1
+            : 2);
+    if (resume == 0) return;
+    if (resume == 1) {
       error = VoiceRecordingFailure.durationLimit;
       _notify();
       return;
@@ -141,7 +203,13 @@ class VoiceRecordingController extends ChangeNotifier {
         ..start();
       recording = true;
       _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (elapsed >= const Duration(minutes: 10)) {
+        if ((_sv(
+                  () => rust_sv.voiceTickCode(
+                    elapsedMs: elapsed.inMicroseconds / 1000,
+                  ),
+                ) ??
+                (elapsed >= const Duration(minutes: 10) ? 1 : 0)) ==
+            1) {
           unawaited(stop());
         } else {
           _notify();
@@ -156,9 +224,23 @@ class VoiceRecordingController extends ChangeNotifier {
   }
 
   Future<void> togglePlayback() async {
-    if (!hasDraft || busy || recording) return;
+    final play =
+        _sv(
+          () => rust_sv.voicePlayCode(
+            hasDraft: hasDraft,
+            busy: busy,
+            recording: recording,
+            playing: playing,
+          ),
+        ) ??
+        ((!hasDraft || busy || recording)
+            ? 0
+            : playing
+            ? 1
+            : 2);
+    if (play == 0) return;
     try {
-      if (playing) {
+      if (play == 1) {
         await recorder.pause();
         playing = false;
       } else {
@@ -176,7 +258,10 @@ class VoiceRecordingController extends ChangeNotifier {
   }
 
   Future<void> discard() async {
-    if (busy) return;
+    if ((_sv(() => rust_sv.voiceDiscardCode(busy: busy)) ?? (busy ? 0 : 1)) !=
+        1) {
+      return;
+    }
     busy = true;
     _timer?.cancel();
     _clock.stop();
@@ -198,7 +283,18 @@ class VoiceRecordingController extends ChangeNotifier {
   Future<void> send({
     required Future<void> Function(String, VoidCallback) submit,
   }) async {
-    if (!hasDraft || busy || recording || _disposed) return;
+    if ((_sv(
+              () => rust_sv.voiceSendCode(
+                hasDraft: hasDraft,
+                busy: busy,
+                recording: recording,
+                disposed: _disposed,
+              ),
+            ) ??
+            ((hasDraft && !busy && !recording && !_disposed) ? 1 : 0)) !=
+        1) {
+      return;
+    }
     busy = true;
     error = null;
     _notify();
@@ -211,7 +307,17 @@ class VoiceRecordingController extends ChangeNotifier {
       final path = await recorder.prepareForSend();
       if (_disposed) return;
       await submit(path, () {
-        if (accepted || _disposed || !acceptingReceipt) return;
+        if ((_sv(
+                  () => rust_sv.voiceReceiptCode(
+                    accepted: accepted,
+                    disposed: _disposed,
+                    accepting: acceptingReceipt,
+                  ),
+                ) ??
+                ((!accepted && !_disposed && acceptingReceipt) ? 1 : 0)) !=
+            1) {
+          return;
+        }
         accepted = true;
         cleanup = recorder.discard().catchError((Object _) {});
         hasDraft = false;

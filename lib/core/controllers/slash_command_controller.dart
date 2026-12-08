@@ -3,6 +3,17 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/slash_command.dart';
+import '../../src/rust/api/slash_voice.dart' as rust_sv;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+T? _sv<T>(T Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
 
 /// Returns the command token when [text] is a single leading slash token.
 ///
@@ -10,6 +21,10 @@ import '../models/slash_command.dart';
 /// slash anywhere else is a normal message, so the dropdown never intercepts
 /// prose or URLs and only shows while the first token is being typed.
 String? slashCommandQuery(String text) {
+  final plan = _sv(() => rust_sv.slashQueryPlan(text: text));
+  if (plan != null && plan.first != '-1') {
+    return plan.first == '1' ? plan[1] : null;
+  }
   if (!text.startsWith('/')) return null;
   if (text.length > 1 && text.contains(RegExp(r'\s'))) return null;
   return text.substring(1);
@@ -21,10 +36,20 @@ String? slashCommandQuery(String text) {
 /// (`/title My chat`, `/yolo on`), so only the leading whitespace-delimited
 /// token decides whether the line is a command. A lone `/` is not one.
 String? slashCommandName(String text) {
+  final plan = _sv(() => rust_sv.slashNamePlan(text: text));
+  if (plan != null && plan.first != '-1') {
+    return plan.first == '1' ? plan[1] : null;
+  }
   if (!text.startsWith('/')) return null;
   final token = text.split(RegExp(r'\s')).first;
   final name = token.substring(1);
   return name.isEmpty ? null : name;
+}
+
+String _bareName(String name) {
+  final plan = _sv(() => rust_sv.slashBarePlan(name: name));
+  if (plan != null && plan.first == '1') return plan[1];
+  return name.trim().replaceFirst(RegExp(r'^/+'), '').toLowerCase();
 }
 
 /// Owns slash-command trigger detection, the per-connection catalogue cache
@@ -57,7 +82,7 @@ class SlashCommandController extends ChangeNotifier {
   List<SlashCommand> get _local => localCommands?.call() ?? const [];
 
   bool _isLocal(String name) {
-    final bare = name.trim().replaceFirst(RegExp(r'^/+'), '').toLowerCase();
+    final bare = _bareName(name);
     return _local.any((command) => command.name.toLowerCase() == bare);
   }
 
@@ -93,10 +118,29 @@ class SlashCommandController extends ChangeNotifier {
 
   /// Whether the dropdown should be visible for the current draft. Local
   /// commands keep it usable when the catalogue cannot load.
-  bool get isOpen => _open && (_catalogError == null || _local.isNotEmpty);
+  bool get isOpen =>
+      (_sv(
+            () => rust_sv.slashOpenCode(
+              open: _open,
+              hasError: _catalogError != null,
+              localEmpty: _local.isEmpty,
+            ),
+          ) ??
+          ((_open && (_catalogError == null || _local.isNotEmpty)) ? 1 : 0)) ==
+      1;
 
   bool get catalogLoaded =>
-      _catalog != null || (_catalogError != null && _local.isNotEmpty);
+      (_sv(
+            () => rust_sv.slashLoadedCode(
+              hasCatalog: _catalog != null,
+              hasError: _catalogError != null,
+              localEmpty: _local.isEmpty,
+            ),
+          ) ??
+          ((_catalog != null || (_catalogError != null && _local.isNotEmpty))
+              ? 1
+              : 0)) ==
+      1;
 
   /// The loaded catalogue (read-only), or null before it loads.
   SlashCommandCatalog? get catalog => _catalog;
@@ -121,6 +165,18 @@ class SlashCommandController extends ChangeNotifier {
       for (final command in _local)
         if (catalog == null || !catalog.containsName(command.name)) command,
     ];
+    final indices = _sv(
+      () => rust_sv.slashMatchesIndices(
+        names: [for (final command in visible) command.name],
+        query: _query,
+        limit: limit,
+      ),
+    );
+    if (indices != null && !(indices.length == 1 && indices.first == -1)) {
+      return List<SlashCommand>.unmodifiable([
+        for (final i in indices) visible[i],
+      ]);
+    }
     if (query.isEmpty) {
       return List<SlashCommand>.unmodifiable(visible.take(limit));
     }
@@ -147,10 +203,19 @@ class SlashCommandController extends ChangeNotifier {
       close();
       return false;
     }
-    final opening = !_open || _query != query;
+    final update =
+        _sv(
+          () => rust_sv.slashUpdateCode(
+            hasQuery: true,
+            open: _open,
+            sameQuery: _query == query,
+            hasCatalog: _catalog != null,
+          ),
+        ) ??
+        ((!_open || _query != query || _catalog == null) ? 2 : 1);
     _open = true;
     _query = query;
-    if (opening || _catalog == null) {
+    if (update == 2) {
       unawaited(ensureCatalog());
     }
     _notify();
@@ -162,11 +227,28 @@ class SlashCommandController extends ChangeNotifier {
   /// until the next explicit invalidation (connection change) and never
   /// retried per keystroke.
   Future<bool> ensureCatalog() {
-    if (_disposed) return Future<bool>.value(false);
-    if (_catalog != null) return Future<bool>.value(true);
-    if (_catalogError != null) return Future<bool>.value(false);
+    final code =
+        _sv(
+          () => rust_sv.slashEnsureCode(
+            disposed: _disposed,
+            hasCatalog: _catalog != null,
+            hasError: _catalogError != null,
+            hasFlight: _flight != null,
+          ),
+        ) ??
+        (_disposed
+            ? 0
+            : _catalog != null
+            ? 1
+            : _catalogError != null
+            ? 0
+            : _flight != null
+            ? 2
+            : 3);
+    if (code == 0) return Future<bool>.value(false);
+    if (code == 1) return Future<bool>.value(true);
     final flight = _flight;
-    if (flight != null) return flight;
+    if (code == 2 && flight != null) return flight;
     final generation = _generation;
     final started = _load(generation);
     _flight = started;
@@ -202,7 +284,7 @@ class SlashCommandController extends ChangeNotifier {
     if (_isLocal(name)) return true;
     final catalog = _catalog;
     if (catalog != null) return catalog.canExecute(name);
-    final bare = name.trim().replaceFirst(RegExp(r'^/+'), '').toLowerCase();
+    final bare = _bareName(name);
     return bare.isNotEmpty && kSlashExecutableCommands.contains(bare);
   }
 
@@ -211,9 +293,12 @@ class SlashCommandController extends ChangeNotifier {
   void markRefused(String name) {
     final catalog = _catalog;
     if (_disposed) return;
+    final refused = _sv(() => rust_sv.slashRefusedPlan(name: name));
     _refusals.mark(
       catalog?.canonicalName(name) ??
-          name.replaceFirst(RegExp(r'^/+'), '').toLowerCase(),
+          ((refused != null && refused.first == '1')
+              ? refused[1]
+              : name.replaceFirst(RegExp(r'^/+'), '').toLowerCase()),
     );
   }
 
