@@ -16,6 +16,7 @@ import 'api/gateway_bounded.dart';
 import 'api/history.dart';
 import 'api/home_digest.dart';
 import 'api/image.dart';
+import 'api/journal.dart';
 import 'api/legacy.dart';
 import 'api/media.dart';
 import 'api/mermaid.dart';

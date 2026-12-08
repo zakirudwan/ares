@@ -3,8 +3,19 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../src/rust/api/journal.dart' as rust_journal;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/gateway_turn_contract.dart';
 import 'gateway_turn_recovery.dart';
+
+bool _rustJournalInitStarted = false;
+
+void _noteRustJournalFailure() {
+  if (!_rustJournalInitStarted) {
+    _rustJournalInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 abstract interface class GatewayTurnJournalStore {
   Future<String?> read();
@@ -709,16 +720,14 @@ class GatewayTurnJournal {
       // is intentional backpressure.
       bool lastResortEvictable(GatewayTurnJournalEntry entry) =>
           entry.failure != null ||
-          nowMs - entry.updatedAtEpochMs >
-              activeRetention.inMilliseconds;
+          nowMs - entry.updatedAtEpochMs > activeRetention.inMilliseconds;
       final evictable = [...removable];
       if (evictable.length < removeCount) {
         final stale =
             data.entries
                 .where(
                   (entry) =>
-                      !evictable.contains(entry) &&
-                      lastResortEvictable(entry),
+                      !evictable.contains(entry) && lastResortEvictable(entry),
                 )
                 .toList()
               ..sort(
@@ -903,7 +912,19 @@ String _journalScopeIdentity(
   String connectionId,
   String endpointDigest,
   String localSessionId,
-) => jsonEncode(<String>[connectionId, endpointDigest, localSessionId]);
+) {
+  try {
+    final identity = rust_journal.journalScopeIdentity(
+      connectionId: connectionId,
+      endpointDigest: endpointDigest,
+      localSessionId: localSessionId,
+    );
+    if (identity != null) return identity;
+  } catch (_) {
+    _noteRustJournalFailure();
+  }
+  return jsonEncode(<String>[connectionId, endpointDigest, localSessionId]);
+}
 
 void _validateEntryUpdate(
   GatewayTurnJournalEntry previous,
@@ -967,6 +988,21 @@ bool _journalTransitionAllowed(
   GatewayRecoveryTurnStatus from,
   GatewayRecoveryTurnStatus to,
 ) {
+  try {
+    return rust_journal.journalTransitionAllowed(
+      from: from.wireValue,
+      to: to.wireValue,
+    );
+  } catch (_) {
+    _noteRustJournalFailure();
+  }
+  return _journalTransitionAllowedDart(from, to);
+}
+
+bool _journalTransitionAllowedDart(
+  GatewayRecoveryTurnStatus from,
+  GatewayRecoveryTurnStatus to,
+) {
   if (from == to) return true;
   if (from.isTerminal) return false;
   if (to.isTerminal) return true;
@@ -984,6 +1020,12 @@ bool _journalTransitionAllowed(
 }
 
 bool _boundedIdentity(String value) {
+  try {
+    final ok = rust_journal.journalBoundedIdentity(value: value);
+    if (ok != null) return ok;
+  } catch (_) {
+    _noteRustJournalFailure();
+  }
   return value.isNotEmpty &&
       value.length <= 256 &&
       value.trim() == value &&
@@ -991,15 +1033,37 @@ bool _boundedIdentity(String value) {
 }
 
 bool _boundedReference(String value) {
+  try {
+    final ok = rust_journal.journalBoundedReference(value: value);
+    if (ok != null) return ok;
+  } catch (_) {
+    _noteRustJournalFailure();
+  }
   return value.isNotEmpty &&
       value.length <= 1024 &&
       value.trim() == value &&
       !value.codeUnits.any((unit) => unit < 32);
 }
 
-bool _lowerHexDigest(String value) => RegExp(r'^[0-9a-f]{64}$').hasMatch(value);
+bool _lowerHexDigest(String value) {
+  try {
+    return rust_journal.journalLowerHexDigest(value: value);
+  } catch (_) {
+    _noteRustJournalFailure();
+  }
+  return RegExp(r'^[0-9a-f]{64}$').hasMatch(value);
+}
 
 bool _canonicalUuid(String value) {
+  try {
+    return rust_journal.journalCanonicalUuid(value: value);
+  } catch (_) {
+    _noteRustJournalFailure();
+  }
+  return _canonicalUuidDart(value);
+}
+
+bool _canonicalUuidDart(String value) {
   return value != '00000000-0000-0000-0000-000000000000' &&
       RegExp(
         r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
@@ -1015,6 +1079,15 @@ GatewayTurnRecoveryFailure? _recoveryFailureFromWire(Object? value) {
 }
 
 bool _hasLegacySchema(String? encoded) {
+  try {
+    return rust_journal.journalHasLegacySchema(encoded: encoded);
+  } catch (_) {
+    _noteRustJournalFailure();
+  }
+  return _hasLegacySchemaDart(encoded);
+}
+
+bool _hasLegacySchemaDart(String? encoded) {
   if (encoded == null) return false;
   try {
     final decoded = jsonDecode(encoded);

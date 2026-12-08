@@ -21,3 +21,4 @@ pub mod activity;
 pub mod gateway_activity;
 pub mod chat_timeline;
 pub mod home_digest;
+pub mod journal;
