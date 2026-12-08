@@ -43,7 +43,18 @@ import 'nextgen_gateway.dart';
 import 'session_control.dart';
 import 'slash_exec.dart';
 import 'phone_tool_requests.dart';
+import '../../src/rust/api/session.dart' as rust_session;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
+
+bool _rustChatInitStarted = false;
+
+void _noteRustChatFailure() {
+  if (!_rustChatInitStarted) {
+    _rustChatInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// The gateway outcome for a per-chat model pick.
 sealed class NgModelSwitchResult {
@@ -114,6 +125,16 @@ const ngUploadsFolder = '.ares-uploads';
 /// [name] as one path segment the gateway finds again: no folders, no `..`,
 /// no characters `file.attach` expands or its path checks turn down.
 String ngSafeUploadName(String name) {
+  try {
+    final safe = rust_session.chatSafeUploadName(name: name);
+    if (safe != null) return safe;
+  } catch (_) {
+    _noteRustChatFailure();
+  }
+  return _ngSafeUploadNameDart(name);
+}
+
+String _ngSafeUploadNameDart(String name) {
   final base = name.split('/').last.split(r'\').last;
   var cleaned = base
       .split('')
@@ -160,10 +181,18 @@ const ngHistoryPage = 60;
 /// multi-megabyte outputs need not sit in memory.
 const ngStoredToolChars = 16000;
 
-String? ngCapStored(String? text) =>
-    text == null || text.length <= ngStoredToolChars
-    ? text
-    : '${text.substring(0, ngStoredToolChars)}…';
+String? ngCapStored(String? text) {
+  if (text == null) return null;
+  try {
+    final capped = rust_session.chatCapStored(text: text);
+    if (capped != null) return capped;
+  } catch (_) {
+    _noteRustChatFailure();
+  }
+  return text.length <= ngStoredToolChars
+      ? text
+      : '${text.substring(0, ngStoredToolChars)}…';
+}
 
 /// Bounds JSON serialization: compact-encode first, and only pretty-print
 /// when the result fits the cap. Avoids formatting multi-MB maps on the UI
@@ -378,8 +407,15 @@ NgSystemItem? ngSystemItemFor(String key, Map<String, dynamic> row) {
 }
 
 /// Short notices stay a centred line; long or multi-line ones collapse.
-bool ngNoticeIsLong(String text) =>
-    text.length > 160 || text.trim().contains('\n');
+bool ngNoticeIsLong(String text) {
+  try {
+    final long = rust_session.chatNoticeIsLong(text: text);
+    if (long != null) return long;
+  } catch (_) {
+    _noteRustChatFailure();
+  }
+  return text.length > 160 || text.trim().contains('\n');
+}
 
 /// What [NgChatController.runDedicated] did: the card it answered under,
 /// and the live session to watch when it requested a handoff.

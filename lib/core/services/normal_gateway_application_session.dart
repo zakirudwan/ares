@@ -30,8 +30,19 @@ import 'completion_cue_player.dart';
 import 'notification_approval_authority.dart';
 import 'server_profile_switcher.dart';
 import 'connection_mutation_barrier.dart';
+import '../../src/rust/api/session.dart' as rust_session;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'ws_client.dart';
 import 'system_sleep_gate.dart';
+
+bool _rustSessionInitStarted = false;
+
+void _noteRustSessionFailure() {
+  if (!_rustSessionInitStarted) {
+    _rustSessionInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 typedef NormalGatewayPromptSubmit =
     Future<void> Function({
@@ -3520,7 +3531,16 @@ class _ReceivedTurnPersistence {
   );
 }
 
-bool _interactive(String type) => const {
+bool _interactive(String type) {
+  try {
+    return rust_session.sessionInteractive(kind: type);
+  } catch (_) {
+    _noteRustSessionFailure();
+  }
+  return _interactiveDart(type);
+}
+
+bool _interactiveDart(String type) => const {
   'approval.request',
   'setup_beat.request',
   'clarify.request',
@@ -3533,6 +3553,16 @@ bool _interactive(String type) => const {
 }.contains(type);
 
 int? _numericFloor(List<Map<String, dynamic>> rows) {
+  try {
+    final floor = rust_session.sessionNumericFloor(rowsJson: jsonEncode(rows));
+    if (floor != null) return floor < 0 ? null : floor;
+  } catch (_) {
+    _noteRustSessionFailure();
+  }
+  return _numericFloorDart(rows);
+}
+
+int? _numericFloorDart(List<Map<String, dynamic>> rows) {
   var floor = 0;
   for (final row in rows) {
     final id = row['id'];
@@ -3545,11 +3575,36 @@ int? _numericFloor(List<Map<String, dynamic>> rows) {
 
 // A fresh displayable response, never proof of a successful terminal outcome.
 bool _responseRow(Map<String, dynamic> row, int floor) {
+  try {
+    final ok = rust_session.sessionResponseRow(
+      rowJson: jsonEncode(row),
+      floor: floor,
+    );
+    if (ok != null) return ok;
+  } catch (_) {
+    _noteRustSessionFailure();
+  }
+  return _responseRowDart(row, floor);
+}
+
+bool _responseRowDart(Map<String, dynamic> row, int floor) {
   final id = int.tryParse(row['id']?.toString() ?? '');
   return id != null && id > floor && _displayableResponseRow(row);
 }
 
 bool _displayableResponseRow(Map<String, dynamic> row) {
+  try {
+    final ok = rust_session.sessionDisplayableResponseRow(
+      rowJson: jsonEncode(row),
+    );
+    if (ok != null) return ok;
+  } catch (_) {
+    _noteRustSessionFailure();
+  }
+  return _displayableResponseRowDart(row);
+}
+
+bool _displayableResponseRowDart(Map<String, dynamic> row) {
   final role = row['role'];
   return (role == 'assistant' || role == 'agent') &&
       (row['tool_calls'] == null ||
@@ -3563,6 +3618,27 @@ bool _displayableResponseRow(Map<String, dynamic> row) {
 }
 
 String? _failure(Map<String, dynamic> state) {
+  try {
+    final decision = rust_session.sessionFailure(stateJson: jsonEncode(state));
+    if (decision != null) {
+      if (decision.isEmpty) return null;
+      if (decision.startsWith('error:')) return decision.substring(6);
+      final rest = decision.substring(7);
+      final split = rest.indexOf(':');
+      final status = rest.substring(0, split);
+      final present = rest[split + 1] == '1';
+      final message = rest.substring(split + 3);
+      return present
+          ? message
+          : serviceStrings.rel_svc_misc_gateway_turn_status(status);
+    }
+  } catch (_) {
+    _noteRustSessionFailure();
+  }
+  return _failureDart(state);
+}
+
+String? _failureDart(Map<String, dynamic> state) {
   final status = state['status']?.toString().toLowerCase();
   final error = state['error']?.toString().trim() ?? '';
   if (error.isNotEmpty) return error;

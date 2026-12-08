@@ -22,6 +22,7 @@ import 'api/media.dart';
 import 'api/mermaid.dart';
 import 'api/message_content.dart';
 import 'api/redaction.dart';
+import 'api/session.dart';
 import 'api/slash.dart';
 import 'api/slug.dart';
 import 'api/speech.dart';
