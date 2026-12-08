@@ -35,3 +35,4 @@ pub mod voice_stop;
 pub mod chat_scroll;
 pub mod home_signals;
 pub mod new_chat;
+pub mod attachment;
