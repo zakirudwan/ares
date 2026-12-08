@@ -64,3 +64,4 @@ pub mod android_prompt;
 pub mod wake_voice;
 pub mod legacy_lcm;
 pub mod retired_search;
+pub mod fallback_entry;

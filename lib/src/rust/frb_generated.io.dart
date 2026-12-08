@@ -26,6 +26,7 @@ import 'api/delegated_labels.dart';
 import 'api/delivered.dart';
 import 'api/embeds.dart';
 import 'api/emoji.dart';
+import 'api/fallback_entry.dart';
 import 'api/fork_lineage.dart';
 import 'api/gateway_activity.dart';
 import 'api/gateway_bounded.dart';
