@@ -1,9 +1,13 @@
 name: Build APK (Rust)
 
-# Builds the Android APK with the Rust transcript-redaction port compiled
-# in via flutter_rust_bridge + cargokit, and proves the native library is
-# inside the APK. Signing falls back to the debug key when no
-# key.properties is supplied (installable on a phone, not Play-ready).
+# Builds the Android APK with the Rust ports (transcript redaction and
+# attachment-image sanitizing) compiled in via flutter_rust_bridge +
+# cargokit, and proves the native library is inside the APK. Signing
+# falls back to the debug key when no key.properties is supplied
+# (installable on a phone, not Play-ready).
+#
+# Push a tag like v5.1.0-rust.2 to also publish the APK to a GitHub
+# Release on this fork. Branch pushes only upload a workflow artifact.
 
 on:
   workflow_dispatch:
@@ -14,6 +18,7 @@ on:
       - 'rust/**'
       - 'rust_builder/**'
       - 'android/**'
+      - 'test/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - '.github/workflows/build-apk-rust.yml'
@@ -45,7 +50,7 @@ jobs:
       - name: Set up Rust (Android targets)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          targets: aarch64-linux-android
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
@@ -65,10 +70,13 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze --no-pub lib/core/services/session_history.dart lib/core/services/remote_workspace.dart lib/src/rust
+        run: flutter analyze --no-pub lib/core/services/session_history.dart lib/core/services/remote_workspace.dart lib/core/services/attachment_draft_service.dart lib/src/rust
 
       - name: Redaction tests (Dart original + fallback)
         run: flutter test --no-pub test/transcript_redaction_test.dart
+
+      - name: Attachment image tests (limits, orientation, animation)
+        run: flutter test --no-pub test/attachment_draft_service_test.dart
 
       - name: Build APK (arm64)
         run: flutter build apk --release --target-platform android-arm64

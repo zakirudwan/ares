@@ -1,0 +1,99 @@
+name: Release APK (Rust)
+
+# Tag pushes (e.g. v5.1.1-rust.1) build the arm64 APK with the Rust
+# ports compiled in and publish it to a GitHub Release on this fork.
+# Branch builds live in build-apk-rust.yml and only upload artifacts.
+
+on:
+  push:
+    tags: ['v*-rust.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create or update (e.g. v5.1.1-rust.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-apk:
+    name: Build and release APK with Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Set up Rust (Android arm64 only)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - name: Point cargokit at the runner NDK
+        run: |
+          NDK_DIR="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using NDK at $NDK_DIR"
+
+      - name: Rust unit tests
+        run: cargo test --release --manifest-path rust/Cargo.toml
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-pub lib/core/services/session_history.dart lib/core/services/remote_workspace.dart lib/core/services/attachment_draft_service.dart lib/src/rust
+
+      - name: Dart tests (redaction + attachment images)
+        run: flutter test --no-pub test/transcript_redaction_test.dart test/attachment_draft_service_test.dart
+
+      - name: Build APK (arm64)
+        run: flutter build apk --release --target-platform android-arm64
+
+      - name: Verify Rust library is inside the APK
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/libares_rust\.so'
+          ls -lh "$APK"
+          sha256sum "$APK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yurhermes-apk-rust
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          cp "$APK" "yurhermes-${TAG}-arm64.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "yurhermes-${TAG}-arm64.apk" --clobber
+          else
+            gh release create "$TAG" "yurhermes-${TAG}-arm64.apk" \
+              --title "YurHermes ${TAG} (Rust, arm64)" \
+              --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. Signing debug key: bisa dipasang di HP, belum siap Play Store. Baseline build sebelumnya: artifact 76 MB."
+          fi
+          gh release view "$TAG" --json url,assets

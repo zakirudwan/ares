@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/icon/icon.png" alt="Ares app icon" width="144">
+  <img src="assets/icon/icon.png" alt="YurHermes app icon" width="144">
 </p>
 
-<h1 align="center">Ares</h1>
+<h1 align="center">YurHermes</h1>
 
 <p align="center">
   <strong>One Hermes Agent app on Android, iPhone, iPad, Mac and Windows.</strong><br>
-  Free and open source. Formerly Hermes Android.
+  Free and open source. Fork of Ares (formerly Hermes Android); MIT licence and upstream attribution retained.
 </p>
 
 <p align="center">

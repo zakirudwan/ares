@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as image_lib;
 import 'package:path_provider/path_provider.dart';
 
+import '../../src/rust/api/image.dart' as rust_image;
+import '../../src/rust/frb_generated.dart';
 import '../models/attachment_draft.dart';
 
 /// Maximum number of mixed image/file drafts in a Remote Gateway composer.
@@ -25,6 +28,20 @@ const maxNextGenAttachmentDraftBytes = 10 * maxNextGenAttachmentBytes;
 
 /// The legacy REST transport remains single-image and proxy-budgeted.
 const maxRestImageBytes = 680 * 1024;
+
+/// Decoded-pixel cap for attachment images (50 MP). A small compressed
+/// file can declare a decompression bomb, so dimensions are checked
+/// before pixel allocation in both the Rust and Dart sanitizers.
+/// Keep in sync with `MAX_PIXELS` in `rust/src/api/image.rs`.
+const maxAttachmentImagePixels = 50 * 1000 * 1000;
+const maxAttachmentImageDimension = 32768;
+
+/// Below this size sanitizing inline is cheaper than spawning an isolate.
+const attachmentImageInlineLimit = 64 * 1024;
+
+/// Still images at least this large go to the Rust sanitizer first;
+/// smaller ones and animated PNG/WebP use the Dart isolate path.
+const attachmentImageRustLimit = 256 * 1024;
 
 final _mediaTypePattern = RegExp(
   r'^[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]*/[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]*$',
@@ -173,7 +190,6 @@ class AttachmentDraftService {
     }
 
     Uint8List? sourceBytes;
-    image_lib.Image? decoded;
     File? destination;
     var committed = false;
     try {
@@ -184,26 +200,12 @@ class AttachmentDraftService {
           'Unsupported image format. Choose a JPEG, PNG, or WebP image.',
         );
       }
-      decoded = image_lib.decodeImage(sourceBytes);
-      sourceBytes = null;
-      if (decoded == null) {
-        throw const AttachmentDraftException(
-          'The selected JPEG, PNG, or WebP image could not be decoded safely.',
-        );
-      }
-
-      var sanitized = image_lib.bakeOrientation(decoded);
-      decoded = null;
-      sanitized
-        ..exif.clear()
-        ..iccProfile = null
-        ..textData = null;
-
       final outputIsJpeg = format == AttachmentImageFormat.jpeg;
-      Uint8List? outputBytes = outputIsJpeg
-          ? image_lib.encodeJpg(sanitized, quality: 85)
-          : image_lib.encodePng(sanitized, level: 6);
-      sanitized = image_lib.Image(width: 1, height: 1);
+      // Decode/orientation/encode never run on the UI isolate for
+      // non-trivial images: stills go to Rust, animated PNG/WebP and
+      // fallbacks to a Dart isolate (see _sanitizeImageBytes).
+      Uint8List? outputBytes = await _sanitizeImageBytes(sourceBytes, format);
+      sourceBytes = null;
 
       final outputLength = outputBytes.length;
       if (mode == AttachmentDraftMode.rest &&
@@ -241,7 +243,6 @@ class AttachmentDraftService {
       );
     } finally {
       sourceBytes = null;
-      decoded = null;
       if (!committed && destination != null) {
         await _deleteIfPresent(destination);
       }
@@ -654,5 +655,160 @@ class AttachmentDraftService {
       // Upload state must not be rewound after the gateway accepted the file.
       // The app-private OS cache remains bounded by platform cache eviction.
     }
+  }
+}
+
+Future<void>? _rustImageInit;
+
+/// Sanitize one attachment image without blocking the UI isolate.
+///
+/// Still JPEG/PNG/WebP at least [attachmentImageRustLimit] bytes go to the
+/// Rust sanitizer (`rust/src/api/image.rs`) on flutter_rust_bridge's
+/// thread pool. Animated PNG/WebP stay on Dart because the Dart decoder
+/// preserves them as APNG, and any Rust failure (including a native
+/// library that cannot load) falls back to the same Dart code on another
+/// isolate. Both paths enforce [maxAttachmentImagePixels] before pixel
+/// allocation, bake EXIF orientation, and re-encode without metadata:
+/// JPEG stays JPEG (quality 85), PNG/WebP become PNG.
+Future<Uint8List> _sanitizeImageBytes(
+  Uint8List bytes,
+  AttachmentImageFormat format,
+) async {
+  if (bytes.length <= attachmentImageInlineLimit) {
+    return _sanitizeImageDart(bytes, format);
+  }
+  if (bytes.length >= attachmentImageRustLimit &&
+      !_isAnimatedImage(bytes, format)) {
+    try {
+      await (_rustImageInit ??= RustLib.init());
+      return await rust_image.sanitizeAttachmentImage(
+        input: bytes,
+        jpegOutput: format == AttachmentImageFormat.jpeg,
+      );
+    } catch (_) {
+      _rustImageInit = null;
+      // Fall through to the Dart isolate; it enforces the same limits,
+      // so a Rust limit rejection is not bypassed.
+    }
+  }
+  final transfer = TransferableTypedData.fromList([bytes]);
+  final result = await Isolate.run(() {
+    final input = transfer.materialize().asUint8List();
+    return TransferableTypedData.fromList([_sanitizeImageDart(input, format)]);
+  });
+  return result.materialize().asUint8List();
+}
+
+Uint8List _sanitizeImageDart(Uint8List bytes, AttachmentImageFormat format) {
+  final image_lib.Decoder decoder = switch (format) {
+    AttachmentImageFormat.jpeg => image_lib.JpegDecoder(
+      maxPixels: maxAttachmentImagePixels,
+    ),
+    AttachmentImageFormat.png => image_lib.PngDecoder(
+      maxPixels: maxAttachmentImagePixels,
+    ),
+    AttachmentImageFormat.webp =>
+      image_lib.WebPDecoder()..maxPixels = maxAttachmentImagePixels,
+  };
+  final image_lib.DecodeInfo? info;
+  try {
+    info = decoder.startDecode(bytes);
+  } on image_lib.ImageException catch (error) {
+    if (error.message.contains('pixels')) {
+      throw const AttachmentDraftException(
+        'The selected image dimensions exceed the attachment limit.',
+      );
+    }
+    throw const AttachmentDraftException(
+      'The selected JPEG, PNG, or WebP image could not be decoded safely.',
+    );
+  }
+  if (info == null) {
+    throw const AttachmentDraftException(
+      'The selected JPEG, PNG, or WebP image could not be decoded safely.',
+    );
+  }
+  if (info.width <= 0 ||
+      info.height <= 0 ||
+      info.width > maxAttachmentImageDimension ||
+      info.height > maxAttachmentImageDimension ||
+      info.width * info.height > maxAttachmentImagePixels) {
+    throw const AttachmentDraftException(
+      'The selected image dimensions exceed the attachment limit.',
+    );
+  }
+  // Animated images decode every frame (preserved as APNG on encode);
+  // stills decode the single frame directly.
+  final image_lib.Image? decoded;
+  try {
+    decoded = info.numFrames > 1
+        ? decoder.decode(bytes)
+        : decoder.decodeFrame(0);
+  } on image_lib.ImageException catch (error) {
+    if (error.message.contains('pixels')) {
+      throw const AttachmentDraftException(
+        'The selected image dimensions exceed the attachment limit.',
+      );
+    }
+    throw const AttachmentDraftException(
+      'The selected JPEG, PNG, or WebP image could not be decoded safely.',
+    );
+  }
+  if (decoded == null) {
+    throw const AttachmentDraftException(
+      'The selected JPEG, PNG, or WebP image could not be decoded safely.',
+    );
+  }
+  final sanitized = image_lib.bakeOrientation(decoded)
+    ..exif.clear()
+    ..iccProfile = null
+    ..textData = null;
+  return format == AttachmentImageFormat.jpeg
+      ? image_lib.encodeJpg(sanitized, quality: 85)
+      : image_lib.encodePng(sanitized, level: 6);
+}
+
+/// True for animated PNG (acTL before IDAT) and animated WebP (ANIM
+/// chunk or the VP8X animation flag). Malformed containers return false
+/// and fail later in the decoder.
+bool _isAnimatedImage(Uint8List bytes, AttachmentImageFormat format) {
+  switch (format) {
+    case AttachmentImageFormat.jpeg:
+      return false;
+    case AttachmentImageFormat.png:
+      var offset = 8;
+      while (offset + 8 <= bytes.length) {
+        final length =
+            (bytes[offset] << 24) |
+            (bytes[offset + 1] << 16) |
+            (bytes[offset + 2] << 8) |
+            bytes[offset + 3];
+        final type = String.fromCharCodes(
+          bytes.sublist(offset + 4, offset + 8),
+        );
+        if (type == 'acTL') return true;
+        if (type == 'IDAT' || length < 0) return false;
+        offset += 12 + length;
+      }
+      return false;
+    case AttachmentImageFormat.webp:
+      if (bytes.length >= 21 &&
+          String.fromCharCodes(bytes.sublist(12, 16)) == 'VP8X' &&
+          bytes[20] & 0x02 != 0) {
+        return true;
+      }
+      var offset = 12;
+      while (offset + 8 <= bytes.length) {
+        final type = String.fromCharCodes(bytes.sublist(offset, offset + 4));
+        if (type == 'ANIM') return true;
+        final length =
+            bytes[offset + 4] |
+            (bytes[offset + 5] << 8) |
+            (bytes[offset + 6] << 16) |
+            (bytes[offset + 7] << 24);
+        if (length < 0) return false;
+        offset += 8 + length + (length.isOdd ? 1 : 0);
+      }
+      return false;
   }
 }

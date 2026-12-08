@@ -21,6 +21,18 @@ Publication correction: tag v4.0.6 has no published APK assets; its release
 workflow failed the identity gate because the tag preceded the version bump.
 The paging change it names (#284) first ships in the published 4.0.7 APKs.
 
+## [5.1.1] - 2026-12-08
+
+YurHermes fork optimization release `5.1.1+6011` (tag `v5.1.1-rust.1`), based on
+upstream 5.1.0. MIT licence and Sam Russell attribution unchanged.
+
+### Changed
+- Transcript redaction for large exports runs in Rust via
+  flutter_rust_bridge, with the Dart original as fallback.
+- Attachment image sanitizing runs in Rust for still images and in a
+  Dart isolate otherwise, with a 50 MP decoded-pixel cap checked before
+  allocation. Animated PNG/WebP keep their frames.
+
 ## [5.1.0] - 2026-12-08
 
 NextGen-only release `5.1.0+6010` for Android, iOS, macOS, Windows and Linux.

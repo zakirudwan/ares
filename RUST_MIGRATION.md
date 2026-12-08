@@ -1,6 +1,6 @@
-# Migrasi Rust Ares (bertahap)
+# Migrasi Rust YurHermes (bertahap)
 
-Basis: rusty4444/ares (Flutter/Dart). UI, state, dan network tetap Dart.
+Basis: rusty4444/ares (Ares) (Flutter/Dart). UI, state, dan network tetap Dart.
 Yang dipindah ke Rust hanya logika murni berat, satu modul sekali jalan,
 dengan pola bukti fast-anything/rust-anything ditiru manual karena kedua
 alat itu belum mendukung Dart/Flutter (fast-anything: Dart masih
@@ -23,17 +23,40 @@ analyze hanya mengenali bagian Python repo ini).
 - Ukuran di VM pengembangan (1,5 CPU): Dart 2242 ms vs Rust 966 ms untuk
   export 2 MiB yang sama (~2,3x), tanpa spawn isolate.
 
-## Build APK
+## Modul kedua: sanitasi gambar lampiran
+
+- Asli: `AttachmentDraftService.prepareImage` men-decode JPEG/PNG/WebP,
+  membetulkan orientasi EXIF, menghapus metadata, lalu encode ulang
+  (JPEG quality 85; PNG/WebP menjadi PNG) secara sinkron di isolate
+  pemanggil, tanpa batas piksel selain default decoder 268 MP.
+- Port: `rust/src/api/image.rs` (`sanitize_attachment_image`, crate
+  `image` fitur jpeg/png/webp saja) untuk gambar diam >= 256 KiB.
+  Gambar animasi PNG/WebP tetap Dart karena decoder Dart mempertahankannya
+  sebagai APNG; kegagalan Rust/library native fallback ke Dart di isolate
+  terpisah. Input <= 64 KiB tetap inline.
+- Batas baru kedua jalur: maks 50 MP, maks 32768 px per sisi, dicek dari
+  header sebelum alokasi piksel (anti decompression bomb).
+- Bench sintetis 3000x2000 di VM 1,5 CPU, kualitas setara, median 3:
+  JPEG Dart isolate 883 ms vs Rust 334 ms; PNG 530 vs 329 ms;
+  WebP->PNG 1990 vs 1604 ms. Binary bench Rust host ~1,0 MB; baseline
+  artifact APK sebelum modul ini 76 MB (run 47979976154).
+
+## Build APK dan Release
 
 Workflow `.github/workflows/build-apk-rust.yml`: cargo test, analyze,
-test redaksi Dart, `flutter build apk --release` arm64, verifikasi
-`libares_rust.so` ada di dalam APK, upload artifact `ares-apk-rust`.
-Tanpa keystore khusus APK memakai debug key: bisa dipasang di HP,
-belum siap Play Store.
+test Dart, `flutter build apk --release` arm64 (target Rust arm64 saja),
+verifikasi `libares_rust.so` ada di dalam APK, upload artifact
+`ares-apk-rust`. Tanpa keystore khusus APK memakai debug key: bisa
+dipasang di HP, belum siap Play Store.
+
+Push tag `v*-rust.*` (mis. `v5.1.1-rust.1`) menjalankan
+`.github/workflows/release-apk-rust.yml`: build yang sama lalu publish
+`ares-<tag>-arm64.apk` ke GitHub Release fork ini.
 
 ## Kandidat modul berikutnya
 
-Parsing markdown/highlight, pencarian/filter sesi, proyeksi transkrip,
-crypto/backup config, archive/preview dokumen, proses gambar, parsing
-terminal. Satu per satu, masing-masing dengan test paritas dan bench
-sebelum diaktifkan.
+Decode + slimming history, preview dokumen Office, sanitasi teks speech
+incremental. Parsing markdown/highlight, pencarian sesi, crypto/backup,
+dan terminal dinilai tidak layak dipindah (sudah di isolate/FTS5,
+input kecil/langka, atau terikat UI/state). Satu per satu, masing-masing
+dengan test paritas dan bench sebelum diaktifkan.

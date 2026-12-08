@@ -4,6 +4,10 @@ on:
   push:
     tags:
       - 'v*'
+    # Fork Rust optimization releases use release-apk-rust.yml (debug
+    # signing); this upstream workflow refuses unsigned tagged releases.
+    tags-ignore:
+      - 'v*-rust.*'
   workflow_dispatch:
     inputs:
       automotive_only:
@@ -89,7 +93,7 @@ jobs:
       - name: Verify release identity and upgrade versionCode
         env:
           MINIMUM_INSTALLED_VERSION_CODE: '2127'
-          REQUIRED_BASE_VERSION_CODE: '6010'
+          REQUIRED_BASE_VERSION_CODE: '6011'
         run: |
           python3 - <<'PY'
           import os

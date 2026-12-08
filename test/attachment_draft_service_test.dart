@@ -322,6 +322,61 @@ void main() {
         expect(decoded.textData, anyOf(isNull, isEmpty));
       },
     );
+    test('oversized declared dimensions are rejected before decode', () async {
+      // PNG signature + IHDR declaring 10000x6000 (60 MP), no IDAT.
+      final png = <int>[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+        0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, // IHDR
+        0, 0, 0x27, 0x10, // width 10000
+        0, 0, 0x17, 0x70, // height 6000
+        8, 6, 0, 0, 0,
+        0x1a, 0xd9, 0xc8, 0x2f, // IHDR CRC
+      ];
+      await expectLater(
+        prepareBytes('bomb.png', png),
+        throwsA(
+          isA<AttachmentDraftException>().having(
+            (error) => error.message,
+            'message',
+            contains('dimensions exceed'),
+          ),
+        ),
+      );
+    });
+
+    test('animated PNG keeps its frames', () async {
+      final apng = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAYAAAC09K7GAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAEAAAAAwAAAAAAAAAAAGQD6AAAJXJf5gAAABVJREFUeJxj/M/A8J8BCTAxoAEMAQBhawIEQpfqeQAAABpmY1RMAAAAAQAAAAQAAAADAAAAAAAAAAAAZAPoAAC+AbUyAAAAGWZkQVQAAAACeJxjZPjP8J8BCTAxoAEMAQBgbAIEC34wWwAAAABJRU5ErkJggg==',
+      );
+      final draft = await prepareBytes('anim.png', apng);
+      final decoded = image_lib.decodeImage(
+        await File(draft.cachedPath).readAsBytes(),
+      )!;
+      expect(decoded.numFrames, 2);
+    });
+
+    test('large JPEG orientation is baked off the UI isolate', () async {
+      final sourceImage = image_lib.Image(width: 4, height: 2)
+        ..setPixelRgba(0, 0, 255, 0, 0, 255);
+      sourceImage.exif.imageIfd.orientation = 6;
+      final jpeg = image_lib.encodeJpg(sourceImage);
+      // Pad past the Rust threshold with JPEG COM segments. In tests the
+      // native library is absent, so this also proves the Dart isolate
+      // fallback produces the same oriented, metadata-free output.
+      final padded = <int>[jpeg[0], jpeg[1]];
+      while (padded.length < 300 * 1024) {
+        const segmentLength = 60002;
+        padded.addAll([0xff, 0xfe, segmentLength >> 8, segmentLength & 0xff]);
+        padded.addAll(List.filled(segmentLength - 2, 0x61));
+      }
+      padded.addAll(jpeg.sublist(2));
+      final draft = await prepareBytes('rotated.jpg', padded);
+      final decoded = image_lib.decodeJpg(
+        await File(draft.cachedPath).readAsBytes(),
+      )!;
+      expect((decoded.width, decoded.height), (2, 4));
+      expect(decoded.exif.isEmpty, isTrue);
+    });
   });
 
   group('ordered upload, retry, and cleanup', () {
