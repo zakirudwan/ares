@@ -5,6 +5,36 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import '../../src/rust/api/profile_fleet.dart' as rust_pf;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int? _pf(int Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
+List<String>? _pfPlan(List<String> Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
+String? _pfText(String Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Direct OpenSSH channels. No TCP listener, proxy, `ssh -D`, inherited jump
 /// command, remote command string, forwarded agent or saved gateway bearer.
 /// A remote shell is a distinct, explicit user action and has its own child.
@@ -39,62 +69,119 @@ Never _refuse(FleetSshFailure reason) => throw FleetSshException(reason);
 
 class SshDestination {
   SshDestination(this.host, this.port, this.user) {
-    final dns = RegExp(r'^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$');
-    if ((!dns.hasMatch(host) &&
-            InternetAddress.tryParse(host)?.type != InternetAddressType.IPv6) ||
-        host.trim() != host ||
-        host.contains('%') ||
-        !RegExp(r'^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,63}$').hasMatch(user) ||
-        port < 1 ||
-        port > 65535) {
-      _refuse(FleetSshFailure.invalidDestination);
+    final code = _pf(
+      () => rust_pf.fsDestinationCode(
+        host: host,
+        user: user,
+        port: port,
+        isIpv6:
+            InternetAddress.tryParse(host)?.type == InternetAddressType.IPv6,
+      ),
+    );
+    if (code != null && code >= 0) {
+      if (code == 0) _refuse(FleetSshFailure.invalidDestination);
+    } else {
+      final dns = RegExp(r'^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$');
+      if ((!dns.hasMatch(host) &&
+              InternetAddress.tryParse(host)?.type !=
+                  InternetAddressType.IPv6) ||
+          host.trim() != host ||
+          host.contains('%') ||
+          !RegExp(r'^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,63}$').hasMatch(user) ||
+          port < 1 ||
+          port > 65535) {
+        _refuse(FleetSshFailure.invalidDestination);
+      }
     }
   }
   final String host, user;
   final int port;
-  String get label => '$user@$host:$port';
-  String get pinKey =>
-      sha256.convert(utf8.encode('${host.toLowerCase()}:$port')).toString();
+  String get label =>
+      _pfText(() => rust_pf.fsLabel(user: user, host: host, port: port)) ??
+      '$user@$host:$port';
+  String get pinKey {
+    final plan = _pfPlan(() => rust_pf.fsPinInputPlan(host: host, port: port));
+    final input = (plan != null && plan.length > 1 && plan[0] == '1')
+        ? plan[1]
+        : '${host.toLowerCase()}:$port';
+    return sha256.convert(utf8.encode(input)).toString();
+  }
 }
 
 class SshPublicKey {
   SshPublicKey._(this.encoded, this.fingerprint);
   final String encoded, fingerprint;
   factory SshPublicKey.parse(String input) {
-    final parts = input.trim().split(RegExp(r'\s+'));
     // A complete OpenSSH ed25519 public key from an independent source;
     // accepting only its canonical binary representation prevents injection of
     // markers, host patterns or options into the known_hosts file.
-    if (parts.length < 2 ||
-        parts[0] != 'ssh-ed25519' ||
-        !RegExp(r'^[A-Za-z0-9+/]{68}$').hasMatch(parts[1])) {
-      _refuse(FleetSshFailure.publicKeyRequired);
+    final plan = _pfPlan(() => rust_pf.fsPubkeyShapePlan(input: input));
+    final String encoded;
+    if (plan != null && plan.isNotEmpty && plan[0] != '-1') {
+      if (plan[0] == '0') _refuse(FleetSshFailure.publicKeyRequired);
+      encoded = plan[1];
+    } else {
+      final parts = input.trim().split(RegExp(r'\s+'));
+      if (parts.length < 2 ||
+          parts[0] != 'ssh-ed25519' ||
+          !RegExp(r'^[A-Za-z0-9+/]{68}$').hasMatch(parts[1])) {
+        _refuse(FleetSshFailure.publicKeyRequired);
+      }
+      encoded = parts[1];
     }
-    final bytes = base64.decode(parts[1]);
-    final prefix = [0, 0, 0, 11, ...ascii.encode('ssh-ed25519'), 0, 0, 0, 32];
-    if (bytes.length != 51 ||
-        !List.generate(
-          prefix.length,
-          (i) => bytes[i] == prefix[i],
-        ).every((b) => b)) {
-      _refuse(FleetSshFailure.invalidPublicKey);
+    final bytes = base64.decode(encoded);
+    final bytesCode = _pf(() => rust_pf.fsPubkeyBytesCode(bytes: bytes));
+    if (bytesCode != null) {
+      if (bytesCode == 0) _refuse(FleetSshFailure.invalidPublicKey);
+    } else {
+      final prefix = [0, 0, 0, 11, ...ascii.encode('ssh-ed25519'), 0, 0, 0, 32];
+      if (bytes.length != 51 ||
+          !List.generate(
+            prefix.length,
+            (i) => bytes[i] == prefix[i],
+          ).every((b) => b)) {
+        _refuse(FleetSshFailure.invalidPublicKey);
+      }
     }
+    final digest = base64.encode(sha256.convert(bytes).bytes);
     return SshPublicKey._(
-      parts[1],
-      'SHA256:${base64.encode(sha256.convert(bytes).bytes).replaceAll('=', '')}',
+      encoded,
+      'SHA256:${_pfText(() => rust_pf.fsStripEquals(s: digest)) ?? digest.replaceAll('=', '')}',
     );
   }
-  String get line => 'ares-pinned ssh-ed25519 $encoded\n';
+  String get line =>
+      _pfText(() => rust_pf.fsKeyLine(encoded: encoded)) ??
+      'ares-pinned ssh-ed25519 $encoded\n';
 }
 
 class FleetSsh {
   FleetSsh(this.directory);
   final Directory directory;
   static bool get supported =>
-      Platform.isMacOS || Platform.isLinux || Platform.isWindows;
-  String get _binary => Platform.isWindows
-      ? '${Platform.environment['SystemRoot']}\\System32\\OpenSSH\\ssh.exe'
-      : '/usr/bin/ssh';
+      (_pf(
+            () => rust_pf.fsSupportedCode(
+              isMacos: Platform.isMacOS,
+              isLinux: Platform.isLinux,
+              isWindows: Platform.isWindows,
+            ),
+          ) ??
+          (Platform.isMacOS || Platform.isLinux || Platform.isWindows
+              ? 1
+              : 0)) ==
+      1;
+  String get _binary {
+    final plan = _pfPlan(
+      () => rust_pf.fsBinaryPlan(
+        isWindows: Platform.isWindows,
+        systemRoot: Platform.environment['SystemRoot'],
+      ),
+    );
+    if (plan != null && plan.length > 1 && plan[0] == '1') return plan[1];
+    return Platform.isWindows
+        ? '${Platform.environment['SystemRoot']}\\System32\\OpenSSH\\ssh.exe'
+        : '/usr/bin/ssh';
+  }
+
   Directory _dir(SshDestination d) =>
       Directory.fromUri(directory.uri.resolve('${d.pinKey}/'));
   File _pin(SshDestination d) => File.fromUri(_dir(d).uri.resolve('host.pin'));
@@ -104,10 +191,21 @@ class FleetSsh {
     final s = await f.readAsString();
     // An empty pin is an enrollment interrupted between exclusive creation
     // and the write. It pins nothing, so the host is still unenrolled.
-    if (s.isEmpty) return null;
-    if (!s.startsWith('ares-pinned ')) _refuse(FleetSshFailure.invalidSavedKey);
+    final enrolledCode =
+        _pf(
+          () => rust_pf.fsEnrolledCode(
+            empty: s.isEmpty,
+            hasPrefix: s.startsWith('ares-pinned '),
+          ),
+        ) ??
+        (s.isEmpty ? 0 : (s.startsWith('ares-pinned ') ? 1 : 2));
+    if (enrolledCode == 0) return null;
+    if (enrolledCode == 2) _refuse(FleetSshFailure.invalidSavedKey);
     final key = SshPublicKey.parse(s.substring('ares-pinned '.length));
-    if (s != key.line) _refuse(FleetSshFailure.invalidSavedKey);
+    final equalCode =
+        _pf(() => rust_pf.fsEnrolledEqualCode(equal: s == key.line)) ??
+        (s == key.line ? 1 : 0);
+    if (equalCode == 0) _refuse(FleetSshFailure.invalidSavedKey);
     return key;
   }
 
@@ -145,8 +243,20 @@ class FleetSsh {
       if (identical(_pinning[id], mine.future)) _pinning.remove(id);
     }
     final existing = await enrolled(d);
-    if (existing?.encoded == key.encoded) return;
-    if (existing == null) _refuse(FleetSshFailure.enrollmentUnverified);
+    final resultCode =
+        _pf(
+          () => rust_pf.fsEnrollResultCode(
+            existingNull: existing == null,
+            encodedEqual: existing?.encoded == key.encoded,
+          ),
+        ) ??
+        (existing?.encoded == key.encoded
+            ? 0
+            : existing == null
+            ? 1
+            : 2);
+    if (resultCode == 0) return;
+    if (resultCode == 1) _refuse(FleetSshFailure.enrollmentUnverified);
     _refuse(FleetSshFailure.differentKeyPinned);
   }
 
@@ -155,17 +265,44 @@ class FleetSsh {
     List<String> mode, {
     String? identity,
   }) async {
-    if (!supported || !await File(_binary).exists()) {
-      _refuse(FleetSshFailure.openSshUnavailable);
-    }
-    if (await enrolled(d) == null) {
-      _refuse(FleetSshFailure.confirmHostKey);
-    }
-    if (identity != null &&
-        (!File(identity).isAbsolute ||
-            identity.contains(RegExp(r'[\x00-\x1f%]')))) {
-      _refuse(FleetSshFailure.absoluteIdentityRequired);
-    }
+    final binaryExists = await File(_binary).exists();
+    // Dart short-circuit: enrolled/identity only consulted in order.
+    final enrolledNull = supported && binaryExists
+        ? await enrolled(d) == null
+        : false;
+    final identityOk = identity == null
+        ? false
+        : ((_pf(
+                    () => rust_pf.fsIdentityCode(
+                      isAbsolute: File(identity).isAbsolute,
+                      identity: identity,
+                    ),
+                  ) ??
+                  (File(identity).isAbsolute &&
+                          !identity.contains(RegExp(r'[\x00-\x1f%]'))
+                      ? 1
+                      : 0)) ==
+              1);
+    final gate =
+        _pf(
+          () => rust_pf.fsStartGateCode(
+            supported: supported,
+            binaryExists: binaryExists,
+            enrolledNull: enrolledNull,
+            hasIdentity: identity != null,
+            identityOk: identityOk,
+          ),
+        ) ??
+        (!supported || !binaryExists
+            ? 0
+            : enrolledNull
+            ? 1
+            : identity != null && !identityOk
+            ? 2
+            : 3);
+    if (gate == 0) _refuse(FleetSshFailure.openSshUnavailable);
+    if (gate == 1) _refuse(FleetSshFailure.confirmHostKey);
+    if (gate == 2) _refuse(FleetSshFailure.absoluteIdentityRequired);
     final env = Platform.environment;
     return Process.start(
       _binary,
@@ -221,7 +358,10 @@ class FleetSsh {
       runInShell: false,
       includeParentEnvironment: false,
       environment: {
-        if (identity == null) 'SSH_AUTH_SOCK': ?env['SSH_AUTH_SOCK'],
+        if ((_pf(() => rust_pf.fsEnvAuthCode(hasIdentity: identity != null)) ??
+                (identity == null ? 1 : 0)) ==
+            1)
+          'SSH_AUTH_SOCK': ?env['SSH_AUTH_SOCK'],
         'SystemRoot': ?env['SystemRoot'],
         'TERM': 'dumb',
         'LC_ALL': 'C',
@@ -238,7 +378,11 @@ class FleetSsh {
     required String Function(int port) healthMessage,
     String? identity,
   }) async {
-    if (port < 1 || port > 65535) _refuse(FleetSshFailure.invalidRemotePort);
+    if ((_pf(() => rust_pf.fsPortCode(port: port)) ??
+            (port >= 1 && port <= 65535 ? 1 : 0)) ==
+        0) {
+      _refuse(FleetSshFailure.invalidRemotePort);
+    }
     final p = await _start(d, [
       '-T',
       '-W',
@@ -249,11 +393,18 @@ class FleetSsh {
     final timer = Timer(const Duration(seconds: 15), p.kill);
     try {
       p.stdin.write(
-        'GET ${preview ? '/' : '/api/health'} HTTP/1.0\r\nHost: 127.0.0.1:$port\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n',
+        'GET ${_pfText(() => rust_pf.fsRequestPath(preview: preview)) ?? (preview ? '/' : '/api/health')} HTTP/1.0\r\nHost: 127.0.0.1:$port\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n',
       );
       await p.stdin.flush();
       await for (final chunk in p.stdout) {
-        if (bytes.length + chunk.length > 65536) {
+        if ((_pf(
+                  () => rust_pf.fsChunkCode(
+                    currentLen: bytes.length,
+                    chunkLen: chunk.length,
+                  ),
+                ) ??
+                (bytes.length + chunk.length > 65536 ? 1 : 0)) ==
+            1) {
           _refuse(FleetSshFailure.previewTooLarge);
         }
         bytes.add(chunk);
@@ -263,33 +414,55 @@ class FleetSsh {
       }
       final raw = bytes.takeBytes();
       final s = latin1.decode(raw);
-      final i = s.indexOf('\r\n\r\n');
-      if (i < 0 ||
-          i > 8192 ||
-          !RegExp(r'^HTTP/1\.[01] 200(?: |\r)').hasMatch(s)) {
-        _refuse(FleetSshFailure.httpNotOk);
+      final headPlan = _pf(() => rust_pf.fsHttpHeadPlan(s: s));
+      final int i;
+      if (headPlan != null) {
+        i = headPlan;
+        if (i < 0) _refuse(FleetSshFailure.httpNotOk);
+      } else {
+        i = s.indexOf('\r\n\r\n');
+        if (i < 0 ||
+            i > 8192 ||
+            !RegExp(r'^HTTP/1\.[01] 200(?: |\r)').hasMatch(s)) {
+          _refuse(FleetSshFailure.httpNotOk);
+        }
       }
       final headers = s.substring(0, i).toLowerCase().split('\r\n');
-      if (headers.any(
-        (l) =>
-            l.startsWith('transfer-encoding:') ||
-            l.startsWith('content-encoding:'),
-      )) {
+      if ((_pf(() => rust_pf.fsHeadersEncodedCode(headers: headers)) ??
+              (headers.any(
+                    (l) =>
+                        l.startsWith('transfer-encoding:') ||
+                        l.startsWith('content-encoding:'),
+                  )
+                  ? 1
+                  : 0)) ==
+          1) {
         _refuse(FleetSshFailure.encodedResponse);
       }
       final body = utf8.decode(raw.sublist(i + 4));
       if (preview) {
-        if (!headers.any(
-          (l) => RegExp(
-            r'^content-type:\s*text/(plain|html)(?:\s*;|$)',
-          ).hasMatch(l),
-        )) {
+        if ((_pf(() => rust_pf.fsContentTypeCode(headers: headers)) ??
+                (headers.any(
+                      (l) => RegExp(
+                        r'^content-type:\s*text/(plain|html)(?:\s*;|$)',
+                      ).hasMatch(l),
+                    )
+                    ? 1
+                    : 0)) ==
+            0) {
           _refuse(FleetSshFailure.previewTypeUnsupported);
         }
         return body;
       }
       final value = jsonDecode(body);
-      if (value is! Map || value['ok'] != true) {
+      if ((_pf(
+                () => rust_pf.fsHealthCode(
+                  isMap: value is Map,
+                  okTrue: value is Map && value['ok'] == true,
+                ),
+              ) ??
+              (value is Map && value['ok'] == true ? 1 : 0)) ==
+          0) {
         _refuse(FleetSshFailure.healthUnconfirmed);
       }
       return healthMessage(port);

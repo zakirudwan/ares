@@ -11,8 +11,33 @@ import 'package:flutter/foundation.dart';
 import 'connection_manager.dart';
 import 'dashboard_api_client.dart';
 
+import '../../src/rust/api/profile_fleet.dart' as rust_pf;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int? _pf(int Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
+List<String>? _pfPlan(List<String> Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Normalizes a Hermes server profile name (trimmed, or `null` when blank).
 String? normalizeServerProfile(String? profile) {
+  final plan = _pfPlan(() => rust_pf.spNormalizePlan(profile: profile));
+  if (plan != null && plan.isNotEmpty && plan[0] != '-1') {
+    return plan[0] == '1' ? plan[1] : null;
+  }
   final trimmed = profile?.trim();
   return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
 }
@@ -20,6 +45,8 @@ String? normalizeServerProfile(String? profile) {
 /// Validates a plain Hermes profile name returned by the server or entered by
 /// the user. Rejects path separators, whitespace, and control characters.
 bool isValidServerProfileName(String name) {
+  final code = _pf(() => rust_pf.spValidCode(name: name));
+  if (code != null && code >= 0) return code == 1;
   if (name.isEmpty || name.trim() != name) return false;
   if (name.contains('/') || name.contains('\\')) return false;
   if (RegExp(r'[\s\x00-\x1f\x7f]').hasMatch(name)) return false;
@@ -34,7 +61,14 @@ bool isValidServerProfileName(String name) {
 /// `/api/sessions` or `/api/profiles` discovery and must stay unscoped.
 /// The experimental local runtime likewise has one fixed, zero-tool profile.
 bool supportsServerProfileSwitching(SavedConnection connection) =>
-    connection.singleLogin && !connection.isLocalDevice;
+    (_pf(
+          () => rust_pf.spSupportsCode(
+            singleLogin: connection.singleLogin,
+            isLocalDevice: connection.isLocalDevice,
+          ),
+        ) ??
+        (connection.singleLogin && !connection.isLocalDevice ? 1 : 0)) ==
+    1;
 
 /// Storage namespace scoped to a saved connection AND its selected server
 /// profile.
@@ -44,6 +78,10 @@ bool supportsServerProfileSwitching(SavedConnection connection) =>
 /// caches, and tests remain backwards-compatible. When [profile] is named,
 /// produces a distinct, collision-free key on the same connection id.
 String connectionProfileScopeKey(String connectionId, String? profile) {
+  final plan = _pfPlan(
+    () => rust_pf.spScopeKeyPlan(connectionId: connectionId, profile: profile),
+  );
+  if (plan != null && plan.length > 1 && plan[0] == '1') return plan[1];
   final normalized = normalizeServerProfile(profile);
   if (normalized == null) return connectionId;
   return '$connectionId::profile:${Uri.encodeComponent(normalized)}';
@@ -51,8 +89,14 @@ String connectionProfileScopeKey(String connectionId, String? profile) {
 
 /// Prefix matching profile-scoped keys for [connectionId] (excluding the base
 /// unscoped key).
-String connectionProfileScopePrefix(String connectionId) =>
-    '$connectionId::profile:';
+String connectionProfileScopePrefix(String connectionId) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return rust_pf.spScopePrefix(connectionId: connectionId);
+  } catch (_) {
+    return '$connectionId::profile:';
+  }
+}
 
 @immutable
 class ServerProfileOption {
@@ -71,10 +115,15 @@ class ServerProfileOption {
   final bool isDefault;
 
   /// Human-facing label: uses [displayName] when distinct from [name].
-  String get title =>
-      displayName != null && displayName!.isNotEmpty && displayName != name
-      ? '$displayName ($name)'
-      : name;
+  String get title {
+    final plan = _pfPlan(
+      () => rust_pf.spTitlePlan(displayName: displayName, name: name),
+    );
+    if (plan != null && plan.length > 1 && plan[0] == '1') return plan[1];
+    return displayName != null && displayName!.isNotEmpty && displayName != name
+        ? '$displayName ($name)'
+        : name;
+  }
 }
 
 @immutable
@@ -113,11 +162,21 @@ class ServerProfileLoadException implements Exception {
   final String? detail;
 
   @override
-  String toString() =>
-      detail ??
-      (statusCode != null
-          ? 'HTTP $statusCode (${kind.name})'
-          : 'Server profile load failed (${kind.name})');
+  String toString() {
+    final code =
+        _pf(
+          () => rust_pf.spErrorTextCode(
+            hasDetail: detail != null,
+            hasStatus: statusCode != null,
+          ),
+        ) ??
+        (detail != null ? 0 : (statusCode != null ? 1 : 2));
+    return switch (code) {
+      0 => detail!,
+      1 => 'HTTP $statusCode (${kind.name})',
+      _ => 'Server profile load failed (${kind.name})',
+    };
+  }
 }
 
 /// Fetches available server profiles from an authenticated [DashboardClient].
@@ -131,21 +190,30 @@ Future<ServerProfileDirectory> fetchServerProfiles(
   Duration timeout = const Duration(seconds: 15),
 }) async {
   final res = await dashboard.apiRequest('GET', 'profiles', timeout: timeout);
-  if (res.statusCode == 404 || res.statusCode == 405 || res.statusCode == 501) {
+  final statusCode =
+      _pf(() => rust_pf.spStatusCode(status: res.statusCode)) ??
+      (res.statusCode == 404 || res.statusCode == 405 || res.statusCode == 501
+          ? 0
+          : res.statusCode == 401 || res.statusCode == 403
+          ? 1
+          : res.statusCode >= 200 && res.statusCode < 300
+          ? 3
+          : 2);
+  if (statusCode == 0) {
     throw ServerProfileLoadException(
       ServerProfileLoadFailureKind.unsupported,
       statusCode: res.statusCode,
       detail: dashboardErrorMessage(res),
     );
   }
-  if (res.statusCode == 401 || res.statusCode == 403) {
+  if (statusCode == 1) {
     throw ServerProfileLoadException(
       ServerProfileLoadFailureKind.auth,
       statusCode: res.statusCode,
       detail: dashboardErrorMessage(res),
     );
   }
-  if (res.statusCode < 200 || res.statusCode >= 300) {
+  if (statusCode == 2) {
     throw ServerProfileLoadException(
       ServerProfileLoadFailureKind.network,
       statusCode: res.statusCode,
@@ -195,8 +263,7 @@ Future<ServerProfileDirectory> fetchServerProfiles(
     if (!seen.add(rawName)) continue;
     String? optionalString(Object? value) {
       if (value is! String) return null;
-      final trimmed = value.trim();
-      return trimmed.isEmpty ? null : trimmed;
+      return normalizeServerProfile(value);
     }
 
     parsed.add(
@@ -225,7 +292,11 @@ Future<ServerProfileDirectory> fetchServerProfiles(
       'profiles/active',
       timeout: const Duration(seconds: 5),
     );
-    if (activeRes.statusCode >= 200 && activeRes.statusCode < 300) {
+    if ((_pf(() => rust_pf.spActiveGateCode(status: activeRes.statusCode)) ??
+            (activeRes.statusCode >= 200 && activeRes.statusCode < 300
+                ? 1
+                : 0)) ==
+        1) {
       final activeDecoded = jsonDecode(activeRes.body);
       if (activeDecoded is Map) {
         final rawCurrent = activeDecoded['current'];
