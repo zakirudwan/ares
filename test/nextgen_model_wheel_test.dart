@@ -478,6 +478,37 @@ void main() {
     await _dispose(tester, opened);
   });
 
+  testWidgets('space slider builds at every drag position, ends included', (
+    tester,
+  ) async {
+    // Regression: mid-drag frames just short of either end rounded to the
+    // first/last level and then read the level beyond it, so the slider was
+    // replaced by an error box that swallowed the rest of the drag.
+    final opened = await _openWheel(tester);
+    final slider = find.byKey(const ValueKey('ng-wheel-thinking'));
+    final box = tester.getRect(slider);
+    final gesture = await tester.startGesture(box.center);
+    await tester.pump();
+    for (final target in [box.right + 40, box.left - 40, box.right + 40]) {
+      final from = tester.getRect(slider).center.dx;
+      const steps = 120;
+      var x = from;
+      for (var i = 0; i < steps; i++) {
+        final next = from + (target - from) * (i + 1) / steps;
+        await gesture.moveBy(Offset(next - x, 0));
+        x = next;
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'frame at x=$x');
+        expect(slider, findsOneWidget);
+      }
+    }
+    await gesture.up();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(opened.chat.reasoningEffort, 'ultra');
+    await _dispose(tester, opened);
+  });
+
   testWidgets(
     'Appearance switch persists off and restores the classic picker',
     (tester) async {

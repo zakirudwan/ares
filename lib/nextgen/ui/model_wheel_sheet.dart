@@ -999,37 +999,44 @@ class _NgSpaceThinkingSliderState extends State<_NgSpaceThinkingSlider>
 
   void _change(double ratio) => setState(() => _ratio = ratio.clamp(0, 1));
 
+  /// The level the thumb is nearest to. Always a valid index: a mid-drag
+  /// ratio just short of an end rounds to that end, not past it.
+  static int _levelIndex(double ratio, int count) =>
+      (ratio * (count - 1)).round().clamp(0, count - 1);
+
   void _commit() {
-    _ratio = (_ratio * (ngEfforts.length - 1)).round() / (ngEfforts.length - 1);
-    final wire = ngEfforts[(_ratio * (ngEfforts.length - 1)).round()].$1;
+    final efforts = ngEfforts;
+    final index = _levelIndex(_ratio, efforts.length);
+    _ratio = index / (efforts.length - 1);
     setState(() {});
-    unawaited(widget.chat.setReasoning(wire));
+    unawaited(widget.chat.setReasoning(efforts[index].$1));
   }
 
   @override
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
-    final effort = ngEfforts[(_ratio * (ngEfforts.length - 1)).round()].$2;
+    final efforts = ngEfforts;
+    final last = efforts.length - 1;
+    final index = _levelIndex(_ratio, efforts.length);
+    final effort = efforts[index].$2;
+    // Step from the nearest level, not the raw ratio: a mid-drag ratio just
+    // short of an end already shows that end and has no level beyond it.
     return Semantics(
       key: const ValueKey('ng-wheel-thinking'),
       slider: true,
       value: effort,
-      increasedValue: _ratio < 1
-          ? ngEfforts[(_ratio * (ngEfforts.length - 1)).round() + 1].$2
-          : null,
-      decreasedValue: _ratio > 0
-          ? ngEfforts[(_ratio * (ngEfforts.length - 1)).round() - 1].$2
-          : null,
-      onIncrease: _ratio >= 1
+      increasedValue: index < last ? efforts[index + 1].$2 : null,
+      decreasedValue: index > 0 ? efforts[index - 1].$2 : null,
+      onIncrease: index >= last
           ? null
           : () {
-              _change((_ratio + 1 / (ngEfforts.length - 1)).clamp(0, 1));
+              _change((index + 1) / last);
               _commit();
             },
-      onDecrease: _ratio <= 0
+      onDecrease: index <= 0
           ? null
           : () {
-              _change((_ratio - 1 / (ngEfforts.length - 1)).clamp(0, 1));
+              _change((index - 1) / last);
               _commit();
             },
       child: LayoutBuilder(
