@@ -23,6 +23,9 @@
 /// See `docs/ANDROID_DAILY_DRIVER_ROADMAP.md`.
 library;
 
+import '../../src/rust/api/home_signals.dart' as rust_signals;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
 import '../models/connection.dart';
 import '../models/gateway_turn_contract.dart';
 import '../l10n/l10n.dart';
@@ -33,6 +36,8 @@ import '../services/gateway_turn_journal.dart';
 /// How long a running turn may go without a journal update before Home stops
 /// presenting it as live.
 const Duration kHomeRunningStaleAfter = Duration(minutes: 15);
+
+bool _rustSignalsInitStarted = false;
 
 /// The two inputs Home's digest needs beyond the session list.
 class HomeTurnSignals {
@@ -65,6 +70,63 @@ HomeTurnSignals buildHomeTurnSignals({
   AppLocalizations? strings,
 }) {
   final l = strings ?? serviceStrings;
+  try {
+    final plan = rust_signals.homeTurnSignalsPlan(
+      bindingIdentities: [
+        for (final binding in snapshot.bindings) binding.bindingIdentity,
+      ],
+      bindingSessionIds: [
+        for (final binding in snapshot.bindings) binding.localSessionId,
+      ],
+      bindingInScope: [
+        for (final binding in snapshot.bindings)
+          (connectionId == null || binding.connectionId == connectionId) &&
+              (endpointDigest == null ||
+                  binding.endpointDigest == endpointDigest),
+      ],
+      entryBindingIdentities: [
+        for (final entry in snapshot.entries) entry.bindingIdentity,
+      ],
+      entryStatusCodes: [
+        for (final entry in snapshot.entries) entry.status?.index ?? -1,
+      ],
+      entryHasFailure: [
+        for (final entry in snapshot.entries) entry.failure != null,
+      ],
+      entryUpdatedMs: [
+        for (final entry in snapshot.entries) entry.updatedAtEpochMs.toDouble(),
+      ],
+      nowMs: now.millisecondsSinceEpoch.toDouble(),
+      staleMs: runningStaleAfter.inMilliseconds.toDouble(),
+    );
+    if (plan.isNotEmpty && plan.first.startsWith('A')) {
+      final attentionCount = int.parse(plan.first.substring(1));
+      final runningIndex = 1 + attentionCount * 2;
+      if (plan.length > runningIndex && plan[runningIndex].startsWith('R')) {
+        final runningCount = int.parse(plan[runningIndex].substring(1));
+        if (plan.length == runningIndex + 1 + runningCount) {
+          return HomeTurnSignals(
+            attention: Map.unmodifiable({
+              for (var i = 0; i < attentionCount; i++)
+                plan[1 + i * 2]: switch (plan[2 + i * 2]) {
+                  '0' => l.turn_recovery_failed,
+                  '1' => l.waiting_for_your_input,
+                  _ => l.the_last_turn_failed,
+                },
+            }),
+            running: Set.unmodifiable({
+              for (var i = 0; i < runningCount; i++) plan[runningIndex + 1 + i],
+            }),
+          );
+        }
+      }
+    }
+  } catch (_) {
+    if (!_rustSignalsInitStarted) {
+      _rustSignalsInitStarted = true;
+      RustLib.init().catchError((_) {});
+    }
+  }
   final sessionForBinding = <String, String>{};
   for (final binding in snapshot.bindings) {
     if (connectionId != null && binding.connectionId != connectionId) continue;
