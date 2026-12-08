@@ -63,6 +63,7 @@ import 'api/home_signals.dart';
 import 'api/host_operations.dart';
 import 'api/image.dart';
 import 'api/image_format.dart';
+import 'api/insight_session.dart';
 import 'api/intake_pending.dart';
 import 'api/journal.dart';
 import 'api/kanban.dart';

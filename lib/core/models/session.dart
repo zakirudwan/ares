@@ -1,4 +1,13 @@
+import '../../src/rust/api/insight_session.dart' as rust_is;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../utils/android_prompt_context.dart';
+
+bool _rustIsInitStarted = false;
+void _rustIsFallbackInit() {
+  if (_rustIsInitStarted) return;
+  _rustIsInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
 
 /// How recently a session must have been touched to count as live when the
 /// Gateway does not report `is_active` itself.
@@ -95,13 +104,28 @@ class Session {
   });
 
   /// Presentation-only suppression of empty untitled cron rows.
-  bool get isUntitledCronShell =>
-      source == 'cron' &&
-      hasKnownMessageCount &&
-      messageCount == 0 &&
-      !hasContentPreview &&
-      preview.trim().isEmpty &&
-      (title.isEmpty || title == 'Untitled');
+  bool get isUntitledCronShell {
+    try {
+      final code = rust_is.untitledCronCode(
+        source: source,
+        knownCount: hasKnownMessageCount,
+        messageCount: messageCount,
+        hasPreview: hasContentPreview,
+        preview: preview,
+        title: title,
+      );
+      if (code != -1) return code == 1;
+      throw StateError('decline');
+    } catch (_) {
+      _rustIsFallbackInit();
+    }
+    return source == 'cron' &&
+        hasKnownMessageCount &&
+        messageCount == 0 &&
+        !hasContentPreview &&
+        preview.trim().isEmpty &&
+        (title.isEmpty || title == 'Untitled');
+  }
 
   /// Replaces the title without losing the list's richer activity metadata.
   Session withTitle(String title) => Session(
@@ -242,19 +266,49 @@ class Session {
   }) {
     // Type-tolerant readers: one row with a string-typed number must not
     // take down the whole session list with a TypeError mid-map.
+    double? rustNumber(int mode, Object? value) {
+      final plan = rust_is.sessionNumberPlan(
+        mode: mode,
+        kind: value is num ? 1 : (value is String ? 2 : 0),
+        num: value is num ? value.toDouble() : 0,
+        text: value is String ? value : '',
+      );
+      if (plan.first == -1) throw StateError('decline');
+      return plan.first == 1 ? plan[1] : null;
+    }
+
     double asDouble(Object? value, [double fallback = 0]) {
+      try {
+        // Rust plan has no fallback slot; only use it when fallback
+        // cannot trigger (num, or parseable handled by decline).
+        if (fallback == 0) return rustNumber(0, value)!;
+        throw StateError('decline');
+      } catch (_) {
+        _rustIsFallbackInit();
+      }
       if (value is num) return value.toDouble();
       if (value is String) return double.tryParse(value) ?? fallback;
       return fallback;
     }
 
     int asInt(Object? value, [int fallback = 0]) {
+      try {
+        if (fallback == 0) return rustNumber(1, value)!.toInt();
+        throw StateError('decline');
+      } catch (_) {
+        _rustIsFallbackInit();
+      }
       if (value is num && value.isFinite) return value.toInt();
       if (value is String) return int.tryParse(value) ?? fallback;
       return fallback;
     }
 
     double? amount(Object? value) {
+      try {
+        return rustNumber(2, value);
+      } catch (_) {
+        _rustIsFallbackInit();
+      }
       final number = value is num
           ? value.toDouble()
           : double.tryParse('$value');
@@ -293,11 +347,12 @@ class Session {
       ),
       hasKnownMessageCount:
           json['message_count'] is int && (json['message_count'] as int) >= 0,
-      isActive: !ignoreIsActive && isActiveJson is bool
-          ? isActiveJson
-          : (endedAt == null &&
-                (DateTime.now().millisecondsSinceEpoch / 1000.0 - lastActive) <
-                    kSessionActiveWindowSeconds),
+      isActive: _sessionActive(
+        ignoreIsActive,
+        isActiveJson,
+        endedAt,
+        lastActive,
+      ),
       preview: AndroidPromptContext.sessionPreview(json['preview'] ?? ''),
       hasContentPreview: (json['preview'] as String? ?? '').trim().isNotEmpty,
       startedAt: startedAt,
@@ -316,4 +371,29 @@ class Session {
           : null,
     );
   }
+}
+
+bool _sessionActive(
+  bool ignoreIsActive,
+  Object? isActiveJson,
+  Object? endedAt,
+  double lastActive,
+) {
+  final now = DateTime.now().millisecondsSinceEpoch / 1000.0;
+  try {
+    return rust_is.sessionActiveCode(
+          ignoreIsActive: ignoreIsActive,
+          isActiveIsBool: isActiveJson is bool,
+          isActive: isActiveJson is bool && isActiveJson,
+          endedIsNull: endedAt == null,
+          nowSeconds: now,
+          lastActive: lastActive,
+        ) ==
+        1;
+  } catch (_) {
+    _rustIsFallbackInit();
+  }
+  return !ignoreIsActive && isActiveJson is bool
+      ? isActiveJson
+      : (endedAt == null && (now - lastActive) < kSessionActiveWindowSeconds);
 }
