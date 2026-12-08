@@ -72,6 +72,7 @@ class VoiceLiveEngine extends ChangeNotifier {
   String _spokenRaw = '';
   String _spokenText = '';
   int _spokenCursor = 0;
+  final _speechSanitizer = IncrementalSpeechSanitizer();
   String _lastToolLabel = '';
   String _pendingUserUtterance = '';
   Timer? _utteranceSettleTimer;
@@ -389,7 +390,9 @@ class VoiceLiveEngine extends ChangeNotifier {
       _spokenCursor = 0;
     }
     _spokenRaw = clean;
-    final sanitized = sanitizeTextForSpeech(clean);
+    // Incremental: completed sentences are sanitized once, not on every
+    // streaming update of the whole pending reply.
+    final sanitized = _speechSanitizer.sanitize(clean);
     if (sanitized.isEmpty) return;
     _spokenText = sanitized;
     if (flush) {

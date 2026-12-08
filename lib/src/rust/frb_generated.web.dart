@@ -6,6 +6,7 @@
 // Static analysis wrongly picks the IO variant, thus ignore this
 // ignore_for_file: argument_type_not_assignable
 
+import 'api/history.dart';
 import 'api/image.dart';
 import 'api/redaction.dart';
 import 'dart:async';

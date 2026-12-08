@@ -9,6 +9,9 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import '../../src/rust/api/history.dart' as rust_history;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
 /// Characters of a tool result, or of a call's arguments, kept per row.
 const ngRowToolChars = 16000;
 
@@ -18,12 +21,35 @@ const ngRowTextChars = 200000;
 /// Bodies above this decode on a background isolate.
 const ngIsolateDecodeBytes = 128 * 1024;
 
+Future<void>? _rustHistoryInit;
+
 /// Decodes a `GET /api/sessions/{id}/messages` body into slimmed rows.
-Future<List<Map<String, dynamic>>> ngDecodeHistory(Uint8List body) {
+///
+/// Large bodies go to the Rust port (`rust/src/api/history.rs`, same caps
+/// and previews) on flutter_rust_bridge's thread pool; it returns the
+/// slimmed rows as one compact JSON string, so Dart only decodes the
+/// already-slim result instead of deep-copying a `List<Map>` back from an
+/// isolate. If the native library cannot load, the Dart original runs on
+/// another isolate exactly as before.
+Future<List<Map<String, dynamic>>> ngDecodeHistory(Uint8List body) async {
   if (body.length < ngIsolateDecodeBytes) {
-    return Future.value(ngDecodeHistorySync(body));
+    return ngDecodeHistorySync(body);
   }
-  return Isolate.run(() => ngDecodeHistorySync(body));
+  try {
+    await (_rustHistoryInit ??= RustLib.init());
+    final slimJson = await rust_history.decodeHistorySlim(body: body);
+    final decoded = jsonDecode(slimJson);
+    if (decoded is List) {
+      return [
+        for (final row in decoded)
+          if (row is Map) Map<String, dynamic>.from(row),
+      ];
+    }
+    return const [];
+  } catch (_) {
+    _rustHistoryInit = null;
+    return Isolate.run(() => ngDecodeHistorySync(body));
+  }
 }
 
 List<Map<String, dynamic>> ngDecodeHistorySync(Uint8List body) {

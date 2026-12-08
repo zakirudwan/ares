@@ -84,4 +84,24 @@ void main() {}
     expect(isStopWordTurn('STOP.'), isTrue);
     expect(isStopWordTurn('  Please   Stop!!  '), isTrue);
   });
+
+  test('incremental sanitizer matches full sanitize while streaming', () {
+    const replies = [
+      'Thinking... Hasilnya **bagus** dan `kode inline` tetap dibaca. '
+          'Lihat [tautan ini](https://example.com/path) untuk detailnya ya. '
+          'File config.yaml tidak dibaca. Selesai sekarang juga!',
+      'Mulai dengan `potongan kode. Masih di dalam kode` lalu lanjut '
+          'kalimat berikutnya di sini. Kalimat terakhir untuk penutup.',
+      'Kalimat pertama selesai di sini. Thinking... kalimat kedua '
+          'menyusul setelahnya. Kalimat ketiga menutup semuanya.',
+    ];
+    for (final reply in replies) {
+      final incremental = IncrementalSpeechSanitizer();
+      for (var end = 13; end <= reply.length; end += 13) {
+        final clean = reply.substring(0, end);
+        expect(incremental.sanitize(clean), sanitizeTextForSpeech(clean));
+      }
+      expect(incremental.sanitize(reply), sanitizeTextForSpeech(reply));
+    }
+  });
 }

@@ -277,6 +277,108 @@ class IncrementalSpeechSentenceBuffer {
   }
 }
 
+/// Incremental [sanitizeTextForSpeech] for a streaming reply that only
+/// grows by appends (whitespace already collapsed by the caller).
+///
+/// Re-sanitizing the whole pending reply on every streaming update is
+/// quadratic: a 24k reply fed in 40-char updates costs ~9.5s of cumulative
+/// sanitizing on a desktop-class VM. This wrapper sanitizes each completed
+/// sentence once, caches it, and only re-sanitizes the incomplete tail.
+/// A sentence boundary is only trusted as stable when the segment before
+/// it has balanced backticks/brackets and no table pipes, so constructs
+/// that span the boundary (inline code, links, tables) keep the tail
+/// uncached until they close. Any non-append change resets the cache.
+class IncrementalSpeechSanitizer {
+  String _raw = '';
+  int _stableRaw = 0;
+  String _stable = '';
+
+  void reset() {
+    _raw = '';
+    _stableRaw = 0;
+    _stable = '';
+  }
+
+  String sanitize(String clean) {
+    if (_raw.isNotEmpty && !clean.startsWith(_raw)) reset();
+    _raw = clean;
+    _advanceStable(clean);
+    final tail = _sanitizeTail(clean.substring(_stableRaw));
+    if (_stable.isEmpty) return tail;
+    if (tail.isEmpty) return _stable;
+    return '$_stable $tail';
+  }
+
+  /// Sanitizes the incomplete tail. Once a stable prefix exists the tail
+  /// is mid-reply, so start-only stripping (thinking prefix, heading, list
+  /// marker) must not apply to it: a sentinel word shields it, then comes
+  /// back off.
+  String _sanitizeTail(String tail) {
+    if (_stableRaw == 0 || tail.isEmpty) return sanitizeTextForSpeech(tail);
+    final shielded = sanitizeTextForSpeech('x $tail');
+    if (shielded == 'x') return '';
+    return shielded.startsWith('x ') ? shielded.substring(2) : shielded;
+  }
+
+  void _advanceStable(String clean) {
+    var searchFrom = clean.length - 2;
+    while (searchFrom > _stableRaw) {
+      final boundary = _lastSentenceBoundary(clean, searchFrom);
+      if (boundary <= _stableRaw) return;
+      final segment = clean.substring(_stableRaw, boundary + 1);
+      if (_isStableSegment(segment, isFirst: _stableRaw == 0)) {
+        final sanitized = sanitizeTextForSpeech(segment);
+        _stable = _stable.isEmpty || sanitized.isEmpty
+            ? '$_stable$sanitized'
+            : '$_stable $sanitized';
+        _stableRaw = boundary + 2; // skip the space after the sentence
+        return;
+      }
+      searchFrom = boundary - 1;
+    }
+  }
+
+  static int _lastSentenceBoundary(String text, int from) {
+    for (var i = from; i >= 0; i--) {
+      final unit = text.codeUnitAt(i);
+      if ((unit == 0x2e || unit == 0x21 || unit == 0x3f) && // . ! ?
+          i + 1 < text.length &&
+          text.codeUnitAt(i + 1) == 0x20) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  static bool _isStableSegment(String segment, {required bool isFirst}) {
+    if (!isFirst) {
+      // sanitizeTextForSpeech only strips thinking prefixes, headings and
+      // list markers at the very start of the whole reply; a later segment
+      // starting with one would be stripped standalone but kept in full.
+      if (_thinkingPrefixRe.hasMatch(segment) ||
+          RegExp(r'^(?:#{1,6}|[-+*])\s').hasMatch(segment)) {
+        return false;
+      }
+    }
+    var backticks = 0;
+    var brackets = 0;
+    for (var i = 0; i < segment.length; i++) {
+      switch (segment.codeUnitAt(i)) {
+        case 0x60: // `
+          backticks++;
+        case 0x5b: // [
+          brackets++;
+        case 0x5d: // ]
+          brackets--;
+          if (brackets < 0) return false;
+        case 0x7c: // | table row: header summarising is not segment-local
+          return false;
+      }
+    }
+    return backticks.isEven && brackets == 0;
+  }
+}
+
 /// Rewrite a reply for a spoken voice: no markdown, no code, no links, no
 /// thinking preamble, no stale headings, no URL/PATH/identifier noise.
 String sanitizeTextForSpeech(String text) {

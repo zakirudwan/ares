@@ -53,10 +53,41 @@ Push tag `v*-rust.*` (mis. `v1.0.0-rust.1`) menjalankan
 `.github/workflows/release-apk-rust.yml`: build yang sama lalu publish
 `ares-<tag>-arm64.apk` ke GitHub Release fork ini.
 
+## Modul ketiga: history decode + slimming (Rust)
+
+Body history >= 128 KiB didecode + di-slimming Rust
+(`rust/src/api/history.rs`, serde_json preserve_order): cap teks, preview
+argumen tool call, dan key yang dibuang sama persis Dart
+(`ngDecodeHistorySync`). Hasil balik sebagai satu string JSON ringkas,
+jadi Dart cuma decode hasil slim, bukan deep-copy `List<Map>` dari
+isolate. Kegagalan Rust/library native fallback ke Dart isolate.
+Bench sintetis 60 row / body 4,1 MB di VM 1,5 CPU: Dart decode+slim
+median 32 ms; Rust decode+slim+serialize 11 ms + Dart decode JSON slim
+(986 KB) 7 ms. Output slim Rust dan Dart identik pada bench itu.
+
+## Sanitasi speech incremental (Dart, bukan Rust)
+
+`IncrementalSpeechSanitizer` di `lib/core/utils/speech_text.dart`:
+kalimat selesai disanitasi sekali lalu di-cache, update streaming hanya
+menyentuh tail yang belum selesai. Batas kalimat hanya dipercaya bila
+segmennya seimbang backtick/bracket dan tanpa pipa tabel. Bench reply
+24,6k karakter, update tiap 40 karakter: sanitize penuh berulang
+median 9.491 ms kumulatif vs incremental ~115 ms. Paritas lawan
+`sanitizeTextForSpeech` diuji per langkah streaming.
+
+## Preview dokumen Office: tetap Dart isolate
+
+Parser DOCX/XLSX/PPTX (`attachment_document_service.dart`) sudah jalan
+di `compute` isolate dengan batas ketat (25 MiB compressed, 16 MiB
+inflated, 200k event XML, teks 64k, DTD/entity ditolak, validasi ZIP
+penuh sebelum inflate). Bench sintetis VM: DOCX 8.000 paragraf median
+26 ms, XLSX 3.000 row x 8 cell 65 ms, PPTX 200 slide ~24 ms. Prototipe
+Rust sederhana (zip + quick-xml, tanpa paritas keamanan) memang lebih
+cepat, tapi port penuh parser keamanan 1.096 baris itu berisiko paritas
+dan nambah ukuran APK demi puluhan ms di isolate. Tidak dipindah.
+
 ## Kandidat modul berikutnya
 
-Decode + slimming history, preview dokumen Office, sanitasi teks speech
-incremental. Parsing markdown/highlight, pencarian sesi, crypto/backup,
-dan terminal dinilai tidak layak dipindah (sudah di isolate/FTS5,
-input kecil/langka, atau terikat UI/state). Satu per satu, masing-masing
-dengan test paritas dan bench sebelum diaktifkan.
+Parsing markdown/highlight, pencarian sesi, crypto/backup, dan terminal
+dinilai tidak layak dipindah (sudah di isolate/FTS5, input kecil/langka,
+atau terikat UI/state).
