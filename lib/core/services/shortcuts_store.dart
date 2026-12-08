@@ -14,6 +14,17 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/shortcuts.dart' as rust_shortcuts;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustShortcutsInitStarted = false;
+
+void _rustShortcutsFallbackInit() {
+  if (_rustShortcutsInitStarted) return;
+  _rustShortcutsInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
 /// Broadcasts whenever [ShortcutsStore] persists or resets a key chord.
 final ValueNotifier<int> shortcutsStoreChanges = ValueNotifier<int>(0);
 
@@ -24,8 +35,15 @@ final ValueNotifier<int> shortcutsStoreChanges = ValueNotifier<int>(0);
 /// twins: there Ctrl+letter is a text-editing command (Ctrl+K deletes to the
 /// end of the line, Ctrl+A moves to the line start) that the app must not
 /// steal from a focused text field.
-bool shortcutsAddCtrlTwins(TargetPlatform platform) =>
-    platform != TargetPlatform.macOS && platform != TargetPlatform.iOS;
+bool shortcutsAddCtrlTwins(TargetPlatform platform) {
+  try {
+    return rust_shortcuts.shortcutTwinsCode(platformIndex: platform.index) ==
+        1;
+  } catch (_) {
+    _rustShortcutsFallbackInit();
+  }
+  return platform != TargetPlatform.macOS && platform != TargetPlatform.iOS;
+}
 
 /// A stable identifier for a bindable action.
 enum ShortcutAction {
@@ -65,6 +83,17 @@ class KeyChord {
 
   /// e.g. `meta+alt+shift+keyK`
   String serialize() {
+    try {
+      return rust_shortcuts.shortcutSerialize(
+        meta: meta,
+        ctrl: ctrl,
+        shift: shift,
+        alt: alt,
+        keyName: keyName,
+      );
+    } catch (_) {
+      _rustShortcutsFallbackInit();
+    }
     final parts = <String>[];
     if (meta) parts.add('meta');
     if (ctrl) parts.add('ctrl');
@@ -78,6 +107,22 @@ class KeyChord {
   /// value. The modifier order is normalized (meta, ctrl, shift, alt).
   static KeyChord? parse(String? raw) {
     if (raw == null) return null;
+    try {
+      final plan = rust_shortcuts.shortcutParsePlan(raw: raw);
+      if (plan.first == '0') return null;
+      final key = _keyByName(plan[5]);
+      if (key != null) {
+        return KeyChord(
+          key: key,
+          meta: plan[1] == '1',
+          ctrl: plan[2] == '1',
+          shift: plan[3] == '1',
+          alt: plan[4] == '1',
+        );
+      }
+    } catch (_) {
+      _rustShortcutsFallbackInit();
+    }
     final parts = raw.split('+').where((p) => p.isNotEmpty).toList();
     if (parts.isEmpty) return null;
     final modifiers = <String>{};
@@ -207,6 +252,18 @@ Map<String, LogicalKeyboardKey> get supportedShortcutKeys =>
 
 /// Formats a [KeyChord] for human-readable badges (e.g. `⌘ K` or `Ctrl + K`).
 String formatKeyChord(KeyChord chord, {bool appleSymbols = false}) {
+  try {
+    return rust_shortcuts.shortcutFormatChord(
+      meta: chord.meta,
+      ctrl: chord.ctrl,
+      alt: chord.alt,
+      shift: chord.shift,
+      keyName: chord.keyName,
+      appleSymbols: appleSymbols,
+    );
+  } catch (_) {
+    _rustShortcutsFallbackInit();
+  }
   final parts = <String>[];
   if (chord.meta) parts.add(appleSymbols ? '⌘' : 'Cmd/Ctrl');
   if (chord.ctrl) parts.add(appleSymbols ? '⌃' : 'Ctrl');
@@ -218,6 +275,11 @@ String formatKeyChord(KeyChord chord, {bool appleSymbols = false}) {
 
 /// Human-friendly label for a canonical key name from [supportedShortcutKeys].
 String formatShortcutKeyName(String keyName) {
+  try {
+    return rust_shortcuts.shortcutFormatKeyName(keyName: keyName);
+  } catch (_) {
+    _rustShortcutsFallbackInit();
+  }
   if (keyName.startsWith('key') && keyName.length == 4) {
     return keyName.substring(3).toUpperCase();
   }
@@ -298,6 +360,15 @@ class ShortcutRegistry {
   static String label(ShortcutAction action) => labels[action] ?? action.name;
 
   static KeyChord defaultChord(ShortcutAction action) {
+    try {
+      final rustRaw = rust_shortcuts.shortcutDefaultRaw(
+        actionIndex: action.index,
+      );
+      final rustParsed = rustRaw.isEmpty ? null : KeyChord.parse(rustRaw);
+      if (rustParsed != null) return rustParsed;
+    } catch (_) {
+      _rustShortcutsFallbackInit();
+    }
     final raw = defaults[action];
     final parsed = raw == null ? null : KeyChord.parse(raw);
     if (parsed == null) {
@@ -459,6 +530,56 @@ class ShortcutPlan {
     Map<String, String> customMap,
     TargetPlatform platform,
   ) {
+    try {
+      final plan = rust_shortcuts.shortcutPlanPlan(
+        custom: [
+          for (final action in ShortcutRegistry.actions)
+            customMap[action.id] ?? '',
+        ],
+        twins: shortcutsAddCtrlTwins(platform),
+      );
+      if (plan.first == '1') {
+        var at = 1;
+        int nextInt() => int.parse(plan[at++]);
+        final bindingCount = nextInt();
+        final bindings = <ShortcutBinding>[];
+        for (var i = 0; i < bindingCount; i++) {
+          final action = ShortcutRegistry.actions[nextInt()];
+          final chord = KeyChord.parse(plan[at++]);
+          final kind = ShortcutBindingKind.values[nextInt()];
+          if (chord == null) throw StateError('unparseable plan chord');
+          bindings.add(ShortcutBinding(action, chord, kind: kind));
+        }
+        final conflictCount = nextInt();
+        final conflicts = <ShortcutConflict>[];
+        for (var i = 0; i < conflictCount; i++) {
+          final first = ShortcutRegistry.actions[nextInt()];
+          final second = ShortcutRegistry.actions[nextInt()];
+          final chord = KeyChord.parse(plan[at++]);
+          if (chord == null) throw StateError('unparseable plan chord');
+          conflicts.add(ShortcutConflict(first, second, chord));
+        }
+        final revertedCount = nextInt();
+        final reverted = <ShortcutAction>{
+          for (var i = 0; i < revertedCount; i++)
+            ShortcutRegistry.actions[nextInt()],
+        };
+        return ShortcutPlan._(
+          bindings: List.unmodifiable(bindings),
+          conflicts: List.unmodifiable(conflicts),
+          reverted: Set.unmodifiable(reverted),
+        );
+      }
+    } catch (_) {
+      _rustShortcutsFallbackInit();
+    }
+    return _resolveDart(customMap, platform);
+  }
+
+  static ShortcutPlan _resolveDart(
+    Map<String, String> customMap,
+    TargetPlatform platform,
+  ) {
     final twins = shortcutsAddCtrlTwins(platform);
     final custom = <ShortcutAction, KeyChord>{};
     for (final action in ShortcutRegistry.actions) {
@@ -568,6 +689,17 @@ class ShortcutPlan {
 /// an app shortcut there takes the command away from the composer, so
 /// Settings warns about it.
 bool isTextEditingChord(KeyChord chord) {
+  try {
+    return rust_shortcuts.shortcutTextEditingCode(
+          meta: chord.meta,
+          ctrl: chord.ctrl,
+          alt: chord.alt,
+          keyName: chord.keyName,
+        ) ==
+        1;
+  } catch (_) {
+    _rustShortcutsFallbackInit();
+  }
   if (!(chord.meta || chord.ctrl) || chord.alt) return false;
   return const {
     'keyC',
