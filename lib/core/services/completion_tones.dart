@@ -1,5 +1,8 @@
 import 'dart:typed_data';
 
+import '../../src/rust/api/completion_tones.dart' as rust_tones;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
 /// Ares's own completion tones, synthesised in code. No recorded or
 /// third-party audio is involved.
 ///
@@ -52,7 +55,7 @@ const _peak = 0.42;
 /// multiplication, division and rounding are used (the sine below is a
 /// polynomial, not the platform's math library), so the same bytes come out
 /// everywhere.
-Uint8List completionToneWav(CompletionTone tone) {
+Uint8List _completionToneWavOriginal(CompletionTone tone) {
   final notes = _tones[tone]!;
   var seconds = 0.0;
   for (final note in notes) {
@@ -135,4 +138,26 @@ Uint8List _wav(Int16List samples) {
     out.setInt16(44 + i * 2, samples[i], Endian.little);
   }
   return out.buffer.asUint8List();
+}
+
+bool _rustTonesInitStarted = false;
+
+void _noteRustTonesFailure() {
+  if (!_rustTonesInitStarted) {
+    _rustTonesInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+/// The tone as a complete WAV file, synthesised in Rust with
+/// byte-identical output. The Dart original above stays as
+/// fallback when the native library is unavailable.
+Uint8List completionToneWav(CompletionTone tone) {
+  try {
+    final wav = rust_tones.completionToneWav(toneIndex: tone.index);
+    if (wav.isNotEmpty) return wav;
+  } catch (_) {
+    _noteRustTonesFailure();
+  }
+  return _completionToneWavOriginal(tone);
 }
