@@ -110,3 +110,4 @@ pub mod background_report;
 pub mod context_status;
 pub mod fleet_update;
 pub mod workspace_discovery;
+pub mod notification_tailnet;

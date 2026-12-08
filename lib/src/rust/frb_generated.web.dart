@@ -73,6 +73,7 @@ import 'api/message_content.dart';
 import 'api/model_override.dart';
 import 'api/model_picker.dart';
 import 'api/new_chat.dart';
+import 'api/notification_tailnet.dart';
 import 'api/notify.dart';
 import 'api/oauth_url.dart';
 import 'api/persisted_cron.dart';

@@ -1,6 +1,17 @@
 import 'dart:convert';
 
+import '../../src/rust/api/notification_tailnet.dart' as rust_tailnet;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'credential_store.dart';
+
+bool _rustTailnetInitStarted = false;
+
+void _noteRustTailnetFailure() {
+  if (!_rustTailnetInitStarted) {
+    _rustTailnetInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Non-secret embedded-node options. This object never contains an auth key.
 final class TailnetConnectionSettings {
@@ -35,18 +46,45 @@ final class TailnetConnectionSettings {
   }
 
   void validate() {
-    final label = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
-    if (!label.hasMatch(hostname)) {
+    bool hostnameOk;
+    try {
+      hostnameOk =
+          rust_tailnet.tailnetHostnameCode(hostname: hostname) == 1;
+    } catch (_) {
+      _noteRustTailnetFailure();
+      final label = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
+      hostnameOk = label.hasMatch(hostname);
+    }
+    if (!hostnameOk) {
       throw const FormatException('Invalid embedded Tailscale hostname');
     }
     if (controlUrl.isEmpty) return;
     final uri = Uri.tryParse(controlUrl);
-    if (uri == null ||
-        (uri.scheme != 'https' && uri.scheme != 'http') ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty ||
-        uri.hasQuery ||
-        uri.hasFragment) {
+    bool urlOk;
+    if (uri == null) {
+      urlOk = false;
+    } else {
+      try {
+        urlOk =
+            rust_tailnet.tailnetControlUrlCode(
+              scheme: uri.scheme,
+              host: uri.host,
+              userInfo: uri.userInfo,
+              hasQuery: uri.hasQuery,
+              hasFragment: uri.hasFragment,
+            ) ==
+            1;
+      } catch (_) {
+        _noteRustTailnetFailure();
+        urlOk =
+            (uri.scheme == 'https' || uri.scheme == 'http') &&
+            uri.host.isNotEmpty &&
+            uri.userInfo.isEmpty &&
+            !uri.hasQuery &&
+            !uri.hasFragment;
+      }
+    }
+    if (!urlOk) {
       throw const FormatException('Invalid Tailscale control URL');
     }
   }
@@ -59,7 +97,14 @@ final class TailnetStoredSettings {
   final bool hasAuthKey;
 
   /// Safe for display; never includes a prefix or suffix of the actual key.
-  String get maskedAuthKey => hasAuthKey ? '••••••••••••' : '';
+  String get maskedAuthKey {
+    try {
+      return rust_tailnet.tailnetMaskedKey(hasAuthKey: hasAuthKey);
+    } catch (_) {
+      _noteRustTailnetFailure();
+      return hasAuthKey ? '••••••••••••' : '';
+    }
+  }
 }
 
 /// Per-connection opt-in and auth-key persistence in the same Keystore-backed

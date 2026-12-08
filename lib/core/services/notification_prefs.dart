@@ -3,6 +3,18 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/notification_tailnet.dart' as rust_notif;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustNotifInitStarted = false;
+
+void _noteRustNotifFailure() {
+  if (!_rustNotifInitStarted) {
+    _rustNotifInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// The native-notification kinds, mirroring the desktop app's seven toggles.
 ///
 /// [approval] and [input] are "attention" kinds: they exist so a blocking
@@ -56,8 +68,18 @@ class NotificationPrefs {
   );
 
   /// Whether [kind] may post: the master switch gates every kind.
-  bool kindEnabled(HermesNotificationKind kind) =>
-      enabled && kinds[kind] == true;
+  bool kindEnabled(HermesNotificationKind kind) {
+    try {
+      return rust_notif.notifKindEnabledCode(
+            enabled: enabled,
+            kindOn: kinds[kind] == true,
+          ) ==
+          1;
+    } catch (_) {
+      _noteRustNotifFailure();
+      return enabled && kinds[kind] == true;
+    }
+  }
 
   NotificationPrefs copyWith({
     bool? enabled,
@@ -84,23 +106,70 @@ class NotificationPrefs {
     final kinds = Map<HermesNotificationKind, bool>.from(defaults.kinds);
     final rawKinds = json['kinds'];
     if (rawKinds is Map) {
-      for (final kind in HermesNotificationKind.values) {
-        final value = rawKinds[kind.name];
-        if (value is bool) {
-          kinds[kind] = value;
+      List<int>? plan;
+      try {
+        plan = rust_notif.notifKindsPlan(
+          present: [
+            for (final kind in HermesNotificationKind.values)
+              rawKinds[kind.name] is bool ? 1 : 0,
+          ],
+          values: [
+            for (final kind in HermesNotificationKind.values)
+              rawKinds[kind.name] == true ? 1 : 0,
+          ],
+        );
+        if (plan.length != HermesNotificationKind.values.length) {
+          plan = null;
+        }
+      } catch (_) {
+        _noteRustNotifFailure();
+      }
+      if (plan != null) {
+        for (var i = 0; i < HermesNotificationKind.values.length; i++) {
+          kinds[HermesNotificationKind.values[i]] = plan[i] == 1;
+        }
+      } else {
+        for (final kind in HermesNotificationKind.values) {
+          final value = rawKinds[kind.name];
+          if (value is bool) {
+            kinds[kind] = value;
+          }
         }
       }
     }
+    bool storedBool(String key, bool fallback) {
+      try {
+        final code = rust_notif.storedBoolCode(
+          isBool: json[key] is bool,
+          value: json[key] == true,
+        );
+        return code < 0 ? fallback : code == 1;
+      } catch (_) {
+        _noteRustNotifFailure();
+        return json[key] is bool ? json[key] as bool : fallback;
+      }
+    }
+
+    WindowsCompletionSound sound() {
+      try {
+        final name = json['windowsSound'];
+        return WindowsCompletionSound
+            .values[rust_notif.notifSoundIndex(name: name is String ? name : '')];
+      } catch (_) {
+        _noteRustNotifFailure();
+        return WindowsCompletionSound.values
+                .where((s) => s.name == json['windowsSound'])
+                .firstOrNull ??
+            WindowsCompletionSound.system;
+      }
+    }
+
     return NotificationPrefs(
-      enabled: json['enabled'] is bool ? json['enabled'] as bool : true,
+      enabled: storedBool('enabled', true),
       kinds: kinds,
-      shareWindowActivity: json['shareWindowActivity'] == true,
-      muteAppSounds: json['muteAppSounds'] == true,
-      completionSound:
-          WindowsCompletionSound.values
-              .where((s) => s.name == json['windowsSound'])
-              .firstOrNull ??
-          WindowsCompletionSound.system,
+      shareWindowActivity: storedBool('shareWindowActivity', false),
+      muteAppSounds: storedBool('muteAppSounds', false),
+      completionSound: sound(),
     );
   }
 
