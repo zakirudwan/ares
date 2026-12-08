@@ -48,6 +48,7 @@ import 'api/new_chat.dart';
 import 'api/notify.dart';
 import 'api/pins.dart';
 import 'api/redaction.dart';
+import 'api/regenerate.dart';
 import 'api/retention.dart';
 import 'api/session.dart';
 import 'api/session_sources.dart';

@@ -4,6 +4,18 @@
 /// repeated. A plain second `prompt.submit` would append a duplicate turn.
 library;
 
+import '../../src/rust/api/regenerate.dart' as rust_regenerate;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustRegenerateInitStarted = false;
+
+void _noteRustRegenerateFailure() {
+  if (!_rustRegenerateInitStarted) {
+    _rustRegenerateInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 typedef GatewayRpc =
     Future<Map<String, dynamic>> Function(
       String method,
@@ -18,6 +30,21 @@ typedef GatewayRpc =
 /// The builder for a truncating action that is not a retry; Ares's only
 /// truncating action today is retry/regenerate ([regenerateSubmitParams]).
 Map<String, Object> truncateSubmitParams({int? ordinal, int? rowId}) {
+  try {
+    final plan = rust_regenerate.regenerateTruncatePlan(
+      ordinal: ordinal ?? -1,
+      hasRowId: rowId != null,
+    );
+    if (plan == 0) return const {};
+    return {
+      if (plan & 1 != 0) 'confirm_truncate': true,
+      if (plan & 2 != 0) 'truncate_before_user_ordinal': ordinal!,
+      if (plan & 4 != 0) 'truncate_before_row_id': rowId!,
+      if (plan & 8 != 0) 'confirm_empty_truncate': true,
+    };
+  } catch (_) {
+    _noteRustRegenerateFailure();
+  }
   final hasOrdinal = ordinal != null && ordinal >= 0;
   if (!hasOrdinal && rowId == null) return const {};
   return {
@@ -73,14 +100,30 @@ Future<RegenerateTarget?> resolveRegenerateTarget({
   if (messages is! List) return null;
   Map<dynamic, dynamic>? newest;
   var ordinal = -1;
-  for (final row in messages) {
-    if (row is! Map || row['role'] != 'user') continue;
-    if (row['display_kind'] != null) continue;
-    if (row['row_id'] is! int) continue;
-    newest = row;
-    ordinal++;
+  try {
+    final flags = [
+      for (final row in messages)
+        (row is Map && row['role'] == 'user' ? 1 : 0) |
+            (row is Map && row['display_kind'] != null ? 2 : 0) |
+            (row is Map && row['row_id'] is int ? 4 : 0),
+    ];
+    final picked = rust_regenerate.regenerateNewestUserRow(flags: flags);
+    if (picked.isEmpty) return null;
+    newest = messages[picked[0]] as Map<dynamic, dynamic>;
+    ordinal = picked[1];
+  } catch (_) {
+    _noteRustRegenerateFailure();
+    newest = null;
+    ordinal = -1;
+    for (final row in messages) {
+      if (row is! Map || row['role'] != 'user') continue;
+      if (row['display_kind'] != null) continue;
+      if (row['row_id'] is! int) continue;
+      newest = row;
+      ordinal++;
+    }
+    if (newest == null) return null;
   }
-  if (newest == null) return null;
   final body = (newest['text'] ?? newest['content'])?.toString().trim() ?? '';
   if (body != wanted) return null;
   return (rowId: newest['row_id'] as int, ordinal: ordinal);
