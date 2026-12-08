@@ -11,6 +11,8 @@ import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/nextgen/nextgen_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../src/rust/api/capture_integration.dart' as rust_ci;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
 import '../services/hermes_deeplink.dart';
 import '../services/locale_preference.dart';
@@ -24,6 +26,10 @@ import 'global_hotkey.dart';
 import 'power_events.dart';
 import 'quick_entry.dart';
 import 'tray_controller.dart';
+
+void _ensureRustCi() {
+  RustLib.init().catchError((Object _) {});
+}
 
 class DesktopIntegration {
   DesktopIntegration({
@@ -73,7 +79,7 @@ class DesktopIntegration {
       // Windows: the primary had the foreground right (hotkey press or
       // tray choice) and passes it to this one child pid, never to any
       // process. macOS and Linux activate the child window themselves.
-      onSpawned: (platform ?? defaultTargetPlatform) == TargetPlatform.windows
+      onSpawned: _foregroundNeeded(platform)
           ? (pid) => unawaited(_shell.allowForeground(pid))
           : null,
       spawn: quickEntrySpawn,
@@ -129,8 +135,27 @@ class DesktopIntegration {
 
   static void _fireNewChat() => fireDesktopShortcut(DesktopShortcut.newChat);
 
+  static bool _foregroundNeeded(TargetPlatform? platform) {
+    final effective = platform ?? defaultTargetPlatform;
+    try {
+      _ensureRustCi();
+      return rust_ci.integrationForegroundCode(platform: effective.index) == 1;
+    } catch (_) {
+      return effective == TargetPlatform.windows;
+    }
+  }
+
+  bool get _live {
+    try {
+      _ensureRustCi();
+      return rust_ci.integrationLiveCode(disposed: _disposed) == 1;
+    } catch (_) {
+      return !_disposed;
+    }
+  }
+
   void start() {
-    if (_disposed) return;
+    if (!_live) return;
     current = this;
     tray.start();
     hotkey.start();
@@ -139,11 +164,19 @@ class DesktopIntegration {
 
   AppLocalizations strings() {
     final custom = _strings;
-    if (custom != null) return custom();
     final chosen = LocalePreference.read(prefs.preferences);
-    if (chosen != null && AppLocalizations.delegate.isSupported(chosen)) {
-      return lookupAppLocalizations(chosen);
-    }
+    final chosenSupported =
+        chosen != null && AppLocalizations.delegate.isSupported(chosen);
+    var source = custom != null ? 0 : (chosenSupported ? 1 : 2);
+    try {
+      _ensureRustCi();
+      source = rust_ci.integrationStringsCode(
+        hasCustom: custom != null,
+        chosenSupported: chosenSupported,
+      );
+    } catch (_) {}
+    if (source == 0) return custom!();
+    if (source == 1) return lookupAppLocalizations(chosen!);
     return notificationStrings();
   }
 
@@ -161,7 +194,7 @@ class DesktopIntegration {
 
   /// Opens quick entry (command palette); false when it could not open.
   Future<bool> openQuickEntry() =>
-      _disposed ? Future.value(false) : quickEntry.show();
+      !_live ? Future.value(false) : quickEntry.show();
 
   /// The hand-back from the quick-entry window: show the main window and
   /// route a prefill-only link through the validated deep-link router, to
@@ -170,29 +203,43 @@ class DesktopIntegration {
   /// is kept as a new draft in whichever chat list is showing: never sent,
   /// never lost, never put into a chat of another connection.
   void _routePrefill(QuickEntryPrefill prefill) {
-    if (_disposed) return;
-    unawaited(_shell.showWindow());
-    final links = _deepLinks ?? HermesDeepLinkService.shared;
     final owner = prefill.owner;
-    if (owner == null) {
-      links.handleRawLink(prefill.toDeepLink());
-      return;
-    }
     final connections = _connections;
-    final SavedConnection? target;
-    if (connections == null) {
-      target = null;
-    } else {
+    SavedConnection? target;
+    var ownerFound = false;
+    if (owner != null && connections != null) {
       final found = connections()
           .where((c) => c.id == owner.connectionId)
           .firstOrNull;
       target = found != null && owner.matches(found.id, found.gatewayProfile)
           ? found
           : null;
-      if (target == null) {
-        links.handleRawLink(QuickEntryPrefill(text: prefill.text).toDeepLink());
-        return;
-      }
+      ownerFound = target != null;
+    }
+    var route = _disposed
+        ? 0
+        : owner == null
+        ? 1
+        : (connections != null && !ownerFound ? 3 : 2);
+    try {
+      _ensureRustCi();
+      route = rust_ci.integrationPrefillCode(
+        disposed: _disposed,
+        hasOwner: owner != null,
+        hasConnections: connections != null,
+        ownerFound: ownerFound,
+      );
+    } catch (_) {}
+    if (route == 0) return;
+    unawaited(_shell.showWindow());
+    final links = _deepLinks ?? HermesDeepLinkService.shared;
+    if (route == 1) {
+      links.handleRawLink(prefill.toDeepLink());
+      return;
+    }
+    if (route == 3) {
+      links.handleRawLink(QuickEntryPrefill(text: prefill.text).toDeepLink());
+      return;
     }
     links.handleRawLink(prefill.toDeepLink(), owner: owner);
     if (target != null) _openOwner?.call(target);
@@ -200,8 +247,16 @@ class DesktopIntegration {
 
   @visibleForTesting
   void handleTrayAction(TrayAction action) {
-    if (_disposed) return;
-    switch (action) {
+    var code = _disposed ? -1 : action.index;
+    try {
+      _ensureRustCi();
+      code = rust_ci.integrationTrayCode(
+        disposed: _disposed,
+        action: action.index,
+      );
+    } catch (_) {}
+    if (code < 0) return;
+    switch (TrayAction.values[code]) {
       case TrayAction.open:
         unawaited(_shell.showWindow());
       case TrayAction.newChat:
@@ -224,7 +279,12 @@ class DesktopIntegration {
   }
 
   Future<void> dispose() async {
-    if (_disposed) return;
+    var shouldDispose = !_disposed;
+    try {
+      _ensureRustCi();
+      shouldDispose = rust_ci.integrationDisposeCode(disposed: _disposed) == 1;
+    } catch (_) {}
+    if (!shouldDispose) return;
     _disposed = true;
     if (identical(current, this)) current = null;
     quickEntry.dispose();

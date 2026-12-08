@@ -15,10 +15,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../src/rust/api/capture_integration.dart' as rust_ci;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import 'desktop_os.dart';
 
 enum CapturePermission { granted, denied, prompt, notRequired }
+
+void _ensureRustCi() {
+  RustLib.init().catchError((Object _) {});
+}
 
 @immutable
 class CaptureStatus {
@@ -32,19 +38,39 @@ class CaptureStatus {
   final bool supported;
   final CapturePermission permission;
 
-  bool get ready =>
-      supported &&
-      (permission == CapturePermission.granted ||
-          permission == CapturePermission.notRequired);
+  bool get ready {
+    try {
+      _ensureRustCi();
+      return rust_ci.captureReadyCode(
+            supported: supported,
+            permission: permission.index,
+          ) ==
+          1;
+    } catch (_) {
+      return supported &&
+          (permission == CapturePermission.granted ||
+              permission == CapturePermission.notRequired);
+    }
+  }
 
   static CaptureStatus fromWire(Object? value) {
     if (value is! Map) return unsupported;
-    final permission = switch (value['permission']) {
-      'granted' => CapturePermission.granted,
-      'denied' => CapturePermission.denied,
-      'prompt' => CapturePermission.prompt,
-      _ => CapturePermission.notRequired,
-    };
+    final rawPermission = value['permission'];
+    CapturePermission permission;
+    try {
+      _ensureRustCi();
+      permission =
+          CapturePermission.values[rust_ci.capturePermissionIndex(
+            permission: rawPermission is String ? rawPermission : '',
+          )];
+    } catch (_) {
+      permission = switch (rawPermission) {
+        'granted' => CapturePermission.granted,
+        'denied' => CapturePermission.denied,
+        'prompt' => CapturePermission.prompt,
+        _ => CapturePermission.notRequired,
+      };
+    }
     return CaptureStatus(
       supported: value['supported'] == true,
       permission: permission,
@@ -127,12 +153,19 @@ class ScreenCaptureController {
         return const CaptureResult.failed(CaptureFailure.unsupported);
       } on PlatformException catch (e) {
         await _remove(directory);
-        return CaptureResult.failed(switch (e.code) {
-          'permission-denied' => CaptureFailure.permissionDenied,
-          'cancelled' => CaptureFailure.cancelled,
-          'unsupported' => CaptureFailure.unsupported,
-          _ => CaptureFailure.failed,
-        });
+        try {
+          _ensureRustCi();
+          return CaptureResult.failed(
+            CaptureFailure.values[rust_ci.captureFailureIndex(code: e.code)],
+          );
+        } catch (_) {
+          return CaptureResult.failed(switch (e.code) {
+            'permission-denied' => CaptureFailure.permissionDenied,
+            'cancelled' => CaptureFailure.cancelled,
+            'unsupported' => CaptureFailure.unsupported,
+            _ => CaptureFailure.failed,
+          });
+        }
       }
       final file = await _validate(raw, directory);
       if (file == null) {
@@ -149,7 +182,14 @@ class ScreenCaptureController {
   }
 
   static Future<File?> _validate(Object? raw, Directory directory) async {
-    if (raw is! String || !raw.toLowerCase().endsWith('.png')) return null;
+    if (raw is! String) return null;
+    var pngName = raw.toLowerCase().endsWith('.png');
+    try {
+      _ensureRustCi();
+      final code = rust_ci.capturePngNameCode(path: raw);
+      if (code >= 0) pngName = code == 1;
+    } catch (_) {}
+    if (!pngName) return null;
     final file = File(raw);
     final parent = await file.parent.resolveSymbolicLinks();
     final expected = await directory.resolveSymbolicLinks();
@@ -159,13 +199,26 @@ class ScreenCaptureController {
       return null;
     }
     final length = await file.length();
-    if (length == 0 || length > maxCaptureBytes) return null;
+    var lengthOk = length != 0 && length <= maxCaptureBytes;
+    try {
+      _ensureRustCi();
+      lengthOk = rust_ci.captureLengthCode(length: length.toDouble()) == 1;
+    } catch (_) {}
+    if (!lengthOk) return null;
     // PNG signature.
     final head = await file.openRead(0, 8).expand((b) => b).toList();
-    const signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-    for (var i = 0; i < signature.length; i++) {
-      if (i >= head.length || head[i] != signature[i]) return null;
+    var signatureOk = false;
+    try {
+      _ensureRustCi();
+      signatureOk = rust_ci.captureSignatureCode(head: head) == 1;
+    } catch (_) {
+      const signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+      signatureOk = head.length >= signature.length;
+      for (var i = 0; i < signature.length && signatureOk; i++) {
+        if (head[i] != signature[i]) signatureOk = false;
+      }
     }
+    if (!signatureOk) return null;
     return file;
   }
 
@@ -207,15 +260,34 @@ Future<bool> captureScreenIntoDraft(
 
   var status = await capture.status();
   if (!context.mounted) return false;
-  if (!status.supported) {
+  int flowCode(bool requested) {
+    try {
+      _ensureRustCi();
+      return rust_ci.captureFlowCode(
+        supported: status.supported,
+        permission: status.permission.index,
+        requested: requested,
+      );
+    } catch (_) {
+      if (!status.supported) return 0;
+      if (status.permission == CapturePermission.prompt && !requested) {
+        return 1;
+      }
+      return status.ready ? 3 : 2;
+    }
+  }
+
+  var flow = flowCode(false);
+  if (flow == 0) {
     say(l.capture_screen_unavailable);
     return false;
   }
-  if (status.permission == CapturePermission.prompt) {
+  if (flow == 1) {
     status = await capture.requestPermission();
     if (!context.mounted) return false;
+    flow = flowCode(true);
   }
-  if (!status.ready) {
+  if (flow == 2) {
     await showCapturePermissionDialog(context, capture);
     return false;
   }
@@ -240,12 +312,17 @@ Future<bool> captureScreenIntoDraft(
     return false;
   }
   try {
-    final stamp = DateTime.now()
-        .toIso8601String()
-        .replaceAll(RegExp(r'[:.]'), '-')
-        .split('T')
-        .join(' ');
-    await attach(file, 'Screenshot $stamp.png');
+    final iso = DateTime.now().toIso8601String();
+    var displayName = '';
+    try {
+      _ensureRustCi();
+      displayName = rust_ci.captureDisplayName(iso: iso);
+    } catch (_) {}
+    if (displayName.isEmpty) {
+      final stamp = iso.replaceAll(RegExp(r'[:.]'), '-').split('T').join(' ');
+      displayName = 'Screenshot $stamp.png';
+    }
+    await attach(file, displayName);
     return true;
   } finally {
     await ScreenCaptureController.discard(file);
