@@ -778,6 +778,71 @@ class CanonicalWire {
   CanonicalRequest prepare(String method, Map<String, dynamic> params) {
     CanonicalRequest same([Map<String, dynamic>? wire]) =>
         CanonicalRequest._(method, params, method, wire ?? params);
+    try {
+      final plan = rust_canonical.canonicalPreparePlan(
+        method: method,
+        paramsJson: jsonEncode(params),
+      );
+      if (plan != null) {
+        final row = Map<String, dynamic>.from(jsonDecode(plan) as Map);
+        switch (row['action']) {
+          case 'mutate':
+            return _mutate(
+              method,
+              params,
+              row['operation'] as String,
+              Map<String, dynamic>.from(row['payload'] as Map),
+              withGeneration: row['with_generation'] == true,
+              session: row['session'],
+            );
+          case 'activate':
+            return CanonicalRequest._(method, params, 'session.resume', {
+              'session_id': params['session_id'],
+              if (params['profile'] != null) 'profile': params['profile'],
+            });
+          case 'resume_strip':
+            return same({
+              for (final entry in params.entries)
+                if (entry.key != 'lazy' && entry.key != 'inline_images')
+                  entry.key: entry.value,
+              if (params.containsKey('lazy')) 'omit_messages': false,
+            });
+          case 'generation':
+            final sessionId = params['session_id'];
+            final generation = sessionId is String
+                ? generationFor(sessionId)
+                : null;
+            if (generation == null) {
+              throw CanonicalWireRefusal(
+                CanonicalRefusalKind.generationUnavailable,
+                method,
+              );
+            }
+            return same({...params, 'execution_generation': generation});
+          case 'submission_id':
+            return same({...params, 'submission_id': _newId()});
+          case 'refusal_message_not_saved':
+            throw CanonicalWireRefusal(
+              CanonicalRefusalKind.messageNotSaved,
+              method,
+            );
+          case 'refusal_method':
+            throw CanonicalWireRefusal(
+              CanonicalRefusalKind.method,
+              method,
+              subject: method,
+            );
+          case 'same':
+            return same();
+        }
+      }
+    } on CanonicalWireRefusal {
+      rethrow;
+    } on CanonicalFencesNeeded {
+      rethrow;
+    } catch (_) {
+      _noteRustCanonicalFailure();
+    }
     switch (method) {
       case 'config.set':
         final key = params['key']?.toString() ?? '';

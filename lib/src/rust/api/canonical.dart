@@ -230,3 +230,17 @@ String? canonicalBotDelivery({required String paramsJson}) => RustLib
     .instance
     .api
     .crateApiCanonicalCanonicalBotDelivery(paramsJson: paramsJson);
+
+/// Dart `prepare` dispatch plan (CanonicalWireCore slice): for the
+/// mutation/activate/resume/generation/submission/refusal methods, the
+/// action, operation, payload and session override. Config, create,
+/// prompt-response, clarify-lock and bot methods keep their Dart paths
+/// (their pure pieces already live here) and return action dart.
+/// Branch without a durable id but with a count refuses message_not_saved.
+String? canonicalPreparePlan({
+  required String method,
+  required String paramsJson,
+}) => RustLib.instance.api.crateApiCanonicalCanonicalPreparePlan(
+  method: method,
+  paramsJson: paramsJson,
+);

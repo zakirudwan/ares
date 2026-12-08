@@ -794,6 +794,129 @@ fn stamp_sender(message: &str, handle: &str, connection: &str) -> Option<String>
     None
 }
 
+
+/// Dart `prepare` dispatch plan (CanonicalWireCore slice): for the
+/// mutation/activate/resume/generation/submission/refusal methods, the
+/// action, operation, payload and session override. Config, create,
+/// prompt-response, clarify-lock and bot methods keep their Dart paths
+/// (their pure pieces already live here) and return action dart.
+/// Branch without a durable id but with a count refuses message_not_saved.
+#[flutter_rust_bridge::frb(sync)]
+pub fn canonical_prepare_plan(method: String, params_json: String) -> Option<String> {
+    let params: Value = serde_json::from_str(&params_json).ok()?;
+    let params = params.as_object()?;
+    if !dart_number_safe(&Value::Object(params.clone())) {
+        return None;
+    }
+    let mut out = Map::new();
+    let mut payload = Map::new();
+    let (action, operation, with_generation): (&str, Option<&str>, bool) = match method.as_str() {
+        "session.title" => {
+            payload.insert("title".into(), params.get("title").cloned().unwrap_or(Value::Null));
+            ("mutate", Some("rename"), false)
+        }
+        "session.archive" => {
+            payload.insert("archived".into(), params.get("archived").cloned().unwrap_or(Value::Null));
+            ("mutate", Some("archive"), false)
+        }
+        "session.compress" => {
+            if let Some(focus) = params.get("focus_topic").and_then(Value::as_str).filter(|f| !f.is_empty()) {
+                payload.insert("focus".into(), Value::String(focus.into()));
+            }
+            ("mutate", Some("compress"), true)
+        }
+        "session.branch" | "session.branch_stored" | "session.branch_whole" => {
+            let through = params.get("through_message_id").filter(|v| !v.is_null());
+            if through.is_none() && params.get("count").is_some_and(|v| !v.is_null()) {
+                out.insert("action".into(), Value::String("refusal_message_not_saved".into()));
+                return Some(Value::Object(out).to_string());
+            }
+            let title = params.get("title").filter(|v| !v.is_null())
+                .or_else(|| params.get("name"));
+            if let Some(title) = title.and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                payload.insert("title".into(), Value::String(title.into()));
+            }
+            if let Some(through) = through.and_then(Value::as_i64).filter(|t| *t > 0) {
+                payload.insert("through_message_id".into(), Value::from(through));
+            }
+            ("mutate", Some("branch"), true)
+        }
+        "session.cwd.set" | "session.workspace.move" => {
+            payload.insert("cwd".into(), params.get("cwd").cloned().unwrap_or(Value::Null));
+            ("mutate", Some("workspace"), true)
+        }
+        "session.activate" => ("activate", None, false),
+        "session.resume" => {
+            if !params.contains_key("lazy") && !params.contains_key("inline_images") {
+                ("same", None, false)
+            } else {
+                ("resume_strip", None, false)
+            }
+        }
+        "session.interrupt" | "session.redirect" | "session.steer" => {
+            if params.get("execution_generation").and_then(Value::as_i64).is_some() {
+                ("same", None, false)
+            } else {
+                ("generation", None, false)
+            }
+        }
+        "prompt.submit" => {
+            let id = params.get("submission_id").filter(|v| !v.is_null())
+                .or_else(|| params.get("input_id"));
+            if id.and_then(Value::as_str).is_some_and(|i| !i.is_empty()) {
+                ("same", None, false)
+            } else {
+                ("submission_id", None, false)
+            }
+        }
+        "config.set" | "session.create" | "approval.respond" | "clarify.respond"
+        | "clarify.lock" | "bot_relay.deliver" => ("dart", None, false),
+        _ => {
+            let owner_is_session = params.get("owner")
+                .and_then(Value::as_object)
+                .and_then(|o| o.get("type"))
+                .and_then(Value::as_str) == Some("session");
+            let unserved = matches!(method.as_str(), "sudo.respond" | "secret.respond")
+                || (method.starts_with("connect")
+                    && owner_is_session
+                    && !matches!(
+                        method.as_str(),
+                        "connection.respond" | "connectors.operation.status"
+                            | "connectors.operation.wake" | "connectors.connect"
+                    ));
+            if unserved {
+                ("refusal_method", None, false)
+            } else {
+                ("same", None, false)
+            }
+        }
+    };
+    out.insert("action".into(), Value::String(action.into()));
+    out.insert(
+        "operation".into(),
+        operation.map_or(Value::Null, |op| Value::String(op.into())),
+    );
+    out.insert("with_generation".into(), Value::Bool(with_generation));
+    out.insert("payload".into(), Value::Object(payload));
+    let session = match method.as_str() {
+        "session.branch" | "session.branch_stored" | "session.branch_whole" => params
+            .get("parent_session_id")
+            .filter(|v| !v.is_null())
+            .or_else(|| params.get("session_id"))
+            .cloned()
+            .unwrap_or(Value::Null),
+        "session.workspace.move" => params
+            .get("session_key")
+            .filter(|v| !v.is_null())
+            .or_else(|| params.get("session_id"))
+            .cloned()
+            .unwrap_or(Value::Null),
+        _ => Value::Null,
+    };
+    out.insert("session".into(), session);
+    Some(Value::Object(out).to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1103,5 +1226,26 @@ mod tests {
         assert!(stamped.contains("(@bot1@conn1): hello"), "{stamped}");
         assert_eq!(canonical_bot_delivery(r#"{"message":"hi"}"#.into()).as_deref(), Some(r#"{"message":"hi"}"#));
         assert_eq!(canonical_bot_delivery(r#"{"from_profile":"","from_handle":"x","a":1}"#.into()).as_deref(), Some(r#"{"a":1}"#));
+    }
+
+    #[test]
+    fn prepare_plan_matches_dart() {
+        let plan = canonical_prepare_plan("session.title".into(), r#"{"title":"x"}"#.into()).unwrap();
+        assert!(plan.contains(r#""action":"mutate","operation":"rename","with_generation":false,"payload":{"title":"x"}"#), "{plan}");
+        let plan = canonical_prepare_plan("session.branch".into(), r#"{"count":3}"#.into()).unwrap();
+        assert!(plan.contains("refusal_message_not_saved"), "{plan}");
+        let plan = canonical_prepare_plan("session.branch".into(), r#"{"name":"n","through_message_id":4,"parent_session_id":"p"}"#.into()).unwrap();
+        assert!(plan.contains(r#""payload":{"title":"n","through_message_id":4}"#), "{plan}");
+        assert!(plan.contains(r#""session":"p""#), "{plan}");
+        let plan = canonical_prepare_plan("session.resume".into(), r#"{"lazy":true}"#.into()).unwrap();
+        assert!(plan.contains(r#""action":"resume_strip""#), "{plan}");
+        let plan = canonical_prepare_plan("prompt.submit".into(), "{}".into()).unwrap();
+        assert!(plan.contains(r#""action":"submission_id""#), "{plan}");
+        let plan = canonical_prepare_plan("sudo.respond".into(), "{}".into()).unwrap();
+        assert!(plan.contains(r#""action":"refusal_method""#), "{plan}");
+        let plan = canonical_prepare_plan("connectors.connect".into(), r#"{"owner":{"type":"session"}}"#.into()).unwrap();
+        assert!(plan.contains(r#""action":"same""#), "{plan}");
+        let plan = canonical_prepare_plan("config.set".into(), "{}".into()).unwrap();
+        assert!(plan.contains(r#""action":"dart""#), "{plan}");
     }
 }
