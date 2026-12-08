@@ -7,6 +7,25 @@ import 'petdex.dart';
 import 'radio.dart';
 import 'reading_controls.dart';
 
+import '../../src/rust/api/profile_store.dart' as rust_ps;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustPsInitStarted = false;
+void _rustPsFallbackInit() {
+  if (_rustPsInitStarted) return;
+  _rustPsInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustPs<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustPsFallbackInit();
+    return null;
+  }
+}
+
 /// The one presentation owner for a widget tree. Settings and the status
 /// chrome share it so enabling the radio or the companion cannot start a
 /// second player or a second pet.
@@ -60,8 +79,12 @@ class PresentationScope extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<PresentationScope>()?.host;
 
   @override
-  bool updateShouldNotify(PresentationScope oldWidget) =>
-      oldWidget.host != host;
+  bool updateShouldNotify(PresentationScope oldWidget) {
+    final code = _rustPs(
+      () => rust_ps.pstoreNotifyCode(sameHost: oldWidget.host == host),
+    );
+    return code == null ? oldWidget.host != host : code == 1;
+  }
 }
 
 /// Owns the host for the lifetime of the surrounding app.
@@ -97,9 +120,14 @@ class _PresentationRootState extends State<PresentationRoot> {
         valueListenable: _host.themeRevision,
         builder: (context, _, _) {
           final selected = _host.themes.read().selected;
-          if (selected == null) return widget.child;
+          final selectedGate = _rustPs(
+            () => rust_ps.pstoreSelectedGateCode(hasSelected: selected != null),
+          );
+          if (selectedGate == null ? selected == null : selectedGate == 0) {
+            return widget.child;
+          }
           return Theme(
-            data: paintImportedTheme(Theme.of(context), selected),
+            data: paintImportedTheme(Theme.of(context), selected!),
             child: widget.child,
           );
         },

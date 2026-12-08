@@ -13,6 +13,25 @@ import '../theme/hermes_theme.dart';
 import 'profile_presentation.dart';
 import 'workspace_layout.dart';
 
+import '../../src/rust/api/profile_store.dart' as rust_ps;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustPsInitStarted = false;
+void _rustPsFallbackInit() {
+  if (_rustPsInitStarted) return;
+  _rustPsInitStarted = true;
+  RustLib.init().catchError((Object _) {});
+}
+
+T? _rustPs<T>(T Function() call) {
+  try {
+    return call();
+  } catch (_) {
+    _rustPsFallbackInit();
+    return null;
+  }
+}
+
 typedef InstalledPresentation = ({
   String generation,
   ProfilePresentation style,
@@ -44,8 +63,17 @@ String workspaceLayoutKey(
   SavedConnection c,
   bool nextGen,
   InstalledPresentation? installed,
-) =>
-    'parallel.workspace.v1.${_digest(c, nextGen)}${installed?.style.geometry == null ? '' : '.${installed!.generation}'}';
+) {
+  final suffix =
+      _rustPs(
+        () => rust_ps.pstoreLayoutSuffix(
+          hasGeometry: installed?.style.geometry != null,
+          generation: installed?.generation ?? '',
+        ),
+      ) ??
+      (installed?.style.geometry == null ? '' : '.${installed!.generation}');
+  return 'parallel.workspace.v1.${_digest(c, nextGen)}$suffix';
+}
 
 class ProfilePresentationStore {
   ProfilePresentationStore(this.prefs);
@@ -56,11 +84,19 @@ class ProfilePresentationStore {
 
   InstalledPresentation? read(SavedConnection c) {
     final raw = prefs.get(_key(c));
-    if (raw is! String || raw.length > ProfilePresentation.sizeLimit) {
+    final gate = _rustPs(
+      () => rust_ps.pstoreReadGateCode(
+        isString: raw is String,
+        length: raw is String ? raw.length.toDouble() : 0,
+      ),
+    );
+    if (gate == null || gate < 0
+        ? raw is! String || raw.length > ProfilePresentation.sizeLimit
+        : gate == 0) {
       return null;
     }
     try {
-      final r = jsonDecode(raw);
+      final r = jsonDecode(raw as String);
       if (r is! Map ||
           r['generation'] is! String ||
           !Uuid.isValidUUID(fromString: r['generation'] as String)) {
@@ -82,7 +118,15 @@ class ProfilePresentationStore {
     ProfilePresentation style,
     void Function() check,
   ) async {
-    if (c.gatewayProfile?.isNotEmpty != true) {
+    final applyGate = _rustPs(
+      () => rust_ps.pstoreApplyGateCode(
+        hasProfile: c.gatewayProfile != null,
+        profileLength: (c.gatewayProfile?.length ?? 0).toDouble(),
+      ),
+    );
+    if (applyGate == null || applyGate < 0
+        ? c.gatewayProfile?.isNotEmpty != true
+        : applyGate == 0) {
       throw ArgumentError('Explicit profile required');
     }
     final raw = jsonEncode({
@@ -92,16 +136,35 @@ class ProfilePresentationStore {
     final key = _key(c), previous = prefs.get(key);
     check();
     try {
-      if (!await prefs.setString(key, raw) || prefs.get(key) != raw) {
+      final setOk = await prefs.setString(key, raw);
+      final storedMatches = prefs.get(key) == raw;
+      final saveCode = _rustPs(
+        () =>
+            rust_ps.pstoreSaveCode(setOk: setOk, storedMatches: storedMatches),
+      );
+      if (saveCode == null ? !setOk || !storedMatches : saveCode == 0) {
         throw StateError('Presentation not saved');
       }
     } catch (_) {
-      if (prefs.get(key) == raw) {
-        if (previous is String) {
-          await prefs.setString(key, previous);
-        } else {
-          await prefs.remove(key);
+      final currentMatches = prefs.get(key) == raw;
+      final rollback = _rustPs(
+        () => rust_ps.pstoreRollbackCode(
+          currentMatchesRaw: currentMatches,
+          previousIsString: previous is String,
+        ),
+      );
+      if (rollback == null) {
+        if (currentMatches) {
+          if (previous is String) {
+            await prefs.setString(key, previous);
+          } else {
+            await prefs.remove(key);
+          }
         }
+      } else if (rollback == 1) {
+        await prefs.setString(key, previous as String);
+      } else if (rollback == 2) {
+        await prefs.remove(key);
       }
       rethrow;
     }
@@ -112,9 +175,21 @@ class ProfilePresentationStore {
   ProfilePresentation snapshot(SavedConnection c, bool nextGen) {
     final installed = read(c);
     final raw = prefs.get(workspaceLayoutKey(c, nextGen, installed));
-    final g = raw is String
-        ? geometryOf(WorkspaceLayout.decode(raw))
-        : installed?.style.geometry ?? geometryOf(WorkspaceLayout());
+    final geometrySource = _rustPs(
+      () => rust_ps.pstoreGeometrySourceCode(
+        rawIsString: raw is String,
+        hasImportedGeometry: installed?.style.geometry != null,
+      ),
+    );
+    final g = switch (geometrySource) {
+      0 => geometryOf(WorkspaceLayout.decode(raw as String)),
+      1 => installed!.style.geometry!,
+      2 => geometryOf(WorkspaceLayout()),
+      _ =>
+        raw is String
+            ? geometryOf(WorkspaceLayout.decode(raw))
+            : installed?.style.geometry ?? geometryOf(WorkspaceLayout()),
+    };
     final device = ThemePreferenceStore(prefs), ng = NextGenLook.instance;
     final palette = device.readPalette();
     final imported = installed?.style;
@@ -131,7 +206,18 @@ class ProfilePresentationStore {
     }
 
     return ProfilePresentation(
-      skin: imported?.skin ?? 'ares-${nextGen ? ng.accent.name : palette.name}',
+      skin:
+          _rustPs(
+            () => rust_ps.pstoreSnapshotSkin(
+              nextGen: nextGen,
+              hasImportedSkin: imported?.skin != null,
+              importedSkin: imported?.skin ?? '',
+              accentName: ng.accent.name,
+              paletteName: palette.name,
+            ),
+          ) ??
+          imported?.skin ??
+          'ares-${nextGen ? ng.accent.name : palette.name}',
       mode: imported?.mode ?? (nextGen ? ng.themeMode : device.readMode()),
       light: imported?.light ?? colors(Brightness.light),
       dark: imported?.dark ?? colors(Brightness.dark),
@@ -176,16 +262,35 @@ class _ProfileThemeState extends State<ProfileTheme> {
       final style = p == null
           ? null
           : ProfilePresentationStore(p).read(widget.connection)?.style;
-      if (style?.skin == null && style?.mode == null) {
+      final themeGate = _rustPs(
+        () => rust_ps.pstoreThemeGateCode(
+          hasSkin: style?.skin != null,
+          hasMode: style?.mode != null,
+        ),
+      );
+      if (themeGate == null
+          ? style?.skin == null && style?.mode == null
+          : themeGate == 1) {
         return Theme(data: parent, child: child!);
       }
-      final b = switch (style!.mode) {
-        ThemeMode.system => MediaQuery.platformBrightnessOf(ctx),
-        ThemeMode.dark => Brightness.dark,
-        ThemeMode.light => Brightness.light,
-        null => parent.brightness,
+      final brightnessCode = _rustPs(
+        () => rust_ps.pstoreBrightnessCode(
+          modeIndex: style!.mode?.index ?? -1,
+          platformDark: MediaQuery.platformBrightnessOf(ctx) == Brightness.dark,
+          parentDark: parent.brightness == Brightness.dark,
+        ),
+      );
+      final b = switch (brightnessCode) {
+        1 => Brightness.dark,
+        0 => Brightness.light,
+        _ => switch (style!.mode) {
+          ThemeMode.system => MediaQuery.platformBrightnessOf(ctx),
+          ThemeMode.dark => Brightness.dark,
+          ThemeMode.light => Brightness.light,
+          null => parent.brightness,
+        },
       };
-      final s = style.scheme(b);
+      final s = style!.scheme(b);
       final data = widget.nextGen
           ? nextGenTheme(b, NextGenLook.instance, profileScheme: s)
           : hermesTheme(
