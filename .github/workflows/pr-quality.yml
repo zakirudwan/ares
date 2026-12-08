@@ -138,7 +138,8 @@ jobs:
           with open("test_output.txt", "w") as log:
               for start in range(0, len(files), 3):
                   chunk = files[start:start + 3]
-                  print(f"chunk {start // 3}: {chunk}", flush=True)
+                  print(f"::notice::chunk {start // 3} start {chunk}", flush=True)
+                  subprocess.run(["free", "-m"])
                   proc = subprocess.run(
                       ["flutter", "test", "--no-pub", "-j1", "--timeout=90s",
                        "--exclude-tags", "perf", "--reporter=expanded", *chunk],
@@ -146,9 +147,12 @@ jobs:
                   log.write(proc.stdout)
                   log.flush()
                   print(proc.stdout[-2000:], flush=True)
+                  print(f"::notice::chunk {start // 3} rc={proc.returncode}", flush=True)
                   if proc.returncode != 0:
                       failed = proc.returncode
-                      print(f"chunk failed rc={proc.returncode}: {chunk}", flush=True)
+                      tail = proc.stdout[-1500:].replace(chr(10), " | ")
+                      print(f"::error::chunk failed rc={proc.returncode} {chunk} tail={tail}", flush=True)
+                      subprocess.run("sudo dmesg | tail -20", shell=True)
               if shard == 0:
                   proc = subprocess.run(
                       ["flutter", "test", "--no-pub", "-j1", "--timeout=90s",
@@ -175,7 +179,7 @@ jobs:
 
       # ── Step 3: Summary & failure report ─────────────────
       - name: Failure summary
-        if: steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success'))
+        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success')))
         run: |
           echo "## Quality checks failed" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -213,7 +217,7 @@ jobs:
           fi
 
       - name: Upload quality logs
-        if: steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success'))
+        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success')))
         uses: actions/upload-artifact@v4
         with:
           name: quality-logs-${{ github.sha }}-shard-${{ matrix.shard }}
@@ -226,7 +230,7 @@ jobs:
 
       # ── Step 4: Pass/fail enforcement ────────────────────
       - name: Enforce checks
-        if: steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success'))
+        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success')))
         run: |
           echo "──────────────────────────────────────────────"
           echo "Quality gate blocked - see summary above."
@@ -250,7 +254,7 @@ jobs:
           exit 1
 
       - name: All checks passed
-        if: steps.test.outcome == 'success' && (matrix.shard != 0 || (steps.analyze.outcome == 'success' && steps.play_test.outcome == 'success'))
+        if: always() && steps.test.outcome == 'success' && (matrix.shard != 0 || (steps.analyze.outcome == 'success' && steps.play_test.outcome == 'success'))
         run: |
           echo "## All quality checks passed" >> $GITHUB_STEP_SUMMARY
           echo "- Static analysis: clean" >> $GITHUB_STEP_SUMMARY
