@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/hermes_theme.dart';
+import '../../src/rust/api/keepalive_route.dart' as rust_ui;
 
 /// Own the pixels behind button navigation instead of relying on Android's
 /// scrim, whose icon tint can follow the OS rather than the app's forced mode.
@@ -15,11 +16,21 @@ class HermesSystemUi extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final paintsNavigation =
-        defaultTargetPlatform == TargetPlatform.android &&
-        media.viewPadding.bottom > 0 &&
-        media.systemGestureInsets.left == 0 &&
-        media.systemGestureInsets.right == 0;
+    int? paintsCode;
+    try {
+      paintsCode = rust_ui.paintsNavigationCode(
+        platformIndex: defaultTargetPlatform.index,
+        viewPaddingBottom: media.viewPadding.bottom,
+        gestureInsetLeft: media.systemGestureInsets.left,
+        gestureInsetRight: media.systemGestureInsets.right,
+      );
+    } catch (_) {}
+    final paintsNavigation = paintsCode != null
+        ? paintsCode == 1
+        : defaultTargetPlatform == TargetPlatform.android &&
+              media.viewPadding.bottom > 0 &&
+              media.systemGestureInsets.left == 0 &&
+              media.systemGestureInsets.right == 0;
     var style = hermesSystemUiStyle(
       HermesTokens.of(context),
       navigationBrightness: media.platformBrightness,

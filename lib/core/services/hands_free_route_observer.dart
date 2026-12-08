@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../../src/rust/api/keepalive_route.dart' as rust_route;
+
 /// Synchronous navigation revocation, including PopupRoutes. ModalRoute's
 /// dependency is also checked by ChatScreen, for nested/test Navigators.
 class HandsFreeRouteObserver extends NavigatorObserver {
@@ -16,20 +18,44 @@ class HandsFreeRouteObserver extends NavigatorObserver {
     }
   }
 
+  int? _code(int event, bool matchesTop) {
+    try {
+      return rust_route.routeChangeCode(event: event, matchesTop: matchesTop);
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      _changed(route);
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _code(0, false);
+    _changed(route);
+  }
+
   @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      _changed(previousRoute);
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _code(1, false);
+    _changed(previousRoute);
+  }
+
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (identical(route, _top)) _changed(previousRoute);
+    final code = _code(2, identical(route, _top));
+    if (code == 1) {
+      _changed(previousRoute);
+    } else if (code == null && identical(route, _top)) {
+      _changed(previousRoute);
+    }
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    if (identical(oldRoute, _top)) _changed(newRoute);
+    final code = _code(3, identical(oldRoute, _top));
+    if (code == 0) {
+      _changed(newRoute);
+    } else if (code == null && identical(oldRoute, _top)) {
+      _changed(newRoute);
+    }
   }
 }
 

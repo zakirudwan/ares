@@ -24,6 +24,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../src/rust/api/keepalive_route.dart' as rust_power;
+
 enum PowerEvent {
   suspend,
   resume,
@@ -31,6 +33,12 @@ enum PowerEvent {
   unlock;
 
   static PowerEvent? fromWire(Object? name) {
+    if (name is String) {
+      try {
+        final code = rust_power.powerEventCode(name: name);
+        if (code >= 0) return values[code];
+      } catch (_) {}
+    }
     for (final event in values) {
       if (event.name == name) return event;
     }

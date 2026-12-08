@@ -3,6 +3,8 @@ import 'dart:ui' show AppLifecycleState;
 
 import 'package:flutter/services.dart';
 
+import '../../src/rust/api/keepalive_route.dart' as rust_keepalive;
+
 /// One Android foreground service protects unresolved user-started work while
 /// backgrounded, never idle sockets. This raises process priority; it does not
 /// defeat Doze, OEM battery restrictions, process death or a user's force stop.
@@ -80,6 +82,21 @@ class ConnectionKeepAliveService {
     required bool hasActiveTurn,
   }) {
     _hasActiveTurn = hasActiveTurn;
+    int? code;
+    try {
+      code = rust_keepalive.keepaliveLifecycleCode(stateIndex: state.index);
+    } catch (_) {}
+    if (code == 0) {
+      _backgrounded = false;
+      unawaited(stop());
+      return;
+    }
+    if (code == 1) {
+      // The first transition still has foreground-start eligibility.
+      _backgrounded = true;
+      _followWork();
+      return;
+    }
     switch (state) {
       case AppLifecycleState.resumed:
       case AppLifecycleState.detached:
@@ -88,7 +105,6 @@ class ConnectionKeepAliveService {
       case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
-        // The first transition still has foreground-start eligibility.
         _backgrounded = true;
         _followWork();
     }
@@ -102,6 +118,23 @@ class ConnectionKeepAliveService {
 
   /// Only changes this phone's service. It never interrupts a server turn.
   void onPolicyChanged(bool enabled) {
+    int? code;
+    try {
+      code = rust_keepalive.keepalivePolicyCode(
+        enabledBefore: _enabled,
+        enabledAfter: enabled,
+        backgrounded: _backgrounded,
+      );
+    } catch (_) {}
+    if (code != null && code >= 0) {
+      _enabled = enabled;
+      if (code == 0) {
+        unawaited(stop());
+      } else {
+        _followWork();
+      }
+      return;
+    }
     if (_enabled == enabled) return;
     _enabled = enabled;
     if (!enabled) {
@@ -112,6 +145,25 @@ class ConnectionKeepAliveService {
   }
 
   void _followWork() {
+    int? code;
+    try {
+      code = rust_keepalive.keepaliveFollowCode(
+        enabled: _enabled,
+        hasActiveTurn: _hasActiveTurn,
+        active: _active,
+        starting: _starting,
+        desiredActive: _desiredActive,
+      );
+    } catch (_) {}
+    if (code == 1) {
+      unawaited(start());
+      return;
+    }
+    if (code == 0) {
+      unawaited(stop());
+      return;
+    }
+    if (code == -1) return;
     if (_enabled && _hasActiveTurn) {
       unawaited(start());
     } else if (_active || _starting || _desiredActive) {

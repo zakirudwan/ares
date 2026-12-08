@@ -50,6 +50,7 @@ import 'api/image.dart';
 import 'api/image_format.dart';
 import 'api/journal.dart';
 import 'api/kanban.dart';
+import 'api/keepalive_route.dart';
 import 'api/keyboard_room.dart';
 import 'api/launch_chat_end.dart';
 import 'api/layout_time.dart';
