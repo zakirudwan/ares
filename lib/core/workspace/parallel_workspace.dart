@@ -748,8 +748,8 @@ class _WorkspaceState extends State<ParallelWorkspace> {
       return _scaffold(
         context,
         typing: typing,
-        foldStrip: typing && room < foldWorkspaceStripBelow,
-        foldBar: typing && room < foldWorkspaceBarBelow,
+        foldStrip: keyboardFoldMask(typing: typing, room: room) & 1 != 0,
+        foldBar: keyboardFoldMask(typing: typing, room: room) & 2 != 0,
       );
     },
   );

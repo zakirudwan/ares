@@ -58,3 +58,4 @@ pub mod presentation_prefs;
 pub mod model_override;
 pub mod video_playback;
 pub mod bool_prefs;
+pub mod keyboard_room;

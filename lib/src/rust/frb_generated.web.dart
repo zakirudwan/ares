@@ -38,6 +38,7 @@ import 'api/home_signals.dart';
 import 'api/image.dart';
 import 'api/journal.dart';
 import 'api/kanban.dart';
+import 'api/keyboard_room.dart';
 import 'api/layout_time.dart';
 import 'api/legacy.dart';
 import 'api/locale.dart';
