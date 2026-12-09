@@ -150,6 +150,7 @@ pub mod screen_pane;
 pub mod seen_chats;
 pub mod sensitive_preview;
 pub mod session;
+pub mod settings_page;
 pub mod session_sort;
 pub mod session_sources;
 pub mod sessions_sidebar;

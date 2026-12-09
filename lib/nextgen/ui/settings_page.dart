@@ -34,9 +34,37 @@ import 'local_runtime_screen.dart';
 import 'mobile_connector_card.dart';
 import 'phone_use_settings.dart';
 import 'models_page.dart';
+import '../../src/rust/api/settings_page.dart' as rust_sp;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'nextgen_scope.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
+
+bool _spInitStarted = false;
+void _noteRustSettingsFailure() {
+  if (!_spInitStarted) {
+    _spInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _spBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustSettingsFailure();
+    return fallback();
+  }
+}
+
+int _spCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustSettingsFailure();
+    return fallback();
+  }
+}
 
 class NgSettingsPage extends StatefulWidget {
   const NgSettingsPage({
@@ -74,33 +102,77 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
     _checking = false;
     final localCtrl =
         NgScope.of(context).localRuntime ?? LocalRuntimeController.instance;
-    if ((isLocalRuntimeBuild || NgScope.of(context).localRuntime != null) &&
-        !localCtrl.initialized) {
+    if (_spBool(
+      () => rust_sp.spRefreshLocal(
+        build: isLocalRuntimeBuild,
+        hasRuntime: NgScope.of(context).localRuntime != null,
+        initialized: localCtrl.initialized,
+      ),
+      () =>
+          (isLocalRuntimeBuild || NgScope.of(context).localRuntime != null) &&
+          !localCtrl.initialized,
+    )) {
       unawaited(localCtrl.refresh());
     }
     final background =
         widget.localBackground ?? LocalCloudBackgroundController.instance;
-    if ((isLocalRuntimeBuild || NgScope.of(context).localRuntime != null) &&
-        !background.loaded &&
-        !background.busy) {
+    if (_spBool(
+      () => rust_sp.spLoadBackground(
+        build: isLocalRuntimeBuild,
+        hasRuntime: NgScope.of(context).localRuntime != null,
+        loaded: background.loaded,
+        busy: background.busy,
+      ),
+      () =>
+          (isLocalRuntimeBuild || NgScope.of(context).localRuntime != null) &&
+          !background.loaded &&
+          !background.busy,
+    )) {
       unawaited(background.load());
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && identical(_owner, gateway)) _loadMe();
+      if (_spBool(
+        () => rust_sp.spMountedSame(
+          mounted: mounted,
+          same: identical(_owner, gateway),
+        ),
+        () => mounted && identical(_owner, gateway),
+      )) {
+        _loadMe();
+      }
     });
   }
 
   Future<void> _loadMe() async {
     final gateway = NgScope.of(context).gateway;
     final generation = _generation;
-    if (!isParkedAutomotive) unawaited(gateway.voiceLiveMode.refresh());
-    if (!isParkedAutomotive && gateway.state.isConnected) {
+    final refreshMask = _spCode(
+      () => rust_sp.spRefreshMask(
+        parked: isParkedAutomotive,
+        connected: gateway.state.isConnected,
+      ),
+      () => isParkedAutomotive
+          ? 0
+          : gateway.state.isConnected
+          ? 3
+          : 1,
+    );
+    if (refreshMask & 1 != 0) unawaited(gateway.voiceLiveMode.refresh());
+    if (refreshMask & 2 != 0) {
       unawaited(gateway.wakeWord.refreshStatus());
       unawaited(gateway.wakeWord.refreshClientInputDevices());
     }
     try {
       final res = await gateway.dashboard.apiRequest('GET', 'auth/me');
-      if (res.statusCode == 200 && mounted && generation == _generation) {
+      if (_spBool(
+        () => rust_sp.spAdoptAuth(
+          statusCode: res.statusCode,
+          mounted: mounted,
+          generation: generation,
+          current: _generation,
+        ),
+        () => res.statusCode == 200 && mounted && generation == _generation,
+      )) {
         final user = AuthUser.fromJson(
           Map<String, dynamic>.from(jsonDecode(res.body) as Map),
         );
@@ -121,10 +193,27 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
     final report = await runConnectionCheck(
       conn,
       onProgress: (r) {
-        if (mounted && generation == _generation) setState(() => _report = r);
+        if (_spBool(
+          () => rust_sp.spMountedSame(
+            mounted: mounted,
+            same: generation == _generation,
+          ),
+          () => mounted && generation == _generation,
+        )) {
+          setState(() => _report = r);
+        }
       },
     );
-    if (!mounted || generation != _generation) return;
+    if (_spBool(
+      () => rust_sp.spAbortStale(
+        mounted: mounted,
+        generation: generation,
+        current: _generation,
+      ),
+      () => !mounted || generation != _generation,
+    )) {
+      return;
+    }
     setState(() {
       _checking = false;
       _report = report;
@@ -291,11 +380,25 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                     ngL.ng_wheel_model_picker_summary,
                     style: NgType.bodySmall.copyWith(color: c.text3),
                   ),
-                  value:
-                      scope.prefs.getBool(
-                        NextGenPreferences.wheelModelPickerKey,
-                      ) ??
-                      true,
+                  value: _spBool(
+                    () => rust_sp.spWheelDefault(
+                      hasValue:
+                          scope.prefs.getBool(
+                            NextGenPreferences.wheelModelPickerKey,
+                          ) !=
+                          null,
+                      value:
+                          scope.prefs.getBool(
+                            NextGenPreferences.wheelModelPickerKey,
+                          ) ??
+                          false,
+                    ),
+                    () =>
+                        scope.prefs.getBool(
+                          NextGenPreferences.wheelModelPickerKey,
+                        ) ??
+                        true,
+                  ),
                   onChanged: (value) async {
                     await NextGenPreferences.setWheelModelPicker(
                       scope.prefs,
@@ -334,7 +437,20 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               // moved into scoped categories (only Classic registered one).
               builder: (_) => const NgNotificationSettings(),
             ),
-            if (!isParkedAutomotive)
+            if (_spCode(
+                      () => rust_sp.spItemMask(
+                        parked: isParkedAutomotive,
+                        supported:
+                            PhoneUsePlatform.instance.isSupportedPlatform,
+                      ),
+                      () => isParkedAutomotive
+                          ? 0
+                          : PhoneUsePlatform.instance.isSupportedPlatform
+                          ? 3
+                          : 1,
+                    ) &
+                    1 !=
+                0)
               SettingsItem(
                 id: 'voice.gateway',
                 category: SettingsCategory.voice,
@@ -358,8 +474,20 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                   ),
                 ),
               ),
-            if (!isParkedAutomotive &&
-                PhoneUsePlatform.instance.isSupportedPlatform)
+            if (_spCode(
+                      () => rust_sp.spItemMask(
+                        parked: isParkedAutomotive,
+                        supported:
+                            PhoneUsePlatform.instance.isSupportedPlatform,
+                      ),
+                      () => isParkedAutomotive
+                          ? 0
+                          : PhoneUsePlatform.instance.isSupportedPlatform
+                          ? 3
+                          : 1,
+                    ) &
+                    2 !=
+                0)
               SettingsItem(
                 id: 'ng.phone_use',
                 category: SettingsCategory.device,
@@ -431,29 +559,69 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        _kv(c, ngL.ng_signed_in, switch (conn) {
-                          _ when conn.isLocalDevice =>
-                            ngL.ng_local_on_device_loopback,
-                          _ when !conn.singleLogin =>
-                            ngL.ng_classic_connection_2,
-                          _ when conn.usesBrowserSignIn =>
-                            _signedInAs == null
-                                ? ngL.ng_in_the_browser
-                                : ngL.ng_in_the_browser_as(_signedInAs!),
-                          _ when conn.signInMethod == 'none' =>
-                            ngL.ng_not_required,
-                          _ =>
-                            _signedInAs ??
-                                conn.dashboardUsername ??
-                                ngL.ng_password,
+                        _kv(c, ngL.ng_signed_in, switch (_spCode(
+                          () => rust_sp.spSignedInCode(
+                            isLocal: conn.isLocalDevice,
+                            singleLogin: conn.singleLogin,
+                            browser: conn.usesBrowserSignIn,
+                            signedInNull: _signedInAs == null,
+                            methodNone: conn.signInMethod == 'none',
+                            usernameNull: conn.dashboardUsername == null,
+                          ),
+                          () => conn.isLocalDevice
+                              ? 0
+                              : !conn.singleLogin
+                              ? 1
+                              : conn.usesBrowserSignIn
+                              ? (_signedInAs == null ? 2 : 3)
+                              : conn.signInMethod == 'none'
+                              ? 4
+                              : _signedInAs != null
+                              ? 5
+                              : conn.dashboardUsername != null
+                              ? 6
+                              : 7,
+                        )) {
+                          0 => ngL.ng_local_on_device_loopback,
+                          1 => ngL.ng_classic_connection_2,
+                          2 => ngL.ng_in_the_browser,
+                          3 => ngL.ng_in_the_browser_as(_signedInAs!),
+                          4 => ngL.ng_not_required,
+                          5 => _signedInAs!,
+                          6 => conn.dashboardUsername!,
+                          _ => ngL.ng_password,
                         }),
-                        if (supportsServerProfileSwitching(conn))
+                        if (_spCode(
+                              () => rust_sp.spProfileRowCode(
+                                supportsSwitching:
+                                    supportsServerProfileSwitching(conn),
+                                profileNull: conn.gatewayProfile == null,
+                              ),
+                              () => supportsServerProfileSwitching(conn)
+                                  ? 0
+                                  : conn.gatewayProfile != null
+                                  ? 1
+                                  : 2,
+                            ) ==
+                            0)
                           _kv(
                             c,
                             ngL.server_profile_label,
                             conn.gatewayProfile ?? ngL.ng_server_default,
                           )
-                        else if (conn.gatewayProfile != null)
+                        else if (_spCode(
+                              () => rust_sp.spProfileRowCode(
+                                supportsSwitching:
+                                    supportsServerProfileSwitching(conn),
+                                profileNull: conn.gatewayProfile == null,
+                              ),
+                              () => supportsServerProfileSwitching(conn)
+                                  ? 0
+                                  : conn.gatewayProfile != null
+                                  ? 1
+                                  : 2,
+                            ) ==
+                            1)
                           _kv(c, ngL.ng_profile, conn.gatewayProfile!),
                         if (_report != null) ...[
                           const Divider(height: 24),
@@ -477,10 +645,25 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                                 label: Text(ngL.server_profile_switch),
                               ),
                             TextButton.icon(
-                              onPressed: _checking ? null : _check,
+                              onPressed:
+                                  _spCode(
+                                        () => rust_sp.spCheckButtonCode(
+                                          checking: _checking,
+                                        ),
+                                        () => _checking ? 1 : 0,
+                                      ) ==
+                                      1
+                                  ? null
+                                  : _check,
                               icon: const Icon(Icons.network_check, size: 18),
                               label: Text(
-                                _checking
+                                _spCode(
+                                          () => rust_sp.spCheckButtonCode(
+                                            checking: _checking,
+                                          ),
+                                          () => _checking ? 1 : 0,
+                                        ) ==
+                                        1
                                     ? ngL.ng_testing
                                     : ngL.ng_test_connection,
                               ),
@@ -501,10 +684,20 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                   // has it on (e.g. a restored backup) so it can be switched off.
                   // Play/standard/desktop builds would otherwise show a card that
                   // can only report missing native support.
-                  if (!conn.isLocalDevice &&
-                      (tailnetNativeBuildEnabled ||
-                          TailnetRuntime.instance.nativeSupportPresent ||
-                          conn.tailnetEnabled)) ...[
+                  if (_spBool(
+                    () => rust_sp.spShowTailnet(
+                      isLocal: conn.isLocalDevice,
+                      buildEnabled: tailnetNativeBuildEnabled,
+                      nativePresent:
+                          TailnetRuntime.instance.nativeSupportPresent,
+                      tailnetEnabled: conn.tailnetEnabled,
+                    ),
+                    () =>
+                        !conn.isLocalDevice &&
+                        (tailnetNativeBuildEnabled ||
+                            TailnetRuntime.instance.nativeSupportPresent ||
+                            conn.tailnetEnabled),
+                  )) ...[
                     const SizedBox(height: 12),
                     NgCard(
                       key: const ValueKey('ng-settings-tailnet-card'),
@@ -531,9 +724,19 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                                   ? Icons.radio_button_checked
                                   : Icons.radio_button_off,
                               title: other.label,
-                              subtitle: other.singleLogin
-                                  ? (other.singleLoginUrl ?? other.baseUrl)
-                                  : ngL.ng_classic_connection(other.baseUrl),
+                              subtitle: switch (_spCode(
+                                () => rust_sp.spGatewaySubtitleCode(
+                                  singleLogin: other.singleLogin,
+                                  singleUrlNull: other.singleLoginUrl == null,
+                                ),
+                                () => other.singleLogin
+                                    ? (other.singleLoginUrl == null ? 1 : 0)
+                                    : 2,
+                              )) {
+                                0 => other.singleLoginUrl!,
+                                1 => other.baseUrl,
+                                _ => ngL.ng_classic_connection(other.baseUrl),
+                              },
                               trailing: other.id == conn.id
                                   ? ConstrainedBox(
                                       constraints: const BoxConstraints(
@@ -662,7 +865,17 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
       body: ngL.ng_this_gateway_and_its_saved_sign,
       confirm: ngL.ng_sign_out,
     );
-    if (!ok || !mounted || generation != _generation) return;
+    if (_spBool(
+      () => rust_sp.spAbortSignOut(
+        ok: ok,
+        mounted: mounted,
+        generation: generation,
+        current: _generation,
+      ),
+      () => !ok || !mounted || generation != _generation,
+    )) {
+      return;
+    }
     await scope.signOut(conn);
   }
 
@@ -676,10 +889,24 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
       loadProfiles: scope.testProfileLoader,
       useNextGenTheme: true,
     );
-    if (selection == null || !mounted || generation != _generation) return;
-    if (!identical(NgScope.of(context).gateway, gateway)) return;
+    if (_spBool(
+      () => rust_sp.spAbortSwitch(
+        selectionNull: selection == null,
+        mounted: mounted,
+        generation: generation,
+        current: _generation,
+        gatewayIdentical: identical(NgScope.of(context).gateway, gateway),
+      ),
+      () =>
+          selection == null ||
+          !mounted ||
+          generation != _generation ||
+          !identical(NgScope.of(context).gateway, gateway),
+    )) {
+      return;
+    }
     try {
-      await scope.switchServerProfile?.call(selection.profile);
+      await scope.switchServerProfile?.call(selection!.profile);
     } catch (_) {
       if (mounted) ngToast(context, ngL.server_profile_save_failed);
     }
@@ -694,13 +921,25 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
       builder: (context, _) {
         if (!localCtrl.isSupported) return const SizedBox.shrink();
         final textOnly = localCtrl.capabilities.basicChatTextOnly;
-        final statusText = localCtrl.isRunning
-            ? ngL.ng_local_running_status
-            : localCtrl.isModelInstalled
-            ? ngL.ng_local_model_ready
-            : textOnly
-            ? ngL.ng_local_run_on_device_subtitle
-            : ngL.ng_local_full_subtitle;
+        final statusText = switch (_spCode(
+          () => rust_sp.spLocalStatusCode(
+            running: localCtrl.isRunning,
+            modelInstalled: localCtrl.isModelInstalled,
+            textOnly: textOnly,
+          ),
+          () => localCtrl.isRunning
+              ? 0
+              : localCtrl.isModelInstalled
+              ? 1
+              : textOnly
+              ? 2
+              : 3,
+        )) {
+          0 => ngL.ng_local_running_status,
+          1 => ngL.ng_local_model_ready,
+          2 => ngL.ng_local_run_on_device_subtitle,
+          _ => ngL.ng_local_full_subtitle,
+        };
         final device = scope.connection.isLocalDevice
             ? scope.connection
             : scope.connections.where((c) => c.isLocalDevice).firstOrNull;
@@ -727,16 +966,36 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                     title: ngL.ng_local_title,
                     subtitle: statusText,
                     trailing: NgPill(
-                      localCtrl.isRunning
-                          ? ngL.ng_running
-                          : textOnly
-                          ? ngL.ng_local_experimental_badge
-                          : ngL.ng_local_badge_on_device,
-                      tone: localCtrl.isRunning
-                          ? NgTone.success
-                          : textOnly
-                          ? NgTone.warning
-                          : NgTone.neutral,
+                      switch (_spCode(
+                        () => rust_sp.spLocalPillCode(
+                          running: localCtrl.isRunning,
+                          textOnly: textOnly,
+                        ),
+                        () => localCtrl.isRunning
+                            ? 0
+                            : textOnly
+                            ? 1
+                            : 2,
+                      )) {
+                        0 => ngL.ng_running,
+                        1 => ngL.ng_local_experimental_badge,
+                        _ => ngL.ng_local_badge_on_device,
+                      },
+                      tone: switch (_spCode(
+                        () => rust_sp.spLocalPillCode(
+                          running: localCtrl.isRunning,
+                          textOnly: textOnly,
+                        ),
+                        () => localCtrl.isRunning
+                            ? 0
+                            : textOnly
+                            ? 1
+                            : 2,
+                      )) {
+                        0 => NgTone.success,
+                        1 => NgTone.warning,
+                        _ => NgTone.neutral,
+                      },
                     ),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -751,7 +1010,24 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                       ),
                     ),
                   ),
-                  if (device != null)
+                  if (_spCode(
+                        () => rust_sp.spCloudDeviceCode(
+                          currentIsLocal: scope.connection.isLocalDevice,
+                          hasLocalInList: scope.connections.any(
+                            (c) => c.isLocalDevice,
+                          ),
+                          deviceIdenticalCurrent: identical(
+                            device,
+                            scope.connection,
+                          ),
+                        ),
+                        () => device == null
+                            ? 0
+                            : identical(device, scope.connection)
+                            ? 1
+                            : 2,
+                      ) !=
+                      0)
                     NgRow(
                       key: const ValueKey('ng-settings-local-cloud-providers'),
                       icon: Icons.cloud_outlined,
@@ -760,10 +1036,27 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => NgCloudProvidersPage(
-                            connection: device,
+                            connection: device!,
                             // The active device account's own client; any
                             // other account gets a page-owned loopback client.
-                            client: identical(device, scope.connection)
+                            client:
+                                _spCode(
+                                      () => rust_sp.spCloudDeviceCode(
+                                        currentIsLocal:
+                                            scope.connection.isLocalDevice,
+                                        hasLocalInList: scope.connections.any(
+                                          (c) => c.isLocalDevice,
+                                        ),
+                                        deviceIdenticalCurrent: identical(
+                                          device,
+                                          scope.connection,
+                                        ),
+                                      ),
+                                      () => identical(device, scope.connection)
+                                          ? 1
+                                          : 2,
+                                    ) ==
+                                    1
                                 ? scope.gateway.dashboard
                                 : null,
                           ),
@@ -797,10 +1090,20 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                                 ngL.ng_local_background_subtitle,
                                 style: NgType.caption.copyWith(color: c.text3),
                               ),
-                              if (issue != null) ...[
+                              if (_spCode(
+                                        () => rust_sp.spBackgroundMask(
+                                          issuePresent: issue != null,
+                                          busy: background.busy,
+                                        ),
+                                        () =>
+                                            (issue != null ? 1 : 0) |
+                                            (background.busy ? 0 : 2),
+                                      ) &
+                                      1 !=
+                                  0) ...[
                                 const SizedBox(height: 6),
                                 Text(
-                                  issue,
+                                  issue!,
                                   key: const ValueKey(
                                     'ng-settings-local-background-issue',
                                   ),
@@ -818,7 +1121,18 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                             'ng-settings-local-background-switch',
                           ),
                           value: background.enabled,
-                          onChanged: background.busy
+                          onChanged:
+                              _spCode(
+                                        () => rust_sp.spBackgroundMask(
+                                          issuePresent: issue != null,
+                                          busy: background.busy,
+                                        ),
+                                        () =>
+                                            (issue != null ? 1 : 0) |
+                                            (background.busy ? 0 : 2),
+                                      ) &
+                                      2 ==
+                                  0
                               ? null
                               : (value) =>
                                     unawaited(background.setEnabled(value)),
@@ -848,11 +1162,19 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
   );
 
   Widget _stage(NgColors c, CheckStage stage, StageResult r) {
-    final (icon, color) = switch (r.outcome) {
-      CheckOutcome.passed => (Icons.check_circle, c.success),
-      CheckOutcome.failed => (Icons.cancel, c.danger),
-      CheckOutcome.checking => (Icons.more_horiz, c.accent),
-      CheckOutcome.skipped => (Icons.remove_circle_outline, c.text3),
+    final (icon, color) = switch (_spCode(
+      () => rust_sp.spStageCode(outcomeCode: r.outcome.index),
+      () => switch (r.outcome) {
+        CheckOutcome.passed => 0,
+        CheckOutcome.failed => 1,
+        CheckOutcome.checking => 2,
+        CheckOutcome.skipped => 3,
+      },
+    )) {
+      0 => (Icons.check_circle, c.success),
+      1 => (Icons.cancel, c.danger),
+      2 => (Icons.more_horiz, c.accent),
+      _ => (Icons.remove_circle_outline, c.text3),
     };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -930,8 +1252,34 @@ class NgNotificationSettings extends StatelessWidget {
           contentPadding: _row,
           title: Text(title),
           subtitle: Text(subtitle),
-          value: on && all(kinds),
-          onChanged: on ? (v) => _setKinds(kinds, v) : null,
+          value:
+              _spCode(
+                    () => rust_sp.spKindMask(
+                      on_: on,
+                      enabledCount: kinds
+                          .where((k) => prefs.kinds[k] == true)
+                          .length,
+                      kindCount: kinds.length,
+                    ),
+                    () => (on && all(kinds) ? 1 : 0) | (on ? 2 : 0),
+                  ) &
+                  1 !=
+              0,
+          onChanged:
+              _spCode(
+                        () => rust_sp.spKindMask(
+                          on_: on,
+                          enabledCount: kinds
+                              .where((k) => prefs.kinds[k] == true)
+                              .length,
+                          kindCount: kinds.length,
+                        ),
+                        () => (on && all(kinds) ? 1 : 0) | (on ? 2 : 0),
+                      ) &
+                      2 !=
+                  0
+              ? (v) => _setKinds(kinds, v)
+              : null,
         );
         return Column(
           key: const ValueKey('ng-notification-settings'),
@@ -993,15 +1341,26 @@ class NgNotificationSettings extends StatelessWidget {
                             title: ngL.ng_test_notification_title,
                             body: ngL.ng_test_notification_body,
                           );
-                      if (context.mounted) {
-                        ngToast(
-                          context,
-                          ok
-                              ? ngL.ng_test_notification_sent
-                              : isWindowsPlatform
-                              ? ngL.windows_notifications_blocked
-                              : ngL.ng_notifications_blocked,
-                        );
+                      final toastCode = _spCode(
+                        () => rust_sp.spTestToastCode(
+                          mounted: context.mounted,
+                          ok: ok,
+                          isWindows: isWindowsPlatform,
+                        ),
+                        () => !context.mounted
+                            ? 0
+                            : ok
+                            ? 1
+                            : isWindowsPlatform
+                            ? 2
+                            : 3,
+                      );
+                      if (context.mounted && toastCode != 0) {
+                        ngToast(context, switch (toastCode) {
+                          1 => ngL.ng_test_notification_sent,
+                          2 => ngL.windows_notifications_blocked,
+                          _ => ngL.ng_notifications_blocked,
+                        });
                       }
                     },
                   ),
@@ -1036,12 +1395,38 @@ class NgNotificationSettings extends StatelessWidget {
             ),
             // Server push via Nous's connector plugin and the Ares relay. Not
             // for the on-device loopback: there is no second device to push to.
-            if (!scope.connection.isLocalDevice) ...[
+            if (_spCode(
+                      () => rust_sp.spServerPushMask(
+                        isLocal: scope.connection.isLocalDevice,
+                        isAndroid:
+                            defaultTargetPlatform == TargetPlatform.android,
+                      ),
+                      () => scope.connection.isLocalDevice
+                          ? 0
+                          : defaultTargetPlatform == TargetPlatform.android
+                          ? 3
+                          : 1,
+                    ) &
+                    1 !=
+                0) ...[
               NgSectionLabel(ngL.ng_notify_section_server),
               // The connector's push relay is Android-only (ConnectorPush
               // returns early elsewhere), so other platforms show only the
               // activity share, which any gateway notification plugin reads.
-              if (defaultTargetPlatform == TargetPlatform.android) ...[
+              if (_spCode(
+                        () => rust_sp.spServerPushMask(
+                          isLocal: scope.connection.isLocalDevice,
+                          isAndroid:
+                              defaultTargetPlatform == TargetPlatform.android,
+                        ),
+                        () => scope.connection.isLocalDevice
+                            ? 0
+                            : defaultTargetPlatform == TargetPlatform.android
+                            ? 3
+                            : 1,
+                      ) &
+                      2 !=
+                  0) ...[
                 NgMobileConnectorCard(
                   dashboard: scope.gateway.dashboard,
                   connectionId: scope.connection.id,
@@ -1103,17 +1488,53 @@ class NgRecentNotificationsSheet extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 [
-                  service.permissionGranted
+                  _spCode(
+                                () => rust_sp.spRecentMask(
+                                  permission: service.permissionGranted,
+                                  masterOn: notificationPrefs.value.enabled,
+                                  attemptCount: attempts.length,
+                                ),
+                                () =>
+                                    (service.permissionGranted ? 1 : 0) |
+                                    (notificationPrefs.value.enabled ? 2 : 0) |
+                                    (attempts.isEmpty ? 4 : 0),
+                              ) &
+                              1 !=
+                          0
                       ? ngL.ng_notify_permission_granted
                       : ngL.ng_notify_permission_denied,
-                  notificationPrefs.value.enabled
+                  _spCode(
+                                () => rust_sp.spRecentMask(
+                                  permission: service.permissionGranted,
+                                  masterOn: notificationPrefs.value.enabled,
+                                  attemptCount: attempts.length,
+                                ),
+                                () =>
+                                    (service.permissionGranted ? 1 : 0) |
+                                    (notificationPrefs.value.enabled ? 2 : 0) |
+                                    (attempts.isEmpty ? 4 : 0),
+                              ) &
+                              2 !=
+                          0
                       ? ngL.ng_notify_master_on
                       : ngL.ng_notify_master_off,
                 ].join(' · '),
                 style: NgType.bodySmall.copyWith(color: c.text2),
               ),
               const SizedBox(height: 12),
-              if (attempts.isEmpty)
+              if (_spCode(
+                        () => rust_sp.spRecentMask(
+                          permission: service.permissionGranted,
+                          masterOn: notificationPrefs.value.enabled,
+                          attemptCount: attempts.length,
+                        ),
+                        () =>
+                            (service.permissionGranted ? 1 : 0) |
+                            (notificationPrefs.value.enabled ? 2 : 0) |
+                            (attempts.isEmpty ? 4 : 0),
+                      ) &
+                      4 !=
+                  0)
                 Text(
                   ngL.ng_recent_notifications_empty,
                   style: NgType.bodySmall.copyWith(color: c.text3),
@@ -1125,21 +1546,55 @@ class NgRecentNotificationsSheet extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Icon(
-                        a.succeeded
-                            ? Icons.check_circle_outline
-                            : switch (a.outcome) {
-                                'skipped' => Icons.remove_circle_outline,
-                                'unknown' => Icons.help_outline,
-                                _ => Icons.error_outline,
-                              },
+                        switch (_spCode(
+                          () => rust_sp.spAttemptCode(
+                            succeeded: a.succeeded,
+                            outcomeCode: a.outcome == 'skipped'
+                                ? 0
+                                : a.outcome == 'unknown'
+                                ? 1
+                                : a.outcome == 'failed'
+                                ? 2
+                                : 3,
+                          ),
+                          () => a.succeeded
+                              ? 0
+                              : a.outcome == 'skipped'
+                              ? 1
+                              : a.outcome == 'unknown'
+                              ? 2
+                              : 3,
+                        )) {
+                          0 => Icons.check_circle_outline,
+                          1 => Icons.remove_circle_outline,
+                          2 => Icons.help_outline,
+                          _ => Icons.error_outline,
+                        },
                         size: 18,
-                        color: a.succeeded
-                            ? c.success
-                            : switch (a.outcome) {
-                                'skipped' => c.text3,
-                                'unknown' => c.text2,
-                                _ => c.danger,
-                              },
+                        color: switch (_spCode(
+                          () => rust_sp.spAttemptCode(
+                            succeeded: a.succeeded,
+                            outcomeCode: a.outcome == 'skipped'
+                                ? 0
+                                : a.outcome == 'unknown'
+                                ? 1
+                                : a.outcome == 'failed'
+                                ? 2
+                                : 3,
+                          ),
+                          () => a.succeeded
+                              ? 0
+                              : a.outcome == 'skipped'
+                              ? 1
+                              : a.outcome == 'unknown'
+                              ? 2
+                              : 3,
+                        )) {
+                          0 => c.success,
+                          1 => c.text3,
+                          2 => c.text2,
+                          _ => c.danger,
+                        },
                       ),
                       const SizedBox(width: 10),
                       Expanded(
