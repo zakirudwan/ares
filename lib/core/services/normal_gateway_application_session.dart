@@ -31,6 +31,7 @@ import 'notification_approval_authority.dart';
 import 'server_profile_switcher.dart';
 import 'connection_mutation_barrier.dart';
 import '../../src/rust/api/session.dart' as rust_session;
+import '../../src/rust/api/normal_gateway.dart' as rust_ng;
 import '../../src/rust/frb_generated.dart' show RustLib;
 import 'ws_client.dart';
 import 'system_sleep_gate.dart';
@@ -41,6 +42,28 @@ void _noteRustSessionFailure() {
   if (!_rustSessionInitStarted) {
     _rustSessionInitStarted = true;
     RustLib.init().catchError((_) {});
+  }
+}
+
+/// Normal gateway decisions live in Rust (`rust/src/api/normal_gateway.rs`);
+/// any native failure falls back to the Dart original. The fallback is
+/// lazy so it never runs when Rust answers, and it is the original
+/// expression, never this wrapper.
+bool _ngBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustSessionFailure();
+    return fallback();
+  }
+}
+
+int _ngCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustSessionFailure();
+    return fallback();
   }
 }
 
@@ -172,13 +195,19 @@ class NormalGatewayChatSnapshot {
     this.receivedOutcomes = const [],
     this.failureFrame,
   });
-  bool get hasActiveTurn => const {
-    NormalGatewayTurnPhase.preparing,
-    NormalGatewayTurnPhase.submitting,
-    NormalGatewayTurnPhase.running,
-    NormalGatewayTurnPhase.reconciling,
-  }.contains(phase);
-  bool get reconciling => phase == NormalGatewayTurnPhase.reconciling;
+  bool get hasActiveTurn => _ngBool(
+    () => rust_ng.ngActiveTurn(phase: phase.index),
+    () => const {
+      NormalGatewayTurnPhase.preparing,
+      NormalGatewayTurnPhase.submitting,
+      NormalGatewayTurnPhase.running,
+      NormalGatewayTurnPhase.reconciling,
+    }.contains(phase),
+  );
+  bool get reconciling => _ngBool(
+    () => rust_ng.ngReconciling(phase: phase.index),
+    () => phase == NormalGatewayTurnPhase.reconciling,
+  );
 }
 
 /// One stock client and independent history client per configuration scope.
@@ -616,25 +645,45 @@ class NormalGatewayApplicationSession {
   }
 
   void receiveEvent(String localSessionId, StreamEvent event) {
-    if (!_closed) _aliases[localSessionId]?._event(event);
+    if (_ngBool(
+      () => rust_ng.ngReceiveAccepted(closed: _closed),
+      () => !_closed,
+    )) {
+      _aliases[localSessionId]?._event(event);
+    }
   }
 
   void connectionChanged(DesktopConnectionState state) {
     if (_closed) return;
     final changed = _connectionState != state;
     _connectionState = state;
-    if (state == DesktopConnectionState.connected) _retryRetirements();
+    final connected = state == DesktopConnectionState.connected;
+    if (connected) _retryRetirements();
     for (final chat in chats) {
-      if (state != DesktopConnectionState.connected) {
+      final mask = _ngCode(
+        () => rust_ng.ngConnectionMask(
+          state: state.index,
+          changed: changed,
+          wireEmitted: chat.wireEmitted,
+          active: chat.snapshot.hasActiveTurn,
+        ),
+        () =>
+            (connected ? 1 : 2) |
+            (!connected && chat.wireEmitted && chat.snapshot.hasActiveTurn
+                ? 4
+                : 0) |
+            (connected && changed ? 8 : 0),
+      );
+      if (mask & 2 != 0) {
         chat._pendingInput.clear(); // exact socket identity is no longer valid
         chat._parkAttention(); // ...but nothing was answered
 
-        if (chat.wireEmitted && chat.snapshot.hasActiveTurn) {
+        if (mask & 4 != 0) {
           chat.phase = NormalGatewayTurnPhase.reconciling;
         }
       }
       chat._notify();
-      if (state == DesktopConnectionState.connected && changed) {
+      if (mask & 8 != 0) {
         chat._retry = 0;
         chat.requestRecovery();
       }
@@ -642,12 +691,20 @@ class NormalGatewayApplicationSession {
   }
 
   void setLifecycle({required bool background, bool? backgroundWorkEnabled}) {
-    final returning = _background && !background;
+    final wasBackground = _background;
+    final returning = wasBackground && !background;
     _background = background;
     if (backgroundWorkEnabled != null) {
       _backgroundWorkEnabled = backgroundWorkEnabled;
     }
-    if (returning && !SystemSleepGate.instance.value) {
+    if (_ngBool(
+      () => rust_ng.ngLifecycleRevalidate(
+        wasBackground: wasBackground,
+        background: background,
+        sleeping: SystemSleepGate.instance.value,
+      ),
+      () => returning && !SystemSleepGate.instance.value,
+    )) {
       // A legacy gateway never says a request was answered on another
       // device; ask which are still open (no answer is sent).
       unawaited(client?.revalidateServerRequests());
@@ -659,8 +716,15 @@ class NormalGatewayApplicationSession {
   /// socket), or it is back: recovery resumes from history and the stored
   /// session ids, never by sending a prompt again.
   void _onSystemSleep() {
-    if (_closed) return;
-    if (SystemSleepGate.instance.value) {
+    final sleepCode = _ngCode(
+      () => rust_ng.ngSleepCode(
+        closed: _closed,
+        sleeping: SystemSleepGate.instance.value,
+      ),
+      () => _closed ? -1 : (SystemSleepGate.instance.value ? 0 : 1),
+    );
+    if (sleepCode < 0) return;
+    if (sleepCode == 0) {
       // The paused socket cannot see these turns end: keep-awake waits
       // until each has recovered its state after the pause.
       for (final chat in chats) {
@@ -690,10 +754,18 @@ class NormalGatewayApplicationSession {
     }
   }
 
-  bool get _canRecover =>
-      !_closed &&
-      !SystemSleepGate.instance.value &&
-      (!_background || _backgroundWorkEnabled);
+  bool get _canRecover => _ngBool(
+    () => rust_ng.ngCanRecover(
+      closed: _closed,
+      sleeping: SystemSleepGate.instance.value,
+      background: _background,
+      backgroundWork: _backgroundWorkEnabled,
+    ),
+    () =>
+        !_closed &&
+        !SystemSleepGate.instance.value &&
+        (!_background || _backgroundWorkEnabled),
+  );
 
   void _retirePreWireMarker(NormalGatewayPendingMarker marker) {
     _retiringMarkers[marker.key] = marker;
@@ -701,7 +773,16 @@ class NormalGatewayApplicationSession {
   }
 
   void _retryRetirements() {
-    if (!_canRecover || _retiring || _retiringMarkers.isEmpty) return;
+    if (!_ngBool(
+      () => rust_ng.ngRetryRetirements(
+        canRecover: _canRecover,
+        retiring: _retiring,
+        markers: _retiringMarkers.length,
+      ),
+      () => _canRecover && !_retiring && _retiringMarkers.isNotEmpty,
+    )) {
+      return;
+    }
     _retirementTimer?.cancel();
     _retirementTimer = null;
     unawaited(_drainRetirements());
@@ -724,11 +805,24 @@ class NormalGatewayApplicationSession {
       }
     } finally {
       _retiring = false;
-      if (_retiringMarkers.isEmpty) _retirementRetry = 0;
-      if (_canRecover && _retiringMarkers.isNotEmpty) {
-        final shift = (_retirementRetry++).clamp(0, 6);
+      final drainMask = _ngCode(
+        () => rust_ng.ngDrainMask(
+          canRecover: _canRecover,
+          markers: _retiringMarkers.length,
+        ),
+        () =>
+            (_retiringMarkers.isEmpty ? 1 : 0) |
+            (_canRecover && _retiringMarkers.isNotEmpty ? 2 : 0),
+      );
+      if (drainMask & 1 != 0) _retirementRetry = 0;
+      if (drainMask & 2 != 0) {
+        final retryBefore = _retirementRetry++;
+        final delay = _ngCode(
+          () => rust_ng.ngDrainDelayMs(retryBefore: retryBefore),
+          () => (500 * (1 << retryBefore.clamp(0, 6))).clamp(500, 30000),
+        );
         _retirementTimer = Timer(
-          Duration(milliseconds: (500 * (1 << shift)).clamp(500, 30000)),
+          Duration(milliseconds: delay),
           _retryRetirements,
         );
       }
@@ -750,8 +844,16 @@ class NormalGatewayApplicationSession {
     final retry = _pendingActivity.values
         .where((pending) {
           final notBefore = pending.retryNotBeforeEpochMs;
-          return pending.flights == 0 &&
-              (notBefore == null || now >= notBefore);
+          return _ngBool(
+            () => rust_ng.ngActivityDue(
+              flights: pending.flights,
+              hasNotBefore: notBefore != null,
+              now: now,
+              notBefore: notBefore ?? 0,
+            ),
+            () =>
+                pending.flights == 0 && (notBefore == null || now >= notBefore),
+          );
         })
         .toList(growable: false);
     if (retry.isEmpty) return;
@@ -1082,13 +1184,26 @@ class NormalGatewayChatOwner {
   bool _observeStoredSessionId(Map<String, dynamic> data) {
     final info = data['info'] is Map ? data['info'] as Map : data;
     final stored = info['stored_session_id'];
-    if (stored is! String) return false;
-    final id = stored.trim();
-    if (id.isEmpty || id == storedSessionId || _kanbanSessionIds.contains(id)) {
-      return false;
-    }
+    final id = stored is String ? stored.trim() : '';
+    final observeCode = _ngCode(
+      () => rust_ng.ngObserveStored(
+        isString: stored is String,
+        trimEmpty: id.isEmpty,
+        sameAsStored: id == storedSessionId,
+        alreadyKnown: _kanbanSessionIds.contains(id),
+        countBefore: _kanbanSessionIds.length,
+      ),
+      () =>
+          stored is! String ||
+              id.isEmpty ||
+              id == storedSessionId ||
+              _kanbanSessionIds.contains(id)
+          ? 0
+          : (_kanbanSessionIds.length + 1 > 16 ? 2 : 1),
+    );
+    if (observeCode == 0) return false;
     _kanbanSessionIds.add(id);
-    if (_kanbanSessionIds.length > 16) _kanbanSessionIds.removeAt(0);
+    if (observeCode == 2) _kanbanSessionIds.removeAt(0);
     _kanbanRevision++;
     return true;
   }
@@ -1127,14 +1242,49 @@ class NormalGatewayChatOwner {
           auxiliaryEvents: List.unmodifiable(_auxiliaryEvents),
           status: _status,
           error: _error,
-          responseFailure: _terminalReceipt?.completed == false
+          responseFailure:
+              _ngCode(
+                        () => rust_ng.ngSnapshotMask(
+                          completedTri: _terminalReceipt?.completed == null
+                              ? -1
+                              : (_terminalReceipt!.completed! ? 1 : 0),
+                          phase: phase.index,
+                          wireEmitted: wireEmitted,
+                          draftAllowed: _draftRestoreAllowed,
+                        ),
+                        () =>
+                            (_terminalReceipt?.completed == false ? 1 : 0) |
+                            (phase == NormalGatewayTurnPhase.failed &&
+                                    !wireEmitted &&
+                                    _draftRestoreAllowed
+                                ? 2
+                                : 0),
+                      ) &
+                      1 !=
+                  0
               ? _terminalReceipt!.error ??
                     serviceStrings.rel_svc_misc_gateway_turn_failed
               : null,
           rejectedDraft:
-              phase == NormalGatewayTurnPhase.failed &&
-                  !wireEmitted &&
-                  _draftRestoreAllowed
+              _ngCode(
+                        () => rust_ng.ngSnapshotMask(
+                          completedTri: _terminalReceipt?.completed == null
+                              ? -1
+                              : (_terminalReceipt!.completed! ? 1 : 0),
+                          phase: phase.index,
+                          wireEmitted: wireEmitted,
+                          draftAllowed: _draftRestoreAllowed,
+                        ),
+                        () =>
+                            (_terminalReceipt?.completed == false ? 1 : 0) |
+                            (phase == NormalGatewayTurnPhase.failed &&
+                                    !wireEmitted &&
+                                    _draftRestoreAllowed
+                                ? 2
+                                : 0),
+                      ) &
+                      2 !=
+                  0
               ? _draftToRestore
               : null,
           connectionState: _session._connectionState,
@@ -1482,7 +1632,23 @@ class NormalGatewayChatOwner {
     Set<String> covered,
   ) => [
     for (final fact in outcomes)
-      if (fact.scopes.any((scope) => !covered.contains(scope)))
+      if (_ngCode(
+            () => rust_ng.ngOutcomeCode(
+              scopeCount: fact.scopes.length,
+              uncoveredCount: fact.scopes
+                  .where((scope) => !covered.contains(scope))
+                  .length,
+            ),
+            () {
+              final uncovered = fact.scopes
+                  .where((scope) => !covered.contains(scope))
+                  .length;
+              return uncovered <= 0
+                  ? 0
+                  : (uncovered >= fact.scopes.length ? 1 : 2);
+            },
+          ) !=
+          0)
         if (!fact.scopes.any(covered.contains))
           fact
         else
@@ -1609,11 +1775,23 @@ class NormalGatewayChatOwner {
     // A verified alias may have observed the conversation after allocation but
     // before the delayed create reply. Only an unused, newer latest observation
     // can replace admission context; a receipt's floor is already immutable.
-    if (wireEmitted ||
-        _marker != null ||
-        other.storedSessionId != stored ||
-        !other._historyKnown ||
-        other._historyObservation <= _historyObservation) {
+    if (!_ngBool(
+      () => rust_ng.ngAdoptPreWire(
+        wireEmitted: wireEmitted,
+        hasMarker: _marker != null,
+        storedEqual: other.storedSessionId == stored,
+        historyKnown: other._historyKnown,
+        observationCmp: other._historyObservation.compareTo(
+          _historyObservation,
+        ),
+      ),
+      () =>
+          !wireEmitted &&
+          _marker == null &&
+          other.storedSessionId == stored &&
+          other._historyKnown &&
+          other._historyObservation > _historyObservation,
+    )) {
       return;
     }
     _history = other._history.map(Map<String, dynamic>.from).toList();
@@ -1783,8 +1961,14 @@ class NormalGatewayChatOwner {
     _session._recordActivity(record);
   }
 
-  bool _current(int generation) =>
-      !_session._closed && _redirect == null && generation == _generation;
+  bool _current(int generation) => _ngBool(
+    () => rust_ng.ngCurrent(
+      closed: _session._closed,
+      redirected: _redirect != null,
+      generationEqual: generation == _generation,
+    ),
+    () => !_session._closed && _redirect == null && generation == _generation,
+  );
 
   bool _submissionCurrent(int generation) {
     if (_handoffRejection != null) throw _handoffRejection!;
@@ -1794,10 +1978,19 @@ class NormalGatewayChatOwner {
   /// Synchronous admission across duplicate routes and both durable/local ids.
   Object? reserve() {
     if (_redirect != null) return _root.reserve();
-    if (_session._closed ||
-        !_session._initialized ||
-        snapshot.hasActiveTurn ||
-        _steerFlight != null) {
+    if (_ngBool(
+      () => rust_ng.ngReserveRefused(
+        closed: _session._closed,
+        initialized: _session._initialized,
+        active: snapshot.hasActiveTurn,
+        steerFlight: _steerFlight != null,
+      ),
+      () =>
+          _session._closed ||
+          !_session._initialized ||
+          snapshot.hasActiveTurn ||
+          _steerFlight != null,
+    )) {
       return null;
     }
     _generation++;
@@ -1823,8 +2016,15 @@ class NormalGatewayChatOwner {
 
   void cancelPreparation(Object reservation) {
     if (_redirect != null) return _root.cancelPreparation(reservation);
-    if (!identical(_reservation, reservation) ||
-        phase != NormalGatewayTurnPhase.preparing) {
+    if (_ngBool(
+      () => rust_ng.ngCancelRefused(
+        identical: identical(_reservation, reservation),
+        phase: phase.index,
+      ),
+      () =>
+          !identical(_reservation, reservation) ||
+          phase != NormalGatewayTurnPhase.preparing,
+    )) {
       return;
     }
     _reservation = null;
@@ -1834,12 +2034,25 @@ class NormalGatewayChatOwner {
 
   bool get canSteer => _redirect != null
       ? _root.canSteer
-      : _session.hasCurrentAccount &&
-            phase == NormalGatewayTurnPhase.running &&
-            wireEmitted &&
-            !_settling &&
-            _terminalReceipt?.generation != _generation &&
-            _steerFlight == null;
+      : _ngBool(
+          () => rust_ng.ngCanSteer(
+            hasAccount: _session.hasCurrentAccount,
+            phase: phase.index,
+            wireEmitted: wireEmitted,
+            settling: _settling,
+            terminalGeneration: _terminalReceipt == null
+                ? 0
+                : (_terminalReceipt!.generation == _generation ? 1 : 2),
+            steerFlight: _steerFlight != null,
+          ),
+          () =>
+              _session.hasCurrentAccount &&
+              phase == NormalGatewayTurnPhase.running &&
+              wireEmitted &&
+              !_settling &&
+              _terminalReceipt?.generation != _generation &&
+              _steerFlight == null,
+        );
 
   /// Slash commands are a transport capability, not a turn capability: an
   /// in-flight turn keeps the same plain-text steer contract from #191.
@@ -2190,8 +2403,15 @@ class NormalGatewayChatOwner {
   }
 
   void _restore(NormalGatewayPendingMarker marker) {
-    if (_marker != null) {
-      if (_marker!.key != marker.key) {
+    final restoreCode = _ngCode(
+      () => rust_ng.ngRestoreCode(
+        hasMarker: _marker != null,
+        sameKey: _marker?.key == marker.key,
+      ),
+      () => _marker == null ? 0 : (_marker!.key == marker.key ? 1 : 2),
+    );
+    if (restoreCode != 0) {
+      if (restoreCode == 2) {
         _additionalRestoredMarkers[marker.key] = marker;
         _floor = null; // ambiguous receipts have no single known boundary
       }

@@ -179,3 +179,4 @@ pub mod model_admin;
 pub mod connect_screen;
 pub mod capability_admin;
 pub mod bot_profile;
+pub mod normal_gateway;
