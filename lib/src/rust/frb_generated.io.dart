@@ -149,6 +149,7 @@ import 'api/sensitive_preview.dart';
 import 'api/session.dart';
 import 'api/session_sort.dart';
 import 'api/session_sources.dart';
+import 'api/sessions_sidebar.dart';
 import 'api/shortcuts.dart';
 import 'api/slash.dart';
 import 'api/slash_catalog.dart';

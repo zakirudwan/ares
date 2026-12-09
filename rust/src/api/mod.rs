@@ -172,3 +172,4 @@ pub mod gateway_turn;
 pub mod bots_screen;
 pub mod kanban_board_screen;
 pub mod chat_view;
+pub mod sessions_sidebar;

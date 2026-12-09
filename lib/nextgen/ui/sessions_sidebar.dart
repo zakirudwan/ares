@@ -27,6 +27,39 @@ import '../theme/nextgen_theme.dart';
 import 'nextgen_scope.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
+import '../../src/rust/api/sessions_sidebar.dart' as rust_ss;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustSsInitStarted = false;
+
+/// Sidebar decisions live in Rust (`rust/src/api/sessions_sidebar.rs`);
+/// any native failure falls back to the Dart original. The fallback is
+/// lazy so it never runs when Rust answers, and it is the original
+/// expression, never this wrapper.
+bool _ssBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustSsFailure();
+    return fallback();
+  }
+}
+
+int _ssCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustSsFailure();
+    return fallback();
+  }
+}
+
+void _noteRustSsFailure() {
+  if (!_rustSsInitStarted) {
+    _rustSsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 enum NgSidebarFilter { all, running, needsYou, crons }
 
@@ -70,8 +103,16 @@ class NgSessionsModel extends ChangeNotifier {
   NgScope _scope;
   NgScope get scope => _scope;
   set scope(NgScope value) {
-    if (identical(value.gateway, _scope.gateway) &&
-        sessionSearchIdentity(value.connection) == searchAccess.identity) {
+    if (_ssBool(
+      () => rust_ss.ssScopeUnchanged(
+        sameGateway: identical(value.gateway, _scope.gateway),
+        sameIdentity:
+            sessionSearchIdentity(value.connection) == searchAccess.identity,
+      ),
+      () =>
+          identical(value.gateway, _scope.gateway) &&
+          sessionSearchIdentity(value.connection) == searchAccess.identity,
+    )) {
       _scope = value;
       return;
     }
@@ -100,9 +141,15 @@ class NgSessionsModel extends ChangeNotifier {
   // Only older reads need this overlay. A later physical read can observe a
   // legitimate unarchive, so start a fresh set with each request generation.
   Set<String>? _removedDuringRead;
-  bool _removed(Session row) =>
-      _removedDuringRead?.contains(row.id) == true ||
-      _removedDuringRead?.contains(row.lineageRootId) == true;
+  bool _removed(Session row) => _ssBool(
+    () => rust_ss.ssRemoved(
+      containsId: _removedDuringRead?.contains(row.id) == true,
+      containsLineage: _removedDuringRead?.contains(row.lineageRootId) == true,
+    ),
+    () =>
+        _removedDuringRead?.contains(row.id) == true ||
+        _removedDuringRead?.contains(row.lineageRootId) == true,
+  );
 
   void _projectSearch(Iterable<SessionSearchHit> hits) {
     final matches = projectSessionSearch(
@@ -119,13 +166,28 @@ class NgSessionsModel extends ChangeNotifier {
 
   /// Search retains its existing source scope. Normal chat presentation and
   /// filling share one policy, including badges and attention summaries.
-  bool includesChat(Session session) =>
-      !isCronSession(session) &&
-      (query.isNotEmpty ||
-          !isInternalListingSession(session, showSubagents: _showSubagents));
+  bool includesChat(Session session) => _ssBool(
+    () => rust_ss.ssIncludesChat(
+      isCron: isCronSession(session),
+      queryNonempty: query.isNotEmpty,
+      isInternal: isInternalListingSession(
+        session,
+        showSubagents: _showSubagents,
+      ),
+    ),
+    () =>
+        !isCronSession(session) &&
+        (query.isNotEmpty ||
+            !isInternalListingSession(session, showSubagents: _showSubagents)),
+  );
 
   void browseCrons(bool value) {
-    if (_browsingCrons == value) return;
+    if (_ssBool(
+      () => rust_ss.ssBrowseCronsNoop(current: _browsingCrons, value: value),
+      () => _browsingCrons == value,
+    )) {
+      return;
+    }
     _browsingCrons = value;
     _generation++;
     unawaited(refresh());
@@ -157,28 +219,56 @@ class NgSessionsModel extends ChangeNotifier {
   void _listen() {
     _changes?.cancel();
     _changes = scope.gateway.events.listen((event) {
-      if (event.type != 'sessions.changed' && event.type != 'session.title') {
+      if (!_ssBool(
+        () => rust_ss.ssEventAccepted(
+          sessionsChanged: event.type == 'sessions.changed',
+          sessionTitle: event.type == 'session.title',
+          paused: paused,
+        ),
+        () =>
+            (event.type == 'sessions.changed' ||
+                event.type == 'session.title') &&
+            !paused,
+      )) {
         return;
       }
-      if (paused) return;
       _changedDebounce?.cancel();
-      final delay = drawerOpen
-          ? const Duration(seconds: 2)
-          : const Duration(seconds: 5);
+      final delay = Duration(
+        seconds: _ssCode(
+          () => rust_ss.ssEventDelaySeconds(drawerOpen: drawerOpen),
+          () => drawerOpen ? 2 : 5,
+        ),
+      );
       _changedDebounce = Timer(delay, refresh);
     });
   }
 
   /// Whether [s] has progress the user hasn't seen (Kyllene's unread mark).
-  bool isUnread(Session s) => s.id != currentId && seen.chats.isUnread(s);
+  bool isUnread(Session s) => _ssBool(
+    () => rust_ss.ssIsUnread(
+      isCurrent: s.id == currentId,
+      seenUnread: seen.chats.isUnread(s),
+    ),
+    () => s.id != currentId && seen.chats.isUnread(s),
+  );
 
   /// The highlight [s] gets in the list.
   NgChatAttention attentionOf(Session s, {Set<String>? needsYou}) {
-    if ((needsYou ?? scope.gateway.needsYou).contains(s.id)) {
-      return NgChatAttention.waiting;
-    }
-    if (!isUnread(s)) return NgChatAttention.none;
-    return s.isActive ? NgChatAttention.updates : NgChatAttention.finished;
+    final code = _ssCode(
+      () => rust_ss.ssAttentionCode(
+        needsYou: (needsYou ?? scope.gateway.needsYou).contains(s.id),
+        unread: isUnread(s),
+        active: s.isActive,
+      ),
+      () => (needsYou ?? scope.gateway.needsYou).contains(s.id)
+          ? 0
+          : !isUnread(s)
+          ? 3
+          : s.isActive
+          ? 2
+          : 1,
+    );
+    return NgChatAttention.values[code];
   }
 
   /// Chats besides the one on screen with something to see, for the badge.
@@ -198,7 +288,12 @@ class NgSessionsModel extends ChangeNotifier {
     for (final s in sessions) {
       if (!includesChat(s) || s.id == currentId) continue;
       final a = attentionOf(s, needsYou: needsYou);
-      if (a.index < top.index) top = a;
+      if (_ssBool(
+        () => rust_ss.ssAttentionBetter(candidate: a.index, top: top.index),
+        () => a.index < top.index,
+      )) {
+        top = a;
+      }
     }
     return top;
   }
@@ -206,17 +301,55 @@ class NgSessionsModel extends ChangeNotifier {
   /// Records the user saw [id] up to now (or its newest activity), clearing
   /// the gateway's shared unread mark too when it keeps one.
   void markRead(String? id, {bool running = false}) {
-    if (id == null || id.isEmpty) return;
+    if (_ssBool(
+      () => rust_ss.ssMarkReadRefused(
+        idNull: id == null,
+        idEmpty: id?.isEmpty ?? false,
+      ),
+      () => id == null || id.isEmpty,
+    )) {
+      return;
+    }
     final i = sessions.indexWhere((s) => s.id == id);
     final row = i >= 0 ? sessions[i] : null;
     final now = DateTime.now().millisecondsSinceEpoch / 1000.0;
     final activity = row == null
         ? 0.0
-        : (row.lastActive > 0 ? row.lastActive : row.startedAt);
-    seen.markLooked(id, activity > now ? activity : now, running: running);
-    if (row != null && (row.unread || row.lastReadAt != null)) {
-      sessions[i] = row.withReadState(unread: false, lastReadAt: now);
-      if (row.unread || (row.lastReadAt ?? 0) < activity) {
+        : _ssBool(
+            () => rust_ss.ssActivityFromLastActive(
+              lastActivePositive: row.lastActive > 0,
+            ),
+            () => row.lastActive > 0,
+          )
+        ? row.lastActive
+        : row.startedAt;
+    seen.markLooked(
+      id!,
+      _ssBool(
+            () =>
+                rust_ss.ssLookedAtIsActivity(activityAfterNow: activity > now),
+            () => activity > now,
+          )
+          ? activity
+          : now,
+      running: running,
+    );
+    if (_ssBool(
+      () => rust_ss.ssReadStateUpdate(
+        rowPresent: row != null,
+        unread: row?.unread ?? false,
+        lastReadPresent: row?.lastReadAt != null,
+      ),
+      () => row != null && (row.unread || row.lastReadAt != null),
+    )) {
+      sessions[i] = row!.withReadState(unread: false, lastReadAt: now);
+      if (_ssBool(
+        () => rust_ss.ssClearUnreadRemote(
+          unread: row.unread,
+          lastReadBeforeActivity: (row.lastReadAt ?? 0) < activity,
+        ),
+        () => row.unread || (row.lastReadAt ?? 0) < activity,
+      )) {
         unawaited(
           scope.gateway.api
               .setSessionUnread(id, unread: false)
@@ -232,7 +365,13 @@ class NgSessionsModel extends ChangeNotifier {
   void markUnread(Session s) {
     seen.markUnread(s.id);
     final i = sessions.indexWhere((e) => e.id == s.id);
-    if (i >= 0 && s.lastReadAt != null) {
+    if (_ssBool(
+      () => rust_ss.ssMarkUnreadRemote(
+        indexFound: i >= 0,
+        lastReadPresent: s.lastReadAt != null,
+      ),
+      () => i >= 0 && s.lastReadAt != null,
+    )) {
       sessions[i] = s.withReadState(unread: true, lastReadAt: 0);
       unawaited(
         scope.gateway.api
@@ -294,17 +433,32 @@ class NgSessionsModel extends ChangeNotifier {
     _removedDuringRead = {};
     final api = scope.gateway.api;
     final access = searchAccess;
-    bool maySearch() =>
-        generation == _generation &&
-        identical(access, searchAccess) &&
-        access.isActive &&
-        access.value;
+    bool maySearch() => _ssBool(
+      () => rust_ss.ssMaySearch(
+        generationCurrent: generation == _generation,
+        sameAccess: identical(access, searchAccess),
+        accessActive: access.isActive,
+        accessValue: access.value,
+      ),
+      () =>
+          generation == _generation &&
+          identical(access, searchAccess) &&
+          access.isActive &&
+          access.value,
+    );
     final browsingCrons = _browsingCrons;
     loading = true;
     error = null;
     notifyListeners();
     try {
-      if (query.isNotEmpty) {
+      if (_ssCode(
+            () => rust_ss.ssRefreshPlan(
+              queryNonempty: query.isNotEmpty,
+              accessValue: searchAccess.value,
+            ),
+            () => query.isEmpty ? 0 : (!searchAccess.value ? 1 : 2),
+          ) !=
+          0) {
         if (!searchAccess.value) {
           _projectSearch(const []);
           hasMore = false;
@@ -357,11 +511,20 @@ class NgSessionsModel extends ChangeNotifier {
             collected.add(s);
           }
           more = page.hasMore;
-          if (!more || page.sessions.isEmpty) break;
           final visible = collected
               .where(browsingCrons ? isCronSession : includesChat)
               .length;
-          if (visible >= _targetChats) break;
+          if (_ssBool(
+            () => rust_ss.ssRefreshPageBreak(
+              more: more,
+              pageEmpty: page.sessions.isEmpty,
+              visible: visible,
+              target: _targetChats,
+            ),
+            () => !more || page.sessions.isEmpty || visible >= _targetChats,
+          )) {
+            break;
+          }
         }
         if (generation != _generation) return;
         _browseRows = sessions = collected.where((s) => !_removed(s)).toList();
@@ -370,11 +533,18 @@ class NgSessionsModel extends ChangeNotifier {
       }
       // The chat on screen is read through whatever the list now says.
       final current = currentId;
-      if (current != null) {
-        final row = sessions.where((s) => s.id == current).firstOrNull;
-        if (row != null && seen.chats.isUnread(row)) {
-          markRead(current);
-        }
+      final row = current == null
+          ? null
+          : sessions.where((s) => s.id == current).firstOrNull;
+      if (_ssBool(
+        () => rust_ss.ssCurrentMarkRead(
+          currentPresent: current != null,
+          rowPresent: row != null,
+          rowUnread: row != null && seen.chats.isUnread(row),
+        ),
+        () => current != null && row != null && seen.chats.isUnread(row),
+      )) {
+        markRead(current);
       }
     } catch (e) {
       if (generation != _generation) return;
@@ -394,7 +564,16 @@ class NgSessionsModel extends ChangeNotifier {
   }
 
   Future<void> loadMore() async {
-    if (loading || !hasMore || query.isNotEmpty) return;
+    if (_ssBool(
+      () => rust_ss.ssLoadMoreRefused(
+        loading: loading,
+        hasMore: hasMore,
+        queryNonempty: query.isNotEmpty,
+      ),
+      () => loading || !hasMore || query.isNotEmpty,
+    )) {
+      return;
+    }
     final generation = _generation;
     _removedDuringRead = {};
     loading = true;
@@ -421,8 +600,23 @@ class NgSessionsModel extends ChangeNotifier {
           }
         }
         _browseRows = sessions = collected.where((s) => !_removed(s)).toList();
-        hasMore = page.sessions.isNotEmpty && page.hasMore;
-        if (!hasMore || addedVisible >= _targetChats) break;
+        hasMore = _ssBool(
+          () => rust_ss.ssLoadMoreHasMore(
+            pageNonempty: page.sessions.isNotEmpty,
+            pageHasMore: page.hasMore,
+          ),
+          () => page.sessions.isNotEmpty && page.hasMore,
+        );
+        if (_ssBool(
+          () => rust_ss.ssLoadMoreBreak(
+            hasMore: hasMore,
+            addedVisible: addedVisible,
+            target: _targetChats,
+          ),
+          () => !hasMore || addedVisible >= _targetChats,
+        )) {
+          break;
+        }
       }
     } catch (_) {
       if (generation != _generation) return;
@@ -440,7 +634,13 @@ class NgSessionsModel extends ChangeNotifier {
     ++_generation; // Invalidate in-flight hits before the debounce fires.
     query = value.trim();
     error = null;
-    loading = query.isEmpty || searchAccess.value;
+    loading = _ssBool(
+      () => rust_ss.ssSearchLoading(
+        queryEmpty: query.isEmpty,
+        accessValue: searchAccess.value,
+      ),
+      () => query.isEmpty || searchAccess.value,
+    );
     hasMore = false;
     if (query.isEmpty) {
       sessions = _browseRows;
@@ -501,8 +701,19 @@ class NgSessionsModel extends ChangeNotifier {
 }
 
 String ngSessionTitle(Session s) {
-  if (s.title.trim().isNotEmpty) return s.title.trim();
-  if (s.preview.trim().isNotEmpty) return s.preview.trim();
+  final source = _ssCode(
+    () => rust_ss.ssTitleSource(
+      titleNonempty: s.title.trim().isNotEmpty,
+      previewNonempty: s.preview.trim().isNotEmpty,
+    ),
+    () => s.title.trim().isNotEmpty
+        ? 0
+        : s.preview.trim().isNotEmpty
+        ? 1
+        : 2,
+  );
+  if (source == 0) return s.title.trim();
+  if (source == 1) return s.preview.trim();
   return ngL.ng_new_chat;
 }
 
@@ -577,7 +788,13 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
         ? NgSidebarFilter.crons
         : NgSidebarFilter.all;
     _scroll.addListener(() {
-      if (_scroll.position.extentAfter < 400) widget.model.loadMore();
+      if (_ssBool(
+        () =>
+            rust_ss.ssScrollLoadMore(extentAfter: _scroll.position.extentAfter),
+        () => _scroll.position.extentAfter < 400,
+      )) {
+        widget.model.loadMore();
+      }
     });
   }
 
