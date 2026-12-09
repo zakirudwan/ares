@@ -73,6 +73,7 @@ pub mod gateway_headers;
 pub mod gateway_turn;
 pub mod generated_media;
 pub mod held_tree;
+pub mod hermes_sign_in;
 pub mod history;
 pub mod history_presentation;
 pub mod history_quick;
