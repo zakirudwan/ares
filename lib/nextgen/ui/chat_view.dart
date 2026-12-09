@@ -80,7 +80,10 @@ import '../../core/services/client_direct_voice.dart';
 import '../../core/services/client_direct_voice_speaker.dart';
 import '../../core/services/connection_mutation_barrier.dart';
 import '../../core/services/gateway_wake_word.dart';
+import '../../src/rust/api/chat_view.dart' as rust_cv;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../../core/services/gpt_live_conversation.dart';
+
 import '../../core/services/voice_live_engine.dart';
 import '../../core/services/voice_live_mode.dart';
 import '../../core/services/wake_voice_request.dart';
@@ -117,6 +120,37 @@ import '../nextgen_l10n.dart';
 import 'generation_speed_scope.dart';
 import '../../core/services/android_share_intent_service.dart';
 import '../../core/desktop/screen_capture.dart';
+
+bool _rustCvInitStarted = false;
+
+/// Chat-view decisions live in Rust (`rust/src/api/chat_view.rs`); any
+/// native failure falls back to the Dart original. The fallback is lazy
+/// so it never runs when Rust answers, and it is the original expression,
+/// never this wrapper.
+bool _cvBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustCvFailure();
+    return fallback();
+  }
+}
+
+int _cvCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustCvFailure();
+    return fallback();
+  }
+}
+
+void _noteRustCvFailure() {
+  if (!_rustCvInitStarted) {
+    _rustCvInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 class NgChatView extends StatefulWidget {
   const NgChatView({
@@ -255,11 +289,21 @@ class _NgChatViewState extends State<NgChatView>
   /// turn, dictation, an attachment being prepared or a stale owner
   /// refuses it rather than steering or queueing a hidden prompt.
   Future<void> _deliverWidgetIntent(String prompt) async {
-    if (!mounted ||
-        chat.running ||
-        _listening ||
-        _preparing ||
-        !chat.draftOwnerCurrent) {
+    if (_cvBool(
+      () => rust_cv.cvWidgetIntentRefused(
+        mounted: mounted,
+        running: chat.running,
+        listening: _listening,
+        preparing: _preparing,
+        draftOwnerCurrent: chat.draftOwnerCurrent,
+      ),
+      () =>
+          !mounted ||
+          chat.running ||
+          _listening ||
+          _preparing ||
+          !chat.draftOwnerCurrent,
+    )) {
       throw StateError('undelivered');
     }
     final accepted = await chat.send(prompt, hidden: true);
@@ -329,15 +373,26 @@ class _NgChatViewState extends State<NgChatView>
     final writer = _draftWriter;
     final revision = writer.revision;
     final text = await writer.read(requireProvenance: true);
-    if (!mounted ||
-        !writer.isCurrent ||
-        !chat.draftOwnerCurrent ||
-        text == null ||
-        revision != writer.revision ||
-        _input.text.isNotEmpty) {
+    if (_cvBool(
+      () => rust_cv.cvRestoreDraftRefused(
+        mounted: mounted,
+        writerCurrent: writer.isCurrent,
+        draftOwnerCurrent: chat.draftOwnerCurrent,
+        textNull: text == null,
+        revisionUnchanged: revision == writer.revision,
+        inputNonempty: _input.text.isNotEmpty,
+      ),
+      () =>
+          !mounted ||
+          !writer.isCurrent ||
+          !chat.draftOwnerCurrent ||
+          text == null ||
+          revision != writer.revision ||
+          _input.text.isNotEmpty,
+    )) {
       return;
     }
-    if (text.isEmpty) {
+    if (text!.isEmpty) {
       await _continueNewChatDraft(writer, revision);
       return;
     }
@@ -361,21 +416,36 @@ class _NgChatViewState extends State<NgChatView>
     if (!chat.isNew || chat.items.isNotEmpty) return;
     final handle = writer.draftHandle..newChat = true;
     final carried = await ComposerDraftStore.newChatDraftFor(handle);
-    if (carried == null ||
-        !mounted ||
-        !writer.isCurrent ||
-        !chat.draftOwnerCurrent ||
-        !chat.isNew ||
-        _listening ||
-        _preparing ||
-        _drafts.isNotEmpty ||
-        revision != writer.revision ||
-        _input.text.isNotEmpty) {
+    if (_cvBool(
+      () => rust_cv.cvContinueDraftRefused(
+        carriedNull: carried == null,
+        mounted: mounted,
+        writerCurrent: writer.isCurrent,
+        draftOwnerCurrent: chat.draftOwnerCurrent,
+        isNew: chat.isNew,
+        listening: _listening,
+        preparing: _preparing,
+        draftsNonempty: _drafts.isNotEmpty,
+        revisionUnchanged: revision == writer.revision,
+        inputNonempty: _input.text.isNotEmpty,
+      ),
+      () =>
+          carried == null ||
+          !mounted ||
+          !writer.isCurrent ||
+          !chat.draftOwnerCurrent ||
+          !chat.isNew ||
+          _listening ||
+          _preparing ||
+          _drafts.isNotEmpty ||
+          revision != writer.revision ||
+          _input.text.isNotEmpty,
+    )) {
       return;
     }
     // Set as an edit, not a restore: the text is now this chat's own draft.
     _input.value = TextEditingValue(
-      text: carried.text,
+      text: carried!.text,
       selection: TextSelection.collapsed(offset: carried.text.length),
     );
     await writer.flush();
@@ -515,13 +585,26 @@ class _NgChatViewState extends State<NgChatView>
     // A stopped session keeps the capture device until the vendor answers
     // its goodbye (or the 15 s fallback): wake resumes only once it is free.
     _wake.setPausedForVoice(
-      _listening ||
-          _startingDictation ||
-          (_voiceComposerBound &&
-              (_voiceComposer.starting || _voiceComposer.releasing)) ||
-          _readAloud.readingKey != null ||
-          (_liveEngine?.active ?? false) ||
-          (_liveEngine?.holdsMicrophone ?? false),
+      _cvBool(
+        () => rust_cv.cvWakePausedForVoice(
+          listening: _listening,
+          startingDictation: _startingDictation,
+          composerBound: _voiceComposerBound,
+          composerStarting: _voiceComposer.starting,
+          composerReleasing: _voiceComposer.releasing,
+          reading: _readAloud.readingKey != null,
+          liveActive: _liveEngine?.active ?? false,
+          liveHoldsMic: _liveEngine?.holdsMicrophone ?? false,
+        ),
+        () =>
+            _listening ||
+            _startingDictation ||
+            (_voiceComposerBound &&
+                (_voiceComposer.starting || _voiceComposer.releasing)) ||
+            _readAloud.readingKey != null ||
+            (_liveEngine?.active ?? false) ||
+            (_liveEngine?.holdsMicrophone ?? false),
+      ),
     );
   }
 
@@ -618,15 +701,27 @@ class _NgChatViewState extends State<NgChatView>
   }
 
   void _startWakeVoice() {
-    if (!mounted) return;
-    if (_liveEngine?.active == true) return;
     // A view that has only just mounted does not know the host's voice mode
     // yet; the conversation start reads it first and then picks the engine.
-    if (!_voiceMode.hasStatus || _voiceMode.effectiveMode == 'gpt-live') {
+    final plan = _cvCode(
+      () => rust_cv.cvStartWakeVoicePlan(
+        mounted: mounted,
+        liveActive: _liveEngine?.active == true,
+        hasStatus: _voiceMode.hasStatus,
+        effectiveGptLive: _voiceMode.effectiveMode == 'gpt-live',
+        listening: _listening,
+      ),
+      () => !mounted || _liveEngine?.active == true
+          ? 0
+          : !_voiceMode.hasStatus || _voiceMode.effectiveMode == 'gpt-live'
+          ? 1
+          : !_listening
+          ? 2
+          : 3,
+    );
+    if (plan == 1) {
       unawaited(_startVoiceConversation());
-      return;
-    }
-    if (!_listening) {
+    } else if (plan == 2) {
       unawaited(_toggleDictation());
     }
   }
@@ -917,8 +1012,18 @@ class _NgChatViewState extends State<NgChatView>
     final graceExpired =
         submittedAt != null &&
         DateTime.now().difference(submittedAt) > const Duration(seconds: 15);
-    if (_liveTurnObserved || graceExpired) {
-      if (engine.spokenCursor == 0) {
+    final settlePlan = _cvCode(
+      () => rust_cv.cvLiveReplySettlePlan(
+        turnObserved: _liveTurnObserved,
+        graceExpired: graceExpired,
+        spokenCursor: engine.spokenCursor,
+      ),
+      () => _liveTurnObserved || graceExpired
+          ? (engine.spokenCursor == 0 ? 2 : 1)
+          : 0,
+    );
+    if (settlePlan != 0) {
+      if (settlePlan == 2) {
         engine.think(
           context.sharedL10n.release_chat_live_finished_without_spoken_result,
           delegationId: delegationId,
@@ -1052,18 +1157,33 @@ class _NgChatViewState extends State<NgChatView>
       ownerConnectionId,
     );
 
-    bool stillOwned() =>
-        mounted &&
-        identical(chat, ownerChat) &&
-        identical(_liveEngine, ownerEngine) &&
-        ownerEngine.active &&
-        ownerEngine.startEpoch == ownerEpoch &&
-        ownerChat.gateway.connection.id == ownerConnectionId &&
-        ownerChat.gateway.profile == ownerProfile &&
-        ConnectionMutationBarrier.isCurrent(
+    bool stillOwned() => _cvBool(
+      () => rust_cv.cvLiveDelegationOwned(
+        mounted: mounted,
+        sameChat: identical(chat, ownerChat),
+        sameEngine: identical(_liveEngine, ownerEngine),
+        engineActive: ownerEngine.active,
+        epochEqual: ownerEngine.startEpoch == ownerEpoch,
+        connectionEqual: ownerChat.gateway.connection.id == ownerConnectionId,
+        profileEqual: ownerChat.gateway.profile == ownerProfile,
+        barrierCurrent: ConnectionMutationBarrier.isCurrent(
           ownerConnectionId,
           ownerAccountEpoch,
-        );
+        ),
+      ),
+      () =>
+          mounted &&
+          identical(chat, ownerChat) &&
+          identical(_liveEngine, ownerEngine) &&
+          ownerEngine.active &&
+          ownerEngine.startEpoch == ownerEpoch &&
+          ownerChat.gateway.connection.id == ownerConnectionId &&
+          ownerChat.gateway.profile == ownerProfile &&
+          ConnectionMutationBarrier.isCurrent(
+            ownerConnectionId,
+            ownerAccountEpoch,
+          ),
+    );
 
     unawaited(
       _submitNextGenLiveDelegation(
@@ -1130,19 +1250,35 @@ class _NgChatViewState extends State<NgChatView>
     if (!mounted) return;
     // Classic settles dictation before reading a reply aloud; do not let
     // the mic keep listening to the engine's own playback.
-    if (_readAloud.readingKey != null) {
-      if (_voiceComposer.listening ||
-          _voiceComposer.starting ||
-          _startingDictation) {
-        _dictationIntent++;
-        if (_voiceComposer.listening) {
-          unawaited(_voiceComposer.stop());
-        } else if (_voiceComposer.starting) {
-          unawaited(_voiceComposer.cancel());
-        }
-      } else if (_voiceComposer.paused) {
-        _voiceComposer.clearPaused();
+    final readAloudPlan = _cvCode(
+      () => rust_cv.cvReadAloudDictationPlan(
+        reading: _readAloud.readingKey != null,
+        listening: _voiceComposer.listening,
+        starting: _voiceComposer.starting,
+        startingDictation: _startingDictation,
+        paused: _voiceComposer.paused,
+      ),
+      () => _readAloud.readingKey == null
+          ? 0
+          : _voiceComposer.listening
+          ? 1
+          : _voiceComposer.starting
+          ? 2
+          : _startingDictation
+          ? 4
+          : _voiceComposer.paused
+          ? 3
+          : 0,
+    );
+    if (readAloudPlan == 1 || readAloudPlan == 2 || readAloudPlan == 4) {
+      _dictationIntent++;
+      if (readAloudPlan == 1) {
+        unawaited(_voiceComposer.stop());
+      } else if (readAloudPlan == 2) {
+        unawaited(_voiceComposer.cancel());
       }
+    } else if (readAloudPlan == 3) {
+      _voiceComposer.clearPaused();
     }
     _syncWakeVoicePause();
     setState(() {});
@@ -1168,6 +1304,7 @@ class _NgChatViewState extends State<NgChatView>
     _maybeAutoReadReply();
     _observeChatUsage();
     // Each finished turn changes the context: read the breakdown again.
+    final wasRunningBeforeTransition = _wasRunning;
     final started = !_wasRunning && chat.running;
     final ended = _wasRunning && !chat.running;
     _wasRunning = chat.running;
@@ -1177,17 +1314,33 @@ class _NgChatViewState extends State<NgChatView>
     if (runtimeId != _lastBreakdownRuntimeId) {
       _lastBreakdownRuntimeId = runtimeId;
     }
-    if (started) {
+    final transitionSteps = _cvCode(
+      () => rust_cv.cvBreakdownTransitionSteps(
+        wasRunning: wasRunningBeforeTransition,
+        running: chat.running,
+        runtimeBound: runtimeBound,
+      ),
+      () =>
+          (started
+              ? 1
+              : ended
+              ? 2
+              : chat.running && runtimeBound
+              ? 4
+              : 0) |
+          (runtimeBound && !ended ? 8 : 0),
+    );
+    if (transitionSteps & 1 != 0) {
       _breakdownConsecutiveErrors = 0;
       _syncBreakdownPolling();
-    } else if (ended) {
+    } else if (transitionSteps & 2 != 0) {
       _breakdownPollTimer?.cancel();
       _breakdownPollTimer = null;
       unawaited(_loadBreakdown(refreshAfterInFlight: true));
-    } else if (chat.running && runtimeBound) {
+    } else if (transitionSteps & 4 != 0) {
       _syncBreakdownPolling();
     }
-    if (runtimeBound && !ended) {
+    if (transitionSteps & 8 != 0) {
       unawaited(_loadBreakdown());
     }
     setState(() {});
@@ -1226,12 +1379,26 @@ class _NgChatViewState extends State<NgChatView>
       _autoReadServed.add(last.key);
       return;
     }
-    if (_liveEngine?.active == true) return;
-    if (!autoSpeakRepliesEnabled.value) return;
-    if (_autoReadServed.contains(last.key)) return;
-    _autoReadServed.add(last.key);
     final text = last.text.trim();
-    if (text.isEmpty) return;
+    final autoReadPlan = _cvCode(
+      () => rust_cv.cvAutoReadPlan(
+        liveActive: _liveEngine?.active == true,
+        autoEnabled: autoSpeakRepliesEnabled.value,
+        alreadyServed: _autoReadServed.contains(last.key),
+        textTrimEmpty: text.isEmpty,
+      ),
+      () =>
+          _liveEngine?.active == true ||
+              !autoSpeakRepliesEnabled.value ||
+              _autoReadServed.contains(last.key)
+          ? 0
+          : text.isEmpty
+          ? 1
+          : 2,
+    );
+    if (autoReadPlan == 0) return;
+    _autoReadServed.add(last.key);
+    if (autoReadPlan == 1) return;
     unawaited(_readAloud.read(last.key, text));
   }
 
@@ -1280,22 +1447,44 @@ class _NgChatViewState extends State<NgChatView>
 
   void _syncBreakdownPolling() {
     final owner = chat;
-    if (!mounted ||
-        !owner.running ||
-        owner.runtimeId == null ||
-        isContextBreakdownUnsupported(_breakdownScope(owner)) ||
-        _breakdownConsecutiveErrors >= _maxBreakdownPollErrors) {
+    if (_cvBool(
+      () => rust_cv.cvBreakdownPollingStopped(
+        mounted: mounted,
+        running: owner.running,
+        runtimePresent: owner.runtimeId != null,
+        unsupported: isContextBreakdownUnsupported(_breakdownScope(owner)),
+        consecutiveErrors: _breakdownConsecutiveErrors,
+        maxErrors: _maxBreakdownPollErrors,
+      ),
+      () =>
+          !mounted ||
+          !owner.running ||
+          owner.runtimeId == null ||
+          isContextBreakdownUnsupported(_breakdownScope(owner)) ||
+          _breakdownConsecutiveErrors >= _maxBreakdownPollErrors,
+    )) {
       _breakdownPollTimer?.cancel();
       _breakdownPollTimer = null;
       return;
     }
     _breakdownPollTimer ??= Timer.periodic(_breakdownPollInterval, (_) {
       final current = chat;
-      if (!mounted ||
-          !current.running ||
-          current.runtimeId == null ||
-          isContextBreakdownUnsupported(_breakdownScope(current)) ||
-          _breakdownConsecutiveErrors >= _maxBreakdownPollErrors) {
+      if (_cvBool(
+        () => rust_cv.cvBreakdownPollingStopped(
+          mounted: mounted,
+          running: current.running,
+          runtimePresent: current.runtimeId != null,
+          unsupported: isContextBreakdownUnsupported(_breakdownScope(current)),
+          consecutiveErrors: _breakdownConsecutiveErrors,
+          maxErrors: _maxBreakdownPollErrors,
+        ),
+        () =>
+            !mounted ||
+            !current.running ||
+            current.runtimeId == null ||
+            isContextBreakdownUnsupported(_breakdownScope(current)) ||
+            _breakdownConsecutiveErrors >= _maxBreakdownPollErrors,
+      )) {
         _breakdownPollTimer?.cancel();
         _breakdownPollTimer = null;
         return;
@@ -1311,12 +1500,29 @@ class _NgChatViewState extends State<NgChatView>
   /// The transcript is reversed, so its top is the scroll's far end: fetch
   /// the page before when the reader gets near it.
   void _maybeLoadOlder({bool auto = false}) {
-    if (!_scroll.hasClients || !chat.hasOlder || chat.loadingOlder) return;
-    if (_scroll.position.extentAfter >= 800) return;
-    if (auto) {
+    final plan = _cvCode(
+      () => rust_cv.cvLoadOlderPlan(
+        hasClients: _scroll.hasClients,
+        hasOlder: chat.hasOlder,
+        loadingOlder: chat.loadingOlder,
+        nearTop: _scroll.hasClients && _scroll.position.extentAfter < 800,
+        auto: auto,
+        autoPages: _autoPages,
+      ),
+      () =>
+          !_scroll.hasClients ||
+              !chat.hasOlder ||
+              chat.loadingOlder ||
+              _scroll.position.extentAfter >= 800
+          ? 0
+          : auto
+          ? (_autoPages >= 3 ? 0 : 2)
+          : 1,
+    );
+    if (plan == 0) return;
+    if (plan == 2) {
       // Pages of tool rows can add little to show: fetch a few on our own
       // to fill the screen, then wait for the reader to scroll.
-      if (_autoPages >= 3) return;
       _autoPages++;
     }
     unawaited(chat.loadOlder());
@@ -1370,9 +1576,29 @@ class _NgChatViewState extends State<NgChatView>
       _checkpoint?.cancel();
       unawaited(_draftWriter.flush());
     }
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached) {
+    final lifecyclePlan = _cvCode(
+      () => rust_cv.cvLifecyclePlan(
+        paused: state == AppLifecycleState.paused,
+        hidden: state == AppLifecycleState.hidden,
+        detached: state == AppLifecycleState.detached,
+        resumed: state == AppLifecycleState.resumed,
+        leftDuringTurn: _companionLeftDuringTurn,
+        running: chat.running,
+        mounted: mounted,
+      ),
+      () =>
+          state == AppLifecycleState.paused ||
+              state == AppLifecycleState.hidden ||
+              state == AppLifecycleState.detached
+          ? 1
+          : state == AppLifecycleState.resumed &&
+                _companionLeftDuringTurn &&
+                !chat.running &&
+                mounted
+          ? 2
+          : 0,
+    );
+    if (lifecyclePlan == 1) {
       // The live session is tied to the foreground screen: close the peer
       // and stop the tracks on a real background. `inactive` alone is not
       // one: the OS microphone prompt on first use puts the app there while
@@ -1380,10 +1606,7 @@ class _NgChatViewState extends State<NgChatView>
       _teardownLiveVoice('background');
       _cancelDictation();
       if (chat.running) _companionLeftDuringTurn = true;
-    } else if (state == AppLifecycleState.resumed &&
-        _companionLeftDuringTurn &&
-        !chat.running &&
-        mounted) {
+    } else if (lifecyclePlan == 2) {
       setState(() {
         _companionLeftDuringTurn = false;
         _companionUnread = true;
@@ -1619,28 +1842,52 @@ class _NgChatViewState extends State<NgChatView>
   bool _decidingCommand = false;
 
   Future<void> _send() async {
-    if (_decidingCommand ||
-        _listening ||
-        _startingDictation ||
-        (_voiceComposerBound && _voiceComposer.starting)) {
+    if (_cvBool(
+      () => rust_cv.cvSendBlocked(
+        decidingCommand: _decidingCommand,
+        listening: _listening,
+        startingDictation: _startingDictation,
+        composerBound: _voiceComposerBound,
+        composerStarting: _voiceComposer.starting,
+      ),
+      () =>
+          _decidingCommand ||
+          _listening ||
+          _startingDictation ||
+          (_voiceComposerBound && _voiceComposer.starting),
+    )) {
       return;
     }
     if (_voiceComposerBound) _voiceComposer.clearPaused();
     final l10n = context.sharedL10n;
     final text = _input.text.trim();
-    if (text.isEmpty && _drafts.isEmpty) {
+    final emptyEnterPlan = _cvCode(
+      () => rust_cv.cvEmptyEnterPlan(
+        textEmpty: text.isEmpty,
+        draftsEmpty: _drafts.isEmpty,
+        listening: _listening,
+        queuedNonempty: chat.queued.isNotEmpty,
+        draftOwnerCurrent: chat.draftOwnerCurrent,
+        writerCurrent: _draftWriter.isCurrent,
+        running: chat.running,
+      ),
+      () => !(text.isEmpty && _drafts.isEmpty)
+          ? 0
+          : !_listening &&
+                chat.queued.isNotEmpty &&
+                chat.draftOwnerCurrent &&
+                _draftWriter.isCurrent
+          ? (chat.running ? 2 : 3)
+          : 1,
+    );
+    if (emptyEnterPlan != 0) {
       // Empty Enter delivers the client-held head. While idle it drains;
       // while a turn is running it is send-now (unpark, then interrupt).
       // Nothing queued does not stop the turn — Stop and Esc do that.
-      if (!_listening &&
-          chat.queued.isNotEmpty &&
-          chat.draftOwnerCurrent &&
-          _draftWriter.isCurrent) {
-        if (chat.running) {
-          await chat.sendQueuedNow(chat.queued.first);
-        } else {
-          chat.setLocalQueuePaused(false);
-        }
+      if (emptyEnterPlan == 2) {
+        await chat.sendQueuedNow(chat.queued.first);
+      } else if (emptyEnterPlan == 3) {
+        chat.setLocalQueuePaused(false);
       }
       return;
     }
@@ -1691,15 +1938,28 @@ class _NgChatViewState extends State<NgChatView>
       final writer = _draftWriter, revision = writer.revision;
       final stored = source.storedId;
       final choice = await _busyChoice();
-      if (!mounted ||
-          choice == null ||
-          source != chat ||
-          writer != _draftWriter ||
-          writer.revision != revision ||
-          stored != source.storedId ||
-          !source.draftOwnerCurrent) {
+      if (_cvBool(
+        () => rust_cv.cvBusyChoiceStale(
+          mounted: mounted,
+          choiceNull: choice == null,
+          sameSource: source == chat,
+          sameWriter: writer == _draftWriter,
+          revisionUnchanged: writer.revision == revision,
+          storedUnchanged: stored == source.storedId,
+          draftOwnerCurrent: source.draftOwnerCurrent,
+        ),
+        () =>
+            !mounted ||
+            choice == null ||
+            source != chat ||
+            writer != _draftWriter ||
+            writer.revision != revision ||
+            stored != source.storedId ||
+            !source.draftOwnerCurrent,
+      )) {
         return;
       }
+      if (!mounted) return;
       if (choice == 'queue' && source.gateway.sessionAuthority) {
         if (stored == null || _drafts.isNotEmpty) {
           ngToast(context, l10n.ng_release_chat_gateway_queue_requirements);
@@ -1934,8 +2194,18 @@ class _NgChatViewState extends State<NgChatView>
     final requestId = ++_breakdownActiveRequest;
     Object? requestScope;
     _breakdownInFlight = true;
-    bool stillCurrent() =>
-        mounted && generation == _breakdownGeneration && identical(chat, owner);
+    bool stillCurrent() => _cvBool(
+      () => rust_cv.cvBreakdownStillCurrent(
+        mounted: mounted,
+        generation: generation,
+        currentGeneration: _breakdownGeneration,
+        identicalOwner: identical(chat, owner),
+      ),
+      () =>
+          mounted &&
+          generation == _breakdownGeneration &&
+          identical(chat, owner),
+    );
     try {
       final id = owner.runtimeId;
       if (!stillCurrent()) return;
@@ -2363,31 +2633,46 @@ class _NgChatViewState extends State<NgChatView>
     final outcome = await owner.runCommand(command);
     if (!mounted || !identical(owner, widget.chat)) return true;
     final composerFree = _input.text.trim().isEmpty;
-    switch (outcome.result) {
-      case NgCommandResult.unsupported:
+    final card = outcome.item;
+    final resultCode = switch (outcome.result) {
+      NgCommandResult.unsupported => 0,
+      NgCommandResult.prefill => 1,
+      _ when outcome.keepsDraft => 2,
+      _ => 3,
+    };
+    final outcomePlan = _cvCode(
+      () => rust_cv.cvCommandOutcomePlan(
+        resultCode: resultCode,
+        composerFree: composerFree,
+        running: owner.running,
+        cardPresent: card != null,
+      ),
+      () => switch (resultCode) {
+        0 => composerFree ? 0 : (owner.running ? 1 : 2),
+        1 => composerFree ? 3 : (card != null ? 4 : 6),
+        2 => composerFree ? 5 : 6,
+        _ => 6,
+      },
+    );
+    switch (outcomePlan) {
+      case 0:
         // An older gateway without `slash.exec`: nothing ran, so the line is
         // sent as the prompt it always was.
-        if (composerFree) {
-          _setComposer(text);
-          return false;
-        }
-        if (owner.running) {
-          owner.enqueue(text);
-        } else {
-          await owner.send(text);
-        }
-      case NgCommandResult.prefill:
-        final card = outcome.item;
-        if (composerFree) {
-          _setComposer(outcome.text);
-          if (card != null) owner.settleCommand(card);
-        } else if (card != null) {
-          // Never write over newer typing: the text stays on the card.
-          owner.settleCommand(card, text: outcome.text);
-        }
-      case _ when outcome.keepsDraft:
+        _setComposer(text);
+        return false;
+      case 1:
+        owner.enqueue(text);
+      case 2:
+        await owner.send(text);
+      case 3:
+        _setComposer(outcome.text);
+        if (card != null) owner.settleCommand(card);
+      case 4:
+        // Never write over newer typing: the text stays on the card.
+        owner.settleCommand(card!, text: outcome.text);
+      case 5:
         // Nothing ran, or it may not have: never resend, keep the line.
-        if (composerFree) _setComposer(text);
+        _setComposer(text);
       case _:
         break;
     }
@@ -2501,12 +2786,23 @@ class _NgChatViewState extends State<NgChatView>
   }
 
   Future<void> _startDictation() async {
-    if (isParkedAutomotive ||
-        _startingDictation ||
-        _voiceComposer.listening ||
-        _voiceComposer.starting ||
-        _voiceComposer.releasing ||
-        _liveEngine?.active == true) {
+    if (_cvBool(
+      () => rust_cv.cvStartDictationBlocked(
+        parkedAutomotive: isParkedAutomotive,
+        startingDictation: _startingDictation,
+        listening: _voiceComposer.listening,
+        starting: _voiceComposer.starting,
+        releasing: _voiceComposer.releasing,
+        liveActive: _liveEngine?.active == true,
+      ),
+      () =>
+          isParkedAutomotive ||
+          _startingDictation ||
+          _voiceComposer.listening ||
+          _voiceComposer.starting ||
+          _voiceComposer.releasing ||
+          _liveEngine?.active == true,
+    )) {
       return;
     }
     final intent = ++_dictationIntent;
@@ -3552,10 +3848,18 @@ class _NgChatViewState extends State<NgChatView>
 
   bool _latestAssistant(List<NgItem> items, NgAssistantItem item) {
     final index = items.indexOf(item);
-    if (index < 0) return false;
     final lastUser = items.lastIndexWhere((entry) => entry is NgUserItem);
-    if (index < lastUser) return false;
-    return !items.skip(index + 1).any((entry) => entry is NgAssistantItem);
+    final hasLaterAssistant =
+        index >= 0 &&
+        items.skip(index + 1).any((entry) => entry is NgAssistantItem);
+    return _cvBool(
+      () => rust_cv.cvLatestAssistant(
+        index: index,
+        lastUserIndex: lastUser,
+        hasLaterAssistant: hasLaterAssistant,
+      ),
+      () => index >= 0 && index >= lastUser && !hasLaterAssistant,
+    );
   }
 
   Widget _row(NgColors c, NgItem item, int i, int lastUserIndex) {

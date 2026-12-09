@@ -39,6 +39,7 @@ import 'api/chat_pins.dart';
 import 'api/chat_scroll.dart';
 import 'api/chat_time.dart';
 import 'api/chat_timeline.dart';
+import 'api/chat_view.dart';
 import 'api/chrome_preparer.dart';
 import 'api/clarify.dart';
 import 'api/clipboard_recall.dart';
