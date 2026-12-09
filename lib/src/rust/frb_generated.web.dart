@@ -108,6 +108,7 @@ import 'api/link_plugin.dart';
 import 'api/local_pins.dart';
 import 'api/locale.dart';
 import 'api/main_model_route.dart';
+import 'api/main_page.dart';
 import 'api/managed_ssh.dart';
 import 'api/media.dart';
 import 'api/memory_fact.dart';

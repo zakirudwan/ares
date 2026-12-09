@@ -40,6 +40,34 @@ import 'slash_suggestions.dart';
 import '../nextgen_l10n.dart';
 import '../../core/desktop/desktop_integration.dart';
 import '../../core/desktop/quick_entry.dart';
+import '../../src/rust/api/main_page.dart' as rust_mp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _mpInitStarted = false;
+void _noteRustMainFailure() {
+  if (!_mpInitStarted) {
+    _mpInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _mpBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustMainFailure();
+    return fallback();
+  }
+}
+
+int _mpCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustMainFailure();
+    return fallback();
+  }
+}
 
 class NgMainPage extends StatefulWidget {
   const NgMainPage({
@@ -63,7 +91,10 @@ class _NgMainPageVisitState extends State<NgMainPage> {
   bool _takeColdStart() {
     final cold = _coldStart;
     _coldStart = false;
-    return cold && widget.coldStart;
+    return _mpBool(
+      () => rust_mp.mpColdStart(cold: cold, widgetCold: widget.coldStart),
+      () => cold && widget.coldStart,
+    );
   }
 
   @override
@@ -203,7 +234,13 @@ class _NgMainPageState extends State<_NgMainContent>
     if (!mounted || _sessions == null) return;
     final share = widget.shareIntents?.takePendingShare();
     final quick = widget.launchIntents?.takePendingQuickChat() ?? false;
-    if (share == null && !quick) return;
+    if (!_mpBool(
+      () =>
+          rust_mp.mpExternalProceed(sharePresent: share != null, quick: quick),
+      () => share != null || quick,
+    )) {
+      return;
+    }
     _scaffold.currentState?.closeDrawer();
     _openId(null, '', initialText: share?.text);
     _sharedPayload = share;
@@ -214,11 +251,21 @@ class _NgMainPageState extends State<_NgMainContent>
   /// profile are left intact for [NextGenHome] to switch first.
   String? _takeOpenRequest(NgScope scope) {
     final request = nextGenOpenRequest.value;
-    if (request == null || request.connectionId != scope.connection.id) {
-      return null;
-    }
-    if (request.hasProfile &&
-        normalizeServerProfile(request.profile) != scope.gateway.profile) {
+    if (_mpBool(
+      () => rust_mp.mpOpenRequestRefused(
+        requestPresent: request != null,
+        sameConnection: request?.connectionId == scope.connection.id,
+        hasProfile: request?.hasProfile ?? false,
+        profileMatches:
+            request != null &&
+            normalizeServerProfile(request.profile) == scope.gateway.profile,
+      ),
+      () =>
+          request == null ||
+          request.connectionId != scope.connection.id ||
+          (request.hasProfile &&
+              normalizeServerProfile(request.profile) != scope.gateway.profile),
+    )) {
       return null;
     }
     final target = pendingWindowsToastTarget;
@@ -227,32 +274,48 @@ class _NgMainPageState extends State<_NgMainContent>
           .getConnections()
           .where((c) => c.id == scope.connection.id)
           .firstOrNull;
-      if (!target.matchesExact(scope.connection)) {
-        if (target.resolve(saved) != null) {
-          // Valid toast for a different profile: let NextGenHome switch first.
-          return null;
-        }
-        pendingWindowsToastTarget = null;
-        nextGenOpenRequest.value = null;
+      final toastCode = _mpCode(
+        () => rust_mp.mpToastTargetCode(
+          targetPresent: true,
+          matchesExact: target.matchesExact(scope.connection),
+          resolvePresent: target.resolve(saved) != null,
+        ),
+        () => !target.matchesExact(scope.connection)
+            ? (target.resolve(saved) != null ? 1 : 2)
+            : (target.resolve(saved) != null ? 3 : 2),
+      );
+      if (toastCode == 1) {
+        // Valid toast for a different profile: let NextGenHome switch first.
         return null;
       }
       pendingWindowsToastTarget = null;
       nextGenOpenRequest.value = null;
-      if (target.resolve(saved) == null) return null;
-      return request.sessionId;
+      if (toastCode == 2) return null;
+      return request!.sessionId;
     }
     pendingWindowsToastTarget = null;
     nextGenOpenRequest.value = null;
-    if (request.accountBinding != null || request.originMutation != null) {
-      if (!NotificationApprovalAuthority.matchesOrigin(
-        scope.connection,
-        request.accountBinding,
-        request.originMutation,
-      )) {
-        return null;
-      }
+    if (_mpBool(
+      () => rust_mp.mpOriginRefused(
+        bindingPresent: request!.accountBinding != null,
+        mutationPresent: request.originMutation != null,
+        matchesOrigin: NotificationApprovalAuthority.matchesOrigin(
+          scope.connection,
+          request.accountBinding,
+          request.originMutation,
+        ),
+      ),
+      () =>
+          (request!.accountBinding != null || request.originMutation != null) &&
+          !NotificationApprovalAuthority.matchesOrigin(
+            scope.connection,
+            request.accountBinding,
+            request.originMutation,
+          ),
+    )) {
+      return null;
     }
-    return request.sessionId;
+    return request!.sessionId;
   }
 
   void _onOpenRequest() {
@@ -278,9 +341,20 @@ class _NgMainPageState extends State<_NgMainContent>
           profile: scope.gateway.profile,
         ),
       );
-      if (mounted && identical(_chat, chat)) _sessions?.currentId = stored;
-      if (mounted && stored.isNotEmpty) _cache[stored] = chat;
-      if (mounted) unawaited(_sessions?.refresh());
+      final createdMask = _mpCode(
+        () => rust_mp.mpBindCreatedMask(
+          mounted: mounted,
+          sameChat: identical(_chat, chat),
+          storedNonempty: stored.isNotEmpty,
+        ),
+        () =>
+            (mounted && identical(_chat, chat) ? 1 : 0) |
+            (mounted && stored.isNotEmpty ? 2 : 0) |
+            (mounted ? 4 : 0),
+      );
+      if (createdMask & 1 != 0) _sessions?.currentId = stored;
+      if (createdMask & 2 != 0) _cache[stored] = chat;
+      if (createdMask & 4 != 0) unawaited(_sessions?.refresh());
     };
     chat.onTurnFinished = () => _turnFinished(chat);
   }
@@ -319,41 +393,94 @@ class _NgMainPageState extends State<_NgMainContent>
       }
       final requested = _takeOpenRequest(scope);
       final link = HermesDeepLinkService.shared.pendingLink.value;
-      final action =
-          link != null &&
-          !link.isIgnored &&
-          link.isFor(scope.connection.id, scope.connection.gatewayProfile);
+      final action = _mpBool(
+        () => rust_mp.mpLaunchAction(
+          linkPresent: link != null,
+          ignored: link?.isIgnored ?? false,
+          forConnection:
+              link?.isFor(
+                scope.connection.id,
+                scope.connection.gatewayProfile,
+              ) ??
+              false,
+        ),
+        () =>
+            link != null &&
+            !link.isIgnored &&
+            link.isFor(scope.connection.id, scope.connection.gatewayProfile),
+      );
       final external =
           widget.shareIntents?.pendingShare.value != null ||
           (widget.launchIntents?.pendingQuickChat.value ?? false);
       final answer = nextGenNotificationAnswer.value;
-      final answering =
-          answer != null && answer.authority.isCurrentFor(scope.connection);
+      final answering = _mpBool(
+        () => rust_mp.mpAnswering(
+          answerPresent: answer != null,
+          currentFor: answer?.authority.isCurrentFor(scope.connection) ?? false,
+        ),
+        () => answer != null && answer.authority.isCurrentFor(scope.connection),
+      );
       final coldStart = widget.takeColdStart();
-      if (coldStart &&
-          requested == null &&
-          !action &&
-          !external &&
-          !answering &&
-          parkedActive == null) {
+      final landingCode = _mpCode(
+        () => rust_mp.mpLandingCode(
+          coldStart: coldStart,
+          requestedPresent: requested != null,
+          action: action,
+          external_: external,
+          answering: answering,
+          parkedPresent: parkedActive != null,
+        ),
+        () =>
+            coldStart &&
+                requested == null &&
+                !action &&
+                !external &&
+                !answering &&
+                parkedActive == null
+            ? 0
+            : requested == null &&
+                  !action &&
+                  !external &&
+                  !answering &&
+                  parkedActive != null
+            ? 1
+            : 2,
+      );
+      if (landingCode == 0) {
         _landing = true;
-      } else if (requested == null &&
-          !action &&
-          !external &&
-          !answering &&
-          parkedActive != null) {
-        _adoptParkedActive(scope, parkedActive);
+      } else if (landingCode == 1) {
+        _adoptParkedActive(scope, parkedActive!);
       } else {
         // Explicit activations never restore an unrelated last chat while
         // waiting for the link's session list or action destination.
-        final id = !coldStart && !action && !external && !answering
+        final launchIdCode = _mpCode(
+          () => rust_mp.mpLaunchIdCode(
+            coldStart: coldStart,
+            action: action,
+            external_: external,
+            answering: answering,
+            requestedPresent: requested != null,
+          ),
+          () => !coldStart && !action && !external && !answering
+              ? 0
+              : requested != null
+              ? 1
+              : answering
+              ? 2
+              : 3,
+        );
+        final id = launchIdCode == 0
             ? NextGenPreferences.launchSession(
                 scope.prefs,
                 scope.connection.id,
                 profile: scope.gateway.profile,
                 requested: requested,
               )
-            : requested ?? (answering ? answer.sessionId : null);
+            : launchIdCode == 1
+            ? requested
+            : launchIdCode == 2
+            ? answer!.sessionId
+            : null;
         _openId(id, '', initial: true);
       }
       _listenForRequests(scope);
@@ -395,23 +522,42 @@ class _NgMainPageState extends State<_NgMainContent>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final wasForeground = _foreground;
     // In sight while resumed or only covered (the notification shade).
-    _foreground =
-        state == AppLifecycleState.resumed ||
-        (!isWindowsPlatform && state == AppLifecycleState.inactive);
+    _foreground = _mpBool(
+      () => rust_mp.mpForeground(
+        resumed: state == AppLifecycleState.resumed,
+        inactive: state == AppLifecycleState.inactive,
+        windows: isWindowsPlatform,
+      ),
+      () =>
+          state == AppLifecycleState.resumed ||
+          (!isWindowsPlatform && state == AppLifecycleState.inactive),
+    );
     final chat = _chat;
-    if (!_foreground && wasForeground && chat != null) {
+    final lifecycleMask = _mpCode(
+      () => rust_mp.mpLifecycleMask(
+        foreground: _foreground,
+        wasForeground: wasForeground,
+        chatPresent: chat != null,
+      ),
+      () =>
+          (!_foreground && wasForeground && chat != null ? 1 : 0) |
+          (!_foreground && wasForeground ? 2 : 0) |
+          (_foreground && !wasForeground ? 4 : 0) |
+          (_foreground ? 8 : 0),
+    );
+    if (lifecycleMask & 1 != 0) {
       // Out of sight: what arrives from now on is news when the user is back.
-      _sessions?.markRead(chat.storedId, running: chat.running);
+      _sessions?.markRead(chat!.storedId, running: chat.running);
       _sessions?.currentId = null;
     }
     // Pause socket-driven session list refreshes while backgrounded.
     _sessions?.paused = !_foreground;
-    if (!_foreground && wasForeground) {
+    if (lifecycleMask & 2 != 0) {
       // A question that came in while in sight still needs its notification
       // now that the app isn't — if the server still waits on it.
       unawaited(_notifyOpenOnBackground(NgScope.of(context)));
     }
-    if (_foreground && !wasForeground) {
+    if (lifecycleMask & 4 != 0) {
       _lifecycleTurn++;
       _cancelAttention();
       // Catch the open chat up on what the socket may have missed, and drop
@@ -419,7 +565,7 @@ class _NgMainPageState extends State<_NgMainContent>
       chat?.resync();
       unawaited(NgScope.of(context).gateway.revalidateOpenRequests());
     }
-    if (_foreground) {
+    if (lifecycleMask & 8 != 0) {
       _sessions?.currentId = chat?.storedId;
       final scope = NgScope.of(context);
       if (!scope.gateway.state.isConnected) scope.gateway.retry();
@@ -496,10 +642,22 @@ class _NgMainPageState extends State<_NgMainContent>
     }
 
     // Park the old controller in the LRU cache instead of disposing it.
-    if (old != null && !identical(old, chat)) {
-      final oldId = old.storedId;
-      if (oldId != null && oldId.isNotEmpty) {
-        _cache[oldId] = old;
+    final parkOldCode = _mpCode(
+      () => rust_mp.mpParkOldCode(
+        oldPresent: old != null,
+        sameChat: identical(old, chat),
+        oldIdNonempty: old?.storedId?.isNotEmpty ?? false,
+      ),
+      () => old == null || identical(old, chat)
+          ? 0
+          : (old.storedId?.isNotEmpty ?? false)
+          ? 1
+          : 2,
+    );
+    if (parkOldCode != 0) {
+      final oldId = old!.storedId;
+      if (parkOldCode == 1) {
+        _cache[oldId!] = old;
         // Evict oldest parked controllers beyond the limit.
         while (_cache.length > _maxCached) {
           final evictKey = _cache.keys.first;
@@ -549,10 +707,19 @@ class _NgMainPageState extends State<_NgMainContent>
     // The socket only hears that a request was answered when the gateway says
     // so; ask it which are still open before posting any of them.
     await scope.gateway.revalidateOpenRequests();
-    if (!mounted ||
-        _foreground ||
-        turn != _lifecycleTurn ||
-        scope.gateway.retainedInBackground) {
+    if (_mpBool(
+      () => rust_mp.mpNotifyBgAbort(
+        mounted: mounted,
+        foreground: _foreground,
+        turnSame: turn == _lifecycleTurn,
+        retained: scope.gateway.retainedInBackground,
+      ),
+      () =>
+          !mounted ||
+          _foreground ||
+          turn != _lifecycleTurn ||
+          scope.gateway.retainedInBackground,
+    )) {
       return;
     }
     for (final raw in scope.gateway.openRequests.values.toList()) {
@@ -580,11 +747,25 @@ class _NgMainPageState extends State<_NgMainContent>
       : scope.gateway.storedIdFor(runtime) ?? runtime;
 
   Future<void> _notifyRequest(NgScope scope, NgServerRequest raw) async {
-    if (_foreground || !mounted || scope.gateway.retainedInBackground) return;
-    if (scope.gateway.postedNotificationRequests.containsKey(raw.id)) return;
-    if (scope.gateway.notifiedRequestIds.contains(raw.id)) return;
-    // Answered elsewhere or withdrawn already: nothing to ask about.
-    if (!scope.gateway.openRequests.containsKey(raw.id)) return;
+    if (_mpBool(
+      () => rust_mp.mpNotifyGate(
+        foreground: _foreground,
+        mounted: mounted,
+        retained: scope.gateway.retainedInBackground,
+        posted: scope.gateway.postedNotificationRequests.containsKey(raw.id),
+        notified: scope.gateway.notifiedRequestIds.contains(raw.id),
+        openPresent: scope.gateway.openRequests.containsKey(raw.id),
+      ),
+      () =>
+          _foreground ||
+          !mounted ||
+          scope.gateway.retainedInBackground ||
+          scope.gateway.postedNotificationRequests.containsKey(raw.id) ||
+          scope.gateway.notifiedRequestIds.contains(raw.id) ||
+          !scope.gateway.openRequests.containsKey(raw.id),
+    )) {
+      return;
+    }
     final input = NgInputRequest.parse(raw);
     if (input == null) return;
     if (!scope.gateway.rememberNotifiedRequest(raw.id)) return;
@@ -595,18 +776,33 @@ class _NgMainPageState extends State<_NgMainContent>
         ? (runtime == null ? null : scope.gateway.storedIdFor(runtime))
         : _storedFor(scope, runtime);
     final turn = _lifecycleTurn;
-    bool stillNeeded() =>
-        mounted &&
-        !_foreground &&
-        turn == _lifecycleTurn &&
-        !scope.gateway.retainedInBackground &&
-        identical(_watchedGateway, scope.gateway) &&
-        (!isWindowsPlatform ||
-            ConnectionMutationBarrier.isCurrent(
-              scope.connection.id,
-              _notificationMutation,
-            )) &&
-        scope.gateway.awaitsAnswer(raw.id);
+    bool stillNeeded() => _mpBool(
+      () => rust_mp.mpStillNeeded(
+        mounted: mounted,
+        foreground: _foreground,
+        turnSame: turn == _lifecycleTurn,
+        retained: scope.gateway.retainedInBackground,
+        sameGateway: identical(_watchedGateway, scope.gateway),
+        windows: isWindowsPlatform,
+        mutationCurrent: ConnectionMutationBarrier.isCurrent(
+          scope.connection.id,
+          _notificationMutation,
+        ),
+        awaits: scope.gateway.awaitsAnswer(raw.id),
+      ),
+      () =>
+          mounted &&
+          !_foreground &&
+          turn == _lifecycleTurn &&
+          !scope.gateway.retainedInBackground &&
+          identical(_watchedGateway, scope.gateway) &&
+          (!isWindowsPlatform ||
+              ConnectionMutationBarrier.isCurrent(
+                scope.connection.id,
+                _notificationMutation,
+              )) &&
+          scope.gateway.awaitsAnswer(raw.id),
+    );
     final approval = input.kind == NgRequestKind.approval;
     final kind = approval
         ? HermesNotificationKind.approval
@@ -712,11 +908,24 @@ class _NgMainPageState extends State<_NgMainContent>
     final answer = nextGenNotificationAnswer.value;
     if (answer == null || !mounted) return;
     final scope = NgScope.of(context);
-    if (!answer.authority.isCurrent) {
+    final answerGate = _mpCode(
+      () => rust_mp.mpAnswerGate(
+        answerPresent: true,
+        mounted: mounted,
+        current: answer.authority.isCurrent,
+        currentFor: answer.authority.isCurrentFor(scope.connection),
+      ),
+      () => !answer.authority.isCurrent
+          ? 1
+          : !answer.authority.isCurrentFor(scope.connection)
+          ? 2
+          : 3,
+    );
+    if (answerGate == 1) {
       nextGenNotificationAnswer.value = null;
       return;
     }
-    if (!answer.authority.isCurrentFor(scope.connection)) return;
+    if (answerGate == 2) return;
     nextGenNotificationAnswer.value = null;
     _pendingAnswer = answer;
     _pendingAnswerTimeout?.cancel();
@@ -732,12 +941,26 @@ class _NgMainPageState extends State<_NgMainContent>
     final answer = _pendingAnswer;
     final gateway = _watchedGateway;
     if (answer == null || gateway == null) return;
-    if (!answer.authority.isCurrentFor(gateway.connection)) {
+    final answerPendingCode = _mpCode(
+      () => rust_mp.mpAnswerPendingCode(
+        answering: _answeringPending,
+        answerPresent: true,
+        gatewayPresent: true,
+        currentFor: answer.authority.isCurrentFor(gateway.connection),
+        openPresent: gateway.openRequests.containsKey(answer.requestId),
+      ),
+      () => !answer.authority.isCurrentFor(gateway.connection)
+          ? 1
+          : !gateway.openRequests.containsKey(answer.requestId)
+          ? 0
+          : 2,
+    );
+    if (answerPendingCode == 1) {
       _pendingAnswer = null;
       _pendingAnswerTimeout?.cancel();
       return;
     }
-    if (!gateway.openRequests.containsKey(answer.requestId)) return;
+    if (answerPendingCode == 0) return;
     _answeringPending = true;
     unawaited(
       (() async {
@@ -776,22 +999,44 @@ class _NgMainPageState extends State<_NgMainContent>
   void _onChatChanged() {
     final chat = _chat;
     if (chat == null) return;
-    if (chat.running && !_chatWasRunning) {
-      final stored = chat.storedId;
-      if (stored != null) _cancelReply(stored);
-    }
+    final chatChangedMask = _mpCode(
+      () => rust_mp.mpChatChangedMask(
+        running: chat.running,
+        wasRunning: _chatWasRunning,
+        storedPresent: chat.storedId != null,
+        mounted: mounted,
+      ),
+      () =>
+          (chat.running && !_chatWasRunning && chat.storedId != null ? 1 : 0) |
+          (mounted ? 2 : 0),
+    );
+    if (chatChangedMask & 1 != 0) _cancelReply(chat.storedId!);
     _chatWasRunning = chat.running;
-    if (mounted) _syncTurnActivity(NgScope.of(context));
+    if (chatChangedMask & 2 != 0) _syncTurnActivity(NgScope.of(context));
   }
 
   void _turnFinished(NgChatController chat) {
-    if (!mounted) {
+    final turnSkipCode = _mpCode(
+      () => rust_mp.mpTurnSkipCode(
+        mounted: mounted,
+        foreground: _foreground,
+        interrupted: chat.lastTurnInterrupted,
+      ),
+      () => !mounted
+          ? 0
+          : _foreground
+          ? 1
+          : chat.lastTurnInterrupted
+          ? 2
+          : 3,
+    );
+    if (turnSkipCode == 0) {
       chat.gateway.onParkedTurnFinished?.call(chat);
       return;
     }
     unawaited(_sessions?.refresh());
     final label = chat.title.isEmpty ? ngL.ng_hermes_replied : chat.title;
-    if (_foreground) {
+    if (turnSkipCode == 1) {
       TurnNotificationService.recordAttempt(
         'reply',
         label,
@@ -800,7 +1045,7 @@ class _NgMainPageState extends State<_NgMainContent>
       );
       return;
     }
-    if (chat.lastTurnInterrupted) {
+    if (turnSkipCode == 2) {
       TurnNotificationService.recordAttempt(
         'reply',
         label,
@@ -828,20 +1073,45 @@ class _NgMainPageState extends State<_NgMainContent>
     final failed = chat.lastTurnFailed;
     if (failed && (chat.error?.isNotEmpty ?? false)) text = chat.error!;
     final title = chat.title.isEmpty ? ngL.ng_hermes_replied : chat.title;
-    final body = text.isEmpty
-        ? (failed ? ngL.ng_the_turn_failed : ngL.ng_the_turn_finished)
-        : text.length > 180
+    final turnBodyCode = _mpCode(
+      () => rust_mp.mpTurnBodyCode(
+        textNonempty: text.isNotEmpty,
+        failed: failed,
+        textLen: text.length,
+      ),
+      () => text.isEmpty
+          ? (failed ? 0 : 1)
+          : text.length > 180
+          ? 2
+          : 3,
+    );
+    final body = turnBodyCode == 0
+        ? ngL.ng_the_turn_failed
+        : turnBodyCode == 1
+        ? ngL.ng_the_turn_finished
+        : turnBodyCode == 2
         ? '${text.substring(0, 180)}…'
         : text;
     final scope = NgScope.of(context);
     final connectionId = chat.gateway.connection.id;
     final conversation =
-        identical(chat.gateway, scope.gateway) &&
-            ConnectionMutationBarrier.isCurrent(
+        _mpBool(
+          () => rust_mp.mpConversationGate(
+            sameGateway: identical(chat.gateway, scope.gateway),
+            mutationCurrent: ConnectionMutationBarrier.isCurrent(
               connectionId,
               _notificationMutation,
-            ) &&
-            text.isNotEmpty
+            ),
+            textNonempty: text.isNotEmpty,
+          ),
+          () =>
+              identical(chat.gateway, scope.gateway) &&
+              ConnectionMutationBarrier.isCurrent(
+                connectionId,
+                _notificationMutation,
+              ) &&
+              text.isNotEmpty,
+        )
         ? TurnNotificationService.conversationTarget(
             scope.connManager,
             chat.gateway.connection,
@@ -881,12 +1151,23 @@ class _NgMainPageState extends State<_NgMainContent>
       case DesktopShortcut.newChat:
         _newChat();
       case DesktopShortcut.search:
-        if (isExpandedWindow(context)) {
+        final searchCode = _mpCode(
+          () => rust_mp.mpShortcutSearchCode(
+            expanded: isExpandedWindow(context),
+            drawerOpen: _scaffold.currentState?.isDrawerOpen ?? false,
+          ),
+          () => isExpandedWindow(context)
+              ? 0
+              : (_scaffold.currentState?.isDrawerOpen ?? false)
+              ? 1
+              : 2,
+        );
+        if (searchCode == 0) {
           setState(() => _dockedSidebarCollapsed = false);
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _sidebarKey.currentState?.focusSearch();
           });
-        } else if (_scaffold.currentState?.isDrawerOpen ?? false) {
+        } else if (searchCode == 1) {
           _sidebarKey.currentState?.focusSearch();
         } else {
           _focusDrawerSearch = true;
@@ -1099,10 +1380,22 @@ class _NgMainPageState extends State<_NgMainContent>
     if (peek.kind == HermesDeepLinkKind.session) {
       final id = peek.sessionId;
       final sessions = _sessions;
-      if (id != null &&
-          (sessions == null ||
-              (sessions.loading &&
-                  !sessions.sessions.any((s) => s.id == id)))) {
+      if (_mpBool(
+        () => rust_mp.mpDeeplinkWait(
+          kindSession: true,
+          idPresent: id != null,
+          sessionsPresent: sessions != null,
+          loading: sessions?.loading ?? false,
+          contains:
+              id != null &&
+              (sessions?.sessions.any((s) => s.id == id) ?? false),
+        ),
+        () =>
+            id != null &&
+            (sessions == null ||
+                (sessions.loading &&
+                    !sessions.sessions.any((s) => s.id == id))),
+      )) {
         // Wait for the initial session list load before deciding whether this
         // session exists on the connected gateway.
         return;
@@ -1183,16 +1476,27 @@ class _NgMainPageState extends State<_NgMainContent>
   }
 
   void _onBack(bool didPop) {
-    if (didPop) return;
     final scaffold = _scaffold.currentState;
-    if (scaffold == null) return;
-    if (scaffold.isDrawerOpen) {
+    final backCode = _mpCode(
+      () => rust_mp.mpBackCode(
+        didPop: didPop,
+        scaffoldPresent: scaffold != null,
+        drawerOpen: scaffold?.isDrawerOpen ?? false,
+      ),
+      () => didPop || scaffold == null
+          ? 0
+          : scaffold.isDrawerOpen
+          ? 1
+          : 2,
+    );
+    if (backCode == 0) return;
+    if (backCode == 1) {
       // Back dismisses the open sidebar; it must not leave the app. The
       // drawer's local-history entry is cleared by the close animation.
-      scaffold.closeDrawer();
+      scaffold!.closeDrawer();
     } else if (!NgSlashSuggestions.dismissForBack()) {
       // (An open `/` suggestions box takes Back first.)
-      scaffold.openDrawer();
+      scaffold!.openDrawer();
     }
   }
 
