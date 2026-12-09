@@ -177,3 +177,4 @@ pub mod capability_pages;
 pub mod nextgen_home;
 pub mod model_admin;
 pub mod connect_screen;
+pub mod capability_admin;

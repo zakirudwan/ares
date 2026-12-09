@@ -2,6 +2,39 @@ import 'dart:convert';
 
 import '../services/connection_manager.dart';
 import '../services/ws_client.dart';
+import '../../src/rust/api/capability_admin.dart' as rust_ca;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustCaInitStarted = false;
+
+/// Capability admin decisions live in Rust
+/// (`rust/src/api/capability_admin.rs`); any native failure falls back
+/// to the Dart original. The fallback is lazy so it never runs when
+/// Rust answers, and it is the original expression, never this wrapper.
+bool _caBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustCaFailure();
+    return fallback();
+  }
+}
+
+int _caCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustCaFailure();
+    return fallback();
+  }
+}
+
+void _noteRustCaFailure() {
+  if (!_rustCaInitStarted) {
+    _rustCaInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// One dashboard HTTP result. Bodies are decoded by [CapabilityAdmin]; callers
 /// do not log them.
@@ -155,7 +188,10 @@ class CapabilityException implements Exception {
   String get message =>
       _message ??
       _failureEnglish(reason!, statusCode: statusCode, method: method);
-  bool get methodMissing => rpcCode == -32601;
+  bool get methodMissing => _caBool(
+    () => rust_ca.caMethodMissing(hasCode: rpcCode != null, code: rpcCode ?? 0),
+    () => rpcCode == -32601,
+  );
   @override
   String toString() => message;
 }
@@ -172,8 +208,13 @@ class VaultFormException implements Exception {
 
 /// Learned or externally mounted skills can be rewritten. Bundled and hub
 /// skills stay with their source.
-bool skillIsEditable(String? provenance) =>
-    provenance == 'agent' || provenance == 'external';
+bool skillIsEditable(String? provenance) => _caBool(
+  () => rust_ca.caSkillEditable(
+    isAgent: provenance == 'agent',
+    isExternal: provenance == 'external',
+  ),
+  () => provenance == 'agent' || provenance == 'external',
+);
 
 bool validVaultOrigin(String value) {
   final uri = Uri.tryParse(value.trim());
@@ -279,7 +320,13 @@ class PluginRecord {
   final String status;
   final bool hasDesktopHalf;
 
-  bool get enabled => status == 'enabled' || status == 'active';
+  bool get enabled => _caBool(
+    () => rust_ca.caPluginEnabled(
+      isEnabled: status == 'enabled',
+      isActive: status == 'active',
+    ),
+    () => status == 'enabled' || status == 'active',
+  );
 }
 
 class PluginMutation {
@@ -328,12 +375,15 @@ class McpServerSpec {
   final String? url;
 
   Map<String, Object?> toJson() {
-    if (url != null) return {'url': url};
-    return {
-      'command': command,
-      'args': args,
-      if (cwd != null && cwd!.isNotEmpty) 'cwd': cwd,
-    };
+    final code = _caCode(
+      () => rust_ca.caSpecCode(
+        urlPresent: url != null,
+        cwdPresent: cwd != null && cwd!.isNotEmpty,
+      ),
+      () => url != null ? 0 : (cwd != null && cwd!.isNotEmpty ? 1 : 2),
+    );
+    if (code == 0) return {'url': url};
+    return {'command': command, 'args': args, if (code == 1) 'cwd': cwd};
   }
 
   @override
@@ -534,38 +584,85 @@ class VaultDraft {
   final String state;
   final String country;
 
+  bool _paymentBad() {
+    final number = cardNumber.replaceAll(RegExp(r'\s+'), '');
+    final month = int.tryParse(expMonth.trim());
+    return !RegExp(r'^\d{12,19}$').hasMatch(number) ||
+        cardName.trim().isEmpty ||
+        month == null ||
+        month < 1 ||
+        month > 12 ||
+        !RegExp(r'^\d{2,4}$').hasMatch(expYear.trim()) ||
+        !RegExp(r'^\d{3,4}$').hasMatch(cvc);
+  }
+
   Map<String, String> secret() {
-    if (label.trim().isEmpty) {
+    final fieldsBad = switch (kind) {
+      'login' => identifier.trim().isEmpty || password.isEmpty,
+      'payment' => _paymentBad(),
+      _ =>
+        line1.trim().isEmpty ||
+            city.trim().isEmpty ||
+            postal.trim().isEmpty ||
+            country.trim().isEmpty,
+    };
+    final draftCode = _caCode(
+      () => rust_ca.caDraftCode(
+        labelEmpty: label.trim().isEmpty,
+        originValid: validVaultOrigin(origin),
+        fieldsBad: fieldsBad,
+      ),
+      () => label.trim().isEmpty
+          ? 0
+          : !validVaultOrigin(origin)
+          ? 1
+          : fieldsBad
+          ? 2
+          : 3,
+    );
+    if (draftCode == 0) {
       throw const VaultFormException.reason(CapabilityFailure.enterALabel);
     }
-    if (!validVaultOrigin(origin)) {
+    if (draftCode == 1) {
       throw const VaultFormException.reason(
         CapabilityFailure.enterAValidUrlLikeHttpsExampleCom,
       );
     }
+    final optionalMask = _caCode(
+      () => rust_ca.caOptionalMask(
+        otpPresent: otpSecret.trim().isNotEmpty,
+        line2Present: line2.trim().isNotEmpty,
+        statePresent: state.trim().isNotEmpty,
+      ),
+      () =>
+          (otpSecret.trim().isNotEmpty ? 1 : 0) +
+          (line2.trim().isNotEmpty ? 2 : 0) +
+          (state.trim().isNotEmpty ? 4 : 0),
+    );
     switch (kind) {
       case 'login':
-        if (identifier.trim().isEmpty || password.isEmpty) {
+        if (draftCode == 2) {
           throw const VaultFormException.reason(
             CapabilityFailure.enterTheIdentifierAndPassword,
           );
         }
         return {
-          'identifier_type': identifier.contains('@') ? 'email' : 'username',
+          'identifier_type':
+              _caBool(
+                () => rust_ca.caIdentifierEmail(
+                  containsAt: identifier.contains('@'),
+                ),
+                () => identifier.contains('@'),
+              )
+              ? 'email'
+              : 'username',
           'identifier': identifier.trim(),
           'password': password,
-          if (otpSecret.trim().isNotEmpty) 'otp_secret': otpSecret.trim(),
+          if (optionalMask & 1 != 0) 'otp_secret': otpSecret.trim(),
         };
       case 'payment':
         final number = cardNumber.replaceAll(RegExp(r'\s+'), '');
-        final month = int.tryParse(expMonth.trim());
-        if (!RegExp(r'^\d{12,19}$').hasMatch(number) ||
-            cardName.trim().isEmpty ||
-            month == null ||
-            month < 1 ||
-            month > 12 ||
-            !RegExp(r'^\d{2,4}$').hasMatch(expYear.trim()) ||
-            !RegExp(r'^\d{3,4}$').hasMatch(cvc)) {
+        if (draftCode == 2) {
           throw const VaultFormException.reason(
             CapabilityFailure.enterTheCardNameNumberExpiryAndSecurityCode,
           );
@@ -579,10 +676,7 @@ class VaultDraft {
           'billing_postal_code': postal.trim(),
         };
       default:
-        if (line1.trim().isEmpty ||
-            city.trim().isEmpty ||
-            postal.trim().isEmpty ||
-            country.trim().isEmpty) {
+        if (draftCode == 2) {
           throw const VaultFormException.reason(
             CapabilityFailure.enterTheStreetCityPostalCodeAndCountry,
           );
@@ -592,8 +686,8 @@ class VaultDraft {
           'city': city.trim(),
           'postal_code': postal.trim(),
           'country': country.trim(),
-          if (line2.trim().isNotEmpty) 'address_line2': line2.trim(),
-          if (state.trim().isNotEmpty) 'state': state.trim(),
+          if (optionalMask & 2 != 0) 'address_line2': line2.trim(),
+          if (optionalMask & 4 != 0) 'state': state.trim(),
         };
     }
   }
@@ -691,7 +785,16 @@ class CapabilityAdmin {
   Map<String, String> _query([Map<String, String>? extra]) {
     final query = {...?extra};
     final selected = profile;
-    if (selected != null) query.putIfAbsent('profile', () => selected);
+    if (_caBool(
+          () => rust_ca.caQueryProfile(
+            selectedPresent: selected != null,
+            alreadyPresent: query.containsKey('profile'),
+          ),
+          () => selected != null && !query.containsKey('profile'),
+        ) &&
+        selected != null) {
+      query['profile'] = selected;
+    }
     return query;
   }
 
@@ -709,7 +812,10 @@ class CapabilityAdmin {
       body: body,
       timeout: timeout,
     );
-    if (response.statusCode < 200 || response.statusCode >= 300) {
+    if (_caBool(
+      () => rust_ca.caSendRefused(status: response.statusCode),
+      () => response.statusCode < 200 || response.statusCode >= 300,
+    )) {
       throw CapabilityException(
         _refusal(response),
         statusCode: response.statusCode,
@@ -758,9 +864,17 @@ class CapabilityAdmin {
       );
     }
     final selected = profile;
-    final payload = selected == null || params.containsKey('profile')
-        ? params
-        : {...params, 'profile': selected};
+    final payload =
+        _caBool(
+              () => rust_ca.caCallAddProfile(
+                selectedPresent: selected != null,
+                paramsHasProfile: params.containsKey('profile'),
+              ),
+              () => selected != null && !params.containsKey('profile'),
+            ) &&
+            selected != null
+        ? {...params, 'profile': selected}
+        : params;
     try {
       return await rpc(method, payload);
     } on JsonRpcError catch (error) {
@@ -775,10 +889,19 @@ class CapabilityAdmin {
 
   static String _name(Object? value, CapabilityFailure fallback) {
     final text = value?.toString().trim() ?? '';
-    if (text.isEmpty ||
-        text.contains('/') ||
-        text.contains('\\') ||
-        text.contains('..')) {
+    if (_caBool(
+      () => rust_ca.caNameRefused(
+        empty: text.isEmpty,
+        slash: text.contains('/'),
+        backslash: text.contains('\\'),
+        dotdot: text.contains('..'),
+      ),
+      () =>
+          text.isEmpty ||
+          text.contains('/') ||
+          text.contains('\\') ||
+          text.contains('..'),
+    )) {
       throw CapabilityException.reason(fallback);
     }
     return text;
@@ -792,7 +915,10 @@ class CapabilityAdmin {
   SkillRecord _skill(Map row) => SkillRecord(
     name: '${row['name'] ?? ''}',
     description: '${row['description'] ?? ''}',
-    enabled: row['enabled'] != false,
+    enabled: _caBool(
+      () => rust_ca.caRowEnabled(isFalse: row['enabled'] == false),
+      () => row['enabled'] != false,
+    ),
     locked: row['locked'] == true,
     provenance: '${row['provenance'] ?? ''}',
   );
@@ -838,14 +964,22 @@ class CapabilityAdmin {
   Future<String> learningContent(String name) async {
     final skill = _name(name, CapabilityFailure.chooseASkill);
     final decoded = await _send('GET', 'learning/node', query: {'id': skill});
-    if (decoded is! Map ||
-        decoded['ok'] == false ||
-        decoded['content'] is! String) {
+    if (_caBool(
+      () => rust_ca.caContentRefused(
+        isMap: decoded is Map,
+        okFalse: decoded is Map && decoded['ok'] == false,
+        contentString: decoded is Map && decoded['content'] is String,
+      ),
+      () =>
+          decoded is! Map ||
+          decoded['ok'] == false ||
+          decoded['content'] is! String,
+    )) {
       throw const CapabilityException.reason(
         CapabilityFailure.theSkillTextWasNotReturned,
       );
     }
-    return decoded['content'] as String;
+    return (decoded as Map)['content'] as String;
   }
 
   Future<void> saveLearningContent(String name, String content) async {
@@ -888,7 +1022,14 @@ class CapabilityAdmin {
     // policy=block never installs, including when the caller passes force.
     // policy=ask installs only after an explicit confirmation, and that
     // confirmation is the stock install's force flag.
-    if (scan.blocked || (scan.caution && !force)) {
+    if (!_caBool(
+      () => rust_ca.caInstallProceed(
+        blocked: scan.blocked,
+        caution: scan.caution,
+        force: force,
+      ),
+      () => !scan.blocked && (!scan.caution || force),
+    )) {
       return HubInstallResult(installed: false, scan: scan);
     }
     final decoded = await _send(
@@ -910,12 +1051,27 @@ class CapabilityAdmin {
 
   /// A spawned action (`ok`, `pid`, `name`) has not installed the skill.
   bool _installConfirmed(Object? decoded) {
-    if (decoded is! Map || decoded['ok'] == false) return false;
-    if (decoded['installed'] == true) return true;
-    final status = '${decoded['status'] ?? ''}'.toLowerCase();
-    return status == 'installed' ||
-        status == 'succeeded' ||
-        status == 'success';
+    final status = decoded is Map
+        ? '${decoded['status'] ?? ''}'.toLowerCase()
+        : '';
+    return _caBool(
+      () => rust_ca.caInstallConfirmed(
+        isMap: decoded is Map,
+        okFalse: decoded is Map && decoded['ok'] == false,
+        installedTrue: decoded is Map && decoded['installed'] == true,
+        statusOk:
+            status == 'installed' ||
+            status == 'succeeded' ||
+            status == 'success',
+      ),
+      () =>
+          decoded is Map &&
+          decoded['ok'] != false &&
+          (decoded['installed'] == true ||
+              status == 'installed' ||
+              status == 'succeeded' ||
+              status == 'success'),
+    );
   }
 
   Future<void> updateHubSkills() async {
@@ -955,10 +1111,26 @@ class CapabilityAdmin {
     // Stock hub scans decide with policy: allow, ask, or block. Verdict is
     // safe, caution, or dangerous and is shown, not used as the gate.
     // Anything other than allow or ask fails closed and is never installed.
-    final blocked = policy != 'allow' && policy != 'ask';
-    final caution = policy == 'ask';
+    final scanCode = _caCode(
+      () => rust_ca.caScanCode(
+        policyAllow: policy == 'allow',
+        policyAsk: policy == 'ask',
+      ),
+      () => policy == 'allow' ? 0 : (policy == 'ask' ? 1 : 2),
+    );
+    final blocked = scanCode == 2;
+    final caution = scanCode == 1;
+    final verdictCode = _caCode(
+      () => rust_ca.caVerdictCode(
+        verdictEmpty: verdict.isEmpty,
+        blocked: blocked,
+      ),
+      () => verdict.isNotEmpty ? 0 : (blocked ? 1 : 2),
+    );
     return SkillScan(
-      verdict: verdict.isEmpty ? (blocked ? 'blocked' : 'clean') : verdict,
+      verdict: verdictCode == 0
+          ? verdict
+          : (verdictCode == 1 ? 'blocked' : 'clean'),
       findings: findings,
       blocked: blocked,
       caution: caution,
@@ -967,7 +1139,14 @@ class CapabilityAdmin {
 
   String _identifier(String value) {
     final trimmed = value.trim();
-    if (trimmed.isEmpty || trimmed.contains('\n') || trimmed.contains('\r')) {
+    if (_caBool(
+      () => rust_ca.caIdentifierRefused(
+        empty: trimmed.isEmpty,
+        newline: trimmed.contains('\n'),
+        carriage: trimmed.contains('\r'),
+      ),
+      () => trimmed.isEmpty || trimmed.contains('\n') || trimmed.contains('\r'),
+    )) {
       throw const CapabilityException.reason(
         CapabilityFailure.enterASkillOrPluginIdentifier,
       );
@@ -976,7 +1155,14 @@ class CapabilityAdmin {
   }
 
   void _requireOk(Object? decoded, CapabilityFailure fallback) {
-    if (decoded is Map && decoded['ok'] == false) {
+    if (_caBool(
+          () => rust_ca.caRequireRefused(
+            isMap: decoded is Map,
+            okFalse: decoded is Map && decoded['ok'] == false,
+          ),
+          () => decoded is Map && decoded['ok'] == false,
+        ) &&
+        decoded is Map) {
       final message = decoded['message'] ?? decoded['error'];
       if (message is String && message.trim().isNotEmpty) {
         throw CapabilityException(redactLogText(message.trim()));
@@ -1097,10 +1283,17 @@ class CapabilityAdmin {
         finding is Map ? '${finding['pattern_id'] ?? finding}' : '$finding',
     ];
     return PluginMutation(
-      ok:
-          decoded['ok'] != false &&
-          decoded['consent_required'] != true &&
-          decoded['scan_blocked'] != true,
+      ok: _caBool(
+        () => rust_ca.caMutationOk(
+          okFalse: decoded['ok'] == false,
+          consentRequired: decoded['consent_required'] == true,
+          scanBlocked: decoded['scan_blocked'] == true,
+        ),
+        () =>
+            decoded['ok'] != false &&
+            decoded['consent_required'] != true &&
+            decoded['scan_blocked'] != true,
+      ),
       consentRequired: decoded['consent_required'] == true,
       scanBlocked: decoded['scan_blocked'] == true,
       lines: lines,
@@ -1114,7 +1307,10 @@ class CapabilityAdmin {
       final detail = row['url'] ?? row['command'] ?? row['description'] ?? '';
       return McpServerRecord(
         name: '${row['name'] ?? ''}',
-        enabled: row['enabled'] != false,
+        enabled: _caBool(
+          () => rust_ca.caRowEnabled(isFalse: row['enabled'] == false),
+          () => row['enabled'] != false,
+        ),
         detail: '$detail',
       );
     }).toList();
@@ -1150,8 +1346,16 @@ class CapabilityAdmin {
 
   Future<void> addMcpServer(String name, McpServerSpec spec) async {
     final server = _name(name, CapabilityFailure.nameTheServer);
-    if (spec.command == null &&
-        (spec.url == null || !validVaultOrigin(spec.url!))) {
+    if (_caBool(
+      () => rust_ca.caMcpRefused(
+        commandNull: spec.command == null,
+        urlNull: spec.url == null,
+        urlValid: spec.url != null && validVaultOrigin(spec.url!),
+      ),
+      () =>
+          spec.command == null &&
+          (spec.url == null || !validVaultOrigin(spec.url!)),
+    )) {
       throw const CapabilityException.reason(
         CapabilityFailure.giveTheServerACommandOrAnHttpSUrl,
       );
@@ -1223,8 +1427,17 @@ class CapabilityAdmin {
             status: '${row['status'] ?? ''}',
             active: row['is_active'] == true,
             setupKey:
-                row['post_setup'] is String &&
-                    (row['post_setup'] as String).isNotEmpty
+                _caBool(
+                  () => rust_ca.caSetupPresent(
+                    isString: row['post_setup'] is String,
+                    nonEmpty:
+                        row['post_setup'] is String &&
+                        (row['post_setup'] as String).isNotEmpty,
+                  ),
+                  () =>
+                      row['post_setup'] is String &&
+                      (row['post_setup'] as String).isNotEmpty,
+                )
                 ? row['post_setup'] as String
                 : null,
           ),
@@ -1295,9 +1508,18 @@ class CapabilityAdmin {
 
   Future<List<ConnectorAccount>> connectorAccounts() async {
     final decoded = await _call('connectors.accounts', {});
-    final rows = decoded['accounts'] is List
+    final rowsCode = _caCode(
+      () => rust_ca.caRowsCode(
+        accountsList: decoded['accounts'] is List,
+        connectionsList: decoded['connections'] is List,
+      ),
+      () => decoded['accounts'] is List
+          ? 0
+          : (decoded['connections'] is List ? 1 : 2),
+    );
+    final rows = rowsCode == 0
         ? decoded['accounts'] as List
-        : decoded['connections'] is List
+        : rowsCode == 1
         ? decoded['connections'] as List
         : const [];
     return [
@@ -1378,7 +1600,13 @@ class CapabilityAdmin {
   }) async {
     final slug = connector.trim();
     final revision = expectedRevision.trim();
-    if (slug.isEmpty || revision.isEmpty) {
+    if (_caBool(
+      () => rust_ca.caGrantRefused(
+        slugEmpty: slug.isEmpty,
+        revisionEmpty: revision.isEmpty,
+      ),
+      () => slug.isEmpty || revision.isEmpty,
+    )) {
       throw const CapabilityException.reason(
         CapabilityFailure.reloadTheConnectorPolicyBeforeChangingToolGrants,
       );
@@ -1422,18 +1650,32 @@ class CapabilityAdmin {
 
   VaultItem _vaultItem(Map row) {
     final backend = '${row['backend'] ?? ''}'.trim();
-    final local =
-        backend.isEmpty ||
-        backend == 'local' ||
-        backend == 'hermes' ||
-        backend == 'builtin';
+    final local = _caBool(
+      () => rust_ca.caVaultLocal(
+        empty: backend.isEmpty,
+        isLocal: backend == 'local',
+        isHermes: backend == 'hermes',
+        isBuiltin: backend == 'builtin',
+      ),
+      () =>
+          backend.isEmpty ||
+          backend == 'local' ||
+          backend == 'hermes' ||
+          backend == 'builtin',
+    );
     return VaultItem(
       id: '${row['id'] ?? ''}',
       kind: '${row['kind'] ?? ''}',
       label: '${row['label'] ?? ''}',
       origin: '${row['origin'] ?? ''}',
       backend: backend,
-      removable: local && '${row['id'] ?? ''}'.trim().isNotEmpty,
+      removable: _caBool(
+        () => rust_ca.caVaultRemovable(
+          local: local,
+          idPresent: '${row['id'] ?? ''}'.trim().isNotEmpty,
+        ),
+        () => local && '${row['id'] ?? ''}'.trim().isNotEmpty,
+      ),
     );
   }
 
@@ -1518,13 +1760,29 @@ class CapabilityAdmin {
         ? decoded['browser'] as Map
         : const {};
     final rawMode = approvals['mode'];
-    final mode = rawMode == false
+    final candidate = rawMode == false
         ? 'off'
         : rawMode == null
         ? 'manual'
         : '$rawMode';
+    final modeCode = _caCode(
+      () => rust_ca.caModeCode(
+        rawFalse: rawMode == false,
+        rawNull: rawMode == null,
+        modeKnown: AgentPolicy.modes.contains(candidate),
+      ),
+      () => rawMode == false
+          ? 0
+          : rawMode == null
+          ? 1
+          : AgentPolicy.modes.contains(candidate)
+          ? 2
+          : 3,
+    );
     return AgentPolicy(
-      approvalMode: AgentPolicy.modes.contains(mode) ? mode : 'manual',
+      approvalMode: modeCode == 2
+          ? candidate
+          : (modeCode == 0 ? 'off' : 'manual'),
       approvalTimeout: approvals['timeout'] is num
           ? (approvals['timeout'] as num).toInt()
           : 60,
@@ -1546,12 +1804,24 @@ class CapabilityAdmin {
   }
 
   Future<void> saveAgentPolicy(AgentPolicy policy) async {
-    if (!AgentPolicy.modes.contains(policy.approvalMode)) {
+    final policyCode = _caCode(
+      () => rust_ca.caPolicyCode(
+        modeKnown: AgentPolicy.modes.contains(policy.approvalMode),
+        timeout: policy.approvalTimeout,
+        limit: policy.checkpointLimit,
+      ),
+      () => !AgentPolicy.modes.contains(policy.approvalMode)
+          ? 0
+          : (policy.approvalTimeout < 1 || policy.checkpointLimit < 1)
+          ? 1
+          : 2,
+    );
+    if (policyCode == 0) {
       throw const CapabilityException.reason(
         CapabilityFailure.chooseAKnownApprovalMode,
       );
     }
-    if (policy.approvalTimeout < 1 || policy.checkpointLimit < 1) {
+    if (policyCode == 1) {
       throw const CapabilityException.reason(
         CapabilityFailure.useAPositiveLimit,
       );
@@ -1575,7 +1845,10 @@ class CapabilityAdmin {
     return _metrics(
       await _call('shared_metrics.set', {
         'enabled': enabled,
-        'send': enabled && send,
+        'send': _caBool(
+          () => rust_ca.caMetricsSend(enabled: enabled, send: send),
+          () => enabled && send,
+        ),
       }),
     );
   }
@@ -1583,7 +1856,13 @@ class CapabilityAdmin {
   SharedMetricsConsent _metrics(Map<String, dynamic> decoded) =>
       SharedMetricsConsent(
         enabled: decoded['enabled'] == true,
-        send: decoded['enabled'] == true && decoded['send'] == true,
+        send: _caBool(
+          () => rust_ca.caMetricsSend(
+            enabled: decoded['enabled'] == true,
+            send: decoded['send'] == true,
+          ),
+          () => decoded['enabled'] == true && decoded['send'] == true,
+        ),
         decided: decoded['decided'] == true,
         reask: decoded['reask'] == true,
       );
