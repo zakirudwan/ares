@@ -14,6 +14,35 @@ import '../data/session_control.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
 import 'widgets.dart';
+import '../../src/rust/api/session_dock.dart' as rust_sd;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustSdInitStarted = false;
+
+void _noteRustSdFailure() {
+  if (!_rustSdInitStarted) {
+    _rustSdInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _sdBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustSdFailure();
+    return fallback();
+  }
+}
+
+int _sdCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustSdFailure();
+    return fallback();
+  }
+}
 
 /// The card above the composer: a row each for the goal, running subagents,
 /// the task list and the chat's Kanban cards, when there are any. Each row
@@ -95,7 +124,16 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
   final Set<_DockSection> _open = {};
 
   void _toggle(_DockSection s) => setState(() {
-    if (!_open.remove(s)) _open.add(s);
+    final wasOpen = _open.contains(s);
+    final add = _sdBool(
+      () => rust_sd.sdToggleAdd(wasOpen: wasOpen),
+      () => !wasOpen,
+    );
+    if (add) {
+      _open.add(s);
+    } else {
+      _open.remove(s);
+    }
   });
 
   /// Attached only while the chat is on screen: a route over it (the board
@@ -119,11 +157,26 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
     final todos = widget.todos;
     final agents = widget.subagents;
     final cards = kanban?.cards ?? const <ChatKanbanCard>[];
+    final sectionMask = _sdCode(
+      () => rust_sd.sdSectionMask(
+        controlPresent: control != null,
+        agentCount: agents.length,
+        todosPresent: todos != null,
+        todoItemCount: todos?.items.length ?? 0,
+        kanbanPresent: kanban != null,
+        cardCount: cards.length,
+      ),
+      () =>
+          (control != null ? 1 : 0) |
+          (agents.isNotEmpty ? 2 : 0) |
+          (todos != null && todos.items.isNotEmpty ? 4 : 0) |
+          (kanban != null && cards.isNotEmpty ? 8 : 0),
+    );
     final sections = <Widget>[
-      if (control != null) _goalSection(context, c, control),
-      if (agents.isNotEmpty) _subagentSection(c, agents),
-      if (todos != null && todos.items.isNotEmpty) _taskSection(c, todos),
-      if (kanban != null && cards.isNotEmpty) _kanbanSection(c, kanban, cards),
+      if (sectionMask & 1 != 0) _goalSection(context, c, control!),
+      if (sectionMask & 2 != 0) _subagentSection(c, agents),
+      if (sectionMask & 4 != 0) _taskSection(c, todos!),
+      if (sectionMask & 8 != 0) _kanbanSection(c, kanban!, cards),
     ];
     // Never more than about half the visible screen, so the transcript stays
     // usable on a small phone at large text; the dock scrolls beyond that.
@@ -181,6 +234,19 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
     required Widget body,
   }) {
     final open = _open.contains(id);
+    final detailNonempty = detail?.trim().isNotEmpty ?? false;
+    final rowMask = _sdCode(
+      () => rust_sd.sdSectionRowMask(
+        open: open,
+        trailingPresent: trailing != null,
+        detailPresent: detail != null,
+        detailTrimNonemptyGuarded: detailNonempty,
+      ),
+      () =>
+          (open ? 1 : 0) |
+          (trailing != null ? 2 : 0) |
+          (detail != null && detailNonempty && !open ? 4 : 8),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -188,7 +254,7 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
         Semantics(
           button: true,
           expanded: open,
-          label: open ? hideLabel : showLabel,
+          label: rowMask & 1 != 0 ? hideLabel : showLabel,
           child: InkWell(
             key: ValueKey('ng-dock-${id.name}'),
             onTap: () => _toggle(id),
@@ -197,7 +263,7 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
               child: Row(
                 children: [
                   AnimatedRotation(
-                    turns: open ? 0.25 : 0,
+                    turns: rowMask & 1 != 0 ? 0.25 : 0,
                     duration: const Duration(milliseconds: 150),
                     child: Icon(Icons.chevron_right, size: 18, color: c.text3),
                   ),
@@ -213,13 +279,16 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
                       style: NgType.label.copyWith(color: c.text2),
                     ),
                   ),
-                  if (trailing != null) ...[const SizedBox(width: 8), trailing],
-                  if (detail != null && detail.trim().isNotEmpty && !open) ...[
+                  if (rowMask & 2 != 0) ...[
+                    const SizedBox(width: 8),
+                    trailing!,
+                  ],
+                  if (rowMask & 4 != 0) ...[
                     const SizedBox(width: 10),
                     Expanded(
                       flex: 2,
                       child: Text(
-                        detail,
+                        detail!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: NgType.bodySmall.copyWith(color: c.text3),
@@ -232,7 +301,7 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
             ),
           ),
         ),
-        if (open)
+        if (rowMask & 1 != 0)
           Padding(
             padding: const EdgeInsets.fromLTRB(44, 0, 12, 8),
             child: body,
@@ -245,33 +314,50 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
     final goal = ctl.goal;
     final loop = ctl.loop;
     final hb = ctl.heartbeat;
+    final loopActive = loop?.status == 'active';
+    final loopDeferred = loop?.deferredByGoal ?? false;
+    final hbPaused = goal == null && loop == null
+        ? hb!.status == 'paused'
+        : false;
+    final headerCode = _sdCode(
+      () => rust_sd.sdGoalHeaderCode(
+        goalPresent: goal != null,
+        loopPresent: loop != null,
+        loopActiveGuarded: loopActive,
+        loopDeferredGuarded: loopDeferred,
+        hbPausedGuarded: hbPaused,
+      ),
+      () => goal != null
+          ? 0
+          : loop != null
+          ? 1 | (loopActive && !loopDeferred ? 4 : 0)
+          : 2 | (!hbPaused ? 4 : 0),
+    );
     final (
       IconData icon,
       Color tint,
       String label,
       String detail,
-    ) = switch (goal) {
-      final g? => (
+    ) = switch (headerCode & 3) {
+      0 => (
         Icons.track_changes,
-        _phaseTint(c, g.phase),
+        _phaseTint(c, goal!.phase),
         [
-          ngDockGoalLabel(g.phase),
-          ?ngDockTurnLabel(g.turnsUsed, g.maxTurns),
+          ngDockGoalLabel(goal.phase),
+          ?ngDockTurnLabel(goal.turnsUsed, goal.maxTurns),
         ].join(' · '),
-        g.title,
+        goal.title,
       ),
-      null when loop != null => (
+      1 => (
         Icons.repeat,
-        loop.status == 'active' && !loop.deferredByGoal
-            ? c.accentText
-            : c.text2,
-        _loopLine(context, loop),
+        headerCode & 4 != 0 ? c.accentText : c.text2,
+        _loopLine(context, loop!),
         loop.prompt,
       ),
       _ => (
         Icons.monitor_heart_outlined,
-        hb!.status == 'paused' ? c.text2 : c.accentText,
-        _heartbeatLine(hb),
+        headerCode & 4 != 0 ? c.accentText : c.text2,
+        _heartbeatLine(hb!),
         hb.prompt,
       ),
     };
@@ -305,25 +391,41 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
             ],
           ),
         );
+    final bodyMask = _sdCode(
+      () => rust_sd.sdGoalBodyMask(
+        goalPresent: goal != null,
+        waitPresentGuarded: goal?.waitBarrier != null,
+        subgoalCountGuarded: goal?.subgoals.length ?? 0,
+        loopPresent: loop != null,
+        hbPresent: hb != null,
+      ),
+      () =>
+          (goal != null ? 1 : 0) |
+          (goal?.waitBarrier != null ? 2 : 0) |
+          ((goal?.subgoals.length ?? 0) > 0 ? 4 : 0) |
+          (loop != null && goal != null ? 8 : 0) |
+          (hb != null && (goal != null || loop != null) ? 16 : 0),
+    );
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (goal != null) ...[
+        if (bodyMask & 1 != 0) ...[
           Text(
-            goal.title,
+            goal!.title,
             maxLines: 4,
             overflow: TextOverflow.ellipsis,
             style: NgType.bodySmall.copyWith(color: c.text),
           ),
-          if (goal.waitBarrier case final w?)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                _waitLabel(context, w),
-                style: NgType.caption.copyWith(color: c.warning),
+          if (bodyMask & 2 != 0)
+            if (goal.waitBarrier case final w?)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  _waitLabel(context, w),
+                  style: NgType.caption.copyWith(color: c.warning),
+                ),
               ),
-            ),
-          if (goal.subgoals.isNotEmpty)
+          if (bodyMask & 4 != 0)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
@@ -332,13 +434,13 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
               ),
             ),
         ],
-        if (loop != null && goal != null)
-          line(Icons.repeat, c.text2, _loopLine(context, loop), loop.prompt),
-        if (hb != null && (goal != null || loop != null))
+        if (bodyMask & 8 != 0)
+          line(Icons.repeat, c.text2, _loopLine(context, loop!), loop.prompt),
+        if (bodyMask & 16 != 0)
           line(
             Icons.monitor_heart_outlined,
             c.text2,
-            _heartbeatLine(hb),
+            _heartbeatLine(hb!),
             hb.prompt,
           ),
         Align(
@@ -369,29 +471,61 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
     );
   }
 
-  String _loopLine(BuildContext context, NgLoop loop) => [
-    ngL.ng_loop,
-    ngLoopStateLabel(loop),
-    ?ngRunsLabel(loop.ticksFired, loop.times),
-    if (loop.status == 'active' && !loop.deferredByGoal && loop.nextDueAt > 0)
-      loop.nextDueAt * 1000 <= DateTime.now().millisecondsSinceEpoch
-          ? ngL.ng_loop_due_now
-          : ngL.ng_loop_next(_clock(context, loop.nextDueAt)),
-  ].join(' · ');
+  String _loopLine(BuildContext context, NgLoop loop) {
+    final shown =
+        loop.status == 'active' && !loop.deferredByGoal && loop.nextDueAt > 0;
+    final dueNow =
+        shown && loop.nextDueAt * 1000 <= DateTime.now().millisecondsSinceEpoch;
+    final dueCode = _sdCode(
+      () => rust_sd.sdLoopDueCode(
+        statusActive: loop.status == 'active',
+        deferred_: loop.deferredByGoal,
+        nextDuePositive: loop.nextDueAt > 0,
+        dueNowGuarded: dueNow,
+      ),
+      () => !shown ? 0 : (dueNow ? 1 : 2),
+    );
+    return [
+      ngL.ng_loop,
+      ngLoopStateLabel(loop),
+      ?ngRunsLabel(loop.ticksFired, loop.times),
+      if (dueCode == 1) ngL.ng_loop_due_now,
+      if (dueCode == 2) ngL.ng_loop_next(_clock(context, loop.nextDueAt)),
+    ].join(' · ');
+  }
 
-  String _heartbeatLine(NgHeartbeat hb) =>
-      (hb.status == 'paused'
-              ? [ngL.ng_heartbeat, ngL.ng_paused]
-              : [
-                  ngL.ng_heartbeat,
-                  ?ngEveryLabel(hb.intervalSeconds.toDouble()),
-                  if (hb.fireCount > 0) ngL.ng_heartbeat_fired(hb.fireCount),
-                ])
-          .join(' · ');
+  String _heartbeatLine(NgHeartbeat hb) {
+    final paused = hb.status == 'paused';
+    final mask = _sdCode(
+      () => rust_sd.sdHeartbeatLineMask(
+        paused: paused,
+        intervalSeconds: hb.intervalSeconds,
+        fireCount: hb.fireCount,
+      ),
+      () =>
+          (paused ? 1 : 0) |
+          (!paused && hb.intervalSeconds > 0 ? 2 : 0) |
+          (!paused && hb.fireCount > 0 ? 4 : 0),
+    );
+    return [
+      ngL.ng_heartbeat,
+      if (mask & 1 != 0) ngL.ng_paused,
+      if (mask & 2 != 0) ?ngEveryLabel(hb.intervalSeconds.toDouble()),
+      if (mask & 4 != 0) ngL.ng_heartbeat_fired(hb.fireCount),
+    ].join(' · ');
+  }
 
   Widget _subagentSection(NgColors c, List<NgSubagent> agents) {
     final done = agents.where((a) => !a.status.live).length;
-    final current = agents.where((a) => a.status.live).firstOrNull;
+    final liveAgents = agents.where((a) => a.status.live).toList();
+    final current = liveAgents.firstOrNull;
+    final summaryMask = _sdCode(
+      () => rust_sd.sdSubagentSummaryMask(
+        doneCount: done,
+        liveCount: liveAgents.length,
+      ),
+      () => (done > 0 ? 1 : 0) | (liveAgents.isNotEmpty ? 2 : 0),
+    );
     return _section(
       id: _DockSection.subagents,
       c: c,
@@ -399,10 +533,10 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
       tint: c.accentText,
       label: [
         ngL.ng_dock_subagents(agents.length),
-        if (done > 0) ngL.ng_dock_subagents_done(done),
+        if (summaryMask & 1 != 0) ngL.ng_dock_subagents_done(done),
       ].join(' · '),
       trailing: _TeamDots(agents: agents),
-      detail: current?.goal,
+      detail: summaryMask & 2 != 0 ? current?.goal : null,
       showLabel: ngL.ng_show_subagents,
       hideLabel: ngL.ng_hide_subagents,
       body: Column(
@@ -420,15 +554,26 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
 
   Widget _taskSection(NgColors c, NgTodoList todos) {
     final live = widget.todosLive;
+    final taskMask = _sdCode(
+      () => rust_sd.sdTaskSectionMask(
+        live: live,
+        currentPresent: todos.current != null,
+        totalCount: todos.total,
+      ),
+      () =>
+          (live ? 1 : 0) |
+          (live && todos.current != null ? 2 : 0) |
+          (todos.total != 0 ? 4 : 0),
+    );
     return _section(
       id: _DockSection.tasks,
       c: c,
       icon: Icons.checklist,
-      tint: live ? c.accentText : c.text3,
-      label: live
+      tint: taskMask & 1 != 0 ? c.accentText : c.text3,
+      label: taskMask & 1 != 0
           ? ngL.ng_dock_tasks(todos.done, todos.total)
           : ngL.ng_dock_previous_tasks(todos.done, todos.total),
-      detail: live ? todos.current?.content : null,
+      detail: taskMask & 2 != 0 ? todos.current?.content : null,
       showLabel: ngL.ng_show_tasks,
       hideLabel: ngL.ng_hide_tasks,
       body: Column(
@@ -440,14 +585,14 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
               borderRadius: BorderRadius.circular(NgRadii.full),
               child: TweenAnimationBuilder<double>(
                 tween: Tween(
-                  end: todos.total == 0 ? 0.0 : todos.done / todos.total,
+                  end: taskMask & 4 == 0 ? 0.0 : todos.done / todos.total,
                 ),
                 duration: const Duration(milliseconds: 300),
                 builder: (context, value, _) => LinearProgressIndicator(
                   value: value,
                   minHeight: 3,
                   backgroundColor: c.surface3,
-                  color: live ? c.accent : c.textMuted,
+                  color: taskMask & 1 != 0 ? c.accent : c.textMuted,
                 ),
               ),
             ),
@@ -474,12 +619,24 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
       warning: c.warning,
       danger: c.danger,
     );
-    final current = cards.where((card) => !card.settled).firstOrNull;
+    final unsettled = cards.where((card) => !card.settled).toList();
+    final current = unsettled.firstOrNull;
+    final kanbanMask = _sdCode(
+      () => rust_sd.sdKanbanSectionMask(
+        unsettledCount: unsettled.length,
+        onOpenPresent: widget.onOpenKanbanCard != null,
+        onShowAllPresent: widget.onShowAllKanban != null,
+      ),
+      () =>
+          (unsettled.isNotEmpty ? 1 : 0) |
+          (widget.onOpenKanbanCard != null ? 2 : 0) |
+          (widget.onShowAllKanban != null ? 4 : 0),
+    );
     return _section(
       id: _DockSection.kanban,
       c: c,
       icon: Icons.view_kanban_outlined,
-      tint: current == null ? c.text3 : c.accentText,
+      tint: kanbanMask & 1 == 0 ? c.text3 : c.accentText,
       label: kanbanDockLabel(ngL, cards),
       trailing: KanbanDockDots(cards: cards, style: style),
       detail: current?.title,
@@ -488,8 +645,8 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
       body: KanbanDockRows(
         dock: dock,
         style: style,
-        onOpen: widget.onOpenKanbanCard ?? (_) {},
-        onShowAll: widget.onShowAllKanban ?? () {},
+        onOpen: kanbanMask & 2 != 0 ? widget.onOpenKanbanCard! : (_) {},
+        onShowAll: kanbanMask & 4 != 0 ? widget.onShowAllKanban! : () {},
       ),
     );
   }
@@ -504,8 +661,15 @@ String ngDockGoalLabel(NgGoalPhase phase) => switch (phase) {
 };
 
 String? ngDockTurnLabel(int used, int max) {
-  if (used <= 0) return null;
-  return max > 0 ? ngL.ng_dock_turn_of(used, max) : ngL.ng_dock_turn(used);
+  final code = _sdCode(
+    () => rust_sd.sdCountLabelCode(usedOrFired: used, maxOrTimes: max),
+    () => used <= 0 ? 0 : (max > 0 ? 1 : 2),
+  );
+  return switch (code) {
+    0 => null,
+    1 => ngL.ng_dock_turn_of(used, max),
+    _ => ngL.ng_dock_turn(used),
+  };
 }
 
 BoxDecoration _panelDecoration(NgColors c) => BoxDecoration(
@@ -525,31 +689,74 @@ String ngGoalPhaseLabel(NgGoalPhase phase) => switch (phase) {
 };
 
 String? ngTurnsLabel(int used, int max) {
-  if (used <= 0) return null;
-  return max > 0 ? ngL.ng_goal_turns_of(used, max) : ngL.ng_goal_turn(used);
+  final code = _sdCode(
+    () => rust_sd.sdCountLabelCode(usedOrFired: used, maxOrTimes: max),
+    () => used <= 0 ? 0 : (max > 0 ? 1 : 2),
+  );
+  return switch (code) {
+    0 => null,
+    1 => ngL.ng_goal_turns_of(used, max),
+    _ => ngL.ng_goal_turn(used),
+  };
 }
 
 String? ngRunsLabel(int fired, int times) {
-  if (fired <= 0) return null;
-  return times > 0
-      ? ngL.ng_loop_runs_of(fired, times)
-      : ngL.ng_loop_runs(fired);
+  final code = _sdCode(
+    () => rust_sd.sdCountLabelCode(usedOrFired: fired, maxOrTimes: times),
+    () => fired <= 0 ? 0 : (times > 0 ? 1 : 2),
+  );
+  return switch (code) {
+    0 => null,
+    1 => ngL.ng_loop_runs_of(fired, times),
+    _ => ngL.ng_loop_runs(fired),
+  };
 }
 
 String? ngEveryLabel(double intervalSeconds) {
   final s = intervalSeconds.toInt();
-  if (s <= 0) return null;
-  if (s < 60) return ngL.ng_every_seconds(s);
-  if (s < 3600) return ngL.ng_every_minutes(s ~/ 60);
-  if (s % 3600 == 0) return ngL.ng_every_hours(s ~/ 3600);
-  return ngL.ng_every_hours_minutes(s ~/ 3600, (s % 3600) ~/ 60);
+  final code = _sdCode(
+    () => rust_sd.sdEveryLabelCode(secondsCount: s),
+    () => s <= 0
+        ? 0
+        : s < 60
+        ? 1
+        : s < 3600
+        ? 2
+        : s % 3600 == 0
+        ? 3
+        : 4,
+  );
+  return switch (code) {
+    0 => null,
+    1 => ngL.ng_every_seconds(s),
+    2 => ngL.ng_every_minutes(s ~/ 60),
+    3 => ngL.ng_every_hours(s ~/ 3600),
+    _ => ngL.ng_every_hours_minutes(s ~/ 3600, (s % 3600) ~/ 60),
+  };
 }
 
 String ngLoopStateLabel(NgLoop loop) {
-  if (loop.deferredByGoal && loop.status == 'active') return ngL.ng_loop_held;
-  if (loop.status == 'paused') return ngL.ng_paused;
-  if (loop.status == 'done') return ngL.ng_loop_finished;
-  return ngL.ng_loop_running;
+  final code = _sdCode(
+    () => rust_sd.sdLoopStateCode(
+      deferred_: loop.deferredByGoal,
+      statusActive: loop.status == 'active',
+      statusPaused: loop.status == 'paused',
+      statusDone: loop.status == 'done',
+    ),
+    () => loop.deferredByGoal && loop.status == 'active'
+        ? 0
+        : loop.status == 'paused'
+        ? 1
+        : loop.status == 'done'
+        ? 2
+        : 3,
+  );
+  return switch (code) {
+    0 => ngL.ng_loop_held,
+    1 => ngL.ng_paused,
+    2 => ngL.ng_loop_finished,
+    _ => ngL.ng_loop_running,
+  };
 }
 
 String _clock(BuildContext context, double epochSeconds) {
@@ -563,15 +770,35 @@ String _clock(BuildContext context, double epochSeconds) {
 }
 
 String _waitLabel(BuildContext context, NgWaitBarrier barrier) {
-  final label = switch (barrier.type) {
-    'until'
-        when barrier.untilAt! * 1000 > DateTime.now().millisecondsSinceEpoch =>
-      ngL.ng_wait_until(_clock(context, barrier.untilAt!)),
-    'until' => ngL.ng_wait_resume,
-    'session' => ngL.ng_wait_other_chat,
+  final typeCode = barrier.type == 'until'
+      ? 0
+      : barrier.type == 'session'
+      ? 1
+      : 2;
+  final untilFuture =
+      typeCode == 0 &&
+      barrier.untilAt! * 1000 > DateTime.now().millisecondsSinceEpoch;
+  final code = _sdCode(
+    () => rust_sd.sdWaitLabelCode(
+      typeCode: typeCode,
+      untilFutureGuarded: untilFuture,
+      reasonNonempty: barrier.reason.isNotEmpty,
+    ),
+    () =>
+        (typeCode == 0
+            ? (untilFuture ? 0 : 1)
+            : typeCode == 1
+            ? 2
+            : 3) +
+        (barrier.reason.isNotEmpty ? 4 : 0),
+  );
+  final label = switch (code & 3) {
+    0 => ngL.ng_wait_until(_clock(context, barrier.untilAt!)),
+    1 => ngL.ng_wait_resume,
+    2 => ngL.ng_wait_other_chat,
     _ => ngL.ng_wait_process(barrier.target ?? ''),
   };
-  return barrier.reason.isEmpty ? label : '$label: ${barrier.reason}';
+  return code & 4 == 0 ? label : '$label: ${barrier.reason}';
 }
 
 /// A plain user pause says `user-paused`; the Paused label says that.
@@ -580,12 +807,23 @@ String? _pausedReason(String? reason) {
   return r == null || r.isEmpty || r == 'user-paused' ? null : r;
 }
 
-Color _phaseTint(NgColors c, NgGoalPhase phase) => switch (phase) {
-  NgGoalPhase.active => c.accentText,
-  NgGoalPhase.paused || NgGoalPhase.waiting => c.warning,
-  NgGoalPhase.blocked => c.danger,
-  NgGoalPhase.done => c.textMuted,
-};
+Color _phaseTint(NgColors c, NgGoalPhase phase) {
+  final code = _sdCode(
+    () => rust_sd.sdPhaseTintCode(phaseCode: phase.index),
+    () => switch (phase) {
+      NgGoalPhase.active => 0,
+      NgGoalPhase.paused || NgGoalPhase.waiting => 1,
+      NgGoalPhase.blocked => 2,
+      NgGoalPhase.done => 3,
+    },
+  );
+  return switch (code) {
+    0 => c.accentText,
+    1 => c.warning,
+    2 => c.danger,
+    _ => c.textMuted,
+  };
+}
 
 // ---- Task list -----------------------------------------------------------
 
@@ -598,33 +836,41 @@ class _TodoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
-    final Widget icon = switch (item.status) {
-      // A past plan's step isn't still running, whatever it was marked.
-      NgTodoStatus.inProgress when live => SizedBox(
+    final rowCode = _sdCode(
+      () => rust_sd.sdTodoRowCode(statusCode: item.status.index, live: live),
+      () {
+        final icon = switch (item.status) {
+          NgTodoStatus.inProgress when live => 0,
+          NgTodoStatus.inProgress => 1,
+          NgTodoStatus.pending => 2,
+          NgTodoStatus.completed => 3,
+          NgTodoStatus.cancelled => 4,
+        };
+        final colour = switch (item.status) {
+          NgTodoStatus.inProgress => 0,
+          NgTodoStatus.pending => 1,
+          _ => 2,
+        };
+        return icon |
+            (colour << 3) |
+            (item.status == NgTodoStatus.cancelled ? 32 : 0);
+      },
+    );
+    // A past plan's step isn't still running, whatever it was marked.
+    final Widget icon = switch (rowCode & 7) {
+      0 => SizedBox(
         width: 13,
         height: 13,
         child: CircularProgressIndicator(strokeWidth: 2, color: c.accentText),
       ),
-      NgTodoStatus.inProgress => Icon(
-        Icons.timelapse,
-        size: 15,
-        color: c.text3,
-      ),
-      NgTodoStatus.pending => Icon(
-        Icons.radio_button_unchecked,
-        size: 15,
-        color: c.text3,
-      ),
-      NgTodoStatus.completed => Icon(
-        Icons.check_circle,
-        size: 15,
-        color: c.success,
-      ),
-      NgTodoStatus.cancelled => Icon(Icons.block, size: 15, color: c.text3),
+      1 => Icon(Icons.timelapse, size: 15, color: c.text3),
+      2 => Icon(Icons.radio_button_unchecked, size: 15, color: c.text3),
+      3 => Icon(Icons.check_circle, size: 15, color: c.success),
+      _ => Icon(Icons.block, size: 15, color: c.text3),
     };
-    final color = switch (item.status) {
-      NgTodoStatus.inProgress => c.text,
-      NgTodoStatus.pending => c.text2,
+    final color = switch ((rowCode >> 3) & 3) {
+      0 => c.text,
+      1 => c.text2,
       _ => c.text3,
     };
     return Padding(
@@ -639,7 +885,7 @@ class _TodoRow extends StatelessWidget {
               item.content,
               style: NgType.bodySmall.copyWith(
                 color: color,
-                decoration: item.status == NgTodoStatus.cancelled
+                decoration: rowCode & 32 != 0
                     ? TextDecoration.lineThrough
                     : null,
               ),
@@ -722,7 +968,11 @@ class _SubagentRowState extends State<_SubagentRow> {
         a.durationSeconds?.round() ??
         (a.finishedAt ?? DateTime.now()).difference(a.startedAt).inSeconds;
     final s = seconds < 0 ? 0 : seconds;
-    return s >= 60
+    final code = _sdCode(
+      () => rust_sd.sdElapsedCode(rawSeconds: seconds),
+      () => s >= 60 ? 1 : 0,
+    );
+    return code == 1
         ? ngL.ng_release_elapsed_minutes_seconds(s ~/ 60, s % 60)
         : ngL.ng_release_elapsed_seconds(s);
   }
@@ -754,14 +1004,46 @@ class _SubagentRowState extends State<_SubagentRow> {
         color: c.warning,
       ),
     };
-    final line = switch (a.status) {
-      NgSubagentStatus.queued => ngL.ng_subagent_queued,
-      NgSubagentStatus.running => a.current ?? ngL.ng_subagent_starting,
-      _ => a.summary ?? a.current ?? ngSubagentStatusLabel(a.status),
+    final currentOnce = a.current;
+    final lineCode = _sdCode(
+      () => rust_sd.sdSubagentLineCode(
+        statusCode: a.status.index,
+        currentPresent: currentOnce != null,
+        summaryPresent: a.summary != null,
+      ),
+      () => switch (a.status) {
+        NgSubagentStatus.queued => 0,
+        NgSubagentStatus.running => currentOnce != null ? 1 : 2,
+        _ => a.summary != null ? 3 : (currentOnce != null ? 4 : 5),
+      },
+    );
+    final line = switch (lineCode) {
+      0 => ngL.ng_subagent_queued,
+      1 => currentOnce!,
+      2 => ngL.ng_subagent_starting,
+      3 => a.summary!,
+      4 => currentOnce!,
+      _ => ngSubagentStatusLabel(a.status),
     };
+    final metaMask = _sdCode(
+      () => rust_sd.sdSubagentMetaMask(
+        modelPresent: a.model != null,
+        toolCountOrZero: a.toolCount ?? 0,
+        goalNonempty: a.goal.isNotEmpty,
+        live: a.status.live,
+        stopping: _stopping,
+      ),
+      () =>
+          (a.model != null ? 1 : 0) |
+          ((a.toolCount ?? 0) > 0 ? 2 : 0) |
+          (a.goal.isNotEmpty ? 4 : 0) |
+          (a.status.live ? 8 : 0) |
+          (a.status.live && !_stopping ? 16 : 0) |
+          (a.status.live ? 32 : 0),
+    );
     final meta = [
-      if (a.model != null) a.model!,
-      if ((a.toolCount ?? 0) > 0) ngL.ng_subagent_tools(a.toolCount!),
+      if (metaMask & 1 != 0) a.model!,
+      if (metaMask & 2 != 0) ngL.ng_subagent_tools(a.toolCount!),
       _elapsed(a),
     ].join(' · ');
     return Padding(
@@ -776,11 +1058,11 @@ class _SubagentRowState extends State<_SubagentRow> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  a.goal.isEmpty ? ngL.ng_subagent : a.goal,
+                  metaMask & 4 == 0 ? ngL.ng_subagent : a.goal,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: NgType.bodySmall.copyWith(
-                    color: a.status.live ? c.text : c.text2,
+                    color: metaMask & 32 != 0 ? c.text : c.text2,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -799,14 +1081,14 @@ class _SubagentRowState extends State<_SubagentRow> {
               ],
             ),
           ),
-          if (a.status.live)
+          if (metaMask & 8 != 0)
             IconButton(
               key: ValueKey('ng-subagent-stop-${a.id}'),
               tooltip: ngL.ng_subagent_stop,
               visualDensity: VisualDensity.compact,
               iconSize: 18,
               color: c.text2,
-              onPressed: _stopping
+              onPressed: metaMask & 16 == 0
                   ? null
                   : () async {
                       setState(() => _stopping = true);
@@ -861,15 +1143,27 @@ class _NgControlSheetState extends State<NgControlSheet> {
   }
 
   void _changed() {
-    if (!mounted) return;
-    // A confirmed sub-goal clears the field; a failed add loses nothing.
     final submitted = _submitted;
-    if (submitted != null &&
-        (chat.control?.goal?.subgoals.contains(submitted) ?? false)) {
+    final confirmed =
+        mounted &&
+        submitted != null &&
+        (chat.control?.goal?.subgoals.contains(submitted) ?? false);
+    final mask = _sdCode(
+      () => rust_sd.sdControlChangedMask(
+        mounted: mounted,
+        submittedPresent: submitted != null,
+        confirmedGuarded: confirmed,
+        controlPresent: chat.control != null,
+      ),
+      () => !mounted ? 0 : (confirmed ? 1 : 0) | (chat.control == null ? 2 : 4),
+    );
+    if (mask == 0) return;
+    // A confirmed sub-goal clears the field; a failed add loses nothing.
+    if (mask & 1 != 0) {
       _submitted = null;
       _subgoal.clear();
     }
-    if (chat.control == null) {
+    if (mask & 2 != 0) {
       Navigator.of(context).maybePop();
       return;
     }
@@ -977,17 +1271,32 @@ class _NgControlSheetState extends State<NgControlSheet> {
     bool outline = false,
   }) {
     final busy = chat.controlBusy;
-    final onTap = busy != null
+    final buttonMask = _sdCode(
+      () => rust_sd.sdButtonMask(
+        busyPresent: busy != null,
+        busyIsAction: busy == action,
+        onPressedPresent: onPressed != null,
+        outline: outline,
+      ),
+      () =>
+          (busy == null ? 1 : 0) |
+          (busy == action ? 2 : 0) |
+          (busy == null && onPressed != null ? 4 : 0) |
+          (outline ? 8 : 0),
+    );
+    final onTap = buttonMask & 1 == 0
         ? null
-        : onPressed ?? () => unawaited(_run(action));
-    final iconWidget = busy == action
+        : buttonMask & 4 != 0
+        ? onPressed
+        : () => unawaited(_run(action));
+    final iconWidget = buttonMask & 2 != 0
         ? const SizedBox(
             width: 14,
             height: 14,
             child: CircularProgressIndicator(strokeWidth: 2),
           )
         : Icon(icon, size: 16);
-    return outline
+    return buttonMask & 8 != 0
         ? OutlinedButton.icon(
             onPressed: onTap,
             icon: iconWidget,
@@ -1003,12 +1312,26 @@ class _NgControlSheetState extends State<NgControlSheet> {
   Widget _goal(NgColors c, NgGoal goal) {
     final phase = goal.phase;
     final pausedReason = _pausedReason(goal.pausedReason);
-    final relevant = goal.waitBarrier != null
-        ? _waitLabel(context, goal.waitBarrier!)
-        : pausedReason ??
-              (goal.lastReason?.trim().isNotEmpty == true
-                  ? goal.lastReason
-                  : null);
+    final relevantCode = _sdCode(
+      () => rust_sd.sdGoalRelevantCode(
+        waitPresent: goal.waitBarrier != null,
+        pausedReasonPresent: pausedReason != null,
+        lastReasonNonempty: goal.lastReason?.trim().isNotEmpty == true,
+      ),
+      () => goal.waitBarrier != null
+          ? 0
+          : pausedReason != null
+          ? 1
+          : goal.lastReason?.trim().isNotEmpty == true
+          ? 2
+          : 3,
+    );
+    final relevant = switch (relevantCode) {
+      0 => _waitLabel(context, goal.waitBarrier!),
+      1 => pausedReason,
+      2 => goal.lastReason,
+      _ => null,
+    };
     final contract = goal.contract;
     final resumable = goal.status == 'paused';
     return _section(c, ngL.ng_goal, [
@@ -1103,31 +1426,29 @@ class _NgControlSheetState extends State<NgControlSheet> {
         spacing: 8,
         runSpacing: 8,
         children: [
-          ...switch (phase) {
-            NgGoalPhase.active || NgGoalPhase.blocked =>
-              resumable
-                  ? [
-                      _button(
-                        ngL.ng_resume,
-                        Icons.play_arrow,
-                        NgControlAction.goalResume,
-                      ),
-                    ]
-                  : [
-                      _button(
-                        ngL.ng_pause,
-                        Icons.pause,
-                        NgControlAction.goalPause,
-                      ),
-                    ],
-            NgGoalPhase.paused => [
+          ...switch (_sdCode(
+            () => rust_sd.sdGoalActionCode(
+              phaseCode: phase.index,
+              resumablePausedStatus: resumable,
+            ),
+            () => switch (phase) {
+              NgGoalPhase.paused => 0,
+              NgGoalPhase.active || NgGoalPhase.blocked => resumable ? 0 : 1,
+              NgGoalPhase.waiting => 2,
+              NgGoalPhase.done => 3,
+            },
+          )) {
+            0 => [
               _button(
                 ngL.ng_resume,
                 Icons.play_arrow,
                 NgControlAction.goalResume,
               ),
             ],
-            NgGoalPhase.waiting => [
+            1 => [
+              _button(ngL.ng_pause, Icons.pause, NgControlAction.goalPause),
+            ],
+            2 => [
               _button(
                 ngL.ng_resume_now,
                 Icons.play_arrow,
@@ -1135,7 +1456,7 @@ class _NgControlSheetState extends State<NgControlSheet> {
               ),
               _button(ngL.ng_pause, Icons.pause, NgControlAction.goalPause),
             ],
-            NgGoalPhase.done => const <Widget>[],
+            _ => const <Widget>[],
           },
           _button(
             ngL.ng_goal_clear,
@@ -1154,93 +1475,113 @@ class _NgControlSheetState extends State<NgControlSheet> {
     ]);
   }
 
-  List<Widget> _subgoals(NgColors c, NgGoal goal) => [
-    if (goal.subgoals.isNotEmpty)
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              ngL.ng_subgoals.toUpperCase(),
-              style: NgType.eyebrow.copyWith(color: c.text3),
-            ),
-          ),
-          if (goal.subgoals.length > 1)
-            TextButton(
-              onPressed: chat.controlBusy != null
-                  ? null
-                  : () => _confirm(
-                      ngL.ng_subgoals_clear_title,
-                      ngL.ng_subgoals_clear_message,
-                      ngL.ng_clear_all,
-                      () => _run(NgControlAction.subgoalClear),
-                    ),
-              child: Text(ngL.ng_clear_all),
-            ),
-        ],
+  List<Widget> _subgoals(NgColors c, NgGoal goal) {
+    final mask = _sdCode(
+      () => rust_sd.sdSubgoalsMask(
+        subgoalCount: goal.subgoals.length,
+        busyPresent: chat.controlBusy != null,
+        phaseDone: goal.phase == NgGoalPhase.done,
+        addBusy: chat.controlBusy == NgControlAction.subgoalAdd,
+        textTrimNonempty: _subgoal.text.trim().isNotEmpty,
       ),
-    for (final text in goal.subgoals)
-      Row(
-        children: [
-          Expanded(
-            child: Text(text, style: NgType.bodySmall.copyWith(color: c.text2)),
-          ),
-          IconButton(
-            tooltip: ngL.ng_subgoal_remove,
-            icon: Icon(Icons.close, size: 16, color: c.text3),
-            onPressed: chat.controlBusy != null
-                ? null
-                : () => _confirm(
-                    ngL.ng_subgoal_remove_title,
-                    ngL.ng_subgoal_remove_message(text),
-                    ngL.ng_remove,
-                    () async {
-                      // Resolve against the live list; it may have changed.
-                      final index =
-                          chat.control?.goal?.subgoals.indexOf(text) ?? -1;
-                      if (index >= 0) {
-                        await _run(
-                          NgControlAction.subgoalRemove,
-                          index: index + 1,
-                        );
-                      }
-                    },
-                  ),
-          ),
-        ],
-      ),
-    if (goal.phase != NgGoalPhase.done)
-      Row(
-        children: [
-          Expanded(
-            child: TextField(
-              key: const ValueKey('ng-subgoal-field'),
-              controller: _subgoal,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _addSubgoal(),
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: ngL.ng_subgoal_add_placeholder,
+      () =>
+          (goal.subgoals.isNotEmpty ? 1 : 0) |
+          (goal.subgoals.length > 1 ? 2 : 0) |
+          (chat.controlBusy == null ? 4 : 0) |
+          (goal.phase != NgGoalPhase.done ? 8 : 0) |
+          (chat.controlBusy == null && _subgoal.text.trim().isNotEmpty
+              ? 16
+              : 0) |
+          (chat.controlBusy == NgControlAction.subgoalAdd ? 32 : 0),
+    );
+    return [
+      if (mask & 1 != 0)
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                ngL.ng_subgoals.toUpperCase(),
+                style: NgType.eyebrow.copyWith(color: c.text3),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.tonal(
-            onPressed:
-                chat.controlBusy == null && _subgoal.text.trim().isNotEmpty
-                ? _addSubgoal
-                : null,
-            child: chat.controlBusy == NgControlAction.subgoalAdd
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(ngL.ng_add),
-          ),
-        ],
-      ),
-  ];
+            if (mask & 2 != 0)
+              TextButton(
+                onPressed: mask & 4 == 0
+                    ? null
+                    : () => _confirm(
+                        ngL.ng_subgoals_clear_title,
+                        ngL.ng_subgoals_clear_message,
+                        ngL.ng_clear_all,
+                        () => _run(NgControlAction.subgoalClear),
+                      ),
+                child: Text(ngL.ng_clear_all),
+              ),
+          ],
+        ),
+      for (final text in goal.subgoals)
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                text,
+                style: NgType.bodySmall.copyWith(color: c.text2),
+              ),
+            ),
+            IconButton(
+              tooltip: ngL.ng_subgoal_remove,
+              icon: Icon(Icons.close, size: 16, color: c.text3),
+              onPressed: mask & 4 == 0
+                  ? null
+                  : () => _confirm(
+                      ngL.ng_subgoal_remove_title,
+                      ngL.ng_subgoal_remove_message(text),
+                      ngL.ng_remove,
+                      () async {
+                        // Resolve against the live list; it may have changed.
+                        final index =
+                            chat.control?.goal?.subgoals.indexOf(text) ?? -1;
+                        if (index >= 0) {
+                          await _run(
+                            NgControlAction.subgoalRemove,
+                            index: index + 1,
+                          );
+                        }
+                      },
+                    ),
+            ),
+          ],
+        ),
+      if (mask & 8 != 0)
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const ValueKey('ng-subgoal-field'),
+                controller: _subgoal,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _addSubgoal(),
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: ngL.ng_subgoal_add_placeholder,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.tonal(
+              onPressed: mask & 16 != 0 ? _addSubgoal : null,
+              child: mask & 32 != 0
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(ngL.ng_add),
+            ),
+          ],
+        ),
+    ];
+  }
 
   Widget _loop(NgColors c, NgLoop loop) {
     final cadence = loop.selfPaced
@@ -1256,7 +1597,28 @@ class _NgControlSheetState extends State<NgControlSheet> {
         ].join(' · '),
         style: NgType.label.copyWith(color: c.text2),
       ),
-      if (loop.status == 'active' && !loop.deferredByGoal && loop.nextDueAt > 0)
+      if (_sdCode(
+            () => rust_sd.sdLoopDueCode(
+              statusActive: loop.status == 'active',
+              deferred_: loop.deferredByGoal,
+              nextDuePositive: loop.nextDueAt > 0,
+              dueNowGuarded:
+                  loop.status == 'active' &&
+                  !loop.deferredByGoal &&
+                  loop.nextDueAt > 0 &&
+                  loop.nextDueAt * 1000 <=
+                      DateTime.now().millisecondsSinceEpoch,
+            ),
+            () =>
+                !(loop.status == 'active' &&
+                    !loop.deferredByGoal &&
+                    loop.nextDueAt > 0)
+                ? 0
+                : loop.nextDueAt * 1000 <= DateTime.now().millisecondsSinceEpoch
+                ? 1
+                : 2,
+          ) !=
+          0)
         _detail(
           c,
           loop.nextDueAt * 1000 <= DateTime.now().millisecondsSinceEpoch
@@ -1274,14 +1636,32 @@ class _NgControlSheetState extends State<NgControlSheet> {
         spacing: 8,
         runSpacing: 8,
         children: [
-          if (loop.status == 'active')
-            _button(ngL.ng_pause, Icons.pause, NgControlAction.loopPause),
-          if (loop.status == 'paused')
-            _button(
-              ngL.ng_resume,
-              Icons.play_arrow,
-              NgControlAction.loopResume,
+          ...switch (_sdCode(
+            () => rust_sd.sdLoopActionCode(
+              statusActive: loop.status == 'active',
+              statusPaused: loop.status == 'paused',
+              statusDone: loop.status == 'done',
             ),
+            () => loop.status == 'active'
+                ? 0
+                : loop.status == 'paused'
+                ? 1
+                : loop.status == 'done'
+                ? 2
+                : 3,
+          )) {
+            0 => [
+              _button(ngL.ng_pause, Icons.pause, NgControlAction.loopPause),
+            ],
+            1 => [
+              _button(
+                ngL.ng_resume,
+                Icons.play_arrow,
+                NgControlAction.loopResume,
+              ),
+            ],
+            _ => const <Widget>[],
+          },
           if (loop.status == 'done')
             _button(ngL.ng_dismiss, Icons.close, NgControlAction.loopStop)
           else
@@ -1304,14 +1684,25 @@ class _NgControlSheetState extends State<NgControlSheet> {
 
   Widget _heartbeat(NgColors c, NgHeartbeat hb) {
     final paused = hb.status == 'paused';
+    final mask = _sdCode(
+      () => rust_sd.sdHeartbeatLineMask(
+        paused: paused,
+        intervalSeconds: hb.intervalSeconds,
+        fireCount: hb.fireCount,
+      ),
+      () =>
+          (paused ? 1 : 0) |
+          (!paused && hb.intervalSeconds > 0 ? 2 : 0) |
+          (!paused && hb.fireCount > 0 ? 4 : 0),
+    );
     return _section(c, ngL.ng_heartbeat, [
       if (hb.prompt.trim().isNotEmpty) _detail(c, hb.prompt),
       Text(
-        paused
+        mask & 1 != 0
             ? ngL.ng_paused
             : [
-                ?ngEveryLabel(hb.intervalSeconds.toDouble()),
-                if (hb.fireCount > 0) ngL.ng_heartbeat_fired(hb.fireCount),
+                if (mask & 2 != 0) ?ngEveryLabel(hb.intervalSeconds.toDouble()),
+                if (mask & 4 != 0) ngL.ng_heartbeat_fired(hb.fireCount),
               ].join(' · '),
         style: NgType.label.copyWith(color: c.text2),
       ),
@@ -1324,7 +1715,7 @@ class _NgControlSheetState extends State<NgControlSheet> {
         spacing: 8,
         runSpacing: 8,
         children: [
-          if (paused)
+          if (mask & 1 != 0)
             _button(
               ngL.ng_resume,
               Icons.play_arrow,

@@ -156,6 +156,7 @@ import 'api/screen_pane.dart';
 import 'api/seen_chats.dart';
 import 'api/sensitive_preview.dart';
 import 'api/session.dart';
+import 'api/session_dock.dart';
 import 'api/session_sort.dart';
 import 'api/session_sources.dart';
 import 'api/sessions_sidebar.dart';
