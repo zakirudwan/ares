@@ -113,6 +113,7 @@ import 'api/model_override.dart';
 import 'api/model_picker.dart';
 import 'api/model_search.dart';
 import 'api/new_chat.dart';
+import 'api/nextgen_home.dart';
 import 'api/notification_tailnet.dart';
 import 'api/notify.dart';
 import 'api/oauth_cue.dart';

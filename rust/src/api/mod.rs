@@ -174,3 +174,4 @@ pub mod kanban_board_screen;
 pub mod chat_view;
 pub mod sessions_sidebar;
 pub mod capability_pages;
+pub mod nextgen_home;
