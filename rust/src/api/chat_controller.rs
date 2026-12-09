@@ -1,0 +1,435 @@
+//! Pure decisions from `chat_controller.dart`. Only flags, codes and
+//! counts cross the bridge; ids, content and secrets stay in Dart.
+
+/// Bounded tool JSON plan: 0 text, 1 null, 2 compact, 3 pretty.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_bounded_json_code(has_text: bool, has_value: bool, compact_len: i64) -> i64 {
+    if has_text {
+        0
+    } else if !has_value {
+        1
+    } else if compact_len > 16000 {
+        2
+    } else {
+        3
+    }
+}
+
+/// System kind code: task 0, process 1, note 2, summary 3.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_system_kind_code(is_lcm: bool, is_process: bool) -> i64 {
+    if is_lcm {
+        3
+    } else if is_process {
+        1
+    } else {
+        0
+    }
+}
+
+/// Command outcome keeps the draft. Result codes follow the Dart enum
+/// order: done 0, sentAsPrompt 1, prefill 2, refused 3, failed 4,
+/// deliveryUnknown 5, unsupported 6.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_command_keeps_draft(result_code: i64) -> bool {
+    (3..=6).contains(&result_code)
+}
+
+/// Approval choices mask: bit0 add session, bit1 add always.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_approval_choices_mask(
+    offered_empty: bool,
+    smart_denied_true: bool,
+    allow_session_false: bool,
+    allow_permanent_false: bool,
+) -> i64 {
+    if !offered_empty || smart_denied_true || allow_session_false {
+        0
+    } else if allow_permanent_false {
+        1
+    } else {
+        3
+    }
+}
+
+/// A project folder may be picked.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_can_pick_project(
+    disposed: bool,
+    creating_session: bool,
+    create_uncertain: bool,
+    runtime_null: bool,
+    stored_null: bool,
+    items_empty: bool,
+    running: bool,
+) -> bool {
+    !disposed
+        && !creating_session
+        && !create_uncertain
+        && runtime_null
+        && stored_null
+        && items_empty
+        && !running
+}
+
+/// Catalog response is refused.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_respond_catalog_refused(
+    disposed: bool,
+    runtime_null: bool,
+    current_null: bool,
+    op_id_mismatch: bool,
+    settled: bool,
+) -> bool {
+    disposed || runtime_null || current_null || op_id_mismatch || settled
+}
+
+/// Revision is adopted.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_adopt_revision(authoritative: bool, has_revision: bool, next: i64, current: i64) -> bool {
+    authoritative || !has_revision || next > current
+}
+
+/// Persisted-id adoption stops.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_adopt_persisted_stop(cut: i64, row_count: i64) -> bool {
+    cut > 0 || row_count < 60
+}
+
+/// History row is hidden.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_history_row_hidden(
+    display_hidden: bool,
+    metadata_is_map: bool,
+    model_only_true: bool,
+) -> bool {
+    display_hidden || (metadata_is_map && model_only_true)
+}
+
+/// Snapshot missed frames.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_snapshot_missed(
+    has_previous: bool,
+    sequence: i64,
+    epoch_differs: bool,
+    previous_sequence: i64,
+) -> bool {
+    if has_previous {
+        epoch_differs || previous_sequence < sequence
+    } else {
+        sequence > 0
+    }
+}
+
+/// Resync is refused.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_resync_refused(
+    disposed: bool,
+    runtime_null: bool,
+    stored_null: bool,
+    held_present: bool,
+    attaching: bool,
+    connected: bool,
+) -> bool {
+    disposed || runtime_null || stored_null || held_present || attaching || !connected
+}
+
+/// History window limit.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_history_limit(row_count: i64) -> i64 {
+    row_count.max(60).clamp(1, 500)
+}
+
+/// Reconcile must fetch rows.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_reconcile_fetch_rows(
+    canonical: bool,
+    snapshot_null: bool,
+    generation_equal: bool,
+    foreground: bool,
+    was_running: bool,
+    now_running: bool,
+) -> bool {
+    let same_turn = !canonical || snapshot_null || generation_equal;
+    !(foreground && was_running && now_running && same_turn)
+}
+
+/// Local queue drain is blocked.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_local_drain_blocked(
+    drain_scheduled: bool,
+    queue_paused: bool,
+    running: bool,
+    has_next: bool,
+) -> bool {
+    drain_scheduled || queue_paused || running || !has_next
+}
+
+/// Create failure marks the session uncertain.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_create_mark_uncertain(error_code: i64) -> bool {
+    !matches!(error_code, -32601 | -32602 | 4000)
+}
+
+/// Upload route: 0 staged, 1 image inline, 2 file inline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_upload_route_code(byte_count: i64, is_image: bool) -> i64 {
+    if byte_count > 12_000_000 {
+        0
+    } else if is_image {
+        1
+    } else {
+        2
+    }
+}
+
+/// Staged listing plan: 0 ok, 1 too large, 2 upload failed.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_staged_listing_code(status_code: i64, home_empty: bool) -> i64 {
+    if status_code == 404 || status_code == 405 {
+        1
+    } else if status_code != 200 || home_empty {
+        2
+    } else {
+        0
+    }
+}
+
+/// Fleet send is refused.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_fleet_send_refused(
+    has_fleet: bool,
+    attachments_nonempty: bool,
+    has_composer_image: bool,
+    route_mismatch: bool,
+    runtime_null: bool,
+    runtime_mismatch: bool,
+    fleet_current: bool,
+) -> bool {
+    has_fleet
+        && (attachments_nonempty
+            || has_composer_image
+            || route_mismatch
+            || runtime_null
+            || runtime_mismatch
+            || !fleet_current)
+}
+
+/// Steer acknowledgement is a rejection.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_steer_rejected(status_queued: bool, voice_stopped_true: bool) -> bool {
+    !status_queued && !voice_stopped_true
+}
+
+/// Live session plan: 0 live, 1 null, 2 ensure session.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_live_session_code(has_live: bool, has_stored: bool, create: bool) -> i64 {
+    if has_live {
+        0
+    } else if !has_stored && !create {
+        1
+    } else {
+        2
+    }
+}
+
+/// Phone tool answer is refused. Kind codes follow the Dart enum order:
+/// approval 0, clarify 1, secret 2, saveLogin 3, setupBeat 4.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_phone_tool_answer_refused(
+    disposed: bool,
+    draft_owner_current: bool,
+    kind_code: i64,
+    has_expected: bool,
+    expected_identical: bool,
+    raw_identical: bool,
+) -> bool {
+    disposed
+        || !draft_owner_current
+        || kind_code != 0
+        || (has_expected && !expected_identical)
+        || !raw_identical
+}
+
+/// Model confirmation clear plan: 0 none, 1 clear both, 2 clear
+/// confirmation only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_model_confirmation_clear_code(
+    has_retained: bool,
+    retained_key_equal: bool,
+    confirm: bool,
+    confirmation_key_equal: bool,
+    confirmation_sent: bool,
+) -> i64 {
+    if has_retained && !retained_key_equal {
+        1
+    } else if !confirm && (!confirmation_key_equal || !confirmation_sent) {
+        2
+    } else {
+        0
+    }
+}
+
+/// Model confirmation token is used.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_model_use_token(
+    key_equal: bool,
+    has_token: bool,
+    token_nonempty: bool,
+    confirm: bool,
+    confirmation_sent: bool,
+) -> bool {
+    key_equal && has_token && token_nonempty && (confirm || confirmation_sent)
+}
+
+/// Model fence retry plan: 0 no fence or retried, 1 fence without
+/// continue, 2 continue retry.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_model_fence_retry_code(
+    revision_conflict: bool,
+    stale_generation: bool,
+    retried: bool,
+    has_revision: bool,
+    has_generation: bool,
+    revision_changed: bool,
+    generation_changed: bool,
+) -> i64 {
+    if !(revision_conflict || stale_generation) || retried {
+        0
+    } else if has_revision && has_generation && (revision_changed || generation_changed) {
+        2
+    } else {
+        1
+    }
+}
+
+/// Canonical replay header is rejected.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_canonical_replay_header_rejected(
+    snapshot_required_false: bool,
+    truncated_false: bool,
+    epoch_equal: bool,
+    latest_is_int: bool,
+    events_is_list: bool,
+    latest: i64,
+    from: i64,
+) -> bool {
+    !snapshot_required_false
+        || !truncated_false
+        || !epoch_equal
+        || !latest_is_int
+        || !events_is_list
+        || latest < from
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gates() {
+        assert!(cc_command_keeps_draft(3) && cc_command_keeps_draft(6));
+        assert!(!cc_command_keeps_draft(0) && !cc_command_keeps_draft(2));
+        assert!(cc_can_pick_project(
+            false, false, false, true, true, true, false
+        ));
+        assert!(!cc_can_pick_project(
+            false, false, false, false, true, true, false
+        ));
+        assert!(cc_adopt_revision(false, true, 5, 4));
+        assert!(!cc_adopt_revision(false, true, 4, 4));
+        assert!(cc_snapshot_missed(false, 1, false, 0));
+        assert!(!cc_snapshot_missed(true, 5, false, 5));
+        assert!(cc_create_mark_uncertain(-32000));
+        assert!(!cc_create_mark_uncertain(4000));
+        assert!(cc_steer_rejected(false, false));
+        assert!(!cc_steer_rejected(false, true));
+        assert!(cc_model_use_token(true, true, true, false, true));
+        assert!(!cc_model_use_token(true, true, false, true, true));
+    }
+
+    #[test]
+    fn codes() {
+        assert_eq!(cc_bounded_json_code(true, false, 0), 0);
+        assert_eq!(cc_bounded_json_code(false, false, 0), 1);
+        assert_eq!(cc_bounded_json_code(false, true, 16001), 2);
+        assert_eq!(cc_bounded_json_code(false, true, 16000), 3);
+        assert_eq!(cc_system_kind_code(true, true), 3);
+        assert_eq!(cc_system_kind_code(false, true), 1);
+        assert_eq!(cc_system_kind_code(false, false), 0);
+        assert_eq!(cc_approval_choices_mask(false, false, false, false), 0);
+        assert_eq!(cc_approval_choices_mask(true, false, false, true), 1);
+        assert_eq!(cc_approval_choices_mask(true, false, false, false), 3);
+        assert_eq!(cc_history_limit(10), 60);
+        assert_eq!(cc_history_limit(900), 500);
+        assert_eq!(cc_upload_route_code(12_000_001, true), 0);
+        assert_eq!(cc_upload_route_code(5, true), 1);
+        assert_eq!(cc_upload_route_code(5, false), 2);
+        assert_eq!(cc_staged_listing_code(404, true), 1);
+        assert_eq!(cc_staged_listing_code(500, false), 2);
+        assert_eq!(cc_staged_listing_code(200, false), 0);
+        assert_eq!(cc_live_session_code(true, false, false), 0);
+        assert_eq!(cc_live_session_code(false, false, false), 1);
+        assert_eq!(cc_live_session_code(false, false, true), 2);
+        assert_eq!(
+            cc_model_confirmation_clear_code(true, false, true, true, true),
+            1
+        );
+        assert_eq!(
+            cc_model_confirmation_clear_code(false, true, false, true, false),
+            2
+        );
+        assert_eq!(
+            cc_model_confirmation_clear_code(false, true, true, false, false),
+            0
+        );
+        assert_eq!(
+            cc_model_fence_retry_code(true, false, false, true, true, true, false),
+            2
+        );
+        assert_eq!(
+            cc_model_fence_retry_code(true, false, false, true, true, false, false),
+            1
+        );
+        assert_eq!(
+            cc_model_fence_retry_code(false, false, false, true, true, true, true),
+            0
+        );
+        assert!(cc_respond_catalog_refused(false, false, false, true, false));
+        assert!(!cc_respond_catalog_refused(
+            false, false, false, false, false
+        ));
+        assert!(cc_adopt_persisted_stop(0, 59));
+        assert!(!cc_adopt_persisted_stop(0, 60));
+        assert!(cc_history_row_hidden(false, true, true));
+        assert!(!cc_history_row_hidden(false, false, true));
+        assert!(cc_resync_refused(false, false, false, false, false, false));
+        assert!(!cc_resync_refused(false, false, false, false, false, true));
+        assert!(cc_reconcile_fetch_rows(
+            true, false, false, true, true, true
+        ));
+        assert!(!cc_reconcile_fetch_rows(
+            false, false, false, true, true, true
+        ));
+        assert!(cc_local_drain_blocked(false, false, false, false));
+        assert!(!cc_local_drain_blocked(false, false, false, true));
+        assert!(cc_fleet_send_refused(
+            true, false, false, false, false, false, false
+        ));
+        assert!(!cc_fleet_send_refused(
+            false, true, true, true, true, true, false
+        ));
+        assert!(cc_phone_tool_answer_refused(
+            false, true, 1, false, true, true
+        ));
+        assert!(!cc_phone_tool_answer_refused(
+            false, true, 0, true, true, true
+        ));
+        assert!(cc_canonical_replay_header_rejected(
+            true, true, true, true, true, 3, 5
+        ));
+        assert!(!cc_canonical_replay_header_rejected(
+            true, true, true, true, true, 5, 5
+        ));
+    }
+}
