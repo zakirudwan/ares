@@ -1,0 +1,1250 @@
+//! Connection manager decisions. Dart keeps secure storage, sockets, HTTP,
+//! maps, objects and originals as fallback. Secrets (api key, token,
+//! password, cookie, ticket, header values, message content) never cross:
+//! only presence/type/equality flags, status codes, lengths and non-secret
+//! route/method/role names do.
+
+fn b(v: bool) -> i32 {
+    i32::from(v)
+}
+
+fn ascii_trimmed(s: &str) -> Option<&str> {
+    if s.is_ascii() {
+        Some(s.trim_matches(|c: char| c.is_ascii_whitespace()))
+    } else {
+        None
+    }
+}
+
+/// Credential bundle empty: 1 nothing to store. Presence flags only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_credentials_empty_code(
+    api_key_empty: bool,
+    has_dashboard_password: bool,
+    has_client_key_password: bool,
+    has_deployment_token: bool,
+    headers_empty: bool,
+) -> i32 {
+    b(api_key_empty
+        && !has_dashboard_password
+        && !has_client_key_password
+        && !has_deployment_token
+        && headers_empty)
+}
+
+/// Stored credential field types invalid: 1 reject the bundle.
+/// Each pair is (present, is string); values never cross.
+#[allow(clippy::too_many_arguments)]
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_decode_type_invalid_code(
+    api_key_present: bool,
+    api_key_is_string: bool,
+    dashboard_password_present: bool,
+    dashboard_password_is_string: bool,
+    client_key_password_present: bool,
+    client_key_password_is_string: bool,
+    deployment_token_present: bool,
+    deployment_token_is_string: bool,
+) -> i32 {
+    b((api_key_present && !api_key_is_string)
+        || (dashboard_password_present && !dashboard_password_is_string)
+        || (client_key_password_present && !client_key_password_is_string)
+        || (deployment_token_present && !deployment_token_is_string))
+}
+
+/// Stored custom headers type invalid: 1 reject the bundle.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_headers_type_invalid_code(has_headers: bool, is_map: bool) -> i32 {
+    b(has_headers && !is_map)
+}
+
+/// Trimmed secret present: 1 keep it, 0 store null. Presence flags only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_trimmed_secret_present_code(has_value: bool, trimmed_empty: bool) -> i32 {
+    b(has_value && !trimmed_empty)
+}
+
+/// Optional non-secret trimmed value: 1 present, 0 null/blank,
+/// -1 decline non-ASCII (Dart trim semantics) to Dart.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_optional_trimmed_code(value: Option<String>) -> i32 {
+    match value {
+        None => 0,
+        Some(v) => match ascii_trimmed(&v) {
+            Some(t) => b(!t.is_empty()),
+            None => -1,
+        },
+    }
+}
+
+/// Legacy plaintext credential fields present: 1 migrate under mutation.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_legacy_fields_code(
+    has_api_key: bool,
+    has_dashboard_password: bool,
+    has_legacy_cert_password: bool,
+) -> i32 {
+    b(has_api_key || has_dashboard_password || has_legacy_cert_password)
+}
+
+/// Migration pick: 1 secure-store value wins, 0 legacy value.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_migration_pick_code(existing_present: bool) -> i32 {
+    b(existing_present)
+}
+
+/// Push binding refresh route: 1 refresh directly (list tail held),
+/// 0 run inside a saved-list transaction.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_refresh_push_route_code(has_saved_list_tail: bool) -> i32 {
+    b(has_saved_list_tail)
+}
+
+/// Push consent metadata: 1 exactly one saved row.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_push_metadata_code(row_count: i32) -> i32 {
+    b(row_count == 1)
+}
+
+/// Tailnet enable gate: 0 ok, 1 unsupported reason, 2 no native support.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_tailnet_enable_code(
+    enabled: bool,
+    has_unsupported_reason: bool,
+    native_present: bool,
+) -> i32 {
+    if !enabled {
+        0
+    } else if has_unsupported_reason {
+        1
+    } else if !native_present {
+        2
+    } else {
+        0
+    }
+}
+
+/// Rollback message variant: 1 restored wording, 0 incomplete wording.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_restored_message_code(restored: bool) -> i32 {
+    b(restored)
+}
+
+/// Import keep: 1 incoming row may be kept (never the local device).
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_import_keep_code(is_local_device: bool, id_is_local_device: bool) -> i32 {
+    b(!is_local_device && !id_is_local_device)
+}
+
+/// Import removal on replace: 1 current row is removed.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_import_removed_code(is_local_device: bool, in_keep_set: bool) -> i32 {
+    b(!is_local_device && !in_keep_set)
+}
+
+/// Single-login reject: 1 local-device method must use its own save path.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_single_login_reject_code(sign_in_method: String) -> i32 {
+    b(sign_in_method == "local_device")
+}
+
+/// Index found: 1 index is valid.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_found_code(index: i32) -> i32 {
+    b(index >= 0)
+}
+
+/// Resolved custom headers route: 0 cleared empty, 1 new headers,
+/// 2 existing headers, 3 empty. Header values never cross.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_resolved_headers_route_code(
+    clear_headers: bool,
+    has_new_headers: bool,
+    has_existing: bool,
+) -> i32 {
+    if clear_headers {
+        0
+    } else if has_new_headers {
+        1
+    } else if has_existing {
+        2
+    } else {
+        3
+    }
+}
+
+/// Resolved deployment token route: 0 new token, 1 null, 2 existing token.
+/// Only presence flags cross, never the token.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_resolved_token_route_code(
+    is_token_method: bool,
+    has_clean_token: bool,
+    clear_token: bool,
+    has_existing: bool,
+) -> i32 {
+    if is_token_method && has_clean_token {
+        0
+    } else if clear_token || !is_token_method {
+        1
+    } else if has_existing {
+        2
+    } else {
+        1
+    }
+}
+
+/// Single-login label route: 0 supplied label, 1 existing label, 2 host.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_label_route_code(has_label: bool, has_existing: bool) -> i32 {
+    if has_label {
+        0
+    } else if has_existing {
+        1
+    } else {
+        2
+    }
+}
+
+/// Password sign-in field keep: 1 keep the field. Field presence only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_signin_field_code(sign_in_method: String, field_present: bool) -> i32 {
+    b(sign_in_method == "password" && field_present)
+}
+
+/// Fleet kind route: 0 keep cloud, 1 supplied kind, 2 existing kind, 3 null.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_fleet_kind_route_code(
+    has_existing: bool,
+    existing_is_cloud: bool,
+    has_fleet_kind: bool,
+) -> i32 {
+    if has_existing && existing_is_cloud {
+        0
+    } else if has_fleet_kind {
+        1
+    } else if has_existing {
+        2
+    } else {
+        3
+    }
+}
+
+/// Local device port invalid: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_local_port_invalid_code(port: i32) -> i32 {
+    b(port <= 0 || port > 65535)
+}
+
+/// Local device label route: 0 supplied label, 1 existing label,
+/// 2 default label, -1 decline non-ASCII trim to Dart.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_local_label_code(label: String, has_existing: bool) -> i32 {
+    match ascii_trimmed(&label) {
+        Some(t) if !t.is_empty() => 0,
+        Some(_) => {
+            if has_existing {
+                1
+            } else {
+                2
+            }
+        }
+        None => -1,
+    }
+}
+
+/// Tailnet origin change: 1 throw (disable tailnet first).
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_tailnet_origin_change_code(
+    tailnet_enabled: bool,
+    host_same: bool,
+    port_same: bool,
+    https_same: bool,
+) -> i32 {
+    b(tailnet_enabled && (!host_same || !port_same || !https_same))
+}
+
+/// Clear-field flag: 1 an explicitly blank value clears the field.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_clear_field_code(has_value: bool, trimmed_empty: bool) -> i32 {
+    b(has_value && trimmed_empty)
+}
+
+/// Gateway profile invalid: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_profile_invalid_code(has_normalized: bool, is_valid: bool) -> i32 {
+    b(has_normalized && !is_valid)
+}
+
+/// Gateway profile result route: 1 reuse current connection,
+/// 0 read credentials back.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_gateway_profile_route_code(has_current: bool, current_id_matches: bool) -> i32 {
+    b(has_current && current_id_matches)
+}
+
+/// Forget browser sign-in: 1 no remaining connection uses the url.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_forget_signin_code(has_url: bool, still_used: bool) -> i32 {
+    b(has_url && !still_used)
+}
+
+/// Reset row scan bitmask: bit0 certificate seen, bit1 collect the id.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_reset_row_code(
+    is_map: bool,
+    has_certificate_map: bool,
+    id_is_string: bool,
+    id_non_empty: bool,
+) -> i32 {
+    let mut code = 0;
+    if is_map && has_certificate_map {
+        code |= 1;
+    }
+    if is_map && id_is_string && id_non_empty {
+        code |= 2;
+    }
+    code
+}
+
+/// Native bound connection collect: 1 collect the id.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_bound_push_code(bound_is_string: bool, bound_non_empty: bool) -> i32 {
+    b(bound_is_string && bound_non_empty)
+}
+
+/// Certificate directories changed: 1 collect unreferenced files.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_cert_dirs_changed_code(same_length: bool, contains_all: bool) -> i32 {
+    b(!(same_length && contains_all))
+}
+
+/// Legacy certificate password present: 1 legacy field.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_legacy_cert_password_code(certificate_is_map: bool, has_key: bool) -> i32 {
+    b(certificate_is_map && has_key)
+}
+
+/// Write credentials route: 1 delete the bundle, 0 write it.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_write_credentials_route_code(is_empty: bool) -> i32 {
+    b(is_empty)
+}
+
+/// Verify cleared bundle: 1 throw (read-back still present).
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_verify_clear_code(has_read_back: bool) -> i32 {
+    b(has_read_back)
+}
+
+/// Verify written bundle: 1 throw (read-back differs).
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_verify_write_code(read_back_matches: bool) -> i32 {
+    b(!read_back_matches)
+}
+
+/// Health message route: 0 empty, 1 key rejected, 2 key required,
+/// 3 not found, 4 http status, 5 unreachable. Key presence only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_health_message_code(
+    is_healthy: bool,
+    status_code: Option<i32>,
+    api_key_provided: bool,
+) -> i32 {
+    if is_healthy {
+        0
+    } else if matches!(status_code, Some(401) | Some(403)) {
+        if api_key_provided {
+            1
+        } else {
+            2
+        }
+    } else if status_code == Some(404) {
+        3
+    } else if status_code.is_some() {
+        4
+    } else {
+        5
+    }
+}
+
+/// HTTP 200 gate: 1 ok.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_http_ok_code(status_code: i32) -> i32 {
+    b(status_code == 200)
+}
+
+/// HTTP 2xx gate: 1 success.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_http_success_code(status_code: i32) -> i32 {
+    b((200..300).contains(&status_code))
+}
+
+/// Continuation rows present: 1 return the newest continuation.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_continuation_code(count: i32) -> i32 {
+    b(count > 0)
+}
+
+/// Exact session return: 1 the exact row is a continuation tip.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_exact_return_code(
+    id_matches: bool,
+    has_lineage_root: bool,
+    lineage_matches: bool,
+) -> i32 {
+    b(id_matches && has_lineage_root && !lineage_matches)
+}
+
+/// Pin bound update: the larger of pins and the previous bound.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_pin_bound(pins: i32, pin_bound: i32) -> i32 {
+    pins.max(pin_bound)
+}
+
+/// Zero-new page counter update.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_zero_new_pages(new_rows: i32, zero_new_pages: i32) -> i32 {
+    if new_rows == 0 {
+        zero_new_pages + 1
+    } else {
+        0
+    }
+}
+
+/// Session lookup done: 1 zero-new pages passed the pin bound.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_lookup_done_code(zero_new_pages: i32, pin_bound: i32, page_size: i32) -> i32 {
+    let threshold = if pin_bound == 0 {
+        1
+    } else {
+        pin_bound / page_size + 1
+    };
+    b(zero_new_pages >= threshold)
+}
+
+/// Session not found: 1 authoritative session_not_found error.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_session_not_found_code(status_code: i32, error_code: Option<String>) -> i32 {
+    b(status_code == 404 && error_code.as_deref() == Some("session_not_found"))
+}
+
+/// Rename saved-title invalid: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_rename_saved_invalid_code(
+    saved_is_map: bool,
+    id_matches: bool,
+    title_is_string: bool,
+    title_trimmed_empty: bool,
+) -> i32 {
+    b(!saved_is_map || !id_matches || !title_is_string || title_trimmed_empty)
+}
+
+/// Blank non-secret value: 1 blank after trim, -1 decline non-ASCII.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_blank_code(value: String) -> i32 {
+    match ascii_trimmed(&value) {
+        Some(t) => b(t.is_empty()),
+        None => -1,
+    }
+}
+
+/// Archive unpin in same request: 1 include pinned false.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_archive_unpin_code(archived: bool, clear_pin: bool) -> i32 {
+    b(archived && clear_pin)
+}
+
+/// Archive saved-state invalid: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_archive_saved_invalid_code(
+    saved_is_map: bool,
+    id_matches: bool,
+    archived_matches: bool,
+    unpin: bool,
+    pinned_is_false: bool,
+) -> i32 {
+    b(!saved_is_map || !id_matches || !archived_matches || (unpin && !pinned_is_false))
+}
+
+/// Archive follow-up unpin: 1 clear a still-pinned archived chat.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_archive_followup_unpin_code(archived: bool, unpin: bool, pinned_is_true: bool) -> i32 {
+    b(archived && !unpin && pinned_is_true)
+}
+
+/// Pin error route: 0 none, 1 session not found, 2 unsupported field.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_pin_error_code(status_code: i32, error_code: Option<String>) -> i32 {
+    if status_code == 404 && error_code.as_deref() == Some("session_not_found") {
+        1
+    } else if status_code == 400 && error_code.as_deref() == Some("unsupported_session_field") {
+        2
+    } else {
+        0
+    }
+}
+
+/// Pin saved-state invalid: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_pin_saved_invalid_code(
+    saved_is_map: bool,
+    id_matches: bool,
+    pinned_matches: bool,
+) -> i32 {
+    b(!saved_is_map || !id_matches || !pinned_matches)
+}
+
+/// Messages arguments invalid: 0 ok, 1 negative limit, 2 negative offset.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_messages_args_invalid_code(has_limit: bool, limit: i32, offset: i32) -> i32 {
+    if has_limit && limit < 0 {
+        1
+    } else if offset < 0 {
+        2
+    } else {
+        0
+    }
+}
+
+/// Messages query bitmask: bit0 limit, bit1 offset, bit2 latest order.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_messages_query_code(has_limit: bool, offset: i32, latest: bool) -> i32 {
+    let mut code = 0;
+    if has_limit {
+        code |= 1;
+    }
+    if offset != 0 {
+        code |= 2;
+    }
+    if latest {
+        code |= 4;
+    }
+    code
+}
+
+/// Delete session route: 0 already gone, 1 throw, 2 deleted.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_delete_session_code(status_code: i32) -> i32 {
+    if status_code == 404 {
+        0
+    } else if (200..300).contains(&status_code) {
+        2
+    } else {
+        1
+    }
+}
+
+/// Models fallback: 1 use the default model list.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_models_fallback_code(status_code: i32) -> i32 {
+    b(status_code != 200)
+}
+
+/// Approval canonical control: 1 canonical.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_approval_canonical_code(canonical_control: bool, has_generation: bool) -> i32 {
+    b(canonical_control || has_generation)
+}
+
+/// Approval generation invalid: 1 present but not an int.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_approval_generation_invalid_code(has_generation: bool, is_int: bool) -> i32 {
+    b(has_generation && !is_int)
+}
+
+/// Approval canonical detection from a run row: 1 canonical.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_approval_detect_code(
+    canonical: bool,
+    has_pending_controls: bool,
+    has_execution_generation: bool,
+) -> i32 {
+    b(canonical || has_pending_controls || has_execution_generation)
+}
+
+/// Approval prompt match: 1 exactly one pending prompt.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_approval_match_code(match_count: i32) -> i32 {
+    b(match_count == 1)
+}
+
+/// Approval generation mismatch: 1 invalid generation.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_approval_generation_mismatch_code(is_int: bool, matches_run: bool) -> i32 {
+    b(!is_int || !matches_run)
+}
+
+/// Approval identity missing: 1 canonical without a prompt id.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_approval_identity_code(
+    canonical: bool,
+    has_request_id: bool,
+    request_id_empty: bool,
+) -> i32 {
+    b(canonical && (!has_request_id || request_id_empty))
+}
+
+/// Approval conflict: 1 stale or no longer pending.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_approval_conflict_code(status_code: i32, error_code: Option<String>) -> i32 {
+    b(status_code == 409
+        && matches!(
+            error_code.as_deref(),
+            Some("stale_generation") | Some("approval_not_pending")
+        ))
+}
+
+/// Approval confirmed: 1 the response confirms the answer.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_approval_confirmed_code(
+    is_map: bool,
+    canonical: bool,
+    run_matches: bool,
+    prompt_matches: bool,
+    status: Option<String>,
+    object_matches: bool,
+) -> i32 {
+    if !is_map {
+        0
+    } else if canonical {
+        b(run_matches
+            && prompt_matches
+            && matches!(
+                status.as_deref(),
+                Some("resolved") | Some("already_resolved")
+            ))
+    } else {
+        b(object_matches)
+    }
+}
+
+/// Set session model create route: 0 created, 1 throw, 2 already exists.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_set_session_model_code(status_code: i32) -> i32 {
+    if status_code == 409 {
+        2
+    } else if (200..300).contains(&status_code) {
+        0
+    } else {
+        1
+    }
+}
+
+/// Chat history role: 1 assistant, 0 user. Role name only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_chat_role_code(role: Option<String>) -> i32 {
+    b(matches!(role.as_deref(), Some("agent") | Some("assistant")))
+}
+
+/// Chat history content skip: 1 skip the row. Content never crosses.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_chat_content_skip_code(content_is_null: bool, content_is_empty_string: bool) -> i32 {
+    b(content_is_null || content_is_empty_string)
+}
+
+/// Latest message already last: 1 replace instead of append.
+/// Content equality flags only; content never crosses.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_chat_already_last_code(
+    has_image: bool,
+    messages_empty: bool,
+    last_role_is_user: bool,
+    content_matches_latest: bool,
+    content_matches_content: bool,
+) -> i32 {
+    b(!has_image
+        && !messages_empty
+        && last_role_is_user
+        && (content_matches_latest || content_matches_content))
+}
+
+/// Chat append route: 0 replace last, 1 append, 2 add nothing.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_chat_append_code(already_last: bool, latest_non_empty: bool, has_image: bool) -> i32 {
+    if already_last {
+        0
+    } else if latest_non_empty || has_image {
+        1
+    } else {
+        2
+    }
+}
+
+/// SSE batch route: 1 decode the batch in Rust, 0 stay in Dart.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_sse_batch_code(frame_count: i32, total_chars: i32) -> i32 {
+    b(frame_count >= 2 || total_chars >= 1024)
+}
+
+/// Stream provider include: 1 include the trimmed provider.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_stream_provider_code(has_provider: bool, provider_trimmed_non_empty: bool) -> i32 {
+    b(has_provider && provider_trimmed_non_empty)
+}
+
+/// Stream done error: 1 ended without a completed reply.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_stream_done_code(
+    assistant_text_seen: bool,
+    tool_calls_seen: bool,
+    successful_finish_seen: bool,
+) -> i32 {
+    b(!assistant_text_seen || (tool_calls_seen && !successful_finish_seen))
+}
+
+/// Stream EOF error: 1 ended before completion.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_stream_eof_code(
+    buffer_trimmed_non_empty: bool,
+    assistant_text_seen: bool,
+    successful_finish_seen: bool,
+) -> i32 {
+    b(buffer_trimmed_non_empty || !assistant_text_seen || !successful_finish_seen)
+}
+
+/// Owns stream: 1 this send still owns the live stream.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_owns_stream_code(cancelled: bool, identical: bool) -> i32 {
+    b(!cancelled && identical)
+}
+
+/// Password auth in use: 1 username and password present.
+/// Presence flags only; neither value crosses.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_uses_password_auth_code(
+    has_username: bool,
+    username_non_empty: bool,
+    has_password: bool,
+    password_non_empty: bool,
+) -> i32 {
+    b(has_username && username_non_empty && has_password && password_non_empty)
+}
+
+/// Reset auth gate: 1 proceed with the reset.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_reset_auth_code(has_generation: bool, generation_matches: bool) -> i32 {
+    b(!has_generation || generation_matches)
+}
+
+/// Cache fetched credential: 1 still the active generation.
+/// Cookie/token values never cross.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_credential_cache_code(generation_matches: bool, identical_in_flight: bool) -> i32 {
+    b(generation_matches && identical_in_flight)
+}
+
+/// Dashboard login status route: 0 ok, 1 invalid credentials, 2 failure.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_login_status_code(status_code: i32) -> i32 {
+    if status_code == 200 {
+        0
+    } else if status_code == 401 {
+        1
+    } else {
+        2
+    }
+}
+
+/// Login cookie route: 0 no access cookie, 1 access only,
+/// 2 access plus sign-in binding. Cookie values never cross.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_cookie_route_code(has_access: bool, has_sign_in: bool) -> i32 {
+    if !has_access {
+        0
+    } else if has_sign_in {
+        2
+    } else {
+        1
+    }
+}
+
+/// SPA token fetch route: 0 ok, 1 not reachable, 2 token not found.
+/// The token never crosses.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_token_fetch_code(status_code: i32, has_match: bool) -> i32 {
+    if status_code != 200 {
+        1
+    } else if !has_match {
+        2
+    } else {
+        0
+    }
+}
+
+/// Bearer header route: 0 no session, 1 use session, 2 refresh first.
+/// Token equality flag only; the token never crosses.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_bearer_refresh_code(has_session: bool, has_stale: bool, stale_matches: bool) -> i32 {
+    if !has_session {
+        0
+    } else if has_stale && stale_matches {
+        2
+    } else {
+        1
+    }
+}
+
+/// Dashboard auth route: 0 deployment token, 1 bearer, 2 proxied,
+/// 3 password cookie, 4 SPA token. Presence flags only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_auth_route_code(
+    has_deployment_token: bool,
+    has_bearer: bool,
+    proxied: bool,
+    uses_password_auth: bool,
+) -> i32 {
+    if has_deployment_token {
+        0
+    } else if has_bearer {
+        1
+    } else if proxied {
+        2
+    } else if uses_password_auth {
+        3
+    } else {
+        4
+    }
+}
+
+/// Retry once after 401: 1 reset auth and retry.
+/// Deployment token presence only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_retry_401_code(status_code: i32, retried: bool, has_deployment_token: bool) -> i32 {
+    b(status_code == 401 && !retried && !has_deployment_token)
+}
+
+/// Managed SSH operation invalid: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_managed_ssh_invalid_code(method: String, has_connection_id: bool) -> i32 {
+    b(!matches!(method.as_str(), "GET" | "POST" | "DELETE")
+        || (!has_connection_id && method != "GET"))
+}
+
+fn segment_invalid(segment: &str) -> bool {
+    segment.is_empty()
+        || segment == "."
+        || segment == ".."
+        || segment
+            .chars()
+            .any(|c| matches!(c, '/' | '\\' | '%' | '?' | '#') || (c as u32) <= 0x1f)
+}
+
+/// Workspace route invalid: 1 empty route or a bad segment.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_workspace_route_invalid_code(segments: Vec<String>) -> i32 {
+    b(segments.is_empty() || segments.iter().any(|s| segment_invalid(s)))
+}
+
+/// Git operation invalid: 1 unsupported operation or body shape.
+/// Body values never cross; only shape flags do.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_git_operation_invalid_code(
+    operation: String,
+    fields_present: bool,
+    path_is_string: bool,
+    path_empty: bool,
+    has_unknown_key: bool,
+) -> i32 {
+    let segments: Vec<&str> = operation.split('/').collect();
+    b(!fields_present
+        || segments.len() < 2
+        || !path_is_string
+        || path_empty
+        || has_unknown_key
+        || segments.iter().any(|s| segment_invalid(s)))
+}
+
+/// Workspace exclusive modes invalid: 1 more than one special mode.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_workspace_exclusive_code(
+    mint_ticket: bool,
+    has_file_replacement: bool,
+    has_git_post: bool,
+) -> i32 {
+    let count = i32::from(mint_ticket) + i32::from(has_file_replacement) + i32::from(has_git_post);
+    b(count > 1)
+}
+
+/// Fleet update route invalid: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_fleet_update_invalid_code(
+    start_fleet_update: bool,
+    route: String,
+    query_empty: bool,
+    patch_direction: bool,
+    make_webapp_primary: bool,
+    mint_ticket: bool,
+) -> i32 {
+    b(start_fleet_update
+        && (route != "hermes/update"
+            || !query_empty
+            || patch_direction
+            || make_webapp_primary
+            || mint_ticket))
+}
+
+/// Webapp operation invalid: 1 throw.
+#[allow(clippy::too_many_arguments)]
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_webapp_invalid_code(
+    patch_direction: bool,
+    route: String,
+    direction: Option<String>,
+    make_webapp_primary: bool,
+    segment_count: i32,
+    first_segment: String,
+    last_segment: String,
+    query_empty: bool,
+    mint_ticket: bool,
+) -> i32 {
+    b((patch_direction
+        && (route != "ui-preferences"
+            || !matches!(
+                direction.as_deref(),
+                Some("auto") | Some("ltr") | Some("rtl")
+            )))
+        || (make_webapp_primary
+            && (segment_count != 3
+                || first_segment != "gateway-connections"
+                || last_segment != "primary"))
+        || ((patch_direction || make_webapp_primary) && (!query_empty || mint_ticket)))
+}
+
+/// File replacement route invalid: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_file_write_invalid_code(
+    file_write: bool,
+    route: String,
+    patch_direction: bool,
+    make_webapp_primary: bool,
+    start_fleet_update: bool,
+    mint_ticket: bool,
+) -> i32 {
+    b(file_write
+        && (route != "fs/replace-text-v1"
+            || patch_direction
+            || make_webapp_primary
+            || start_fleet_update
+            || mint_ticket))
+}
+
+/// Profile method invalid: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_profile_method_invalid_code(
+    has_profile_method: bool,
+    method: Option<String>,
+    file_write: bool,
+    patch_direction: bool,
+    make_webapp_primary: bool,
+    start_fleet_update: bool,
+    mint_ticket: bool,
+) -> i32 {
+    b(has_profile_method
+        && (!matches!(
+            method.as_deref(),
+            Some("GET") | Some("POST") | Some("PUT") | Some("PATCH") | Some("DELETE")
+        ) || file_write
+            || patch_direction
+            || make_webapp_primary
+            || start_fleet_update
+            || mint_ticket))
+}
+
+/// Workspace request method route: 0 profile method, 1 PATCH,
+/// 2 POST, 3 GET.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_workspace_method_code(
+    has_profile_method: bool,
+    patch_direction: bool,
+    mint_ticket: bool,
+    make_webapp_primary: bool,
+    start_fleet_update: bool,
+    file_write: bool,
+    has_git_post: bool,
+) -> i32 {
+    if has_profile_method {
+        0
+    } else if patch_direction {
+        1
+    } else if mint_ticket || make_webapp_primary || start_fleet_update || file_write || has_git_post
+    {
+        2
+    } else {
+        3
+    }
+}
+
+/// Workspace timeout seconds: managed SSH waits longer.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_workspace_timeout_seconds(managed_ssh: bool) -> i32 {
+    if managed_ssh {
+        300
+    } else {
+        20
+    }
+}
+
+/// Workspace response too large: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_workspace_too_large_code(current_len: i64, chunk_len: i64, limit: i64) -> i32 {
+    b(current_len + chunk_len > limit)
+}
+
+/// Terminal ticket payload invalid: 1 throw. Ticket presence only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_ticket_invalid_code(
+    is_map: bool,
+    ticket_is_string: bool,
+    ticket_empty: bool,
+    ttl_is_int: bool,
+    ttl_seconds: i64,
+) -> i32 {
+    b(!is_map || !ticket_is_string || ticket_empty || !ttl_is_int || ttl_seconds <= 0)
+}
+
+/// Decode map response route: 0 empty body, 1 map, 2 wrap as data.
+/// Body content never crosses.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_decode_map_route_code(trimmed_empty: bool, is_map: bool) -> i32 {
+    if trimmed_empty {
+        0
+    } else if is_map {
+        1
+    } else {
+        2
+    }
+}
+
+/// Byte budget invalid: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_max_bytes_invalid_code(has_max_bytes: bool, max_bytes: i64) -> i32 {
+    b(has_max_bytes && max_bytes <= 0)
+}
+
+/// Byte budget exceeded: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_download_too_large_code(size: i64, max_bytes: i64) -> i32 {
+    b(size > max_bytes)
+}
+
+/// List response route: 0 list, 1 data list, 2 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_list_response_route_code(is_list: bool, is_map: bool, data_is_list: bool) -> i32 {
+    if is_list {
+        0
+    } else if is_map && data_is_list {
+        1
+    } else {
+        2
+    }
+}
+
+/// Archived paging limits invalid: 1 throw.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_archived_paging_invalid_code(
+    page_size: i32,
+    has_max_pages: bool,
+    max_pages: i32,
+    has_first_page_size: bool,
+    first_page_size: i32,
+) -> i32 {
+    b(!(1..=100).contains(&page_size)
+        || (has_max_pages && max_pages < 1)
+        || (has_first_page_size && !(1..=100).contains(&first_page_size)))
+}
+
+/// Archived window update: new zero-new row count and exhausted flag.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_archived_window_plan(
+    rows_empty: bool,
+    new_rows: i32,
+    zero_new_window_rows: i32,
+    limit: i32,
+    pin_bound: i32,
+) -> Vec<i32> {
+    if rows_empty || new_rows == 0 {
+        let zero = zero_new_window_rows + limit;
+        vec![zero, b(zero > pin_bound)]
+    } else {
+        vec![0, 0]
+    }
+}
+
+/// Provider OAuth unavailable route: 0 available, 1 https required,
+/// 2 authentication required. Credential presence flags only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_oauth_unavailable_code(
+    scheme: String,
+    host: String,
+    proxied: bool,
+    uses_password_auth: bool,
+    uses_browser_sign_in: bool,
+    has_deployment_token: bool,
+) -> i32 {
+    let loopback = matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1");
+    if scheme != "https" && !loopback {
+        1
+    } else if !proxied
+        && !uses_password_auth
+        && !uses_browser_sign_in
+        && !has_deployment_token
+        && !loopback
+    {
+        2
+    } else {
+        0
+    }
+}
+
+/// OAuth identifier valid: 1 valid. Identifier only, never a code/token.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_oauth_id_valid_code(value: String) -> i32 {
+    b(!value.is_empty()
+        && value.len() <= 256
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+}
+
+/// OAuth callback invalid: 1 throw. Length only; content never crosses.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_oauth_callback_invalid_code(length: i32) -> i32 {
+    b(length == 0 || length > 16384)
+}
+
+/// OAuth confirmation missing: 1 throw. Strict mode requires ok true;
+/// lenient mode only rejects an explicit ok false.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_oauth_confirm_code(strict: bool, ok_is_true: bool, ok_is_false: bool) -> i32 {
+    if strict {
+        b(!ok_is_true)
+    } else {
+        b(ok_is_false)
+    }
+}
+
+/// Endpoint only here, direct-config row: 1 only here.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_endpoint_direct_code(any_direct_current: bool) -> i32 {
+    b(any_direct_current)
+}
+
+/// Endpoint only here, named rows: 1 only here.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_endpoint_named_code(has_named: bool, address_empty: bool, every_same: bool) -> i32 {
+    b(has_named && !address_empty && !every_same)
+}
+
+/// Endpoint only here, custom entry: 1 only here.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_endpoint_custom_code(own_empty: bool, every_same: bool) -> i32 {
+    b(own_empty || !every_same)
+}
+
+/// Endpoint only here, reviewed standard address: 1 only here.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_endpoint_standard_code(standard_is_true: bool) -> i32 {
+    b(!standard_is_true)
+}
+
+/// Explicit model options cache fresh: 1 reuse the known answer.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_explicit_options_cache_code(
+    has_known: bool,
+    has_checked_at: bool,
+    age_ms: i64,
+    ttl_ms: i64,
+) -> i32 {
+    b(has_known && has_checked_at && age_ms < ttl_ms)
+}
+
+/// Analytics wait seconds for a day range.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_analytics_wait_seconds(days: i32) -> i32 {
+    if days <= 7 {
+        25
+    } else if days <= 30 {
+        45
+    } else {
+        100
+    }
+}
+
+/// Upload header filename character keep: 1 keep the character.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_upload_header_char_code(unit: i32, is_quote: bool, is_backslash: bool) -> i32 {
+    b((0x20..=0x7e).contains(&unit) && !is_quote && !is_backslash)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manager() {
+        assert_eq!(
+            cm_credentials_empty_code(true, false, false, false, true),
+            1
+        );
+        assert_eq!(cm_credentials_empty_code(true, true, false, false, true), 0);
+        assert_eq!(
+            cm_decode_type_invalid_code(true, false, false, false, false, false, false, false),
+            1
+        );
+        assert_eq!(cm_optional_trimmed_code(Some(" x ".into())), 1);
+        assert_eq!(cm_optional_trimmed_code(Some("  ".into())), 0);
+        assert_eq!(cm_optional_trimmed_code(Some("é".into())), -1);
+        assert_eq!(cm_tailnet_enable_code(true, false, false), 2);
+        assert_eq!(cm_resolved_token_route_code(true, false, false, true), 2);
+        assert_eq!(cm_resolved_token_route_code(false, true, false, true), 1);
+        assert_eq!(cm_local_label_code("  ".into(), true), 1);
+        assert_eq!(cm_local_label_code("é".into(), true), -1);
+        assert_eq!(cm_reset_row_code(true, true, true, true), 3);
+        assert_eq!(cm_blank_code(" \t".into()), 1);
+        assert_eq!(cm_blank_code("é".into()), -1);
+    }
+
+    #[test]
+    fn clients() {
+        assert_eq!(cm_health_message_code(false, Some(401), false), 2);
+        assert_eq!(cm_health_message_code(false, None, true), 5);
+        assert_eq!(cm_lookup_done_code(3, 120, 50), 1);
+        assert_eq!(cm_lookup_done_code(2, 150, 50), 0);
+        assert_eq!(
+            cm_pin_error_code(400, Some("unsupported_session_field".into())),
+            2
+        );
+        assert_eq!(cm_delete_session_code(404), 0);
+        assert_eq!(
+            cm_approval_conflict_code(409, Some("stale_generation".into())),
+            1
+        );
+        assert_eq!(cm_chat_append_code(false, false, true), 1);
+        assert_eq!(cm_stream_done_code(true, true, false), 1);
+        assert_eq!(cm_auth_route_code(false, false, true, true), 2);
+        assert_eq!(cm_retry_401_code(401, false, true), 0);
+        assert_eq!(cm_workspace_route_invalid_code(vec!["a/b".into()]), 1);
+        assert_eq!(
+            cm_workspace_route_invalid_code(vec!["a".into(), "b".into()]),
+            0
+        );
+        assert_eq!(
+            cm_archived_window_plan(true, 0, 100, 100, 150),
+            vec![200, 1]
+        );
+        assert_eq!(
+            cm_oauth_unavailable_code(
+                "http".into(),
+                "example.com".into(),
+                false,
+                false,
+                false,
+                false
+            ),
+            1
+        );
+        assert_eq!(cm_oauth_id_valid_code("a_b-1".into()), 1);
+        assert_eq!(cm_oauth_id_valid_code("a/b".into()), 0);
+        assert_eq!(cm_analytics_wait_seconds(90), 100);
+    }
+}

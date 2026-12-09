@@ -9,49 +9,31 @@
   Free and open source. Fork of Ares (formerly Hermes Android); MIT licence and upstream attribution retained.
 </p>
 
-<p align="center">
-  <a href="https://play.google.com/store/apps/details?id=com.hermesagent.hermes_android&amp;utm_source=github&amp;utm_campaign=ares_readme"><img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="60"></a>
-  <a href="https://f-droid.org/packages/com.hermesagent.hermes_android/"><img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="60"></a>
-</p>
-<p align="center">
-  <a href="https://apps.apple.com/app/ares-hermes-client/id6838264591"><img src="docs/images/badges/app-store.svg" alt="Download on the App Store" height="44"></a>
-  &nbsp;
-  <a href="https://apps.apple.com/app/ares-hermes-client/id6838264591?platform=mac"><img src="docs/images/badges/mac-app-store.svg" alt="Download on the Mac App Store" height="44"></a>
-  &nbsp;
-  <a href="https://apps.microsoft.com/detail/9nc2ds1m30dd"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get it from Microsoft" height="44"></a>
-</p>
 
 <p align="center">
-  <a href="https://samrusselltech.net/apps/ares/"><strong>Website</strong></a> ·
-  <a href="https://github.com/rusty4444/ares/releases/latest"><strong>Downloads</strong></a> ·
-  <a href="docs/video/ares-5.0-announcement.mp4"><strong>5.0 video</strong></a> ·
+  <a href="https://github.com/zakirudwan/ares/releases"><strong>Downloads</strong></a> ·
   <a href="CHANGELOG.md"><strong>Changelog</strong></a> ·
   <a href="PRIVACY.md"><strong>Privacy</strong></a>
 </p>
 
-[![Watch the Ares 5.0 announcement video](docs/video/ares-5.0-poster.jpg)](docs/video/ares-5.0-announcement.mp4)
-
-**[Watch the Ares 5.0 announcement](docs/video/ares-5.0-announcement.mp4)** (1 min 36 s, with sound; also on [the website](https://samrusselltech.net/apps/ares/)). Ares and Hermes fight the bugs in a black-and-white anime opening, then the film tours what is new in 5.0. The anime was made with Adobe Firefly, the song is an original written for the film, and the app screens are rendered from the real app with sample data.
-
 ## One app, every screen
 
-Ares is a client for [Hermes Agent](https://hermes-agent.nousresearch.com/), the open-source agent from [Nous Research](https://nousresearch.com/). You run Hermes on your own machine; Ares connects to it over your home network, Tailscale or HTTPS.
+Hermes Prime is a client for [Hermes Agent](https://hermes-agent.nousresearch.com/), the open-source agent from [Nous Research](https://nousresearch.com/). You run Hermes on your own machine; Hermes Prime connects to it over your home network, Tailscale or HTTPS.
 
-**Ares 5.0 is one app on every platform.** Android, iPhone, iPad, Mac and Windows run the same Flutter code, with the same Classic and NextGen layouts, the same parallel workspace, Kanban board, live voice, terminals and gateway tools. Your chats live on your Hermes server, so a session you start at your desk is there when you open Ares on your phone. Each platform adds what makes sense there: background push on Android, Keychain sign-in and Approve/Deny notifications on Apple devices, and a tray icon, global hotkey and native toasts on Windows.
+**Hermes Prime is one app on every platform** (based on upstream Ares 5.1.0). Android, iPhone, iPad, Mac and Windows run the same Flutter code, with the same Classic and NextGen layouts, the same parallel workspace, Kanban board, live voice, terminals and gateway tools. Your chats live on your Hermes server, so a session you start at your desk is there when you open Hermes Prime on your phone. Each platform adds what makes sense there: background push on Android, Keychain sign-in and Approve/Deny notifications on Apple devices, and a tray icon, global hotkey and native toasts on Windows.
 
 | Platform | Get it | Requires |
 | --- | --- | --- |
-| Android | [Google Play](https://play.google.com/store/apps/details?id=com.hermesagent.hermes_android&amp;utm_source=github&amp;utm_campaign=ares_readme) · [F-Droid](https://f-droid.org/packages/com.hermesagent.hermes_android/) · [APK](https://github.com/rusty4444/ares/releases/latest) | Android 7.0 or later |
-| iPhone and iPad | [App Store](https://apps.apple.com/app/ares-hermes-client/id6838264591) · [IPA for sideloading](https://github.com/rusty4444/ares/releases/latest) | iOS / iPadOS 15.0 or later |
-| Mac | [Mac App Store](https://apps.apple.com/app/ares-hermes-client/id6838264591?platform=mac) · [DMG](https://github.com/rusty4444/ares/releases/latest) | macOS 13.0 or later, Apple silicon |
-| Windows | [Microsoft Store](https://apps.microsoft.com/detail/9nc2ds1m30dd) · [Installer](https://github.com/rusty4444/ares/releases/latest) | Windows 10 (1809) or 11, x64 |
+| Android | [APK](https://github.com/zakirudwan/ares/releases) | Android 7.0 or later |
+| iPhone and iPad | Build from source | iOS / iPadOS 15.0 or later |
+| Mac | Build from source | macOS 13.0 or later, Apple silicon |
+| Windows | Build from source | Windows 10 (1809) or 11, x64 |
 | Linux | Planned for a later release | |
 
-The App Store listing is one free download for iPhone, iPad and Mac. F-Droid builds from source and can lag the other stores.
 
 ## Screenshots
 
-Ares 5.0 rendered from the production Flutter widgets with fictional sample data ([provenance](docs/screenshots/5.0.0/README.md)). The same app on every screen:
+Upstream UI rendered from the production Flutter widgets with fictional sample data ([provenance](docs/screenshots/5.0.0/README.md)). The same app on every screen:
 
 ### Phone
 
@@ -82,7 +64,7 @@ Ares 5.0 rendered from the production Flutter widgets with fictional sample data
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/5.0.0/mac-08-kanban-dock.webp" width="420" alt="Kanban cards in a chat on a Mac"><br><sub>Kanban in the chat</sub></td>
-    <td align="center"><img src="docs/screenshots/5.0.0/mac-00-home.webp" width="420" alt="Ares home screen on a Mac"><br><sub>Home</sub></td>
+    <td align="center"><img src="docs/screenshots/5.0.0/mac-00-home.webp" width="420" alt="Hermes Prime home screen on a Mac"><br><sub>Home</sub></td>
   </tr>
 </table>
 
@@ -100,9 +82,9 @@ Ares 5.0 rendered from the production Flutter widgets with fictional sample data
 </table>
 
 <details>
-<summary>Earlier galleries (Ares 4.0 on Android)</summary>
+<summary>Earlier galleries (upstream Ares 4.0 on Android)</summary>
 
-Emulator captures of production-signed **4.0.0-rc.7** (version code 30432). Each Classic shot uses a different palette and each NextGen shot a different accent. The chats, jobs and insight figures are illustrative fixture data. See [capture details](docs/screenshots/4.0.0-rc.7/README.md). The [3.0.0 gallery](docs/screenshots/3.0.0/README.md) stays on disk for history. The [4.0 showcase film](docs/video/ares-4.0-showcase.mp4) is kept too.
+Emulator captures of production-signed **4.0.0-rc.7** (version code 30432). Each Classic shot uses a different palette and each NextGen shot a different accent. The chats, jobs and insight figures are illustrative fixture data. See [capture details](docs/screenshots/4.0.0-rc.7/README.md). The [3.0.0 gallery](docs/screenshots/3.0.0/README.md) stays on disk for history.
 
 ### Classic
 
@@ -148,33 +130,11 @@ Emulator captures of production-signed **4.0.0-rc.7** (version code 30432). Each
 
 </details>
 
-<p align="center">
-  Ares is free and open source. If it is useful to you, you can
-  <a href="https://buymeacoffee.com/rusty4">buy me a coffee</a>. It is entirely optional
-  and never gates a feature.<br>
-  <a href="https://buymeacoffee.com/rusty4"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="40"></a>
-</p>
-
 ## Current release
 
-**5.0.5** (base build **5005**) is the target release in preparation for Android, iOS, iPadOS, macOS and Windows. 5.0.5 adds an always-on live context meter near the composer in Classic and NextGen—showing live context-window usage as a percentage with theme-aware colour bands, tap-to-open category breakdown and bounded observational polling—and updates the optional mobile-push server companion (installed separately on your Hermes host) for older supported FastAPI versions and quiet SQLite contention handling. 5.0.4 lets you switch logged-in Hermes server profiles directly in Classic and NextGen via a **Server profile** picker from one connection and login on Dashboard-backed single-login hosts that list profiles, isolating per-profile drafts, pins, projects, unread state and turn recovery while preserving running turns and notification origins. 5.0.3 keeps dictated text when speech recognition ends and offers Continue so you can add more before sending. 5.0.2 keeps unsent text as a draft, including in a new chat. 5.0.1 added a What's new screen after each update and fixed the left-edge back swipe on Android. The 5.0 line adds the parallel workspace, terminals and the Hermes CLI, the gateway fleet, remote profiles, Bots and Kanban, GPT-Live voice, session history and rewind, Model picker settings and native Windows notifications. Linux is planned for a later release.
+**Hermes Prime 1.1.0** is the current release, with an arm64 Android APK on the [GitHub releases page](https://github.com/zakirudwan/ares/releases). Hermes Prime moves application logic into Rust step by step while Dart/Flutter remains the UI shell; see "What's new in v1.1.0" below. Other platforms build from source.
 
-The stores are the easiest way to install and update. Once `v5.0.5` is published, its GitHub release carries direct downloads (until then, the latest published stable release is [5.0.4](https://github.com/rusty4444/ares/releases/tag/v5.0.4)):
-
-| Download | For | Notes |
-| --- | --- | --- |
-| [ARM64 APK](https://github.com/rusty4444/ares/releases/download/v5.0.5/app-arm64-v8a-release.apk) | Most Android phones and tablets | Version code `50052` |
-| [ARMv7 APK](https://github.com/rusty4444/ares/releases/download/v5.0.5/app-armeabi-v7a-release.apk) | Older 32-bit Android devices | Version code `50051` |
-| [x86_64 APK](https://github.com/rusty4444/ares/releases/download/v5.0.5/app-x86_64-release.apk) | x86_64 Android devices and emulators | Version code `50053` |
-| [Windows installer](https://github.com/rusty4444/ares/releases/download/v5.0.5/Ares-5.0.5-windows-x64-setup.exe) | Windows 10 (1809) or 11, x64 | Installs for the current user, no admin rights. Unsigned, so SmartScreen asks before it runs. Same files as the Store build. |
-| [macOS DMG](https://github.com/rusty4444/ares/releases/download/v5.0.5/Ares-5.0.5-macOS.dmg) | macOS 13.0 or later, Apple silicon | Signed with Developer ID and notarised by Apple. |
-| [iOS IPA](https://github.com/rusty4444/ares/releases/download/v5.0.5/Ares-5.0.5-iOS-unsigned.ipa) | iPhone and iPad, iOS 15.0 or later | Unsigned, for sideloading with AltStore or Sideloadly, which sign it with your own Apple ID. Most people should use the App Store. |
-
-[Release and checksums](https://github.com/rusty4444/ares/releases/tag/v5.0.5) · [5.0.5 release notes](docs/releases/5.0.5.md) · [Full changelog](CHANGELOG.md)
-
-The Android package `com.hermesagent.hermes_android` and its signing key are unchanged since Hermes Android, so every update installs over the existing app. Do not uninstall or clear app data first.
-
-Debug builds use the separate `com.hermesagent.hermes_android.dev` package and Android debug certificate. Older production APKs have lower version codes; downgrading can require uninstalling and restoring a backup.
+The Android package `com.hermesagent.hermes_android` is retained for compatibility. Debug builds use the separate `com.hermesagent.hermes_android.dev` package and Android debug certificate.
 
 ### Before updating
 
@@ -185,9 +145,9 @@ Debug builds use the separate `com.hermesagent.hermes_android.dev` package and A
 
 ### Updates
 
-Ares does not check for updates and cannot install them. Update through the store you installed it from (Google Play, F-Droid, the App Store or the Microsoft Store), or download the new file for your device from the [GitHub releases page](https://github.com/rusty4444/ares/releases) and install it over the existing app. Builds up to 4.0.17 not installed from Google Play checked GitHub Releases on launch; later versions have no update check, no installer and no Android permission to install packages. A GitHub APK installs over an existing copy only when that copy also came from GitHub releases: other channels may sign with a different key.
+Hermes Prime does not check for updates and cannot install them. Download new builds from the [GitHub releases page](https://github.com/zakirudwan/ares/releases).
 
-The separate Play AAB is built with `ARES_PLAY_BUILD=true` and `--dart-define=ARES_PLAY_BUILD=true`. Every distribution links the [privacy policy](PRIVACY.md) and provides an AI-output report action.
+Internal build flags inherited from upstream (such as `ARES_PLAY_BUILD`) are retained for compatibility; Hermes Prime is distributed via GitHub Releases, not app stores.
 
 ## Background notifications: server setup required
 
@@ -359,7 +319,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the complete release history and
 [docs/HERMESAPK_DEVELOPMENT_LOG.md](docs/HERMESAPK_DEVELOPMENT_LOG.md) for the
 sanitized implementation and validation record.
 
-## Ares 4.0.0 highlights
+## Upstream Ares 4.0.0 highlights (inherited)
 
 - **Ares name and icon.** Hermes Android is now Ares, with new launcher,
   adaptive, round, themed and store artwork. The package and signer are
@@ -410,7 +370,7 @@ See [4.0.0 release notes](docs/releases/4.0.0.md).
   Dart original as fallback and a 50 MP decoded-pixel cap checked before
   allocation. Animated PNG/WebP keep their frames.
 
-## What's new in v5.1.0
+## What's new in upstream v5.1.0
 
 - **NextGen everywhere.** Classic mode has been removed; stay on 5.0.6 if you
   still need it.
@@ -487,7 +447,7 @@ and connect to its port (9119 by default).
 
 ### Prerequisites
 
-- A device running Ares: Android 7.0+, iOS/iPadOS 15.0+, macOS 13.0+ (Apple silicon) or Windows 10 (1809)/11 x64.
+- A device running Hermes Prime: Android 7.0+, iOS/iPadOS 15.0+, macOS 13.0+ (Apple silicon) or Windows 10 (1809)/11 x64.
 - Hermes Agent installed on the host machine.
 - Hermes Gateway API Server reachable from that device.
 - `API_SERVER_KEY` from the Hermes host environment (`~/.hermes/.env`).
@@ -495,9 +455,9 @@ and connect to its port (9119 by default).
 
 Hermes Agent docs: <https://hermes-agent.nousresearch.com/docs>
 
-### Install Ares
+### Install Hermes Prime
 
-Install from [Google Play](https://play.google.com/store/apps/details?id=com.hermesagent.hermes_android), [F-Droid](https://f-droid.org/packages/com.hermesagent.hermes_android/), the [App Store](https://apps.apple.com/app/ares-hermes-client/id6838264591) (iPhone, iPad and Mac) or the [Microsoft Store](https://apps.microsoft.com/detail/9nc2ds1m30dd). Direct downloads (APK, Windows installer, macOS DMG and an unsigned IPA for sideloading) are on the [GitHub releases](https://github.com/rusty4444/ares/releases) page.
+Install the Android APK from the [GitHub releases](https://github.com/zakirudwan/ares/releases) page, or build from source for other platforms.
 
 To sideload the APK on an Android phone, install the ARM64 build:
 
@@ -763,7 +723,7 @@ connection send one report for the pane used most recently, and leaving the
 chat withdraws it at once. Pop-out chat windows follow the same setting. The
 completion sound can be the system sound, Mail, Reminder or silent. Mail and
 Reminder are original short tones on Android and Apple, and Windows
-notification sounds on Windows. While Ares is open
+notification sounds on Windows. While Hermes Prime is open
 it also plays the chosen sound in the app when a reply finishes (System default
 plays a short chime); **Mute app sounds** turns that off. Approvals, other
 notification kinds, background notifications from the server and Android Auto
@@ -890,8 +850,8 @@ The Cron Jobs screen supports full CRUD:
 
 ## iOS, iPadOS and macOS (Apple port)
 
-Ares ships the **same Dart chat client** on iOS/iPadOS and macOS (bundle id
-`com.hermesagent.ares`, display name **Ares**) alongside Android. The Apple
+Hermes Prime ships the **same Dart chat client** on iOS/iPadOS and macOS (bundle id
+`com.hermesagent.ares`, display name inherited from upstream) alongside Android. The Apple
 bundle id deliberately differs from the Android application id
 `com.hermesagent.hermes_android`: App Store Connect's bundle-id form rejects
 underscores, so `com.hermesagent.ares` was registered for the iOS/macOS app
@@ -963,24 +923,22 @@ notarised DMG of the Mac App Store build and an unsigned IPA for sideloading.
 
 ## Windows
 
-Ares runs on Windows 10 (1809 or later) and Windows 11, x64, from the same
-Dart sources as the Android, iOS and macOS apps. The app is `ares.exe`,
-version `5.0.5`, distributed on the [Microsoft Store](https://apps.microsoft.com/detail/9nc2ds1m30dd)
-as an MSIX and as an installer on the [releases page](https://github.com/rusty4444/ares/releases) once published.
+Hermes Prime runs on Windows 10 (1809 or later) and Windows 11, x64, from the same
+Dart sources as the Android, iOS and macOS apps. The Windows binary name `ares.exe` is an internal identifier retained for compatibility; Hermes Prime is distributed via GitHub Releases / build from source, not the Microsoft Store.
 
 What is specific to Windows:
 
-- **Runner** (`windows/runner`): one Ares window per user. A second launch
+- **Runner** (`windows/runner`): one Hermes Prime window per user. A second launch
   brings the running window forward and exits.
 - **Saving large attachments**: a native save dialog copies the downloaded
   file to the place you choose (`ares_platform.cpp`, channel
-  `com.hermesagent.hermes_android/attachment_save`). Only files Ares itself
+  `com.hermesagent.hermes_android/attachment_save`). Only files Hermes Prime itself
   downloaded to its temporary folder can be saved this way.
 - **PDF previews** are rendered in Dart with `pdfx` (PDFium), inside the same
   size limits as the other platforms.
 - **Voice drafts**: recording uses the `record` plugin. Measuring a draft and
   joining it after pause/resume uses the `ffmpeg.exe` and `ffprobe.exe` that
-  ship in an `ffmpeg` folder beside `ares.exe`. Ares only ever runs that
+  ship in an `ffmpeg` folder beside `ares.exe`. Hermes Prime only ever runs that
   bundled copy.
 - **Notifications**: Classic and NextGen use Windows toasts
   for background replies and requests. Category controls, the test
@@ -1030,7 +988,7 @@ flutter test test/windows_voice_tools_ffmpeg_test.dart
 
 1. Copy an **LGPL** FFmpeg build (`ffmpeg.exe`, `ffprobe.exe` and their DLLs)
    into `build\windows\x64\runner\Release\ffmpeg`, and its licence text and a
-   link to its source into `Release\licenses`. Ares is MIT-licensed; do not
+   link to its source into `Release\licenses`. Hermes Prime is MIT-licensed; do not
    ship a GPL build of FFmpeg with it.
 2. Remove the `.lib`, `.exp` and `.pdb` files from `Release`.
 3. Build the package:
@@ -1049,16 +1007,16 @@ Pass them on the command line to both commands:
 --store --identity-name <Package/Identity/Name> `
   --publisher <Package/Identity/Publisher> `
   --publisher-display-name <PublisherDisplayName> `
-  --display-name "<reserved product name>" --version 5.0.5.0
+  --display-name "<reserved product name>" --version 1.1.0.0
 ```
 
 Between `msix:build` and `msix:pack`, edit `Release\AppxManifest.xml`:
 
 - `Application Id`: msix derives `hermesandroid` from the Dart package name.
-  Set it to `Ares`. Windows treats it as part of the app's identity, so it
+  Set it to `HermesPrime`. Windows treats it as part of the app's identity, so it
   must not change after the first release.
 - `uap:VisualElements DisplayName` and `uap:DefaultTile ShortName`: set to
-  `Ares` so the Start menu shows the short name.
+  `Hermes Prime` so the Start menu shows the short name.
 
 To upload, put the `.msix` at the root of a ZIP and name it `.msixupload`.
 Partner Center signs Store packages, so the package is left unsigned.

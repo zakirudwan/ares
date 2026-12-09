@@ -15,8 +15,10 @@ import '../models/connection.dart';
 import '../models/session.dart';
 import '../models/provider_oauth.dart';
 import '../models/fallback_config.dart';
+import '../../src/rust/api/connection_manager.dart' as rust_cm;
 import '../../src/rust/api/sse.dart' as rust_sse;
 import '../../src/rust/frb_generated.dart' show RustLib;
+
 import '../utils/android_prompt_context.dart';
 import '../utils/platform_capabilities.dart' show isWindowsPlatform;
 import 'credential_store.dart';
@@ -43,6 +45,25 @@ part 'profile_dashboard_transport.dart';
 part 'host_dashboard_transport.dart';
 part 'host_terminal_socket.dart';
 part 'kanban_dashboard_transport.dart';
+
+T? _cm<T>(T Function() f) {
+  try {
+    RustLib.init().catchError((Object _) {});
+    return f();
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Non-secret optional trimmed value: Rust decides presence, declining
+/// non-ASCII trim semantics back to the original Dart expression.
+String? _optionalTrimmed(String? value) {
+  final code = _cm(() => rust_cm.cmOptionalTrimmedCode(value: value));
+  if (code == null || code < 0) {
+    return value == null || value.isEmpty ? null : value;
+  }
+  return code == 1 ? value : null;
+}
 
 /// The API server answered `session_not_found` for this exact stored id.
 class SessionNotFoundException implements Exception {
@@ -89,11 +110,23 @@ class _ConnectionCredentials {
   });
 
   bool get isEmpty =>
-      apiKey.isEmpty &&
-      dashboardPassword == null &&
-      clientKeyPassword == null &&
-      deploymentToken == null &&
-      customHeaders.isEmpty;
+      (_cm(
+            () => rust_cm.cmCredentialsEmptyCode(
+              apiKeyEmpty: apiKey.isEmpty,
+              hasDashboardPassword: dashboardPassword != null,
+              hasClientKeyPassword: clientKeyPassword != null,
+              hasDeploymentToken: deploymentToken != null,
+              headersEmpty: customHeaders.isEmpty,
+            ),
+          ) ??
+          ((apiKey.isEmpty &&
+                  dashboardPassword == null &&
+                  clientKeyPassword == null &&
+                  deploymentToken == null &&
+                  customHeaders.isEmpty)
+              ? 1
+              : 0)) ==
+      1;
 
   String encode() => jsonEncode(<String, Object?>{
     if (apiKey.isNotEmpty) 'api_key': apiKey,
@@ -111,13 +144,37 @@ class _ConnectionCredentials {
       final clientKeyPassword = map['client_key_password'];
       final deploymentToken = map['deployment_token'];
       final customHeaders = map['custom_headers'];
-      if (apiKey != null && apiKey is! String ||
-          dashboardPassword != null && dashboardPassword is! String ||
-          clientKeyPassword != null && clientKeyPassword is! String ||
-          deploymentToken != null && deploymentToken is! String) {
+      if ((_cm(
+                () => rust_cm.cmDecodeTypeInvalidCode(
+                  apiKeyPresent: apiKey != null,
+                  apiKeyIsString: apiKey is String,
+                  dashboardPasswordPresent: dashboardPassword != null,
+                  dashboardPasswordIsString: dashboardPassword is String,
+                  clientKeyPasswordPresent: clientKeyPassword != null,
+                  clientKeyPasswordIsString: clientKeyPassword is String,
+                  deploymentTokenPresent: deploymentToken != null,
+                  deploymentTokenIsString: deploymentToken is String,
+                ),
+              ) ??
+              (((apiKey != null && apiKey is! String) ||
+                      (dashboardPassword != null &&
+                          dashboardPassword is! String) ||
+                      (clientKeyPassword != null &&
+                          clientKeyPassword is! String) ||
+                      (deploymentToken != null && deploymentToken is! String))
+                  ? 1
+                  : 0)) ==
+          1) {
         throw const FormatException();
       }
-      if (customHeaders != null && customHeaders is! Map) {
+      if ((_cm(
+                () => rust_cm.cmHeadersTypeInvalidCode(
+                  hasHeaders: customHeaders != null,
+                  isMap: customHeaders is Map,
+                ),
+              ) ??
+              ((customHeaders != null && customHeaders is! Map) ? 1 : 0)) ==
+          1) {
         throw const FormatException();
       }
       final headers = <String, String>{};
@@ -136,11 +193,29 @@ class _ConnectionCredentials {
       final token = (deploymentToken as String?)?.trim();
       return _ConnectionCredentials(
         apiKey: (apiKey as String?) ?? '',
-        dashboardPassword: password == null || password.isEmpty
-            ? null
-            : password,
+        dashboardPassword:
+            (_cm(
+                      () => rust_cm.cmTrimmedSecretPresentCode(
+                        hasValue: password != null,
+                        trimmedEmpty: password?.isEmpty ?? true,
+                      ),
+                    ) ??
+                    ((password != null && password.isNotEmpty) ? 1 : 0)) ==
+                1
+            ? password
+            : null,
         clientKeyPassword: clientKeyPassword as String?,
-        deploymentToken: token == null || token.isEmpty ? null : token,
+        deploymentToken:
+            (_cm(
+                      () => rust_cm.cmTrimmedSecretPresentCode(
+                        hasValue: token != null,
+                        trimmedEmpty: token?.isEmpty ?? true,
+                      ),
+                    ) ??
+                    ((token != null && token.isNotEmpty) ? 1 : 0)) ==
+                1
+            ? token
+            : null,
         customHeaders: headers,
       );
     } catch (_) {
@@ -156,9 +231,29 @@ class _ConnectionCredentials {
 
     return _ConnectionCredentials(
       apiKey: connection.apiKey,
-      dashboardPassword: password == null || password.isEmpty ? null : password,
+      dashboardPassword:
+          (_cm(
+                    () => rust_cm.cmTrimmedSecretPresentCode(
+                      hasValue: password != null,
+                      trimmedEmpty: password?.isEmpty ?? true,
+                    ),
+                  ) ??
+                  ((password != null && password.isNotEmpty) ? 1 : 0)) ==
+              1
+          ? password
+          : null,
       clientKeyPassword: connection.clientCertificate?.privateKeyPassword,
-      deploymentToken: token == null || token.isEmpty ? null : token,
+      deploymentToken:
+          (_cm(
+                    () => rust_cm.cmTrimmedSecretPresentCode(
+                      hasValue: token != null,
+                      trimmedEmpty: token?.isEmpty ?? true,
+                    ),
+                  ) ??
+                  ((token != null && token.isNotEmpty) ? 1 : 0)) ==
+              1
+          ? token
+          : null,
       customHeaders: normalizeRemoteHeaders(connection.customHeaders),
     );
   }
@@ -236,9 +331,19 @@ class ConnectionManager {
     final connections = _connectionsFromMaps(maps);
     final hasLegacyFields = maps.any(
       (map) =>
-          map.containsKey('api_key') ||
-          map.containsKey('dashboard_password') ||
-          _hasLegacyCertificatePassword(map),
+          (_cm(
+                () => rust_cm.cmLegacyFieldsCode(
+                  hasApiKey: map.containsKey('api_key'),
+                  hasDashboardPassword: map.containsKey('dashboard_password'),
+                  hasLegacyCertPassword: _hasLegacyCertificatePassword(map),
+                ),
+              ) ??
+              ((map.containsKey('api_key') ||
+                      map.containsKey('dashboard_password') ||
+                      _hasLegacyCertificatePassword(map))
+                  ? 1
+                  : 0)) ==
+          1,
     );
 
     Future<void> migrateAndHydrate() async {
@@ -265,9 +370,27 @@ class ConnectionManager {
                     ? legacy.apiKey
                     : existing.apiKey,
                 dashboardPassword:
-                    existing.dashboardPassword ?? legacy.dashboardPassword,
+                    (_cm(
+                              () => rust_cm.cmMigrationPickCode(
+                                existingPresent:
+                                    existing.dashboardPassword != null,
+                              ),
+                            ) ??
+                            (existing.dashboardPassword != null ? 1 : 0)) ==
+                        1
+                    ? existing.dashboardPassword
+                    : legacy.dashboardPassword,
                 clientKeyPassword:
-                    existing.clientKeyPassword ?? legacy.clientKeyPassword,
+                    (_cm(
+                              () => rust_cm.cmMigrationPickCode(
+                                existingPresent:
+                                    existing.clientKeyPassword != null,
+                              ),
+                            ) ??
+                            (existing.clientKeyPassword != null ? 1 : 0)) ==
+                        1
+                    ? existing.clientKeyPassword
+                    : legacy.clientKeyPassword,
               ),
             );
           }
@@ -402,7 +525,15 @@ class ConnectionManager {
   /// already protects its metadata projection; do not wait behind an unrelated
   /// held mutation or reload over that transaction's optimistic cache.
   Future<void> refreshMobilePushBinding(String id) {
-    if (_savedListTail != null) return refreshConnectionCredentials(id);
+    if ((_cm(
+              () => rust_cm.cmRefreshPushRouteCode(
+                hasSavedListTail: _savedListTail != null,
+              ),
+            ) ??
+            (_savedListTail != null ? 1 : 0)) ==
+        1) {
+      return refreshConnectionCredentials(id);
+    }
     return _withSavedListTransaction(
       [],
       () => refreshConnectionCredentials(id),
@@ -413,7 +544,11 @@ class ConnectionManager {
   /// model would add defaults absent in older saved lists. Never copy secrets.
   Map<String, dynamic>? mobilePushConsentMetadata(String id) {
     final rows = _readConnectionMaps().where((row) => row['id'] == id).toList();
-    if (rows.length != 1) return null;
+    if ((_cm(() => rust_cm.cmPushMetadataCode(rowCount: rows.length)) ??
+            (rows.length == 1 ? 1 : 0)) !=
+        1) {
+      return null;
+    }
     return Map<String, dynamic>.unmodifiable(
       Map<String, dynamic>.from(rows.single)
         ..remove('api_key')
@@ -437,12 +572,27 @@ class ConnectionManager {
       );
       if (index < 0) throw StateError('Connection not found');
       final previous = list[index];
-      if (settings.enabled) {
-        final reason = TailnetRuntime.unsupportedReason(previous);
-        if (reason != null) throw StateError(reason);
-        if (!TailnetRuntime.instance.nativeSupportPresent) {
-          throw StateError('Embedded Tailscale native support is unavailable');
-        }
+      final tailnetReason = settings.enabled
+          ? TailnetRuntime.unsupportedReason(previous)
+          : null;
+      final tailnetCode =
+          _cm(
+            () => rust_cm.cmTailnetEnableCode(
+              enabled: settings.enabled,
+              hasUnsupportedReason: tailnetReason != null,
+              nativePresent: TailnetRuntime.instance.nativeSupportPresent,
+            ),
+          ) ??
+          (!settings.enabled
+              ? 0
+              : tailnetReason != null
+              ? 1
+              : !TailnetRuntime.instance.nativeSupportPresent
+              ? 2
+              : 0);
+      if (tailnetCode == 1) throw StateError(tailnetReason!);
+      if (tailnetCode == 2) {
+        throw StateError('Embedded Tailscale native support is unavailable');
       }
       final previousRaw = await _tailnetSettings.snapshotForRestore(
         connectionId,
@@ -467,7 +617,9 @@ class ConnectionManager {
             restored = false;
           }
           throw CredentialStorageException(
-            restored
+            (_cm(() => rust_cm.cmRestoredMessageCode(restored: restored)) ??
+                        (restored ? 1 : 0)) ==
+                    1
                 ? 'Embedded Tailscale settings could not be saved safely.'
                 : 'Embedded Tailscale settings failed and rollback was incomplete.',
           );
@@ -494,7 +646,16 @@ class ConnectionManager {
     // runtime identity.
     final ordered = [
       for (final c in incoming)
-        if (!c.isLocalDevice && c.id != localDeviceConnectionId)
+        if ((_cm(
+                  () => rust_cm.cmImportKeepCode(
+                    isLocalDevice: c.isLocalDevice,
+                    idIsLocalDevice: c.id == localDeviceConnectionId,
+                  ),
+                ) ??
+                ((!c.isLocalDevice && c.id != localDeviceConnectionId)
+                    ? 1
+                    : 0)) ==
+            1)
           c.copyWith(fleetReconnect: false, tailnetEnabled: false),
     ];
     return _withSavedListTransaction(ordered.map((c) => c.id), () async {
@@ -509,7 +670,17 @@ class ConnectionManager {
         removed.addAll(
           current.where(
             (connection) =>
-                !connection.isLocalDevice && !keep.contains(connection.id),
+                (_cm(
+                      () => rust_cm.cmImportRemovedCode(
+                        isLocalDevice: connection.isLocalDevice,
+                        inKeepSet: keep.contains(connection.id),
+                      ),
+                    ) ??
+                    ((!connection.isLocalDevice &&
+                            !keep.contains(connection.id))
+                        ? 1
+                        : 0)) ==
+                1,
           ),
         );
         next = <SavedConnection>[...ordered, ...preservedLocal];
@@ -599,7 +770,9 @@ class ConnectionManager {
               }
             }
             throw CredentialStorageException(
-              restored
+              (_cm(() => rust_cm.cmRestoredMessageCode(restored: restored)) ??
+                          (restored ? 1 : 0)) ==
+                      1
                   ? 'Connection import could not be saved safely. Previous configuration was preserved.'
                   : 'Connection import failed and the previous configuration could not be fully restored. Retry after checking secure storage.',
             );
@@ -630,9 +803,18 @@ class ConnectionManager {
     final normalized = SavedConnection.normalizeHostAndPort(host, port);
     final profile = gatewayProfile?.trim();
     final deploymentTokenValue =
-        deploymentToken == null || deploymentToken.trim().isEmpty
-        ? null
-        : deploymentToken.trim();
+        (_cm(
+                  () => rust_cm.cmTrimmedSecretPresentCode(
+                    hasValue: deploymentToken != null,
+                    trimmedEmpty: deploymentToken?.trim().isEmpty ?? true,
+                  ),
+                ) ??
+                ((deploymentToken != null && deploymentToken.trim().isNotEmpty)
+                    ? 1
+                    : 0)) ==
+            1
+        ? deploymentToken!.trim()
+        : null;
     final headers = normalizeRemoteHeaders(customHeaders);
     final conn = SavedConnection(
       id: _uuid.v4(),
@@ -648,7 +830,7 @@ class ConnectionManager {
       dashboardPortOverride: dashboardPort,
       dashboardUsername: dashboardUsername,
       dashboardPassword: dashboardPassword,
-      gatewayProfile: profile == null || profile.isEmpty ? null : profile,
+      gatewayProfile: _optionalTrimmed(profile),
       clientCertificate: clientCertificate,
       deploymentToken: deploymentTokenValue,
       customHeaders: headers,
@@ -693,7 +875,13 @@ class ConnectionManager {
     bool clearDeploymentToken = false,
     bool clearCustomHeaders = false,
   }) async {
-    if (signInMethod == SavedConnection.localDeviceSignInMethod) {
+    if ((_cm(
+              () => rust_cm.cmSingleLoginRejectCode(signInMethod: signInMethod),
+            ) ??
+            (signInMethod == SavedConnection.localDeviceSignInMethod
+                ? 1
+                : 0)) ==
+        1) {
       throw ArgumentError(
         'Use saveLocalDeviceConnection for native on-device Hermes accounts.',
       );
@@ -713,28 +901,66 @@ class ConnectionManager {
       final user = username?.trim();
       final pass = password?.trim();
       final cleanToken = deploymentToken?.trim();
-      final resolvedHeaders = clearCustomHeaders
-          ? const <String, String>{}
-          : (customHeaders.isNotEmpty
-                ? normalizeRemoteHeaders(customHeaders)
-                : (existingIndex >= 0
-                      ? current[existingIndex].customHeaders
-                      : const <String, String>{}));
-      final resolvedToken =
-          signInMethod == 'token' && cleanToken != null && cleanToken.isNotEmpty
-          ? cleanToken
-          : (clearDeploymentToken || signInMethod != 'token'
-                ? null
-                : (existingIndex >= 0
-                      ? current[existingIndex].deploymentToken
-                      : null));
+      final resolvedHeadersCode =
+          _cm(
+            () => rust_cm.cmResolvedHeadersRouteCode(
+              clearHeaders: clearCustomHeaders,
+              hasNewHeaders: customHeaders.isNotEmpty,
+              hasExisting: existingIndex >= 0,
+            ),
+          ) ??
+          (clearCustomHeaders
+              ? 0
+              : customHeaders.isNotEmpty
+              ? 1
+              : existingIndex >= 0
+              ? 2
+              : 3);
+      final resolvedHeaders = switch (resolvedHeadersCode) {
+        1 => normalizeRemoteHeaders(customHeaders),
+        2 => current[existingIndex].customHeaders,
+        _ => const <String, String>{},
+      };
+      final resolvedTokenCode =
+          _cm(
+            () => rust_cm.cmResolvedTokenRouteCode(
+              isTokenMethod: signInMethod == 'token',
+              hasCleanToken: cleanToken != null && cleanToken.isNotEmpty,
+              clearToken: clearDeploymentToken,
+              hasExisting: existingIndex >= 0,
+            ),
+          ) ??
+          (signInMethod == 'token' &&
+                  cleanToken != null &&
+                  cleanToken.isNotEmpty
+              ? 0
+              : (clearDeploymentToken || signInMethod != 'token')
+              ? 1
+              : existingIndex >= 0
+              ? 2
+              : 1);
+      final resolvedToken = switch (resolvedTokenCode) {
+        0 => cleanToken,
+        2 => current[existingIndex].deploymentToken,
+        _ => null,
+      };
       final base = SavedConnection(
         id: existingIndex >= 0 ? current[existingIndex].id : _uuid.v4(),
-        label: (label?.trim().isNotEmpty ?? false)
-            ? label!.trim()
-            : existingIndex >= 0
-            ? current[existingIndex].label
-            : url.host,
+        label: switch (_cm(
+              () => rust_cm.cmLabelRouteCode(
+                hasLabel: label?.trim().isNotEmpty ?? false,
+                hasExisting: existingIndex >= 0,
+              ),
+            ) ??
+            ((label?.trim().isNotEmpty ?? false)
+                ? 0
+                : existingIndex >= 0
+                ? 1
+                : 2)) {
+          0 => label!.trim(),
+          1 => current[existingIndex].label,
+          _ => url.host,
+        },
         host: url.host,
         port: url.port,
         apiKey: '',
@@ -743,16 +969,36 @@ class ConnectionManager {
         desktopGatewayUrl: url.value,
         dashboardPortOverride: url.port,
         dashboardUsername:
-            signInMethod == 'password' && user != null && user.isNotEmpty
+            (_cm(
+                      () => rust_cm.cmSigninFieldCode(
+                        signInMethod: signInMethod,
+                        fieldPresent: user != null && user.isNotEmpty,
+                      ),
+                    ) ??
+                    ((signInMethod == 'password' &&
+                            user != null &&
+                            user.isNotEmpty)
+                        ? 1
+                        : 0)) ==
+                1
             ? user
             : null,
         dashboardPassword:
-            signInMethod == 'password' && pass != null && pass.isNotEmpty
+            (_cm(
+                      () => rust_cm.cmSigninFieldCode(
+                        signInMethod: signInMethod,
+                        fieldPresent: pass != null && pass.isNotEmpty,
+                      ),
+                    ) ??
+                    ((signInMethod == 'password' &&
+                            pass != null &&
+                            pass.isNotEmpty)
+                        ? 1
+                        : 0)) ==
+                1
             ? pass
             : null,
-        gatewayProfile: cleanProfile == null || cleanProfile.isEmpty
-            ? null
-            : cleanProfile,
+        gatewayProfile: _optionalTrimmed(cleanProfile),
         clientCertificate: clearClientCertificate
             ? null
             : clientCertificate ??
@@ -764,18 +1010,34 @@ class ConnectionManager {
         deploymentToken: resolvedToken,
         customHeaders: resolvedHeaders,
         // Keep Cloud exclusions across a later manual login to the same URL.
-        fleetKind:
-            existingIndex >= 0 && current[existingIndex].fleetKind == 'cloud'
-            ? 'cloud'
-            : fleetKind ??
-                  (existingIndex >= 0
-                      ? current[existingIndex].fleetKind
-                      : null),
+        fleetKind: switch (_cm(
+              () => rust_cm.cmFleetKindRouteCode(
+                hasExisting: existingIndex >= 0,
+                existingIsCloud:
+                    existingIndex >= 0 &&
+                    current[existingIndex].fleetKind == 'cloud',
+                hasFleetKind: fleetKind != null,
+              ),
+            ) ??
+            ((existingIndex >= 0 && current[existingIndex].fleetKind == 'cloud')
+                ? 0
+                : fleetKind != null
+                ? 1
+                : existingIndex >= 0
+                ? 2
+                : 3)) {
+          0 => 'cloud',
+          1 => fleetKind,
+          2 => current[existingIndex].fleetKind,
+          _ => null,
+        },
       );
       final previousCredentials = existingIndex >= 0
           ? _ConnectionCredentials.fromConnection(current[existingIndex])
           : const _ConnectionCredentials(apiKey: '', dashboardPassword: null);
-      if (existingIndex >= 0) {
+      if ((_cm(() => rust_cm.cmFoundCode(index: existingIndex)) ??
+              (existingIndex >= 0 ? 1 : 0)) ==
+          1) {
         current[existingIndex] = base;
       } else {
         current.insert(0, base);
@@ -804,11 +1066,20 @@ class ConnectionManager {
     String label = 'This device (Local Hermes)',
     bool Function()? isCurrent,
   }) async {
-    if (port <= 0 || port > 65535) {
+    if ((_cm(() => rust_cm.cmLocalPortInvalidCode(port: port)) ??
+            ((port <= 0 || port > 65535) ? 1 : 0)) ==
+        1) {
       throw ArgumentError.value(port, 'port', 'Must be a valid TCP port');
     }
     final cleanToken = sessionToken.trim();
-    if (cleanToken.isEmpty) {
+    if ((_cm(
+              () => rust_cm.cmTrimmedSecretPresentCode(
+                hasValue: true,
+                trimmedEmpty: cleanToken.isEmpty,
+              ),
+            ) ??
+            (cleanToken.isNotEmpty ? 1 : 0)) !=
+        1) {
       throw ArgumentError.value(
         sessionToken,
         'sessionToken',
@@ -823,9 +1094,23 @@ class ConnectionManager {
         (c) => c.isLocalDevice || c.id == localDeviceConnectionId,
       );
       final existing = existingIndex >= 0 ? current[existingIndex] : null;
-      final cleanLabel = label.trim().isEmpty
-          ? (existing?.label ?? 'This device (Local Hermes)')
-          : label.trim();
+      final localLabelCode = _cm(
+        () => rust_cm.cmLocalLabelCode(
+          label: label,
+          hasExisting: existing != null,
+        ),
+      );
+      final cleanLabel = switch ((localLabelCode == null || localLabelCode < 0)
+          ? (label.trim().isNotEmpty
+                ? 0
+                : existing != null
+                ? 1
+                : 2)
+          : localLabelCode) {
+        0 => label.trim(),
+        1 => existing!.label,
+        _ => 'This device (Local Hermes)',
+      };
       final next = SavedConnection(
         id: existing?.id ?? localDeviceConnectionId,
         label: cleanLabel,
@@ -842,7 +1127,9 @@ class ConnectionManager {
       final previousCredentials = existing != null
           ? _ConnectionCredentials.fromConnection(existing)
           : const _ConnectionCredentials(apiKey: '', dashboardPassword: null);
-      if (existingIndex >= 0) {
+      if ((_cm(() => rust_cm.cmFoundCode(index: existingIndex)) ??
+              (existingIndex >= 0 ? 1 : 0)) ==
+          1) {
         current[existingIndex] = next;
       } else {
         current.insert(0, next);
@@ -893,10 +1180,21 @@ class ConnectionManager {
     final previousConnections = List<SavedConnection>.of(current);
 
     final normalized = SavedConnection.normalizeHostAndPort(host, port);
-    if (current[idx].tailnetEnabled &&
-        (current[idx].host != normalized.host ||
-            current[idx].port != normalized.port ||
-            current[idx].useHttps != normalized.useHttps)) {
+    if ((_cm(
+              () => rust_cm.cmTailnetOriginChangeCode(
+                tailnetEnabled: current[idx].tailnetEnabled,
+                hostSame: current[idx].host == normalized.host,
+                portSame: current[idx].port == normalized.port,
+                httpsSame: current[idx].useHttps == normalized.useHttps,
+              ),
+            ) ??
+            ((current[idx].tailnetEnabled &&
+                    (current[idx].host != normalized.host ||
+                        current[idx].port != normalized.port ||
+                        current[idx].useHttps != normalized.useHttps))
+                ? 1
+                : 0)) ==
+        1) {
       throw StateError(
         'Disable embedded Tailscale before changing the gateway origin',
       );
@@ -918,30 +1216,102 @@ class ConnectionManager {
       port: normalized.port,
       apiKey: apiKey,
       useHttps: normalized.useHttps,
-      gatewayPrefix: gateway == null || gateway.isEmpty ? null : gateway,
-      clearGatewayPrefix: gateway != null && gateway.isEmpty,
-      dashboardPrefix: dashboard == null || dashboard.isEmpty
-          ? null
-          : dashboard,
-      clearDashboardPrefix: dashboard != null && dashboard.isEmpty,
+      gatewayPrefix: _optionalTrimmed(gateway),
+      clearGatewayPrefix:
+          (_cm(
+                () => rust_cm.cmClearFieldCode(
+                  hasValue: gateway != null,
+                  trimmedEmpty: gateway?.isEmpty ?? false,
+                ),
+              ) ??
+              ((gateway != null && gateway.isEmpty) ? 1 : 0)) ==
+          1,
+      dashboardPrefix: _optionalTrimmed(dashboard),
+      clearDashboardPrefix:
+          (_cm(
+                () => rust_cm.cmClearFieldCode(
+                  hasValue: dashboard != null,
+                  trimmedEmpty: dashboard?.isEmpty ?? false,
+                ),
+              ) ??
+              ((dashboard != null && dashboard.isEmpty) ? 1 : 0)) ==
+          1,
       dashboardProxied: dashboardProxied,
-      desktopGatewayUrl: desktopGateway == null || desktopGateway.isEmpty
-          ? null
-          : desktopGateway,
-      clearDesktopGatewayUrl: desktopGateway != null && desktopGateway.isEmpty,
+      desktopGatewayUrl: _optionalTrimmed(desktopGateway),
+      clearDesktopGatewayUrl:
+          (_cm(
+                () => rust_cm.cmClearFieldCode(
+                  hasValue: desktopGateway != null,
+                  trimmedEmpty: desktopGateway?.isEmpty ?? false,
+                ),
+              ) ??
+              ((desktopGateway != null && desktopGateway.isEmpty) ? 1 : 0)) ==
+          1,
       dashboardPortOverride: dashboardPort,
       clearDashboardPort: dashboardPort == null,
-      dashboardUsername: dashUser == null || dashUser.isEmpty ? null : dashUser,
-      clearDashboardUsername: dashUser != null && dashUser.isEmpty,
-      dashboardPassword: dashPass == null || dashPass.isEmpty ? null : dashPass,
-      clearDashboardPassword: dashPass != null && dashPass.isEmpty,
-      gatewayProfile: profile == null || profile.isEmpty ? null : profile,
-      clearGatewayProfile: profile != null && profile.isEmpty,
+      dashboardUsername: _optionalTrimmed(dashUser),
+      clearDashboardUsername:
+          (_cm(
+                () => rust_cm.cmClearFieldCode(
+                  hasValue: dashUser != null,
+                  trimmedEmpty: dashUser?.isEmpty ?? false,
+                ),
+              ) ??
+              ((dashUser != null && dashUser.isEmpty) ? 1 : 0)) ==
+          1,
+      dashboardPassword:
+          (_cm(
+                    () => rust_cm.cmTrimmedSecretPresentCode(
+                      hasValue: dashPass != null,
+                      trimmedEmpty: dashPass?.isEmpty ?? true,
+                    ),
+                  ) ??
+                  ((dashPass != null && dashPass.isNotEmpty) ? 1 : 0)) ==
+              1
+          ? dashPass
+          : null,
+      clearDashboardPassword:
+          (_cm(
+                () => rust_cm.cmClearFieldCode(
+                  hasValue: dashPass != null,
+                  trimmedEmpty: dashPass?.isEmpty ?? false,
+                ),
+              ) ??
+              ((dashPass != null && dashPass.isEmpty) ? 1 : 0)) ==
+          1,
+      gatewayProfile: _optionalTrimmed(profile),
+      clearGatewayProfile:
+          (_cm(
+                () => rust_cm.cmClearFieldCode(
+                  hasValue: profile != null,
+                  trimmedEmpty: profile?.isEmpty ?? false,
+                ),
+              ) ??
+              ((profile != null && profile.isEmpty) ? 1 : 0)) ==
+          1,
       clientCertificate: clientCertificate,
       clearClientCertificate: clearClientCertificate,
-      deploymentToken: hasToken ? token : null,
+      deploymentToken:
+          (_cm(
+                    () => rust_cm.cmTrimmedSecretPresentCode(
+                      hasValue: token != null,
+                      trimmedEmpty: token?.isEmpty ?? true,
+                    ),
+                  ) ??
+                  (hasToken ? 1 : 0)) ==
+              1
+          ? token
+          : null,
       clearDeploymentToken:
-          clearDeploymentToken || (token != null && token.isEmpty),
+          clearDeploymentToken ||
+          (_cm(
+                    () => rust_cm.cmClearFieldCode(
+                      hasValue: token != null,
+                      trimmedEmpty: token?.isEmpty ?? false,
+                    ),
+                  ) ??
+                  ((token != null && token.isEmpty) ? 1 : 0)) ==
+              1,
       customHeaders: headers,
       clearCustomHeaders: clearCustomHeaders || headers.isEmpty,
     );
@@ -978,19 +1348,59 @@ class ConnectionManager {
     final dashboard = dashboardPrefix?.trim();
     current[idx] = current[idx].copyWith(
       fleetReconnect: false,
-      gatewayPrefix: gateway == null || gateway.isEmpty ? null : gateway,
-      clearGatewayPrefix: gateway != null && gateway.isEmpty,
-      dashboardPrefix: dashboard == null || dashboard.isEmpty
-          ? null
-          : dashboard,
-      clearDashboardPrefix: dashboard != null && dashboard.isEmpty,
+      gatewayPrefix: _optionalTrimmed(gateway),
+      clearGatewayPrefix:
+          (_cm(
+                () => rust_cm.cmClearFieldCode(
+                  hasValue: gateway != null,
+                  trimmedEmpty: gateway?.isEmpty ?? false,
+                ),
+              ) ??
+              ((gateway != null && gateway.isEmpty) ? 1 : 0)) ==
+          1,
+      dashboardPrefix: _optionalTrimmed(dashboard),
+      clearDashboardPrefix:
+          (_cm(
+                () => rust_cm.cmClearFieldCode(
+                  hasValue: dashboard != null,
+                  trimmedEmpty: dashboard?.isEmpty ?? false,
+                ),
+              ) ??
+              ((dashboard != null && dashboard.isEmpty) ? 1 : 0)) ==
+          1,
       dashboardProxied: dashboardProxied,
       dashboardPortOverride: dashboardPort,
       clearDashboardPort: dashboardPort == null,
-      dashboardUsername: u.isEmpty ? null : u,
-      clearDashboardUsername: u.isEmpty,
-      dashboardPassword: p.isEmpty ? null : p,
-      clearDashboardPassword: p.isEmpty,
+      dashboardUsername: _optionalTrimmed(u),
+      clearDashboardUsername:
+          (_cm(
+                () => rust_cm.cmClearFieldCode(
+                  hasValue: true,
+                  trimmedEmpty: u.isEmpty,
+                ),
+              ) ??
+              (u.isEmpty ? 1 : 0)) ==
+          1,
+      dashboardPassword:
+          (_cm(
+                    () => rust_cm.cmTrimmedSecretPresentCode(
+                      hasValue: true,
+                      trimmedEmpty: p.isEmpty,
+                    ),
+                  ) ??
+                  (p.isNotEmpty ? 1 : 0)) ==
+              1
+          ? p
+          : null,
+      clearDashboardPassword:
+          (_cm(
+                () => rust_cm.cmClearFieldCode(
+                  hasValue: true,
+                  trimmedEmpty: p.isEmpty,
+                ),
+              ) ??
+              (p.isEmpty ? 1 : 0)) ==
+          1,
     );
     await _commitCredentialAndMetadata(
       connectionId: connId,
@@ -1036,7 +1446,17 @@ class ConnectionManager {
     SavedConnection? current,
   }) async {
     final normalized = normalizeServerProfile(gatewayProfile);
-    if (normalized != null && !isValidServerProfileName(normalized)) {
+    if ((_cm(
+              () => rust_cm.cmProfileInvalidCode(
+                hasNormalized: normalized != null,
+                isValid:
+                    normalized != null && isValidServerProfileName(normalized),
+              ),
+            ) ??
+            ((normalized != null && !isValidServerProfileName(normalized))
+                ? 1
+                : 0)) ==
+        1) {
       throw ArgumentError.value(
         gatewayProfile,
         'gatewayProfile',
@@ -1060,8 +1480,15 @@ class ConnectionManager {
       );
       list[idx] = nextMeta;
       await _saveAll(list);
-      if (current != null && current.id == connId) {
-        updated = current.copyWith(
+      if ((_cm(
+                () => rust_cm.cmGatewayProfileRouteCode(
+                  hasCurrent: current != null,
+                  currentIdMatches: current?.id == connId,
+                ),
+              ) ??
+              ((current != null && current.id == connId) ? 1 : 0)) ==
+          1) {
+        updated = current!.copyWith(
           gatewayProfile: normalized,
           clearGatewayProfile: normalized == null,
         );
@@ -1107,9 +1534,18 @@ class ConnectionManager {
         // unless another saved connection still uses the same dashboard.
         final removed = previousConnections[index];
         final url = removed.singleLoginUrl;
-        if (url != null && !current.any((c) => c.singleLoginUrl == url)) {
+        if ((_cm(
+                  () => rust_cm.cmForgetSigninCode(
+                    hasUrl: url != null,
+                    stillUsed: current.any((c) => c.singleLoginUrl == url),
+                  ),
+                ) ??
+                ((url != null && !current.any((c) => c.singleLoginUrl == url))
+                    ? 1
+                    : 0)) ==
+            1) {
           try {
-            await HermesSignInVault.instance.setSession(url, null);
+            await HermesSignInVault.instance.setSession(url!, null);
           } catch (_) {
             // The connection is gone either way; stale tokens are harmless.
           }
@@ -1130,13 +1566,30 @@ class ConnectionManager {
       for (final raw in previous.whereType<String>()) {
         try {
           final row = jsonDecode(raw);
-          if (row is Map && row['client_certificate'] is Map) {
+          final rowCode =
+              _cm(
+                () => rust_cm.cmResetRowCode(
+                  isMap: row is Map,
+                  hasCertificateMap:
+                      row is Map && row['client_certificate'] is Map,
+                  idIsString: row is Map && row['id'] is String,
+                  idNonEmpty:
+                      row is Map &&
+                      row['id'] is String &&
+                      (row['id'] as String).isNotEmpty,
+                ),
+              ) ??
+              ((row is Map && row['client_certificate'] is Map ? 1 : 0) |
+                  (row is Map &&
+                          row['id'] is String &&
+                          (row['id'] as String).isNotEmpty
+                      ? 2
+                      : 0));
+          if (rowCode & 1 != 0) {
             hadCertificate = true;
           }
-          if (row is Map &&
-              row['id'] is String &&
-              (row['id'] as String).isNotEmpty) {
-            ids.add(row['id'] as String);
+          if (rowCode & 2 != 0) {
+            ids.add((row as Map)['id'] as String);
           }
         } catch (_) {
           // The sealed native binding may still identify the affected account.
@@ -1149,7 +1602,16 @@ class ConnectionManager {
           'snapshot',
         );
         final bound = state?['connection'];
-        if (bound is String && bound.isNotEmpty) ids.add(bound);
+        if ((_cm(
+                  () => rust_cm.cmBoundPushCode(
+                    boundIsString: bound is String,
+                    boundNonEmpty: bound is String && bound.isNotEmpty,
+                  ),
+                ) ??
+                ((bound is String && bound.isNotEmpty) ? 1 : 0)) ==
+            1) {
+          ids.add(bound as String);
+        }
       } catch (_) {
         throw const CredentialStorageException(
           'Native push consent could not be read safely. Retry the connection reset.',
@@ -1204,7 +1666,9 @@ class ConnectionManager {
         // Provider exceptions can contain credentials. Report only the verified
         // rollback disposition, never the original exception or raw bundle.
         throw CredentialStorageException(
-          restored
+          (_cm(() => rust_cm.cmRestoredMessageCode(restored: restored)) ??
+                      (restored ? 1 : 0)) ==
+                  1
               ? 'Saved connections could not be reset safely. Previous configuration was preserved.'
               : 'Connection reset failed and the previous configuration could not be fully restored. Retry after checking secure storage.',
         );
@@ -1467,8 +1931,17 @@ class ConnectionManager {
   ) async {
     final beforeDirs = _certificateDirectories(before);
     final afterDirs = _certificateDirectories(after);
-    if (beforeDirs.length == afterDirs.length &&
-        beforeDirs.containsAll(afterDirs)) {
+    if ((_cm(
+              () => rust_cm.cmCertDirsChangedCode(
+                sameLength: beforeDirs.length == afterDirs.length,
+                containsAll: beforeDirs.containsAll(afterDirs),
+              ),
+            ) ??
+            ((beforeDirs.length == afterDirs.length &&
+                    beforeDirs.containsAll(afterDirs))
+                ? 0
+                : 1)) !=
+        1) {
       return;
     }
     try {
@@ -1490,8 +1963,19 @@ class ConnectionManager {
 
   static bool _hasLegacyCertificatePassword(Map<String, dynamic> map) {
     final certificate = map['client_certificate'];
-    if (certificate is! Map) return false;
-    return certificate.containsKey('private_key_password');
+    return (_cm(
+              () => rust_cm.cmLegacyCertPasswordCode(
+                certificateIsMap: certificate is Map,
+                hasKey:
+                    certificate is Map &&
+                    certificate.containsKey('private_key_password'),
+              ),
+            ) ??
+            ((certificate is Map &&
+                    certificate.containsKey('private_key_password'))
+                ? 1
+                : 0)) ==
+        1;
   }
 
   Future<void> _writeAndVerifyCredentials(
@@ -1499,7 +1983,15 @@ class ConnectionManager {
     _ConnectionCredentials credentials,
   ) => _writeAndVerifyEncodedCredentials(
     connectionId,
-    credentials.isEmpty ? null : credentials.encode(),
+    (_cm(
+                  () => rust_cm.cmWriteCredentialsRouteCode(
+                    isEmpty: credentials.isEmpty,
+                  ),
+                ) ??
+                (credentials.isEmpty ? 1 : 0)) ==
+            1
+        ? null
+        : credentials.encode(),
   );
 
   Future<void> _writeAndVerifyEncodedCredentials(
@@ -1510,7 +2002,11 @@ class ConnectionManager {
     if (encoded == null) {
       await _credentialStore.delete(key);
       final readBack = await _credentialStore.read(key);
-      if (readBack != null) {
+      if ((_cm(
+                () => rust_cm.cmVerifyClearCode(hasReadBack: readBack != null),
+              ) ??
+              (readBack != null ? 1 : 0)) ==
+          1) {
         throw const CredentialStorageException(
           'Connection credentials could not be cleared safely.',
         );
@@ -1520,7 +2016,13 @@ class ConnectionManager {
 
     await _credentialStore.write(key, encoded);
     final readBack = await _credentialStore.read(key);
-    if (readBack != encoded) {
+    if ((_cm(
+              () => rust_cm.cmVerifyWriteCode(
+                readBackMatches: readBack == encoded,
+              ),
+            ) ??
+            (readBack != encoded ? 1 : 0)) ==
+        1) {
       throw const CredentialStorageException(
         'Connection credentials could not be verified safely.',
       );
@@ -1598,20 +2100,33 @@ class ApiHealthCheckResult {
     : this._(isHealthy: false, endpoint: endpoint);
 
   String userMessage({required bool apiKeyProvided}) {
-    if (isHealthy) return '';
-    if (statusCode == 401 || statusCode == 403) {
-      return apiKeyProvided
-          ? 'API key was rejected by $endpoint (HTTP $statusCode).'
-          : 'Server requires an API key. Enter your API_SERVER_KEY.';
-    }
-    if (statusCode == 404) {
-      return 'Gateway endpoint $endpoint returned HTTP 404. Check the Gateway '
-          'path prefix and reverse-proxy routes.';
-    }
-    if (statusCode case final code?) {
-      return 'Gateway endpoint $endpoint returned HTTP $code.';
-    }
-    return 'Cannot reach Gateway endpoint $endpoint.';
+    final code =
+        _cm(
+          () => rust_cm.cmHealthMessageCode(
+            isHealthy: isHealthy,
+            statusCode: statusCode,
+            apiKeyProvided: apiKeyProvided,
+          ),
+        ) ??
+        (isHealthy
+            ? 0
+            : (statusCode == 401 || statusCode == 403)
+            ? (apiKeyProvided ? 1 : 2)
+            : statusCode == 404
+            ? 3
+            : statusCode != null
+            ? 4
+            : 5);
+    return switch (code) {
+      0 => '',
+      1 => 'API key was rejected by $endpoint (HTTP $statusCode).',
+      2 => 'Server requires an API key. Enter your API_SERVER_KEY.',
+      3 =>
+        'Gateway endpoint $endpoint returned HTTP 404. Check the Gateway '
+            'path prefix and reverse-proxy routes.',
+      4 => 'Gateway endpoint $endpoint returned HTTP $statusCode.',
+      _ => 'Cannot reach Gateway endpoint $endpoint.',
+    };
   }
 }
 
@@ -1734,7 +2249,9 @@ class ApiClient {
       },
     );
     final res = await _http.get(uri, headers: _headers).timeout(timeout);
-    if (res.statusCode != 200) {
+    if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode)) ??
+            (res.statusCode == 200 ? 1 : 0)) !=
+        1) {
       throw Exception('HTTP ${res.statusCode}: ${res.body}');
     }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
@@ -1787,14 +2304,28 @@ class ApiClient {
               )
               .toList()
             ..sort((a, b) => b.lastActive.compareTo(a.lastActive));
-      if (continuations.isNotEmpty) return continuations.first;
+      if ((_cm(() => rust_cm.cmContinuationCode(count: continuations.length)) ??
+              (continuations.isNotEmpty ? 1 : 0)) ==
+          1) {
+        return continuations.first;
+      }
       var newRows = 0;
       for (final session in result.sessions) {
         if (seen.add(session.id)) newRows++;
         if (session.id == sessionId) {
           exact = session;
-          if (session.lineageRootId != null &&
-              session.lineageRootId != sessionId) {
+          if ((_cm(
+                    () => rust_cm.cmExactReturnCode(
+                      idMatches: session.id == sessionId,
+                      hasLineageRoot: session.lineageRootId != null,
+                      lineageMatches: session.lineageRootId == sessionId,
+                    ),
+                  ) ??
+                  ((session.lineageRootId != null &&
+                          session.lineageRootId != sessionId)
+                      ? 1
+                      : 0)) ==
+              1) {
             return session;
           }
         }
@@ -1803,9 +2334,28 @@ class ApiClient {
       // Keep it as fallback, not proof that the continuation does not exist.
       // A short page/has_more=false is not proof either; use the pin bound.
       final pins = result.sessions.where((session) => session.pinned).length;
-      if (pins > pinBound) pinBound = pins;
-      zeroNewPages = newRows == 0 ? zeroNewPages + 1 : 0;
-      if (zeroNewPages >= (pinBound == 0 ? 1 : pinBound ~/ pageSize + 1)) {
+      pinBound =
+          _cm(() => rust_cm.cmPinBound(pins: pins, pinBound: pinBound)) ??
+          (pins > pinBound ? pins : pinBound);
+      zeroNewPages =
+          _cm(
+            () => rust_cm.cmZeroNewPages(
+              newRows: newRows,
+              zeroNewPages: zeroNewPages,
+            ),
+          ) ??
+          (newRows == 0 ? zeroNewPages + 1 : 0);
+      if ((_cm(
+                () => rust_cm.cmLookupDoneCode(
+                  zeroNewPages: zeroNewPages,
+                  pinBound: pinBound,
+                  pageSize: pageSize,
+                ),
+              ) ??
+              ((zeroNewPages >= (pinBound == 0 ? 1 : pinBound ~/ pageSize + 1))
+                  ? 1
+                  : 0)) ==
+          1) {
         return exact;
       }
       offset += pageSize;
@@ -1822,10 +2372,24 @@ class ApiClient {
     final res = await _http
         .get(Uri.parse('$baseUrl/api/sessions/$encodedId'), headers: _headers)
         .timeout(requestTimeout);
-    if (res.statusCode == 404 && _errorCode(res.body) == 'session_not_found') {
+    if ((_cm(
+              () => rust_cm.cmSessionNotFoundCode(
+                statusCode: res.statusCode,
+                errorCode: _errorCode(res.body),
+              ),
+            ) ??
+            ((res.statusCode == 404 &&
+                    _errorCode(res.body) == 'session_not_found')
+                ? 1
+                : 0)) ==
+        1) {
       throw SessionNotFoundException(sessionId);
     }
-    if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+    if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode)) ??
+            (res.statusCode == 200 ? 1 : 0)) !=
+        1) {
+      throw Exception('HTTP ${res.statusCode}');
+    }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     final session = data['session'];
     if (session is! Map) {
@@ -1853,7 +2417,10 @@ class ApiClient {
     required String title,
   }) async {
     final trimmed = title.trim();
-    if (trimmed.isEmpty) {
+    final titleBlankCode = _cm(() => rust_cm.cmBlankCode(value: title));
+    if ((titleBlankCode == null || titleBlankCode < 0)
+        ? trimmed.isEmpty
+        : titleBlankCode == 1) {
       throw ArgumentError.value(title, 'title', 'must not be blank');
     }
     final encodedId = Uri.encodeComponent(sessionId);
@@ -1864,15 +2431,35 @@ class ApiClient {
           body: jsonEncode({'title': trimmed}),
         )
         .timeout(requestTimeout);
-    if (response.statusCode < 200 || response.statusCode >= 300) {
+    if ((_cm(
+              () => rust_cm.cmHttpSuccessCode(statusCode: response.statusCode),
+            ) ??
+            ((response.statusCode >= 200 && response.statusCode < 300)
+                ? 1
+                : 0)) !=
+        1) {
       throw Exception('HTTP ${response.statusCode}: ${response.body}');
     }
     final data = jsonDecode(response.body);
     final saved = data is Map ? data['session'] : null;
-    if (saved is! Map ||
-        saved['id'] != sessionId ||
-        saved['title'] is! String ||
-        (saved['title'] as String).trim().isEmpty) {
+    if ((_cm(
+              () => rust_cm.cmRenameSavedInvalidCode(
+                savedIsMap: saved is Map,
+                idMatches: saved is Map && saved['id'] == sessionId,
+                titleIsString: saved is Map && saved['title'] is String,
+                titleTrimmedEmpty:
+                    saved is Map &&
+                    saved['title'] is String &&
+                    (saved['title'] as String).trim().isEmpty,
+              ),
+            ) ??
+            ((saved is! Map ||
+                    saved['id'] != sessionId ||
+                    saved['title'] is! String ||
+                    (saved['title'] as String).trim().isEmpty)
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Gateway returned no saved session title');
     }
     return saved['title'] as String;
@@ -1895,10 +2482,21 @@ class ApiClient {
     required bool archived,
     bool clearPin = false,
   }) async {
-    if (sessionId.trim().isEmpty) {
+    final archiveBlankCode = _cm(() => rust_cm.cmBlankCode(value: sessionId));
+    if ((archiveBlankCode == null || archiveBlankCode < 0)
+        ? sessionId.trim().isEmpty
+        : archiveBlankCode == 1) {
       throw ArgumentError.value(sessionId, 'sessionId', 'must not be blank');
     }
-    var unpin = archived && clearPin;
+    var unpin =
+        (_cm(
+              () => rust_cm.cmArchiveUnpinCode(
+                archived: archived,
+                clearPin: clearPin,
+              ),
+            ) ??
+            ((archived && clearPin) ? 1 : 0)) ==
+        1;
     final encodedId = Uri.encodeComponent(sessionId);
     final response = await _http
         .patch(
@@ -1907,20 +2505,46 @@ class ApiClient {
           body: jsonEncode({'archived': archived, if (unpin) 'pinned': false}),
         )
         .timeout(requestTimeout);
-    if (response.statusCode < 200 || response.statusCode >= 300) {
+    if ((_cm(
+              () => rust_cm.cmHttpSuccessCode(statusCode: response.statusCode),
+            ) ??
+            ((response.statusCode >= 200 && response.statusCode < 300)
+                ? 1
+                : 0)) !=
+        1) {
       throw Exception('HTTP ${response.statusCode}: ${response.body}');
     }
     final data = jsonDecode(response.body);
     final saved = data is Map ? data['session'] : null;
-    if (saved is! Map ||
-        saved['id'] != sessionId ||
-        saved['archived'] != archived ||
-        (unpin && saved['pinned'] != false)) {
+    if ((_cm(
+              () => rust_cm.cmArchiveSavedInvalidCode(
+                savedIsMap: saved is Map,
+                idMatches: saved is Map && saved['id'] == sessionId,
+                archivedMatches: saved is Map && saved['archived'] == archived,
+                unpin: unpin,
+                pinnedIsFalse: saved is Map && saved['pinned'] == false,
+              ),
+            ) ??
+            ((saved is! Map ||
+                    saved['id'] != sessionId ||
+                    saved['archived'] != archived ||
+                    (unpin && saved['pinned'] != false))
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException(
         'Gateway returned no confirmed archive state',
       );
     }
-    if (archived && !unpin && saved['pinned'] == true) {
+    if ((_cm(
+              () => rust_cm.cmArchiveFollowupUnpinCode(
+                archived: archived,
+                unpin: unpin,
+                pinnedIsTrue: saved['pinned'] == true,
+              ),
+            ) ??
+            ((archived && !unpin && saved['pinned'] == true) ? 1 : 0)) ==
+        1) {
       // Only a gateway with synced pins reports `pinned`, so it accepts the
       // field. A failure here propagates: retrying the archive is idempotent
       // and reaches this unpin again.
@@ -1928,9 +2552,21 @@ class ApiClient {
       unpin = true;
     }
     final confirmed = await getSession(sessionId);
-    if (confirmed['id'] != sessionId ||
-        confirmed['archived'] != archived ||
-        (unpin && confirmed['pinned'] != false)) {
+    if ((_cm(
+              () => rust_cm.cmArchiveSavedInvalidCode(
+                savedIsMap: true,
+                idMatches: confirmed['id'] == sessionId,
+                archivedMatches: confirmed['archived'] == archived,
+                unpin: unpin,
+                pinnedIsFalse: confirmed['pinned'] == false,
+              ),
+            ) ??
+            ((confirmed['id'] != sessionId ||
+                    confirmed['archived'] != archived ||
+                    (unpin && confirmed['pinned'] != false))
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Gateway archive read-back did not match');
     }
     return archived;
@@ -1944,7 +2580,10 @@ class ApiClient {
     required String sessionId,
     required bool pinned,
   }) async {
-    if (sessionId.trim().isEmpty) {
+    final pinBlankCode = _cm(() => rust_cm.cmBlankCode(value: sessionId));
+    if ((pinBlankCode == null || pinBlankCode < 0)
+        ? sessionId.trim().isEmpty
+        : pinBlankCode == 1) {
       throw ArgumentError.value(sessionId, 'sessionId', 'must not be blank');
     }
     final encodedId = Uri.encodeComponent(sessionId);
@@ -1955,26 +2594,64 @@ class ApiClient {
           body: jsonEncode({'pinned': pinned}),
         )
         .timeout(requestTimeout);
-    if (response.statusCode == 404 &&
-        _errorCode(response.body) == 'session_not_found') {
+    final pinErrorCode =
+        _cm(
+          () => rust_cm.cmPinErrorCode(
+            statusCode: response.statusCode,
+            errorCode: _errorCode(response.body),
+          ),
+        ) ??
+        ((response.statusCode == 404 &&
+                _errorCode(response.body) == 'session_not_found')
+            ? 1
+            : (response.statusCode == 400 &&
+                  _errorCode(response.body) == 'unsupported_session_field')
+            ? 2
+            : 0);
+    if (pinErrorCode == 1) {
       throw SessionNotFoundException(sessionId);
     }
-    if (response.statusCode == 400 &&
-        _errorCode(response.body) == 'unsupported_session_field') {
+    if (pinErrorCode == 2) {
       throw const SyncedPinsUnsupportedException();
     }
-    if (response.statusCode < 200 || response.statusCode >= 300) {
+    if ((_cm(
+              () => rust_cm.cmHttpSuccessCode(statusCode: response.statusCode),
+            ) ??
+            ((response.statusCode >= 200 && response.statusCode < 300)
+                ? 1
+                : 0)) !=
+        1) {
       throw Exception('HTTP ${response.statusCode}: ${response.body}');
     }
     final data = jsonDecode(response.body);
     final saved = data is Map ? data['session'] : null;
-    if (saved is! Map ||
-        saved['id'] != sessionId ||
-        saved['pinned'] != pinned) {
+    if ((_cm(
+              () => rust_cm.cmPinSavedInvalidCode(
+                savedIsMap: saved is Map,
+                idMatches: saved is Map && saved['id'] == sessionId,
+                pinnedMatches: saved is Map && saved['pinned'] == pinned,
+              ),
+            ) ??
+            ((saved is! Map ||
+                    saved['id'] != sessionId ||
+                    saved['pinned'] != pinned)
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Gateway returned no confirmed pin state');
     }
     final confirmed = await getSession(sessionId);
-    if (confirmed['id'] != sessionId || confirmed['pinned'] != pinned) {
+    if ((_cm(
+              () => rust_cm.cmPinSavedInvalidCode(
+                savedIsMap: true,
+                idMatches: confirmed['id'] == sessionId,
+                pinnedMatches: confirmed['pinned'] == pinned,
+              ),
+            ) ??
+            ((confirmed['id'] != sessionId || confirmed['pinned'] != pinned)
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Gateway pin read-back did not match');
     }
     return pinned;
@@ -1988,23 +2665,47 @@ class ApiClient {
     int offset = 0,
     bool latest = false,
   }) async {
-    if (limit != null && limit < 0) {
+    final messagesArgsCode =
+        _cm(
+          () => rust_cm.cmMessagesArgsInvalidCode(
+            hasLimit: limit != null,
+            limit: limit ?? 0,
+            offset: offset,
+          ),
+        ) ??
+        ((limit != null && limit < 0)
+            ? 1
+            : offset < 0
+            ? 2
+            : 0);
+    if (messagesArgsCode == 1) {
       throw ArgumentError.value(limit, 'limit', 'must not be negative');
     }
-    if (offset < 0) {
+    if (messagesArgsCode == 2) {
       throw ArgumentError.value(offset, 'offset', 'must not be negative');
     }
+    final messagesQueryCode =
+        _cm(
+          () => rust_cm.cmMessagesQueryCode(
+            hasLimit: limit != null,
+            offset: offset,
+            latest: latest,
+          ),
+        ) ??
+        ((limit != null ? 1 : 0) | (offset != 0 ? 2 : 0) | (latest ? 4 : 0));
     final query = <String, String>{
-      if (limit != null) 'limit': '$limit',
-      if (offset != 0) 'offset': '$offset',
-      if (latest) 'order': 'latest',
+      if (messagesQueryCode & 1 != 0) 'limit': '$limit',
+      if (messagesQueryCode & 2 != 0) 'offset': '$offset',
+      if (messagesQueryCode & 4 != 0) 'order': 'latest',
     };
     final encodedId = Uri.encodeComponent(sessionId);
     final uri = Uri.parse(
       '$baseUrl/api/sessions/$encodedId/messages',
     ).replace(queryParameters: query.isEmpty ? null : query);
     final res = await _http.get(uri, headers: _headers).timeout(requestTimeout);
-    if (res.statusCode != 200) {
+    if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode)) ??
+            (res.statusCode == 200 ? 1 : 0)) !=
+        1) {
       throw Exception('HTTP ${res.statusCode}: ${res.body}');
     }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
@@ -2022,8 +2723,15 @@ class ApiClient {
         .timeout(requestTimeout);
     // Treat a stale local row as already synced: the remote no longer has it,
     // so the UI can safely remove it from history.
-    if (res.statusCode == 404) return;
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    final deleteCode =
+        _cm(() => rust_cm.cmDeleteSessionCode(statusCode: res.statusCode)) ??
+        (res.statusCode == 404
+            ? 0
+            : (res.statusCode >= 200 && res.statusCode < 300)
+            ? 2
+            : 1);
+    if (deleteCode == 0) return;
+    if (deleteCode == 1) {
       throw Exception('HTTP ${res.statusCode}: ${res.body}');
     }
   }
@@ -2034,7 +2742,9 @@ class ApiClient {
     final res = await _http
         .get(Uri.parse('$baseUrl/v1/models'), headers: _headers)
         .timeout(requestTimeout);
-    if (res.statusCode != 200) {
+    if ((_cm(() => rust_cm.cmModelsFallbackCode(statusCode: res.statusCode)) ??
+            (res.statusCode == 200 ? 0 : 1)) ==
+        1) {
       return ['hermes-agent'];
     }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
@@ -2054,7 +2764,9 @@ class ApiClient {
       final health = await _http
           .get(healthEndpoint, headers: _headers)
           .timeout(const Duration(seconds: 5));
-      if (health.statusCode != 200) {
+      if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: health.statusCode)) ??
+              (health.statusCode == 200 ? 1 : 0)) !=
+          1) {
         return ApiHealthCheckResult.httpFailure(
           healthEndpoint,
           health.statusCode,
@@ -2069,7 +2781,9 @@ class ApiClient {
       final sessions = await _http
           .get(sessionsEndpoint, headers: _headers)
           .timeout(const Duration(seconds: 5));
-      if (sessions.statusCode != 200) {
+      if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: sessions.statusCode)) ??
+              (sessions.statusCode == 200 ? 1 : 0)) !=
+          1) {
         return ApiHealthCheckResult.httpFailure(
           sessionsEndpoint,
           sessions.statusCode,
@@ -2089,7 +2803,11 @@ class ApiClient {
     final res = await _http
         .get(Uri.parse('$baseUrl/$endpoint'), headers: _headers)
         .timeout(requestTimeout);
-    if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+    if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode)) ??
+            (res.statusCode == 200 ? 1 : 0)) !=
+        1) {
+      throw Exception('HTTP ${res.statusCode}');
+    }
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
@@ -2097,7 +2815,11 @@ class ApiClient {
     final res = await _http
         .get(Uri.parse('$baseUrl/$endpoint'), headers: _headers)
         .timeout(requestTimeout);
-    if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+    if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode)) ??
+            (res.statusCode == 200 ? 1 : 0)) !=
+        1) {
+      throw Exception('HTTP ${res.statusCode}');
+    }
     return jsonDecode(res.body) as List<dynamic>;
   }
 
@@ -2112,7 +2834,9 @@ class ApiClient {
           body: body != null ? jsonEncode(body) : null,
         )
         .timeout(requestTimeout);
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    if ((_cm(() => rust_cm.cmHttpSuccessCode(statusCode: res.statusCode)) ??
+            ((res.statusCode >= 200 && res.statusCode < 300) ? 1 : 0)) !=
+        1) {
       throw Exception('HTTP ${res.statusCode}');
     }
     return jsonDecode(res.body) as Map<String, dynamic>;
@@ -2139,17 +2863,44 @@ class ApiClient {
     check();
     final endpoint = 'v1/runs/${Uri.encodeComponent(runId)}';
     var generation = executionGeneration;
-    var canonical = canonicalControl || generation != null;
-    if (generation != null && generation is! int) {
+    var canonical =
+        (_cm(
+              () => rust_cm.cmApprovalCanonicalCode(
+                canonicalControl: canonicalControl,
+                hasGeneration: generation != null,
+              ),
+            ) ??
+            ((canonicalControl || generation != null) ? 1 : 0)) ==
+        1;
+    if ((_cm(
+              () => rust_cm.cmApprovalGenerationInvalidCode(
+                hasGeneration: generation != null,
+                isInt: generation is int,
+              ),
+            ) ??
+            ((generation != null && generation is! int) ? 1 : 0)) ==
+        1) {
       throw const FormatException('Invalid approval execution generation');
     }
     if (generation == null) {
       final run = await apiGet(endpoint);
       check();
       canonical =
-          canonical ||
-          run.containsKey('pending_controls') ||
-          run.containsKey('execution_generation');
+          (_cm(
+                () => rust_cm.cmApprovalDetectCode(
+                  canonical: canonical,
+                  hasPendingControls: run.containsKey('pending_controls'),
+                  hasExecutionGeneration: run.containsKey(
+                    'execution_generation',
+                  ),
+                ),
+              ) ??
+              ((canonical ||
+                      run.containsKey('pending_controls') ||
+                      run.containsKey('execution_generation'))
+                  ? 1
+                  : 0)) ==
+          1;
       if (canonical) {
         final controls = run['pending_controls'];
         final matches = controls is List
@@ -2163,16 +2914,40 @@ class ApiClient {
                   )
                   .toList()
             : <Map>[];
-        if (matches.length != 1) {
+        if ((_cm(
+                  () => rust_cm.cmApprovalMatchCode(matchCount: matches.length),
+                ) ??
+                (matches.length == 1 ? 1 : 0)) !=
+            1) {
           throw StateError('This approval is no longer pending.');
         }
         generation = matches.single['execution_generation'];
-        if (generation is! int || generation != run['execution_generation']) {
+        if ((_cm(
+                  () => rust_cm.cmApprovalGenerationMismatchCode(
+                    isInt: generation is int,
+                    matchesRun: generation == run['execution_generation'],
+                  ),
+                ) ??
+                ((generation is! int ||
+                        generation != run['execution_generation'])
+                    ? 1
+                    : 0)) ==
+            1) {
           throw const FormatException('Invalid approval execution generation');
         }
       }
     }
-    if (canonical && (requestId == null || requestId.isEmpty)) {
+    if ((_cm(
+              () => rust_cm.cmApprovalIdentityCode(
+                canonical: canonical,
+                hasRequestId: requestId != null,
+                requestIdEmpty: requestId?.isEmpty ?? false,
+              ),
+            ) ??
+            ((canonical && (requestId == null || requestId.isEmpty))
+                ? 1
+                : 0)) ==
+        1) {
       throw StateError('This approval has no exact prompt identity.');
     }
     check();
@@ -2192,22 +2967,57 @@ class ApiClient {
       final code = error is Map && error['error'] is Map
           ? error['error']['code']
           : null;
-      if (code == 'stale_generation' || code == 'approval_not_pending') {
+      if ((_cm(
+                () => rust_cm.cmApprovalConflictCode(
+                  statusCode: response.statusCode,
+                  errorCode: code is String ? code : null,
+                ),
+              ) ??
+              ((response.statusCode == 409 &&
+                      (code == 'stale_generation' ||
+                          code == 'approval_not_pending'))
+                  ? 1
+                  : 0)) ==
+          1) {
         throw StateError('This approval is no longer pending.');
       }
     }
-    if (response.statusCode < 200 || response.statusCode >= 300) {
+    if ((_cm(
+              () => rust_cm.cmHttpSuccessCode(statusCode: response.statusCode),
+            ) ??
+            ((response.statusCode >= 200 && response.statusCode < 300)
+                ? 1
+                : 0)) !=
+        1) {
       throw Exception('HTTP ${response.statusCode}');
     }
     final result = jsonDecode(response.body);
     final confirmed =
-        result is Map &&
-        (canonical
-            ? result['run_id'] == runId &&
-                  result['prompt_id'] == requestId &&
-                  (result['status'] == 'resolved' ||
-                      result['status'] == 'already_resolved')
-            : result['object'] == 'hermes.run.approval_response');
+        (_cm(
+              () => rust_cm.cmApprovalConfirmedCode(
+                isMap: result is Map,
+                canonical: canonical,
+                runMatches: result is Map && result['run_id'] == runId,
+                promptMatches:
+                    result is Map && result['prompt_id'] == requestId,
+                status: result is Map && result['status'] is String
+                    ? result['status'] as String
+                    : null,
+                objectMatches:
+                    result is Map &&
+                    result['object'] == 'hermes.run.approval_response',
+              ),
+            ) ??
+            ((result is Map &&
+                    (canonical
+                        ? result['run_id'] == runId &&
+                              result['prompt_id'] == requestId &&
+                              (result['status'] == 'resolved' ||
+                                  result['status'] == 'already_resolved')
+                        : result['object'] == 'hermes.run.approval_response'))
+                ? 1
+                : 0)) ==
+        1;
     if (!confirmed) {
       throw const FormatException('Unexpected approval response');
     }
@@ -2217,7 +3027,9 @@ class ApiClient {
     final res = await _http
         .delete(Uri.parse('$baseUrl/$endpoint'), headers: _headers)
         .timeout(requestTimeout);
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    if ((_cm(() => rust_cm.cmHttpSuccessCode(statusCode: res.statusCode)) ??
+            ((res.statusCode >= 200 && res.statusCode < 300) ? 1 : 0)) !=
+        1) {
       throw Exception('HTTP ${res.statusCode}');
     }
   }
@@ -2281,8 +3093,18 @@ class ApiClient {
             }),
           )
           .timeout(requestTimeout);
-      if (response.statusCode != 409) {
-        if (response.statusCode < 200 || response.statusCode >= 300) {
+      final setModelCode =
+          _cm(
+            () =>
+                rust_cm.cmSetSessionModelCode(statusCode: response.statusCode),
+          ) ??
+          (response.statusCode == 409
+              ? 2
+              : (response.statusCode >= 200 && response.statusCode < 300)
+              ? 0
+              : 1);
+      if (setModelCode != 2) {
+        if (setModelCode == 1) {
           throw Exception('HTTP ${response.statusCode}: ${response.body}');
         }
         return jsonDecode(response.body) as Map<String, dynamic>;
@@ -2356,11 +3178,31 @@ class GatewayChatClient {
     final messages = <Map<String, dynamic>>[];
     if (history != null && history.isNotEmpty) {
       for (final msg in history) {
-        final role = (msg['role'] == 'agent' || msg['role'] == 'assistant')
+        final role =
+            (_cm(
+                      () => rust_cm.cmChatRoleCode(
+                        role: msg['role'] is String
+                            ? msg['role'] as String
+                            : null,
+                      ),
+                    ) ??
+                    ((msg['role'] == 'agent' || msg['role'] == 'assistant')
+                        ? 1
+                        : 0)) ==
+                1
             ? 'assistant'
             : 'user';
         final content = msg['content'];
-        if (content == null || (content is String && content.isEmpty)) {
+        if ((_cm(
+                  () => rust_cm.cmChatContentSkipCode(
+                    contentIsNull: content == null,
+                    contentIsEmptyString: content is String && content.isEmpty,
+                  ),
+                ) ??
+                ((content == null || (content is String && content.isEmpty))
+                    ? 1
+                    : 0)) ==
+            1) {
           continue;
         }
         messages.add({'role': role, 'content': content});
@@ -2373,17 +3215,46 @@ class GatewayChatClient {
       imageDataUrl: imageDataUrl,
     );
     final alreadyLast =
-        imageDataUrl == null &&
-        messages.isNotEmpty &&
-        messages.last['role'] == 'user' &&
-        (messages.last['content'] == latest ||
-            messages.last['content'] == latestContent);
-    if (alreadyLast) {
+        (_cm(
+              () => rust_cm.cmChatAlreadyLastCode(
+                hasImage: imageDataUrl != null,
+                messagesEmpty: messages.isEmpty,
+                lastRoleIsUser:
+                    messages.isNotEmpty && messages.last['role'] == 'user',
+                contentMatchesLatest:
+                    messages.isNotEmpty && messages.last['content'] == latest,
+                contentMatchesContent:
+                    messages.isNotEmpty &&
+                    messages.last['content'] == latestContent,
+              ),
+            ) ??
+            ((imageDataUrl == null &&
+                    messages.isNotEmpty &&
+                    messages.last['role'] == 'user' &&
+                    (messages.last['content'] == latest ||
+                        messages.last['content'] == latestContent))
+                ? 1
+                : 0)) ==
+        1;
+    final appendCode =
+        _cm(
+          () => rust_cm.cmChatAppendCode(
+            alreadyLast: alreadyLast,
+            latestNonEmpty: latest.isNotEmpty,
+            hasImage: imageDataUrl != null,
+          ),
+        ) ??
+        (alreadyLast
+            ? 0
+            : (latest.isNotEmpty || imageDataUrl != null)
+            ? 1
+            : 2);
+    if (appendCode == 0) {
       messages[messages.length - 1] = {
         'role': 'user',
         'content': latestContent,
       };
-    } else if (latest.isNotEmpty || imageDataUrl != null) {
+    } else if (appendCode == 1) {
       messages.add({'role': 'user', 'content': latestContent});
     }
     return messages;
@@ -2428,7 +3299,14 @@ class GatewayChatClient {
   /// any native-library failure falls back to the Dart decoder below.
   static List<_SseFrame> _decodeSseFrames(List<String> frames) {
     final totalChars = frames.fold<int>(0, (sum, frame) => sum + frame.length);
-    if (frames.length >= 2 || totalChars >= 1024) {
+    if ((_cm(
+              () => rust_cm.cmSseBatchCode(
+                frameCount: frames.length,
+                totalChars: totalChars,
+              ),
+            ) ??
+            ((frames.length >= 2 || totalChars >= 1024) ? 1 : 0)) ==
+        1) {
       try {
         final decoded = jsonDecode(rust_sse.decodeSseFrames(frames: frames));
         if (decoded is List && decoded.length == frames.length) {
@@ -2611,7 +3489,15 @@ class GatewayChatClient {
 
     final body = {
       'model': model ?? 'hermes-agent',
-      if (provider?.trim().isNotEmpty == true) 'provider': provider!.trim(),
+      if ((_cm(
+                () => rust_cm.cmStreamProviderCode(
+                  hasProvider: provider != null,
+                  providerTrimmedNonEmpty: provider?.trim().isNotEmpty ?? false,
+                ),
+              ) ??
+              ((provider?.trim().isNotEmpty == true) ? 1 : 0)) ==
+          1)
+        'provider': provider!.trim(),
       'messages': messages,
       'stream': true,
     };
@@ -2627,7 +3513,15 @@ class GatewayChatClient {
     }
     _liveStream = stream;
     final completion = stream.completion;
-    bool ownsStream() => !stream.cancelled && identical(_liveStream, stream);
+    bool ownsStream() =>
+        (_cm(
+              () => rust_cm.cmOwnsStreamCode(
+                cancelled: stream.cancelled,
+                identical: identical(_liveStream, stream),
+              ),
+            ) ??
+            ((!stream.cancelled && identical(_liveStream, stream)) ? 1 : 0)) ==
+        1;
     var callbackDelivered = false;
     void reportError(String error) {
       if (!ownsStream() || callbackDelivered) return;
@@ -2690,7 +3584,18 @@ class GatewayChatClient {
         }
         if (frame.done) {
           finishBody(
-            !assistantTextSeen || (toolCallsSeen && !successfulFinishSeen)
+            (_cm(
+                          () => rust_cm.cmStreamDoneCode(
+                            assistantTextSeen: assistantTextSeen,
+                            toolCallsSeen: toolCallsSeen,
+                            successfulFinishSeen: successfulFinishSeen,
+                          ),
+                        ) ??
+                        ((!assistantTextSeen ||
+                                (toolCallsSeen && !successfulFinishSeen))
+                            ? 1
+                            : 0)) ==
+                    1
                 ? 'Stream ended without a completed assistant reply.'
                 : null,
           );
@@ -2727,7 +3632,13 @@ class GatewayChatClient {
           .listen(
             (chunk) {
               if (!ownsStream() || terminal) return;
-              if (response.statusCode != 200) {
+              if ((_cm(
+                        () => rust_cm.cmHttpOkCode(
+                          statusCode: response.statusCode,
+                        ),
+                      ) ??
+                      (response.statusCode == 200 ? 1 : 0)) !=
+                  1) {
                 errorBody.write(chunk);
                 return;
               }
@@ -2759,7 +3670,13 @@ class GatewayChatClient {
             },
             onDone: () {
               if (terminal) return;
-              if (response.statusCode != 200) {
+              if ((_cm(
+                        () => rust_cm.cmHttpOkCode(
+                          statusCode: response.statusCode,
+                        ),
+                      ) ??
+                      (response.statusCode == 200 ? 1 : 0)) !=
+                  1) {
                 Object? payload;
                 try {
                   payload = jsonDecode(errorBody.toString());
@@ -2774,9 +3691,21 @@ class GatewayChatClient {
                 );
               } else {
                 finishBody(
-                  buffer.trim().isNotEmpty ||
-                          !assistantTextSeen ||
-                          !successfulFinishSeen
+                  (_cm(
+                                () => rust_cm.cmStreamEofCode(
+                                  bufferTrimmedNonEmpty: buffer
+                                      .trim()
+                                      .isNotEmpty,
+                                  assistantTextSeen: assistantTextSeen,
+                                  successfulFinishSeen: successfulFinishSeen,
+                                ),
+                              ) ??
+                              ((buffer.trim().isNotEmpty ||
+                                      !assistantTextSeen ||
+                                      !successfulFinishSeen)
+                                  ? 1
+                                  : 0)) ==
+                          1
                       ? 'Stream ended before the assistant response completed.'
                       : null,
                 );
@@ -3004,7 +3933,19 @@ class DashboardClient {
   String? get gatewayProfile => _gatewayProfile;
 
   bool get _usesPasswordAuth =>
-      (_username?.isNotEmpty ?? false) && (_password?.isNotEmpty ?? false);
+      (_cm(
+            () => rust_cm.cmUsesPasswordAuthCode(
+              hasUsername: _username != null,
+              usernameNonEmpty: _username?.isNotEmpty ?? false,
+              hasPassword: _password != null,
+              passwordNonEmpty: _password?.isNotEmpty ?? false,
+            ),
+          ) ??
+          (((_username?.isNotEmpty ?? false) &&
+                  (_password?.isNotEmpty ?? false))
+              ? 1
+              : 0)) ==
+      1;
 
   DashboardClient({
     required String host,
@@ -3074,7 +4015,18 @@ class DashboardClient {
   /// generation. Concurrent stale 401s therefore cannot invalidate a newer
   /// replacement login started by the first failure.
   void _resetAuth({int? ifGeneration}) {
-    if (ifGeneration != null && ifGeneration != _authGeneration) return;
+    if ((_cm(
+              () => rust_cm.cmResetAuthCode(
+                hasGeneration: ifGeneration != null,
+                generationMatches: ifGeneration == _authGeneration,
+              ),
+            ) ??
+            ((ifGeneration == null || ifGeneration == _authGeneration)
+                ? 1
+                : 0)) !=
+        1) {
+      return;
+    }
     _authGeneration++;
     // A 401 on a browser sign-in means the access token expired: the next
     // request refreshes it once (shared with every other client in the app).
@@ -3098,8 +4050,17 @@ class DashboardClient {
     // login completing after a 401 reset must not overwrite its replacement.
     future
         .then((cookie) {
-          if (_authGeneration == generation &&
-              identical(_cookieInFlight, future)) {
+          if ((_cm(
+                    () => rust_cm.cmCredentialCacheCode(
+                      generationMatches: _authGeneration == generation,
+                      identicalInFlight: identical(_cookieInFlight, future),
+                    ),
+                  ) ??
+                  ((_authGeneration == generation &&
+                          identical(_cookieInFlight, future))
+                      ? 1
+                      : 0)) ==
+              1) {
             _cookie = cookie;
           }
         })
@@ -3142,10 +4103,17 @@ class DashboardClient {
         'password': _password,
       }),
     );
-    if (res.statusCode == 401) {
+    final loginCode =
+        _cm(() => rust_cm.cmLoginStatusCode(statusCode: res.statusCode)) ??
+        (res.statusCode == 200
+            ? 0
+            : res.statusCode == 401
+            ? 1
+            : 2);
+    if (loginCode == 1) {
       throw Exception('Dashboard login failed: invalid username or password');
     }
-    if (res.statusCode != 200) {
+    if (loginCode == 2) {
       throw Exception('Dashboard login failed: HTTP ${res.statusCode}');
     }
     final setCookie = res.headers['set-cookie'] ?? '';
@@ -3164,14 +4132,26 @@ class DashboardClient {
     }
 
     final access = matchCookie('hermes_session_at');
-    if (access == null) {
+    final signIn = matchCookie('hermes_webapp_signin');
+    final cookieCode =
+        _cm(
+          () => rust_cm.cmCookieRouteCode(
+            hasAccess: access != null,
+            hasSignIn: signIn != null,
+          ),
+        ) ??
+        (access == null
+            ? 0
+            : signIn != null
+            ? 2
+            : 1);
+    if (cookieCode == 0) {
       throw Exception('Dashboard login succeeded but no session cookie found');
     }
     // Behind the gateway Webapp's sign-in gate a cookie session additionally
     // needs the sign-in binding the login just set: without it the gate treats
     // the session as signed out (`hermes_cli/webapp_sign_in.py`).
-    final signIn = matchCookie('hermes_webapp_signin');
-    return signIn == null ? access : '$access; $signIn';
+    return cookieCode == 2 ? '$access; $signIn' : access!;
   }
 
   /// Returns the SPA session token, reusing a cached value or an in-flight fetch.
@@ -3185,8 +4165,17 @@ class DashboardClient {
     _tokenInFlight = future;
     future
         .then((token) {
-          if (_authGeneration == generation &&
-              identical(_tokenInFlight, future)) {
+          if ((_cm(
+                    () => rust_cm.cmCredentialCacheCode(
+                      generationMatches: _authGeneration == generation,
+                      identicalInFlight: identical(_tokenInFlight, future),
+                    ),
+                  ) ??
+                  ((_authGeneration == generation &&
+                          identical(_tokenInFlight, future))
+                      ? 1
+                      : 0)) ==
+              1) {
             _token = token;
           }
         })
@@ -3203,19 +4192,31 @@ class DashboardClient {
       Uri.parse('$_baseUrl/'),
       headers: HermesSignInVault.instance.accessHeadersFor(Uri.parse(_baseUrl)),
     );
-    if (res.statusCode != 200) {
+    final match = RegExp(
+      r'window\.__HERMES_SESSION_TOKEN__="([^"]+)";',
+    ).firstMatch(res.body);
+    final tokenCode =
+        _cm(
+          () => rust_cm.cmTokenFetchCode(
+            statusCode: res.statusCode,
+            hasMatch: match != null,
+          ),
+        ) ??
+        (res.statusCode != 200
+            ? 1
+            : match == null
+            ? 2
+            : 0);
+    if (tokenCode == 1) {
       throw DashboardAuthUnavailableException(
         'Dashboard not reachable',
         statusCode: res.statusCode,
       );
     }
-    final match = RegExp(
-      r'window\.__HERMES_SESSION_TOKEN__="([^"]+)";',
-    ).firstMatch(res.body);
-    if (match == null) {
+    if (tokenCode == 2) {
       throw const DashboardAuthUnavailableException('Session token not found');
     }
-    return match.group(1)!;
+    return match!.group(1)!;
   }
 
   /// Whether a browser sign-in (bearer tokens) authenticates this origin.
@@ -3225,9 +4226,25 @@ class DashboardClient {
   Future<String?> _bearerHeader() async {
     final vault = HermesSignInVault.instance;
     var session = vault.sessionFor(_baseUrl);
-    if (session == null) return null;
     final stale = _staleBearer;
-    if (stale != null && stale == session.accessToken) {
+    final bearerCode =
+        _cm(
+          () => rust_cm.cmBearerRefreshCode(
+            hasSession: session != null,
+            hasStale: stale != null,
+            staleMatches:
+                stale != null &&
+                session != null &&
+                stale == session.accessToken,
+          ),
+        ) ??
+        (session == null
+            ? 0
+            : (stale != null && stale == session.accessToken)
+            ? 2
+            : 1);
+    if (bearerCode == 0) return null;
+    if (bearerCode == 2) {
       _staleBearer = null;
       session = await vault.refresh(
         _baseUrl,
@@ -3237,7 +4254,7 @@ class DashboardClient {
       // The gateway turned the refresh down: the user must sign in again.
       if (session == null) throw const DashboardHttpException(401);
     }
-    return 'Bearer ${session.accessToken}';
+    return 'Bearer ${session!.accessToken}';
   }
 
   Future<Map<String, String>> _authHeaders() async {
@@ -3250,27 +4267,58 @@ class DashboardClient {
     // in a non-overriding way (auth wins). Authorization and x-hermes-session-token
     // are forbidden from the custom set, so this cannot be spoofed.
     final token = _deploymentToken;
-    if (token != null) {
+    if ((_cm(
+              () => rust_cm.cmAuthRouteCode(
+                hasDeploymentToken: token != null,
+                hasBearer: false,
+                proxied: _proxied,
+                usesPasswordAuth: _usesPasswordAuth,
+              ),
+            ) ??
+            (token != null
+                ? 0
+                : _proxied
+                ? 2
+                : _usesPasswordAuth
+                ? 3
+                : 4)) ==
+        0) {
       return {
         ..._customHeaders,
         ...access,
-        'X-Hermes-Session-Token': token,
+        'X-Hermes-Session-Token': token!,
         'Content-Type': 'application/json',
       };
     }
     final bearer = await _bearerHeader();
-    if (bearer != null) {
+    final authCode =
+        _cm(
+          () => rust_cm.cmAuthRouteCode(
+            hasDeploymentToken: false,
+            hasBearer: bearer != null,
+            proxied: _proxied,
+            usesPasswordAuth: _usesPasswordAuth,
+          ),
+        ) ??
+        (bearer != null
+            ? 1
+            : _proxied
+            ? 2
+            : _usesPasswordAuth
+            ? 3
+            : 4);
+    if (authCode == 1) {
       return {
         ..._customHeaders,
         ...access,
-        'Authorization': bearer,
+        'Authorization': bearer!,
         'Content-Type': 'application/json',
       };
     }
-    if (_proxied) {
+    if (authCode == 2) {
       return {..._customHeaders, ...access, 'Content-Type': 'application/json'};
     }
-    if (_usesPasswordAuth) {
+    if (authCode == 3) {
       return {
         ..._customHeaders,
         ...access,
@@ -3312,7 +4360,17 @@ class DashboardClient {
     final res = await http.Response.fromStream(
       await _http.send(request).timeout(timeout),
     ).timeout(timeout);
-    if (res.statusCode == 401 && !retried && _deploymentToken == null) {
+    if ((_cm(
+              () => rust_cm.cmRetry401Code(
+                statusCode: res.statusCode,
+                retried: retried,
+                hasDeploymentToken: _deploymentToken != null,
+              ),
+            ) ??
+            ((res.statusCode == 401 && !retried && _deploymentToken == null)
+                ? 1
+                : 0)) ==
+        1) {
       _resetAuth(ifGeneration: authGeneration);
       return apiRequest(
         method,
@@ -3364,8 +4422,17 @@ class DashboardClient {
     required String method,
     required void Function() check,
   }) {
-    if (!const {'GET', 'POST', 'DELETE'}.contains(method) ||
-        (connectionId == null && method != 'GET')) {
+    if ((_cm(
+              () => rust_cm.cmManagedSshInvalidCode(
+                method: method,
+                hasConnectionId: connectionId != null,
+              ),
+            ) ??
+            ((!const {'GET', 'POST', 'DELETE'}.contains(method) ||
+                    (connectionId == null && method != 'GET'))
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Invalid managed SSH operation');
     }
     return _workspaceJson(
@@ -3459,18 +4526,33 @@ class DashboardClient {
     };
     final fields = allowed[operation];
     final segments = operation.split('/');
-    if (fields == null ||
-        segments.length < 2 ||
-        body['path'] is! String ||
-        (body['path'] as String).isEmpty ||
-        body.keys.any((key) => !fields.contains(key)) ||
-        segments.any(
-          (segment) =>
-              segment.isEmpty ||
-              segment == '.' ||
-              segment == '..' ||
-              RegExp(r'[/\\%?#\x00-\x1f]').hasMatch(segment),
-        )) {
+    if ((_cm(
+              () => rust_cm.cmGitOperationInvalidCode(
+                operation: operation,
+                fieldsPresent: fields != null,
+                pathIsString: body['path'] is String,
+                pathEmpty:
+                    body['path'] is String && (body['path'] as String).isEmpty,
+                hasUnknownKey:
+                    fields != null &&
+                    body.keys.any((key) => !fields.contains(key)),
+              ),
+            ) ??
+            ((fields == null ||
+                    segments.length < 2 ||
+                    body['path'] is! String ||
+                    (body['path'] as String).isEmpty ||
+                    body.keys.any((key) => !fields.contains(key)) ||
+                    segments.any(
+                      (segment) =>
+                          segment.isEmpty ||
+                          segment == '.' ||
+                          segment == '..' ||
+                          RegExp(r'[/\\%?#\x00-\x1f]').hasMatch(segment),
+                    ))
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Unsupported git operation');
     }
     return _workspaceJson(
@@ -3500,14 +4582,18 @@ class DashboardClient {
     Map<String, Object>? gitPost,
     bool managedSsh = false,
   }) async {
-    if (segments.isEmpty ||
-        segments.any(
-          (s) =>
-              s.isEmpty ||
-              s == '.' ||
-              s == '..' ||
-              RegExp(r'[/\\%?#\x00-\x1f]').hasMatch(s),
-        )) {
+    if ((_cm(() => rust_cm.cmWorkspaceRouteInvalidCode(segments: segments)) ??
+            ((segments.isEmpty ||
+                    segments.any(
+                      (s) =>
+                          s.isEmpty ||
+                          s == '.' ||
+                          s == '..' ||
+                          RegExp(r'[/\\%?#\x00-\x1f]').hasMatch(s),
+                    ))
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Invalid workspace route');
     }
     if (mintHostTerminalTicket &&
@@ -3515,9 +4601,19 @@ class DashboardClient {
             query['socket'] != 'host-terminal')) {
       throw const FormatException('Invalid ticket route');
     }
-    if ((mintHostTerminalTicket ? 1 : 0) +
-            (fileReplacement != null ? 1 : 0) +
-            (gitPost != null ? 1 : 0) >
+    if ((_cm(
+              () => rust_cm.cmWorkspaceExclusiveCode(
+                mintTicket: mintHostTerminalTicket,
+                hasFileReplacement: fileReplacement != null,
+                hasGitPost: gitPost != null,
+              ),
+            ) ??
+            (((mintHostTerminalTicket ? 1 : 0) +
+                        (fileReplacement != null ? 1 : 0) +
+                        (gitPost != null ? 1 : 0) >
+                    1)
+                ? 1
+                : 0)) ==
         1) {
       throw const FormatException('Invalid workspace route');
     }
@@ -3532,23 +4628,56 @@ class DashboardClient {
       queryParameters: query.isEmpty ? null : query,
     );
     final patchDirection = webappDirection != null;
-    if (startFleetUpdate &&
-        (segments.join('/') != 'hermes/update' ||
-            query.isNotEmpty ||
-            patchDirection ||
-            makeWebappPrimary ||
-            mintHostTerminalTicket)) {
+    if ((_cm(
+              () => rust_cm.cmFleetUpdateInvalidCode(
+                startFleetUpdate: startFleetUpdate,
+                route: segments.join('/'),
+                queryEmpty: query.isEmpty,
+                patchDirection: patchDirection,
+                makeWebappPrimary: makeWebappPrimary,
+                mintTicket: mintHostTerminalTicket,
+              ),
+            ) ??
+            ((startFleetUpdate &&
+                    (segments.join('/') != 'hermes/update' ||
+                        query.isNotEmpty ||
+                        patchDirection ||
+                        makeWebappPrimary ||
+                        mintHostTerminalTicket))
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Invalid remote update operation');
     }
-    if ((patchDirection &&
-            (segments.join('/') != 'ui-preferences' ||
-                !const {'auto', 'ltr', 'rtl'}.contains(webappDirection))) ||
-        (makeWebappPrimary &&
-            (segments.length != 3 ||
-                segments.first != 'gateway-connections' ||
-                segments.last != 'primary')) ||
-        ((patchDirection || makeWebappPrimary) &&
-            (query.isNotEmpty || mintHostTerminalTicket))) {
+    if ((_cm(
+              () => rust_cm.cmWebappInvalidCode(
+                patchDirection: patchDirection,
+                route: segments.join('/'),
+                direction: webappDirection,
+                makeWebappPrimary: makeWebappPrimary,
+                segmentCount: segments.length,
+                firstSegment: segments.isEmpty ? '' : segments.first,
+                lastSegment: segments.isEmpty ? '' : segments.last,
+                queryEmpty: query.isEmpty,
+                mintTicket: mintHostTerminalTicket,
+              ),
+            ) ??
+            (((patchDirection &&
+                        (segments.join('/') != 'ui-preferences' ||
+                            !const {
+                              'auto',
+                              'ltr',
+                              'rtl',
+                            }.contains(webappDirection))) ||
+                    (makeWebappPrimary &&
+                        (segments.length != 3 ||
+                            segments.first != 'gateway-connections' ||
+                            segments.last != 'primary')) ||
+                    ((patchDirection || makeWebappPrimary) &&
+                        (query.isNotEmpty || mintHostTerminalTicket)))
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Invalid Webapp operation');
     }
     final fileWrite = fileReplacement != null;
@@ -3563,42 +4692,83 @@ class DashboardClient {
             profileBody != null)) {
       throw const FormatException('Invalid git operation');
     }
-    if (fileWrite &&
-        (segments.join('/') != 'fs/replace-text-v1' ||
-            patchDirection ||
-            makeWebappPrimary ||
-            startFleetUpdate ||
-            mintHostTerminalTicket)) {
+    if ((_cm(
+              () => rust_cm.cmFileWriteInvalidCode(
+                fileWrite: fileWrite,
+                route: segments.join('/'),
+                patchDirection: patchDirection,
+                makeWebappPrimary: makeWebappPrimary,
+                startFleetUpdate: startFleetUpdate,
+                mintTicket: mintHostTerminalTicket,
+              ),
+            ) ??
+            ((fileWrite &&
+                    (segments.join('/') != 'fs/replace-text-v1' ||
+                        patchDirection ||
+                        makeWebappPrimary ||
+                        startFleetUpdate ||
+                        mintHostTerminalTicket))
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Invalid file replacement operation');
     }
-    if (profileMethod != null &&
-        (!const {
-              'GET',
-              'POST',
-              'PUT',
-              'PATCH',
-              'DELETE',
-            }.contains(profileMethod) ||
-            fileWrite ||
-            patchDirection ||
-            makeWebappPrimary ||
-            startFleetUpdate ||
-            mintHostTerminalTicket)) {
+    if ((_cm(
+              () => rust_cm.cmProfileMethodInvalidCode(
+                hasProfileMethod: profileMethod != null,
+                method: profileMethod,
+                fileWrite: fileWrite,
+                patchDirection: patchDirection,
+                makeWebappPrimary: makeWebappPrimary,
+                startFleetUpdate: startFleetUpdate,
+                mintTicket: mintHostTerminalTicket,
+              ),
+            ) ??
+            ((profileMethod != null &&
+                    (!const {
+                          'GET',
+                          'POST',
+                          'PUT',
+                          'PATCH',
+                          'DELETE',
+                        }.contains(profileMethod) ||
+                        fileWrite ||
+                        patchDirection ||
+                        makeWebappPrimary ||
+                        startFleetUpdate ||
+                        mintHostTerminalTicket))
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Invalid profile operation');
     }
-    final request = http.Request(
-      profileMethod ??
-          (patchDirection
-              ? 'PATCH'
-              : mintHostTerminalTicket ||
-                    makeWebappPrimary ||
-                    startFleetUpdate ||
-                    fileWrite ||
-                    gitPost != null
-              ? 'POST'
-              : 'GET'),
-      uri,
-    )..followRedirects = false;
+    final request = http.Request(switch (_cm(
+          () => rust_cm.cmWorkspaceMethodCode(
+            hasProfileMethod: profileMethod != null,
+            patchDirection: patchDirection,
+            mintTicket: mintHostTerminalTicket,
+            makeWebappPrimary: makeWebappPrimary,
+            startFleetUpdate: startFleetUpdate,
+            fileWrite: fileWrite,
+            hasGitPost: gitPost != null,
+          ),
+        ) ??
+        (profileMethod != null
+            ? 0
+            : patchDirection
+            ? 1
+            : (mintHostTerminalTicket ||
+                  makeWebappPrimary ||
+                  startFleetUpdate ||
+                  fileWrite ||
+                  gitPost != null)
+            ? 2
+            : 3)) {
+      0 => profileMethod!,
+      1 => 'PATCH',
+      2 => 'POST',
+      _ => 'GET',
+    }, uri)..followRedirects = false;
     if (profileBody != null) {
       request.bodyBytes = utf8.encode(jsonEncode(profileBody));
     }
@@ -3627,24 +4797,41 @@ class DashboardClient {
     // Last gate for a host update: nothing is sent when this throws.
     if (beforeSend != null) await beforeSend();
     check();
-    final timeout = managedSsh
-        ? const Duration(minutes: 5)
-        : ApiClient.requestTimeout;
+    final timeout = Duration(
+      seconds:
+          _cm(
+            () => rust_cm.cmWorkspaceTimeoutSeconds(managedSsh: managedSsh),
+          ) ??
+          (managedSsh ? 300 : 20),
+    );
     final response = await _http.send(request).timeout(timeout);
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in response.stream.timeout(timeout)) {
       check();
-      if (response.statusCode != 200 && !managedSsh) {
+      if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: response.statusCode)) ??
+                  (response.statusCode == 200 ? 1 : 0)) !=
+              1 &&
+          !managedSsh) {
         throw DashboardHttpException(response.statusCode);
       }
-      if (bytes.length + chunk.length > 2 * 1024 * 1024) {
+      if ((_cm(
+                () => rust_cm.cmWorkspaceTooLargeCode(
+                  currentLen: bytes.length,
+                  chunkLen: chunk.length,
+                  limit: 2 * 1024 * 1024,
+                ),
+              ) ??
+              ((bytes.length + chunk.length > 2 * 1024 * 1024) ? 1 : 0)) ==
+          1) {
         throw const FormatException('Workspace response too large');
       }
       bytes.add(chunk);
     }
     check();
     final payload = bytes.takeBytes();
-    if (response.statusCode != 200) {
+    if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: response.statusCode)) ??
+            (response.statusCode == 200 ? 1 : 0)) !=
+        1) {
       if (managedSsh && response.statusCode == 502) {
         // Read only the discriminator. Raw errors may contain secrets or paths.
         try {
@@ -3662,11 +4849,28 @@ class DashboardClient {
     }
     final data = jsonDecode(utf8.decode(payload));
     if (!mintHostTerminalTicket) return data;
-    if (data is! Map ||
-        data['ticket'] is! String ||
-        (data['ticket'] as String).isEmpty ||
-        data['ttl_seconds'] is! int ||
-        (data['ttl_seconds'] as int) <= 0) {
+    if ((_cm(
+              () => rust_cm.cmTicketInvalidCode(
+                isMap: data is Map,
+                ticketIsString: data is Map && data['ticket'] is String,
+                ticketEmpty:
+                    data is Map &&
+                    data['ticket'] is String &&
+                    (data['ticket'] as String).isEmpty,
+                ttlIsInt: data is Map && data['ttl_seconds'] is int,
+                ttlSeconds: data is Map && data['ttl_seconds'] is int
+                    ? data['ttl_seconds'] as int
+                    : 0,
+              ),
+            ) ??
+            ((data is! Map ||
+                    data['ticket'] is! String ||
+                    (data['ticket'] as String).isEmpty ||
+                    data['ttl_seconds'] is! int ||
+                    (data['ttl_seconds'] as int) <= 0)
+                ? 1
+                : 0)) ==
+        1) {
       throw const FormatException('Invalid terminal ticket');
     }
     return data['ticket']; // Library-private. Only the upgrade spends this.
@@ -3691,11 +4895,23 @@ class DashboardClient {
       Uri.parse('$_baseUrl/api/auth/ws-ticket'),
       headers: headers,
     );
-    if (res.statusCode == 401 && !retried && _deploymentToken == null) {
+    if ((_cm(
+              () => rust_cm.cmRetry401Code(
+                statusCode: res.statusCode,
+                retried: retried,
+                hasDeploymentToken: _deploymentToken != null,
+              ),
+            ) ??
+            ((res.statusCode == 401 && !retried && _deploymentToken == null)
+                ? 1
+                : 0)) ==
+        1) {
       _resetAuth(ifGeneration: authGeneration);
       return mintWebSocketTicket(retried: true);
     }
-    if (res.statusCode != 200) {
+    if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode)) ??
+            (res.statusCode == 200 ? 1 : 0)) !=
+        1) {
       throw Exception(
         'Could not mint Desktop gateway WebSocket ticket: HTTP ${res.statusCode}',
       );
@@ -3710,9 +4926,21 @@ class DashboardClient {
 
   Map<String, dynamic> _decodeMapResponse(http.Response res) {
     final trimmed = res.body.trim();
-    if (trimmed.isEmpty) return <String, dynamic>{};
-    final decoded = jsonDecode(trimmed);
-    if (decoded is Map<String, dynamic>) return decoded;
+    final decoded = trimmed.isEmpty ? null : jsonDecode(trimmed);
+    final routeCode =
+        _cm(
+          () => rust_cm.cmDecodeMapRouteCode(
+            trimmedEmpty: trimmed.isEmpty,
+            isMap: decoded is Map<String, dynamic>,
+          ),
+        ) ??
+        (trimmed.isEmpty
+            ? 0
+            : decoded is Map<String, dynamic>
+            ? 1
+            : 2);
+    if (routeCode == 0) return <String, dynamic>{};
+    if (routeCode == 1) return decoded as Map<String, dynamic>;
     return {'data': decoded};
   }
 
@@ -3730,7 +4958,17 @@ class DashboardClient {
     final res = await _http
         .get(uri, headers: headers)
         .timeout(timeout ?? ApiClient.requestTimeout);
-    if (res.statusCode == 401 && !retried && _deploymentToken == null) {
+    if ((_cm(
+              () => rust_cm.cmRetry401Code(
+                statusCode: res.statusCode,
+                retried: retried,
+                hasDeploymentToken: _deploymentToken != null,
+              ),
+            ) ??
+            ((res.statusCode == 401 && !retried && _deploymentToken == null)
+                ? 1
+                : 0)) ==
+        1) {
       _resetAuth(ifGeneration: authGeneration);
       return apiGet(
         endpoint,
@@ -3739,7 +4977,11 @@ class DashboardClient {
         timeout: timeout,
       );
     }
-    if (res.statusCode != 200) throw DashboardHttpException(res.statusCode);
+    if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode)) ??
+            (res.statusCode == 200 ? 1 : 0)) !=
+        1) {
+      throw DashboardHttpException(res.statusCode);
+    }
     return _decodeMapResponse(res);
   }
 
@@ -3749,7 +4991,14 @@ class DashboardClient {
     bool retried = false,
     int? maxBytes,
   }) async {
-    if (maxBytes != null && maxBytes <= 0) {
+    if ((_cm(
+              () => rust_cm.cmMaxBytesInvalidCode(
+                hasMaxBytes: maxBytes != null,
+                maxBytes: maxBytes ?? 0,
+              ),
+            ) ??
+            ((maxBytes != null && maxBytes <= 0) ? 1 : 0)) ==
+        1) {
       throw ArgumentError.value(maxBytes, 'maxBytes', 'must be positive');
     }
     final authGeneration = _authGeneration;
@@ -3769,12 +5018,21 @@ class DashboardClient {
           .timeout(ApiClient.requestTimeout);
       // Apply the budget to the stream, not after buffering the whole file.
       // Error bodies are unnecessary; discard them before re-authentication.
-      if (response.statusCode != 200) {
+      if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: response.statusCode)) ??
+              (response.statusCode == 200 ? 1 : 0)) !=
+          1) {
         final subscription = response.stream.listen((_) {});
         await subscription.cancel();
         res = http.Response('', response.statusCode, headers: response.headers);
       } else {
-        if ((response.contentLength ?? 0) > maxBytes) {
+        if ((_cm(
+                  () => rust_cm.cmDownloadTooLargeCode(
+                    size: response.contentLength ?? 0,
+                    maxBytes: maxBytes,
+                  ),
+                ) ??
+                (((response.contentLength ?? 0) > maxBytes) ? 1 : 0)) ==
+            1) {
           final subscription = response.stream.listen((_) {});
           await subscription.cancel();
           throw const DownloadSizeLimitException();
@@ -3783,7 +5041,15 @@ class DashboardClient {
         await for (final chunk in response.stream.timeout(
           ApiClient.requestTimeout,
         )) {
-          if (bytes.length + chunk.length > maxBytes) {
+          if ((_cm(
+                    () => rust_cm.cmWorkspaceTooLargeCode(
+                      currentLen: bytes.length,
+                      chunkLen: chunk.length,
+                      limit: maxBytes,
+                    ),
+                  ) ??
+                  ((bytes.length + chunk.length > maxBytes) ? 1 : 0)) ==
+              1) {
             throw const DownloadSizeLimitException();
           }
           bytes.add(chunk);
@@ -3795,7 +5061,17 @@ class DashboardClient {
         );
       }
     }
-    if (res.statusCode == 401 && !retried && _deploymentToken == null) {
+    if ((_cm(
+              () => rust_cm.cmRetry401Code(
+                statusCode: res.statusCode,
+                retried: retried,
+                hasDeploymentToken: _deploymentToken != null,
+              ),
+            ) ??
+            ((res.statusCode == 401 && !retried && _deploymentToken == null)
+                ? 1
+                : 0)) ==
+        1) {
       _resetAuth(ifGeneration: authGeneration);
       return apiGetBytes(
         endpoint,
@@ -3804,7 +5080,11 @@ class DashboardClient {
         maxBytes: maxBytes,
       );
     }
-    if (res.statusCode != 200) throw DashboardHttpException(res.statusCode);
+    if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode)) ??
+            (res.statusCode == 200 ? 1 : 0)) !=
+        1) {
+      throw DashboardHttpException(res.statusCode);
+    }
     return res;
   }
 
@@ -3830,7 +5110,17 @@ class DashboardClient {
         'ares-${List.generate(16, (_) => random.nextInt(16).toRadixString(16)).join()}';
     final headerName = filename.split('').where((c) {
       final unit = c.codeUnitAt(0);
-      return unit >= 0x20 && unit <= 0x7e && c != '"' && c != r'\';
+      return (_cm(
+                () => rust_cm.cmUploadHeaderCharCode(
+                  unit: unit,
+                  isQuote: c == '"',
+                  isBackslash: c == r'\',
+                ),
+              ) ??
+              ((unit >= 0x20 && unit <= 0x7e && c != '"' && c != r'\')
+                  ? 1
+                  : 0)) ==
+          1;
     }).join();
     String field(String name, String value) =>
         '--$boundary\r\n'
@@ -3867,7 +5157,17 @@ class DashboardClient {
     final res = await http.Response.fromStream(
       await responseFuture.timeout(const Duration(minutes: 2)),
     ).timeout(const Duration(minutes: 2));
-    if (res.statusCode == 401 && !retried && _deploymentToken == null) {
+    if ((_cm(
+              () => rust_cm.cmRetry401Code(
+                statusCode: res.statusCode,
+                retried: retried,
+                hasDeploymentToken: _deploymentToken != null,
+              ),
+            ) ??
+            ((res.statusCode == 401 && !retried && _deploymentToken == null)
+                ? 1
+                : 0)) ==
+        1) {
       _resetAuth(ifGeneration: authGeneration);
       return apiUploadStream(
         file,
@@ -3894,7 +5194,14 @@ class DashboardClient {
     bool Function()? isCancelled,
     bool retried = false,
   }) async {
-    if (maxBytes <= 0) {
+    if ((_cm(
+              () => rust_cm.cmMaxBytesInvalidCode(
+                hasMaxBytes: true,
+                maxBytes: maxBytes,
+              ),
+            ) ??
+            ((maxBytes <= 0) ? 1 : 0)) ==
+        1) {
       throw ArgumentError.value(maxBytes, 'maxBytes', 'must be positive');
     }
     final authGeneration = _authGeneration;
@@ -3906,9 +5213,23 @@ class DashboardClient {
     final response = await _http
         .send(request)
         .timeout(ApiClient.requestTimeout);
-    if (response.statusCode != 200) {
+    if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: response.statusCode)) ??
+            (response.statusCode == 200 ? 1 : 0)) !=
+        1) {
       await response.stream.listen((_) {}).cancel();
-      if (response.statusCode == 401 && !retried && _deploymentToken == null) {
+      if ((_cm(
+                () => rust_cm.cmRetry401Code(
+                  statusCode: response.statusCode,
+                  retried: retried,
+                  hasDeploymentToken: _deploymentToken != null,
+                ),
+              ) ??
+              ((response.statusCode == 401 &&
+                      !retried &&
+                      _deploymentToken == null)
+                  ? 1
+                  : 0)) ==
+          1) {
         _resetAuth(ifGeneration: authGeneration);
         return apiDownloadToFile(
           endpoint,
@@ -3923,7 +5244,14 @@ class DashboardClient {
       throw DashboardHttpException(response.statusCode);
     }
     final total = response.contentLength;
-    if ((total ?? 0) > maxBytes) {
+    if ((_cm(
+              () => rust_cm.cmDownloadTooLargeCode(
+                size: total ?? 0,
+                maxBytes: maxBytes,
+              ),
+            ) ??
+            (((total ?? 0) > maxBytes) ? 1 : 0)) ==
+        1) {
       await response.stream.listen((_) {}).cancel();
       throw const DownloadSizeLimitException();
     }
@@ -3938,7 +5266,16 @@ class DashboardClient {
           throw StateError('Download cancelled');
         }
         received += chunk.length;
-        if (received > maxBytes) throw const DownloadSizeLimitException();
+        if ((_cm(
+                  () => rust_cm.cmDownloadTooLargeCode(
+                    size: received,
+                    maxBytes: maxBytes,
+                  ),
+                ) ??
+                ((received > maxBytes) ? 1 : 0)) ==
+            1) {
+          throw const DownloadSizeLimitException();
+        }
         sink.add(chunk);
         onProgress?.call(received, total);
       }
@@ -3968,7 +5305,17 @@ class DashboardClient {
     final res = await _http
         .get(uri, headers: headers)
         .timeout(ApiClient.requestTimeout);
-    if (res.statusCode == 401 && !retried && _deploymentToken == null) {
+    if ((_cm(
+              () => rust_cm.cmRetry401Code(
+                statusCode: res.statusCode,
+                retried: retried,
+                hasDeploymentToken: _deploymentToken != null,
+              ),
+            ) ??
+            ((res.statusCode == 401 && !retried && _deploymentToken == null)
+                ? 1
+                : 0)) ==
+        1) {
       _resetAuth(ifGeneration: authGeneration);
       return apiGetList(
         endpoint,
@@ -3980,11 +5327,31 @@ class DashboardClient {
     // string-matching a bare Exception: a 404 from a list route is the
     // authoritative "this origin does not serve that resource", which is how
     // an API-server-only connection answers the dashboard's cron list.
-    if (res.statusCode != 200) throw DashboardHttpException(res.statusCode);
+    if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode)) ??
+            (res.statusCode == 200 ? 1 : 0)) !=
+        1) {
+      throw DashboardHttpException(res.statusCode);
+    }
     final decoded = jsonDecode(res.body);
-    if (decoded is List<dynamic>) return decoded;
-    if (decoded is Map<String, dynamic> && decoded['data'] is List<dynamic>) {
-      return decoded['data'] as List<dynamic>;
+    final listCode =
+        _cm(
+          () => rust_cm.cmListResponseRouteCode(
+            isList: decoded is List<dynamic>,
+            isMap: decoded is Map<String, dynamic>,
+            dataIsList:
+                decoded is Map<String, dynamic> &&
+                decoded['data'] is List<dynamic>,
+          ),
+        ) ??
+        (decoded is List<dynamic>
+            ? 0
+            : (decoded is Map<String, dynamic> &&
+                  decoded['data'] is List<dynamic>)
+            ? 1
+            : 2);
+    if (listCode == 0) return decoded as List<dynamic>;
+    if (listCode == 1) {
+      return (decoded as Map<String, dynamic>)['data'] as List<dynamic>;
     }
     throw Exception('Expected list response');
   }
@@ -4023,10 +5390,23 @@ class DashboardClient {
     bool Function()? shouldContinue,
     bool Function()? isCancelled,
   }) async {
-    if (pageSize < 1 ||
-        pageSize > 100 ||
-        (maxPages != null && maxPages < 1) ||
-        (firstPageSize != null && (firstPageSize < 1 || firstPageSize > 100))) {
+    if ((_cm(
+              () => rust_cm.cmArchivedPagingInvalidCode(
+                pageSize: pageSize,
+                hasMaxPages: maxPages != null,
+                maxPages: maxPages ?? 0,
+                hasFirstPageSize: firstPageSize != null,
+                firstPageSize: firstPageSize ?? 0,
+              ),
+            ) ??
+            ((pageSize < 1 ||
+                    pageSize > 100 ||
+                    (maxPages != null && maxPages < 1) ||
+                    (firstPageSize != null &&
+                        (firstPageSize < 1 || firstPageSize > 100)))
+                ? 1
+                : 0)) ==
+        1) {
       throw ArgumentError('Invalid archived session paging limits');
     }
     final all = <Session>[];
@@ -4079,14 +5459,26 @@ class DashboardClient {
       // remain); k consecutive zero-new windows past the pin bound are.
       final pinsOnPage = rows.where((row) => row.pinned).length;
       if (pinsOnPage > pinBound) pinBound = pinsOnPage;
-      if (rows.isEmpty || newRows == 0) {
-        zeroNewWindowRows += limit;
-        if (zeroNewWindowRows > pinBound) {
-          exhausted = true;
-          break;
-        }
-      } else {
-        zeroNewWindowRows = 0;
+      final windowPlan =
+          _cm(
+            () => rust_cm.cmArchivedWindowPlan(
+              rowsEmpty: rows.isEmpty,
+              newRows: newRows,
+              zeroNewWindowRows: zeroNewWindowRows,
+              limit: limit,
+              pinBound: pinBound,
+            ),
+          ) ??
+          ((rows.isEmpty || newRows == 0)
+              ? <int>[
+                  zeroNewWindowRows + limit,
+                  zeroNewWindowRows + limit > pinBound ? 1 : 0,
+                ]
+              : <int>[0, 0]);
+      zeroNewWindowRows = windowPlan[0];
+      if (windowPlan[1] == 1) {
+        exhausted = true;
+        break;
       }
     }
     if (!exhausted) {
@@ -4164,7 +5556,17 @@ class DashboardClient {
           body: body != null ? jsonEncode(body) : null,
         )
         .timeout(timeout);
-    if (res.statusCode == 401 && !retried && _deploymentToken == null) {
+    if ((_cm(
+              () => rust_cm.cmRetry401Code(
+                statusCode: res.statusCode,
+                retried: retried,
+                hasDeploymentToken: _deploymentToken != null,
+              ),
+            ) ??
+            ((res.statusCode == 401 && !retried && _deploymentToken == null)
+                ? 1
+                : 0)) ==
+        1) {
       _resetAuth(ifGeneration: authGeneration);
       return apiPost(
         endpoint,
@@ -4174,7 +5576,9 @@ class DashboardClient {
         timeout: timeout,
       );
     }
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    if ((_cm(() => rust_cm.cmHttpSuccessCode(statusCode: res.statusCode)) ??
+            ((res.statusCode >= 200 && res.statusCode < 300) ? 1 : 0)) !=
+        1) {
       throw Exception('HTTP ${res.statusCode}');
     }
     return _decodeMapResponse(res);
@@ -4193,7 +5597,17 @@ class DashboardClient {
     final res = await _http
         .delete(uri, headers: headers)
         .timeout(ApiClient.requestTimeout);
-    if (res.statusCode == 401 && !retried && _deploymentToken == null) {
+    if ((_cm(
+              () => rust_cm.cmRetry401Code(
+                statusCode: res.statusCode,
+                retried: retried,
+                hasDeploymentToken: _deploymentToken != null,
+              ),
+            ) ??
+            ((res.statusCode == 401 && !retried && _deploymentToken == null)
+                ? 1
+                : 0)) ==
+        1) {
       _resetAuth(ifGeneration: authGeneration);
       return apiDelete(
         endpoint,
@@ -4201,7 +5615,9 @@ class DashboardClient {
         retried: true,
       );
     }
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    if ((_cm(() => rust_cm.cmHttpSuccessCode(statusCode: res.statusCode)) ??
+            ((res.statusCode >= 200 && res.statusCode < 300) ? 1 : 0)) !=
+        1) {
       throw Exception('HTTP ${res.statusCode}');
     }
   }
@@ -4225,7 +5641,17 @@ class DashboardClient {
           body: body != null ? jsonEncode(body) : null,
         )
         .timeout(timeout);
-    if (res.statusCode == 401 && !retried && _deploymentToken == null) {
+    if ((_cm(
+              () => rust_cm.cmRetry401Code(
+                statusCode: res.statusCode,
+                retried: retried,
+                hasDeploymentToken: _deploymentToken != null,
+              ),
+            ) ??
+            ((res.statusCode == 401 && !retried && _deploymentToken == null)
+                ? 1
+                : 0)) ==
+        1) {
       _resetAuth(ifGeneration: authGeneration);
       return apiPut(
         endpoint,
@@ -4235,7 +5661,9 @@ class DashboardClient {
         timeout: timeout,
       );
     }
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    if ((_cm(() => rust_cm.cmHttpSuccessCode(statusCode: res.statusCode)) ??
+            ((res.statusCode >= 200 && res.statusCode < 300) ? 1 : 0)) !=
+        1) {
       throw Exception('HTTP ${res.statusCode}');
     }
     return _decodeMapResponse(res);
@@ -4245,18 +5673,32 @@ class DashboardClient {
   /// Remote authorization management requires TLS; loopback is for local hosts.
   OAuthTransportUnavailableReason? get providerOAuthUnavailableReason {
     final uri = Uri.parse(_baseUrl);
-    if (uri.scheme != 'https' &&
-        !{'localhost', '127.0.0.1', '::1'}.contains(uri.host)) {
-      return OAuthTransportUnavailableReason.httpsRequired;
-    }
-    if (!_proxied &&
-        !_usesPasswordAuth &&
-        !usesBrowserSignIn &&
-        _deploymentToken == null &&
-        !{'localhost', '127.0.0.1', '::1'}.contains(uri.host)) {
-      return OAuthTransportUnavailableReason.authenticationRequired;
-    }
-    return null;
+    final code =
+        _cm(
+          () => rust_cm.cmOauthUnavailableCode(
+            scheme: uri.scheme,
+            host: uri.host,
+            proxied: _proxied,
+            usesPasswordAuth: _usesPasswordAuth,
+            usesBrowserSignIn: usesBrowserSignIn,
+            hasDeploymentToken: _deploymentToken != null,
+          ),
+        ) ??
+        ((uri.scheme != 'https' &&
+                !{'localhost', '127.0.0.1', '::1'}.contains(uri.host))
+            ? 1
+            : (!_proxied &&
+                  !_usesPasswordAuth &&
+                  !usesBrowserSignIn &&
+                  _deploymentToken == null &&
+                  !{'localhost', '127.0.0.1', '::1'}.contains(uri.host))
+            ? 2
+            : 0);
+    return switch (code) {
+      1 => OAuthTransportUnavailableReason.httpsRequired,
+      2 => OAuthTransportUnavailableReason.authenticationRequired,
+      _ => null,
+    };
   }
 
   Future<Map<String, dynamic>> _oauthRequest(
@@ -4284,7 +5726,19 @@ class DashboardClient {
     final response = await (() async => http.Response.fromStream(
       await _http.send(request),
     ))().timeout(ApiClient.requestTimeout);
-    if (response.statusCode == 401 && !retried && _deploymentToken == null) {
+    if ((_cm(
+              () => rust_cm.cmRetry401Code(
+                statusCode: response.statusCode,
+                retried: retried,
+                hasDeploymentToken: _deploymentToken != null,
+              ),
+            ) ??
+            ((response.statusCode == 401 &&
+                    !retried &&
+                    _deploymentToken == null)
+                ? 1
+                : 0)) ==
+        1) {
       _resetAuth(ifGeneration: generation);
       return _oauthRequest(
         method,
@@ -4294,7 +5748,13 @@ class DashboardClient {
         queryParameters: queryParameters,
       );
     }
-    if (response.statusCode < 200 || response.statusCode >= 300) {
+    if ((_cm(
+              () => rust_cm.cmHttpSuccessCode(statusCode: response.statusCode),
+            ) ??
+            ((response.statusCode >= 200 && response.statusCode < 300)
+                ? 1
+                : 0)) !=
+        1) {
       // Never expose provider response bodies, codes, tokens or auth errors.
       throw StateError('OAuth host request failed (${response.statusCode})');
     }
@@ -4325,7 +5785,15 @@ class DashboardClient {
   ) {
     _validateOAuthId(providerId);
     _validateOAuthId(sessionId);
-    if (codeOrCallback.isEmpty || codeOrCallback.length > 16384) {
+    if ((_cm(
+              () => rust_cm.cmOauthCallbackInvalidCode(
+                length: codeOrCallback.length,
+              ),
+            ) ??
+            ((codeOrCallback.isEmpty || codeOrCallback.length > 16384)
+                ? 1
+                : 0)) ==
+        1) {
       throw ArgumentError('Invalid OAuth callback');
     }
     return _oauthRequest(
@@ -4347,7 +5815,15 @@ class DashboardClient {
   Future<void> cancelProviderOAuth(String sessionId) async {
     _validateOAuthId(sessionId);
     final result = await _oauthRequest('DELETE', '/sessions/$sessionId');
-    if (result['ok'] != true) {
+    if ((_cm(
+              () => rust_cm.cmOauthConfirmCode(
+                strict: true,
+                okIsTrue: result['ok'] == true,
+                okIsFalse: result['ok'] == false,
+              ),
+            ) ??
+            ((result['ok'] != true) ? 1 : 0)) ==
+        1) {
       throw StateError('OAuth cancellation not confirmed');
     }
   }
@@ -4357,13 +5833,23 @@ class DashboardClient {
   Future<void> disconnectProviderOAuth(String providerId) async {
     _validateOAuthId(providerId);
     final result = await _oauthRequest('DELETE', '/$providerId');
-    if (result['ok'] == false) {
+    if ((_cm(
+              () => rust_cm.cmOauthConfirmCode(
+                strict: false,
+                okIsTrue: result['ok'] == true,
+                okIsFalse: result['ok'] == false,
+              ),
+            ) ??
+            ((result['ok'] == false) ? 1 : 0)) ==
+        1) {
       throw StateError('OAuth disconnect not confirmed');
     }
   }
 
   static void _validateOAuthId(String value) {
-    if (!RegExp(r'^[a-zA-Z0-9_-]{1,256}$').hasMatch(value)) {
+    if ((_cm(() => rust_cm.cmOauthIdValidCode(value: value)) ??
+            (RegExp(r'^[a-zA-Z0-9_-]{1,256}$').hasMatch(value) ? 1 : 0)) !=
+        1) {
       throw ArgumentError('Invalid OAuth identifier');
     }
   }
@@ -4386,11 +5872,27 @@ class DashboardClient {
       final response = await (() async => http.Response.fromStream(
         await _http.send(request),
       ))().timeout(ApiClient.requestTimeout);
-      if (response.statusCode == 401 && !retried && _deploymentToken == null) {
+      if ((_cm(
+                () => rust_cm.cmRetry401Code(
+                  statusCode: response.statusCode,
+                  retried: retried,
+                  hasDeploymentToken: _deploymentToken != null,
+                ),
+              ) ??
+              ((response.statusCode == 401 &&
+                      !retried &&
+                      _deploymentToken == null)
+                  ? 1
+                  : 0)) ==
+          1) {
         _resetAuth(ifGeneration: generation);
         return _requireRawFallbackConfig(retried: true);
       }
-      if (response.statusCode != 200) throw const FormatException();
+      if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: response.statusCode)) ??
+              (response.statusCode == 200 ? 1 : 0)) !=
+          1) {
+        throw const FormatException();
+      }
       final schema = jsonDecode(response.body);
       if (schema is! Map || schema['paths'] is! Map) {
         throw const FormatException();
@@ -4608,11 +6110,25 @@ class DashboardClient {
     bool same(Map row) => normaliseEndpointAddress(row['base_url']) == address;
     // The row the gateway makes up for an endpoint that exists only in the
     // default-model setting.
-    if (endpoints.any(
-      (row) =>
-          row['is_current'] == true &&
-          (row['id'] == 'custom' || row['source'] == 'direct-config'),
-    )) {
+    if ((_cm(
+              () => rust_cm.cmEndpointDirectCode(
+                anyDirectCurrent: endpoints.any(
+                  (row) =>
+                      row['is_current'] == true &&
+                      (row['id'] == 'custom' ||
+                          row['source'] == 'direct-config'),
+                ),
+              ),
+            ) ??
+            (endpoints.any(
+                  (row) =>
+                      row['is_current'] == true &&
+                      (row['id'] == 'custom' ||
+                          row['source'] == 'direct-config'),
+                )
+                ? 1
+                : 0)) ==
+        1) {
       return true;
     }
     final named = [
@@ -4620,7 +6136,17 @@ class DashboardClient {
         if (row['is_current'] == true) row,
     ];
     // A named endpoint in use: safe only at its own address.
-    if (named.isNotEmpty) return address.isNotEmpty && !named.every(same);
+    if (named.isNotEmpty) {
+      return (_cm(
+                () => rust_cm.cmEndpointNamedCode(
+                  hasNamed: named.isNotEmpty,
+                  addressEmpty: address.isEmpty,
+                  everySame: named.every(same),
+                ),
+              ) ??
+              ((address.isNotEmpty && !named.every(same)) ? 1 : 0)) ==
+          1;
+    }
     if (address.isEmpty) return isUnnamedEndpointProvider(provider);
     if (isUnnamedEndpointProvider(provider)) return true;
     if (key.startsWith('custom:')) {
@@ -4632,13 +6158,26 @@ class DashboardClient {
               'custom:${row['id']}'.toLowerCase() == key)
             row,
       ];
-      return own.isEmpty || !own.every(same);
+      return (_cm(
+                () => rust_cm.cmEndpointCustomCode(
+                  ownEmpty: own.isEmpty,
+                  everySame: own.every(same),
+                ),
+              ) ??
+              ((own.isEmpty || !own.every(same)) ? 1 : 0)) ==
+          1;
     }
     if (isProviderOwnProcessAddress(provider, rawAddress)) return false;
     final standard = isReviewedStandardEndpoint(provider, rawAddress);
     // No reviewed address for this provider: an address in this setting may
     // be one the user typed, and switching back would not restore it.
-    return standard != true;
+    return (_cm(
+              () => rust_cm.cmEndpointStandardCode(
+                standardIsTrue: standard == true,
+              ),
+            ) ??
+            ((standard != true) ? 1 : 0)) ==
+        1;
   }
 
   Future<Map<String, dynamic>> getModelInfo() =>
@@ -4670,10 +6209,24 @@ class DashboardClient {
   Future<bool> confirmsExplicitModelOptions() {
     final checkedAt = _explicitModelOptionsCheckedAt;
     final known = _explicitModelOptions;
-    if (known != null &&
-        checkedAt != null &&
-        DateTime.now().difference(checkedAt) < _explicitModelOptionsTtl) {
-      return Future.value(known);
+    if ((_cm(
+              () => rust_cm.cmExplicitOptionsCacheCode(
+                hasKnown: known != null,
+                hasCheckedAt: checkedAt != null,
+                ageMs: checkedAt == null
+                    ? 0
+                    : DateTime.now().difference(checkedAt).inMilliseconds,
+                ttlMs: _explicitModelOptionsTtl.inMilliseconds,
+              ),
+            ) ??
+            ((known != null &&
+                    checkedAt != null &&
+                    DateTime.now().difference(checkedAt) <
+                        _explicitModelOptionsTtl)
+                ? 1
+                : 0)) ==
+        1) {
+      return Future.value(known!);
     }
     return _explicitModelOptionsCheck ??= _readExplicitModelOptions()
         .whenComplete(() => _explicitModelOptionsCheck = null);
@@ -4691,11 +6244,27 @@ class DashboardClient {
       final response = await (() async => http.Response.fromStream(
         await _http.send(request),
       ))().timeout(ApiClient.requestTimeout);
-      if (response.statusCode == 401 && !retried && _deploymentToken == null) {
+      if ((_cm(
+                () => rust_cm.cmRetry401Code(
+                  statusCode: response.statusCode,
+                  retried: retried,
+                  hasDeploymentToken: _deploymentToken != null,
+                ),
+              ) ??
+              ((response.statusCode == 401 &&
+                      !retried &&
+                      _deploymentToken == null)
+                  ? 1
+                  : 0)) ==
+          1) {
         _resetAuth(ifGeneration: generation);
         return _readExplicitModelOptions(retried: true);
       }
-      if (response.statusCode != 200) return false;
+      if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: response.statusCode)) ??
+              (response.statusCode == 200 ? 1 : 0)) !=
+          1) {
+        return false;
+      }
       final schema = jsonDecode(response.body);
       if (schema is! Map || schema['paths'] is! Map) return false;
       final path = (schema['paths'] as Map)['/api/model/options'];
@@ -4731,11 +6300,15 @@ class DashboardClient {
   /// once the whole report is built, which on a long history takes a while
   /// (about a minute for a cold 90 days); the longest stays under a proxy's
   /// ~100 s limit (Kyllene's `reportWaitMillis`).
-  static Duration analyticsWait(int days) => switch (days) {
-    <= 7 => const Duration(seconds: 25),
-    <= 30 => const Duration(seconds: 45),
-    _ => const Duration(seconds: 100),
-  };
+  static Duration analyticsWait(int days) => Duration(
+    seconds:
+        _cm(() => rust_cm.cmAnalyticsWaitSeconds(days: days)) ??
+        switch (days) {
+          <= 7 => 25,
+          <= 30 => 45,
+          _ => 100,
+        },
+  );
 
   Future<Map<String, dynamic>> getAnalytics({int days = 30}) => apiGet(
     'analytics/usage',
