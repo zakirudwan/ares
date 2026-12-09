@@ -37,6 +37,27 @@ import 'hermes_components.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 
+import '../../src/rust/api/project_detail.dart' as rust_pd;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _pdBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
+int _pdCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
 /// Reads one project's chats. Mirrors `ProjectsRepository.projectSessions` so
 /// the screen can be driven by a fake in tests without a gateway.
 typedef ProjectSessionsLoader =
@@ -141,13 +162,23 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
   Future<void> _load({required bool refresh}) async {
     try {
       final view = await widget.loadSessions(refresh: refresh);
-      if (!mounted) return;
+      if (!_pdBool(
+        () => rust_pd.pdLoadApply(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       setState(() {
         _view = view;
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!_pdBool(
+        () => rust_pd.pdLoadApply(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       // The repository already reports failures inside the view; this guards
       // the loader contract itself so a throw cannot leave a stuck skeleton.
       setState(() {
@@ -183,7 +214,13 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
               ),
             ),
             for (final project in widget.projects)
-              if (!project.archived && project.id != widget.projectId)
+              if (_pdBool(
+                () => rust_pd.pdMoveDestinationShown(
+                  archived: project.archived,
+                  sameProject: project.id == widget.projectId,
+                ),
+                () => !project.archived && project.id != widget.projectId,
+              ))
                 ListTile(
                   leading: const Icon(Icons.folder_outlined),
                   title: Text(project.name),
@@ -196,31 +233,60 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         ),
       ),
     );
-    if (target == null || !mounted) return;
-    await _moveSession(session, target);
+    if (_pdBool(
+      () => rust_pd.pdMoveAbort(targetNull: target == null, mounted: mounted),
+      () => target == null || !mounted,
+    )) {
+      return;
+    }
+    await _moveSession(session, target!);
   }
 
   Future<void> _moveSession(Session session, _MoveTarget target) async {
     try {
       final reason = await widget.onMoveSession!(session, target.projectId);
-      if (!mounted) return;
-      if (reason != null) {
+      if (!_pdBool(
+        () => rust_pd.pdLoadApply(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
+      if (_pdBool(
+        () => rust_pd.pdMoveReasonShown(
+          mounted: mounted,
+          reasonPresent: reason != null,
+        ),
+        () => mounted && reason != null,
+      )) {
+        if (!mounted) return;
         // The gateway could not perform this move (e.g. a stock gateway
         // files chats by folder and cannot un-file one). Report the real
         // reason instead of a generic failure with a doomed Retry.
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(context.l10n.couldn_t_move_to(target.label, reason)),
+            content: Text(context.l10n.couldn_t_move_to(target.label, reason!)),
           ),
         );
         return;
       }
       await _load(refresh: true);
+      if (!_pdBool(
+        () => rust_pd.pdReloadAfter(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.moved_to(target.label))),
       );
     } catch (_) {
+      if (!_pdBool(
+        () => rust_pd.pdLoadApply(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -237,7 +303,15 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
 
   Future<void> _renameProject() async {
     final rename = widget.onRenameProject;
-    if (rename == null || _managing) return;
+    if (_pdBool(
+      () => rust_pd.pdManageGate(
+        callbackPresent: rename != null,
+        managing: _managing,
+      ),
+      () => rename == null || _managing,
+    )) {
+      return;
+    }
     var draft = _projectName;
     final name = await showDialog<String>(
       context: context,
@@ -259,24 +333,44 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
           FilledButton(
             onPressed: () {
               final value = draft.trim();
-              if (value.isNotEmpty) Navigator.pop(dialogContext, value);
+              if (_pdBool(
+                () => rust_pd.pdRenameSubmit(trimmedNonempty: value.isNotEmpty),
+                () => value.isNotEmpty,
+              )) {
+                Navigator.pop(dialogContext, value);
+              }
             },
             child: Text(context.l10n.rename),
           ),
         ],
       ),
     );
-    if (name == null || !mounted || name == _projectName) return;
+    if (_pdBool(
+      () => rust_pd.pdRenameApplyAbort(
+        nameNull: name == null,
+        mounted: mounted,
+        sameName: name == _projectName,
+      ),
+      () => name == null || !mounted || name == _projectName,
+    )) {
+      return;
+    }
     setState(() => _managing = true);
     try {
-      await rename(name);
-      if (mounted) {
+      await rename!(name!);
+      if (_pdBool(() => rust_pd.pdLoadApply(mounted: mounted), () => mounted)) {
         setState(() {
           _projectName = name;
           _managing = false;
         });
       }
     } catch (_) {
+      if (!_pdBool(
+        () => rust_pd.pdLoadApply(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       if (!mounted) return;
       setState(() => _managing = false);
       _showManagementError('rename', _renameProject);
@@ -303,24 +397,55 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         ],
       ),
     );
-    if (confirmed == true && mounted) await _archiveProject();
+    if (_pdBool(
+      () => rust_pd.pdConfirmProceed(
+        confirmedTrue: confirmed == true,
+        mounted: mounted,
+      ),
+      () => confirmed == true && mounted,
+    )) {
+      await _archiveProject();
+    }
   }
 
   Future<void> _archiveProject() async {
     final archive = widget.onArchiveProject;
-    if (archive == null || _managing) return;
+    if (_pdBool(
+      () => rust_pd.pdManageGate(
+        callbackPresent: archive != null,
+        managing: _managing,
+      ),
+      () => archive == null || _managing,
+    )) {
+      return;
+    }
     setState(() => _managing = true);
     try {
-      await archive();
+      await archive!();
+      if (!_pdBool(
+        () => rust_pd.pdLoadApply(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       if (!mounted) return;
       final navigator = Navigator.of(context);
-      if (navigator.canPop()) {
+      if (_pdCode(
+            () => rust_pd.pdSettleCode(canPop: navigator.canPop()),
+            () => navigator.canPop() ? 0 : 1,
+          ) ==
+          0) {
         navigator.pop(true);
       } else {
         setState(() => _managing = false);
       }
     } catch (_) {
-      if (!mounted) return;
+      if (!_pdBool(
+        () => rust_pd.pdLoadApply(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       setState(() => _managing = false);
       _showManagementError('archive', _archiveProject);
     }
@@ -368,18 +493,44 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         ],
       ),
     );
-    if (confirmed == true && mounted) await _deleteProject();
+    if (_pdBool(
+      () => rust_pd.pdConfirmProceed(
+        confirmedTrue: confirmed == true,
+        mounted: mounted,
+      ),
+      () => confirmed == true && mounted,
+    )) {
+      await _deleteProject();
+    }
   }
 
   Future<void> _deleteProject() async {
     final delete = widget.onDeleteProject;
-    if (delete == null || _deleting) return;
+    if (_pdBool(
+      () => rust_pd.pdDeleteGate(
+        callbackPresent: delete != null,
+        deleting: _deleting,
+      ),
+      () => delete == null || _deleting,
+    )) {
+      return;
+    }
     setState(() => _deleting = true);
     try {
-      await delete();
+      await delete!();
+      if (!_pdBool(
+        () => rust_pd.pdLoadApply(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       if (!mounted) return;
       final navigator = Navigator.of(context);
-      if (navigator.canPop()) {
+      if (_pdCode(
+            () => rust_pd.pdSettleCode(canPop: navigator.canPop()),
+            () => navigator.canPop() ? 0 : 1,
+          ) ==
+          0) {
         navigator.pop(true);
       } else {
         // Embedders may mount the detail as their root rather than a route.
@@ -388,6 +539,12 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         setState(() => _deleting = false);
       }
     } catch (_) {
+      if (!_pdBool(
+        () => rust_pd.pdLoadApply(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       if (!mounted) return;
       setState(() => _deleting = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -407,10 +564,18 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
   Widget build(BuildContext context) {
     final view = _view;
     final title = _projectName;
-    final hasActions =
-        widget.onRenameProject != null ||
-        widget.onArchiveProject != null ||
-        widget.onDeleteProject != null;
+    final actionsMask = _pdCode(
+      () => rust_pd.pdActionsMask(
+        rename: widget.onRenameProject != null,
+        archive: widget.onArchiveProject != null,
+        delete: widget.onDeleteProject != null,
+      ),
+      () =>
+          (widget.onRenameProject != null ? 1 : 0) |
+          (widget.onArchiveProject != null ? 2 : 0) |
+          (widget.onDeleteProject != null ? 4 : 0),
+    );
+    final hasActions = actionsMask != 0;
 
     return Scaffold(
       appBar: AppBar(
@@ -431,7 +596,13 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                       route: route,
                       projectId: widget.projectId,
                       onChanged: (snapshot) {
-                        if (!mounted || snapshot.id != widget.projectId) {
+                        if (!_pdBool(
+                          () => rust_pd.pdSnapshotApply(
+                            mounted: mounted,
+                            sameProject: snapshot.id == widget.projectId,
+                          ),
+                          () => mounted && snapshot.id == widget.projectId,
+                        )) {
                           return;
                         }
                         setState(() => _settingsFolders = snapshot.folders);
@@ -439,11 +610,19 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                     ),
                   ),
                 );
-                if (mounted) await _load(refresh: true);
+                if (_pdBool(
+                  () => rust_pd.pdReloadAfter(mounted: mounted),
+                  () => mounted,
+                )) {
+                  await _load(refresh: true);
+                }
               },
             ),
           if (hasActions)
-            if (_deleting || _managing)
+            if (_pdBool(
+              () => rust_pd.pdBusy(deleting: _deleting, managing: _managing),
+              () => _deleting || _managing,
+            ))
               const Padding(
                 padding: EdgeInsets.all(HermesSpacing.md),
                 child: SizedBox.square(
@@ -465,17 +644,17 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                   }
                 },
                 itemBuilder: (context) => [
-                  if (widget.onRenameProject != null)
+                  if (actionsMask & 1 != 0)
                     PopupMenuItem<String>(
                       value: 'rename',
                       child: Text(context.l10n.rename_project),
                     ),
-                  if (widget.onArchiveProject != null)
+                  if (actionsMask & 2 != 0)
                     PopupMenuItem<String>(
                       value: 'archive',
                       child: Text(context.l10n.archive_project),
                     ),
-                  if (widget.onDeleteProject != null)
+                  if (actionsMask & 4 != 0)
                     PopupMenuItem<String>(
                       value: 'delete',
                       child: Row(
@@ -510,13 +689,22 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         ),
       ),
       body: _buildBody(view),
-      floatingActionButton: widget.onNewChat == null
+      floatingActionButton:
+          !_pdBool(
+            () => rust_pd.pdFabShown(callbackPresent: widget.onNewChat != null),
+            () => widget.onNewChat != null,
+          )
           ? null
           : FloatingActionButton.extended(
               key: kProjectNewChatButtonKey,
               onPressed: () async {
                 await widget.onNewChat?.call();
-                if (mounted) await _load(refresh: true);
+                if (_pdBool(
+                  () => rust_pd.pdReloadAfter(mounted: mounted),
+                  () => mounted,
+                )) {
+                  await _load(refresh: true);
+                }
               },
               icon: const Icon(Icons.add_rounded),
               label: Text(context.l10n.new_chat_2),
@@ -525,7 +713,24 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
   }
 
   Widget _buildBody(ProjectSessionsView? view) {
-    if (_loading || view == null) {
+    final bodyCode = _pdCode(
+      () => rust_pd.pdBodyCode(
+        loading: _loading,
+        viewNull: view == null,
+        unsupported: view?.support == ProjectsSupport.unsupported,
+        errorPresent: view?.error != null,
+        sessionsEmpty: view?.sessions.isEmpty ?? true,
+        stale: view?.isStale ?? false,
+      ),
+      () => (_loading || view == null)
+          ? 0
+          : view.support == ProjectsSupport.unsupported
+          ? 1
+          : (view.error != null && view.sessions.isEmpty && !view.isStale)
+          ? 2
+          : 3,
+    );
+    if (bodyCode == 0) {
       return const Padding(
         padding: EdgeInsets.only(top: HermesSpacing.lg),
         child: LoadingSkeleton(rows: 4),
@@ -534,7 +739,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
 
     // An older gateway is not a crash and not an empty project: saying "no
     // chats" here would state something this gateway cannot actually know.
-    if (view.support == ProjectsSupport.unsupported) {
+    if (bodyCode == 1) {
       return ErrorState.unsupported(
         title: context.l10n.project_chats_unavailable,
         message: context
@@ -544,7 +749,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
     }
 
     // Only a *first* read with nothing to show is an error screen.
-    if (view.error != null && view.sessions.isEmpty && !view.isStale) {
+    if (bodyCode == 2) {
       return ErrorState(
         title: context.l10n.could_not_open_this_project,
         message: context
@@ -557,7 +762,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
     return TabBarView(
       controller: _tabs,
       children: [
-        _buildChats(view),
+        _buildChats(view!),
         _buildOverview(view),
         _buildFiles(view),
         _buildAssets(view),
@@ -569,7 +774,17 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
   Widget _buildChats(ProjectSessionsView view) {
     final sessions = view.sessions;
     final filtered = filterProjectSessions(sessions, _searchQuery);
-    final querying = _searchQuery.trim().isNotEmpty;
+    final querying = _pdBool(
+      () => rust_pd.pdQuerying(trimmedNonempty: _searchQuery.trim().isNotEmpty),
+      () => _searchQuery.trim().isNotEmpty,
+    );
+    final chatsCode = _pdCode(
+      () => rust_pd.pdChatsCode(
+        sessionsEmpty: sessions.isEmpty,
+        filteredEmpty: filtered.isEmpty,
+      ),
+      () => sessions.isEmpty ? 0 : (filtered.isEmpty ? 1 : 2),
+    );
 
     return RefreshIndicator(
       onRefresh: () => _load(refresh: true),
@@ -580,7 +795,10 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
           if (view.isStale) const SliverToBoxAdapter(child: _OfflineNotice()),
           // The search field exists only when there is something to search.
           // An empty project keeps its honest "No chats yet" state.
-          if (sessions.isNotEmpty)
+          if (_pdBool(
+            () => rust_pd.pdSearchShown(sessionsEmpty: sessions.isEmpty),
+            () => sessions.isNotEmpty,
+          ))
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(
@@ -609,7 +827,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                 ),
               ),
             ),
-          if (sessions.isEmpty)
+          if (chatsCode == 0)
             SliverFillRemaining(
               hasScrollBody: false,
               child: EmptyState(
@@ -620,7 +838,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                     .chats_you_start_in_this_project_will_appear_here_on,
               ),
             )
-          else if (filtered.isEmpty)
+          else if (chatsCode == 1)
             // A query that matches nothing is not the same as an empty
             // project: saying "No chats yet" would tell the user the chat
             // they are looking for does not exist.
@@ -639,6 +857,15 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
               itemCount: filtered.length,
               itemBuilder: (context, index) {
                 final session = filtered[index];
+                final sessionActions = _pdCode(
+                  () => rust_pd.pdSessionActionsMask(
+                    openPresent: widget.onOpenSession != null,
+                    movePresent: widget.onMoveSession != null,
+                  ),
+                  () =>
+                      (widget.onOpenSession != null ? 1 : 0) |
+                      (widget.onMoveSession != null ? 2 : 0),
+                );
                 return Padding(
                   padding: const EdgeInsets.fromLTRB(
                     HermesSpacing.lg,
@@ -648,10 +875,10 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                   ),
                   child: _SessionCard(
                     session: session,
-                    onTap: widget.onOpenSession == null
+                    onTap: sessionActions & 1 == 0
                         ? null
                         : () => widget.onOpenSession!(session),
-                    onMove: widget.onMoveSession == null
+                    onMove: sessionActions & 2 == 0
                         ? null
                         : () => _chooseMoveDestination(session),
                   ),
@@ -693,7 +920,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                   ),
                   Text(
                     // The server's count, not the rows we happen to hold.
-                    '${tree?.sessionCount ?? view.sessions.length}',
+                    '${_pdCode(() => rust_pd.pdCountSource(treePresent: tree != null), () => tree != null ? 0 : 1) == 0 ? tree!.sessionCount : view.sessions.length}',
                     style: tokens.typography.title.copyWith(
                       color: tokens.accent,
                     ),
@@ -702,9 +929,15 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
               ),
             ),
           ),
-          if (tree != null && tree.repos.isNotEmpty) ...[
+          if (_pdBool(
+            () => rust_pd.pdReposShown(
+              treePresent: tree != null,
+              reposEmpty: tree?.repos.isEmpty ?? true,
+            ),
+            () => tree != null && tree.repos.isNotEmpty,
+          )) ...[
             SectionHeader(title: context.l10n.repositories),
-            for (final repo in tree.repos)
+            for (final repo in tree!.repos)
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   HermesSpacing.lg,
@@ -715,8 +948,26 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                 child: _RepoCard(
                   repo: repo,
                   onOpen: widget.onOpenSession,
-                  onNew: view.isStale ? null : widget.onNewLaneChat,
-                  onReview: widget.workspace == null
+                  onNew:
+                      _pdCode(
+                            () => rust_pd.pdLaneNewCode(
+                              stale: view.isStale,
+                              callbackPresent: widget.onNewLaneChat != null,
+                            ),
+                            () => (view.isStale || widget.onNewLaneChat == null)
+                                ? 0
+                                : 1,
+                          ) ==
+                          0
+                      ? null
+                      : widget.onNewLaneChat,
+                  onReview:
+                      !_pdBool(
+                        () => rust_pd.pdReviewShown(
+                          workspacePresent: widget.workspace != null,
+                        ),
+                        () => widget.workspace != null,
+                      )
                       ? null
                       : (session, path) {
                           final owner = widget.workspace!;
@@ -726,16 +977,36 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                                 owner: owner,
                                 route: owner.route(storedSessionId: session.id),
                                 expectedCwd:
-                                    path != null && isSafeWorkspacePath(path)
+                                    _pdCode(
+                                          () => rust_pd.pdReviewCwdCode(
+                                            pathPresent: path != null,
+                                            safe:
+                                                path != null &&
+                                                isSafeWorkspacePath(path),
+                                          ),
+                                          () =>
+                                              (path != null &&
+                                                  isSafeWorkspacePath(path))
+                                              ? 0
+                                              : 1,
+                                        ) ==
+                                        0
                                     ? path
                                     : null,
-                                turnBaseline: path == null
+                                turnBaseline:
+                                    _pdCode(
+                                          () => rust_pd.pdReviewBaselineCode(
+                                            pathPresent: path != null,
+                                          ),
+                                          () => path != null ? 1 : 0,
+                                        ) ==
+                                        0
                                     ? null
                                     : gitTurnMemory.baselineFor(
                                         ownerId: owner.connectionId,
                                         profile: owner.profile,
                                         sessionId: session.id,
-                                        cwd: path,
+                                        cwd: path!,
                                       ),
                                 onClose: () => Navigator.pop(routeContext),
                               ),
@@ -745,7 +1016,10 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                 ),
               ),
           ],
-          if (tree?.path != null) ...[
+          if (_pdBool(
+            () => rust_pd.pdLocationShown(pathPresent: tree?.path != null),
+            () => tree?.path != null,
+          )) ...[
             SectionHeader(title: context.l10n.location),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: HermesSpacing.lg),
@@ -770,15 +1044,26 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
     final tokens = HermesTokens.of(context);
     final paths = <String>[];
     void add(String? path) {
-      if (path != null && path.trim().isNotEmpty && !paths.contains(path)) {
-        paths.add(path);
+      if (_pdBool(
+        () => rust_pd.pdAddPath(
+          present: path != null,
+          trimmedNonempty: path?.trim().isNotEmpty ?? false,
+          contains: path != null && paths.contains(path),
+        ),
+        () => path != null && path.trim().isNotEmpty && !paths.contains(path),
+      )) {
+        paths.add(path!);
       }
     }
 
     final tree = view.tree;
     final settingsFolders = _settingsFolders;
-    if (settingsFolders != null) {
-      for (final folder in settingsFolders) {
+    if (_pdCode(
+          () => rust_pd.pdFilesSource(settingsPresent: settingsFolders != null),
+          () => settingsFolders != null ? 0 : 1,
+        ) ==
+        0) {
+      for (final folder in settingsFolders!) {
         add(folder.path);
       }
     } else {
@@ -799,6 +1084,13 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
     }
 
     final createFiles = widget.createFilesClient;
+    final filesMask = _pdCode(
+      () => rust_pd.pdFilesMask(
+        pathsEmpty: paths.isEmpty,
+        createPresent: createFiles != null,
+      ),
+      () => (paths.isEmpty ? 1 : 0) | (createFiles != null ? 2 : 0),
+    );
     return RefreshIndicator(
       onRefresh: () => _load(refresh: true),
       child: ListView(
@@ -806,7 +1098,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         padding: const EdgeInsets.only(bottom: HermesSpacing.xl),
         children: [
           if (view.isStale) const _OfflineNotice(),
-          if (paths.isEmpty)
+          if (filesMask & 1 != 0)
             Padding(
               padding: EdgeInsets.only(top: HermesSpacing.xl),
               child: EmptyState(
@@ -828,11 +1120,11 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                   HermesSpacing.sm,
                 ),
                 child: HermesCard(
-                  onTap: createFiles == null
+                  onTap: filesMask & 2 == 0
                       ? null
                       : () => FilesScreen.open(
                           context,
-                          createFiles(),
+                          createFiles!(),
                           directory: path,
                         ),
                   child: Row(
@@ -851,7 +1143,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                           ),
                         ),
                       ),
-                      if (createFiles != null) const Icon(Icons.chevron_right),
+                      if (filesMask & 2 != 0) const Icon(Icons.chevron_right),
                     ],
                   ),
                 ),
@@ -900,7 +1192,16 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         padding: const EdgeInsets.only(bottom: HermesSpacing.xl),
         children: [
           if (view.isStale) const _OfflineNotice(),
-          if (sessions.isEmpty)
+          if (_pdCode(
+                    () => rust_pd.pdActivityMask(
+                      sessionsEmpty: sessions.isEmpty,
+                      titleTrimEmpty: false,
+                      active: false,
+                    ),
+                    () => sessions.isEmpty ? 1 : 0,
+                  ) &
+                  1 !=
+              0)
             Padding(
               padding: EdgeInsets.only(top: HermesSpacing.xl),
               child: EmptyState(
@@ -929,7 +1230,20 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              session.title.trim().isEmpty
+                              _pdCode(
+                                            () => rust_pd.pdActivityMask(
+                                              sessionsEmpty: false,
+                                              titleTrimEmpty: session.title
+                                                  .trim()
+                                                  .isEmpty,
+                                              active: false,
+                                            ),
+                                            () => session.title.trim().isEmpty
+                                                ? 2
+                                                : 0,
+                                          ) &
+                                          2 !=
+                                      0
                                   ? context.l10n.untitled_chat
                                   : session.title,
                               maxLines: 2,
@@ -946,10 +1260,30 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                         ),
                       ),
                       StatusChip(
-                        status: session.isActive
+                        status:
+                            _pdCode(
+                                      () => rust_pd.pdActivityMask(
+                                        sessionsEmpty: false,
+                                        titleTrimEmpty: false,
+                                        active: session.isActive,
+                                      ),
+                                      () => session.isActive ? 4 : 0,
+                                    ) &
+                                    4 !=
+                                0
                             ? HermesStatus.running
                             : HermesStatus.completed,
-                        label: session.isActive
+                        label:
+                            _pdCode(
+                                      () => rust_pd.pdActivityMask(
+                                        sessionsEmpty: false,
+                                        titleTrimEmpty: false,
+                                        active: session.isActive,
+                                      ),
+                                      () => session.isActive ? 4 : 0,
+                                    ) &
+                                    4 !=
+                                0
                             ? context.sharedL10n.status_running
                             : context.sharedL10n.status_done,
                       ),
@@ -1011,10 +1345,21 @@ class _SessionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = HermesTokens.of(context);
+    final cardMask = _pdCode(
+      () => rust_pd.pdCardMask(
+        active: session.isActive,
+        movePresent: onMove != null,
+        previewNonempty: session.preview.isNotEmpty,
+      ),
+      () =>
+          (session.isActive ? 1 : 0) |
+          (onMove != null ? 2 : 0) |
+          (session.preview.isNotEmpty ? 4 : 0),
+    );
 
     return HermesCard(
       onTap: onTap,
-      status: session.isActive ? HermesStatus.running : null,
+      status: cardMask & 1 != 0 ? HermesStatus.running : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1031,11 +1376,11 @@ class _SessionCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (session.isActive) ...[
+              if (cardMask & 1 != 0) ...[
                 const SizedBox(width: HermesSpacing.sm),
                 const StatusChip(status: HermesStatus.running),
               ],
-              if (onMove != null) ...[
+              if (cardMask & 2 != 0) ...[
                 const SizedBox(width: HermesSpacing.xs),
                 IconButton(
                   key: Key('move-session-${session.id}'),
@@ -1046,7 +1391,7 @@ class _SessionCard extends StatelessWidget {
               ],
             ],
           ),
-          if (session.preview.isNotEmpty) ...[
+          if (cardMask & 4 != 0) ...[
             const SizedBox(height: HermesSpacing.xs),
             Text(
               session.preview,
@@ -1073,6 +1418,28 @@ class _RepoCard extends StatelessWidget {
     required this.onNew,
     required this.onReview,
   });
+
+  int _laneMask(ProjectLane lane, {bool titleEmpty = false}) => _pdCode(
+    () => rust_pd.pdLaneMask(
+      isMain: lane.isMain,
+      pathPresent: lane.path != null,
+      newPresent: onNew != null,
+      safe: lane.path != null && isSafeWorkspacePath(lane.path!),
+      reviewPresent: onReview != null,
+      sessionsEmpty: lane.sessions.isEmpty,
+      openPresent: onOpen != null,
+      titleEmpty: titleEmpty,
+    ),
+    () =>
+        (lane.isMain ? 1 : 0) |
+        (lane.path != null ? 2 : 0) |
+        ((onNew != null && lane.path != null && isSafeWorkspacePath(lane.path!))
+            ? 4
+            : 0) |
+        ((onReview != null && lane.sessions.isNotEmpty) ? 8 : 0) |
+        (onOpen != null ? 16 : 0) |
+        (titleEmpty ? 32 : 0),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1110,15 +1477,13 @@ class _RepoCard extends StatelessWidget {
                 type: MaterialType.transparency,
                 child: ExpansionTile(
                   title: Text(
-                    lane.isMain
+                    _laneMask(lane) & 1 != 0
                         ? context.l10n.branch_main(lane.label)
                         : lane.label,
                   ),
-                  subtitle: lane.path == null ? null : Text(lane.path!),
+                  subtitle: _laneMask(lane) & 2 == 0 ? null : Text(lane.path!),
                   children: [
-                    if (onNew != null &&
-                        lane.path != null &&
-                        isSafeWorkspacePath(lane.path!))
+                    if (_laneMask(lane) & 4 != 0)
                       ListTile(
                         leading: const Icon(Icons.add_comment_outlined),
                         title: Text(
@@ -1128,7 +1493,7 @@ class _RepoCard extends StatelessWidget {
                         ),
                         onTap: () => onNew!(lane.path!),
                       ),
-                    if (onReview != null && lane.sessions.isNotEmpty)
+                    if (_laneMask(lane) & 8 != 0)
                       ListTile(
                         key: Key('review-git-${lane.id}'),
                         leading: const Icon(Icons.difference_outlined),
@@ -1142,9 +1507,15 @@ class _RepoCard extends StatelessWidget {
                     for (final session in lane.sessions)
                       ListTile(
                         title: Text(
-                          session.title.isEmpty ? session.id : session.title,
+                          _laneMask(lane, titleEmpty: session.title.isEmpty) &
+                                      32 !=
+                                  0
+                              ? session.id
+                              : session.title,
                         ),
-                        onTap: onOpen == null ? null : () => onOpen!(session),
+                        onTap: _laneMask(lane) & 16 == 0
+                            ? null
+                            : () => onOpen!(session),
                       ),
                   ],
                 ),

@@ -134,6 +134,7 @@ pub mod profile_fleet;
 pub mod profile_license;
 pub mod profile_memory;
 pub mod profile_store;
+pub mod project_detail;
 pub mod project_record;
 pub mod projects_readaloud;
 pub mod projects_root;
