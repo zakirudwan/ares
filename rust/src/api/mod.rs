@@ -74,6 +74,7 @@ pub mod gateway_bounded;
 pub mod gateway_errors;
 pub mod gateway_headers;
 pub mod gateway_turn;
+pub mod gateway_turn_contract;
 pub mod generated_media;
 pub mod git_review;
 pub mod held_tree;

@@ -82,6 +82,7 @@ import 'api/gateway_bounded.dart';
 import 'api/gateway_errors.dart';
 import 'api/gateway_headers.dart';
 import 'api/gateway_turn.dart';
+import 'api/gateway_turn_contract.dart';
 import 'api/generated_media.dart';
 import 'api/git_review.dart';
 import 'api/held_tree.dart';
