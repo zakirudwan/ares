@@ -2,6 +2,39 @@ import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
 import 'capability_admin.dart';
+import '../../src/rust/api/capability_pages.dart' as rust_cp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustCpInitStarted = false;
+
+/// Capability page decisions live in Rust
+/// (`rust/src/api/capability_pages.rs`); any native failure falls back to
+/// the Dart original. The fallback is lazy so it never runs when Rust
+/// answers, and it is the original expression, never this wrapper.
+bool _cpBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustCpFailure();
+    return fallback();
+  }
+}
+
+int _cpCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustCpFailure();
+    return fallback();
+  }
+}
+
+void _noteRustCpFailure() {
+  if (!_rustCpInitStarted) {
+    _rustCpInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Pushes [page] and runs [release] when the route is gone.
 ///
@@ -149,14 +182,28 @@ class _SkillsTabState extends State<_SkillsTab> {
         force: force,
       );
       if (!mounted) return;
-      if (!result.installed) {
+      final installCode = _cpCode(
+        () => rust_cp.cpInstallOutcomeCode(
+          installed: result.installed,
+          blocked: result.scan.blocked,
+          caution: result.scan.caution,
+        ),
+        () => result.installed
+            ? 0
+            : result.scan.blocked
+            ? 1
+            : result.scan.caution
+            ? 2
+            : 3,
+      );
+      if (installCode != 0) {
         final verdict = _capabilityValue(context, result.scan.verdict);
         final detail = result.scan.findings.join('; ');
         setState(() {
-          _cautionFor = result.scan.caution ? requested : null;
-          _error = result.scan.blocked
+          _cautionFor = installCode == 2 ? requested : null;
+          _error = installCode == 1
               ? context.sharedL10n.rel_ops_cap_install_blocked(verdict, detail)
-              : result.scan.caution
+              : installCode == 2
               ? context.sharedL10n.rel_ops_cap_scan_confirm(verdict, requested)
               : context.sharedL10n.rel_ops_cap_install_unconfirmed(requested);
         });
@@ -255,7 +302,14 @@ class _SkillsTabState extends State<_SkillsTab> {
               onPressed: () => _install(force: false),
               child: Text(context.sharedL10n.rel_ops_cap_install),
             ),
-            if (_cautionFor != null && _identifier.text.trim() == _cautionFor)
+            if (_cpBool(
+              () => rust_cp.cpForceInstallShown(
+                cautionPresent: _cautionFor != null,
+                trimEqualsCaution: _identifier.text.trim() == _cautionFor,
+              ),
+              () =>
+                  _cautionFor != null && _identifier.text.trim() == _cautionFor,
+            ))
               TextButton(
                 key: const Key('hub-force'),
                 onPressed: () => _install(force: true, identifier: _cautionFor),
@@ -286,7 +340,18 @@ class _SkillsTabState extends State<_SkillsTab> {
                 ),
                 IconButton(
                   key: Key('skill-lock-${skill.name}'),
-                  tooltip: skill.locked
+                  tooltip:
+                      _cpCode(
+                                () => rust_cp.cpSkillRowMask(
+                                  locked: skill.locked,
+                                  editable: skill.editable,
+                                ),
+                                () =>
+                                    (skill.locked ? 1 : 0) |
+                                    (skill.editable ? 2 : 0),
+                              ) &
+                              1 !=
+                          0
                       ? context.sharedL10n.rel_ops_cap_unlock
                       : context.sharedL10n.rel_ops_cap_lock,
                   onPressed: () => _run(
@@ -294,7 +359,16 @@ class _SkillsTabState extends State<_SkillsTab> {
                   ),
                   icon: Icon(skill.locked ? Icons.lock : Icons.lock_open),
                 ),
-                if (skill.editable) ...[
+                if (_cpCode(
+                          () => rust_cp.cpSkillRowMask(
+                            locked: skill.locked,
+                            editable: skill.editable,
+                          ),
+                          () =>
+                              (skill.locked ? 1 : 0) | (skill.editable ? 2 : 0),
+                        ) &
+                        2 !=
+                    0) ...[
                   IconButton(
                     key: Key('skill-edit-${skill.name}'),
                     tooltip: context.sharedL10n.edit,
@@ -372,15 +446,41 @@ class _PluginsTabState extends State<_PluginsTab> {
     setState(() {
       _consent = result.consentRequired;
       _scanBlocked = result.scanBlocked;
-      _pendingName = result.consentRequired || result.scanBlocked ? name : null;
+      _pendingName =
+          _cpBool(
+            () => rust_cp.cpPluginPending(
+              consentRequired: result.consentRequired,
+              scanBlocked: result.scanBlocked,
+            ),
+            () => result.consentRequired || result.scanBlocked,
+          )
+          ? name
+          : null;
       _lines = result.lines;
-      _notice = result.ok
+      final noticeCode = _cpCode(
+        () => rust_cp.cpPluginNoticeCode(
+          ok: result.ok,
+          consentRequired: result.consentRequired,
+          scanBlocked: result.scanBlocked,
+          messagePresent: result.message != null,
+        ),
+        () => result.ok
+            ? 0
+            : result.consentRequired
+            ? 1
+            : result.scanBlocked
+            ? 2
+            : result.message != null
+            ? 3
+            : 4,
+      );
+      _notice = noticeCode == 0
           ? null
-          : result.consentRequired
+          : noticeCode == 1
           ? context
                 .sharedL10n
                 .rel_ops_cap_this_update_adds_capabilities_nothing_changed_yet
-          : result.scanBlocked
+          : noticeCode == 2
           ? context.sharedL10n.rel_ops_cap_the_scan_blocked_this_plugin
           : (result.message ??
                 context.sharedL10n.rel_ops_cap_the_plugin_was_not_changed);
@@ -446,7 +546,19 @@ class _PluginsTabState extends State<_PluginsTab> {
               }),
               child: Text(context.sharedL10n.rel_ops_cap_update_plugins),
             ),
-            if (_pendingName != null)
+            if (_cpCode(
+                      () => rust_cp.cpPluginAcceptMask(
+                        pendingPresent: _pendingName != null,
+                        consent: _consent,
+                        scanBlocked: _scanBlocked,
+                      ),
+                      () =>
+                          (_pendingName != null ? 1 : 0) |
+                          ((_pendingName != null && _scanBlocked) ? 2 : 0) |
+                          ((_pendingName != null && _consent) ? 4 : 0),
+                    ) &
+                    1 !=
+                0)
               TextButton(
                 key: const Key('plugin-accept'),
                 onPressed: () {
@@ -468,7 +580,19 @@ class _PluginsTabState extends State<_PluginsTab> {
                 },
                 child: Text(context.sharedL10n.rel_ops_cap_accept_capabilities),
               ),
-            if (_scanBlocked && _pendingName != null)
+            if (_cpCode(
+                      () => rust_cp.cpPluginAcceptMask(
+                        pendingPresent: _pendingName != null,
+                        consent: _consent,
+                        scanBlocked: _scanBlocked,
+                      ),
+                      () =>
+                          (_pendingName != null ? 1 : 0) |
+                          ((_pendingName != null && _scanBlocked) ? 2 : 0) |
+                          ((_pendingName != null && _consent) ? 4 : 0),
+                    ) &
+                    2 !=
+                0)
               TextButton(
                 key: const Key('plugin-scan-review'),
                 onPressed: () => _confirmScan(_pendingName!),
@@ -482,7 +606,13 @@ class _PluginsTabState extends State<_PluginsTab> {
           ListTile(
             title: Text(plugin.name),
             subtitle: Text(
-              plugin.hasDesktopHalf
+              _cpCode(
+                        () => rust_cp.cpMcpSpecCode(
+                          urlTrimEmpty: !plugin.hasDesktopHalf,
+                        ),
+                        () => plugin.hasDesktopHalf ? 1 : 0,
+                      ) ==
+                      1
                   ? context.sharedL10n.rel_ops_cap_desktop_grants(
                       plugin.description,
                     )
@@ -547,7 +677,12 @@ class _PluginsTabState extends State<_PluginsTab> {
               ],
             ),
           ),
-          if (plugin.hasDesktopHalf)
+          if (_cpCode(
+                () =>
+                    rust_cp.cpMcpSpecCode(urlTrimEmpty: !plugin.hasDesktopHalf),
+                () => plugin.hasDesktopHalf ? 1 : 0,
+              ) ==
+              1)
             TextButton(
               key: Key('plugin-desktop-${plugin.name}'),
               onPressed: () => _guard(() async {
@@ -652,7 +787,14 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
         TextButton(
           key: const Key('mcp-add'),
           onPressed: () async {
-            final spec = _url.text.trim().isEmpty
+            final spec =
+                _cpCode(
+                      () => rust_cp.cpMcpSpecCode(
+                        urlTrimEmpty: _url.text.trim().isEmpty,
+                      ),
+                      () => _url.text.trim().isEmpty ? 0 : 1,
+                    ) ==
+                    0
                 ? McpServerSpec.stdio(command: _command.text.trim())
                 : McpServerSpec.http(url: _url.text.trim());
             try {
@@ -691,7 +833,19 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                     );
                     if (!mounted) return;
                     setState(() {
-                      _error = probe.ok
+                      _error =
+                          _cpCode(
+                                () => rust_cp.cpProbeCode(
+                                  ok: probe.ok,
+                                  errorPresent: probe.error != null,
+                                ),
+                                () => probe.ok
+                                    ? 0
+                                    : probe.error != null
+                                    ? 1
+                                    : 2,
+                              ) ==
+                              0
                           ? context.sharedL10n.rel_ops_cap_probe_result(
                               server.name,
                               probe.tools.join(', '),
@@ -757,7 +911,15 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
         for (final account in _accounts)
           ListTile(
             title: Text(
-              account.alias.isEmpty ? account.connector : account.alias,
+              _cpCode(
+                        () => rust_cp.cpAccountTitleCode(
+                          aliasEmpty: account.alias.isEmpty,
+                        ),
+                        () => account.alias.isEmpty ? 1 : 0,
+                      ) ==
+                      1
+                  ? account.connector
+                  : account.alias,
             ),
             subtitle: Text(account.connector),
             trailing: IconButton(
@@ -801,11 +963,30 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
               key: Key('tool-$tool'),
               title: Text(tool),
               value: !_disabled.contains(tool),
-              onChanged: _grant!.revision == null
+              onChanged:
+                  _cpCode(
+                        () => rust_cp.cpToolToggleCode(
+                          revisionPresent: _grant!.revision != null,
+                          allowedIsTrue: false,
+                        ),
+                        () => _grant!.revision == null ? 0 : 2,
+                      ) ==
+                      0
                   ? null
                   : (allowed) {
                       setState(() {
-                        if (allowed == true) {
+                        if (_cpCode(
+                              () => rust_cp.cpToolToggleCode(
+                                revisionPresent: _grant!.revision != null,
+                                allowedIsTrue: allowed == true,
+                              ),
+                              () => _grant!.revision == null
+                                  ? 0
+                                  : allowed == true
+                                  ? 1
+                                  : 2,
+                            ) ==
+                            1) {
                           _disabled.remove(tool);
                         } else {
                           _disabled.add(tool);
@@ -813,13 +994,34 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                       });
                     },
             ),
-        if (_grant?.revision != null)
+        if (_cpCode(
+              () => rust_cp.cpGrantCode(
+                grantPresent: _grant != null,
+                revisionPresent: _grant?.revision != null,
+              ),
+              () => _grant == null
+                  ? 0
+                  : _grant!.revision != null
+                  ? 2
+                  : 1,
+            ) ==
+            2)
           TextButton(
             key: const Key('tool-save'),
             onPressed: () => _guard(() async {
               final connector = _grantConnector;
               final revision = _grant?.revision;
-              if (connector == null || revision == null) return;
+              if (_cpBool(
+                    () => rust_cp.cpGrantSaveRefused(
+                      connectorPresent: connector != null,
+                      revisionPresent: revision != null,
+                    ),
+                    () => connector == null || revision == null,
+                  ) ||
+                  connector == null ||
+                  revision == null) {
+                return;
+              }
               await widget.admin.setDisabledTools(
                 connector: connector,
                 disabledTools: _disabled.toList(),
@@ -834,7 +1036,18 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                     ),
             ),
           ),
-        if (_grant != null && _grant!.revision == null)
+        if (_cpCode(
+              () => rust_cp.cpGrantCode(
+                grantPresent: _grant != null,
+                revisionPresent: _grant?.revision != null,
+              ),
+              () => _grant == null
+                  ? 0
+                  : _grant!.revision != null
+                  ? 2
+                  : 1,
+            ) ==
+            1)
           Text(
             context
                 .sharedL10n
@@ -909,7 +1122,18 @@ class _BackendsTabState extends State<_BackendsTab> {
             ListTile(
               title: Text(provider.name),
               subtitle: Text(_capabilityValue(context, provider.status)),
-              trailing: provider.active
+              trailing:
+                  _cpCode(
+                            () => rust_cp.cpProviderMask(
+                              active: provider.active,
+                              setupKeyPresent: provider.setupKey != null,
+                            ),
+                            () =>
+                                (provider.active ? 1 : 0) |
+                                (provider.setupKey != null ? 2 : 0),
+                          ) &
+                          1 !=
+                      0
                   ? Text(context.sharedL10n.rel_ops_cap_active)
                   : TextButton(
                       key: Key('provider-${provider.name}'),
@@ -927,7 +1151,17 @@ class _BackendsTabState extends State<_BackendsTab> {
                       child: Text(context.sharedL10n.rel_ops_cap_use),
                     ),
             ),
-            if (provider.setupKey != null)
+            if (_cpCode(
+                      () => rust_cp.cpProviderMask(
+                        active: provider.active,
+                        setupKeyPresent: provider.setupKey != null,
+                      ),
+                      () =>
+                          (provider.active ? 1 : 0) |
+                          (provider.setupKey != null ? 2 : 0),
+                    ) &
+                    2 !=
+                0)
               TextButton(
                 key: Key('setup-${provider.name}'),
                 onPressed: () => _guard(() async {
@@ -948,7 +1182,18 @@ class _BackendsTabState extends State<_BackendsTab> {
               '${_capabilityValue(context, backend.status)} ${backend.detail}'
                   .trim(),
             ),
-            trailing: backend.active
+            trailing:
+                _cpCode(
+                          () => rust_cp.cpTerminalMask(
+                            active: backend.active,
+                            detailEmpty: backend.detail.isEmpty,
+                          ),
+                          () =>
+                              (backend.active ? 1 : 0) |
+                              (backend.detail.isEmpty ? 2 : 0),
+                        ) &
+                        1 !=
+                    0
                 ? Text(context.sharedL10n.rel_ops_cap_active)
                 : TextButton(
                     key: Key('terminal-${backend.name}'),
@@ -963,7 +1208,17 @@ class _BackendsTabState extends State<_BackendsTab> {
                                 ),
                           ),
                           content: Text(
-                            backend.detail.isEmpty
+                            _cpCode(
+                                          () => rust_cp.cpTerminalMask(
+                                            active: backend.active,
+                                            detailEmpty: backend.detail.isEmpty,
+                                          ),
+                                          () =>
+                                              (backend.active ? 1 : 0) |
+                                              (backend.detail.isEmpty ? 2 : 0),
+                                        ) &
+                                        2 !=
+                                    0
                                 ? context
                                       .sharedL10n
                                       .rel_ops_cap_this_changes_the_terminal_backend_for_this_profile
@@ -1046,7 +1301,12 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
       attempted = true;
       failure = error;
     }
-    if (attempted && mounted) await _load();
+    if (_cpBool(
+      () => rust_cp.cpVaultReload(attempted: attempted, mounted: mounted),
+      () => attempted && mounted,
+    )) {
+      await _load();
+    }
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -1072,7 +1332,15 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return false;
+    if (_cpBool(
+      () => rust_cp.cpDialogRefused(
+        confirmedIsTrue: confirmed == true,
+        mounted: mounted,
+      ),
+      () => confirmed != true || !mounted,
+    )) {
+      return false;
+    }
     await widget.admin.removeVaultItem(item.id);
     return true;
   });
@@ -1096,7 +1364,15 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return false;
+    if (_cpBool(
+      () => rust_cp.cpDialogRefused(
+        confirmedIsTrue: confirmed == true,
+        mounted: mounted,
+      ),
+      () => confirmed != true || !mounted,
+    )) {
+      return false;
+    }
     await widget.admin.lockVaultSource(source.name);
     return true;
   });
@@ -1106,7 +1382,16 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
       context: context,
       builder: (context) => _VaultUnlockDialog(label: source.label),
     );
-    if (secret == null || !mounted) return false;
+    if (_cpBool(
+          () => rust_cp.cpUnlockRefused(
+            secretPresent: secret != null,
+            mounted: mounted,
+          ),
+          () => secret == null || !mounted,
+        ) ||
+        secret == null) {
+      return false;
+    }
     await widget.admin.unlockVaultSource(source.name, secret);
     return true;
   });
@@ -1209,12 +1494,38 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
                   '${_capabilityValue(context, item.kind)} ${item.origin} ${item.backend}'
                       .trim(),
                 ),
-                trailing: item.removable
+                trailing:
+                    _cpCode(
+                          () => rust_cp.cpVaultItemCode(
+                            removable: item.removable,
+                            busy: _busy,
+                          ),
+                          () => !item.removable
+                              ? 0
+                              : _busy
+                              ? 1
+                              : 2,
+                        ) !=
+                        0
                     ? IconButton(
                         key: Key('vault-remove-${item.id}'),
                         tooltip:
                             context.sharedL10n.rel_ops_cap_remove_saved_item,
-                        onPressed: _busy ? null : () => _remove(item),
+                        onPressed:
+                            _cpCode(
+                                  () => rust_cp.cpVaultItemCode(
+                                    removable: item.removable,
+                                    busy: _busy,
+                                  ),
+                                  () => !item.removable
+                                      ? 0
+                                      : _busy
+                                      ? 1
+                                      : 2,
+                                ) ==
+                                1
+                            ? null
+                            : () => _remove(item),
                         icon: const Icon(Icons.delete_outline),
                       )
                     : null,
@@ -1224,15 +1535,30 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
               SwitchListTile(
                 key: Key('vault-source-${source.name}'),
                 title: Text(source.label),
-                subtitle: Text(
-                  source.installed
-                      ? (source.unlocked
-                            ? context.sharedL10n.rel_ops_cap_unlocked
-                            : context.sharedL10n.rel_ops_cap_locked)
-                      : context.sharedL10n.rel_ops_cap_not_detected,
-                ),
+                subtitle: Text(switch (_cpCode(
+                  () => rust_cp.cpVaultSourceCode(
+                    installed: source.installed,
+                    unlocked: source.unlocked,
+                  ),
+                  () => !source.installed
+                      ? 0
+                      : source.unlocked
+                      ? 2
+                      : 1,
+                )) {
+                  2 => context.sharedL10n.rel_ops_cap_unlocked,
+                  1 => context.sharedL10n.rel_ops_cap_locked,
+                  _ => context.sharedL10n.rel_ops_cap_not_detected,
+                }),
                 value: source.enabled,
-                onChanged: source.installed && !_busy
+                onChanged:
+                    _cpBool(
+                      () => rust_cp.cpVaultToggleEnabled(
+                        installed: source.installed,
+                        busy: _busy,
+                      ),
+                      () => source.installed && !_busy,
+                    )
                     ? (enabled) => _run(() async {
                         await widget.admin.setVaultSourceEnabled(
                           source.name,
@@ -1241,7 +1567,22 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
                         return true;
                       })
                     : null,
-                secondary: source.needsUnlock
+                secondary:
+                    _cpCode(
+                          () => rust_cp.cpVaultLockCode(
+                            needsUnlock: source.needsUnlock,
+                            unlocked: source.unlocked,
+                            busy: _busy,
+                          ),
+                          () => !source.needsUnlock
+                              ? 0
+                              : _busy
+                              ? (source.unlocked ? 3 : 4)
+                              : source.unlocked
+                              ? 1
+                              : 2,
+                        ) !=
+                        0
                     ? TextButton(
                         key: Key(
                           source.unlocked
@@ -1296,7 +1637,21 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
               labelText: context.sharedL10n.rel_ops_cap_site_origin,
             ),
           ),
-          if (_kind == 'login') ...[
+          if (_cpCode(
+                () => rust_cp.cpVaultKindCode(
+                  isLogin: _kind == 'login',
+                  isAddress: _kind == 'address',
+                  isPayment: _kind == 'payment',
+                ),
+                () => _kind == 'login'
+                    ? 0
+                    : _kind == 'address'
+                    ? 1
+                    : _kind == 'payment'
+                    ? 2
+                    : 3,
+              ) ==
+              0) ...[
             TextField(
               key: const Key('vault-identifier'),
               controller: _identifier,
@@ -1321,7 +1676,21 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
               ),
             ),
           ],
-          if (_kind == 'address') ...[
+          if (_cpCode(
+                () => rust_cp.cpVaultKindCode(
+                  isLogin: _kind == 'login',
+                  isAddress: _kind == 'address',
+                  isPayment: _kind == 'payment',
+                ),
+                () => _kind == 'login'
+                    ? 0
+                    : _kind == 'address'
+                    ? 1
+                    : _kind == 'payment'
+                    ? 2
+                    : 3,
+              ) ==
+              1) ...[
             TextField(
               controller: _line1,
               decoration: InputDecoration(
@@ -1347,7 +1716,21 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
               ),
             ),
           ],
-          if (_kind == 'payment') ...[
+          if (_cpCode(
+                () => rust_cp.cpVaultKindCode(
+                  isLogin: _kind == 'login',
+                  isAddress: _kind == 'address',
+                  isPayment: _kind == 'payment',
+                ),
+                () => _kind == 'login'
+                    ? 0
+                    : _kind == 'address'
+                    ? 1
+                    : _kind == 'payment'
+                    ? 2
+                    : 3,
+              ) ==
+              2) ...[
             TextField(
               key: const Key('vault-card-name'),
               controller: _cardName,
@@ -1504,14 +1887,26 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
     if (current == null) return null;
     return AgentPolicy(
       approvalMode: current.approvalMode,
-      approvalTimeout: int.tryParse(_timeout.text.trim()) ?? -1,
+      approvalTimeout: _cpCode(() {
+        final parsed = int.tryParse(_timeout.text.trim());
+        return rust_cp.cpPolicyNumber(
+          parseOk: parsed != null,
+          value: parsed ?? 0,
+        );
+      }, () => int.tryParse(_timeout.text.trim()) ?? -1),
       confirmMcpReload: current.confirmMcpReload,
       allowlist: [
         for (final line in _allowlist.text.split('\n'))
           if (line.trim().isNotEmpty) line.trim(),
       ],
       checkpointsEnabled: current.checkpointsEnabled,
-      checkpointLimit: int.tryParse(_limit.text.trim()) ?? -1,
+      checkpointLimit: _cpCode(() {
+        final parsed = int.tryParse(_limit.text.trim());
+        return rust_cp.cpPolicyNumber(
+          parseOk: parsed != null,
+          value: parsed ?? 0,
+        );
+      }, () => int.tryParse(_limit.text.trim()) ?? -1),
       browserPrivateUrls: current.browserPrivateUrls,
       realBrowserProfile: current.realBrowserProfile,
     );
@@ -1690,7 +2085,13 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
                     onChanged: (enabled) async {
                       final next = await widget.admin.setSharedMetrics(
                         enabled: enabled,
-                        send: enabled && _metrics!.send,
+                        send: _cpBool(
+                          () => rust_cp.cpMetricsSend(
+                            enabled: enabled,
+                            currentSend: _metrics!.send,
+                          ),
+                          () => enabled && _metrics!.send,
+                        ),
                       );
                       if (!mounted) return;
                       setState(() => _metrics = next);

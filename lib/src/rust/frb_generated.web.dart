@@ -29,6 +29,7 @@ import 'api/bundle_registry.dart';
 import 'api/ca_pdf.dart';
 import 'api/canonical.dart';
 import 'api/capability_operational.dart';
+import 'api/capability_pages.dart';
 import 'api/capture_integration.dart';
 import 'api/catalog_check.dart';
 import 'api/catalog_power.dart';
