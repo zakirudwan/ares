@@ -105,6 +105,7 @@ import 'api/legacy.dart';
 import 'api/legacy_lcm.dart';
 import 'api/link_plugin.dart';
 import 'api/local_pins.dart';
+import 'api/local_runtime.dart';
 import 'api/locale.dart';
 import 'api/main_entry.dart';
 import 'api/main_model_route.dart';

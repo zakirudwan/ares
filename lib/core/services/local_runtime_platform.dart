@@ -6,6 +6,56 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'connection_manager.dart';
+import '../../src/rust/api/local_runtime.dart' as rust_lr;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _lrBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
+int _lrCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
+int _lrTri(Object? value) => value == null
+    ? 0
+    : value == true
+    ? 1
+    : value == false
+    ? 2
+    : 3;
+
+bool _lrTrue(Object? value) => _lrBool(
+  () => rust_lr.lrDefaultTrue(code: _lrTri(value)),
+  () => value != false,
+);
+
+bool _lrFalse(Object? value) => _lrBool(
+  () => rust_lr.lrDefaultFalse(code: _lrTri(value)),
+  () => value == true,
+);
+
+int _lrNum(Object? raw, int defaultValue) {
+  final value = (raw as num?)?.toInt();
+  return _lrCode(
+    () => rust_lr.lrNumOrDefault(
+      present: value != null,
+      value: value ?? 0,
+      defaultValue: defaultValue,
+    ),
+    () => value ?? defaultValue,
+  );
+}
 
 /// Build-time opt-in gate. Must match the `ARES_LOCAL_RUNTIME` Gradle
 /// environment variable so remote-only, Play, Automotive, and release builds
@@ -77,8 +127,13 @@ class LocalRuntimeModelSpec {
   final int draftExpectedBytes;
   final String draftExpectedSha256;
 
-  int get effectiveDownloadBytes =>
-      totalDownloadBytes > 0 ? totalDownloadBytes : expectedBytes;
+  int get effectiveDownloadBytes => _lrCode(
+    () => rust_lr.lrEffectiveDownloadBytes(
+      total: totalDownloadBytes,
+      expected: expectedBytes,
+    ),
+    () => totalDownloadBytes > 0 ? totalDownloadBytes : expectedBytes,
+  );
 
   factory LocalRuntimeModelSpec.fromMap(Map<Object?, Object?> map) {
     return LocalRuntimeModelSpec(
@@ -89,37 +144,35 @@ class LocalRuntimeModelSpec {
           (map['repository'] as String?) ??
           'https://huggingface.co/Qwen/Qwen3-0.6B-GGUF',
       revision: (map['revision'] as String?) ?? '',
-      expectedBytes: (map['expectedBytes'] as num?)?.toInt() ?? 639446688,
+      expectedBytes: _lrNum(map['expectedBytes'], 639446688),
       expectedSha256: (map['expectedSha256'] as String?) ?? '',
       license: (map['license'] as String?) ?? 'Apache-2.0',
-      fp16KvBytesAt4096:
-          (map['fp16KvBytesAt4096'] as num?)?.toInt() ?? 469762048,
+      fp16KvBytesAt4096: _lrNum(map['fp16KvBytesAt4096'], 469762048),
       capabilityLabel: (map['capabilityLabel'] as String?) ?? 'Basic chat only',
       description: (map['description'] as String?) ?? '',
-      estimatedMinRuntimeRamBytes:
-          (map['estimatedMinRuntimeRamBytes'] as num?)?.toInt() ?? 0,
-      minimumTotalRamBytes:
-          (map['minimumTotalRamBytes'] as num?)?.toInt() ?? 2000000000,
+      estimatedMinRuntimeRamBytes: _lrNum(
+        map['estimatedMinRuntimeRamBytes'],
+        0,
+      ),
+      minimumTotalRamBytes: _lrNum(map['minimumTotalRamBytes'], 2000000000),
       ramRequirementLabel: (map['ramRequirementLabel'] as String?) ?? '2 GB+',
       recommendedRamLabel:
           (map['recommendedRamLabel'] as String?) ?? '4 GB recommended',
       accelerationDescription:
           (map['accelerationDescription'] as String?) ??
           'Standard llama.cpp decode; physical-device performance is unverified.',
-      experimental: map['experimental'] != false,
-      supportsTools: map['supportsTools'] == true,
-      maxContextLength: (map['maxContextLength'] as num?)?.toInt() ?? 4096,
+      experimental: _lrTrue(map['experimental']),
+      supportsTools: _lrFalse(map['supportsTools']),
+      maxContextLength: _lrNum(map['maxContextLength'], 4096),
       decodeBackend: (map['decodeBackend'] as String?) ?? 'llama.cpp',
-      totalDownloadBytes: (map['totalDownloadBytes'] as num?)?.toInt() ?? 0,
-      requiredFreeStorageBytes:
-          (map['requiredFreeStorageBytes'] as num?)?.toInt() ?? 0,
-      recommendedContextLength:
-          (map['recommendedContextLength'] as num?)?.toInt() ?? 2048,
-      recommendedThreads: (map['recommendedThreads'] as num?)?.toInt() ?? 2,
-      storageSufficient: map['storageSufficient'] != false,
-      memorySufficient: map['memorySufficient'] != false,
+      totalDownloadBytes: _lrNum(map['totalDownloadBytes'], 0),
+      requiredFreeStorageBytes: _lrNum(map['requiredFreeStorageBytes'], 0),
+      recommendedContextLength: _lrNum(map['recommendedContextLength'], 2048),
+      recommendedThreads: _lrNum(map['recommendedThreads'], 2),
+      storageSufficient: _lrTrue(map['storageSufficient']),
+      memorySufficient: _lrTrue(map['memorySufficient']),
       draftFilename: map['draftFilename'] as String?,
-      draftExpectedBytes: (map['draftExpectedBytes'] as num?)?.toInt() ?? 0,
+      draftExpectedBytes: _lrNum(map['draftExpectedBytes'], 0),
       draftExpectedSha256: (map['draftExpectedSha256'] as String?) ?? '',
     );
   }
@@ -188,32 +241,43 @@ class LocalRuntimeCapabilities {
   final List<LocalRuntimeModelSpec> models;
 
   List<LocalRuntimeModelSpec> get availableModels {
-    if (models.isNotEmpty) return models;
     final selected = model;
-    return selected == null ? const [] : [selected];
+    final code = _lrCode(
+      () => rust_lr.lrAvailableModelsCode(
+        count: models.length,
+        hasModel: selected != null,
+      ),
+      () => models.isNotEmpty
+          ? 1
+          : selected == null
+          ? 0
+          : 2,
+    );
+    if (code == 1) return models;
+    return code == 0 ? const [] : [selected!];
   }
 
   factory LocalRuntimeCapabilities.fromMap(Map<Object?, Object?> map) {
     final modelRaw = map['model'];
     final modelsRaw = map['models'];
     return LocalRuntimeCapabilities(
-      supported: map['supported'] == true,
-      buildEnabled: map['buildEnabled'] == true,
+      supported: _lrFalse(map['supported']),
+      buildEnabled: _lrFalse(map['buildEnabled']),
       reason: map['reason'] as String?,
       abi: (map['abi'] as String?) ?? 'unknown',
-      apiLevel: (map['apiLevel'] as num?)?.toInt() ?? 0,
-      totalRamBytes: (map['totalRamBytes'] as num?)?.toInt() ?? 0,
-      availableRamBytes: (map['availableRamBytes'] as num?)?.toInt() ?? 0,
-      freeStorageBytes: (map['freeStorageBytes'] as num?)?.toInt() ?? 0,
-      requiredFreeStorageBytes:
-          (map['requiredFreeStorageBytes'] as num?)?.toInt() ?? 0,
-      estimatedMinRuntimeRamBytes:
-          (map['estimatedMinRuntimeRamBytes'] as num?)?.toInt() ?? 0,
-      recommendedContextLength:
-          (map['recommendedContextLength'] as num?)?.toInt() ?? 2048,
-      recommendedThreads: (map['recommendedThreads'] as num?)?.toInt() ?? 2,
-      storageSufficient: map['storageSufficient'] == true,
-      memorySufficient: map['memorySufficient'] == true,
+      apiLevel: _lrNum(map['apiLevel'], 0),
+      totalRamBytes: _lrNum(map['totalRamBytes'], 0),
+      availableRamBytes: _lrNum(map['availableRamBytes'], 0),
+      freeStorageBytes: _lrNum(map['freeStorageBytes'], 0),
+      requiredFreeStorageBytes: _lrNum(map['requiredFreeStorageBytes'], 0),
+      estimatedMinRuntimeRamBytes: _lrNum(
+        map['estimatedMinRuntimeRamBytes'],
+        0,
+      ),
+      recommendedContextLength: _lrNum(map['recommendedContextLength'], 2048),
+      recommendedThreads: _lrNum(map['recommendedThreads'], 2),
+      storageSufficient: _lrFalse(map['storageSufficient']),
+      memorySufficient: _lrFalse(map['memorySufficient']),
       runtimeForkCommit: (map['runtimeForkCommit'] as String?) ?? '',
       runtimeForkShort: (map['runtimeForkShort'] as String?) ?? '',
       runtimeUpstreamBaseCommit:
@@ -221,12 +285,23 @@ class LocalRuntimeCapabilities {
       runtimeUpstreamBaseShort:
           (map['runtimeUpstreamBaseShort'] as String?) ?? '',
       runtimeForkBranch: (map['runtimeForkBranch'] as String?) ?? '',
-      runtimePublishedUpstream: map['runtimePublishedUpstream'] == true,
+      runtimePublishedUpstream: _lrFalse(map['runtimePublishedUpstream']),
       llamaCppCommit: (map['llamaCppCommit'] as String?) ?? '',
-      singlePinnedModelOnly: map['singlePinnedModelOnly'] != false,
-      basicChatTextOnly: map['basicChatTextOnly'] != false,
-      model: modelRaw is Map<Object?, Object?>
-          ? LocalRuntimeModelSpec.fromMap(modelRaw)
+      singlePinnedModelOnly: _lrTrue(map['singlePinnedModelOnly']),
+      basicChatTextOnly: _lrTrue(map['basicChatTextOnly']),
+      model:
+          _lrCode(
+                    () => rust_lr.lrModelShapeCode(
+                      isMap: modelRaw is Map<Object?, Object?>,
+                      isList: modelsRaw is List,
+                    ),
+                    () =>
+                        (modelRaw is Map<Object?, Object?> ? 1 : 0) |
+                        (modelsRaw is List ? 2 : 0),
+                  ) &
+                  1 !=
+              0
+          ? LocalRuntimeModelSpec.fromMap(modelRaw as Map<Object?, Object?>)
           : null,
       models: modelsRaw is List
           ? modelsRaw
@@ -285,35 +360,59 @@ class LocalRuntimeStatus {
   final String? downloadErrorMessage;
   final int generation;
 
-  bool get isDownloading =>
-      downloadState == 'downloading' || downloadState == 'verifying';
-  bool get isPaused => downloadState == 'paused';
-  bool get isStarting => runtimeState == 'starting';
-  bool get isStopping => runtimeState == 'stopping';
+  bool get isDownloading => _lrBool(
+    () => rust_lr.lrIsDownloading(
+      downloading: downloadState == 'downloading',
+      verifying: downloadState == 'verifying',
+    ),
+    () => downloadState == 'downloading' || downloadState == 'verifying',
+  );
+  bool get isPaused => _lrBool(
+    () => rust_lr.lrIsPaused(paused: downloadState == 'paused'),
+    () => downloadState == 'paused',
+  );
+  bool get isStarting => _lrBool(
+    () => rust_lr.lrIsStarting(starting: runtimeState == 'starting'),
+    () => runtimeState == 'starting',
+  );
+  bool get isStopping => _lrBool(
+    () => rust_lr.lrIsStopping(stopping: runtimeState == 'stopping'),
+    () => runtimeState == 'stopping',
+  );
 
   double? get downloadFraction {
-    if (totalBytes <= 0) return null;
-    return (downloadedBytes / totalBytes).clamp(0.0, 1.0);
+    double fraction;
+    try {
+      fraction = rust_lr.lrDownloadFraction(
+        downloaded: downloadedBytes,
+        total: totalBytes,
+      );
+    } catch (_) {
+      RustLib.init().catchError((Object _) {});
+      if (totalBytes <= 0) return null;
+      return (downloadedBytes / totalBytes).clamp(0.0, 1.0);
+    }
+    return fraction < 0 ? null : fraction;
   }
 
   factory LocalRuntimeStatus.fromMap(Map<Object?, Object?> map) {
     return LocalRuntimeStatus(
-      supported: map['supported'] == true,
+      supported: _lrFalse(map['supported']),
       runtimeState: (map['runtimeState'] as String?) ?? 'stopped',
-      running: map['running'] == true,
-      port: (map['port'] as num?)?.toInt() ?? 0,
-      nCtx: (map['nCtx'] as num?)?.toInt() ?? 0,
+      running: _lrFalse(map['running']),
+      port: _lrNum(map['port'], 0),
+      nCtx: _lrNum(map['nCtx'], 0),
       runtimeErrorCode: map['runtimeErrorCode'] as String?,
       runtimeErrorMessage: map['runtimeErrorMessage'] as String?,
       modelId: (map['modelId'] as String?) ?? 'qwen3-0.6b-q8_0',
-      modelInstalled: map['modelInstalled'] == true,
-      localModelLoaded: map['localModelLoaded'] == true,
+      modelInstalled: _lrFalse(map['modelInstalled']),
+      localModelLoaded: _lrFalse(map['localModelLoaded']),
       downloadState: (map['downloadState'] as String?) ?? 'idle',
-      downloadedBytes: (map['downloadedBytes'] as num?)?.toInt() ?? 0,
-      totalBytes: (map['totalBytes'] as num?)?.toInt() ?? 0,
+      downloadedBytes: _lrNum(map['downloadedBytes'], 0),
+      totalBytes: _lrNum(map['totalBytes'], 0),
       downloadErrorCode: map['downloadErrorCode'] as String?,
       downloadErrorMessage: map['downloadErrorMessage'] as String?,
-      generation: (map['generation'] as num?)?.toInt() ?? 0,
+      generation: _lrNum(map['generation'], 0),
     );
   }
 }
@@ -347,13 +446,13 @@ class LocalRuntimeStartResult {
 
   factory LocalRuntimeStartResult.fromMap(Map<Object?, Object?> map) {
     return LocalRuntimeStartResult(
-      ok: map['ok'] == true,
-      cancelled: map['cancelled'] == true,
-      port: (map['port'] as num?)?.toInt() ?? 0,
+      ok: _lrFalse(map['ok']),
+      cancelled: _lrFalse(map['cancelled']),
+      port: _lrNum(map['port'], 0),
       token: map['token'] as String?,
       modelId: map['modelId'] as String?,
-      nCtx: (map['nCtx'] as num?)?.toInt() ?? 0,
-      generation: (map['generation'] as num?)?.toInt() ?? 0,
+      nCtx: _lrNum(map['nCtx'], 0),
+      generation: _lrNum(map['generation'], 0),
       errorCode: map['errorCode'] as String?,
       errorMessage: map['error'] as String?,
     );
@@ -396,14 +495,24 @@ class MethodChannelLocalRuntimePlatform
 
   @override
   Future<LocalRuntimeCapabilities> getCapabilities() async {
-    if (!buildEnabled) return LocalRuntimeCapabilities.unsupported;
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
+      return LocalRuntimeCapabilities.unsupported;
+    }
     try {
       final raw = await _methodChannel.invokeMethod<Map<Object?, Object?>>(
         'getCapabilities',
       );
-      if (raw == null) return LocalRuntimeCapabilities.unsupported;
+      if (_lrBool(
+        () => rust_lr.lrRawMissing(rawPresent: raw != null),
+        () => raw == null,
+      )) {
+        return LocalRuntimeCapabilities.unsupported;
+      }
       return LocalRuntimeCapabilities.fromMap({
-        ...raw,
+        ...raw!,
         ...await _runtimeProfileFlags(),
       });
     } on MissingPluginException {
@@ -422,7 +531,18 @@ class MethodChannelLocalRuntimePlatform
         'runtimeCapabilities',
       );
       final textOnly = raw?['basicChatTextOnly'];
-      return textOnly is bool ? {'basicChatTextOnly': textOnly} : const {};
+      final code = _lrCode(
+        () => rust_lr.lrProfileOverrideCode(
+          isBool: textOnly is bool,
+          value: textOnly == true,
+        ),
+        () => textOnly is! bool
+            ? 0
+            : textOnly
+            ? 2
+            : 1,
+      );
+      return code == 0 ? const {} : {'basicChatTextOnly': code == 2};
     } on MissingPluginException {
       return const {};
     } on PlatformException {
@@ -432,13 +552,23 @@ class MethodChannelLocalRuntimePlatform
 
   @override
   Future<LocalRuntimeStatus> getStatus() async {
-    if (!buildEnabled) return LocalRuntimeStatus.initial;
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
+      return LocalRuntimeStatus.initial;
+    }
     try {
       final raw = await _methodChannel.invokeMethod<Map<Object?, Object?>>(
         'getStatus',
       );
-      if (raw == null) return LocalRuntimeStatus.initial;
-      return LocalRuntimeStatus.fromMap(raw);
+      if (_lrBool(
+        () => rust_lr.lrRawMissing(rawPresent: raw != null),
+        () => raw == null,
+      )) {
+        return LocalRuntimeStatus.initial;
+      }
+      return LocalRuntimeStatus.fromMap(raw!);
     } on MissingPluginException {
       return LocalRuntimeStatus.initial;
     } on PlatformException {
@@ -448,7 +578,12 @@ class MethodChannelLocalRuntimePlatform
 
   @override
   Stream<LocalRuntimeStatus> statusStream() {
-    if (!buildEnabled) return const Stream<LocalRuntimeStatus>.empty();
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
+      return const Stream<LocalRuntimeStatus>.empty();
+    }
     return _eventChannel
         .receiveBroadcastStream()
         .where((event) => event is Map<Object?, Object?>)
@@ -459,67 +594,106 @@ class MethodChannelLocalRuntimePlatform
 
   @override
   Future<Map<String, Object?>> selectModel({String? modelId}) async {
-    if (!buildEnabled) {
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
       return const {'ok': false, 'errorCode': 'build_disabled'};
     }
     final raw = await _methodChannel.invokeMethod<Map<Object?, Object?>>(
       'selectModel',
       {'modelId': modelId},
     );
-    return raw == null
+    return _lrBool(
+          () => rust_lr.lrRawMissing(rawPresent: raw != null),
+          () => raw == null,
+        )
         ? const {'ok': false, 'errorCode': 'no_reply'}
-        : raw.map((k, v) => MapEntry(k.toString(), v));
+        : raw!.map((k, v) => MapEntry(k.toString(), v));
   }
 
   @override
   Future<Map<String, Object?>> startDownload({String? modelId}) async {
-    if (!buildEnabled) {
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
       return const {'ok': false, 'errorCode': 'build_disabled'};
     }
     final raw = await _methodChannel.invokeMethod<Map<Object?, Object?>>(
       'startDownload',
       {'modelId': modelId},
     );
-    return raw == null
+    return _lrBool(
+          () => rust_lr.lrRawMissing(rawPresent: raw != null),
+          () => raw == null,
+        )
         ? const {'ok': false, 'errorCode': 'no_reply'}
-        : raw.map((k, v) => MapEntry(k.toString(), v));
+        : raw!.map((k, v) => MapEntry(k.toString(), v));
   }
 
   @override
   Future<LocalRuntimeStatus> pauseDownload() async {
-    if (!buildEnabled) return LocalRuntimeStatus.initial;
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
+      return LocalRuntimeStatus.initial;
+    }
     final raw = await _methodChannel.invokeMethod<Map<Object?, Object?>>(
       'pauseDownload',
     );
-    return raw == null
+    return _lrBool(
+          () => rust_lr.lrRawMissing(rawPresent: raw != null),
+          () => raw == null,
+        )
         ? LocalRuntimeStatus.initial
-        : LocalRuntimeStatus.fromMap(raw);
+        : LocalRuntimeStatus.fromMap(raw!);
   }
 
   @override
   Future<LocalRuntimeStatus> cancelDownload() async {
-    if (!buildEnabled) return LocalRuntimeStatus.initial;
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
+      return LocalRuntimeStatus.initial;
+    }
     final raw = await _methodChannel.invokeMethod<Map<Object?, Object?>>(
       'cancelDownload',
     );
-    return raw == null
+    return _lrBool(
+          () => rust_lr.lrRawMissing(rawPresent: raw != null),
+          () => raw == null,
+        )
         ? LocalRuntimeStatus.initial
-        : LocalRuntimeStatus.fromMap(raw);
+        : LocalRuntimeStatus.fromMap(raw!);
   }
 
   @override
   Future<bool> deleteModel({String? modelId}) async {
-    if (!buildEnabled) return false;
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
+      return false;
+    }
     final raw = await _methodChannel.invokeMethod<Map<Object?, Object?>>(
       'deleteModel',
       {'modelId': modelId},
     );
-    return raw?['ok'] == true;
+    return _lrBool(
+      () => rust_lr.lrOkReply(okCode: _lrTri(raw?['ok'])),
+      () => raw?['ok'] == true,
+    );
   }
 
   @override
   Future<LocalRuntimeStartResult> startRuntime({String? modelId}) async {
-    if (!buildEnabled) {
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
       return const LocalRuntimeStartResult(
         ok: false,
         errorCode: 'build_disabled',
@@ -530,32 +704,46 @@ class MethodChannelLocalRuntimePlatform
       'startRuntime',
       {'modelId': modelId},
     );
-    if (raw == null) {
+    if (_lrBool(
+      () => rust_lr.lrRawMissing(rawPresent: raw != null),
+      () => raw == null,
+    )) {
       return const LocalRuntimeStartResult(
         ok: false,
         errorCode: 'no_reply',
         errorMessage: 'No response from local runtime service.',
       );
     }
-    return LocalRuntimeStartResult.fromMap(raw);
+    return LocalRuntimeStartResult.fromMap(raw!);
   }
 
   @override
   Future<Map<String, Object?>> loadLocalModel() async {
-    if (!buildEnabled) {
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
       return const {'ok': false, 'errorCode': 'build_disabled'};
     }
     final raw = await _methodChannel.invokeMethod<Map<Object?, Object?>>(
       'loadLocalModel',
     );
-    return raw == null
+    return _lrBool(
+          () => rust_lr.lrRawMissing(rawPresent: raw != null),
+          () => raw == null,
+        )
         ? const {'ok': false, 'errorCode': 'no_reply'}
-        : raw.map((k, v) => MapEntry(k.toString(), v));
+        : raw!.map((k, v) => MapEntry(k.toString(), v));
   }
 
   @override
   Future<void> stopRuntime() async {
-    if (!buildEnabled) return;
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
+      return;
+    }
     await _methodChannel.invokeMethod<Map<Object?, Object?>>('stopRuntime');
   }
 }
@@ -587,10 +775,16 @@ class LocalRuntimeBackgroundResult {
 
   factory LocalRuntimeBackgroundResult.fromMap(Map<Object?, Object?> map) =>
       LocalRuntimeBackgroundResult(
-        ok: map['ok'] == true,
+        ok: _lrFalse(map['ok']),
         // The Android bridge answers with its status map (`backgroundEnabled`)
         // plus `enabled`; accept either spelling.
-        enabled: (map['enabled'] ?? map['backgroundEnabled']) == true,
+        enabled: _lrBool(
+          () => rust_lr.lrEnabledFallback(
+            enabled: _lrTri(map['enabled']),
+            background: _lrTri(map['backgroundEnabled']),
+          ),
+          () => (map['enabled'] ?? map['backgroundEnabled']) == true,
+        ),
         errorCode: map['errorCode'] as String?,
         errorMessage: map['error'] as String?,
       );
@@ -629,14 +823,24 @@ class MethodChannelLocalRuntimeBackground
   Future<LocalRuntimeBackgroundResult> setBackgroundEnabled(
     bool enabled,
   ) async {
-    if (!buildEnabled) return LocalRuntimeBackgroundResult.unavailable;
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
+      return LocalRuntimeBackgroundResult.unavailable;
+    }
     try {
       final raw = await _methodChannel.invokeMethod<Map<Object?, Object?>>(
         'setBackgroundEnabled',
         {'enabled': enabled},
       );
-      if (raw == null) return LocalRuntimeBackgroundResult.unavailable;
-      return LocalRuntimeBackgroundResult.fromMap(raw);
+      if (_lrBool(
+        () => rust_lr.lrRawMissing(rawPresent: raw != null),
+        () => raw == null,
+      )) {
+        return LocalRuntimeBackgroundResult.unavailable;
+      }
+      return LocalRuntimeBackgroundResult.fromMap(raw!);
     } on MissingPluginException {
       return LocalRuntimeBackgroundResult.unavailable;
     } on PlatformException catch (e) {
@@ -650,14 +854,22 @@ class MethodChannelLocalRuntimeBackground
 
   @override
   Future<Map<String, Object?>> runtimeCapabilities() async {
-    if (!buildEnabled) return const {};
+    if (_lrBool(
+      () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+      () => !buildEnabled,
+    )) {
+      return const {};
+    }
     try {
       final raw = await _methodChannel.invokeMethod<Map<Object?, Object?>>(
         'runtimeCapabilities',
       );
-      return raw == null
+      return _lrBool(
+            () => rust_lr.lrRawMissing(rawPresent: raw != null),
+            () => raw == null,
+          )
           ? const {}
-          : raw.map((k, v) => MapEntry(k.toString(), v));
+          : raw!.map((k, v) => MapEntry(k.toString(), v));
     } on MissingPluginException {
       return const {};
     } on PlatformException {
@@ -678,13 +890,21 @@ Future<bool> methodChannelSetBackgroundWork(
     'com.hermesagent.ares/local_runtime',
   ),
 }) async {
-  if (!buildEnabled) return false;
+  if (_lrBool(
+    () => rust_lr.lrBuildDisabled(buildEnabled: buildEnabled),
+    () => !buildEnabled,
+  )) {
+    return false;
+  }
   try {
     final raw = await channel.invokeMethod<Map<Object?, Object?>>(
       'setBackgroundWork',
       {'workId': workId, 'active': active, 'label': ?label},
     );
-    return raw?['ok'] == true;
+    return _lrBool(
+      () => rust_lr.lrOkReply(okCode: _lrTri(raw?['ok'])),
+      () => raw?['ok'] == true,
+    );
   } on MissingPluginException {
     return false;
   } on PlatformException {
@@ -693,7 +913,15 @@ Future<bool> methodChannelSetBackgroundWork(
 }
 
 Future<bool> defaultLocalHealthProbe(int port, String sessionToken) async {
-  if (port <= 0 || sessionToken.isEmpty) return false;
+  if (!_lrBool(
+    () => rust_lr.lrHealthPrecheck(
+      port: port,
+      tokenNonempty: sessionToken.isNotEmpty,
+    ),
+    () => port > 0 && sessionToken.isNotEmpty,
+  )) {
+    return false;
+  }
   final client = http.Client();
   try {
     final res = await client
@@ -702,13 +930,23 @@ Future<bool> defaultLocalHealthProbe(int port, String sessionToken) async {
           headers: {'X-Hermes-Session-Token': sessionToken},
         )
         .timeout(const Duration(seconds: 3));
-    if (res.statusCode != 200) return false;
-    final decoded = jsonDecode(res.body);
-    if (decoded is! Map) return false;
-    return decoded['status'] == 'ok' &&
-        (decoded['runtime_ready'] == true ||
-            (decoded['runtime_ready'] == null &&
-                decoded['model_ready'] == true));
+    final decoded = res.statusCode == 200 ? jsonDecode(res.body) : null;
+    return _lrBool(
+      () => rust_lr.lrHealthReady(
+        statusCode: res.statusCode,
+        isMap: decoded is Map,
+        statusOk: decoded is Map && decoded['status'] == 'ok',
+        runtimeCode: _lrTri(decoded is Map ? decoded['runtime_ready'] : null),
+        modelCode: _lrTri(decoded is Map ? decoded['model_ready'] : null),
+      ),
+      () =>
+          res.statusCode == 200 &&
+          decoded is Map &&
+          decoded['status'] == 'ok' &&
+          (decoded['runtime_ready'] == true ||
+              (decoded['runtime_ready'] == null &&
+                  decoded['model_ready'] == true)),
+    );
   } catch (_) {
     return false;
   } finally {
@@ -767,15 +1005,36 @@ class LocalRuntimeController extends ChangeNotifier {
   bool get initialized => _initialized;
   bool get isSupported => _capabilities.supported;
   bool get isModelInstalled => _status.modelInstalled;
-  bool get isRunning => _status.running && _livePort > 0;
+  bool get isRunning => _lrBool(
+    () => rust_lr.lrIsRunning(running: _status.running, livePort: _livePort),
+    () => _status.running && _livePort > 0,
+  );
   int get livePort => _livePort;
   int get operationGeneration => _operationGeneration;
 
   bool matchesLiveEndpoint(SavedConnection connection) {
-    if (!connection.isLocalDevice) return false;
     final token = _liveToken;
-    if (!isRunning || token == null || token.isEmpty) return false;
-    return connection.port == _livePort && connection.deploymentToken == token;
+    if (!_lrBool(
+      () => rust_lr.lrMatchesGate(
+        isLocal: connection.isLocalDevice,
+        running: isRunning,
+        tokenNonempty: token != null && token.isNotEmpty,
+      ),
+      () =>
+          connection.isLocalDevice &&
+          isRunning &&
+          token != null &&
+          token.isNotEmpty,
+    )) {
+      return false;
+    }
+    return _lrBool(
+      () => rust_lr.lrMatchesEqual(
+        portEqual: connection.port == _livePort,
+        tokenEqual: connection.deploymentToken == token,
+      ),
+      () => connection.port == _livePort && connection.deploymentToken == token,
+    );
   }
 
   /// Re-reads the native worker and returns the same stable local account bound
@@ -784,14 +1043,33 @@ class LocalRuntimeController extends ChangeNotifier {
   Future<SavedConnection?> refreshLiveConnection(
     SavedConnection connection,
   ) async {
-    if (!connection.isLocalDevice) return null;
-    if (!_initialized) {
+    final entry = _lrCode(
+      () => rust_lr.lrLiveEntryCode(
+        isLocal: connection.isLocalDevice,
+        initialized: _initialized,
+      ),
+      () => !connection.isLocalDevice
+          ? 0
+          : !_initialized
+          ? 1
+          : 2,
+    );
+    if (entry == 0) return null;
+    if (entry == 1) {
       await refresh();
     } else {
       _onStatusEvent(await _platform.getStatus());
     }
     final token = _liveToken;
-    if (!isRunning || token == null || token.isEmpty) return null;
+    if (!_lrBool(
+      () => rust_lr.lrLiveReady(
+        running: isRunning,
+        tokenNonempty: token != null && token.isNotEmpty,
+      ),
+      () => isRunning && token != null && token.isNotEmpty,
+    )) {
+      return null;
+    }
     return connection.copyWith(port: _livePort, deploymentToken: token);
   }
 
@@ -802,20 +1080,38 @@ class LocalRuntimeController extends ChangeNotifier {
   /// credential. Never starts, stops or downloads anything.
   Future<bool> verifyLiveEndpoint(SavedConnection connection) async {
     final token = connection.deploymentToken;
-    if (!connection.isLocalDevice || token == null || token.isEmpty) {
-      return false;
-    }
-    if (!_initialized) {
+    final entry = _lrCode(
+      () => rust_lr.lrVerifyEntryCode(
+        isLocal: connection.isLocalDevice,
+        tokenNonempty: token != null && token.isNotEmpty,
+        initialized: _initialized,
+      ),
+      () => !connection.isLocalDevice || token == null || token.isEmpty
+          ? 0
+          : !_initialized
+          ? 1
+          : 2,
+    );
+    if (entry == 0) return false;
+    if (entry == 1) {
       await refresh();
     } else {
       _onStatusEvent(await _platform.getStatus());
     }
     if (!matchesLiveEndpoint(connection)) return false;
     final generation = _operationGeneration;
-    final healthy = await _healthProbe(connection.port, token);
-    return healthy &&
-        generation == _operationGeneration &&
-        matchesLiveEndpoint(connection);
+    final healthy = await _healthProbe(connection.port, token!);
+    return _lrBool(
+      () => rust_lr.lrVerifyFinal(
+        healthy: healthy,
+        generationEqual: generation == _operationGeneration,
+        matches: matchesLiveEndpoint(connection),
+      ),
+      () =>
+          healthy &&
+          generation == _operationGeneration &&
+          matchesLiveEndpoint(connection),
+    );
   }
 
   /// Queries device capabilities and current disk/runtime state ONLY.
@@ -824,7 +1120,18 @@ class LocalRuntimeController extends ChangeNotifier {
     _capabilities = await _platform.getCapabilities();
     if (_capabilities.supported) {
       _onStatusEvent(await _platform.getStatus());
-      if (!_status.running) {
+      if (_lrCode(
+            () => rust_lr.lrRefreshBranch(
+              supported: _capabilities.supported,
+              statusRunning: _status.running,
+            ),
+            () => !_capabilities.supported
+                ? 0
+                : !_status.running
+                ? 1
+                : 2,
+          ) ==
+          1) {
         _livePort = 0;
         _liveToken = null;
       }
@@ -842,10 +1149,22 @@ class LocalRuntimeController extends ChangeNotifier {
   }
 
   void _onStatusEvent(LocalRuntimeStatus next) {
-    if (next.generation < _nativeGeneration) return;
+    final eventCode = _lrCode(
+      () => rust_lr.lrStatusEventCode(
+        nextGeneration: next.generation,
+        nativeGeneration: _nativeGeneration,
+        nextRunning: next.running,
+      ),
+      () => next.generation < _nativeGeneration
+          ? 0
+          : !next.running
+          ? 1
+          : 2,
+    );
+    if (eventCode == 0) return;
     _nativeGeneration = next.generation;
     _status = next;
-    if (!next.running) {
+    if (eventCode == 1) {
       _livePort = 0;
       _liveToken = null;
     }
@@ -853,7 +1172,14 @@ class LocalRuntimeController extends ChangeNotifier {
   }
 
   Future<Map<String, Object?>> selectModel(String modelId) async {
-    if (_startInFlight != null || _status.running || _status.isDownloading) {
+    if (_lrBool(
+      () => rust_lr.lrSelectBlocked(
+        hasStart: _startInFlight != null,
+        running: _status.running,
+        downloading: _status.isDownloading,
+      ),
+      () => _startInFlight != null || _status.running || _status.isDownloading,
+    )) {
       return const {
         'ok': false,
         'errorCode': 'model_switch_blocked',
@@ -861,7 +1187,10 @@ class LocalRuntimeController extends ChangeNotifier {
       };
     }
     final result = await _platform.selectModel(modelId: modelId);
-    if (result['ok'] == true) {
+    if (_lrBool(
+      () => rust_lr.lrOkReply(okCode: _lrTri(result['ok'])),
+      () => result['ok'] == true,
+    )) {
       await refresh();
     } else {
       notifyListeners();
@@ -870,9 +1199,15 @@ class LocalRuntimeController extends ChangeNotifier {
   }
 
   Future<Map<String, Object?>> startDownload() async {
-    if (!_capabilities.supported) {
+    if (_lrBool(
+      () => rust_lr.lrUnsupported(supported: _capabilities.supported),
+      () => !_capabilities.supported,
+    )) {
       await refresh();
-      if (!_capabilities.supported) {
+      if (_lrBool(
+        () => rust_lr.lrUnsupported(supported: _capabilities.supported),
+        () => !_capabilities.supported,
+      )) {
         return const {'ok': false, 'errorCode': 'unsupported'};
       }
     }
@@ -908,10 +1243,24 @@ class LocalRuntimeController extends ChangeNotifier {
   Future<LocalRuntimeStartResult> startRuntime() async {
     final existing = _startInFlight;
     if (existing != null) {
-      if (_startGeneration == _operationGeneration) return existing;
+      if (_lrBool(
+        () => rust_lr.lrExistingCurrent(
+          hasExisting: true,
+          generationEqual: _startGeneration == _operationGeneration,
+        ),
+        () => _startGeneration == _operationGeneration,
+      )) {
+        return existing;
+      }
       final waitingGeneration = _operationGeneration;
       await existing;
-      if (waitingGeneration != _operationGeneration) {
+      if (_lrBool(
+        () => rust_lr.lrGenerationMismatch(
+          snapshot: waitingGeneration,
+          current: _operationGeneration,
+        ),
+        () => waitingGeneration != _operationGeneration,
+      )) {
         return const LocalRuntimeStartResult(ok: false, cancelled: true);
       }
       return startRuntime();
@@ -920,21 +1269,39 @@ class LocalRuntimeController extends ChangeNotifier {
     if (pendingStop != null) {
       final waitingGeneration = _operationGeneration;
       await pendingStop;
-      if (waitingGeneration != _operationGeneration) {
+      if (_lrBool(
+        () => rust_lr.lrGenerationMismatch(
+          snapshot: waitingGeneration,
+          current: _operationGeneration,
+        ),
+        () => waitingGeneration != _operationGeneration,
+      )) {
         return const LocalRuntimeStartResult(ok: false, cancelled: true);
       }
       return startRuntime();
     }
 
-    if (!_initialized) {
+    if (_lrBool(
+      () => rust_lr.lrNeedsInit(initialized: _initialized),
+      () => !_initialized,
+    )) {
       final waitingGeneration = _operationGeneration;
       await refresh();
-      if (waitingGeneration != _operationGeneration) {
+      if (_lrBool(
+        () => rust_lr.lrGenerationMismatch(
+          snapshot: waitingGeneration,
+          current: _operationGeneration,
+        ),
+        () => waitingGeneration != _operationGeneration,
+      )) {
         return const LocalRuntimeStartResult(ok: false, cancelled: true);
       }
       return startRuntime();
     }
-    if (!_capabilities.supported) {
+    if (_lrBool(
+      () => rust_lr.lrUnsupported(supported: _capabilities.supported),
+      () => !_capabilities.supported,
+    )) {
       return const LocalRuntimeStartResult(
         ok: false,
         errorCode: 'unsupported',
@@ -959,7 +1326,13 @@ class LocalRuntimeController extends ChangeNotifier {
     final result = await _platform.startRuntime(
       modelId: _capabilities.model?.id,
     );
-    if (myGen != _operationGeneration) {
+    if (_lrBool(
+      () => rust_lr.lrGenerationMismatch(
+        snapshot: myGen,
+        current: _operationGeneration,
+      ),
+      () => myGen != _operationGeneration,
+    )) {
       if (result.ok) {
         await _stopNative();
       }
@@ -971,7 +1344,14 @@ class LocalRuntimeController extends ChangeNotifier {
         errorMessage: 'Local Hermes start was superseded.',
       );
     }
-    if (!result.ok || result.port <= 0 || (result.token?.isEmpty ?? true)) {
+    if (_lrBool(
+      () => rust_lr.lrPerformInvalid(
+        ok: result.ok,
+        port: result.port,
+        tokenNonempty: result.token != null && result.token!.isNotEmpty,
+      ),
+      () => !result.ok || result.port <= 0 || (result.token?.isEmpty ?? true),
+    )) {
       _livePort = 0;
       _liveToken = null;
       _onStatusEvent(await _platform.getStatus());
@@ -979,11 +1359,23 @@ class LocalRuntimeController extends ChangeNotifier {
       return result;
     }
 
-    if (result.generation > _nativeGeneration) {
+    if (_lrBool(
+      () => rust_lr.lrNativeAdvance(
+        resultGeneration: result.generation,
+        nativeGeneration: _nativeGeneration,
+      ),
+      () => result.generation > _nativeGeneration,
+    )) {
       _nativeGeneration = result.generation;
     }
     final healthy = await _healthProbe(result.port, result.token!);
-    if (myGen != _operationGeneration) {
+    if (_lrBool(
+      () => rust_lr.lrGenerationMismatch(
+        snapshot: myGen,
+        current: _operationGeneration,
+      ),
+      () => myGen != _operationGeneration,
+    )) {
       await _stopNative();
       return LocalRuntimeStartResult(
         ok: false,
@@ -1011,7 +1403,13 @@ class LocalRuntimeController extends ChangeNotifier {
     _livePort = result.port;
     _liveToken = result.token;
     _onStatusEvent(await _platform.getStatus());
-    if (myGen != _operationGeneration) {
+    if (_lrBool(
+      () => rust_lr.lrGenerationMismatch(
+        snapshot: myGen,
+        current: _operationGeneration,
+      ),
+      () => myGen != _operationGeneration,
+    )) {
       await _stopNative();
       return const LocalRuntimeStartResult(ok: false, cancelled: true);
     }
@@ -1056,7 +1454,10 @@ class LocalRuntimeController extends ChangeNotifier {
     String label = 'This device (Local Hermes)',
     bool Function()? isCurrent,
   }) async {
-    if (!_initialized) {
+    if (_lrBool(
+      () => rust_lr.lrNeedsInit(initialized: _initialized),
+      () => !_initialized,
+    )) {
       await refresh();
     }
     if (isCurrent != null && !isCurrent()) return null;
@@ -1064,14 +1465,34 @@ class LocalRuntimeController extends ChangeNotifier {
     var bindingGeneration = genBefore;
     var port = _livePort;
     var token = _liveToken;
-    if (!(isRunning && token != null && await _healthProbe(port, token))) {
-      if (_operationGeneration != genBefore ||
+    if (!(_lrBool(
+          () => rust_lr.lrEnsureProbeNeeded(
+            running: isRunning,
+            tokenPresent: token != null,
+          ),
+          () => isRunning && token != null,
+        ) &&
+        await _healthProbe(port, token!))) {
+      if (_lrBool(
+            () => rust_lr.lrGenerationMismatch(
+              snapshot: genBefore,
+              current: _operationGeneration,
+            ),
+            () => _operationGeneration != genBefore,
+          ) ||
           (isCurrent != null && !isCurrent())) {
         return null;
       }
       final startRes = await startRuntime();
       if (startRes.cancelled) return null;
-      if (!startRes.ok || startRes.token == null || startRes.port <= 0) {
+      if (_lrBool(
+        () => rust_lr.lrEnsureInvalid(
+          ok: startRes.ok,
+          tokenPresent: startRes.token != null,
+          port: startRes.port,
+        ),
+        () => !startRes.ok || startRes.token == null || startRes.port <= 0,
+      )) {
         throw StateError(
           startRes.errorMessage ??
               'Could not start Local Hermes on this device.',
@@ -1082,11 +1503,28 @@ class LocalRuntimeController extends ChangeNotifier {
       token = startRes.token;
     }
     bool ownsBinding() =>
-        _operationGeneration == bindingGeneration &&
+        _lrBool(
+              () => rust_lr.lrGenerationMismatch(
+                snapshot: bindingGeneration,
+                current: _operationGeneration,
+              ),
+              () => bindingGeneration != _operationGeneration,
+            ) ==
+            false &&
         (isCurrent == null || isCurrent()) &&
-        isRunning &&
-        _livePort == port &&
-        _liveToken == token;
+        _lrBool(
+          () => rust_lr.lrOwnsPartial(
+            generationEqual: _operationGeneration == bindingGeneration,
+            running: isRunning,
+            portEqual: _livePort == port,
+            tokenEqual: _liveToken == token,
+          ),
+          () =>
+              _operationGeneration == bindingGeneration &&
+              isRunning &&
+              _livePort == port &&
+              _liveToken == token,
+        );
     if (!ownsBinding()) return null;
     try {
       final saved = await connManager.saveLocalDeviceConnection(
