@@ -173,6 +173,7 @@ pub mod shortcuts;
 pub mod slash;
 pub mod slash_catalog;
 pub mod slash_exec;
+pub mod slash_highlight;
 pub mod slash_voice;
 pub mod slug;
 pub mod space_keepawake;
