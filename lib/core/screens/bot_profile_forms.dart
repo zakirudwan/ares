@@ -12,6 +12,39 @@ import '../l10n/l10n.dart';
 import '../services/remote_workspace.dart';
 import '../theme/hermes_theme.dart';
 import '../workspace/profile_presentation.dart' show profileColor;
+import '../../src/rust/api/bot_profile.dart' as rust_bp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustBpInitStarted = false;
+
+/// Bot profile decisions live in Rust (`rust/src/api/bot_profile.rs`);
+/// any native failure falls back to the Dart original. The fallback is
+/// lazy so it never runs when Rust answers, and it is the original
+/// expression, never this wrapper.
+bool _bpBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustBpFailure();
+    return fallback();
+  }
+}
+
+int _bpCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustBpFailure();
+    return fallback();
+  }
+}
+
+void _noteRustBpFailure() {
+  if (!_rustBpInitStarted) {
+    _rustBpInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 // Bot Mode's New Bot and Edit Profile forms and the avatar they edit, after
 // Hermes Desktop b7ee21c14e (apps/desktop/src/plugins/hermes-bots:
@@ -76,9 +109,17 @@ final _primaryColor = _hsl(258, .90, .66);
 /// hue (`profileColor`), else the primary violet.
 Color botAvatarColor(String? css, String name) {
   final parsed = _parseCss(css);
-  if (parsed != null) return parsed;
   final key = name.trim();
-  if (key.isEmpty || key == 'default') return _primaryColor;
+  final code = _bpCode(
+    () => rust_bp.bpColorCode(
+      parsedPresent: parsed != null,
+      keyEmpty: key.isEmpty,
+      keyDefault: key == 'default',
+    ),
+    () => parsed != null ? 0 : (key.isEmpty || key == 'default' ? 1 : 2),
+  );
+  if (code == 0) return parsed!;
+  if (code == 1) return _primaryColor;
   return _hsl((_hash(key) % 360).toDouble(), .68, .58);
 }
 
@@ -86,16 +127,26 @@ Color? _parseCss(String? css) {
   if (css == null) return null;
   final value = css.trim();
   final hex = profileColor(value);
-  if (hex != null) return hex;
   final match = RegExp(
     r'^hsla?\(\s*(-?[\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%',
   ).firstMatch(value);
-  if (match == null) return null;
-  final h = double.tryParse(match[1]!);
-  final s = double.tryParse(match[2]!);
-  final l = double.tryParse(match[3]!);
-  if (h == null || s == null || l == null) return null;
-  return _hsl(h, (s / 100).clamp(0, 1), (l / 100).clamp(0, 1));
+  final h = match == null ? null : double.tryParse(match[1]!);
+  final s = match == null ? null : double.tryParse(match[2]!);
+  final l = match == null ? null : double.tryParse(match[3]!);
+  final code = _bpCode(
+    () => rust_bp.bpParseCode(
+      cssNull: false,
+      hexPresent: hex != null,
+      matchPresent: match != null,
+      partsBad: h == null || s == null || l == null,
+    ),
+    () => hex != null
+        ? 1
+        : (match != null && h != null && s != null && l != null ? 2 : 3),
+  );
+  if (code == 1) return hex;
+  if (code != 2) return null;
+  return _hsl(h!, (s! / 100).clamp(0, 1), (l! / 100).clamp(0, 1));
 }
 
 /// What a bot looks like: Desktop's `botAppearance`.
@@ -105,12 +156,23 @@ Color? _parseCss(String? css) {
 ) {
   final shape = look['shape'];
   final color = look['color'];
-  if (name.trim().toLowerCase() == 'default' && look['custom'] != true) {
-    return (shape: 'squircle', color: null);
-  }
+  final code = _bpCode(
+    () => rust_bp.bpAppearanceCode(
+      isDefault: name.trim().toLowerCase() == 'default',
+      customTrue: look['custom'] == true,
+      shapePresent: shape is String && shape.isNotEmpty,
+      colorPresent: color is String && color.isNotEmpty,
+    ),
+    () => name.trim().toLowerCase() == 'default' && look['custom'] != true
+        ? 0
+        : 1 +
+              (shape is String && shape.isNotEmpty ? 1 : 0) +
+              (color is String && color.isNotEmpty ? 2 : 0),
+  );
+  if (code == 0) return (shape: 'squircle', color: null);
   return (
-    shape: shape is String && shape.isNotEmpty ? shape : botDefaultShape(name),
-    color: color is String && color.isNotEmpty ? color : null,
+    shape: code == 2 || code == 4 ? shape as String : botDefaultShape(name),
+    color: code >= 3 ? color as String : null,
   );
 }
 
@@ -218,7 +280,10 @@ class _ShapeClipper extends CustomClipper<Path> {
   @override
   Path getClip(Size size) => botShapePath(shape, size);
   @override
-  bool shouldReclip(_ShapeClipper old) => old.shape != shape;
+  bool shouldReclip(_ShapeClipper old) => _bpBool(
+    () => rust_bp.bpReclip(shapeDiff: old.shape != shape),
+    () => old.shape != shape,
+  );
 }
 
 class _FacePainter extends CustomPainter {
@@ -242,8 +307,13 @@ class _FacePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_FacePainter old) =>
-      old.shape != shape || old.fill != fill;
+  bool shouldRepaint(_FacePainter old) => _bpBool(
+    () => rust_bp.bpRepaint(
+      shapeDiff: old.shape != shape,
+      fillDiff: old.fill != fill,
+    ),
+    () => old.shape != shape || old.fill != fill,
+  );
 }
 
 /// An avatar picked from the device was over Desktop's 15 MB limit.
@@ -276,23 +346,41 @@ Future<String?> pickBotAvatarImage() async {
 /// length on disk (the picker reports 0 when it does not know). Throws
 /// [BotAvatarTooLarge] before reading anything bigger.
 Future<Uint8List?> readBotAvatarFile(PlatformFile file) async {
-  if (file.size > botAvatarMaxBytes) throw const BotAvatarTooLarge();
+  if (_bpBool(
+    () => rust_bp.bpTooLarge(size: file.size, max: botAvatarMaxBytes),
+    () => file.size > botAvatarMaxBytes,
+  )) {
+    throw const BotAvatarTooLarge();
+  }
   final path = file.path;
   if (path == null) {
     // No file to stat (the picker already holds the bytes).
     final bytes = file.bytes;
-    if (bytes != null && bytes.length > botAvatarMaxBytes) {
+    if (bytes != null &&
+        _bpBool(
+          () => rust_bp.bpTooLarge(size: bytes.length, max: botAvatarMaxBytes),
+          () => bytes.length > botAvatarMaxBytes,
+        )) {
       throw const BotAvatarTooLarge();
     }
     return bytes;
   }
   final handle = File(path);
-  if (await handle.length() > botAvatarMaxBytes) {
+  final diskLength = await handle.length();
+  if (_bpBool(
+    () => rust_bp.bpTooLarge(size: diskLength, max: botAvatarMaxBytes),
+    () => diskLength > botAvatarMaxBytes,
+  )) {
     throw const BotAvatarTooLarge();
   }
   final bytes = await handle.readAsBytes();
   // It may have grown in between.
-  if (bytes.length > botAvatarMaxBytes) throw const BotAvatarTooLarge();
+  if (_bpBool(
+    () => rust_bp.bpTooLarge(size: bytes.length, max: botAvatarMaxBytes),
+    () => bytes.length > botAvatarMaxBytes,
+  )) {
+    throw const BotAvatarTooLarge();
+  }
   return bytes;
 }
 
@@ -308,7 +396,10 @@ Future<Uint8List?> readBotAvatarFile(PlatformFile file) async {
 }) {
   final short = math.min(width, height);
   final scale = short > edge ? edge / short : 1.0;
-  int fit(int side) => math.max(1, math.min((side * scale).round(), edge * 8));
+  int fit(int side) => _bpCode(
+    () => rust_bp.bpFit(rounded: (side * scale).round(), edge: edge),
+    () => math.max(1, math.min((side * scale).round(), edge * 8)),
+  );
   return (width: fit(width), height: fit(height));
 }
 
@@ -343,7 +434,12 @@ Future<String?> normalizeBotAvatar(
     );
     source = (await codec.getNextFrame()).image;
     onDecoded?.call(source.width, source.height);
-    if (width <= 0 || height <= 0) return null;
+    if (_bpBool(
+      () => rust_bp.bpDimsBad(width: width, height: height),
+      () => width <= 0 || height <= 0,
+    )) {
+      return null;
+    }
     // The original's centred square, in the decoded picture's pixels.
     final sx = source.width / width;
     final sy = source.height / height;
@@ -426,7 +522,13 @@ class BotAvatarPicker extends StatelessWidget {
           children: [
             for (final (i, s) in botAvatarPickerShapes.indexed)
               Semantics(
-                selected: s == shape && image == null,
+                selected: _bpBool(
+                  () => rust_bp.bpShapeSelected(
+                    sameShape: s == shape,
+                    imageNull: image == null,
+                  ),
+                  () => s == shape && image == null,
+                ),
                 button: true,
                 label: l10n.ng_bots_avatar_shape_n(i + 1),
                 child: InkWell(
@@ -443,10 +545,26 @@ class BotAvatarPicker extends StatelessWidget {
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: s == shape && image == null
+                        color:
+                            _bpBool(
+                              () => rust_bp.bpShapeSelected(
+                                sameShape: s == shape,
+                                imageNull: image == null,
+                              ),
+                              () => s == shape && image == null,
+                            )
                             ? scheme.primary
                             : scheme.outlineVariant,
-                        width: s == shape && image == null ? 2 : 1,
+                        width:
+                            _bpBool(
+                              () => rust_bp.bpShapeSelected(
+                                sameShape: s == shape,
+                                imageNull: image == null,
+                              ),
+                              () => s == shape && image == null,
+                            )
+                            ? 2
+                            : 1,
                       ),
                     ),
                     child: BotFace(
@@ -619,11 +737,22 @@ class BotProfileEdit {
   final List<String>? enabledMcpServers;
 
   bool get advanced =>
-      soul != null ||
-      model != null ||
-      disabledSkills != null ||
-      enabledToolsets != null ||
-      enabledMcpServers != null;
+      _bpCode(
+        () => rust_bp.bpAdvancedMask(
+          soul: soul != null,
+          model: model != null,
+          skills: disabledSkills != null,
+          toolsets: enabledToolsets != null,
+          mcp: enabledMcpServers != null,
+        ),
+        () =>
+            (soul != null ? 1 : 0) +
+            (model != null ? 2 : 0) +
+            (disabledSkills != null ? 4 : 0) +
+            (enabledToolsets != null ? 8 : 0) +
+            (enabledMcpServers != null ? 16 : 0),
+      ) !=
+      0;
 }
 
 /// Desktop's Edit Profile (edit-profile-dialog.tsx): avatar, title,
@@ -699,7 +828,15 @@ class _BotEditFormState extends State<BotEditForm> {
   }
 
   Future<void> _loadAdvancedOnce() async {
-    if (_loaded != null || _loading) return;
+    if (_bpBool(
+      () => rust_bp.bpLoadRefused(
+        loadedPresent: _loaded != null,
+        loading: _loading,
+      ),
+      () => _loaded != null || _loading,
+    )) {
+      return;
+    }
     setState(() {
       _loading = true;
       _loadError = null;
@@ -733,7 +870,16 @@ class _BotEditFormState extends State<BotEditForm> {
   Future<void> _upload() async {
     try {
       final image = await widget.pickImage();
-      if (!mounted || image == null) return;
+      if (!_bpBool(
+            () => rust_bp.bpUploadApplies(
+              mounted: mounted,
+              imagePresent: image != null,
+            ),
+            () => mounted && image != null,
+          ) ||
+          image == null) {
+        return;
+      }
       final bytes = DisplayThumbnail.decode(image);
       setState(() {
         _uploadError = bytes == null
@@ -771,40 +917,86 @@ class _BotEditFormState extends State<BotEditForm> {
 
   bool get _modelDirty {
     final d = _loaded;
-    return d != null &&
-        (_provider.text.trim() != d.provider.trim() ||
-            _model.text.trim() != d.model.trim());
+    return _bpBool(
+      () => rust_bp.bpModelDirty(
+        loadedPresent: d != null,
+        providerDiff: d != null && _provider.text.trim() != d.provider.trim(),
+        modelDiff: d != null && _model.text.trim() != d.model.trim(),
+      ),
+      () =>
+          d != null &&
+          (_provider.text.trim() != d.provider.trim() ||
+              _model.text.trim() != d.model.trim()),
+    );
   }
 
-  bool get _modelPairBroken =>
-      _modelDirty &&
-      (_provider.text.trim().isEmpty || _model.text.trim().isEmpty);
+  bool get _modelPairBroken => _bpBool(
+    () => rust_bp.bpModelBrokenEdit(
+      dirty: _modelDirty,
+      providerEmpty: _provider.text.trim().isEmpty,
+      modelEmpty: _model.text.trim().isEmpty,
+    ),
+    () =>
+        _modelDirty &&
+        (_provider.text.trim().isEmpty || _model.text.trim().isEmpty),
+  );
 
   BotProfileEdit _edit() {
     final look = <String, dynamic>{};
     final remove = <String>{};
     if (_shape != _opened.shape) look['shape'] = _shape;
-    if (_color != _opened.color) {
-      if (_color == null) {
-        remove.add('color');
-      } else {
-        look['color'] = _color;
-      }
+    final colorEdit = _bpCode(
+      () => rust_bp.bpColorEditCode(
+        diff: _color != _opened.color,
+        colorNull: _color == null,
+      ),
+      () => _color == _opened.color ? 0 : (_color == null ? 1 : 2),
+    );
+    if (colorEdit == 1) {
+      remove.add('color');
+    } else if (colorEdit == 2) {
+      look['color'] = _color;
     }
     final imageChanged = _image != widget.image;
-    if (imageChanged) look['imageKind'] = _image != null ? 'photo' : 'shape';
-    if (look.isNotEmpty || remove.isNotEmpty) look['custom'] = true;
+    if (imageChanged) {
+      look['imageKind'] =
+          _bpBool(
+            () => rust_bp.bpImagePhoto(imagePresent: _image != null),
+            () => _image != null,
+          )
+          ? 'photo'
+          : 'shape';
+    }
+    if (_bpBool(
+      () => rust_bp.bpLookCustom(
+        lookNonEmpty: look.isNotEmpty,
+        removeNonEmpty: remove.isNotEmpty,
+      ),
+      () => look.isNotEmpty || remove.isNotEmpty,
+    )) {
+      look['custom'] = true;
+    }
     if (_title.text.trim() != _openedTitle) look['title'] = _title.text.trim();
     final d = _loaded;
     final description = _description.text.trim();
     List<String>? toolsets;
-    if (d != null && _differs(_toolsets, d.toolsets)) {
+    final toolsetsDiffers = d != null && _differs(_toolsets, d.toolsets);
+    if (toolsetsDiffers) {
       final on = [
         for (final t in _toolsets)
           if (t.enabled) t.name,
       ];
       // All (or none) checked clears the pin: the default toolsets apply.
-      toolsets = on.length == _toolsets.length || on.isEmpty ? const [] : on;
+      final toolsetsCode = _bpCode(
+        () => rust_bp.bpToolsetsCode(
+          loaded: true,
+          differs: toolsetsDiffers,
+          onCount: on.length,
+          total: _toolsets.length,
+        ),
+        () => on.length == _toolsets.length || on.isEmpty ? 1 : 2,
+      );
+      toolsets = toolsetsCode == 1 ? const [] : on;
     }
     return BotProfileEdit(
       look: look.isEmpty ? null : look,
@@ -814,17 +1006,40 @@ class _BotEditFormState extends State<BotEditForm> {
       description: description != widget.bot.description.trim()
           ? description
           : null,
-      soul: d != null && _soul.text != d.soul ? _soul.text : null,
+      soul:
+          _bpBool(
+            () => rust_bp.bpSectionChanged(
+              loaded: d != null,
+              differs: d != null && _soul.text != d.soul,
+            ),
+            () => d != null && _soul.text != d.soul,
+          )
+          ? _soul.text
+          : null,
       provider: _modelDirty ? _provider.text.trim() : null,
       model: _modelDirty ? _model.text.trim() : null,
-      disabledSkills: d != null && _differs(_skills, d.skills)
+      disabledSkills:
+          _bpBool(
+            () => rust_bp.bpSectionChanged(
+              loaded: d != null,
+              differs: d != null && _differs(_skills, d.skills),
+            ),
+            () => d != null && _differs(_skills, d.skills),
+          )
           ? [
               for (final s in _skills)
                 if (!s.enabled) s.name,
             ]
           : null,
       enabledToolsets: toolsets,
-      enabledMcpServers: d != null && _differs(_mcp, d.mcpServers)
+      enabledMcpServers:
+          _bpBool(
+            () => rust_bp.bpSectionChanged(
+              loaded: d != null,
+              differs: d != null && _differs(_mcp, d.mcpServers),
+            ),
+            () => d != null && _differs(_mcp, d.mcpServers),
+          )
           ? [
               for (final m in _mcp)
                 if (m.enabled) m.name,
@@ -834,20 +1049,40 @@ class _BotEditFormState extends State<BotEditForm> {
   }
 
   Future<void> _submit() async {
-    if (_busy || _modelPairBroken) return;
+    if (_bpBool(
+      () => rust_bp.bpSubmitRefused(busy: _busy, broken: _modelPairBroken),
+      () => _busy || _modelPairBroken,
+    )) {
+      return;
+    }
     final l10n = context.sharedL10n;
     final edit = _edit();
     final d = _loaded;
+    final off = d == null
+        ? 0
+        : _turnedOff(_skills, d.skills) +
+              _turnedOff(_toolsets, d.toolsets) +
+              _turnedOff(_mcp, d.mcpServers);
+    final destructiveMask = _bpCode(
+      () => rust_bp.bpDestructiveMask(
+        imageChanged: edit.imageChanged,
+        imageNull: edit.image == null,
+        hadImage: widget.image != null,
+        soulPresent: edit.soul != null,
+        loaded: d != null,
+        offCount: off,
+      ),
+      () =>
+          (edit.imageChanged && edit.image == null && widget.image != null
+              ? 1
+              : 0) +
+          (edit.soul != null ? 2 : 0) +
+          (d != null && off > 0 ? 4 : 0),
+    );
     final destructive = [
-      if (edit.imageChanged && edit.image == null && widget.image != null)
-        l10n.ng_bots_change_remove_image,
-      if (edit.soul != null) l10n.ng_bots_change_soul,
-      if (d != null)
-        if (_turnedOff(_skills, d.skills) +
-                _turnedOff(_toolsets, d.toolsets) +
-                _turnedOff(_mcp, d.mcpServers)
-            case final off when off > 0)
-          l10n.ng_bots_change_turn_off(off),
+      if (destructiveMask & 1 != 0) l10n.ng_bots_change_remove_image,
+      if (destructiveMask & 2 != 0) l10n.ng_bots_change_soul,
+      if (destructiveMask & 4 != 0) l10n.ng_bots_change_turn_off(off),
     ];
     if (destructive.isNotEmpty) {
       final ok = await widget.confirm(
@@ -855,7 +1090,12 @@ class _BotEditFormState extends State<BotEditForm> {
         destructive.map((line) => '• $line').join('\n'),
         l10n.save,
       );
-      if (!ok || !mounted) return;
+      if (_bpBool(
+        () => rust_bp.bpConfirmAbort(ok: ok, mounted: mounted),
+        () => !ok || !mounted,
+      )) {
+        return;
+      }
     }
     setState(() {
       _busy = true;
@@ -1044,13 +1284,24 @@ String botComposeSoul({
   required String description,
   required String customSoul,
 }) {
-  if (customSoul.trim().isNotEmpty) return customSoul;
-  final shown = title.isNotEmpty ? title : name;
+  final soulMask = _bpCode(
+    () => rust_bp.bpSoulMask(
+      customPresent: customSoul.trim().isNotEmpty,
+      titlePresent: title.isNotEmpty,
+      descPresent: description.isNotEmpty,
+    ),
+    () =>
+        (customSoul.trim().isNotEmpty ? 1 : 0) +
+        (title.isNotEmpty ? 2 : 0) +
+        (description.isNotEmpty ? 4 : 0),
+  );
+  if (soulMask & 1 != 0) return customSoul;
+  final shown = soulMask & 2 != 0 ? title : name;
   return [
     '# $shown',
     '',
-    if (title.isNotEmpty) '**Role:** $title',
-    if (description.isNotEmpty) '**Mission:** $description',
+    if (soulMask & 2 != 0) '**Role:** $title',
+    if (soulMask & 4 != 0) '**Mission:** $description',
     '',
     'You are $shown, a persistent named agent (profile `$name`) on this machine.',
     'You keep your own memory, skills, and conversation history across sessions.',
@@ -1199,21 +1450,44 @@ class _BotCreateFormState extends State<BotCreateForm> {
 
   bool get _taken => widget.roster.any((bot) => bot.name == _identity.slug);
 
-  bool get _modelPairBroken =>
-      _provider.text.trim().isEmpty != _model.text.trim().isEmpty;
+  bool get _modelPairBroken => _bpBool(
+    () => rust_bp.bpModelBrokenCreate(
+      providerEmpty: _provider.text.trim().isEmpty,
+      modelEmpty: _model.text.trim().isEmpty,
+    ),
+    () => _provider.text.trim().isEmpty != _model.text.trim().isEmpty,
+  );
 
   bool get _valid {
     final slug = _identity.slug;
-    return slug.isNotEmpty &&
-        botProfileIdPattern.hasMatch(slug) &&
-        !_taken &&
-        !_modelPairBroken;
+    return _bpBool(
+      () => rust_bp.bpCreateValid(
+        slugPresent: slug.isNotEmpty,
+        patternOk: botProfileIdPattern.hasMatch(slug),
+        taken: _taken,
+        broken: _modelPairBroken,
+      ),
+      () =>
+          slug.isNotEmpty &&
+          botProfileIdPattern.hasMatch(slug) &&
+          !_taken &&
+          !_modelPairBroken,
+    );
   }
 
   Future<void> _upload() async {
     try {
       final image = await widget.pickImage();
-      if (!mounted || image == null) return;
+      if (!_bpBool(
+            () => rust_bp.bpUploadApplies(
+              mounted: mounted,
+              imagePresent: image != null,
+            ),
+            () => mounted && image != null,
+          ) ||
+          image == null) {
+        return;
+      }
       final bytes = DisplayThumbnail.decode(image);
       setState(() {
         _uploadError = bytes == null
@@ -1293,11 +1567,22 @@ class _BotCreateFormState extends State<BotCreateForm> {
     final identity = _identity;
     final slug = identity.slug;
     final typed = _name.text.trim().isNotEmpty;
-    final nameError = !typed
-        ? null
-        : slug.isEmpty || !botProfileIdPattern.hasMatch(slug)
+    final nameErrorCode = _bpCode(
+      () => rust_bp.bpNameErrorCode(
+        typed: typed,
+        slugEmpty: slug.isEmpty,
+        patternOk: botProfileIdPattern.hasMatch(slug),
+        taken: _taken,
+      ),
+      () => !typed
+          ? 0
+          : (slug.isEmpty || !botProfileIdPattern.hasMatch(slug)
+                ? 1
+                : (_taken ? 2 : 3)),
+    );
+    final nameError = nameErrorCode == 1
         ? l10n.ng_bots_name_invalid
-        : _taken
+        : nameErrorCode == 2
         ? l10n.ng_bots_name_taken(slug)
         : null;
     final pickerName = slug.isEmpty ? 'agent' : slug;
@@ -1392,7 +1677,13 @@ class _BotCreateFormState extends State<BotCreateForm> {
                   ),
                 ),
                 for (final bot in widget.roster)
-                  if (!bot.isDefault && bot.name != 'default')
+                  if (_bpBool(
+                    () => rust_bp.bpCloneItem(
+                      isDefault: bot.isDefault,
+                      nameDefault: bot.name == 'default',
+                    ),
+                    () => !bot.isDefault && bot.name != 'default',
+                  ))
                     DropdownMenuItem(
                       value: bot.name,
                       child: Text(bot.title, overflow: TextOverflow.ellipsis),
@@ -1461,7 +1752,13 @@ class _BotCreateFormState extends State<BotCreateForm> {
         _gap(),
         FilledButton(
           key: const Key('bots-form-save'),
-          onPressed: _valid && !_busy ? () => unawaited(_submit()) : null,
+          onPressed:
+              _bpBool(
+                () => rust_bp.bpSaveEnabled(valid: _valid, busy: _busy),
+                () => _valid && !_busy,
+              )
+              ? () => unawaited(_submit())
+              : null,
           child: Text(_busy ? l10n.ng_bots_creating : l10n.ng_bots_create_bot),
         ),
       ],
