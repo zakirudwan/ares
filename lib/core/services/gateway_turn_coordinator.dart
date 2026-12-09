@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show Int64List;
 
 import 'package:uuid/uuid.dart';
 
 import '../../src/rust/api/gateway_bounded.dart' as rust_gateway;
+import '../../src/rust/api/gateway_turn.dart' as rust_turn;
 import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/gateway_turn_contract.dart';
 import 'gateway_turn_journal.dart';
@@ -25,6 +28,37 @@ void _noteRustGatewayBoundedFailure() {
     _rustGatewayBoundedInitStarted = true;
     RustLib.init().catchError((_) {});
   }
+}
+
+/// Gateway turn decisions live in Rust (`rust/src/api/gateway_turn.rs`);
+/// any native failure falls back to the Dart original passed in. The
+/// fallback is the original expression, never this wrapper.
+bool _gatewayTurnBool(bool Function() call, bool fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+    return fallback;
+  }
+}
+
+int _gatewayTurnCode(int Function() call, int fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+    return fallback;
+  }
+}
+
+bool _gatewayTurnAdmissionRevoked(bool Function()? maySubmit) {
+  final result = maySubmit?.call();
+  return _gatewayTurnBool(
+    () => rust_turn.gatewayTurnAdmissionRevoked(
+      maySubmitCode: result == null ? -1 : (result ? 1 : 0),
+    ),
+    result == false,
+  );
 }
 
 typedef GatewayTurnStateCallback =
@@ -209,14 +243,28 @@ class GatewayTurnCoordinatorRegistry {
   /// Removes a route's listener only when [registration] still owns it.
   void removeTurnSettledListener(String localSessionId, Object registration) {
     final current = _turnSettledListeners[localSessionId];
-    if (current == null || !identical(current.token, registration)) return;
+    if (!_gatewayTurnBool(
+      () => rust_turn.gatewayTurnListenerRemovable(
+        currentPresent: current != null,
+        tokenIdentical:
+            current != null && identical(current.token, registration),
+      ),
+      current != null && identical(current.token, registration),
+    )) {
+      return;
+    }
     _turnSettledListeners.remove(localSessionId);
   }
 
   /// True when any retained coordinator has an unresolved turn. The
   /// background keep-alive policy uses this to bound the foreground
   /// service to user-visible work instead of merely-live sockets.
-  bool get hasActiveTurn => _coordinators.values.any((c) => c.hasActiveTurn);
+  bool get hasActiveTurn => _gatewayTurnBool(
+    () => rust_turn.gatewayTurnAnyActive(
+      activeFlags: _coordinators.values.map((c) => c.hasActiveTurn).toList(),
+    ),
+    _coordinators.values.any((c) => c.hasActiveTurn),
+  );
 
   /// Registers an app-level observer notified whenever any coordinator's
   /// active-turn state may have changed. Listeners recompute [hasActiveTurn]
@@ -277,7 +325,16 @@ class GatewayTurnCoordinatorRegistry {
   /// Removes a route's listener only when [registration] still owns it.
   void removeSessionBoundListener(String localSessionId, Object registration) {
     final current = _sessionBoundListeners[localSessionId];
-    if (current == null || !identical(current.token, registration)) return;
+    if (!_gatewayTurnBool(
+      () => rust_turn.gatewayTurnListenerRemovable(
+        currentPresent: current != null,
+        tokenIdentical:
+            current != null && identical(current.token, registration),
+      ),
+      current != null && identical(current.token, registration),
+    )) {
+      return;
+    }
     _sessionBoundListeners.remove(localSessionId);
   }
 
@@ -364,9 +421,13 @@ class GatewayTurnCoordinatorRegistry {
     GatewayTurnStateCallback? onState,
     bool Function()? maySubmit,
   }) async {
-    if (maySubmit?.call() == false) throw const GatewayTurnAdmissionRevoked();
+    if (_gatewayTurnAdmissionRevoked(maySubmit)) {
+      throw const GatewayTurnAdmissionRevoked();
+    }
     final coordinator = await open(localSessionId);
-    if (maySubmit?.call() == false) throw const GatewayTurnAdmissionRevoked();
+    if (_gatewayTurnAdmissionRevoked(maySubmit)) {
+      throw const GatewayTurnAdmissionRevoked();
+    }
     return coordinator.submit(
       text: text,
       attachments: attachments,
@@ -420,8 +481,14 @@ class GatewayTurnCoordinatorRegistry {
   }
 
   Future<void> close(String localSessionId) {
-    _sessionGenerations[localSessionId] =
-        (_sessionGenerations[localSessionId] ?? 0) + 1;
+    _sessionGenerations[localSessionId] = _gatewayTurnCode(
+      () =>
+          rust_turn.gatewayTurnNextGeneration(
+            current: _sessionGenerations[localSessionId] ?? 0,
+          ) ??
+          ((_sessionGenerations[localSessionId] ?? 0) + 1),
+      (_sessionGenerations[localSessionId] ?? 0) + 1,
+    );
     _turnSettledListeners.remove(localSessionId);
     _sessionBoundListeners.remove(localSessionId);
     return _serialized(() async {
@@ -465,7 +532,12 @@ class GatewayTurnCoordinatorRegistry {
 
   Future<WsClient> _leaseFreshSocket() async {
     final client = await freshSocketFactory();
-    if (_leasedSockets[client] == true) {
+    if (_gatewayTurnBool(
+      () => rust_turn.gatewayTurnSocketReused(
+        alreadyLeased: _leasedSockets[client] == true,
+      ),
+      _leasedSockets[client] == true,
+    )) {
       throw StateError('The fresh socket factory reused a transport.');
     }
     _leasedSockets[client] = true;
@@ -477,9 +549,18 @@ class GatewayTurnCoordinatorRegistry {
     int requestedGeneration,
     int requestedRegistryGeneration,
   ) {
-    if (_closed ||
-        _generation != requestedRegistryGeneration ||
-        (_sessionGenerations[localSessionId] ?? 0) != requestedGeneration) {
+    if (!_gatewayTurnBool(
+      () => rust_turn.gatewayTurnOpenGenerationOk(
+        closed: _closed,
+        registryGeneration: _generation,
+        requestedRegistryGeneration: requestedRegistryGeneration,
+        sessionGeneration: _sessionGenerations[localSessionId] ?? 0,
+        requestedSessionGeneration: requestedGeneration,
+      ),
+      !_closed &&
+          _generation == requestedRegistryGeneration &&
+          (_sessionGenerations[localSessionId] ?? 0) == requestedGeneration,
+    )) {
       throw const GatewayTurnCoordinatorException(
         GatewayTurnCoordinatorFailure.closed,
       );
@@ -553,7 +634,13 @@ class GatewayTurnCoordinator {
   /// and with the transport gone there is nothing to protect — reconcile
   /// runs on resume (never an auto-resend), so an FGS on a dead connection
   /// would pin the process for a socket that cannot deliver anything.
-  bool get hasActiveTurn => _states.isNotEmpty && _client?.isConnected == true;
+  bool get hasActiveTurn => _gatewayTurnBool(
+    () => rust_turn.gatewayTurnCoordinatorActive(
+      stateCount: _states.length,
+      clientConnected: _client?.isConnected == true,
+    ),
+    _states.isNotEmpty && _client?.isConnected == true,
+  );
 
   void _notifyTurnActivity() => onTurnActivityChanged?.call(hasActiveTurn);
 
@@ -585,9 +672,21 @@ class GatewayTurnCoordinator {
 
   GatewayTurnRecoveryState? stateFor(String clientTurnId) {
     final local = _states[clientTurnId] ?? _settledTombstones[clientTurnId];
-    if (local != null) return local;
     final processFailure = _processPoisonedFailure;
-    return processFailure?.clientTurnId == clientTurnId ? processFailure : null;
+    final source = _gatewayTurnCode(
+      () => rust_turn.gatewayTurnStateForSource(
+        localPresent: local != null,
+        poisonedIdEqual: processFailure?.clientTurnId == clientTurnId,
+      ),
+      local != null
+          ? 0
+          : (processFailure?.clientTurnId == clientTurnId ? 1 : 2),
+    );
+    return switch (source) {
+      0 => local,
+      1 => processFailure,
+      _ => null,
+    };
   }
 
   GatewayTurnCoordinatorRetentionSnapshot get retentionSnapshot {
@@ -601,13 +700,30 @@ class GatewayTurnCoordinator {
       observers: _observers.length,
       activeTurnMappings: _clientTurnByTurnId.length,
       durableTimestampFloors: _durableTimestampFloors.length,
-      retainedEventCount: retained.fold<int>(
-        0,
-        (total, state) => total + state.eventsBySeq.length,
+      retainedEventCount: _gatewayTurnCode(
+        () =>
+            rust_turn.gatewayTurnRetainedEventCount(
+              eventCounts: Int64List.fromList(
+                retained.map((state) => state.eventsBySeq.length).toList(),
+              ),
+            ) ??
+            retained.fold<int>(
+              0,
+              (total, state) => total + state.eventsBySeq.length,
+            ),
+        retained.fold<int>(
+          0,
+          (total, state) => total + state.eventsBySeq.length,
+        ),
       ),
-      retainedSnapshots: retained
-          .where((state) => state.snapshot != null)
-          .length,
+      retainedSnapshots: _gatewayTurnCode(
+        () => rust_turn.gatewayTurnRetainedSnapshotCount(
+          presentFlags: retained
+              .map((state) => state.snapshot != null)
+              .toList(),
+        ),
+        retained.where((state) => state.snapshot != null).length,
+      ),
       poisoned: _isPoisoned,
     );
   }
@@ -616,7 +732,17 @@ class GatewayTurnCoordinator {
 
   Future<void> ensureOpen() => _serialized(() async {
     _requireOperational();
-    if (_client?.isConnected == true && _runtimeBinding != null) return;
+    if (_gatewayTurnCode(
+          () => rust_turn.gatewayTurnTransportGate(
+            clientConnected: _client?.isConnected == true,
+            runtimePresent: _runtimeBinding != null,
+            attachmentsPresent: false,
+          ),
+          _client?.isConnected == true && _runtimeBinding != null ? 0 : 1,
+        ) ==
+        0) {
+      return;
+    }
     await _openFreshTransport();
   });
 
@@ -627,31 +753,57 @@ class GatewayTurnCoordinator {
     bool Function()? maySubmit,
   }) => _serialized(() async {
     _requireOperational();
-    if (maySubmit?.call() == false) throw const GatewayTurnAdmissionRevoked();
-    if (attachments.isNotEmpty &&
-        (_client?.isConnected != true || _runtimeBinding == null)) {
+    if (_gatewayTurnAdmissionRevoked(maySubmit)) {
+      throw const GatewayTurnAdmissionRevoked();
+    }
+    final transportGate = _gatewayTurnCode(
+      () => rust_turn.gatewayTurnTransportGate(
+        clientConnected: _client?.isConnected == true,
+        runtimePresent: _runtimeBinding != null,
+        attachmentsPresent: attachments.isNotEmpty,
+      ),
+      _client?.isConnected == true && _runtimeBinding != null
+          ? 0
+          : (attachments.isNotEmpty ? 2 : 1),
+    );
+    if (transportGate == 2) {
       throw const GatewayTurnCoordinatorException(
         GatewayTurnCoordinatorFailure.transportUnavailable,
       );
     }
-    if (_client?.isConnected != true || _runtimeBinding == null) {
+    if (transportGate == 1) {
       await _openFreshTransport();
     }
-    if (maySubmit?.call() == false) throw const GatewayTurnAdmissionRevoked();
+    if (_gatewayTurnAdmissionRevoked(maySubmit)) {
+      throw const GatewayTurnAdmissionRevoked();
+    }
     final client = _client!;
     final runtime = _runtimeBinding!;
     final durable = _durableBinding!;
     // The desktop surface hint delivers files; no Android note is appended.
     final promptText = text;
-    if (utf8.encode(promptText).length > runtime.capability.maxPromptBytes!) {
+    if (!_gatewayTurnBool(
+      () => rust_turn.gatewayTurnPromptWithinLimit(
+        promptBytes: utf8.encode(promptText).length,
+        maxPromptBytes: runtime.capability.maxPromptBytes!,
+      ),
+      utf8.encode(promptText).length <= runtime.capability.maxPromptBytes!,
+    )) {
       throw ArgumentError.value(text, 'text', 'Prompt exceeds gateway limit.');
     }
     final wireAttachments = _validatedAttachments(attachments, runtime);
 
     final clientTurnId = uuidFactory();
-    if (!_canonicalV4Uuid(clientTurnId) ||
-        _states.containsKey(clientTurnId) ||
-        _settledTombstones.containsKey(clientTurnId)) {
+    if (!_gatewayTurnBool(
+      () => rust_turn.gatewayTurnNewClientTurnIdOk(
+        canonicalOk: _canonicalV4Uuid(clientTurnId),
+        inActive: _states.containsKey(clientTurnId),
+        inTombstones: _settledTombstones.containsKey(clientTurnId),
+      ),
+      _canonicalV4Uuid(clientTurnId) &&
+          !_states.containsKey(clientTurnId) &&
+          !_settledTombstones.containsKey(clientTurnId),
+    )) {
       throw StateError('The coordinator UUID source returned an invalid ID.');
     }
     var state = GatewayTurnRecoveryState.initial(
@@ -670,7 +822,7 @@ class GatewayTurnCoordinator {
       rethrow;
     }
     _requireNotPoisoned();
-    if (maySubmit?.call() == false) {
+    if (_gatewayTurnAdmissionRevoked(maySubmit)) {
       // This exact write-ahead was never dispatched. Remove it before releasing
       // the local reservation; a failed durable removal stays fail-closed.
       await journal.remove(
@@ -793,9 +945,17 @@ class GatewayTurnCoordinator {
   /// as unsent.
   void _announceUncertainSubmission(GatewayTurnRecoveryState submitted) {
     final current = _states[submitted.clientTurnId];
-    if (current == null || !current.ackUncertain) return;
+    if (!_gatewayTurnBool(
+      () => rust_turn.gatewayTurnShouldAnnounceUncertain(
+        currentPresent: current != null,
+        ackUncertain: current?.ackUncertain == true,
+      ),
+      current != null && current.ackUncertain,
+    )) {
+      return;
+    }
     try {
-      _observers[submitted.clientTurnId]?.call(current);
+      _observers[submitted.clientTurnId]?.call(current!);
     } catch (_) {
       // Durable state is authoritative; observer code cannot fail the turn.
     }
@@ -810,12 +970,22 @@ class GatewayTurnCoordinator {
     required GatewayTurnAttachmentKind kind,
   }) => _serialized(() async {
     _requireOperational();
-    if (!_boundedIdentity(clientAttachmentId) ||
-        !_boundedIdentity(name) ||
-        byteLength <= 0 ||
-        !_validMediaType(mediaType) ||
-        !dataUrl.startsWith('data:') ||
-        !dataUrl.contains(';base64,')) {
+    if (!_gatewayTurnBool(
+      () => rust_turn.gatewayTurnStageInputOk(
+        clientIdOk: _boundedIdentity(clientAttachmentId),
+        nameOk: _boundedIdentity(name),
+        byteLength: byteLength,
+        mediaTypeOk: _validMediaType(mediaType),
+        dataUrlPrefixOk: dataUrl.startsWith('data:'),
+        dataUrlBase64MarkerOk: dataUrl.contains(';base64,'),
+      ),
+      _boundedIdentity(clientAttachmentId) &&
+          _boundedIdentity(name) &&
+          byteLength > 0 &&
+          _validMediaType(mediaType) &&
+          dataUrl.startsWith('data:') &&
+          dataUrl.contains(';base64,'),
+    )) {
       throw ArgumentError('Invalid recovery attachment.');
     }
     if (_client?.isConnected != true || _runtimeBinding == null) {
@@ -836,9 +1006,24 @@ class GatewayTurnCoordinator {
       0,
       (total, receipt) => total + receipt.byteLength,
     );
-    if (byteLength > itemLimit ||
-        _stagedAttachments.length >= capability.maxAttachments! ||
-        stagedBytes + byteLength > capability.maxAttachmentRegistryBytes!) {
+    if (!_gatewayTurnBool(
+      () =>
+          rust_turn.gatewayTurnStageWithinLimits(
+            byteLength: byteLength,
+            itemLimit: itemLimit,
+            stagedCount: _stagedAttachments.length,
+            maxAttachments: capability.maxAttachments,
+            stagedBytes: stagedBytes,
+            maxRegistryBytes: capability.maxAttachmentRegistryBytes,
+          ) ??
+          (byteLength <= itemLimit &&
+              _stagedAttachments.length < capability.maxAttachments! &&
+              stagedBytes + byteLength <=
+                  capability.maxAttachmentRegistryBytes!),
+      byteLength <= itemLimit &&
+          _stagedAttachments.length < capability.maxAttachments! &&
+          stagedBytes + byteLength <= capability.maxAttachmentRegistryBytes!,
+    )) {
       throw ArgumentError('Attachment exceeds negotiated recovery limits.');
     }
 
@@ -866,7 +1051,12 @@ class GatewayTurnCoordinator {
         expectedByteLength: byteLength,
         kind: kind,
       );
-      if (_stagedAttachments.containsKey(receipt.attachmentId)) {
+      if (_gatewayTurnBool(
+        () => rust_turn.gatewayTurnStagedReceiptConflict(
+          alreadyStaged: _stagedAttachments.containsKey(receipt.attachmentId),
+        ),
+        _stagedAttachments.containsKey(receipt.attachmentId),
+      )) {
         throw const GatewayTurnCoordinatorException(
           GatewayTurnCoordinatorFailure.invalidResponse,
         );
@@ -909,8 +1099,14 @@ class GatewayTurnCoordinator {
         'attachment_id': receipt.attachmentId,
       });
       final result = _resultOrThrow('attachment.detach', response);
-      if (result['detached'] != true ||
-          result['attachment_id'] != receipt.attachmentId) {
+      if (!_gatewayTurnBool(
+        () => rust_turn.gatewayTurnDetachResultOk(
+          detachedTrue: result['detached'] == true,
+          attachmentIdEqual: result['attachment_id'] == receipt.attachmentId,
+        ),
+        result['detached'] == true &&
+            result['attachment_id'] == receipt.attachmentId,
+      )) {
         throw const GatewayTurnCoordinatorException(
           GatewayTurnCoordinatorFailure.invalidResponse,
         );
@@ -935,19 +1131,29 @@ class GatewayTurnCoordinator {
         final client = _client;
         final runtime = _runtimeBinding;
         final state = _states[clientTurnId];
-        if (client == null ||
-            !client.isConnected ||
-            runtime == null ||
-            state == null ||
-            state.isTerminal ||
-            state.isFailClosed) {
+        if (!_gatewayTurnBool(
+          () => rust_turn.gatewayTurnInterruptAllowed(
+            clientPresent: client != null,
+            connected: client?.isConnected == true,
+            runtimePresent: runtime != null,
+            statePresent: state != null,
+            isTerminal: state?.isTerminal == true,
+            isFailClosed: state?.isFailClosed == true,
+          ),
+          client != null &&
+              client.isConnected &&
+              runtime != null &&
+              state != null &&
+              !state.isTerminal &&
+              !state.isFailClosed,
+        )) {
           throw const GatewayTurnCoordinatorException(
             GatewayTurnCoordinatorFailure.transportUnavailable,
           );
         }
         final params = <String, dynamic>{
-          'session_id': runtime.runtimeSessionId,
-          if (state.turnId != null) 'turn_id': state.turnId,
+          'session_id': runtime!.runtimeSessionId,
+          if (state!.turnId != null) 'turn_id': state.turnId,
           if (state.turnId == null) 'client_turn_id': clientTurnId,
         };
         final uncertain = state.markDisconnected();
@@ -956,10 +1162,10 @@ class GatewayTurnCoordinator {
         _requireNotPoisoned();
         Map<String, dynamic> result;
         try {
-          final response = await client.send('turn.interrupt', params);
+          final response = await client!.send('turn.interrupt', params);
           result = _resultOrThrow('turn.interrupt', response);
         } catch (_) {
-          if (identical(_client, client) && client.isConnected) {
+          if (identical(_client, client) && client!.isConnected) {
             return _reconcile(uncertain);
           }
           rethrow;
