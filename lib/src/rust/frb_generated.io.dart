@@ -78,6 +78,7 @@ import 'api/gateway_errors.dart';
 import 'api/gateway_headers.dart';
 import 'api/gateway_turn.dart';
 import 'api/generated_media.dart';
+import 'api/git_review.dart';
 import 'api/held_tree.dart';
 import 'api/hermes_sign_in.dart';
 import 'api/history.dart';

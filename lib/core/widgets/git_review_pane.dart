@@ -7,6 +7,28 @@ import '../l10n/l10n.dart';
 import '../models/turn_changed_files.dart';
 import '../services/remote_workspace.dart';
 import 'markdown_link_handler.dart';
+import '../../src/rust/api/git_review.dart' as rust_gr;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _grBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
+int _grCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
+int _grScope(GitReviewScope scope) => scope.index;
 
 /// Test hook for the pull-request button. Production uses the shared web-link
 /// handler, which allows only http and https.
@@ -25,7 +47,12 @@ class TurnChangedFilesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (files.isEmpty) return const SizedBox.shrink();
+    if (_grBool(
+      () => rust_gr.grCardHidden(count: files.length),
+      () => files.isEmpty,
+    )) {
+      return const SizedBox.shrink();
+    }
     final theme = Theme.of(context);
     return Card(
       key: const Key('turn-changed-files'),
@@ -113,7 +140,10 @@ class _GitReviewPaneState extends State<GitReviewPane> {
   String? _convert;
   String? _switchTo;
 
-  bool _owns(int epoch) => mounted && epoch == _epoch;
+  bool _owns(int epoch) => _grBool(
+    () => rust_gr.grOwns(mounted: mounted, epoch: epoch, current: _epoch),
+    () => mounted && epoch == _epoch,
+  );
 
   @override
   void initState() {
@@ -127,8 +157,13 @@ class _GitReviewPaneState extends State<GitReviewPane> {
   @override
   void didUpdateWidget(GitReviewPane old) {
     super.didUpdateWidget(old);
-    final switched =
-        !identical(old.owner, widget.owner) || old.route != widget.route;
+    final switched = _grBool(
+      () => rust_gr.grSwitched(
+        sameOwner: identical(old.owner, widget.owner),
+        sameRoute: old.route == widget.route,
+      ),
+      () => !identical(old.owner, widget.owner) || old.route != widget.route,
+    );
     if (switched) {
       _pane.close();
       _pane = widget.owner.pane();
@@ -143,10 +178,20 @@ class _GitReviewPaneState extends State<GitReviewPane> {
       _load();
       return;
     }
-    if (old.turnBaseline != widget.turnBaseline) {
+    if (_grBool(
+      () => rust_gr.grBaselineChanged(
+        same: old.turnBaseline == widget.turnBaseline,
+      ),
+      () => old.turnBaseline != widget.turnBaseline,
+    )) {
       _baseline = widget.turnBaseline;
       _baselineCwd = null;
-      if (_scope == GitReviewScope.lastTurn) _load();
+      if (_grBool(
+        () => rust_gr.grBaselineReload(scopeCode: _grScope(_scope)),
+        () => _scope == GitReviewScope.lastTurn,
+      )) {
+        _load();
+      }
     }
   }
 
@@ -165,7 +210,12 @@ class _GitReviewPaneState extends State<GitReviewPane> {
     // A Follow confirms one directory. Keeping that path would make every
     // later move look like the session changed.
     final pinned = expected ?? _expected;
-    if (expected != null) _expected = null;
+    if (_grBool(
+      () => rust_gr.grExpectedPresent(present: expected != null),
+      () => expected != null,
+    )) {
+      _expected = null;
+    }
     setState(() {
       _busy = true;
       _message = null;
@@ -180,7 +230,13 @@ class _GitReviewPaneState extends State<GitReviewPane> {
       final results = await Future.wait<Object?>([
         target.gitReviewList(
           scope: _scope,
-          base: _scope == GitReviewScope.lastTurn ? baseline : null,
+          base:
+              _grBool(
+                () => rust_gr.grScopeBaseApplies(scopeCode: _grScope(_scope)),
+                () => _scope == GitReviewScope.lastTurn,
+              )
+              ? baseline
+              : null,
         ),
         target.gitWorktreeRows(),
         target.gitBranchRows(),
@@ -198,22 +254,53 @@ class _GitReviewPaneState extends State<GitReviewPane> {
         _baseline = baseline;
         _baselineCwd = cwd;
         _files = list.files;
-        _reviewed = _scope == GitReviewScope.uncommitted ? list : null;
+        _reviewed =
+            _grBool(
+              () => rust_gr.grReviewedKept(scopeCode: _grScope(_scope)),
+              () => _scope == GitReviewScope.uncommitted,
+            )
+            ? list
+            : null;
         _trees = trees.rows;
         _branches = branches.rows;
         _bases = bases.rows;
-        _omitted =
-            list.omitted + trees.omitted + branches.omitted + bases.omitted;
+        _omitted = _grCode(
+          () => rust_gr.grOmittedTotal(
+            a: list.omitted,
+            b: trees.omitted,
+            c: branches.omitted,
+            d: bases.omitted,
+          ),
+          () => list.omitted + trees.omitted + branches.omitted + bases.omitted,
+        );
         _ghReady = ship.ghReady;
-        _prUrl = ship.prUrl ?? _prUrl;
+        _prUrl =
+            _grBool(
+              () => rust_gr.grPrUrlKeptNew(present: ship.prUrl != null),
+              () => ship.prUrl != null,
+            )
+            ? ship.prUrl
+            : _prUrl;
         _base ??= _bases
             .where((row) => row.isDefault)
             .map((row) => row.name)
             .firstOrNull;
-        _selected = _match(widget.initialFile) ?? _selected;
+        final matched = _match(widget.initialFile);
+        _selected =
+            _grBool(
+              () => rust_gr.grSelectedKeptNew(present: matched != null),
+              () => matched != null,
+            )
+            ? matched
+            : _selected;
         _busy = false;
       });
-      if (_selected != null) await _showDiff(epoch);
+      if (_grBool(
+        () => rust_gr.grExpectedPresent(present: _selected != null),
+        () => _selected != null,
+      )) {
+        await _showDiff(epoch);
+      }
     } on WorkspaceException catch (error) {
       if (!_owns(epoch)) return;
       setState(() {
@@ -234,32 +321,66 @@ class _GitReviewPaneState extends State<GitReviewPane> {
 
   String? _baselineFor(String? cwd) {
     final session = widget.route.storedSessionId;
+    String? recorded;
     if (cwd != null && session != null) {
-      final recorded = gitTurnMemory.baselineFor(
+      recorded = gitTurnMemory.baselineFor(
         ownerId: widget.owner.connectionId,
         profile: widget.owner.profile,
         sessionId: session,
         cwd: cwd,
       );
-      if (recorded != null) return recorded;
     }
-    if (cwd != null && cwd == _baselineCwd) return _baseline;
-    if (widget.turnBaseline != null &&
-        (widget.expectedCwd == null || widget.expectedCwd == cwd)) {
-      return widget.turnBaseline;
-    }
-    return null;
+    final source = _grCode(
+      () => rust_gr.grBaselineSource(
+        hasRecorded: recorded != null,
+        cwdMatchesBaseline: cwd != null && cwd == _baselineCwd,
+        hasTurnBaseline: widget.turnBaseline != null,
+        expectedOk: widget.expectedCwd == null || widget.expectedCwd == cwd,
+      ),
+      () => recorded != null
+          ? 1
+          : (cwd != null && cwd == _baselineCwd)
+          ? 2
+          : (widget.turnBaseline != null &&
+                (widget.expectedCwd == null || widget.expectedCwd == cwd))
+          ? 3
+          : 0,
+    );
+    return switch (source) {
+      1 => recorded,
+      2 => _baseline,
+      3 => widget.turnBaseline,
+      _ => null,
+    };
   }
 
   String? get _scopeBase =>
-      _scope == GitReviewScope.lastTurn ? _baseline : null;
+      _grBool(
+        () => rust_gr.grScopeBaseApplies(scopeCode: _grScope(_scope)),
+        () => _scope == GitReviewScope.lastTurn,
+      )
+      ? _baseline
+      : null;
 
   String? _match(String? requested) {
-    if (requested == null) return null;
+    if (!_grBool(
+      () => rust_gr.grMatchRequested(present: requested != null),
+      () => requested != null,
+    )) {
+      return null;
+    }
     for (final file in _files) {
-      if (file.path == requested ||
-          requested.endsWith('/${file.path}') ||
-          requested.endsWith('\\${file.path}')) {
+      if (_grBool(
+        () => rust_gr.grFileMatches(
+          equal: file.path == requested,
+          slashSuffix: requested!.endsWith('/${file.path}'),
+          backslashSuffix: requested.endsWith('\\${file.path}'),
+        ),
+        () =>
+            file.path == requested ||
+            requested!.endsWith('/${file.path}') ||
+            requested.endsWith('\\${file.path}'),
+      )) {
         return file.path;
       }
     }
@@ -269,14 +390,28 @@ class _GitReviewPaneState extends State<GitReviewPane> {
   Future<void> _showDiff(int epoch) async {
     final target = _target;
     final path = _selected;
-    if (target == null || path == null) return;
+    if (!_grBool(
+      () => rust_gr.grDiffCanLoad(
+        hasTarget: target != null,
+        hasPath: path != null,
+      ),
+      () => target != null && path != null,
+    )) {
+      return;
+    }
     final file = _files.where((row) => row.path == path).firstOrNull;
     try {
-      final diff = await target.gitReviewDiff(
-        file: path,
+      final diff = await target!.gitReviewDiff(
+        file: path!,
         scope: _scope,
         base: _scopeBase,
-        staged: _scope == GitReviewScope.uncommitted && (file?.staged ?? false),
+        staged: _grBool(
+          () => rust_gr.grDiffStaged(
+            scopeCode: _grScope(_scope),
+            staged: file?.staged ?? false,
+          ),
+          () => _scope == GitReviewScope.uncommitted && (file?.staged ?? false),
+        ),
       );
       if (!_owns(epoch)) return;
       setState(() => _diff = diff);
@@ -287,14 +422,19 @@ class _GitReviewPaneState extends State<GitReviewPane> {
 
   Future<void> _act(Future<void> Function(WorkspaceTarget target) run) async {
     final target = _target;
-    if (target == null || _busy) return;
+    if (_grBool(
+      () => rust_gr.grActBlocked(hasTarget: target != null, busy: _busy),
+      () => target == null || _busy,
+    )) {
+      return;
+    }
     final epoch = _epoch;
     setState(() {
       _busy = true;
       _message = null;
     });
     try {
-      await run(target);
+      await run(target!);
       if (!_owns(epoch)) return;
       await _load();
     } on GitReviewScopeException catch (error) {
@@ -338,15 +478,45 @@ class _GitReviewPaneState extends State<GitReviewPane> {
         ],
       ),
     );
-    return answer == true;
+    return _grBool(
+      () => rust_gr.grConfirmYes(
+        code: answer == null
+            ? 0
+            : answer
+            ? 1
+            : 2,
+      ),
+      () => answer == true,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final shipping =
-        _scope == GitReviewScope.uncommitted &&
-        _files.isNotEmpty &&
-        _reviewed != null;
+    final prAction = _grCode(
+      () => rust_gr.grPrAction(
+        busy: _busy,
+        hasPrUrl: _prUrl != null,
+        ghReady: _ghReady,
+      ),
+      () => _busy
+          ? 0
+          : _prUrl != null
+          ? 1
+          : _ghReady
+          ? 2
+          : 0,
+    );
+    final shipping = _grBool(
+      () => rust_gr.grShipping(
+        scopeCode: _grScope(_scope),
+        fileCount: _files.length,
+        hasReviewed: _reviewed != null,
+      ),
+      () =>
+          _scope == GitReviewScope.uncommitted &&
+          _files.isNotEmpty &&
+          _reviewed != null,
+    );
     return Material(
       child: SafeArea(
         child: ListView(
@@ -387,7 +557,10 @@ class _GitReviewPaneState extends State<GitReviewPane> {
             if (_busy) const LinearProgressIndicator(),
             if (_message != null)
               Text(_message!(context.sharedL10n), key: const Key('git-error')),
-            if (_omitted > 0)
+            if (_grBool(
+              () => rust_gr.grOmittedShown(omitted: _omitted),
+              () => _omitted > 0,
+            ))
               Text(
                 context.sharedL10n.release_core_git_entries_omitted(_omitted),
                 key: const Key('git-omitted'),
@@ -415,7 +588,11 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                 ),
               ],
               selected: {_scope},
-              onSelectionChanged: _busy
+              onSelectionChanged:
+                  _grBool(
+                    () => rust_gr.grBusyDisabled(busy: _busy),
+                    () => _busy,
+                  )
                   ? null
                   : (next) async {
                       setState(() {
@@ -425,7 +602,10 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                       await _load();
                     },
             ),
-            if (_scope != GitReviewScope.uncommitted)
+            if (_grBool(
+              () => rust_gr.grReadonlyShown(scopeCode: _grScope(_scope)),
+              () => _scope != GitReviewScope.uncommitted,
+            ))
               Padding(
                 padding: EdgeInsets.only(top: 8),
                 child: Text(
@@ -435,7 +615,13 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                   key: Key('git-readonly'),
                 ),
               ),
-            if (_scope == GitReviewScope.lastTurn && _baseline == null)
+            if (_grBool(
+              () => rust_gr.grMarkHeadShown(
+                scopeCode: _grScope(_scope),
+                hasBaseline: _baseline != null,
+              ),
+              () => _scope == GitReviewScope.lastTurn && _baseline == null,
+            ))
               OutlinedButton(
                 key: const Key('git-mark-head'),
                 onPressed: _busy
@@ -444,15 +630,22 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                         final sha = await target.gitRevParseHead();
                         final cwd = target.canonicalCwd;
                         final session = widget.route.storedSessionId;
-                        if (sha == null || cwd == null || session == null) {
+                        if (_grBool(
+                          () => rust_gr.grMarkInvalid(
+                            hasSha: sha != null,
+                            hasCwd: cwd != null,
+                            hasSession: session != null,
+                          ),
+                          () => sha == null || cwd == null || session == null,
+                        )) {
                           throw WorkspaceException(WorkspaceFailure.invalid);
                         }
                         gitTurnMemory.remember(
                           ownerId: widget.owner.connectionId,
                           profile: widget.owner.profile,
-                          sessionId: session,
-                          cwd: cwd,
-                          sha: sha,
+                          sessionId: session!,
+                          cwd: cwd!,
+                          sha: sha!,
                         );
                         _baseline = sha;
                         _baselineCwd = cwd;
@@ -525,7 +718,13 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                         children: [
                           IconButton(
                             key: Key(
-                              file.staged
+                              _grCode(
+                                        () => rust_gr.grStageCode(
+                                          staged: file.staged,
+                                        ),
+                                        () => file.staged ? 1 : 0,
+                                      ) ==
+                                      1
                                   ? 'git-unstage-${file.path}'
                                   : 'git-stage-${file.path}',
                             ),
@@ -580,7 +779,10 @@ class _GitReviewPaneState extends State<GitReviewPane> {
               ),
             if (_diff != null)
               SelectableText(
-                _diff!.length > 20000
+                _grBool(
+                      () => rust_gr.grDiffTruncated(len: _diff!.length),
+                      () => _diff!.length > 20000,
+                    )
                     ? context.sharedL10n.release_core_git_diff_truncated(
                         _diff!.substring(0, 20000),
                       )
@@ -613,7 +815,10 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                               context.diff,
                               avoid: _commit.text,
                             );
-                            if (draft.isEmpty) {
+                            if (_grBool(
+                              () => rust_gr.grDraftEmpty(empty: draft.isEmpty),
+                              () => draft.isEmpty,
+                            )) {
                               _message = (l10n) => l10n
                                   .release_core_git_review_pane_nothing_in_the_diff_to_summarise;
                               return;
@@ -668,18 +873,22 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                   ),
                   OutlinedButton(
                     key: const Key('git-pr'),
-                    onPressed: _busy
-                        ? null
-                        : _prUrl != null
+                    onPressed: prAction == 1
                         ? () => unawaited(_openPullRequest(_prUrl!))
-                        : _ghReady
+                        : prAction == 2
                         ? () => _act((target) async {
                             final url = await target.gitCreatePullRequest();
                             _prUrl = url;
                           })
                         : null,
                     child: Text(
-                      _prUrl == null
+                      _grCode(
+                                () => rust_gr.grPrLabelCode(
+                                  hasPrUrl: _prUrl != null,
+                                ),
+                                () => _prUrl != null ? 1 : 0,
+                              ) ==
+                              0
                           ? context
                                 .sharedL10n
                                 .release_core_git_review_pane_create_pull_request
@@ -742,7 +951,14 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                         children: [
                           TextButton(
                             key: Key('git-follow-${tree.branch}'),
-                            onPressed: _busy || _pinned
+                            onPressed:
+                                _grBool(
+                                  () => rust_gr.grFollowDisabled(
+                                    busy: _busy,
+                                    pinned: _pinned,
+                                  ),
+                                  () => _busy || _pinned,
+                                )
                                 ? null
                                 : () async {
                                     final yes = await _confirm(
@@ -757,7 +973,15 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                                           .sharedL10n
                                           .release_core_git_review_pane_follow_2,
                                     );
-                                    if (!yes || _pinned) return;
+                                    if (_grBool(
+                                      () => rust_gr.grFollowAbort(
+                                        yes: yes,
+                                        pinned: _pinned,
+                                      ),
+                                      () => !yes || _pinned,
+                                    )) {
+                                      return;
+                                    }
                                     await _act((target) async {
                                       final fences = await target.cwdFences();
                                       await target.changeCwd(tree.path, fences);
@@ -791,7 +1015,12 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                                           .sharedL10n
                                           .release_core_git_review_pane_remove_2,
                                     );
-                                    if (!yes) return;
+                                    if (_grBool(
+                                      () => rust_gr.grRemoveAbort(yes: yes),
+                                      () => !yes,
+                                    )) {
+                                      return;
+                                    }
                                     await _act(
                                       (target) => target.gitWorktreeRemove(
                                         worktreePath: tree.path,
@@ -824,10 +1053,21 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                     context.sharedL10n.release_core_git_review_pane_new_branch,
               ),
             ),
-            if (_bases.isNotEmpty)
+            if (_grBool(
+              () => rust_gr.grRowsShown(count: _bases.length),
+              () => _bases.isNotEmpty,
+            ))
               DropdownButton<String>(
                 key: const Key('git-worktree-base'),
-                value: _bases.any((row) => row.name == _base) ? _base : null,
+                value:
+                    _grBool(
+                      () => rust_gr.grDropdownValid(
+                        anyMatch: _bases.any((row) => row.name == _base),
+                      ),
+                      () => _bases.any((row) => row.name == _base),
+                    )
+                    ? _base
+                    : null,
                 hint: Text(
                   context.sharedL10n.release_core_git_review_pane_base_branch,
                 ),
@@ -843,12 +1083,24 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                   ? null
                   : () => _act((target) async {
                       await target.gitWorktreeAdd(
-                        name: _workName.text.trim().isEmpty
-                            ? null
-                            : _workName.text.trim(),
-                        branch: _workBranch.text.trim().isEmpty
-                            ? null
-                            : _workBranch.text.trim(),
+                        name:
+                            _grBool(
+                              () => rust_gr.grOptionalTextPresent(
+                                trimmedEmpty: _workName.text.trim().isEmpty,
+                              ),
+                              () => _workName.text.trim().isNotEmpty,
+                            )
+                            ? _workName.text.trim()
+                            : null,
+                        branch:
+                            _grBool(
+                              () => rust_gr.grOptionalTextPresent(
+                                trimmedEmpty: _workBranch.text.trim().isEmpty,
+                              ),
+                              () => _workBranch.text.trim().isNotEmpty,
+                            )
+                            ? _workBranch.text.trim()
+                            : null,
                         base: _base,
                       );
                     }),
@@ -856,10 +1108,19 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                 context.sharedL10n.release_core_git_review_pane_create_worktree,
               ),
             ),
-            if (_branches.isNotEmpty) ...[
+            if (_grBool(
+              () => rust_gr.grRowsShown(count: _branches.length),
+              () => _branches.isNotEmpty,
+            )) ...[
               DropdownButton<String>(
                 key: const Key('git-convert-branch'),
-                value: _branches.any((row) => row.name == _convert)
+                value:
+                    _grBool(
+                      () => rust_gr.grDropdownValid(
+                        anyMatch: _branches.any((row) => row.name == _convert),
+                      ),
+                      () => _branches.any((row) => row.name == _convert),
+                    )
                     ? _convert
                     : null,
                 hint: Text(
@@ -875,7 +1136,14 @@ class _GitReviewPaneState extends State<GitReviewPane> {
               ),
               OutlinedButton(
                 key: const Key('git-worktree-convert'),
-                onPressed: _busy || _convert == null
+                onPressed:
+                    _grBool(
+                      () => rust_gr.grConvertDisabled(
+                        busy: _busy,
+                        hasSelection: _convert != null,
+                      ),
+                      () => _busy || _convert == null,
+                    )
                     ? null
                     : () => _act(
                         (target) =>
@@ -889,7 +1157,13 @@ class _GitReviewPaneState extends State<GitReviewPane> {
               ),
               DropdownButton<String>(
                 key: const Key('git-switch-branch'),
-                value: _branches.any((row) => row.name == _switchTo)
+                value:
+                    _grBool(
+                      () => rust_gr.grDropdownValid(
+                        anyMatch: _branches.any((row) => row.name == _switchTo),
+                      ),
+                      () => _branches.any((row) => row.name == _switchTo),
+                    )
                     ? _switchTo
                     : null,
                 hint: Text(
@@ -903,7 +1177,14 @@ class _GitReviewPaneState extends State<GitReviewPane> {
               ),
               OutlinedButton(
                 key: const Key('git-switch'),
-                onPressed: _busy || _switchTo == null
+                onPressed:
+                    _grBool(
+                      () => rust_gr.grConvertDisabled(
+                        busy: _busy,
+                        hasSelection: _switchTo != null,
+                      ),
+                      () => _busy || _switchTo == null,
+                    )
                     ? null
                     : () =>
                           _act((target) => target.gitSwitchBranch(_switchTo!)),
@@ -926,28 +1207,33 @@ class _GitReviewPaneState extends State<GitReviewPane> {
 }
 
 String Function(AppLocalizations) _why(WorkspaceException error) =>
-    (l10n) => switch (error.reason) {
-      WorkspaceFailure.unsupported =>
+    (l10n) => switch (_grCode(
+      () => rust_gr.grWhyCode(reasonCode: error.reason.index),
+      () => error.reason.index,
+    )) {
+      3 =>
         l10n.release_core_git_review_pane_this_gateway_does_not_support_that_git_operation,
-      WorkspaceFailure.unbound =>
+      2 =>
         l10n.release_core_git_review_pane_git_needs_the_session_directory_on_the_local,
-      WorkspaceFailure.denied || WorkspaceFailure.ineligible =>
+      4 || 5 =>
         l10n.release_core_git_review_pane_the_gateway_refused_the_git_operation,
-      WorkspaceFailure.mismatch =>
+      1 =>
         l10n.release_core_git_review_pane_the_session_changed_refresh_and_try_again,
-      WorkspaceFailure.stale =>
+      0 =>
         l10n.release_core_git_review_pane_this_review_is_no_longer_the_selected_session,
-      WorkspaceFailure.invalid =>
+      7 =>
         l10n.release_core_git_review_pane_the_gateway_returned_an_unexpected_git_result,
-      WorkspaceFailure.insecure =>
+      8 =>
         l10n.release_core_git_review_pane_git_review_requires_the_gateway_transport,
-      WorkspaceFailure.unavailable =>
-        l10n.release_core_git_review_pane_the_git_operation_did_not_complete,
+      _ => l10n.release_core_git_review_pane_the_git_operation_did_not_complete,
     };
 
 String Function(AppLocalizations) _scopeWhy(GitReviewScopeFailure reason) =>
-    (l10n) => switch (reason) {
-      GitReviewScopeFailure.changed => l10n.git_review_scope_changed,
-      GitReviewScopeFailure.untrackedFolder => l10n.git_review_scope_folder,
-      GitReviewScopeFailure.incomplete => l10n.git_review_scope_incomplete,
+    (l10n) => switch (_grCode(
+      () => rust_gr.grScopeWhyCode(reasonCode: reason.index),
+      () => reason.index,
+    )) {
+      1 => l10n.git_review_scope_folder,
+      2 => l10n.git_review_scope_incomplete,
+      _ => l10n.git_review_scope_changed,
     };
