@@ -46,6 +46,7 @@ pub mod composer_commands;
 pub mod composer_snippet;
 pub mod config_backup_io;
 pub mod connect_screen;
+pub mod connection_editor;
 pub mod connection_manager;
 pub mod connection_model;
 pub mod context_status;

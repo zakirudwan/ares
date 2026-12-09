@@ -12,27 +12,59 @@ import '../services/connection_manager.dart';
 import '../services/gateway_headers.dart';
 import '../theme/hermes_theme.dart';
 import 'tailnet_connection_card.dart';
+import '../../src/rust/api/connection_editor.dart' as rust_ce;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _ceBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
+int _ceCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
 
 String localizedApiHealthMessage(
   AppLocalizations l10n,
   ApiHealthCheckResult result, {
   required bool apiKeyProvided,
 }) {
-  if (result.isHealthy) return '';
   final endpoint = result.endpoint.toString();
   final statusCode = result.statusCode;
-  if (statusCode == 401 || statusCode == 403) {
-    return apiKeyProvided
-        ? l10n.release_misc_api_key_rejected(endpoint, statusCode!)
-        : l10n.release_misc_api_key_required;
-  }
-  if (statusCode == 404) {
-    return l10n.release_misc_gateway_not_found(endpoint);
-  }
-  if (statusCode != null) {
-    return l10n.release_misc_gateway_http_error(endpoint, statusCode);
-  }
-  return l10n.release_misc_gateway_unreachable(endpoint);
+  final code = _ceCode(
+    () => rust_ce.ceHealthCode(
+      healthy: result.isHealthy,
+      statusPresent: statusCode != null,
+      statusCode: statusCode ?? 0,
+      apiKeyProvided: apiKeyProvided,
+    ),
+    () => result.isHealthy
+        ? 0
+        : (statusCode == 401 || statusCode == 403)
+        ? (apiKeyProvided ? 1 : 2)
+        : statusCode == 404
+        ? 3
+        : statusCode != null
+        ? 4
+        : 5,
+  );
+  return switch (code) {
+    0 => '',
+    1 => l10n.release_misc_api_key_rejected(endpoint, statusCode!),
+    2 => l10n.release_misc_api_key_required,
+    3 => l10n.release_misc_gateway_not_found(endpoint),
+    4 => l10n.release_misc_gateway_http_error(endpoint, statusCode!),
+    _ => l10n.release_misc_gateway_unreachable(endpoint),
+  };
 }
 
 /// Opens the legacy REST/API-server connection create/edit dialog and returns
@@ -97,9 +129,15 @@ Future<SavedConnection?> showLegacyConnectionDialog(
                 customHeaders: customHeaders,
               );
               final all = connManager.getConnections();
+              final fresh = all.where((c) => !before.contains(c.id));
               saved =
-                  all.where((c) => !before.contains(c.id)).lastOrNull ??
-                  all.lastOrNull;
+                  _ceCode(
+                        () => rust_ce.ceSavedPickCode(hasNew: fresh.isNotEmpty),
+                        () => fresh.isNotEmpty ? 0 : 1,
+                      ) ==
+                      0
+                  ? fresh.lastOrNull
+                  : all.lastOrNull;
             } else {
               await connManager.updateConnection(
                 existing.id,
@@ -119,8 +157,18 @@ Future<SavedConnection?> showLegacyConnectionDialog(
                 clearClientCertificate: clearClientCertificate,
                 deploymentToken: deploymentToken,
                 customHeaders: customHeaders,
-                clearDeploymentToken: deploymentToken == null,
-                clearCustomHeaders: customHeaders.isEmpty,
+                clearDeploymentToken: _ceBool(
+                  () => rust_ce.ceClearDeploymentToken(
+                    tokenMissing: deploymentToken == null,
+                  ),
+                  () => deploymentToken == null,
+                ),
+                clearCustomHeaders: _ceBool(
+                  () => rust_ce.ceClearCustomHeaders(
+                    headersEmpty: customHeaders.isEmpty,
+                  ),
+                  () => customHeaders.isEmpty,
+                ),
               );
               saved = connManager
                   .getConnections()
@@ -204,7 +252,12 @@ Future<bool> showApiKeyUpdateDialog(
                 ? null
                 : () async {
                     final key = ctrl.text.trim();
-                    if (key.isEmpty) return;
+                    if (_ceBool(
+                      () => rust_ce.ceApiKeyRefused(keyEmpty: key.isEmpty),
+                      () => key.isEmpty,
+                    )) {
+                      return;
+                    }
                     setDialogState(() {
                       validating = true;
                       error = null;
@@ -427,7 +480,14 @@ Future<bool> showDashboardAuthDialog(
                     final port = portText.isEmpty
                         ? null
                         : int.tryParse(portText);
-                    if (portText.isNotEmpty && (port == null || port <= 0)) {
+                    if (_ceBool(
+                      () => rust_ce.ceDashboardPortInvalid(
+                        textNonempty: portText.isNotEmpty,
+                        portMissing: port == null,
+                        port: port ?? 0,
+                      ),
+                      () => portText.isNotEmpty && (port == null || port <= 0),
+                    )) {
                       setDialogState(
                         () => error = ctx.l10n.invalid_port_number,
                       );
@@ -443,7 +503,13 @@ Future<bool> showDashboardAuthDialog(
                       error = null;
                     });
 
-                    if (gatewayPrefix != (connection.gatewayPrefix ?? '')) {
+                    if (_ceBool(
+                      () => rust_ce.cePrefixChanged(
+                        prefixEqual:
+                            gatewayPrefix == (connection.gatewayPrefix ?? ''),
+                      ),
+                      () => gatewayPrefix != (connection.gatewayPrefix ?? ''),
+                    )) {
                       final apiClient = ApiClient(
                         baseUrl: connection.baseUrl,
                         apiKey: connection.apiKey,
@@ -621,8 +687,17 @@ class _LegacyConnectionEditorDialogState
   bool _certificateSaved = false;
   bool _didInitializeDefaultLabel = false;
 
-  bool get _isEditing => widget.initialConnection != null;
-  bool get _certificateBusy => _pickingCertificate || _importingCertificate;
+  bool get _isEditing => _ceBool(
+    () => rust_ce.ceIsEditing(hasInitial: widget.initialConnection != null),
+    () => widget.initialConnection != null,
+  );
+  bool get _certificateBusy => _ceBool(
+    () => rust_ce.ceCertificateBusy(
+      picking: _pickingCertificate,
+      importing: _importingCertificate,
+    ),
+    () => _pickingCertificate || _importingCertificate,
+  );
 
   static const List<String> _certificatePickerExtensions = [
     'pem',
@@ -679,17 +754,21 @@ class _LegacyConnectionEditorDialogState
     _useClientCertificate = conn?.clientCertificate != null;
     _host.addListener(_onHostChanged);
     _dashboardProxied = conn?.dashboardProxied ?? false;
-    _showDashboard =
-        conn?.gatewayPrefix?.isNotEmpty == true ||
-        conn?.gatewayProfile?.isNotEmpty == true ||
-        conn?.dashboardPrefix?.isNotEmpty == true ||
-        conn?.dashboardPortOverride != null ||
-        conn?.dashboardUsername?.isNotEmpty == true ||
-        conn?.dashboardPassword?.isNotEmpty == true ||
-        conn?.deploymentToken?.isNotEmpty == true ||
-        conn?.customHeaders.isNotEmpty == true ||
-        _dashboardProxied ||
-        conn?.desktopGatewayUrl?.isNotEmpty == true;
+    final dashMask =
+        (conn?.gatewayPrefix?.isNotEmpty == true ? 1 : 0) |
+        (conn?.gatewayProfile?.isNotEmpty == true ? 2 : 0) |
+        (conn?.dashboardPrefix?.isNotEmpty == true ? 4 : 0) |
+        (conn?.dashboardPortOverride != null ? 8 : 0) |
+        (conn?.dashboardUsername?.isNotEmpty == true ? 16 : 0) |
+        (conn?.dashboardPassword?.isNotEmpty == true ? 32 : 0) |
+        (conn?.deploymentToken?.isNotEmpty == true ? 64 : 0) |
+        (conn?.customHeaders.isNotEmpty == true ? 128 : 0) |
+        (_dashboardProxied ? 256 : 0) |
+        (conn?.desktopGatewayUrl?.isNotEmpty == true ? 512 : 0);
+    _showDashboard = _ceBool(
+      () => rust_ce.ceShowDashboard(mask: dashMask),
+      () => dashMask != 0,
+    );
   }
 
   @override
@@ -697,7 +776,14 @@ class _LegacyConnectionEditorDialogState
     super.didChangeDependencies();
     if (!_didInitializeDefaultLabel) {
       _didInitializeDefaultLabel = true;
-      if (widget.initialLabel == null && widget.initialConnection == null) {
+      if (_ceBool(
+        () => rust_ce.ceDefaultLabelNeeded(
+          alreadyDone: false,
+          labelMissing: widget.initialLabel == null,
+          connMissing: widget.initialConnection == null,
+        ),
+        () => widget.initialLabel == null && widget.initialConnection == null,
+      )) {
         _label.text = context.l10n.nav_home;
       }
     }
@@ -715,23 +801,42 @@ class _LegacyConnectionEditorDialogState
     return normalized.useHttps;
   }
 
-  bool get _pickerFiltersByExtension => switch (defaultTargetPlatform) {
-    TargetPlatform.android || TargetPlatform.iOS => false,
-    TargetPlatform.linux ||
-    TargetPlatform.macOS ||
-    TargetPlatform.windows ||
-    TargetPlatform.fuchsia => true,
-  };
+  bool get _pickerFiltersByExtension {
+    final platformCode = switch (defaultTargetPlatform) {
+      TargetPlatform.android => 0,
+      TargetPlatform.iOS => 1,
+      TargetPlatform.linux => 2,
+      TargetPlatform.macOS => 3,
+      TargetPlatform.windows => 4,
+      TargetPlatform.fuchsia => 5,
+    };
+    return _ceBool(
+      () => rust_ce.cePickerFilters(platformCode: platformCode),
+      () => platformCode >= 2,
+    );
+  }
 
   Future<List<int>?> _fileBytes(PlatformFile file) async {
-    if (file.size > _maxCertificateFileBytes) {
+    if (_ceBool(
+      () => rust_ce.ceFileTooLarge(
+        size: file.size,
+        cap: _maxCertificateFileBytes,
+      ),
+      () => file.size > _maxCertificateFileBytes,
+    )) {
       throw const ClientCertificateImportException(
         'Certificate file too large.',
       );
     }
     final bytes = file.bytes;
     if (bytes != null) {
-      if (bytes.length > _maxCertificateFileBytes) {
+      if (_ceBool(
+        () => rust_ce.ceFileTooLarge(
+          size: bytes.length,
+          cap: _maxCertificateFileBytes,
+        ),
+        () => bytes.length > _maxCertificateFileBytes,
+      )) {
         throw const ClientCertificateImportException(
           'Certificate file too large.',
         );
@@ -745,7 +850,13 @@ class _LegacyConnectionEditorDialogState
       path,
     ).openRead(0, _maxCertificateFileBytes + 1)) {
       contents.addAll(chunk);
-      if (contents.length > _maxCertificateFileBytes) {
+      if (_ceBool(
+        () => rust_ce.ceFileTooLarge(
+          size: contents.length,
+          cap: _maxCertificateFileBytes,
+        ),
+        () => contents.length > _maxCertificateFileBytes,
+      )) {
         throw const ClientCertificateImportException(
           'Certificate file too large.',
         );
@@ -767,7 +878,13 @@ class _LegacyConnectionEditorDialogState
       );
       final files = result?.files ?? const <PlatformFile>[];
       for (final file in files) {
-        if (file.size > _maxCertificateFileBytes) {
+        if (_ceBool(
+          () => rust_ce.ceFileTooLarge(
+            size: file.size,
+            cap: _maxCertificateFileBytes,
+          ),
+          () => file.size > _maxCertificateFileBytes,
+        )) {
           if (!mounted) return const <PlatformFile>[];
           setState(() => _error = context.l10n.certificate_import_failed);
           return const <PlatformFile>[];
@@ -781,11 +898,28 @@ class _LegacyConnectionEditorDialogState
     }
   }
 
-  bool _isCurrentCertificateSelection(int selection) =>
-      mounted && _useClientCertificate && selection == _certificateSelection;
+  bool _isCurrentCertificateSelection(int selection) => _ceBool(
+    () => rust_ce.ceCurrentSelection(
+      mounted: mounted,
+      useCert: _useClientCertificate,
+      selection: selection,
+      current: _certificateSelection,
+    ),
+    () =>
+        mounted && _useClientCertificate && selection == _certificateSelection,
+  );
 
   Future<void> _pickCertificateIdentity() async {
-    if (!mounted || !_useClientCertificate || _certificateBusy || _validating) {
+    if (_ceBool(
+      () => rust_ce.cePickRefused(
+        mounted: mounted,
+        useCert: _useClientCertificate,
+        busy: _certificateBusy,
+        validating: _validating,
+      ),
+      () =>
+          !mounted || !_useClientCertificate || _certificateBusy || _validating,
+    )) {
       return;
     }
     final selection = ++_certificateSelection;
@@ -806,7 +940,15 @@ class _LegacyConnectionEditorDialogState
 
   Future<void> _pickCertificateIdentityOwned(int selection) async {
     final files = await _pickCertificateFiles();
-    if (!_isCurrentCertificateSelection(selection) || files.isEmpty) return;
+    if (_ceBool(
+      () => rust_ce.cePickAbort(
+        current: _isCurrentCertificateSelection(selection),
+        filesEmpty: files.isEmpty,
+      ),
+      () => !_isCurrentCertificateSelection(selection) || files.isEmpty,
+    )) {
+      return;
+    }
     _clearPendingCertificatePick();
     for (final file in files) {
       if (!_isCurrentCertificateSelection(selection)) return;
@@ -835,8 +977,12 @@ class _LegacyConnectionEditorDialogState
         } else if (_looksLikePrivateKeyBytes(bytes)) {
           _pemPrivateKeyBytes = bytes;
         }
-        _pendingCertificateBytes = _pendingPasswordBytes ? bytes : null;
-        _pendingCertificateName = _pendingPasswordBytes ? file.name : null;
+        final keepPending = _ceBool(
+          () => rust_ce.cePendingKeep(pendingPassword: _pendingPasswordBytes),
+          () => _pendingPasswordBytes,
+        );
+        _pendingCertificateBytes = keepPending ? bytes : null;
+        _pendingCertificateName = keepPending ? file.name : null;
         if (mounted) setState(() {});
       } else {
         _clearPendingCertificatePick();
@@ -856,7 +1002,15 @@ class _LegacyConnectionEditorDialogState
   }
 
   void _onCertificatePasswordChanged() {
-    if (!_pendingPasswordBytes && _pendingCertificateBytes == null) return;
+    if (_ceBool(
+      () => rust_ce.cePasswordChangeIgnored(
+        pendingPassword: _pendingPasswordBytes,
+        pendingMissing: _pendingCertificateBytes == null,
+      ),
+      () => !_pendingPasswordBytes && _pendingCertificateBytes == null,
+    )) {
+      return;
+    }
     _certificateRetryTimer?.cancel();
     _certificateRetryTimer = Timer(const Duration(milliseconds: 400), () {
       if (!mounted) return;
@@ -867,16 +1021,32 @@ class _LegacyConnectionEditorDialogState
   Future<void> _retryPendingCertificateImport() async {
     final bytes = _pendingCertificateBytes;
     final name = _pendingCertificateName;
-    if (bytes == null || name == null) return;
-    if (_certificatePassword.text.isEmpty) return;
-    if (!mounted || !_useClientCertificate || _certificateBusy || _validating) {
+    if (_ceBool(
+      () => rust_ce.ceRetryRefused(
+        bytesMissing: bytes == null,
+        nameMissing: name == null,
+        passwordEmpty: _certificatePassword.text.isEmpty,
+        mounted: mounted,
+        useCert: _useClientCertificate,
+        busy: _certificateBusy,
+        validating: _validating,
+      ),
+      () =>
+          bytes == null ||
+          name == null ||
+          _certificatePassword.text.isEmpty ||
+          !mounted ||
+          !_useClientCertificate ||
+          _certificateBusy ||
+          _validating,
+    )) {
       return;
     }
     final config = await _runCertificateImport(
       () => _certificateService.importIdentityDocument(
-        bytes: bytes,
+        bytes: bytes!,
         password: _certificatePassword.text,
-        label: name,
+        label: name!,
         stagedCertificateBytes: _pemCertificateBytes,
         stagedCertificateName: _pemCertificateName,
         stagedPrivateKeyBytes: _pemPrivateKeyBytes,
@@ -894,7 +1064,11 @@ class _LegacyConnectionEditorDialogState
 
   static bool _looksLikePrivateKeyBytes(List<int> bytes) {
     try {
-      return String.fromCharCodes(bytes).contains('PRIVATE KEY-----');
+      final marker = String.fromCharCodes(bytes).contains('PRIVATE KEY-----');
+      return _ceBool(
+        () => rust_ce.ceLooksPrivateKey(markerPresent: marker),
+        () => marker,
+      );
     } catch (_) {
       return false;
     }
@@ -982,8 +1156,14 @@ class _LegacyConnectionEditorDialogState
   void _removeClientCertificate() {
     _certificateSelection++;
     final previous = _clientCertificate;
-    if (previous != null && !_certificateSaved) {
-      unawaited(_certificateService.discard(previous));
+    if (_ceBool(
+      () => rust_ce.ceRemoveDiscard(
+        previousPresent: previous != null,
+        saved: _certificateSaved,
+      ),
+      () => previous != null && !_certificateSaved,
+    )) {
+      unawaited(_certificateService.discard(previous!));
       _certificateFileLease.releaseIdentity(previous);
     }
     setState(() {
@@ -1010,12 +1190,32 @@ class _LegacyConnectionEditorDialogState
     final gatewayPrefix = _gatewayPrefix.text.trim();
     final dashboardPrefix = _dashboardPrefix.text.trim();
 
-    if (label.isEmpty || host.isEmpty || (port != null && port <= 0)) return;
+    if (_ceBool(
+      () => rust_ce.ceValidateRefused(
+        labelEmpty: label.isEmpty,
+        hostEmpty: host.isEmpty,
+        portPresent: port != null,
+        port: port ?? 0,
+      ),
+      () => label.isEmpty || host.isEmpty || (port != null && port <= 0),
+    )) {
+      return;
+    }
     if (_certificateBusy) return;
     final clientCertificate = _useClientCertificate ? _clientCertificate : null;
-    if (_useClientCertificate && clientCertificate == null) {
+    final certGate = _ceCode(
+      () => rust_ce.ceCertificateGateCode(
+        useCert: _useClientCertificate,
+        certMissing: clientCertificate == null,
+        pendingPassword: _pendingPasswordBytes,
+      ),
+      () => _useClientCertificate && clientCertificate == null
+          ? (_pendingPasswordBytes ? 1 : 2)
+          : 0,
+    );
+    if (certGate != 0) {
       setState(() {
-        _error = _pendingPasswordBytes
+        _error = certGate == 1
             ? context.l10n.enter_the_certificate_password_to_finish_loading_it
             : context.l10n.client_certificate_required;
       });
@@ -1023,7 +1223,11 @@ class _LegacyConnectionEditorDialogState
     }
 
     final parsedHeaders = parseRemoteHeadersBlock(_customHeaders.text);
-    if (parsedHeaders.problems.isNotEmpty) {
+    if (_ceBool(
+      () =>
+          rust_ce.ceHeadersProblem(problemCount: parsedHeaders.problems.length),
+      () => parsedHeaders.problems.isNotEmpty,
+    )) {
       setState(() {
         _error = describeHeaderIssue(context.l10n, parsedHeaders.issues.first);
         _showDashboard = true;
@@ -1074,8 +1278,15 @@ class _LegacyConnectionEditorDialogState
       final desktopGatewayUrl = _desktopGatewayUrl.text.trim();
       final gatewayProfile = _gatewayProfile.text.trim();
       final deploymentToken = _deploymentToken.text.trim();
-      if (gatewayProfile.contains('/') ||
-          gatewayProfile.contains(RegExp(r'\s'))) {
+      if (_ceBool(
+        () => rust_ce.ceProfileInvalid(
+          hasSlash: gatewayProfile.contains('/'),
+          hasWhitespace: gatewayProfile.contains(RegExp(r'\s')),
+        ),
+        () =>
+            gatewayProfile.contains('/') ||
+            gatewayProfile.contains(RegExp(r'\s')),
+      )) {
         setState(() {
           _error =
               context.l10n.hermes_profile_must_be_a_plain_profile_name_such_as;
@@ -1086,13 +1297,18 @@ class _LegacyConnectionEditorDialogState
       }
       final dashPort = dashPortText.isEmpty ? null : int.tryParse(dashPortText);
 
-      if (dashPortText.isNotEmpty ||
-          dashUser.isNotEmpty ||
-          dashPass.isNotEmpty ||
-          deploymentToken.isNotEmpty ||
-          desktopGatewayUrl.isNotEmpty ||
-          dashboardPrefix.isNotEmpty ||
-          _dashboardProxied) {
+      final dashCheckMask =
+          (dashPortText.isNotEmpty ? 1 : 0) |
+          (dashUser.isNotEmpty ? 2 : 0) |
+          (dashPass.isNotEmpty ? 4 : 0) |
+          (deploymentToken.isNotEmpty ? 8 : 0) |
+          (desktopGatewayUrl.isNotEmpty ? 16 : 0) |
+          (dashboardPrefix.isNotEmpty ? 32 : 0) |
+          (_dashboardProxied ? 64 : 0);
+      if (_ceBool(
+        () => rust_ce.ceDashboardCheckNeeded(mask: dashCheckMask),
+        () => dashCheckMask != 0,
+      )) {
         final dashClient = DashboardClient.fromConnection(
           SavedConnection(
             id: '',
@@ -1104,12 +1320,32 @@ class _LegacyConnectionEditorDialogState
             dashboardPortOverride: dashPort,
             dashboardPrefix: dashboardPrefix,
             dashboardProxied: _dashboardProxied,
-            dashboardUsername: dashUser.isEmpty ? null : dashUser,
-            dashboardPassword: dashPass.isEmpty ? null : dashPass,
+            dashboardUsername:
+                _ceBool(
+                  () => rust_ce.ceOptionalNull(textEmpty: dashUser.isEmpty),
+                  () => dashUser.isEmpty,
+                )
+                ? null
+                : dashUser,
+            dashboardPassword:
+                _ceBool(
+                  () => rust_ce.ceOptionalNull(textEmpty: dashPass.isEmpty),
+                  () => dashPass.isEmpty,
+                )
+                ? null
+                : dashPass,
             desktopGatewayUrl: desktopGatewayUrl,
             gatewayProfile: gatewayProfile,
             clientCertificate: clientCertificate,
-            deploymentToken: deploymentToken.isEmpty ? null : deploymentToken,
+            deploymentToken:
+                _ceBool(
+                  () => rust_ce.ceOptionalNull(
+                    textEmpty: deploymentToken.isEmpty,
+                  ),
+                  () => deploymentToken.isEmpty,
+                )
+                ? null
+                : deploymentToken,
             customHeaders: parsedHeaders.headers,
           ),
         );
@@ -1148,12 +1384,40 @@ class _LegacyConnectionEditorDialogState
         dashboardProxied: _dashboardProxied,
         desktopGatewayUrl: desktopGatewayUrl,
         dashboardPort: dashPort,
-        dashboardUsername: dashUser.isEmpty ? null : dashUser,
-        dashboardPassword: dashPass.isEmpty ? null : dashPass,
-        gatewayProfile: gatewayProfile.isEmpty ? null : gatewayProfile,
+        dashboardUsername:
+            _ceBool(
+              () => rust_ce.ceOptionalNull(textEmpty: dashUser.isEmpty),
+              () => dashUser.isEmpty,
+            )
+            ? null
+            : dashUser,
+        dashboardPassword:
+            _ceBool(
+              () => rust_ce.ceOptionalNull(textEmpty: dashPass.isEmpty),
+              () => dashPass.isEmpty,
+            )
+            ? null
+            : dashPass,
+        gatewayProfile:
+            _ceBool(
+              () => rust_ce.ceOptionalNull(textEmpty: gatewayProfile.isEmpty),
+              () => gatewayProfile.isEmpty,
+            )
+            ? null
+            : gatewayProfile,
         clientCertificate: savedCertificate,
-        clearClientCertificate: savedCertificate == null,
-        deploymentToken: deploymentToken.isEmpty ? null : deploymentToken,
+        clearClientCertificate: _ceBool(
+          () =>
+              rust_ce.ceClearCertificate(certMissing: savedCertificate == null),
+          () => savedCertificate == null,
+        ),
+        deploymentToken:
+            _ceBool(
+              () => rust_ce.ceOptionalNull(textEmpty: deploymentToken.isEmpty),
+              () => deploymentToken.isEmpty,
+            )
+            ? null
+            : deploymentToken,
         customHeaders: parsedHeaders.headers,
       );
       _certificateSaved = true;
@@ -1218,7 +1482,11 @@ class _LegacyConnectionEditorDialogState
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(
-        _isEditing
+        _ceCode(
+                  () => rust_ce.ceTitleCode(editing: _isEditing),
+                  () => _isEditing ? 1 : 0,
+                ) ==
+                1
             ? context.l10n.edit_gateway_connection
             : context.l10n.add_gateway_connection,
       ),
@@ -1439,7 +1707,13 @@ class _LegacyConnectionEditorDialogState
                   key: const Key('tailnet_save_first'),
                 ),
               ),
-            if (_isHttpsInput || _useClientCertificate) ...[
+            if (_ceBool(
+              () => rust_ce.ceCertificateSection(
+                httpsInput: _isHttpsInput,
+                useCert: _useClientCertificate,
+              ),
+              () => _isHttpsInput || _useClientCertificate,
+            )) ...[
               const Divider(height: 24),
               SwitchListTile(
                 key: const Key('connection_client_certificate_toggle'),
@@ -1575,7 +1849,13 @@ class _LegacyConnectionEditorDialogState
                   ),
                 )
               : Text(
-                  _isEditing ? context.l10n.save_changes : context.l10n.connect,
+                  _ceCode(
+                            () => rust_ce.ceSaveLabelCode(editing: _isEditing),
+                            () => _isEditing ? 1 : 0,
+                          ) ==
+                          1
+                      ? context.l10n.save_changes
+                      : context.l10n.connect,
                 ),
         ),
       ],
