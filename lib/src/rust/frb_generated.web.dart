@@ -55,6 +55,7 @@ import 'api/cron_schedule.dart';
 import 'api/deeplink.dart';
 import 'api/delegated_labels.dart';
 import 'api/delivered.dart';
+import 'api/desktop_gateway.dart';
 import 'api/desktop_os.dart';
 import 'api/discovery_search.dart';
 import 'api/draft_pet.dart';

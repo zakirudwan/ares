@@ -166,3 +166,4 @@ pub mod composer_commands;
 pub mod voice_attachment;
 pub mod ca_pdf;
 pub mod cert_model;
+pub mod desktop_gateway;
