@@ -269,8 +269,9 @@ Map<String, dynamic> _hostObject(Object? data) {
   if (!_rhoBool(
     () => rust_rho.rhoObjectValid(isMap: data is Map),
     () => data is Map,
-  ))
+  )) {
     _fail(WorkspaceFailure.invalid);
+  }
   return (data as Map).map((key, value) => MapEntry('$key', value));
 }
 
@@ -336,8 +337,9 @@ bool _hostBool(Object? value) {
   if (!_rhoBool(
     () => rust_rho.rhoBoolValid(isBool: value is bool),
     () => value is bool,
-  ))
+  )) {
     _fail(WorkspaceFailure.invalid);
+  }
   return value as bool;
 }
 
@@ -359,11 +361,12 @@ List<String> _hostLines(Object? value) {
     () => value is List && !value.any((line) => line is! String),
   );
   if (!linesOk) _fail(WorkspaceFailure.invalid);
+  final list = value as List;
   final take = _rhoCode(
-    () => rust_rho.rhoLinesTake(count: (value as List).length),
-    () => (value as List).length < 200 ? (value as List).length : 200,
+    () => rust_rho.rhoLinesTake(count: list.length),
+    () => list.length < 200 ? list.length : 200,
   );
-  return [for (final line in (value as List).take(take)) line as String];
+  return [for (final line in list.take(take)) line as String];
 }
 
 HostUpdateReceipt? _hostReceipt(Object? value) {
