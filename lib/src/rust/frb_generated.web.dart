@@ -179,6 +179,7 @@ import 'api/toast_ledger.dart';
 import 'api/toast_tailnet_node.dart';
 import 'api/transcript.dart';
 import 'api/transcript_export.dart';
+import 'api/turn_notification.dart';
 import 'api/video_owner.dart';
 import 'api/video_playback.dart';
 import 'api/voice_attachment.dart';

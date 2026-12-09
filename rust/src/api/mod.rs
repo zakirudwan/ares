@@ -170,6 +170,7 @@ pub mod tap_paste;
 pub mod toast_ledger;
 pub mod toast_tailnet_node;
 pub mod transcript;
+pub mod turn_notification;
 pub mod transcript_export;
 pub mod video_owner;
 pub mod video_playback;

@@ -23,6 +23,7 @@ import 'connection_mutation_barrier.dart';
 import 'mobile_push_service.dart';
 import '../../src/rust/api/notify.dart' as rust_notify;
 import '../../src/rust/api/toast_tailnet_node.dart' as rust_tt;
+import '../../src/rust/api/turn_notification.dart' as rust_tn;
 import '../../src/rust/frb_generated.dart' show RustLib;
 
 part 'windows_toast_sink.dart';
@@ -33,6 +34,24 @@ void _noteRustNotifyFailure() {
   if (!_rustNotifyInitStarted) {
     _rustNotifyInitStarted = true;
     RustLib.init().catchError((_) {});
+  }
+}
+
+bool _tnBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustNotifyFailure();
+    return fallback();
+  }
+}
+
+int _tnCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustNotifyFailure();
+    return fallback();
   }
 }
 
@@ -89,9 +108,19 @@ class ConversationNotificationTarget {
   bool get isCurrent {
     final id = data['connectionId'] as String;
     final saved = manager.getConnections().where((c) => c.id == id).firstOrNull;
-    return ConnectionMutationBarrier.isCurrent(id, mutation) &&
-        saved != null &&
-        MobilePushService.binding(saved) == data['binding'];
+    return _tnBool(
+      () => rust_tn.tnTargetCurrent(
+        mutationCurrent: ConnectionMutationBarrier.isCurrent(id, mutation),
+        savedPresent: saved != null,
+        bindingMatchesGuarded:
+            saved != null &&
+            MobilePushService.binding(saved) == data['binding'],
+      ),
+      () =>
+          ConnectionMutationBarrier.isCurrent(id, mutation) &&
+          saved != null &&
+          MobilePushService.binding(saved) == data['binding'],
+    );
   }
 }
 
@@ -145,13 +174,32 @@ NotificationDetails turnNotificationDetails(TurnNotification notification) {
     payload: notification.payload,
     kind: notification.kind,
   );
-  final (importance, priority) = switch (notification.importance) {
-    TurnNotificationImportance.high => (Importance.high, Priority.high),
-    TurnNotificationImportance.low => (Importance.low, Priority.low),
-    TurnNotificationImportance.defaultImportance => (
-      Importance.defaultImportance,
-      Priority.defaultPriority,
+  final soundMask = _tnCode(
+    () => rust_tn.tnDetailsSoundMask(
+      audible: cue.audible,
+      androidRawPresent: cue.androidRaw != null,
+      linuxThemePresent: cue.linuxTheme != null,
     ),
+    () =>
+        (cue.audible && cue.androidRaw != null ? 1 : 0) |
+        (cue.audible ? 2 : 0) |
+        (cue.audible && cue.linuxTheme != null ? 4 : 0) |
+        (!cue.audible ? 8 : 0),
+  );
+  final (importance, priority) = switch (_tnCode(
+    () => rust_tn.tnImportancePairCode(
+      isHigh: notification.importance == TurnNotificationImportance.high,
+      isLow: notification.importance == TurnNotificationImportance.low,
+    ),
+    () => switch (notification.importance) {
+      TurnNotificationImportance.high => 0,
+      TurnNotificationImportance.low => 1,
+      TurnNotificationImportance.defaultImportance => 2,
+    },
+  )) {
+    0 => (Importance.high, Priority.high),
+    1 => (Importance.low, Priority.low),
+    _ => (Importance.defaultImportance, Priority.defaultPriority),
   };
   final channel = notification.channel;
   final suffix = cue.channelSuffix;
@@ -170,9 +218,9 @@ NotificationDetails turnNotificationDetails(TurnNotification notification) {
     ongoing: notification.ongoing,
     silent: notification.silent,
     onlyAlertOnce: notification.onlyAlertOnce,
-    playSound: cue.audible,
-    enableVibration: cue.audible,
-    sound: cue.audible && cue.androidRaw != null
+    playSound: soundMask & 2 != 0,
+    enableVibration: soundMask & 2 != 0,
+    sound: soundMask & 1 != 0
         ? RawResourceAndroidNotificationSound(cue.androidRaw!)
         : null,
     actions: [
@@ -190,24 +238,33 @@ NotificationDetails turnNotificationDetails(TurnNotification notification) {
   final darwinDetails = DarwinNotificationDetails(
     presentAlert: !notification.silent,
     presentBadge: !notification.silent,
-    presentSound: cue.audible,
-    sound: cue.audible ? cue.darwinFile : null,
+    presentSound: soundMask & 2 != 0,
+    sound: soundMask & 2 != 0 ? cue.darwinFile : null,
     categoryIdentifier: hasApprovalActions ? 'hermes_approval' : null,
-    interruptionLevel: notification.silent
-        ? InterruptionLevel.passive
-        : notification.importance == TurnNotificationImportance.high
-        ? InterruptionLevel.timeSensitive
-        : InterruptionLevel.active,
+    interruptionLevel: switch (_tnCode(
+      () => rust_tn.tnInterruptionCode(
+        silent: notification.silent,
+        importanceHigh:
+            notification.importance == TurnNotificationImportance.high,
+      ),
+      () => notification.silent
+          ? 0
+          : notification.importance == TurnNotificationImportance.high
+          ? 1
+          : 2,
+    )) {
+      0 => InterruptionLevel.passive,
+      1 => InterruptionLevel.timeSensitive,
+      _ => InterruptionLevel.active,
+    },
   );
   return NotificationDetails(
     android: androidDetails,
     iOS: darwinDetails,
     macOS: darwinDetails,
     linux: LinuxNotificationDetails(
-      suppressSound: !cue.audible,
-      sound: cue.audible && cue.linuxTheme != null
-          ? ThemeLinuxSound(cue.linuxTheme!)
-          : null,
+      suppressSound: soundMask & 8 != 0,
+      sound: soundMask & 4 != 0 ? ThemeLinuxSound(cue.linuxTheme!) : null,
       defaultActionName: strings.notification_open_action,
       actions: [
         for (final action in notification.actions)
@@ -227,13 +284,24 @@ AppLocalizations notificationStrings() => lookupAppLocalizations(
 );
 
 /// The completion choice a channel suffix belongs to, as the settings name it.
-String _choiceLabel(AppLocalizations strings, String suffix) =>
-    switch (suffix) {
-      'mail' => strings.completion_sound_mail,
-      'reminder' => strings.completion_sound_reminder,
-      'silent' => strings.completion_sound_silent,
-      _ => suffix,
-    };
+String _choiceLabel(AppLocalizations strings, String suffix) => switch (_tnCode(
+  () => rust_tn.tnChoiceLabelCode(
+    isMail: suffix == 'mail',
+    isReminder: suffix == 'reminder',
+    isSilent: suffix == 'silent',
+  ),
+  () => switch (suffix) {
+    'mail' => 0,
+    'reminder' => 1,
+    'silent' => 2,
+    _ => 3,
+  },
+)) {
+  0 => strings.completion_sound_mail,
+  1 => strings.completion_sound_reminder,
+  2 => strings.completion_sound_silent,
+  _ => suffix,
+};
 
 /// iOS/macOS options for a notification's Approve/Deny buttons. `foreground`
 /// launches Ares into its live root (the same handler as a body tap) instead
@@ -360,30 +428,55 @@ class PluginTurnNotificationSink
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    if (android != null) {
-      return await android.areNotificationsEnabled() ?? false;
-    }
-
     final ios = _plugin
         .resolvePlatformSpecificImplementation<
           IOSFlutterLocalNotificationsPlugin
         >();
-    if (ios != null) {
-      final permissions = await ios.checkPermissions();
-      return permissions?.isEnabled == true ||
-          permissions?.isProvisionalEnabled == true;
-    }
-
     final macos = _plugin
         .resolvePlatformSpecificImplementation<
           MacOSFlutterLocalNotificationsPlugin
         >();
-    if (macos != null) {
-      final permissions = await macos.checkPermissions();
-      return permissions?.isEnabled == true ||
-          permissions?.isProvisionalEnabled == true;
+    final platformCode = _tnCode(
+      () => rust_tn.tnPermissionPlatformCode(
+        androidPresent: android != null,
+        iosPresent: ios != null,
+        macosPresent: macos != null,
+      ),
+      () => android != null
+          ? 0
+          : ios != null
+          ? 1
+          : macos != null
+          ? 2
+          : 3,
+    );
+    if (platformCode == 0) {
+      return await android!.areNotificationsEnabled() ?? false;
     }
-
+    if (platformCode == 1) {
+      final permissions = await ios!.checkPermissions();
+      return _tnBool(
+        () => rust_tn.tnDarwinPermissionGranted(
+          enabled: permissions?.isEnabled == true,
+          provisionalEnabled: permissions?.isProvisionalEnabled == true,
+        ),
+        () =>
+            permissions?.isEnabled == true ||
+            permissions?.isProvisionalEnabled == true,
+      );
+    }
+    if (platformCode == 2) {
+      final permissions = await macos!.checkPermissions();
+      return _tnBool(
+        () => rust_tn.tnDarwinPermissionGranted(
+          enabled: permissions?.isEnabled == true,
+          provisionalEnabled: permissions?.isProvisionalEnabled == true,
+        ),
+        () =>
+            permissions?.isEnabled == true ||
+            permissions?.isProvisionalEnabled == true,
+      );
+    }
     return null;
   }
 
@@ -393,24 +486,36 @@ class PluginTurnNotificationSink
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    if (android != null) {
-      return android.requestNotificationsPermission();
-    }
-
     final ios = _plugin
         .resolvePlatformSpecificImplementation<
           IOSFlutterLocalNotificationsPlugin
         >();
-    if (ios != null) {
-      return ios.requestPermissions(alert: true, badge: true, sound: true);
-    }
-
     final macos = _plugin
         .resolvePlatformSpecificImplementation<
           MacOSFlutterLocalNotificationsPlugin
         >();
-    if (macos != null) {
-      return macos.requestPermissions(alert: true, badge: true, sound: true);
+    final platformCode = _tnCode(
+      () => rust_tn.tnPermissionPlatformCode(
+        androidPresent: android != null,
+        iosPresent: ios != null,
+        macosPresent: macos != null,
+      ),
+      () => android != null
+          ? 0
+          : ios != null
+          ? 1
+          : macos != null
+          ? 2
+          : 3,
+    );
+    if (platformCode == 0) {
+      return android!.requestNotificationsPermission();
+    }
+    if (platformCode == 1) {
+      return ios!.requestPermissions(alert: true, badge: true, sound: true);
+    }
+    if (platformCode == 2) {
+      return macos!.requestPermissions(alert: true, badge: true, sound: true);
     }
 
     // No platform implementation resolved: nothing gates posting here.
@@ -429,16 +534,45 @@ class PluginTurnNotificationSink
     // Only app-proven assistant finals become conversations. Attention,
     // failures, tests and generic push hints keep their existing private path.
     final target = notification.conversation;
-    if (target != null && defaultTargetPlatform == TargetPlatform.android) {
-      if (!notificationKindEnabled(HermesNotificationKind.turnDone)) {
+    final entryCode = _tnCode(
+      () => rust_tn.tnConversationEntryCode(
+        targetPresent: target != null,
+        android: defaultTargetPlatform == TargetPlatform.android,
+        kindEnabledGuarded:
+            target != null &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            notificationKindEnabled(HermesNotificationKind.turnDone),
+        targetCurrentGuarded:
+            target != null &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            target.isCurrent,
+      ),
+      () => target == null || defaultTargetPlatform != TargetPlatform.android
+          ? 0
+          : !notificationKindEnabled(HermesNotificationKind.turnDone)
+          ? 1
+          : !target.isCurrent
+          ? 2
+          : 3,
+    );
+    if (entryCode != 0) {
+      if (entryCode == 1) {
         throw StateError('Conversation disabled');
       }
-      if (!target.isCurrent) throw StateError('Conversation account changed');
+      if (entryCode == 2) {
+        throw StateError('Conversation account changed');
+      }
       final ticket = await AutoMessagingService.platform.invokeMethod<int>(
         'ticket',
-        target.data,
+        target!.data,
       );
-      if (ticket == null || !target.isCurrent) {
+      if (_tnBool(
+        () => rust_tn.tnConversationTicketRefused(
+          ticketPresent: ticket != null,
+          targetCurrentGuarded: ticket != null && target.isCurrent,
+        ),
+        () => ticket == null || !target.isCurrent,
+      )) {
         throw StateError('Conversation account changed');
       }
       final locale = resolvePreferredLocale(
@@ -560,10 +694,26 @@ class NotificationAttempt {
   final String? error;
 
   /// Posted, or a Windows click that reached Ares.
-  bool get succeeded => const {'posted', 'opened', 'focused'}.contains(outcome);
+  bool get succeeded => _tnBool(
+    () => rust_tn.tnAttemptSucceeded(
+      isPosted: outcome == 'posted',
+      isOpened: outcome == 'opened',
+      isFocused: outcome == 'focused',
+    ),
+    () => const {'posted', 'opened', 'focused'}.contains(outcome),
+  );
 
   /// `#id · error class`, empty when neither is known.
-  String get reference => [if (id != null) '#$id', ?error].join(' · ');
+  String get reference {
+    final mask = _tnCode(
+      () => rust_tn.tnAttemptReferenceMask(
+        idPresent: id != null,
+        errorPresent: error != null,
+      ),
+      () => (id != null ? 1 : 0) | (error != null ? 2 : 0),
+    );
+    return [if (mask & 1 != 0) '#$id', if (mask & 2 != 0) error!].join(' · ');
+  }
 
   /// Stored fields only: no title, body or free-text detail.
   Map<String, Object> toJson() => {
@@ -700,17 +850,30 @@ class TurnNotificationService {
   /// some platforms can carry notification content. Windows runner errors
   /// keep their HRESULT.
   static String errorClass(Object error) {
-    switch (error) {
-      case PlatformException(:final code, :final message):
-        final hresult = _windowsError.firstMatch(message ?? '')?.group(1);
-        if (hresult == null) return 'PlatformException($code)';
-        final hex = (int.parse(hresult) & 0xffffffff).toRadixString(16);
-        return 'PlatformException($code 0x${hex.padLeft(8, '0')})';
-      case StateError(:final message) when _knownStateErrors.contains(message):
-        return 'StateError($message)';
-      default:
-        return error.runtimeType.toString();
-    }
+    final hresult = error is PlatformException
+        ? _windowsError.firstMatch(error.message ?? '')?.group(1)
+        : null;
+    final code = _tnCode(
+      () => rust_tn.tnErrorClassCode(
+        isPlatformException: error is PlatformException,
+        hresultPresent: hresult != null,
+        isStateError: error is StateError,
+        knownStateError:
+            error is StateError && _knownStateErrors.contains(error.message),
+      ),
+      () => error is PlatformException
+          ? (hresult == null ? 0 : 1)
+          : error is StateError && _knownStateErrors.contains(error.message)
+          ? 2
+          : 3,
+    );
+    return switch (code) {
+      0 => 'PlatformException(${(error as PlatformException).code})',
+      1 =>
+        'PlatformException(${(error as PlatformException).code} 0x${(int.parse(hresult!) & 0xffffffff).toRadixString(16).padLeft(8, '0')})',
+      2 => 'StateError(${(error as StateError).message})',
+      _ => error.runtimeType.toString(),
+    };
   }
 
   /// Posts [notification], initialising first when an earlier start failed,
@@ -926,20 +1089,44 @@ class TurnNotificationService {
     required String status,
   }) => _queueOngoing(() async {
     await ensureInitialized(refreshPermission: false);
-    if (!_initialized) return;
     final id = ongoingChatNotificationIdFor(
       connectionId: connectionId,
       localSessionId: localSessionId,
     );
-    if (!notificationPrefs.value.enabled || !_permissionGranted) {
+    final showCode = _tnCode(
+      () => rust_tn.tnOngoingShowCode(
+        initialized: _initialized,
+        enabled: notificationPrefs.value.enabled,
+        permissionGranted: _permissionGranted,
+        prefsPresent: _ongoingPrefs != null,
+      ),
+      () => !_initialized
+          ? 0
+          : !notificationPrefs.value.enabled || !_permissionGranted
+          ? 1
+          : _ongoingPrefs == null
+          ? 2
+          : 3,
+    );
+    if (showCode == 0) return;
+    if (showCode == 1) {
       await _cancelOngoingId(id);
       return;
     }
     // If bookkeeping cannot be saved, do not create an uncleanable orphan.
-    if (_ongoingPrefs == null) return;
+    if (showCode == 2) return;
     _ongoingIds.add(id);
     await _persistOngoingIds();
-    if (!notificationPrefs.value.enabled || !_permissionGranted) {
+    if (_tnCode(
+          () => rust_tn.tnOngoingShowCode(
+            initialized: true,
+            enabled: notificationPrefs.value.enabled,
+            permissionGranted: _permissionGranted,
+            prefsPresent: true,
+          ),
+          () => !notificationPrefs.value.enabled || !_permissionGranted ? 1 : 3,
+        ) ==
+        1) {
       await _cancelOngoingId(id);
       return;
     }
@@ -1111,8 +1298,23 @@ class TurnNotificationService {
     }
     // Background/headless callers never ask for UI permission. The foreground
     // app root or Settings explicitly opts in, even after headless init.
-    if (!_initialized) return;
-    if (requestPermission && !_permissionRequested) {
+    final permissionCode = _tnCode(
+      () => rust_tn.tnEnsurePermissionCode(
+        initialized: _initialized,
+        requestPermission: requestPermission,
+        permissionRequested: _permissionRequested,
+        refreshPermission: refreshPermission,
+      ),
+      () => !_initialized
+          ? 0
+          : requestPermission && !_permissionRequested
+          ? 1
+          : refreshPermission
+          ? 2
+          : 3,
+    );
+    if (permissionCode == 0) return;
+    if (permissionCode == 1) {
       final flight = _requestingPermission ??= _requestPermission();
       try {
         await flight;
@@ -1121,7 +1323,7 @@ class TurnNotificationService {
           _requestingPermission = null;
         }
       }
-    } else if (refreshPermission) {
+    } else if (permissionCode == 2) {
       await refreshAuthorization();
     }
   }
@@ -1197,7 +1399,13 @@ class TurnNotificationService {
     // Coalesce callers before each read, but drain a fresh trailing read when
     // demand arrives after its snapshot. The watermark also covers callers
     // joining a completed flight before its finalizer has cleared the slot.
-    while (_authorizationSatisfied < _authorizationDemand) {
+    while (_tnBool(
+      () => rust_tn.tnAuthDrainNeeded(
+        satisfied: _authorizationSatisfied,
+        demand: _authorizationDemand,
+      ),
+      () => _authorizationSatisfied < _authorizationDemand,
+    )) {
       final flight = _refreshingAuthorization ??= _refreshAuthorization();
       try {
         await flight;
@@ -1218,7 +1426,15 @@ class TurnNotificationService {
     } catch (_) {
       // An unavailable permission read is not a grant.
     }
-    if (revision == _permissionRevision && demand == _authorizationDemand) {
+    if (_tnBool(
+      () => rust_tn.tnAuthApply(
+        revision: revision,
+        currentRevision: _permissionRevision,
+        demand: demand,
+        currentDemand: _authorizationDemand,
+      ),
+      () => revision == _permissionRevision && demand == _authorizationDemand,
+    )) {
       _permissionGranted = granted;
     }
     // A newer explicit prompt owns permission; do not let this passive caller
@@ -1244,20 +1460,37 @@ class TurnNotificationService {
     String? connectionId,
     ConversationNotificationTarget? conversation,
   }) async {
-    if (!notificationKindEnabled(HermesNotificationKind.turnDone)) {
+    // Replayed settlement callbacks must not alert repeatedly.
+    final kindEnabled = notificationKindEnabled(
+      HermesNotificationKind.turnDone,
+    );
+    final identity = kindEnabled
+        ? _turnIdentity(
+            turnId: turnId,
+            sessionId: sessionId,
+            connectionId: connectionId,
+            profile: origin?.gatewayProfile,
+          )
+        : '';
+    final throttledOnce =
+        kindEnabled &&
+        _throttled('${HermesNotificationKind.turnDone.name}:$identity');
+    final gateCode = _tnCode(
+      () => rust_tn.tnTurnGateCode(
+        kindEnabled: kindEnabled,
+        throttledGuarded: throttledOnce,
+      ),
+      () => !kindEnabled
+          ? 0
+          : throttledOnce
+          ? 1
+          : 2,
+    );
+    if (gateCode == 0) {
       recordAttempt('reply', title, 'skipped', detail: 'replies are off');
       return;
     }
-    final identity = _turnIdentity(
-      turnId: turnId,
-      sessionId: sessionId,
-      connectionId: connectionId,
-      profile: origin?.gatewayProfile,
-    );
-    // Replayed settlement callbacks must not alert repeatedly.
-    if (_throttled('${HermesNotificationKind.turnDone.name}:$identity')) {
-      return;
-    }
+    if (gateCode == 1) return;
 
     final notification = TurnNotification(
       kind: HermesNotificationKind.turnDone,
@@ -1280,9 +1513,16 @@ class TurnNotificationService {
     // A car conversation stands in for this alert only when the native owner
     // accepts it: when that owner is absent or rejects the post, keep the
     // existing ordinary notification rather than losing the alert.
-    if (conversation != null &&
-        await _postConversation('reply', notification, conversation) !=
-            _ConversationPost.unavailable) {
+    final postResult = conversation == null
+        ? _ConversationPost.unavailable
+        : await _postConversation('reply', notification, conversation);
+    if (_tnBool(
+      () => rust_tn.tnConversationHandled(
+        conversationPresent: conversation != null,
+        postUnavailable: postResult == _ConversationPost.unavailable,
+      ),
+      () => conversation != null && postResult != _ConversationPost.unavailable,
+    )) {
       return;
     }
     await _post('reply', notification);
@@ -1303,20 +1543,37 @@ class TurnNotificationService {
     String? sessionId,
     String? connectionId,
   }) async {
-    if (!notificationKindEnabled(HermesNotificationKind.turnDone)) {
+    final effectiveOrigin = origin ?? conversation.origin;
+    final kindEnabled = notificationKindEnabled(
+      HermesNotificationKind.turnDone,
+    );
+    final identity = kindEnabled
+        ? _turnIdentity(
+            turnId: turnId,
+            sessionId: sessionId,
+            connectionId: connectionId,
+            profile: effectiveOrigin.gatewayProfile,
+          )
+        : '';
+    final throttledOnce =
+        kindEnabled &&
+        _throttled('${HermesNotificationKind.turnDone.name}:$identity');
+    final gateCode = _tnCode(
+      () => rust_tn.tnTurnGateCode(
+        kindEnabled: kindEnabled,
+        throttledGuarded: throttledOnce,
+      ),
+      () => !kindEnabled
+          ? 0
+          : throttledOnce
+          ? 1
+          : 2,
+    );
+    if (gateCode == 0) {
       recordAttempt('reply', title, 'skipped', detail: 'replies are off');
       return true;
     }
-    final effectiveOrigin = origin ?? conversation.origin;
-    final identity = _turnIdentity(
-      turnId: turnId,
-      sessionId: sessionId,
-      connectionId: connectionId,
-      profile: effectiveOrigin.gatewayProfile,
-    );
-    if (_throttled('${HermesNotificationKind.turnDone.name}:$identity')) {
-      return true;
-    }
+    if (gateCode == 1) return true;
     return await _postConversation(
           'reply',
           TurnNotification(
@@ -1341,8 +1598,15 @@ class TurnNotificationService {
     TurnNotification notification,
     ConversationNotificationTarget conversation,
   ) async {
-    if (defaultTargetPlatform != TargetPlatform.android ||
-        !AutoMessagingService.ownerAvailable) {
+    if (_tnBool(
+      () => rust_tn.tnPostConversationUnavailable(
+        android: defaultTargetPlatform == TargetPlatform.android,
+        ownerAvailable: AutoMessagingService.ownerAvailable,
+      ),
+      () =>
+          defaultTargetPlatform != TargetPlatform.android ||
+          !AutoMessagingService.ownerAvailable,
+    )) {
       return _ConversationPost.unavailable;
     }
     if (!_initialized) await ensureInitialized(refreshPermission: false);
@@ -1411,14 +1675,32 @@ class TurnNotificationService {
   ) {
     // Car conversations are an Android notification feature only; other
     // platforms keep their existing ordinary alerts.
-    if (defaultTargetPlatform != TargetPlatform.android ||
-        sessionId == null ||
-        sessionId.isEmpty ||
-        sessionId == '__new__' ||
-        !ConnectionMutationBarrier.isCurrent(
-          connection.id,
-          ConnectionMutationBarrier.capture(connection.id),
-        )) {
+    if (_tnBool(
+      () => rust_tn.tnConversationTargetRefused(
+        android: defaultTargetPlatform == TargetPlatform.android,
+        sessionPresent: sessionId != null,
+        sessionNonempty: sessionId != null && sessionId.isNotEmpty,
+        sessionIsNew: sessionId == '__new__',
+        mutationCurrentGuarded:
+            defaultTargetPlatform == TargetPlatform.android &&
+            sessionId != null &&
+            sessionId.isNotEmpty &&
+            sessionId != '__new__' &&
+            ConnectionMutationBarrier.isCurrent(
+              connection.id,
+              ConnectionMutationBarrier.capture(connection.id),
+            ),
+      ),
+      () =>
+          defaultTargetPlatform != TargetPlatform.android ||
+          sessionId == null ||
+          sessionId.isEmpty ||
+          sessionId == '__new__' ||
+          !ConnectionMutationBarrier.isCurrent(
+            connection.id,
+            ConnectionMutationBarrier.capture(connection.id),
+          ),
+    )) {
       return null;
     }
     final metadata = manager.mobilePushConsentMetadata(connection.id);
@@ -1461,20 +1743,37 @@ class TurnNotificationService {
     String? sessionId,
     String? connectionId,
   }) async {
-    if (!notificationKindEnabled(HermesNotificationKind.turnError)) {
+    // Replayed settlement callbacks must not alert repeatedly.
+    final kindEnabled = notificationKindEnabled(
+      HermesNotificationKind.turnError,
+    );
+    final identity = kindEnabled
+        ? _turnIdentity(
+            turnId: turnId,
+            sessionId: sessionId,
+            connectionId: connectionId,
+            profile: origin?.gatewayProfile,
+          )
+        : '';
+    final throttledOnce =
+        kindEnabled &&
+        _throttled('${HermesNotificationKind.turnError.name}:$identity');
+    final gateCode = _tnCode(
+      () => rust_tn.tnTurnGateCode(
+        kindEnabled: kindEnabled,
+        throttledGuarded: throttledOnce,
+      ),
+      () => !kindEnabled
+          ? 0
+          : throttledOnce
+          ? 1
+          : 2,
+    );
+    if (gateCode == 0) {
       recordAttempt('failure', title, 'skipped', detail: 'failures are off');
       return;
     }
-    final identity = _turnIdentity(
-      turnId: turnId,
-      sessionId: sessionId,
-      connectionId: connectionId,
-      profile: origin?.gatewayProfile,
-    );
-    // Replayed settlement callbacks must not alert repeatedly.
-    if (_throttled('${HermesNotificationKind.turnError.name}:$identity')) {
-      return;
-    }
+    if (gateCode == 1) return;
 
     await _post(
       'failure',
@@ -1516,13 +1815,25 @@ class TurnNotificationService {
     String? sessionId,
     String? connectionId,
     SavedConnection? origin,
-  }) => jsonEncode({
-    'turnId': turnId,
-    if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
-    if (connectionId != null && connectionId.isNotEmpty)
-      'connectionId': connectionId,
-    if (origin != null) ...originPayload(origin),
-  });
+  }) {
+    final mask = _tnCode(
+      () => rust_tn.tnTurnPayloadMask(
+        sessionNonempty: sessionId != null && sessionId.isNotEmpty,
+        connectionNonempty: connectionId != null && connectionId.isNotEmpty,
+        originPresent: origin != null,
+      ),
+      () =>
+          (sessionId != null && sessionId.isNotEmpty ? 1 : 0) |
+          (connectionId != null && connectionId.isNotEmpty ? 2 : 0) |
+          (origin != null ? 4 : 0),
+    );
+    return jsonEncode({
+      'turnId': turnId,
+      if (mask & 1 != 0) 'sessionId': sessionId,
+      if (mask & 2 != 0) 'connectionId': connectionId,
+      if (mask & 4 != 0) ...originPayload(origin!),
+    });
+  }
 
   static String _scopedConnectionIdentity(
     String? connectionId,
@@ -1559,7 +1870,12 @@ class TurnNotificationService {
 
   bool _throttled(String key) {
     final now = DateTime.now().millisecondsSinceEpoch;
-    _lastFiredAt.removeWhere((_, at) => now - at >= _throttleWindowMs);
+    _lastFiredAt.removeWhere(
+      (_, at) => _tnBool(
+        () => rust_tn.tnThrottleExpired(ageMs: now - at),
+        () => now - at >= _throttleWindowMs,
+      ),
+    );
     if (_lastFiredAt.containsKey(key)) return true;
     _lastFiredAt[key] = now;
     return false;
@@ -1615,7 +1931,16 @@ class TurnNotificationService {
       ]);
     }
     // An in-place update is silent: the replay throttle is for new alerts.
-    if (!onlyAlertOnce && _throttled(identity)) return false;
+    final kindThrottledOnce = !onlyAlertOnce && _throttled(identity);
+    if (_tnBool(
+      () => rust_tn.tnKindThrottleGate(
+        onlyAlertOnce: onlyAlertOnce,
+        throttledGuarded: kindThrottledOnce,
+      ),
+      () => !onlyAlertOnce && kindThrottledOnce,
+    )) {
+      return false;
+    }
 
     final resolvedPayload = _enrichKindPayload(
       payload,
@@ -1652,18 +1977,42 @@ class TurnNotificationService {
     required String? connectionId,
     required String? sessionId,
   }) {
-    if (origin == null) return payload ?? '';
-    final originFields = originPayload(origin);
-    if (payload == null || payload.isEmpty) {
+    Object? decoded;
+    var decodedIsMap = false;
+    if (origin != null && payload != null && payload.isNotEmpty) {
+      try {
+        decoded = jsonDecode(payload);
+        decodedIsMap = decoded is Map<String, dynamic>;
+      } catch (_) {
+        // Preserve non-JSON payloads verbatim.
+      }
+    }
+    final enrichCode = _tnCode(
+      () => rust_tn.tnEnrichPayloadCode(
+        originPresent: origin != null,
+        payloadNonempty: payload != null && payload.isNotEmpty,
+        decodedIsMap: decodedIsMap,
+      ),
+      () => origin == null
+          ? 0
+          : payload == null || payload.isEmpty
+          ? 1
+          : decodedIsMap
+          ? 2
+          : 3,
+    );
+    if (enrichCode == 0) return payload ?? '';
+    final originFields = originPayload(origin!);
+    if (enrichCode == 1) {
       return jsonEncode({
         ...originFields,
         if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
       });
     }
-    try {
-      final decoded = jsonDecode(payload);
-      if (decoded is Map<String, dynamic>) {
-        final merged = <String, Object?>{...decoded};
+    if (enrichCode == 2) {
+      final decodedMap = decoded as Map<String, dynamic>;
+      {
+        final merged = <String, Object?>{...decodedMap};
         merged.putIfAbsent('connectionId', () => connectionId ?? origin.id);
         merged.putIfAbsent('profile', () => originFields['profile']);
         merged.putIfAbsent('profileScoped', () => true);
@@ -1677,10 +2026,8 @@ class TurnNotificationService {
         );
         return jsonEncode(merged);
       }
-    } catch (_) {
-      // Preserve non-JSON payloads verbatim.
     }
-    return payload;
+    return payload!;
   }
 
   /// Takes down what [showKind] posted for the same identity: a request that
@@ -1900,9 +2247,19 @@ class NotificationRoute {
   }
 
   /// The approval choice an action press maps to, or null for a body tap.
-  String? get approvalChoice => switch (actionId) {
-    'approve' => 'once',
-    'reject' => 'deny',
+  String? get approvalChoice => switch (_tnCode(
+    () => rust_tn.tnApprovalChoiceCode(
+      isApprove: actionId == 'approve',
+      isReject: actionId == 'reject',
+    ),
+    () => switch (actionId) {
+      'approve' => 0,
+      'reject' => 1,
+      _ => 2,
+    },
+  )) {
+    0 => 'once',
+    1 => 'deny',
     _ => null,
   };
 }
