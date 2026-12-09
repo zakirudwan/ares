@@ -176,3 +176,4 @@ pub mod sessions_sidebar;
 pub mod capability_pages;
 pub mod nextgen_home;
 pub mod model_admin;
+pub mod connect_screen;

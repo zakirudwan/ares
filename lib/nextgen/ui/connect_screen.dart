@@ -26,6 +26,39 @@ import 'cloud_providers_page.dart';
 import 'local_runtime_screen.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
+import '../../src/rust/api/connect_screen.dart' as rust_cs;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustCsInitStarted = false;
+
+/// Connect screen decisions live in Rust (`rust/src/api/connect_screen.rs`);
+/// any native failure falls back to the Dart original. The fallback is
+/// lazy so it never runs when Rust answers, and it is the original
+/// expression, never this wrapper.
+bool _csBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustCsFailure();
+    return fallback();
+  }
+}
+
+int _csCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustCsFailure();
+    return fallback();
+  }
+}
+
+void _noteRustCsFailure() {
+  if (!_rustCsInitStarted) {
+    _rustCsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 class NgConnectScreen extends StatefulWidget {
   const NgConnectScreen({
@@ -95,7 +128,13 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     super.initState();
     _certificate.addListener(_onCertificate);
     final localCtrl = widget.localRuntime ?? LocalRuntimeController.instance;
-    if (isLocalRuntimeBuild || widget.localRuntime != null) {
+    if (_csBool(
+      () => rust_cs.csRefreshLocal(
+        isLocalBuild: isLocalRuntimeBuild,
+        hasLocalCtrl: widget.localRuntime != null,
+      ),
+      () => isLocalRuntimeBuild || widget.localRuntime != null,
+    )) {
       unawaited(localCtrl.refresh());
     }
     final existing = widget.existing;
@@ -109,12 +148,25 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           existing.baseUrl;
       _username.text = existing.dashboardUsername ?? '';
       _customHeaders.text = headersBlockFromMap(existing.customHeaders);
-      _showCustomHeaders = existing.customHeaders.isNotEmpty;
+      final showMask = _csCode(
+        () => rust_cs.csShowMask(
+          headersNonEmpty: existing.customHeaders.isNotEmpty,
+          methodIsToken: existing.signInMethod == 'token',
+          tokenNonEmpty: existing.deploymentToken?.isNotEmpty == true,
+          certPresent: existing.clientCertificate != null,
+        ),
+        () =>
+            (existing.customHeaders.isNotEmpty ? 1 : 0) +
+            ((existing.signInMethod == 'token' ||
+                    existing.deploymentToken?.isNotEmpty == true)
+                ? 2
+                : 0) +
+            (existing.clientCertificate != null ? 4 : 0),
+      );
+      _showCustomHeaders = showMask & 1 != 0;
       _deploymentToken.text = existing.deploymentToken ?? '';
-      _showTokenField =
-          existing.signInMethod == 'token' ||
-          existing.deploymentToken?.isNotEmpty == true;
-      _showCertificate = existing.clientCertificate != null;
+      _showTokenField = showMask & 2 != 0;
+      _showCertificate = showMask & 4 != 0;
       _profile = existing.gatewayProfile;
       WidgetsBinding.instance.addPostFrameCallback((_) => _test());
     }
@@ -172,11 +224,18 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     }
     final id = _clientId.text.trim();
     final secret = _clientSecret.text.trim();
-    if (id.isEmpty != secret.isEmpty) {
+    final accessCode = _csCode(
+      () => rust_cs.csAccessCode(
+        idEmpty: id.isEmpty,
+        secretEmpty: secret.isEmpty,
+      ),
+      () => id.isEmpty != secret.isEmpty ? 0 : (id.isNotEmpty ? 1 : 2),
+    );
+    if (accessCode == 0) {
       setState(() => _addressError = ngL.ng_enter_both_the_client_id_and);
       return;
     }
-    if (id.isNotEmpty) {
+    if (accessCode == 1) {
       await HermesSignInVault.instance.setAccessToken(
         url.host,
         AccessToken(id, secret),
@@ -185,7 +244,11 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       _clientSecret.clear();
     }
     final parsedHeaders = parseRemoteHeadersBlock(_customHeaders.text);
-    if (parsedHeaders.problems.isNotEmpty) {
+    if (_csBool(
+      () =>
+          rust_cs.csHeadersBlocked(problemCount: parsedHeaders.problems.length),
+      () => parsedHeaders.problems.isNotEmpty,
+    )) {
       setState(() {
         _addressError = describeHeaderIssue(ngL, parsedHeaders.issues.first);
         _showCustomHeaders = true;
@@ -207,14 +270,27 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     setState(() {
       _testing = false;
       _probe = result;
-      if (result is ProbeAccessBlocked) _showAccess = true;
-      if (result is ProbeClientCertRequired) _showCertificate = true;
       final profiles = _status?.profiles ?? const [];
-      if (_profile != null &&
-          profiles.isNotEmpty &&
-          !profiles.contains(_profile)) {
-        _profile = null;
-      }
+      final probeMask = _csCode(
+        () => rust_cs.csProbeMask(
+          accessBlocked: result is ProbeAccessBlocked,
+          certRequired: result is ProbeClientCertRequired,
+          profilePresent: _profile != null,
+          profilesNonEmpty: profiles.isNotEmpty,
+          containsProfile: profiles.contains(_profile),
+        ),
+        () =>
+            (result is ProbeAccessBlocked ? 1 : 0) +
+            (result is ProbeClientCertRequired ? 2 : 0) +
+            ((_profile != null &&
+                    profiles.isNotEmpty &&
+                    !profiles.contains(_profile))
+                ? 4
+                : 0),
+      );
+      if (probeMask & 1 != 0) _showAccess = true;
+      if (probeMask & 2 != 0) _showCertificate = true;
+      if (probeMask & 4 != 0) _profile = null;
     });
   }
 
@@ -228,8 +304,22 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
   }) async {
     final client = DashboardApiClient.fromConnection(saved);
     try {
-      final profiles = probed.isNotEmpty ? probed : await client.listProfiles();
-      if (profiles.length < 2 || !countChats) return (profiles, null);
+      final profiles =
+          _csBool(
+            () => rust_cs.csUseProbed(probedCount: probed.length),
+            () => probed.isNotEmpty,
+          )
+          ? probed
+          : await client.listProfiles();
+      if (!_csBool(
+        () => rust_cs.csCountChats(
+          profileCount: profiles.length,
+          countFlag: countChats,
+        ),
+        () => profiles.length >= 2 && countChats,
+      )) {
+        return (profiles, null);
+      }
       try {
         final owner = profileHoldingVisibleChats(
           await client.visibleChatCounts(profiles),
@@ -266,25 +356,64 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     final certificate = await _certificate.commit();
     final customHeaders = _customHeadersMap;
     final token = _deploymentToken.text.trim();
+    final fleetCode = _csCode(
+      () => rust_cs.csFleetCode(
+        fleetEnrollment: widget.fleetEnrollment,
+        initialNull: widget.initialAddress == null,
+      ),
+      () =>
+          !widget.fleetEnrollment ? 0 : (widget.initialAddress == null ? 1 : 2),
+    );
+    final labelSource = _csCode(
+      () => rust_cs.csLabelSource(
+        existingPresent: widget.existing?.label != null,
+        urlEqInitial: url.uri == widget.initialAddress,
+      ),
+      () => widget.existing?.label != null
+          ? 0
+          : (url.uri == widget.initialAddress ? 1 : 2),
+    );
+    final methodCode = method == 'password'
+        ? 0
+        : method == 'token'
+        ? 1
+        : 2;
+    final saveMask = _csCode(
+      () => rust_cs.csSaveMask(
+        methodCode: methodCode,
+        headersEmpty: customHeaders.isEmpty,
+        certCleared: _certificate.cleared,
+      ),
+      () =>
+          (method == 'password' ? 1 : 0) +
+          (method == 'token' ? 2 : 0) +
+          (method != 'token' ? 4 : 0) +
+          (customHeaders.isEmpty ? 8 : 0) +
+          (_certificate.cleared ? 16 : 0),
+    );
     Future<SavedConnection> persist(String? profile) =>
         widget.connManager.saveSingleLoginConnection(
           url: url,
           signInMethod: method,
-          fleetKind: widget.fleetEnrollment
-              ? (widget.initialAddress == null ? 'direct' : 'cloud')
+          fleetKind: fleetCode == 1
+              ? 'direct'
+              : fleetCode == 2
+              ? 'cloud'
               : null,
-          label:
-              widget.existing?.label ??
-              (url.uri == widget.initialAddress ? widget.initialLabel : null),
-          username: method == 'password' ? _username.text : null,
-          password: method == 'password' ? _password.text : null,
+          label: labelSource == 0
+              ? widget.existing?.label
+              : labelSource == 1
+              ? widget.initialLabel
+              : null,
+          username: saveMask & 1 != 0 ? _username.text : null,
+          password: saveMask & 1 != 0 ? _password.text : null,
           profile: profile,
           clientCertificate: certificate,
-          clearClientCertificate: _certificate.cleared,
-          deploymentToken: method == 'token' ? token : null,
-          clearDeploymentToken: method != 'token',
+          clearClientCertificate: saveMask & 16 != 0,
+          deploymentToken: saveMask & 2 != 0 ? token : null,
+          clearDeploymentToken: saveMask & 4 != 0,
           customHeaders: customHeaders,
-          clearCustomHeaders: customHeaders.isEmpty,
+          clearCustomHeaders: saveMask & 8 != 0,
         );
     var saved = await persist(_profile);
     // A multiplexed gateway answers a request without a profile from its
@@ -298,11 +427,24 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       probed,
       countChats: _profile == null,
     );
-    if (_profile == null && owner != null) {
+    if (_csBool(
+          () => rust_cs.csAdoptOwner(
+            profileNull: _profile == null,
+            ownerPresent: owner != null,
+          ),
+          () => _profile == null && owner != null,
+        ) &&
+        owner != null) {
       _profile = owner;
       saved = await persist(owner);
     }
-    if (probed.isEmpty && profiles.length > 1) {
+    if (_csBool(
+      () => rust_cs.csOfferChooser(
+        probedEmpty: probed.isEmpty,
+        profileCount: profiles.length,
+      ),
+      () => probed.isEmpty && profiles.length > 1,
+    )) {
       // The chooser was not on the sign-in page: offer it now.
       unawaited(widget.connManager.cleanupUnreferencedCertificates());
       if (!mounted) return;
@@ -333,7 +475,13 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     try {
       final chosen = saved.gatewayProfile?.trim();
       final wanted = _profile;
-      final result = (chosen ?? '') == (wanted ?? '')
+      final result =
+          _csBool(
+            () => rust_cs.csReuseSaved(
+              profilesEqual: (chosen ?? '') == (wanted ?? ''),
+            ),
+            () => (chosen ?? '') == (wanted ?? ''),
+          )
           ? saved
           : await _persistPending!(wanted);
       if (!mounted) return;
@@ -383,7 +531,13 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
   Future<void> _passwordSignIn() async {
     final user = _username.text.trim();
     final pass = _password.text;
-    if (user.isEmpty || pass.isEmpty) {
+    if (_csBool(
+      () => rust_cs.csPasswordError(
+        userEmpty: user.isEmpty,
+        passEmpty: pass.isEmpty,
+      ),
+      () => user.isEmpty || pass.isEmpty,
+    )) {
       setState(() => _signInError = ngL.ng_enter_your_username_and_password);
       return;
     }
@@ -404,7 +558,10 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
 
   Future<void> _tokenSignIn() async {
     final token = _deploymentToken.text.trim();
-    if (token.isEmpty) {
+    if (_csBool(
+      () => rust_cs.csTokenError(tokenEmpty: token.isEmpty),
+      () => token.isEmpty,
+    )) {
       setState(() => _signInError = ngL.ng_enter_a_deployment_token);
       return;
     }
@@ -571,9 +728,19 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
     return PopScope(
-      canPop: !_signInStep || _pendingProfileChoice != null,
+      canPop: _csBool(
+        () => rust_cs.csCanPop(
+          signInStep: _signInStep,
+          pendingPresent: _pendingProfileChoice != null,
+        ),
+        () => !_signInStep || _pendingProfileChoice != null,
+      ),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _signInStep) {
+        if (_csBool(
+          () =>
+              rust_cs.csInterceptBack(didPop: didPop, signInStep: _signInStep),
+          () => !didPop && _signInStep,
+        )) {
           setState(() {
             _signInStep = false;
             _clearPendingProfileChoice();
@@ -600,7 +767,13 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                   onPressed: widget.onCancel,
                 ),
           actions: [
-            if (widget.firstRun && !_signInStep)
+            if (_csBool(
+              () => rust_cs.csShowAppearance(
+                firstRun: widget.firstRun,
+                signInStep: _signInStep,
+              ),
+              () => widget.firstRun && !_signInStep,
+            ))
               IconButton(
                 key: const Key('connect-appearance-button'),
                 tooltip: context.l10n.appearance,
@@ -754,14 +927,22 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         NgPrimaryButton(
           label: ngL.ng_continue_to_sign_in,
           busy: _testing,
-          onPressed: status == null
+          onPressed:
+              !_csBool(
+                () => rust_cs.csContinueEnabled(statusPresent: status != null),
+                () => status != null,
+              )
               ? null
               : () => setState(() {
                   _signInStep = true;
                   _signInError = null;
                 }),
         ),
-        if (widget.existing == null) _localDeviceOption(c),
+        if (_csBool(
+          () => rust_cs.csLocalOption(existingPresent: widget.existing != null),
+          () => widget.existing == null,
+        ))
+          _localDeviceOption(c),
       ],
     );
   }
@@ -1098,7 +1279,10 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         Text(ngL.ng_sign_in_2, style: NgType.display.copyWith(color: c.text)),
         const SizedBox(height: 10),
         Text(detail, style: NgType.body.copyWith(color: c.text2)),
-        if (status.profiles.length > 1) ...[
+        if (_csBool(
+          () => rust_cs.csChooserShown(profileCount: status.profiles.length),
+          () => status.profiles.length > 1,
+        )) ...[
           const SizedBox(height: 22),
           _profileChooser(c),
         ],
@@ -1385,7 +1569,17 @@ class _DiscoverySheetState extends State<_DiscoverySheet> {
   Future<void> _run() async {
     final raw = _port.text.trim();
     final custom = raw.isEmpty ? null : int.tryParse(raw);
-    if (raw.isNotEmpty && (custom == null || custom < 1 || custom > 65535)) {
+    if (_csCode(
+          () => rust_cs.csPortCode(
+            rawEmpty: raw.isEmpty,
+            parseOk: custom != null,
+            value: custom ?? 0,
+          ),
+          () => raw.isEmpty
+              ? 0
+              : (custom != null && custom >= 1 && custom <= 65535 ? 1 : 2),
+        ) ==
+        2) {
       setState(() => _portError = ngL.ng_enter_a_port_from_1_to);
       return;
     }
@@ -1485,7 +1679,13 @@ class _DiscoverySheetState extends State<_DiscoverySheet> {
                 ngL.ng_using_tailscale_or_a_vpn_those,
                 style: NgType.bodySmall.copyWith(color: c.text3),
               ),
-              if (found != null || _error != null) ...[
+              if (_csBool(
+                () => rust_cs.csSearchAgain(
+                  foundPresent: found != null,
+                  errorPresent: _error != null,
+                ),
+                () => found != null || _error != null,
+              )) ...[
                 const SizedBox(height: 12),
                 NgSecondaryButton(label: ngL.ng_search_again, onPressed: _run),
               ],
