@@ -1,5 +1,23 @@
 part of 'remote_workspace.dart';
 
+bool _rhoBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
+int _rhoCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
 class RemoteHostStatus {
   const RemoteHostStatus({
     required this.running,
@@ -248,8 +266,12 @@ class MemoryProviderConfig {
 }
 
 Map<String, dynamic> _hostObject(Object? data) {
-  if (data is! Map) _fail(WorkspaceFailure.invalid);
-  return data.map((key, value) => MapEntry('$key', value));
+  if (!_rhoBool(
+    () => rust_rho.rhoObjectValid(isMap: data is Map),
+    () => data is Map,
+  ))
+    _fail(WorkspaceFailure.invalid);
+  return (data as Map).map((key, value) => MapEntry('$key', value));
 }
 
 Future<Map<String, dynamic>> _hostCall(
@@ -278,15 +300,31 @@ Future<RemoteUpdateLaunch?> _hostUpdateAdmission(WorkspaceTarget target) async {
   target.checkCurrent();
   final install = map['install_id'];
   final sessions = map['active_sessions'];
-  if (install is! String || install.isEmpty || sessions is! int) {
+  final agents = map['active_agents'];
+  final admission = _rhoCode(
+    () => rust_rho.rhoAdmission(
+      installIsString: install is String,
+      installEmpty: install is String && install.isEmpty,
+      sessionsIsInt: sessions is int,
+      sessions: sessions is int ? sessions : 0,
+      gatewayBusy: map['gateway_busy'] == true,
+      agentsIsInt: agents is int,
+      agents: agents is int ? agents : 0,
+    ),
+    () => (install is! String || install.isEmpty || sessions is! int)
+        ? 1
+        : (sessions > 0 ||
+              map['gateway_busy'] == true ||
+              (agents is int && agents > 0))
+        ? 2
+        : 0,
+  );
+  if (admission == 1) {
     return const RemoteUpdateLaunch.refused(
       'This installation is unknown, so the update was not sent',
     );
   }
-  final agents = map['active_agents'];
-  if (sessions > 0 ||
-      map['gateway_busy'] == true ||
-      (agents is int && agents > 0)) {
+  if (admission == 2) {
     return const RemoteUpdateLaunch.refused(
       'A chat on this installation is running',
     );
@@ -295,20 +333,37 @@ Future<RemoteUpdateLaunch?> _hostUpdateAdmission(WorkspaceTarget target) async {
 }
 
 bool _hostBool(Object? value) {
-  if (value is! bool) _fail(WorkspaceFailure.invalid);
-  return value;
+  if (!_rhoBool(
+    () => rust_rho.rhoBoolValid(isBool: value is bool),
+    () => value is bool,
+  ))
+    _fail(WorkspaceFailure.invalid);
+  return value as bool;
 }
 
 bool? _hostBoolOrNull(Object? value) {
-  if (value == null) return null;
+  final gate = _rhoCode(
+    () => rust_rho.rhoBoolOrNull(isNull: value == null, isBool: value is bool),
+    () => value == null ? 0 : (value is bool ? 1 : 2),
+  );
+  if (gate == 0) return null;
   return _hostBool(value);
 }
 
 List<String> _hostLines(Object? value) {
-  if (value is! List || value.any((line) => line is! String)) {
-    _fail(WorkspaceFailure.invalid);
-  }
-  return [for (final line in value.take(200)) line as String];
+  final linesOk = _rhoBool(
+    () => rust_rho.rhoLinesValid(
+      isList: value is List,
+      anyNonString: value is List && value.any((line) => line is! String),
+    ),
+    () => value is List && !value.any((line) => line is! String),
+  );
+  if (!linesOk) _fail(WorkspaceFailure.invalid);
+  final take = _rhoCode(
+    () => rust_rho.rhoLinesTake(count: (value as List).length),
+    () => (value as List).length < 200 ? (value as List).length : 200,
+  );
+  return [for (final line in (value as List).take(take)) line as String];
 }
 
 HostUpdateReceipt? _hostReceipt(Object? value) {
@@ -337,9 +392,18 @@ HostUpdateReceipt? _hostReceipt(Object? value) {
 }
 
 void _ownJob(WorkspaceTarget target, RemoteCronJob job) {
-  if (!isProfileId(job.profile) ||
-      target.effectiveProfile != job.profile ||
-      target.route.profile != job.profile) {
+  final ownOk = _rhoBool(
+    () => rust_rho.rhoOwnJobValid(
+      profileIdOk: isProfileId(job.profile),
+      effectiveEq: target.effectiveProfile == job.profile,
+      routeEq: target.route.profile == job.profile,
+    ),
+    () =>
+        isProfileId(job.profile) &&
+        target.effectiveProfile == job.profile &&
+        target.route.profile == job.profile,
+  );
+  if (!ownOk) {
     _fail(WorkspaceFailure.mismatch);
   }
 }
@@ -348,21 +412,45 @@ RemoteCronJob _cronJob(Object? row) {
   final map = _hostObject(row);
   final id = map['id'];
   final named = map['profile'] ?? map['profile_name'];
-  if (id is! String ||
-      !RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$').hasMatch(id) ||
-      named is! String ||
-      !isProfileId(named)) {
-    _fail(WorkspaceFailure.invalid);
-  }
-  if (map['profile'] is String &&
-      map['profile_name'] is String &&
-      map['profile'] != map['profile_name']) {
-    _fail(WorkspaceFailure.mismatch);
-  }
+  final cronOk = _rhoBool(
+    () => rust_rho.rhoCronIdValid(
+      idIsString: id is String,
+      idRegexOk:
+          id is String &&
+          RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$').hasMatch(id),
+      namedIsString: named is String,
+      namedProfileOk: named is String && isProfileId(named),
+    ),
+    () =>
+        id is String &&
+        RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$').hasMatch(id) &&
+        named is String &&
+        isProfileId(named),
+  );
+  if (!cronOk) _fail(WorkspaceFailure.invalid);
+  final profileMismatch = _rhoBool(
+    () => rust_rho.rhoCronProfileMismatch(
+      profileIsString: map['profile'] is String,
+      nameIsString: map['profile_name'] is String,
+      differ: map['profile'] != map['profile_name'],
+    ),
+    () =>
+        map['profile'] is String &&
+        map['profile_name'] is String &&
+        map['profile'] != map['profile_name'],
+  );
+  if (profileMismatch) _fail(WorkspaceFailure.mismatch);
   bool inFlight(Object? execution) {
     if (execution == null) return false;
     final status = _hostObject(execution)['status'];
-    return status == 'claimed' || status == 'running';
+    return _rhoBool(
+      () => rust_rho.rhoInFlight(
+        isNull: false,
+        claimed: status == 'claimed',
+        running: status == 'running',
+      ),
+      () => status == 'claimed' || status == 'running',
+    );
   }
 
   final catchUp = map['catch_up'];
@@ -388,7 +476,15 @@ extension RemoteHostOps on WorkspaceTarget {
     final sessions = map['active_sessions'];
     final stale = map['heartbeat_stale_s'] ?? map['gateway_heartbeat_stale_s'];
     final shared = map['gateway_shared_with'];
-    if (sessions is! int || (stale != null && stale is! num)) {
+    final statusOk = _rhoBool(
+      () => rust_rho.rhoStatusValid(
+        sessionsIsInt: sessions is int,
+        staleIsNull: stale == null,
+        staleIsNum: stale is num,
+      ),
+      () => sessions is int && (stale == null || stale is num),
+    );
+    if (!statusOk) {
       _fail(WorkspaceFailure.invalid);
     }
     final names = <String>[];
@@ -406,7 +502,7 @@ extension RemoteHostOps on WorkspaceTarget {
     return RemoteHostStatus(
       running: _hostBool(map['gateway_running']),
       version: map['version'] is String ? map['version'] as String : '',
-      activeSessions: sessions,
+      activeSessions: sessions as int,
       state: state as String?,
       heartbeatStaleSeconds: stale as num?,
       sharedWith: names,

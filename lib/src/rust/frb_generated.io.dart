@@ -158,6 +158,7 @@ import 'api/recovery_operational.dart';
 import 'api/redaction.dart';
 import 'api/reference_completion.dart';
 import 'api/regenerate.dart';
+import 'api/remote_host_ops.dart';
 import 'api/render_provider.dart';
 import 'api/retention.dart';
 import 'api/retired_search.dart';

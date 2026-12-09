@@ -33,6 +33,7 @@ import '../../src/rust/api/managed_ssh.dart' as rust_ssh;
 import '../../src/rust/api/workspace_discovery.dart' as rust_discovery;
 import '../../src/rust/api/worker_owner.dart' as rust_worker;
 import '../../src/rust/api/kanban_bots.dart' as rust_kb;
+import '../../src/rust/api/remote_host_ops.dart' as rust_rho;
 import '../../src/rust/frb_generated.dart';
 
 export 'host_operations.dart';
