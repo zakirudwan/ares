@@ -8,6 +8,7 @@ name: Build APK (Rust)
 #
 # Push a tag like v1.0.0-rust.1 to also publish the APK to a GitHub
 # Release on this fork. Branch pushes only upload a workflow artifact.
+# Transient Maven 429s during dependency download are infra noise: rerun.
 
 on:
   workflow_dispatch:
