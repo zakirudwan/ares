@@ -15,6 +15,7 @@ import 'api/approval.dart';
 import 'api/archive_approval.dart';
 import 'api/asset_projection.dart';
 import 'api/attachment.dart';
+import 'api/attachment_document.dart';
 import 'api/audio_refs.dart';
 import 'api/audio_voice.dart';
 import 'api/auto_delegated.dart';

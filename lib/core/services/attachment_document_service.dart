@@ -8,6 +8,18 @@ import 'package:flutter/foundation.dart'
 import 'package:xml/xml.dart' show XmlDefaultEntityMapping;
 import 'package:xml/xml_events.dart';
 
+import '../../src/rust/api/attachment_document.dart' as rust_ad;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _adCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
 /// Only the ZIP/XML Office formats are supported, not legacy binary or macro
 /// enabled documents. The preview never follows links or evaluates formulas.
 bool attachmentIsDocument(String extension) =>
@@ -76,7 +88,27 @@ class AttachmentDocumentService {
     String extension, {
     AttachmentDocumentLimits limits = const AttachmentDocumentLimits(),
   }) async {
-    if (!_validInput(bytes, extension, limits)) {
+    // Main-isolate pre-flight only; the worker parser keeps Dart validation.
+    final lower = extension.toLowerCase();
+    final plan = _adCode(
+      () => rust_ad.adInputPlan(
+        isDocx: lower == 'docx',
+        isXlsx: lower == 'xlsx',
+        isPptx: lower == 'pptx',
+        byteCount: bytes.length,
+        maxCompressedBytes: limits.maxCompressedBytes,
+        maxEntries: limits.maxEntries,
+        maxEntryBytes: limits.maxEntryBytes,
+        maxInflatedBytes: limits.maxInflatedBytes,
+        maxTextCharacters: limits.maxTextCharacters,
+        maxXmlEvents: limits.maxXmlEvents,
+        maxXmlDepth: limits.maxXmlDepth,
+        maxSharedStrings: limits.maxSharedStrings,
+        maxSections: limits.maxSections,
+      ),
+      () => _validInput(bytes, extension, limits) ? 1 : 0,
+    );
+    if (plan != 1) {
       return const AttachmentDocumentPreviewData.failed();
     }
     // Snapshot before the async boundary. Neither caller mutations nor worker
