@@ -110,6 +110,7 @@ pub mod model_admin;
 pub mod model_override;
 pub mod model_picker;
 pub mod model_search;
+pub mod model_wheel;
 pub mod new_chat;
 pub mod nextgen_home;
 pub mod normal_gateway;

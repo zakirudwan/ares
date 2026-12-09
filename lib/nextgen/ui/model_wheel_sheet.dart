@@ -92,14 +92,26 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
     }
   }
 
-  int get _count => switch (_mode) {
-    _WheelMode.providers => _providers.length,
-    _WheelMode.models => _providers[_provider].models.length,
-  };
+  int get _count => _mwCode(
+    () => rust_mw.mwCount(
+      modelsMode: _mode == _WheelMode.models,
+      providerCount: _providers.length,
+      modelCountGuarded: _mode == _WheelMode.models
+          ? _providers[_provider].models.length
+          : 0,
+    ),
+    () => switch (_mode) {
+      _WheelMode.providers => _providers.length,
+      _WheelMode.models => _providers[_provider].models.length,
+    },
+  );
 
   int get _focus {
-    if (_count == 0) return 0;
-    return _position.round() % _count;
+    final count = _count;
+    return _mwCode(
+      () => rust_mw.mwFocusIndex(count: count, position: _position),
+      () => count == 0 ? 0 : _position.round() % count,
+    );
   }
 
   NgProviderModels get _currentProvider => _providers[_provider];
@@ -110,14 +122,24 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
   }
 
   double _wrappedDelta(int index) {
-    var delta = index - _position;
-    while (delta > _count / 2) {
-      delta -= _count;
-    }
-    while (delta < -_count / 2) {
-      delta += _count;
-    }
-    return delta;
+    final count = _count;
+    return _mwDouble(
+      () => rust_mw.mwWrappedDelta(
+        index: index,
+        position: _position,
+        count: count,
+      ),
+      () {
+        var delta = index - _position;
+        while (delta > count / 2) {
+          delta -= count;
+        }
+        while (delta < -count / 2) {
+          delta += count;
+        }
+        return delta;
+      },
+    );
   }
 
   void _animateTo(int index, {VoidCallback? after}) {
@@ -129,7 +151,13 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
   }
 
   void _tapItem(int index) {
-    if (_switching || _count == 0) return;
+    final tapCountGuarded = _switching ? 0 : _count;
+    if (_mwBool(
+      () => rust_mw.mwTapRefused(switching: _switching, count: tapCountGuarded),
+      () => _switching || tapCountGuarded == 0,
+    )) {
+      return;
+    }
     if (_mode == _WheelMode.providers) {
       _provider = index;
       _animateTo(
@@ -140,7 +168,10 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
           final current = provider.models.indexOf(widget.chat.model ?? '');
           setState(() {
             _mode = _WheelMode.models;
-            _position = current < 0 ? 0 : current.toDouble();
+            _position = _mwDouble(
+              () => rust_mw.mwCurrentPosition(currentIndex: current),
+              () => current < 0 ? 0 : current.toDouble(),
+            );
             _target = null;
             _velocity = 0;
           });
@@ -168,7 +199,11 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
   }
 
   void _backSwipe() {
-    if (_mode == _WheelMode.models) {
+    if (_mwCode(
+          () => rust_mw.mwBackCode(modelsMode: _mode == _WheelMode.models),
+          () => _mode == _WheelMode.models ? 0 : 1,
+        ) ==
+        0) {
       _ticker.stop();
       setState(() {
         _mode = _WheelMode.providers;
@@ -182,15 +217,34 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
   }
 
   void _tick(Duration elapsed) {
-    if (!mounted || _dragging || _count == 0) return;
-    final dt = math.min(
-      0.04,
-      (elapsed - (_lastTick ?? elapsed)).inMicroseconds / 1e6,
+    final tickCountGuarded = (!mounted || _dragging) ? 0 : _count;
+    if (_mwBool(
+      () => rust_mw.mwTickRefused(
+        mounted: mounted,
+        dragging: _dragging,
+        count: tickCountGuarded,
+      ),
+      () => !mounted || _dragging || tickCountGuarded == 0,
+    )) {
+      return;
+    }
+    final diffMicros = (elapsed - (_lastTick ?? elapsed)).inMicroseconds;
+    final dt = _mwDouble(
+      () => rust_mw.mwTickDt(diffMicros: diffMicros),
+      () => math.min(0.04, diffMicros / 1e6),
     );
     _lastTick = elapsed;
     if (_target case final target?) {
-      _position += (target - _position) * math.min(1, dt * 15);
-      if ((target - _position).abs() < 0.001) {
+      _position +=
+          (target - _position) *
+          _mwDouble(
+            () => rust_mw.mwTargetFactor(dt: dt),
+            () => math.min(1.0, dt * 15),
+          );
+      if (_mwBool(
+        () => rust_mw.mwTargetSettled(diffAbs: (target - _position).abs()),
+        () => (target - _position).abs() < 0.001,
+      )) {
         _position = target;
         _target = null;
         final after = _afterTarget;
@@ -203,8 +257,14 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
       }
     } else {
       _position += _velocity * dt;
-      _velocity *= math.pow(0.035, dt);
-      if (_velocity.abs() < 0.7) {
+      _velocity *= _mwDouble(
+        () => rust_mw.mwVelocityDecay(dt: dt),
+        () => math.pow(0.035, dt).toDouble(),
+      );
+      if (_mwBool(
+        () => rust_mw.mwVelocitySnap(velocityAbs: _velocity.abs()),
+        () => _velocity.abs() < 0.7,
+      )) {
         _target = _position.round().toDouble();
       }
     }
@@ -212,24 +272,54 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
   }
 
   void _tapAt(Offset point) {
-    if (_count == 0 || _stageSize.isEmpty) return;
+    if (_mwBool(
+      () =>
+          rust_mw.mwTapAtRefused(count: _count, stageEmpty: _stageSize.isEmpty),
+      () => _count == 0 || _stageSize.isEmpty,
+    )) {
+      return;
+    }
     final cx = _stageSize.width / 2;
     final outer = math.min(150.0, _stageSize.width * 0.39);
     final inner = outer * 0.67;
     final dx = point.dx - cx;
     final dy = point.dy - 180;
     final radius = math.sqrt(dx * dx + dy * dy);
-    if (radius < inner || radius > outer + 8) return;
+    if (_mwBool(
+      () => rust_mw.mwTapRadiusRefused(
+        radius: radius,
+        inner: inner,
+        outer: outer,
+      ),
+      () => radius < inner || radius > outer + 8,
+    )) {
+      return;
+    }
     final angle = math.atan2(dy, dx);
     final relative = math.atan2(
       math.sin(angle + math.pi / 2),
       math.cos(angle + math.pi / 2),
     );
     final offset = relative / _step;
-    if (offset.abs() > 2.7) return;
+    if (_mwBool(
+      () => rust_mw.mwTapOffsetRefused(offsetAbs: offset.abs()),
+      () => offset.abs() > 2.7,
+    )) {
+      return;
+    }
     final exact = _position + offset;
-    if ((exact - exact.round()).abs() > 0.58) return;
-    _tapItem(exact.round() % _count);
+    if (_mwBool(
+      () => rust_mw.mwTapExactRefused(exact: exact),
+      () => (exact - exact.round()).abs() > 0.58,
+    )) {
+      return;
+    }
+    _tapItem(
+      _mwCode(
+        () => rust_mw.mwTapIndex(exact: exact, count: _count),
+        () => exact.round() % _count,
+      ),
+    );
   }
 
   String _shortModel(String model, String provider) {
@@ -273,9 +363,12 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
         !value.toLowerCase().contains(family.toLowerCase())) {
       value = '$family $value';
     }
-    if (value.length <= 15) return value;
     final split = value.indexOf(' ', value.length ~/ 3);
-    return split > 0
+    final splitCode = _mwCode(
+      () => rust_mw.mwShortSplitCode(valueLen: value.length, splitIndex: split),
+      () => value.length <= 15 ? 0 : (split > 0 ? 1 : 2),
+    );
+    return splitCode == 1
         ? '${value.substring(0, split)}\n${value.substring(split + 1)}'
         : value;
   }
@@ -387,7 +480,14 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
             while (relative < -_count / 2) {
               relative += _count;
             }
-            if (relative.abs() > (_mode == _WheelMode.models ? 1.35 : 2.65)) {
+            if (!_mwBool(
+              () => rust_mw.mwItemVisible(
+                modelsMode: _mode == _WheelMode.models,
+                relativeAbs: relative.abs(),
+              ),
+              () =>
+                  relative.abs() <= (_mode == _WheelMode.models ? 1.35 : 2.65),
+            )) {
               continue;
             }
             final angle = -math.pi / 2 + relative * _step;
@@ -398,10 +498,24 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
             final itemProvider = isProvider ? _providers[i] : provider;
             final model = isProvider ? null : provider.models[i];
             final label = isProvider ? itemProvider.name : model!;
-            final committed =
-                !isProvider &&
-                provider.slug == widget.chat.provider &&
-                model == widget.chat.model;
+            final itemMask = _mwCode(
+              () => rust_mw.mwItemMask(
+                modelsMode: !isProvider,
+                active: active,
+                slugEqGuarded:
+                    !isProvider && provider.slug == widget.chat.provider,
+                modelEqGuarded: model != null && model == widget.chat.model,
+              ),
+              () {
+                final committed =
+                    !isProvider &&
+                    provider.slug == widget.chat.provider &&
+                    model == widget.chat.model;
+                return (isProvider ? 1 : 0) |
+                    (committed ? 2 : 0) |
+                    ((active || committed) ? 4 : 0);
+              },
+            );
             children.add(
               Positioned(
                 left: x - (isProvider ? 36 : 40),
@@ -415,16 +529,22 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
                         : 'ng-wheel-model-${itemProvider.slug}-$model',
                   ),
                   button: true,
-                  selected: active || committed,
+                  selected: itemMask & 4 != 0,
                   label: label,
                   onTap: () => _tapItem(i),
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => _tapItem(i),
                     child: Opacity(
-                      opacity: isProvider
-                          ? math.max(0.3, 1 - relative.abs() * 0.22)
-                          : 1.0,
+                      opacity: _mwDouble(
+                        () => rust_mw.mwItemOpacity(
+                          modelsMode: !isProvider,
+                          relativeAbs: relative.abs(),
+                        ),
+                        () => isProvider
+                            ? math.max(0.3, 1 - relative.abs() * 0.22)
+                            : 1.0,
+                      ),
                       child: isProvider
                           ? Center(
                               child: NgProviderLogo(
@@ -482,10 +602,15 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
             child: Listener(
               onPointerSignal: (event) {
                 if (event is! PointerScrollEvent) return;
-                final delta =
-                    event.scrollDelta.dx.abs() > event.scrollDelta.dy.abs()
-                    ? -event.scrollDelta.dx
-                    : event.scrollDelta.dy;
+                final delta = _mwDouble(
+                  () => rust_mw.mwScrollDelta(
+                    dx: event.scrollDelta.dx,
+                    dy: event.scrollDelta.dy,
+                  ),
+                  () => event.scrollDelta.dx.abs() > event.scrollDelta.dy.abs()
+                      ? -event.scrollDelta.dx
+                      : event.scrollDelta.dy,
+                );
                 setState(() {
                   _target = null;
                   _afterTarget = null;
@@ -599,13 +724,28 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
 
   Widget _buildContent(BuildContext context) {
     final c = NgColors.of(context);
-    if (_loading) {
+    final contentCode = _mwCode(
+      () => rust_mw.mwContentCode(
+        loading: _loading,
+        errorPresent: _error != null,
+        providersEmpty: _providers.isEmpty,
+        hiddenByUser: _hiddenByUser,
+      ),
+      () => _loading
+          ? 0
+          : _error != null
+          ? 1
+          : _providers.isEmpty
+          ? (_hiddenByUser ? 2 : 3)
+          : 4,
+    );
+    if (contentCode == 0) {
       return const SizedBox(
         height: 220,
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    if (_error != null) {
+    if (contentCode == 1) {
       return SizedBox(
         height: 220,
         child: Center(
@@ -622,12 +762,12 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
         ),
       );
     }
-    if (_providers.isEmpty) {
+    if (contentCode == 2 || contentCode == 3) {
       return SizedBox(
         height: 220,
         child: Center(
           child: Text(
-            _hiddenByUser
+            contentCode == 2
                 ? ngL.model_picker_all_hidden
                 : ngL.ng_no_models_match,
             textAlign: TextAlign.center,
@@ -654,9 +794,15 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
     return ConstrainedBox(
       key: const ValueKey('ng-model-wheel'),
       constraints: BoxConstraints(
-        maxHeight: math.min(
-          isLocal ? 560.0 : 500.0,
-          MediaQuery.sizeOf(context).height * 0.85,
+        maxHeight: _mwDouble(
+          () => rust_mw.mwMaxHeight(
+            isLocal: isLocal,
+            mediaHeight: MediaQuery.sizeOf(context).height,
+          ),
+          () => math.min(
+            isLocal ? 560.0 : 500.0,
+            MediaQuery.sizeOf(context).height * 0.85,
+          ),
         ),
       ),
       child: SingleChildScrollView(
@@ -819,12 +965,22 @@ class _RainbowPainter extends CustomPainter {
         )
         ..close();
       final active = i == focus;
-      final fill = i == committed
+      final fillCode = _mwCode(
+        () => rust_mw.mwPainterFillCode(
+          committedEq: i == committed,
+          active: active,
+        ),
+        () => i == committed ? 0 : (active ? 1 : 2),
+      );
+      final fill = fillCode == 0
           ? colors.accentSoft
-          : active
+          : fillCode == 1
           ? colors.surface3
           : colors.surface2;
-      final opacity = math.max(0.25, 1 - relative.abs() * 0.25);
+      final opacity = _mwDouble(
+        () => rust_mw.mwPainterOpacity(relativeAbs: relative.abs()),
+        () => math.max(0.25, 1 - relative.abs() * 0.25),
+      );
       if (active) {
         // Theme-colour glow: a soft blurred halo outside the wedge plus an
         // inner accent wash, instead of a thin outline only.
@@ -973,7 +1129,10 @@ class _NgSpaceThinkingSliderState extends State<_NgSpaceThinkingSlider>
 
   static double _effortRatio(String? wire) {
     final index = ngEfforts.indexWhere((e) => e.$1 == wire);
-    return (index < 0 ? 4 : index) / (ngEfforts.length - 1);
+    return _mwDouble(
+      () => rust_mw.mwEffortRatio(index: index, count: ngEfforts.length),
+      () => (index < 0 ? 4 : index) / (ngEfforts.length - 1),
+    );
   }
 
   @override
@@ -1001,8 +1160,10 @@ class _NgSpaceThinkingSliderState extends State<_NgSpaceThinkingSlider>
 
   /// The level the thumb is nearest to. Always a valid index: a mid-drag
   /// ratio just short of an end rounds to that end, not past it.
-  static int _levelIndex(double ratio, int count) =>
-      (ratio * (count - 1)).round().clamp(0, count - 1);
+  static int _levelIndex(double ratio, int count) => _mwCode(
+    () => rust_mw.mwLevelIndex(ratio: ratio, count: count),
+    () => (ratio * (count - 1)).round().clamp(0, count - 1),
+  );
 
   void _commit() {
     final efforts = ngEfforts;
@@ -1019,21 +1180,29 @@ class _NgSpaceThinkingSliderState extends State<_NgSpaceThinkingSlider>
     final last = efforts.length - 1;
     final index = _levelIndex(_ratio, efforts.length);
     final effort = efforts[index].$2;
+    final sliderMask = _mwCode(
+      () => rust_mw.mwSliderMask(index: index, last: last),
+      () =>
+          (index < last ? 1 : 0) |
+          (index > 0 ? 2 : 0) |
+          (index < last ? 4 : 0) |
+          (index > 0 ? 8 : 0),
+    );
     // Step from the nearest level, not the raw ratio: a mid-drag ratio just
     // short of an end already shows that end and has no level beyond it.
     return Semantics(
       key: const ValueKey('ng-wheel-thinking'),
       slider: true,
       value: effort,
-      increasedValue: index < last ? efforts[index + 1].$2 : null,
-      decreasedValue: index > 0 ? efforts[index - 1].$2 : null,
-      onIncrease: index >= last
+      increasedValue: sliderMask & 1 != 0 ? efforts[index + 1].$2 : null,
+      decreasedValue: sliderMask & 2 != 0 ? efforts[index - 1].$2 : null,
+      onIncrease: sliderMask & 4 == 0
           ? null
           : () {
               _change((index + 1) / last);
               _commit();
             },
-      onDecrease: index <= 0
+      onDecrease: sliderMask & 8 == 0
           ? null
           : () {
               _change((index - 1) / last);
@@ -1154,11 +1323,12 @@ class _SpaceSliderPainter extends CustomPainter {
   static const double _top = (_box - _h) / 2;
 
   /// Deterministic per-star pseudo-random in [0,1): stable across repaints.
-  static double _hash(int i, int salt) {
-    var x = (i * 374761393 + salt * 668265263) & 0x7fffffff;
-    x = ((x ^ (x >> 13)) * 1274126177) & 0x7fffffff;
-    return (x & 0xffffff) / 0x1000000;
-  }
+  static double _hash(int i, int salt) =>
+      _mwDouble(() => rust_mw.mwHash(index: i, salt: salt), () {
+        var x = (i * 374761393 + salt * 668265263) & 0x7fffffff;
+        x = ((x ^ (x >> 13)) * 1274126177) & 0x7fffffff;
+        return (x & 0xffffff) / 0x1000000;
+      });
 
   @override
   void paint(Canvas canvas, Size size) {

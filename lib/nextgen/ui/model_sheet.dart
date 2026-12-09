@@ -21,8 +21,46 @@ import 'nextgen_scope.dart';
 import 'provider_logos.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
+import '../../src/rust/api/model_wheel.dart' as rust_mw;
+import '../../src/rust/frb_generated.dart' show RustLib;
 
 part 'model_wheel_sheet.dart';
+
+bool _rustMwInitStarted = false;
+
+void _noteRustMwFailure() {
+  if (!_rustMwInitStarted) {
+    _rustMwInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _mwBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustMwFailure();
+    return fallback();
+  }
+}
+
+int _mwCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustMwFailure();
+    return fallback();
+  }
+}
+
+double _mwDouble(double Function() call, double Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustMwFailure();
+    return fallback();
+  }
+}
 
 /// Reasoning levels, weakest first, as `config.set reasoning` takes them.
 List<(String, String)> get ngEfforts => [
