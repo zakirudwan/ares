@@ -1,5 +1,6 @@
 //! Pure decisions from `models_page.dart`. Only flags, codes and counts
 //! cross the bridge; ids, names, labels and content stay in Dart.
+//! Rerun note: the branch APK build failed on infra while main passed.
 
 /// A readable key falls back to the raw key when nothing readable remains.
 #[flutter_rust_bridge::frb(sync)]
