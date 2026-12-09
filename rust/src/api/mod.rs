@@ -32,6 +32,7 @@ pub mod cert_model;
 pub mod cert_terminal;
 pub mod changed_files;
 pub mod chat_controller;
+pub mod chat_kanban;
 pub mod chat_pins;
 pub mod chat_scroll;
 pub mod chat_time;

@@ -23,6 +23,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'connection_manager.dart' show KanbanBoardNotFoundException;
 import 'remote_workspace.dart';
+import '../../src/rust/api/chat_kanban.dart' as rust_ck;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _ckBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
+int _ckCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
 
 final _taskIdShape = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$');
 final _boardShape = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
@@ -34,9 +54,22 @@ String? chatKanbanToolKind(String name) {
   final bare = name.trim().toLowerCase();
   final cut = bare.lastIndexOf('__');
   final leaf = cut < 0 ? bare : bare.substring(cut + 2);
-  return switch (leaf) {
-    'kanban_create' => 'create',
-    'kanban_link' => 'link',
+  final code = _ckCode(
+    () => rust_ck
+        .ckToolKind(
+          isCreate: leaf == 'kanban_create',
+          isLink: leaf == 'kanban_link',
+        )
+        .toInt(),
+    () => leaf == 'kanban_create'
+        ? 1
+        : leaf == 'kanban_link'
+        ? 2
+        : 0,
+  );
+  return switch (code) {
+    1 => 'create',
+    2 => 'link',
     _ => null,
   };
 }
@@ -121,9 +154,17 @@ List<ChatKanbanSeed> chatKanbanSeedsFromToolCall({
   if (kind == null) return const [];
   final answer = _jsonMap(result);
   if (answer == null ||
-      answer['ok'] == false ||
-      answer['success'] == false ||
-      answer['error'] != null) {
+      _ckBool(
+        () => rust_ck.ckAnswerRefused(
+          okFalse: answer['ok'] == false,
+          successFalse: answer['success'] == false,
+          hasError: answer['error'] != null,
+        ),
+        () =>
+            answer['ok'] == false ||
+            answer['success'] == false ||
+            answer['error'] != null,
+      )) {
     return const [];
   }
   final call = _jsonMap(args) ?? const <String, dynamic>{};
@@ -157,7 +198,21 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
   final seeds = <ChatKanbanSeed>[];
   for (final row in rows) {
     final role = row['role']?.toString();
-    if (role == 'assistant' || role == 'agent') {
+    final roleCode = _ckCode(
+      () => rust_ck
+          .ckHistoryRole(
+            isAssistant: role == 'assistant',
+            isAgent: role == 'agent',
+            isTool: role == 'tool',
+          )
+          .toInt(),
+      () => role == 'assistant' || role == 'agent'
+          ? 1
+          : role == 'tool'
+          ? 2
+          : 0,
+    );
+    if (roleCode == 1) {
       final list = row['tool_calls'];
       if (list is! List) continue;
       for (final call in list) {
@@ -165,15 +220,29 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
         final fn = call['function'];
         final name = (fn is Map ? fn['name'] : call['name'])?.toString();
         final id = call['id']?.toString();
-        if (name == null || id == null || chatKanbanToolKind(name) == null) {
+        final kindCode = name == null
+            ? 0
+            : chatKanbanToolKind(name) == 'create'
+            ? 1
+            : chatKanbanToolKind(name) == 'link'
+            ? 2
+            : 0;
+        if (_ckBool(
+          () => rust_ck.ckHistoryCallSkip(
+            hasName: name != null,
+            hasId: id != null,
+            kind: kindCode,
+          ),
+          () => name == null || id == null || kindCode == 0,
+        )) {
           continue;
         }
-        calls[id] = (
-          name: name,
+        calls[id!] = (
+          name: name!,
           args: fn is Map ? fn['arguments'] : call['arguments'],
         );
       }
-    } else if (role == 'tool') {
+    } else if (roleCode == 2) {
       final call = calls[row['tool_call_id']?.toString()];
       final name =
           call?.name ??
@@ -224,7 +293,10 @@ class ChatKanbanCard {
   final bool confirmed;
 
   /// Finished work: drawn dimmed, and the only rows that can be dismissed.
-  bool get settled => archived || status == 'done';
+  bool get settled => _ckBool(
+    () => rust_ck.ckSettled(archived: archived, statusDone: status == 'done'),
+    () => archived || status == 'done',
+  );
 }
 
 /// Why the board cannot be read or opened for a chat.
@@ -245,14 +317,10 @@ enum ChatKanbanBlock {
 extension ChatKanbanBlockX on ChatKanbanBlock {
   /// The board cannot open at all, so a tap explains instead of navigating.
   /// A board that was only unreachable may answer by the time it is opened.
-  bool get refusesOpen => switch (this) {
-    ChatKanbanBlock.noDashboard ||
-    ChatKanbanBlock.unsupported ||
-    ChatKanbanBlock.denied ||
-    ChatKanbanBlock.insecure ||
-    ChatKanbanBlock.stale => true,
-    ChatKanbanBlock.unreachable => false,
-  };
+  bool get refusesOpen => _ckBool(
+    () => rust_ck.ckRefusesOpen(block: index),
+    () => this != ChatKanbanBlock.unreachable,
+  );
 }
 
 /// The board reads the dock needs. The app's own is
@@ -289,9 +357,23 @@ class WorkspaceChatKanbanSource implements ChatKanbanSource {
   bool _closed = false;
 
   Future<WorkspaceTarget> _bound() async {
-    if (_closed) throw const WorkspaceException(WorkspaceFailure.stale);
     final existing = _target;
-    if (existing != null && existing.isCurrent) return existing;
+    final boundCode = _ckCode(
+      () => rust_ck
+          .ckBoundCode(
+            closed: _closed,
+            hasExisting: existing != null,
+            isCurrent: existing?.isCurrent ?? false,
+          )
+          .toInt(),
+      () => _closed
+          ? 0
+          : existing != null && existing.isCurrent
+          ? 1
+          : 2,
+    );
+    if (boundCode == 0) throw const WorkspaceException(WorkspaceFailure.stale);
+    if (boundCode == 1) return existing!;
     _pane?.close();
     final pane = _pane = owner.pane();
     return _target = await pane.bind(owner.route());
@@ -313,7 +395,12 @@ class WorkspaceChatKanbanSource implements ChatKanbanSource {
     } on WorkspaceException catch (e) {
       // The board answered just before, so the router exists: a 404 here is
       // this card, not the plugin.
-      if (e.reason == WorkspaceFailure.unsupported) return null;
+      if (_ckBool(
+        () => rust_ck.ckCardMissing(reason: e.reason.index),
+        () => e.reason == WorkspaceFailure.unsupported,
+      )) {
+        return null;
+      }
       rethrow;
     }
   }
@@ -354,13 +441,29 @@ class _Entry {
   /// Reads that found no such card on the board tried.
   int misses = 0;
 
-  bool get settled => archived || status == 'done';
+  bool get settled => _ckBool(
+    () => rust_ck.ckSettled(archived: archived, statusDone: status == 'done'),
+    () => archived || status == 'done',
+  );
 
   ChatKanbanCard get card => ChatKanbanCard(
     id: id,
     board: board,
-    title: title.isEmpty ? id : title,
-    status: archived ? 'archived' : status,
+    title:
+        _ckBool(
+          () => rust_ck.ckTitleFallback(titleEmpty: title.isEmpty),
+          () => title.isEmpty,
+        )
+        ? id
+        : title,
+    status:
+        _ckCode(
+              () => rust_ck.ckStatusCode(archived: archived).toInt(),
+              () => archived ? 1 : 0,
+            ) ==
+            1
+        ? 'archived'
+        : status,
     assignee: assignee,
     archived: archived,
     linked: linked,
@@ -380,7 +483,16 @@ class ChatKanbanDockController extends ChangeNotifier {
     Future<SharedPreferences> Function()? preferences,
     this.pollInterval = const Duration(seconds: 15),
     this.frameWindow = const Duration(milliseconds: 300),
-  }) : profile = profile?.trim().isEmpty ?? true ? null : profile!.trim(),
+  }) : profile =
+           _ckBool(
+             () => rust_ck.ckProfileKept(
+               hasProfile: profile != null,
+               trimmedEmpty: profile?.trim().isEmpty ?? true,
+             ),
+             () => !(profile?.trim().isEmpty ?? true),
+           )
+           ? profile!.trim()
+           : null,
        _preferences = preferences ?? SharedPreferences.getInstance;
 
   /// The connection and profile this chat talks to. Cards are only ever read
@@ -487,7 +599,10 @@ class ChatKanbanDockController extends ChangeNotifier {
     String? best;
     var most = -1;
     counts.forEach((board, count) {
-      if (count > most) {
+      if (_ckBool(
+        () => rust_ck.ckShowAllBetter(count: count, most: most),
+        () => count > most,
+      )) {
         most = count;
         best = board;
       }
@@ -504,16 +619,33 @@ class ChatKanbanDockController extends ChangeNotifier {
   }
 
   @visibleForTesting
-  bool get debugWatching =>
-      _subs.isNotEmpty ||
-      _redials.isNotEmpty ||
-      _poll != null ||
-      _retry != null;
+  bool get debugWatching => _ckBool(
+    () => rust_ck.ckDebugWatching(
+      subs: _subs.isNotEmpty,
+      redials: _redials.isNotEmpty,
+      poll: _poll != null,
+      retry: _retry != null,
+    ),
+    () =>
+        _subs.isNotEmpty ||
+        _redials.isNotEmpty ||
+        _poll != null ||
+        _retry != null,
+  );
 
-  bool get _attached => _views > 0 && !_disposed;
+  bool get _attached => _ckBool(
+    () => rust_ck.ckAttached(views: _views, disposed: _disposed),
+    () => _views > 0 && !_disposed,
+  );
 
   void _changed() {
-    if (_disposed || _notifyQueued) return;
+    if (_ckBool(
+      () =>
+          rust_ck.ckChangedBlocked(disposed: _disposed, queued: _notifyQueued),
+      () => _disposed || _notifyQueued,
+    )) {
+      return;
+    }
     _notifyQueued = true;
     // Seeds arrive from inside other owners' updates; never notify mid-build.
     scheduleMicrotask(() {
@@ -526,7 +658,12 @@ class ChatKanbanDockController extends ChangeNotifier {
   void attach() {
     if (_disposed) return;
     _views++;
-    if (_views != 1) return;
+    if (!_ckBool(
+      () => rust_ck.ckAttachFirst(views: _views),
+      () => _views == 1,
+    )) {
+      return;
+    }
     _noStream.clear();
     _redialAttempts.clear();
     // Follow from the board as it is now, not from where an earlier visit
@@ -539,9 +676,16 @@ class ChatKanbanDockController extends ChangeNotifier {
   /// covered by a route or hidden): stop following the board. The rows are
   /// kept for when it comes back.
   void detach() {
-    if (_views == 0) return;
+    if (_ckBool(
+      () => rust_ck.ckDetachBlocked(views: _views),
+      () => _views == 0,
+    )) {
+      return;
+    }
     _views--;
-    if (_views == 0) _stop();
+    if (_ckBool(() => rust_ck.ckDetachStop(views: _views), () => _views == 0)) {
+      _stop();
+    }
   }
 
   void _stop() {
@@ -597,11 +741,26 @@ class ChatKanbanDockController extends ChangeNotifier {
       if (id.isNotEmpty && _sessionIds.add(id)) added = true;
     }
     final primary = primaryId?.trim() ?? '';
-    if (_primaryId == null && primary.isNotEmpty) {
+    if (_ckBool(
+      () => rust_ck.ckPrimaryAdopt(
+        hasPrimary: _primaryId != null,
+        primaryEmpty: primary.isEmpty,
+      ),
+      () => _primaryId == null && primary.isNotEmpty,
+    )) {
       _primaryId = primary;
       unawaited(_loadDismissed());
     }
-    if (added && discover && _attached) unawaited(refresh());
+    if (_ckBool(
+      () => rust_ck.ckSetChatRefresh(
+        added: added,
+        discover: discover,
+        attached: _attached,
+      ),
+      () => added && discover && _attached,
+    )) {
+      unawaited(refresh());
+    }
   }
 
   /// Takes cards this chat's own tool calls reported.
@@ -617,31 +776,77 @@ class ChatKanbanDockController extends ChangeNotifier {
         _add(entry);
         added = true;
       }
-      if (entry.board == null && seed.board != null) {
-        entry.board = seed.board;
+      final e = entry;
+      if (_ckBool(
+        () => rust_ck.ckSeedBoardAdopt(
+          entryBoardMissing: e.board == null,
+          seedBoardPresent: seed.board != null,
+        ),
+        () => e.board == null && seed.board != null,
+      )) {
+        e.board = seed.board;
         changed = true;
       }
-      if (!seed.linked && entry.linked) {
-        entry.linked = false;
+      if (_ckBool(
+        () => rust_ck.ckSeedLinkedClear(
+          seedLinked: seed.linked,
+          entryLinked: e.linked,
+        ),
+        () => !seed.linked && e.linked,
+      )) {
+        e.linked = false;
         changed = true;
       }
       // The board outranks the transcript once it has reported the card.
-      if (entry.confirmed) continue;
-      if (seed.title != null && entry.title != seed.title) {
-        entry.title = seed.title!;
+      if (_ckBool(
+        () => rust_ck.ckSeedConfirmedSkip(confirmed: e.confirmed),
+        () => e.confirmed,
+      )) {
+        continue;
+      }
+      if (_ckBool(
+        () => rust_ck.ckSeedFieldApply(
+          present: seed.title != null,
+          differs: e.title != seed.title,
+        ),
+        () => seed.title != null && e.title != seed.title,
+      )) {
+        e.title = seed.title!;
         changed = true;
       }
-      if (seed.assignee != null && entry.assignee != seed.assignee) {
-        entry.assignee = seed.assignee;
+      if (_ckBool(
+        () => rust_ck.ckSeedFieldApply(
+          present: seed.assignee != null,
+          differs: e.assignee != seed.assignee,
+        ),
+        () => seed.assignee != null && e.assignee != seed.assignee,
+      )) {
+        e.assignee = seed.assignee;
         changed = true;
       }
-      if (seed.status != null && entry.status != seed.status) {
-        entry.status = seed.status!;
+      if (_ckBool(
+        () => rust_ck.ckSeedFieldApply(
+          present: seed.status != null,
+          differs: e.status != seed.status,
+        ),
+        () => seed.status != null && e.status != seed.status,
+      )) {
+        e.status = seed.status!;
         changed = true;
       }
     }
-    if (added || changed) _changed();
-    if (added && _attached) unawaited(refresh());
+    if (_ckBool(
+      () => rust_ck.ckObserveNotify(added: added, changed: changed),
+      () => added || changed,
+    )) {
+      _changed();
+    }
+    if (_ckBool(
+      () => rust_ck.ckObserveRefresh(added: added, attached: _attached),
+      () => added && _attached,
+    )) {
+      unawaited(refresh());
+    }
   }
 
   void observeToolCall({required String name, Object? args, Object? result}) {
@@ -657,9 +862,24 @@ class ChatKanbanDockController extends ChangeNotifier {
   /// A turn of this chat ended. With a live event stream the board has
   /// already said what changed; without one, read once now.
   void turnEnded() {
-    if (!_attached || _entries.isEmpty) return;
+    if (_ckBool(
+      () => rust_ck.ckTurnBlocked(
+        attached: _attached,
+        entriesEmpty: _entries.isEmpty,
+      ),
+      () => !_attached || _entries.isEmpty,
+    )) {
+      return;
+    }
     final streamed = _entries.every(
-      (e) => e.settled || (e.board != null && _subs.containsKey(e.board)),
+      (e) => _ckBool(
+        () => rust_ck.ckTurnStreamedEntry(
+          settled: e.settled,
+          boardPresent: e.board != null,
+          subscribed: e.board != null && _subs.containsKey(e.board),
+        ),
+        () => e.settled || (e.board != null && _subs.containsKey(e.board)),
+      ),
     );
     if (!streamed) unawaited(refresh());
   }
@@ -667,7 +887,19 @@ class ChatKanbanDockController extends ChangeNotifier {
   /// Hides a finished card from this chat's dock. It returns if the card is
   /// reopened; the board still lists it.
   void dismiss(ChatKanbanCard card) {
-    if (_disposed || !card.settled || !_dismissed.add(card.id)) return;
+    final dismissedAdded = !_disposed && card.settled
+        ? _dismissed.add(card.id)
+        : false;
+    if (_ckBool(
+      () => rust_ck.ckDismissBlocked(
+        disposed: _disposed,
+        settled: card.settled,
+        added: dismissedAdded,
+      ),
+      () => _disposed || !card.settled || !dismissedAdded,
+    )) {
+      return;
+    }
     _changed();
     unawaited(_saveDismissed());
   }
@@ -688,16 +920,34 @@ class ChatKanbanDockController extends ChangeNotifier {
 
   void _add(_Entry entry) {
     _entries.add(entry);
-    if (_entries.length <= _maxEntries) return;
-    final drop = _entries.indexWhere((e) => e.settled);
-    _entries.removeAt(drop < 0 ? 0 : drop);
+    final firstSettled = _entries.indexWhere((e) => e.settled);
+    final drop = _ckCode(
+      () => rust_ck
+          .ckAddDrop(
+            length: _entries.length,
+            max: _maxEntries,
+            firstSettled: firstSettled,
+          )
+          .toInt(),
+      () => _entries.length <= _maxEntries
+          ? -1
+          : firstSettled < 0
+          ? 0
+          : firstSettled,
+    );
+    if (drop >= 0) _entries.removeAt(drop);
   }
 
   /// Reads the board for this chat's cards and follows it: `GET /boards`,
   /// then each board the chat has cards on. Calls made while a read is
   /// running share it and cause one more afterwards.
   Future<void> refresh() {
-    if (!_attached) return Future.value();
+    if (_ckBool(
+      () => rust_ck.ckRefreshBlocked(attached: _attached),
+      () => !_attached,
+    )) {
+      return Future.value();
+    }
     _dueFull = true;
     // A full read covers whatever the frames held in a window asked for.
     _heldBoards.clear();
@@ -707,14 +957,34 @@ class ChatKanbanDockController extends ChangeNotifier {
   /// Runs the reads that are due, one at a time.
   Future<void> _drain() {
     final running = _reading;
-    if (running != null) return running;
-    if (!_attached || !(_dueFull || _dueBoards.isNotEmpty)) {
-      return Future.value();
-    }
+    final drainCode = _ckCode(
+      () => rust_ck
+          .ckDrainCode(
+            hasRunning: running != null,
+            attached: _attached,
+            dueFull: _dueFull,
+            dueEmpty: _dueBoards.isEmpty,
+          )
+          .toInt(),
+      () => running != null
+          ? 1
+          : !_attached || !(_dueFull || _dueBoards.isNotEmpty)
+          ? 2
+          : 0,
+    );
+    if (drainCode == 1) return running!;
+    if (drainCode == 2) return Future.value();
     late final Future<void> mine;
     mine = () async {
       try {
-        while (_attached && (_dueFull || _dueBoards.isNotEmpty)) {
+        while (_ckBool(
+          () => rust_ck.ckDrainLoop(
+            attached: _attached,
+            dueFull: _dueFull,
+            dueEmpty: _dueBoards.isEmpty,
+          ),
+          () => _attached && (_dueFull || _dueBoards.isNotEmpty),
+        )) {
           if (_dueFull) {
             _dueFull = false;
             _dueBoards.clear();
@@ -740,8 +1010,18 @@ class ChatKanbanDockController extends ChangeNotifier {
   /// at once; frames in the [frameWindow] after it are read together when
   /// the window ends.
   void _frameRead(String board, Set<String> ids) {
-    if (!_attached) return;
-    if (_window != null) {
+    final frameCode = _ckCode(
+      () => rust_ck
+          .ckFrameCode(attached: _attached, windowOpen: _window != null)
+          .toInt(),
+      () => !_attached
+          ? 0
+          : _window != null
+          ? 1
+          : 2,
+    );
+    if (frameCode == 0) return;
+    if (frameCode == 1) {
       (_heldBoards[board] ??= {}).addAll(ids);
       return;
     }
@@ -753,7 +1033,15 @@ class ChatKanbanDockController extends ChangeNotifier {
   void _openWindow() {
     _window = Timer(frameWindow, () {
       _window = null;
-      if (!_attached || _heldBoards.isEmpty) return;
+      if (!_ckBool(
+        () => rust_ck.ckWindowFire(
+          attached: _attached,
+          heldEmpty: _heldBoards.isEmpty,
+        ),
+        () => _attached && _heldBoards.isNotEmpty,
+      )) {
+        return;
+      }
       for (final MapEntry(:key, :value) in _heldBoards.entries) {
         (_dueBoards[key] ??= {}).addAll(value);
       }
@@ -763,14 +1051,18 @@ class ChatKanbanDockController extends ChangeNotifier {
     });
   }
 
-  ChatKanbanBlock _blockFor(WorkspaceException e) => switch (e.reason) {
-    WorkspaceFailure.unsupported => ChatKanbanBlock.unsupported,
-    WorkspaceFailure.denied => ChatKanbanBlock.denied,
-    WorkspaceFailure.insecure => ChatKanbanBlock.insecure,
-    WorkspaceFailure.stale ||
-    WorkspaceFailure.mismatch => ChatKanbanBlock.stale,
-    _ => ChatKanbanBlock.unreachable,
-  };
+  ChatKanbanBlock _blockFor(WorkspaceException e) =>
+      ChatKanbanBlock.values[_ckCode(
+        () => rust_ck.ckBlockFor(reason: e.reason.index).toInt(),
+        () => switch (e.reason) {
+          WorkspaceFailure.unsupported => ChatKanbanBlock.unsupported.index,
+          WorkspaceFailure.denied => ChatKanbanBlock.denied.index,
+          WorkspaceFailure.insecure => ChatKanbanBlock.insecure.index,
+          WorkspaceFailure.stale ||
+          WorkspaceFailure.mismatch => ChatKanbanBlock.stale.index,
+          _ => ChatKanbanBlock.unreachable.index,
+        },
+      )];
 
   void _blocked(ChatKanbanBlock block) {
     // A board that cannot be read is not followed; unfinished cards on an
@@ -778,8 +1070,15 @@ class ChatKanbanDockController extends ChangeNotifier {
     _unfollow();
     _retry?.cancel();
     _retry = null;
-    if (block == ChatKanbanBlock.unreachable &&
-        _entries.any((e) => !e.settled)) {
+    if (_ckBool(
+      () => rust_ck.ckBlockedRetry(
+        block: block.index,
+        anyUnsettled: _entries.any((e) => !e.settled),
+      ),
+      () =>
+          block == ChatKanbanBlock.unreachable &&
+          _entries.any((e) => !e.settled),
+    )) {
       _retry = Timer.periodic(pollInterval, (_) => unawaited(refresh()));
     }
     if (_block == block) return;
@@ -791,7 +1090,16 @@ class ChatKanbanDockController extends ChangeNotifier {
   Future<void> _read() async {
     final epoch = _epoch;
     bool stale() => _disposed || !identical(epoch, _epoch);
-    if (stale() || (_sessionIds.isEmpty && _entries.isEmpty)) return;
+    if (_ckBool(
+      () => rust_ck.ckReadBlocked(
+        stale: stale(),
+        sessionsEmpty: _sessionIds.isEmpty,
+        entriesEmpty: _entries.isEmpty,
+      ),
+      () => stale() || (_sessionIds.isEmpty && _entries.isEmpty),
+    )) {
+      return;
+    }
     final source = _source ??= _openSource();
     if (source == null) {
       _blocked(ChatKanbanBlock.noDashboard);
@@ -826,19 +1134,35 @@ class ChatKanbanDockController extends ChangeNotifier {
   Future<void> _readBoards(Map<String, Set<String>> boards) async {
     final epoch = _epoch;
     bool stale() => _disposed || !identical(epoch, _epoch);
-    if (stale() || (_sessionIds.isEmpty && _entries.isEmpty)) return;
+    if (_ckBool(
+      () => rust_ck.ckReadBlocked(
+        stale: stale(),
+        sessionsEmpty: _sessionIds.isEmpty,
+        entriesEmpty: _entries.isEmpty,
+      ),
+      () => stale() || (_sessionIds.isEmpty && _entries.isEmpty),
+    )) {
+      return;
+    }
     final source = _source;
-    if (source == null || _currentBoard == null) {
+    if (_ckBool(
+      () => rust_ck.ckReadBoardsFallback(
+        hasSource: source != null,
+        hasCurrent: _currentBoard != null,
+      ),
+      () => source == null || _currentBoard == null,
+    )) {
       // Nothing has been read yet: read everything.
       return _read();
     }
     if (!(_online?.call() ?? true)) return;
+    final src = source!;
     try {
       for (final MapEntry(key: board, value: ids) in boards.entries) {
-        if (!await _readBoard(source, board, stale, concerned: ids)) return;
+        if (!await _readBoard(src, board, stale, concerned: ids)) return;
       }
       if (_block != null) _block = null;
-      await _follow(source, stale);
+      await _follow(src, stale);
       if (stale()) return;
       _changed();
     } on WorkspaceException catch (e) {
@@ -875,8 +1199,14 @@ class ChatKanbanDockController extends ChangeNotifier {
     if (stale()) return false;
     final seen = <String>{};
     for (final task in snap.allTasks) {
-      final mine =
-          task.sessionId != null && _sessionIds.contains(task.sessionId);
+      final mine = _ckBool(
+        () => rust_ck.ckMine(
+          sessionPresent: task.sessionId != null,
+          sessionKnown:
+              task.sessionId != null && _sessionIds.contains(task.sessionId),
+        ),
+        () => task.sessionId != null && _sessionIds.contains(task.sessionId),
+      );
       var entry = _find(task.id, board);
       if (entry == null) {
         if (!mine) continue;
@@ -891,19 +1221,47 @@ class ChatKanbanDockController extends ChangeNotifier {
     // Not among the open cards: archived, deleted, or on another board.
     final absent = [
       for (final e in _entries)
-        if (!seen.contains(e.id) &&
-            (concerned == null || concerned.contains(e.id)) &&
-            !(e.archived && e.confirmed) &&
-            e.misses < _maxMisses &&
-            (e.board == board || (e.board == null && board == current)))
+        if (_ckBool(
+          () => rust_ck.ckAbsentEntry(
+            seen: seen.contains(e.id),
+            concernedPresent: concerned != null,
+            concernedContains: concerned?.contains(e.id) ?? false,
+            archived: e.archived,
+            confirmed: e.confirmed,
+            misses: e.misses,
+            maxMisses: _maxMisses,
+            boardEqual: e.board == board,
+            entryBoardMissing: e.board == null,
+            boardIsCurrent: board == current,
+          ),
+          () =>
+              !seen.contains(e.id) &&
+              (concerned == null || concerned.contains(e.id)) &&
+              !(e.archived && e.confirmed) &&
+              e.misses < _maxMisses &&
+              (e.board == board || (e.board == null && board == current)),
+        ))
           e,
     ];
     for (final entry in absent.take(_maxCardReads)) {
       final task = await source.card(board, entry.id);
       if (stale()) return false;
-      if (task != null) {
-        _take(entry, board, task);
-      } else if (entry.board == board) {
+      final outcome = _ckCode(
+        () => rust_ck
+            .ckAbsentOutcome(
+              hasTask: task != null,
+              boardEqual: entry.board == board,
+            )
+            .toInt(),
+        () => task != null
+            ? 1
+            : entry.board == board
+            ? 2
+            : 0,
+      );
+      if (outcome == 1) {
+        _take(entry, board, task!);
+      } else if (outcome == 2) {
         _forget(entry);
       } else {
         entry.misses++;
@@ -916,7 +1274,12 @@ class ChatKanbanDockController extends ChangeNotifier {
   void _forget(_Entry entry) {
     _entries.remove(entry);
     _gone.add(entry.id);
-    if (_gone.length > _maxEntries) _gone.remove(_gone.first);
+    if (_ckBool(
+      () => rust_ck.ckGoneTrim(length: _gone.length, max: _maxEntries),
+      () => _gone.length > _maxEntries,
+    )) {
+      _gone.remove(_gone.first);
+    }
   }
 
   void _take(_Entry entry, String board, KanbanTaskCard task) {
@@ -937,7 +1300,14 @@ class ChatKanbanDockController extends ChangeNotifier {
   /// The boards with an unfinished card of this chat.
   Set<String> get _wanted => {
     for (final e in _entries)
-      if (!e.settled && e.board != null) e.board!,
+      if (_ckBool(
+        () => rust_ck.ckWantedEntry(
+          settled: e.settled,
+          boardPresent: e.board != null,
+        ),
+        () => !e.settled && e.board != null,
+      ))
+        e.board!,
   };
 
   /// Follows every board that still has unfinished cards of this chat, and
@@ -955,9 +1325,17 @@ class ChatKanbanDockController extends ChangeNotifier {
       _redialAttempts.remove(board);
     }
     for (final board in wanted) {
-      if (_subs.containsKey(board) ||
-          _noStream.contains(board) ||
-          _redials.containsKey(board)) {
+      if (_ckBool(
+        () => rust_ck.ckFollowSkip(
+          subscribed: _subs.containsKey(board),
+          noStream: _noStream.contains(board),
+          redialling: _redials.containsKey(board),
+        ),
+        () =>
+            _subs.containsKey(board) ||
+            _noStream.contains(board) ||
+            _redials.containsKey(board),
+      )) {
         continue;
       }
       if (!await _dial(source, board, stale)) return;
@@ -983,16 +1361,28 @@ class ChatKanbanDockController extends ChangeNotifier {
         _onClosed(epoch, board);
       },
     );
-    if (stale()) {
+    final dialOutcome = _ckCode(
+      () => rust_ck
+          .ckDialOutcome(stale: stale(), hasSub: sub != null, closed: closed)
+          .toInt(),
+      () => stale()
+          ? 0
+          : sub == null
+          ? 1
+          : closed
+          ? 3
+          : 2,
+    );
+    if (dialOutcome == 0) {
       unawaited(sub?.cancel());
       return false;
     }
-    if (sub == null) {
+    if (dialOutcome == 1) {
       // The host offers no event stream: the poll reads this board.
       _noStream.add(board);
-    } else if (!closed) {
+    } else if (dialOutcome == 2) {
       // Closed while dialling: [_onClosed] has already set the re-dial.
-      _subs[board] = sub;
+      _subs[board] = sub!;
       _stable[board]?.cancel();
       _stable[board] = Timer(_stableStream, () {
         _stable.remove(board);
@@ -1008,8 +1398,16 @@ class ChatKanbanDockController extends ChangeNotifier {
   void _pollUnfollowed() {
     final unfollowed = {
       for (final board in _wanted)
-        if (!_subs.containsKey(board) &&
-            (_noStream.contains(board) || _redials.containsKey(board)))
+        if (_ckBool(
+          () => rust_ck.ckUnfollowed(
+            subscribed: _subs.containsKey(board),
+            noStream: _noStream.contains(board),
+            redialling: _redials.containsKey(board),
+          ),
+          () =>
+              !_subs.containsKey(board) &&
+              (_noStream.contains(board) || _redials.containsKey(board)),
+        ))
           board,
     };
     if (unfollowed.isEmpty) {
@@ -1021,8 +1419,16 @@ class ChatKanbanDockController extends ChangeNotifier {
       if (!_attached) return;
       final boards = {
         for (final board in _wanted)
-          if (!_subs.containsKey(board) &&
-              (_noStream.contains(board) || _redials.containsKey(board)))
+          if (_ckBool(
+            () => rust_ck.ckUnfollowed(
+              subscribed: _subs.containsKey(board),
+              noStream: _noStream.contains(board),
+              redialling: _redials.containsKey(board),
+            ),
+            () =>
+                !_subs.containsKey(board) &&
+                (_noStream.contains(board) || _redials.containsKey(board)),
+          ))
             board,
       };
       if (boards.isEmpty) {
@@ -1047,7 +1453,13 @@ class ChatKanbanDockController extends ChangeNotifier {
     for (final event in frame.events) {
       final id = event.taskId;
       final tracked = id != null && _entries.any((e) => e.id == id);
-      if (event.kind == 'created' || tracked) {
+      if (_ckBool(
+        () => rust_ck.ckFrameRelevant(
+          created: event.kind == 'created',
+          tracked: tracked,
+        ),
+        () => event.kind == 'created' || tracked,
+      )) {
         relevant = true;
         if (tracked) ids.add(id);
       }
@@ -1062,10 +1474,27 @@ class ChatKanbanDockController extends ChangeNotifier {
     if (_disposed || !identical(epoch, _epoch)) return;
     _subs.remove(board);
     _stable.remove(board)?.cancel();
-    if (_redials.containsKey(board)) return;
+    if (_ckBool(
+      () => rust_ck.ckClosedBlocked(
+        disposed: _disposed,
+        sameEpoch: identical(epoch, _epoch),
+        redialling: _redials.containsKey(board),
+      ),
+      () =>
+          _disposed || !identical(epoch, _epoch) || _redials.containsKey(board),
+    )) {
+      return;
+    }
     final attempt = _redialAttempts[board] ?? 0;
     _redialAttempts[board] = attempt + 1;
-    final wait = Duration(seconds: 1 << math.min(attempt, _maxRedialShift));
+    final wait = Duration(
+      seconds: _ckCode(
+        () => rust_ck
+            .ckRedialWait(attempt: attempt, maxShift: _maxRedialShift)
+            .toInt(),
+        () => 1 << math.min(attempt, _maxRedialShift),
+      ),
+    );
     _redials[board] = Timer(wait, () {
       _redials.remove(board);
       unawaited(_redial(epoch, board));
@@ -1076,15 +1505,30 @@ class ChatKanbanDockController extends ChangeNotifier {
   Future<void> _redial(Object epoch, String board) async {
     bool stale() => _disposed || !identical(epoch, _epoch);
     final source = _source;
-    if (stale() || !_attached || source == null) return;
-    if (!_wanted.contains(board) || _subs.containsKey(board)) {
+    if (_ckBool(
+      () => rust_ck.ckRedialBlocked(
+        stale: stale(),
+        attached: _attached,
+        hasSource: source != null,
+      ),
+      () => stale() || !_attached || source == null,
+    )) {
+      return;
+    }
+    if (_ckBool(
+      () => rust_ck.ckRedialUnwanted(
+        wanted: _wanted.contains(board),
+        subscribed: _subs.containsKey(board),
+      ),
+      () => !_wanted.contains(board) || _subs.containsKey(board),
+    )) {
       _pollUnfollowed();
       return;
     }
     // Offline: the chat refreshes the dock when its socket is up again.
     if (!(_online?.call() ?? true)) return;
     try {
-      if (await _dial(source, board, stale)) _pollUnfollowed();
+      if (await _dial(source!, board, stale)) _pollUnfollowed();
     } on WorkspaceException catch (e) {
       if (!stale()) _blocked(_blockFor(e));
     } catch (_) {
@@ -1094,7 +1538,12 @@ class ChatKanbanDockController extends ChangeNotifier {
 
   String? get _dismissedScope {
     final id = _primaryId;
-    return id == null ? null : '$connectionId|${profile ?? ''}|$id';
+    return _ckBool(
+          () => rust_ck.ckScopePresent(hasPrimary: id != null),
+          () => id != null,
+        )
+        ? '$connectionId|${profile ?? ''}|$id'
+        : null;
   }
 
   Future<void> _loadDismissed() async {
@@ -1102,7 +1551,15 @@ class ChatKanbanDockController extends ChangeNotifier {
     if (scope == null) return;
     try {
       final prefs = await _preferences();
-      if (_disposed || scope != _dismissedScope) return;
+      if (_ckBool(
+        () => rust_ck.ckLoadBlocked(
+          disposed: _disposed,
+          scopeSame: scope == _dismissedScope,
+        ),
+        () => _disposed || scope != _dismissedScope,
+      )) {
+        return;
+      }
       final all = _jsonMap(prefs.getString(_dismissedKey));
       final mine = all?[scope];
       if (mine is! List) return;
@@ -1125,12 +1582,21 @@ class ChatKanbanDockController extends ChangeNotifier {
       final all = _jsonMap(prefs.getString(_dismissedKey)) ?? {};
       all.remove(scope);
       if (mine.isNotEmpty) {
-        all[scope] = mine.length > _maxDismissedPerChat
-            ? mine.sublist(mine.length - _maxDismissedPerChat)
-            : mine;
+        final saveStart = _ckCode(
+          () => rust_ck
+              .ckSaveStart(length: mine.length, max: _maxDismissedPerChat)
+              .toInt(),
+          () => mine.length > _maxDismissedPerChat
+              ? mine.length - _maxDismissedPerChat
+              : -1,
+        );
+        all[scope] = saveStart >= 0 ? mine.sublist(saveStart) : mine;
       }
       // Oldest chats first: keep the most recently touched.
-      while (all.length > _maxDismissedChats) {
+      while (_ckBool(
+        () => rust_ck.ckSaveEvict(length: all.length, max: _maxDismissedChats),
+        () => all.length > _maxDismissedChats,
+      )) {
         all.remove(all.keys.first);
       }
       await prefs.setString(_dismissedKey, jsonEncode(all));
