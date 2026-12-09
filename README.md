@@ -132,7 +132,7 @@ Emulator captures of production-signed **4.0.0-rc.7** (version code 30432). Each
 
 ## Current release
 
-**Hermes Prime 1.1.0** is the current release, with an arm64 Android APK on the [GitHub releases page](https://github.com/zakirudwan/ares/releases). Hermes Prime moves application logic into Rust step by step while Dart/Flutter remains the UI shell; see "What's new in v1.1.0" below. Other platforms build from source.
+**Hermes Prime 1.1.0** (base build **6012**) is the current release, with an arm64 Android APK on the [GitHub releases page](https://github.com/zakirudwan/ares/releases). Hermes Prime moves application logic into Rust step by step while Dart/Flutter remains the UI shell; see "What's new in v1.1.0" below. Other platforms build from source.
 
 The Android package `com.hermesagent.hermes_android` is retained for compatibility. Debug builds use the separate `com.hermesagent.hermes_android.dev` package and Android debug certificate.
 
