@@ -12,6 +12,26 @@ import 'media_artifact_card.dart';
 import '../services/remote_files_client.dart';
 import '../utils/attachment_types.dart';
 import '../utils/media_tags.dart';
+import '../../src/rust/api/session_files.dart' as rust_sf;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _sfBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
+int _sfCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
 
 /// Same tree beside either chat; on a phone it takes the body while the live
 /// transcript stays mounted. No second session or local filesystem is opened.
@@ -23,13 +43,17 @@ class SessionFilesLayout extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final wide = box.maxWidth >= 850;
+      final mode = _sfCode(
+        () => rust_sf.sfLayoutMode(hasFiles: files != null, wide: wide).toInt(),
+        () => files == null ? 0 : (wide ? 1 : 2),
+      );
       return Stack(
         children: [
           Positioned.fill(
-            right: files != null && wide ? 360 : 0,
+            right: mode == 1 ? 360 : 0,
             child: TickerMode(
-              enabled: files == null || wide,
-              child: Offstage(offstage: files != null && !wide, child: child),
+              enabled: mode != 2,
+              child: Offstage(offstage: mode == 2, child: child),
             ),
           ),
           if (files != null)
@@ -37,7 +61,7 @@ class SessionFilesLayout extends StatelessWidget {
               top: 0,
               bottom: 0,
               right: 0,
-              width: wide ? 360 : box.maxWidth,
+              width: mode == 1 ? 360 : box.maxWidth,
               child: files!,
             ),
         ],
@@ -47,9 +71,11 @@ class SessionFilesLayout extends StatelessWidget {
 }
 
 void appendWorkspaceReference(TextEditingController input, String reference) {
-  final text = input.text.isEmpty
-      ? '$reference '
-      : '${input.text}\n$reference ';
+  final prefix = _sfCode(
+    () => rust_sf.sfAppendPrefix(textEmpty: input.text.isEmpty).toInt(),
+    () => input.text.isEmpty ? 0 : 1,
+  );
+  final text = prefix == 0 ? '$reference ' : '${input.text}\n$reference ';
   input.value = TextEditingValue(
     text: text,
     selection: TextSelection.collapsed(offset: text.length),
@@ -58,6 +84,7 @@ void appendWorkspaceReference(TextEditingController input, String reference) {
 
 bool _referenceNeedsQuoting(String value) {
   const marks = '()[]{}<>`"\'';
+  var ws = 0;
   for (final unit in value.codeUnits) {
     if (unit == 9 ||
         unit == 10 ||
@@ -65,20 +92,45 @@ bool _referenceNeedsQuoting(String value) {
         unit == 12 ||
         unit == 13 ||
         unit == 32) {
-      return true;
+      ws++;
     }
   }
-  return value.split('').any(marks.contains);
+  final markCount = value.split('').where(marks.contains).length;
+  return _sfBool(
+    () => rust_sf.sfNeedsQuoting(wsCount: ws, markCount: markCount),
+    () => ws > 0 || markCount > 0,
+  );
 }
 
 /// Quote like the gateway's format_reference_value so REFERENCE_PATTERN reads
 /// the whole path. A line range stays outside the quotes.
 String formatGatewayReferenceValue(String value) {
-  if (!_referenceNeedsQuoting(value)) return value;
-  for (final quote in ['`', '"', "'"]) {
-    if (!value.contains(quote)) return '$quote$value$quote';
-  }
-  return value;
+  final needs = _referenceNeedsQuoting(value);
+  final code = _sfCode(
+    () => rust_sf
+        .sfQuoteCode(
+          needs: needs,
+          hasBacktick: value.contains('`'),
+          hasDquote: value.contains('"'),
+          hasSquote: value.contains("'"),
+        )
+        .toInt(),
+    () => !needs
+        ? 0
+        : !value.contains('`')
+        ? 1
+        : !value.contains('"')
+        ? 2
+        : !value.contains("'")
+        ? 3
+        : 0,
+  );
+  return switch (code) {
+    1 => '`$value`',
+    2 => '"$value"',
+    3 => "'$value'",
+    _ => value,
+  };
 }
 
 String gatewayContextReference({
@@ -88,11 +140,25 @@ String gatewayContextReference({
   int? lineEnd,
 }) {
   final value = formatGatewayReferenceValue(path);
-  final range = lineStart == null
-      ? ''
-      : (lineEnd == null || lineEnd == lineStart)
-      ? ':$lineStart'
-      : ':$lineStart-$lineEnd';
+  final rangeCode = _sfCode(
+    () => rust_sf
+        .sfRangeCode(
+          hasStart: lineStart != null,
+          hasEnd: lineEnd != null,
+          endEqStart: lineEnd == lineStart,
+        )
+        .toInt(),
+    () => lineStart == null
+        ? 0
+        : (lineEnd == null || lineEnd == lineStart)
+        ? 1
+        : 2,
+  );
+  final range = switch (rangeCode) {
+    1 => ':$lineStart',
+    2 => ':$lineStart-$lineEnd',
+    _ => '',
+  };
   return '@${folder ? 'folder' : 'file'}:$value$range';
 }
 
@@ -144,8 +210,18 @@ class _FilesState extends State<SessionFilesView> {
   bool _git = false;
   String Function(AppLocalizations)? _message;
   String? _saveNote;
-  bool get _dirty => _editing && _file != null && _source.text != _file!.text;
-  bool _owns(int e) => mounted && e == _epoch;
+  bool get _dirty => _sfBool(
+    () => rust_sf.sfDirty(
+      editing: _editing,
+      hasFile: _file != null,
+      textEq: _file != null && _source.text == _file!.text,
+    ),
+    () => _editing && _file != null && _source.text != _file!.text,
+  );
+  bool _owns(int e) => _sfBool(
+    () => rust_sf.sfOwns(mounted: mounted, epochEq: e == _epoch),
+    () => mounted && e == _epoch,
+  );
 
   @override
   void initState() {
@@ -158,11 +234,24 @@ class _FilesState extends State<SessionFilesView> {
   @override
   void didUpdateWidget(SessionFilesView old) {
     super.didUpdateWidget(old);
-    if (old.route != widget.route || old.owner != widget.owner) {
+    if (_sfBool(
+      () => rust_sf.sfRebind(
+        routeEq: old.route == widget.route,
+        ownerEq: old.owner == widget.owner,
+      ),
+      () => old.route != widget.route || old.owner != widget.owner,
+    )) {
       _pane.close();
       _bind();
     }
-    if (widget.startOnGit && !old.startOnGit) _git = true;
+    _git = _sfBool(
+      () => rust_sf.sfGitNext(
+        current: _git,
+        newStart: widget.startOnGit,
+        oldStart: old.startOnGit,
+      ),
+      () => _git || (widget.startOnGit && !old.startOnGit),
+    );
   }
 
   void _bind() {
@@ -215,28 +304,38 @@ class _FilesState extends State<SessionFilesView> {
     super.dispose();
   }
 
-  String Function(AppLocalizations) _failure(Object e) =>
-      (l10n) => e is WorkspaceException
-      ? switch (e.reason) {
-          WorkspaceFailure.stale =>
-            l10n.release_core_session_files_view_the_connection_or_session_changed_reopen_this_pane,
-          WorkspaceFailure.unbound =>
-            l10n.release_core_session_files_view_no_verified_host_working_directory_for_this_session,
-          WorkspaceFailure.denied =>
-            l10n.release_core_session_files_view_the_gateway_denied_this_operation,
-          WorkspaceFailure.ineligible => l10n.release_core_guarded_save_refused,
-          WorkspaceFailure.unsupported =>
-            l10n.release_core_session_files_view_this_gateway_does_not_support_this_operation,
-          WorkspaceFailure.mismatch =>
-            l10n.release_core_session_files_view_the_file_owner_or_working_directory_changed_reload,
-          WorkspaceFailure.invalid =>
-            l10n.release_core_session_files_view_the_gateway_returned_an_unsafe_path_or_invalid,
-          WorkspaceFailure.insecure =>
-            l10n.release_core_session_files_view_workspace_access_requires_a_secure_gateway_connection,
-          WorkspaceFailure.unavailable =>
-            l10n.release_core_session_files_view_gateway_unavailable_refresh_to_check_the_current_state,
-        }
-      : l10n.release_core_session_files_view_gateway_operation_could_not_be_confirmed;
+  String Function(AppLocalizations) _failure(Object e) {
+    final code = _sfCode(
+      () => rust_sf
+          .sfFailureCode(
+            isWorkspace: e is WorkspaceException,
+            reason: e is WorkspaceException ? e.reason.index : 0,
+          )
+          .toInt(),
+      () => e is WorkspaceException ? e.reason.index : 9,
+    );
+    return (l10n) => switch (code) {
+      0 =>
+        l10n.release_core_session_files_view_the_connection_or_session_changed_reopen_this_pane,
+      2 =>
+        l10n.release_core_session_files_view_no_verified_host_working_directory_for_this_session,
+      4 =>
+        l10n.release_core_session_files_view_the_gateway_denied_this_operation,
+      5 => l10n.release_core_guarded_save_refused,
+      3 =>
+        l10n.release_core_session_files_view_this_gateway_does_not_support_this_operation,
+      1 =>
+        l10n.release_core_session_files_view_the_file_owner_or_working_directory_changed_reload,
+      7 =>
+        l10n.release_core_session_files_view_the_gateway_returned_an_unsafe_path_or_invalid,
+      8 =>
+        l10n.release_core_session_files_view_workspace_access_requires_a_secure_gateway_connection,
+      6 =>
+        l10n.release_core_session_files_view_gateway_unavailable_refresh_to_check_the_current_state,
+      _ =>
+        l10n.release_core_session_files_view_gateway_operation_could_not_be_confirmed,
+    };
+  }
 
   Future<void> _reload() async {
     _audioValidity.value = false;
@@ -263,7 +362,13 @@ class _FilesState extends State<SessionFilesView> {
       for (var i = 0; i < queue.length; i++) {
         if (!_owns(e)) return;
         final n = queue[i];
-        if (n.directory && previous.contains(n.path)) {
+        if (_sfBool(
+          () => rust_sf.sfReexpand(
+            directory: n.directory,
+            wasExpanded: previous.contains(n.path),
+          ),
+          () => n.directory && previous.contains(n.path),
+        )) {
           final kids = await t.listSessionFiles(n);
           fresh[n.path] = kids;
           expanded.add(n.path);
@@ -275,8 +380,15 @@ class _FilesState extends State<SessionFilesView> {
       try {
         changed = await t.changedPaths();
       } on WorkspaceException catch (err) {
-        if (err.reason == WorkspaceFailure.stale ||
-            err.reason == WorkspaceFailure.mismatch) {
+        if (_sfCode(
+              () => rust_sf.sfChangedError(reason: err.reason.index).toInt(),
+              () =>
+                  err.reason == WorkspaceFailure.stale ||
+                      err.reason == WorkspaceFailure.mismatch
+                  ? 0
+                  : 1,
+            ) ==
+            0) {
           rethrow;
         }
         statusMessage = (l10n) =>
@@ -312,15 +424,21 @@ class _FilesState extends State<SessionFilesView> {
 
   Future<void> _act(Future<void> Function(WorkspaceTarget t, int e) f) async {
     final t = _target;
-    if (t == null || _busy) return;
+    if (!_sfBool(
+      () => rust_sf.sfActGate(hasTarget: t != null, busy: _busy),
+      () => t != null && !_busy,
+    )) {
+      return;
+    }
+    final target = t!;
     final e = ++_epoch;
     setState(() {
       _busy = true;
       _message = null;
     });
     try {
-      t.checkCurrent();
-      await f(t, e);
+      target.checkCurrent();
+      await f(target, e);
     } catch (err) {
       if (_owns(e)) setState(() => _message = _failure(err));
     } finally {
@@ -329,11 +447,20 @@ class _FilesState extends State<SessionFilesView> {
   }
 
   Future<void> _open(WorkspaceEntry node) => _act((t, e) async {
-    if (node.directory) {
-      if (_expanded.contains(node.path)) {
-        setState(() => _expanded.remove(node.path));
-        return;
-      }
+    final action = _sfCode(
+      () => rust_sf
+          .sfOpenAction(
+            directory: node.directory,
+            expanded: _expanded.contains(node.path),
+          )
+          .toInt(),
+      () => node.directory ? (_expanded.contains(node.path) ? 0 : 1) : 2,
+    );
+    if (action == 0) {
+      setState(() => _expanded.remove(node.path));
+      return;
+    }
+    if (action == 1) {
       final list = await t.listSessionFiles(node);
       if (!_owns(e)) return;
       t.checkCurrent();
@@ -347,7 +474,14 @@ class _FilesState extends State<SessionFilesView> {
     if (!_owns(e)) return;
     final present = await t.guardedSavePresent();
     if (!_owns(e)) return;
-    final note = present ? t.saveRefusal(file.entry) : guardedSaveUnavailable;
+    final note =
+        _sfCode(
+              () => rust_sf.sfSaveNoteSource(present: present).toInt(),
+              () => present ? 1 : 0,
+            ) ==
+            1
+        ? t.saveRefusal(file.entry)
+        : guardedSaveUnavailable;
     t.checkCurrent();
     setState(() {
       _display(file);
@@ -359,7 +493,11 @@ class _FilesState extends State<SessionFilesView> {
     _source.text = file.text;
     _editing = false;
     _review = false;
-    _showSource = !isMarkdownFilename(file.entry.name);
+    _showSource = _sfBool(
+      () =>
+          rust_sf.sfShowSource(isMarkdown: isMarkdownFilename(file.entry.name)),
+      () => !isMarkdownFilename(file.entry.name),
+    );
   }
 
   Future<void> _reference(
@@ -374,22 +512,46 @@ class _FilesState extends State<SessionFilesView> {
     t.checkCurrent();
     int? lineStart;
     int? lineEnd;
-    if (lines) {
-      if (!selection.isValid ||
-          selection.isCollapsed ||
-          _editing ||
-          _file?.entry != n) {
-        return;
-      }
+    final linesGate = _sfCode(
+      () => rust_sf
+          .sfLinesGate(
+            lines: lines,
+            valid: selection.isValid,
+            collapsed: selection.isCollapsed,
+            editing: _editing,
+            entryMatches: _file?.entry == n,
+          )
+          .toInt(),
+      () => !lines
+          ? 0
+          : (!selection.isValid ||
+                selection.isCollapsed ||
+                _editing ||
+                _file?.entry != n)
+          ? 2
+          : 1,
+    );
+    if (linesGate == 2) return;
+    if (linesGate == 1) {
       int lineAt(int offset) =>
           '\n'.allMatches(_source.text.substring(0, offset)).length + 1;
       lineStart = lineAt(selection.start);
       final last = lineAt(selection.end - 1);
-      lineEnd = lineStart == last ? null : last;
+      lineEnd =
+          _sfBool(
+            () => rust_sf.sfLineEndKept(startEqLast: lineStart == last),
+            () => lineStart != last,
+          )
+          ? last
+          : null;
     }
-    if (copy) {
+    final dispatch = _sfCode(
+      () => rust_sf.sfDispatch(copy: copy, relative: relative).toInt(),
+      () => !copy ? 0 : (relative ? 1 : 2),
+    );
+    if (dispatch != 0) {
       await Clipboard.setData(
-        ClipboardData(text: relative ? n.relative : n.path),
+        ClipboardData(text: dispatch == 1 ? n.relative : n.path),
       );
     } else {
       widget.onReference(
@@ -438,8 +600,13 @@ class _FilesState extends State<SessionFilesView> {
         ],
       ),
     );
-    if (path == null || !_owns(e)) return;
-    await t.changeCwd(path, fences);
+    if (!_sfBool(
+      () => rust_sf.sfDialogProceed(resultOk: path != null, owns: _owns(e)),
+      () => path != null && _owns(e),
+    )) {
+      return;
+    }
+    await t.changeCwd(path!, fences);
     if (!_owns(e)) return;
     _expanded.clear();
     await _reload();
@@ -475,7 +642,12 @@ class _FilesState extends State<SessionFilesView> {
         ],
       ),
     );
-    if (ok != true || !_owns(e)) return;
+    if (!_sfBool(
+      () => rust_sf.sfDialogProceed(resultOk: ok == true, owns: _owns(e)),
+      () => ok == true && _owns(e),
+    )) {
+      return;
+    }
     try {
       final saved = await t.replaceDocument(file, draft);
       if (!_owns(e)) return;
@@ -489,10 +661,18 @@ class _FilesState extends State<SessionFilesView> {
       if (!_owns(e)) return;
       setState(() {
         _review = true;
-        _message = (l10n) => switch (err.reason) {
-          WorkspaceFailure.unsupported =>
+        final saveCode = _sfCode(
+          () => rust_sf.sfSaveError(reason: err.reason.index).toInt(),
+          () => err.reason == WorkspaceFailure.unsupported
+              ? 0
+              : err.reason == WorkspaceFailure.ineligible
+              ? 1
+              : 2,
+        );
+        _message = (l10n) => switch (saveCode) {
+          0 =>
             l10n.release_core_session_files_view_guarded_saving_is_unavailable_on_this_gateway_your,
-          WorkspaceFailure.ineligible => l10n.release_core_guarded_save_refused,
+          1 => l10n.release_core_guarded_save_refused,
           _ =>
             l10n.release_core_session_files_view_save_was_not_confirmed_your_draft_is_still(
               _failure(err)(l10n),
@@ -543,10 +723,19 @@ class _FilesState extends State<SessionFilesView> {
         ],
       ),
     );
-    if (choice == null || !_owns(e)) return;
+    final reviewAction = _sfCode(
+      () => rust_sf
+          .sfReviewChoice(
+            choice: choice == null ? 0 : (choice ? 2 : 1),
+            owns: _owns(e),
+          )
+          .toInt(),
+      () => choice == null || !_owns(e) ? 0 : (choice ? 2 : 1),
+    );
+    if (reviewAction == 0) return;
     t.checkCurrent();
     setState(() {
-      if (choice) {
+      if (reviewAction == 2) {
         _file = current;
         _review = false;
       } else {
@@ -556,42 +745,63 @@ class _FilesState extends State<SessionFilesView> {
   });
 
   Future<void> _back() async {
-    if (_busy) return;
+    final dirty = _dirty;
+    final precheck = _sfCode(
+      () => rust_sf.sfBackPrecheck(busy: _busy, dirty: dirty).toInt(),
+      () => _busy ? 0 : (dirty ? 1 : 2),
+    );
+    if (precheck == 0) return;
     final e = _epoch;
-    if (_dirty &&
-        await showDialog<bool>(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                title: Text(
-                  context
-                      .sharedL10n
-                      .release_core_session_files_view_discard_unsaved_edits,
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: Text(
-                      context
-                          .sharedL10n
-                          .release_core_session_files_view_keep_editing,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    child: Text(
-                      context
-                          .sharedL10n
-                          .release_core_session_files_view_discard_edits,
-                    ),
-                  ),
-                ],
+    var dialogTrue = false;
+    if (precheck == 1) {
+      dialogTrue =
+          await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(
+                context
+                    .sharedL10n
+                    .release_core_session_files_view_discard_unsaved_edits,
               ),
-            ) !=
-            true) {
-      return;
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(
+                    context
+                        .sharedL10n
+                        .release_core_session_files_view_keep_editing,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(
+                    context
+                        .sharedL10n
+                        .release_core_session_files_view_discard_edits,
+                  ),
+                ),
+              ],
+            ),
+          ) ==
+          true;
     }
-    if (!_owns(e)) return;
-    if (_file == null) {
+    final resolution = _sfCode(
+      () => rust_sf
+          .sfBackResolution(
+            dirty: dirty,
+            dialogTrue: dialogTrue,
+            owns: _owns(e),
+            hasFile: _file != null,
+          )
+          .toInt(),
+      () => (dirty && !dialogTrue) || !_owns(e)
+          ? 0
+          : _file == null
+          ? 1
+          : 2,
+    );
+    if (resolution == 0) return;
+    if (resolution == 1) {
       widget.onClose();
       return;
     }
@@ -610,9 +820,22 @@ class _FilesState extends State<SessionFilesView> {
     int depth = 0,
   ]) sync* {
     for (final n in _rows[path] ?? const <WorkspaceEntry>[]) {
-      if (!_showIgnored && n.ignored == true) continue;
+      final code = _sfCode(
+        () => rust_sf
+            .sfVisible(
+              showIgnored: _showIgnored,
+              ignored: n.ignored == null ? 0 : (n.ignored! ? 2 : 1),
+              directory: n.directory,
+              expanded: _expanded.contains(n.path),
+            )
+            .toInt(),
+        () => !_showIgnored && n.ignored == true
+            ? 0
+            : (n.directory && _expanded.contains(n.path) ? 2 : 1),
+      );
+      if (code == 0) continue;
       yield (node: n, depth: depth);
-      if (n.directory && _expanded.contains(n.path)) {
+      if (code == 2) {
         yield* _visible(n.path, depth + 1);
       }
     }
@@ -621,6 +844,15 @@ class _FilesState extends State<SessionFilesView> {
   Widget _tree(WorkspaceTarget t) {
     final visible = _visible(t.fileRoot).toList();
     final flags = (_rows.values.expand((v) => v)).any((n) => n.ignored != null);
+    final chrome = _sfCode(
+      () => rust_sf
+          .sfTreeChrome(hasFlags: flags, visibleEmpty: visible.isEmpty)
+          .toInt(),
+      () =>
+          (flags ? 1 : 0) |
+          (!flags && visible.isNotEmpty ? 2 : 0) |
+          (visible.isEmpty ? 4 : 0),
+    );
     return Column(
       children: [
         ListTile(
@@ -638,7 +870,7 @@ class _FilesState extends State<SessionFilesView> {
             onPressed: _busy ? null : _move,
           ),
         ),
-        if (flags)
+        if (chrome & 1 != 0)
           CheckboxListTile(
             dense: true,
             title: Text(
@@ -647,16 +879,23 @@ class _FilesState extends State<SessionFilesView> {
                   .release_core_session_files_view_show_ignored_files,
             ),
             value: _showIgnored,
-            onChanged: (v) => setState(() => _showIgnored = v ?? false),
+            onChanged: (v) => setState(
+              () => _showIgnored = _sfBool(
+                () => rust_sf.sfShowIgnoredValue(
+                  code: v == null ? 0 : (v ? 2 : 1),
+                ),
+                () => v ?? false,
+              ),
+            ),
           ),
-        if (!flags && visible.isNotEmpty)
+        if (chrome & 2 != 0)
           Text(
             context
                 .sharedL10n
                 .release_core_session_files_view_gateway_does_not_report_ignored_status,
           ),
         Expanded(
-          child: visible.isEmpty
+          child: chrome & 4 != 0
               ? Center(
                   child: Text(
                     context
@@ -670,7 +909,12 @@ class _FilesState extends State<SessionFilesView> {
                     final n = visible[i].node;
                     return Padding(
                       padding: EdgeInsets.only(
-                        left: (visible[i].depth.clamp(0, 6) * 10).toDouble(),
+                        left: _sfCode(
+                          () => rust_sf
+                              .sfDepthPadding(depth: visible[i].depth)
+                              .toInt(),
+                          () => visible[i].depth.clamp(0, 6) * 10,
+                        ).toDouble(),
                       ),
                       child: ListTile(
                         dense: true,
@@ -687,28 +931,50 @@ class _FilesState extends State<SessionFilesView> {
                               child: Text(n.name),
                             ),
                           ),
-                          child: Icon(
-                            n.directory
-                                ? (_expanded.contains(n.path)
-                                      ? Icons.folder_open
-                                      : Icons.folder_outlined)
-                                : Icons.description_outlined,
-                          ),
+                          child: Icon(switch (_sfCode(
+                            () => rust_sf
+                                .sfIcon(
+                                  directory: n.directory,
+                                  expanded: _expanded.contains(n.path),
+                                )
+                                .toInt(),
+                            () => !n.directory
+                                ? 0
+                                : _expanded.contains(n.path)
+                                ? 1
+                                : 2,
+                          )) {
+                            1 => Icons.folder_open,
+                            2 => Icons.folder_outlined,
+                            _ => Icons.description_outlined,
+                          }),
                         ),
                         title: Text(n.name),
-                        subtitle: _changed.contains(n.path)
-                            ? Text(
-                                context
-                                    .sharedL10n
-                                    .release_core_session_files_view_changed,
+                        subtitle: switch (_sfCode(
+                          () => rust_sf
+                              .sfSubtitle(
+                                changed: _changed.contains(n.path),
+                                ignoredTrue: n.ignored == true,
                               )
-                            : n.ignored == true
-                            ? Text(
-                                context
-                                    .sharedL10n
-                                    .release_core_session_files_view_ignored,
-                              )
-                            : null,
+                              .toInt(),
+                          () => _changed.contains(n.path)
+                              ? 1
+                              : n.ignored == true
+                              ? 2
+                              : 0,
+                        )) {
+                          1 => Text(
+                            context
+                                .sharedL10n
+                                .release_core_session_files_view_changed,
+                          ),
+                          2 => Text(
+                            context
+                                .sharedL10n
+                                .release_core_session_files_view_ignored,
+                          ),
+                          _ => null,
+                        },
                         onTap: () => _open(n),
                         trailing: PopupMenuButton<String>(
                           tooltip: context.sharedL10n
@@ -717,11 +983,30 @@ class _FilesState extends State<SessionFilesView> {
                               ),
                           enabled: !_busy,
                           onSelected: (v) {
-                            if (n.owner == _target) {
+                            final popup = _sfCode(
+                              () => rust_sf
+                                  .sfPopup(
+                                    ownerEq: n.owner == _target,
+                                    value: v == 'relative'
+                                        ? 0
+                                        : v == 'attach'
+                                        ? 2
+                                        : 1,
+                                  )
+                                  .toInt(),
+                              () => n.owner != _target
+                                  ? 0
+                                  : v == 'relative'
+                                  ? 1
+                                  : v == 'attach'
+                                  ? 3
+                                  : 2,
+                            );
+                            if (popup != 0) {
                               _reference(
                                 n,
-                                relative: v == 'relative',
-                                copy: v != 'attach',
+                                relative: popup == 1,
+                                copy: popup != 3,
                               );
                             }
                           },
@@ -785,133 +1070,221 @@ class _FilesState extends State<SessionFilesView> {
     );
   }
 
-  Widget _document(WorkspaceDocument file) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      SelectableText(file.entry.relative),
-      if (file.truncated)
-        Text(
-          context
-              .sharedL10n
-              .release_core_session_files_view_preview_truncated_editing_disabled,
-        ),
-      if (_saveNote != null)
-        Text(switch (_saveNote!) {
-          guardedSaveUnavailable =>
-            context.sharedL10n.release_core_guarded_save_unavailable,
-          'Only a file directly in the working directory can be saved.' =>
-            context.sharedL10n.release_core_file_save_direct_only,
-          "Hidden files can't be saved by the gateway." =>
-            context.sharedL10n.release_core_file_save_hidden,
-          _ => context.sharedL10n.release_core_guarded_save_refused,
-        }),
-      Wrap(
-        children: [
-          if (!_editing && !file.binary)
-            TextButton(
-              onPressed: () => setState(() => _showSource = true),
-              child: Text(
-                context.sharedL10n.release_core_session_files_view_select_lines,
+  Widget _document(WorkspaceDocument file) {
+    final actions = _sfCode(
+      () => rust_sf
+          .sfDocActions(
+            editing: _editing,
+            binary: file.binary,
+            editable: file.editable,
+            hasNote: _saveNote != null,
+            busy: _busy,
+            review: _review,
+            dirty: _dirty,
+          )
+          .toInt(),
+      () =>
+          (!_editing && !file.binary ? 1 : 0) |
+          (!_editing && file.editable && _saveNote == null ? 2 : 0) |
+          (_editing ? 4 : 0) |
+          (_editing && !_busy && !_review && _dirty ? 8 : 0) |
+          (_review ? 16 : 0) |
+          (_review && !_busy ? 32 : 0),
+    );
+    final body = _sfCode(
+      () => rust_sf
+          .sfDocBody(
+            hasAudioClient: widget.audioFilesClient != null,
+            isAudio: attachmentIsAudio(file.entry.name.split('.').last),
+            binary: file.binary,
+            showSource: _showSource,
+            editing: _editing,
+            busy: _busy,
+          )
+          .toInt(),
+      () =>
+          (widget.audioFilesClient != null &&
+                  attachmentIsAudio(file.entry.name.split('.').last)
+              ? 0
+              : file.binary
+              ? 1
+              : !_showSource
+              ? 2
+              : 3) +
+          (!_editing || _busy ? 4 : 0),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SelectableText(file.entry.relative),
+        if (file.truncated)
+          Text(
+            context
+                .sharedL10n
+                .release_core_session_files_view_preview_truncated_editing_disabled,
+          ),
+        if (_saveNote != null)
+          Text(switch (_saveNote!) {
+            guardedSaveUnavailable =>
+              context.sharedL10n.release_core_guarded_save_unavailable,
+            'Only a file directly in the working directory can be saved.' =>
+              context.sharedL10n.release_core_file_save_direct_only,
+            "Hidden files can't be saved by the gateway." =>
+              context.sharedL10n.release_core_file_save_hidden,
+            _ => context.sharedL10n.release_core_guarded_save_refused,
+          }),
+        Wrap(
+          children: [
+            if (actions & 1 != 0)
+              TextButton(
+                onPressed: () => setState(() => _showSource = true),
+                child: Text(
+                  context
+                      .sharedL10n
+                      .release_core_session_files_view_select_lines,
+                ),
               ),
-            ),
-          if (!_editing && file.editable && _saveNote == null)
-            TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => setState(() {
-                      _editing = true;
-                      _showSource = true;
-                    }),
-              child: Text(context.sharedL10n.edit),
-            ),
-          if (_editing)
-            TextButton(
-              onPressed: _busy || _review || !_dirty ? null : _save,
-              child: Text(context.sharedL10n.save),
-            ),
-          if (_review)
-            TextButton(
-              onPressed: _busy ? null : _reviewLatest,
-              child: Text(
-                context
-                    .sharedL10n
-                    .release_core_session_files_view_review_gateway_version,
-              ),
-            ),
-          if (!_editing && _showSource && !file.binary)
-            ValueListenableBuilder(
-              valueListenable: _source,
-              builder: (ctx, v, _) => TextButton(
-                onPressed:
-                    _busy || !v.selection.isValid || v.selection.isCollapsed
+            if (actions & 2 != 0)
+              TextButton(
+                onPressed: _busy
                     ? null
-                    : () => _reference(file.entry, lines: true),
+                    : () => setState(() {
+                        _editing = true;
+                        _showSource = true;
+                      }),
+                child: Text(context.sharedL10n.edit),
+              ),
+            if (actions & 4 != 0)
+              TextButton(
+                onPressed: actions & 8 == 0 ? null : _save,
+                child: Text(context.sharedL10n.save),
+              ),
+            if (actions & 16 != 0)
+              TextButton(
+                onPressed: actions & 32 == 0 ? null : _reviewLatest,
                 child: Text(
                   context
                       .sharedL10n
-                      .release_core_session_files_view_attach_selected_lines,
+                      .release_core_session_files_view_review_gateway_version,
                 ),
               ),
-            ),
-        ],
-      ),
-      Expanded(
-        child:
-            widget.audioFilesClient != null &&
-                attachmentIsAudio(file.entry.name.split('.').last)
-            ? _audioDocument(file)
-            : file.binary
-            ? Center(
-                child: Text(
-                  context
-                      .sharedL10n
-                      .release_core_session_files_view_binary_file_no_text_preview,
-                ),
-              )
-            : !_showSource
-            ? MarkdownFilePreview(
-                key: ValueKey(file.entry.path),
-                text: file.text,
-              )
-            : TextField(
-                controller: _source,
-                readOnly: !_editing || _busy,
-                expands: true,
-                minLines: null,
-                maxLines: null,
-                style: const TextStyle(fontFamily: 'monospace'),
-                onChanged: (_) => setState(() {}),
-                textAlignVertical: TextAlignVertical.top,
-                decoration: InputDecoration(
-                  labelText: context
-                      .sharedL10n
-                      .release_core_session_files_view_file_source,
-                  alignLabelWithHint: true,
+            if (!_editing && _showSource && !file.binary)
+              ValueListenableBuilder(
+                valueListenable: _source,
+                builder: (ctx, v, _) => TextButton(
+                  onPressed:
+                      _sfCode(
+                            () => rust_sf
+                                .sfAttachLines(
+                                  editing: _editing,
+                                  showSource: _showSource,
+                                  binary: file.binary,
+                                  busy: _busy,
+                                  valid: v.selection.isValid,
+                                  collapsed: v.selection.isCollapsed,
+                                )
+                                .toInt(),
+                            () => _editing || !_showSource || file.binary
+                                ? 0
+                                : (_busy ||
+                                          !v.selection.isValid ||
+                                          v.selection.isCollapsed
+                                      ? 1
+                                      : 2),
+                          ) !=
+                          2
+                      ? null
+                      : () => _reference(file.entry, lines: true),
+                  child: Text(
+                    context
+                        .sharedL10n
+                        .release_core_session_files_view_attach_selected_lines,
+                  ),
                 ),
               ),
-      ),
-    ],
-  );
+          ],
+        ),
+        Expanded(
+          child: body & 3 == 0
+              ? _audioDocument(file)
+              : body & 3 == 1
+              ? Center(
+                  child: Text(
+                    context
+                        .sharedL10n
+                        .release_core_session_files_view_binary_file_no_text_preview,
+                  ),
+                )
+              : body & 3 == 2
+              ? MarkdownFilePreview(
+                  key: ValueKey(file.entry.path),
+                  text: file.text,
+                )
+              : TextField(
+                  controller: _source,
+                  readOnly: body & 4 != 0,
+                  expands: true,
+                  minLines: null,
+                  maxLines: null,
+                  style: const TextStyle(fontFamily: 'monospace'),
+                  onChanged: (_) => setState(() {}),
+                  textAlignVertical: TextAlignVertical.top,
+                  decoration: InputDecoration(
+                    labelText: context
+                        .sharedL10n
+                        .release_core_session_files_view_file_source,
+                    alignLabelWithHint: true,
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
 
   String? _recordedTurnBaseline() {
     final session = widget.route.storedSessionId;
     final cwd = _target?.canonicalCwd;
-    if (session == null || cwd == null) return null;
-    return gitTurnMemory.baselineFor(
-      ownerId: widget.owner.connectionId,
-      profile: widget.owner.profile,
-      sessionId: session,
-      cwd: cwd,
+    final recorded = session == null || cwd == null
+        ? null
+        : gitTurnMemory.baselineFor(
+            ownerId: widget.owner.connectionId,
+            profile: widget.owner.profile,
+            sessionId: session,
+            cwd: cwd,
+          );
+    final code = _sfCode(
+      () => rust_sf
+          .sfBaseline(
+            hasRecorded: recorded != null,
+            hasWidget: widget.turnBaseline != null,
+          )
+          .toInt(),
+      () => recorded != null ? 0 : (widget.turnBaseline != null ? 1 : 2),
     );
+    return switch (code) {
+      0 => recorded,
+      1 => widget.turnBaseline,
+      _ => null,
+    };
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_git) {
+    final root = _sfCode(
+      () => rust_sf
+          .sfBuildRoot(
+            git: _git,
+            hasTarget: _target != null,
+            hasFile: _file != null,
+          )
+          .toInt(),
+      () => _git ? 0 : (_target == null ? 1 : (_file == null ? 2 : 3)),
+    );
+    if (root == 0) {
       return GitReviewPane(
         owner: widget.owner,
         route: widget.route,
-        turnBaseline: _recordedTurnBaseline() ?? widget.turnBaseline,
+        turnBaseline: _recordedTurnBaseline(),
         initialFile: widget.focusGitFile,
         onHandOff: widget.onHandOff,
         onClose: () {
@@ -922,6 +1295,10 @@ class _FilesState extends State<SessionFilesView> {
     }
     final t = _target;
     final file = _file;
+    final header = _sfCode(
+      () => rust_sf.sfHeader(hasFile: file != null, busy: _busy).toInt(),
+      () => (file == null ? 3 : 0) | (!_busy ? 4 : 0),
+    );
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -936,15 +1313,17 @@ class _FilesState extends State<SessionFilesView> {
                 Row(
                   children: [
                     IconButton(
-                      tooltip: file == null
+                      tooltip: header & 1 != 0
                           ? context
                                 .sharedL10n
                                 .release_core_session_files_view_close_session_files
                           : context
                                 .sharedL10n
                                 .release_core_session_files_view_back_to_tree,
-                      icon: Icon(file == null ? Icons.close : Icons.arrow_back),
-                      onPressed: _busy ? null : _back,
+                      icon: Icon(
+                        header & 1 != 0 ? Icons.close : Icons.arrow_back,
+                      ),
+                      onPressed: header & 4 == 0 ? null : _back,
                     ),
                     Expanded(
                       child: Text(
@@ -953,31 +1332,31 @@ class _FilesState extends State<SessionFilesView> {
                             .release_core_session_files_view_session_files,
                       ),
                     ),
-                    if (file == null)
+                    if (header & 2 != 0)
                       IconButton(
                         key: const Key('open-git-review'),
                         tooltip: context
                             .sharedL10n
                             .release_core_session_files_view_git_review,
                         icon: const Icon(Icons.difference_outlined),
-                        onPressed: _busy
+                        onPressed: header & 4 == 0
                             ? null
                             : () => setState(() => _git = true),
                       ),
-                    if (file == null)
+                    if (header & 2 != 0)
                       IconButton(
                         tooltip: context
                             .sharedL10n
                             .release_core_session_files_view_refresh_tree,
                         icon: const Icon(Icons.refresh),
-                        onPressed: _busy ? null : _reload,
+                        onPressed: header & 4 == 0 ? null : _reload,
                       ),
                   ],
                 ),
                 if (_busy) const LinearProgressIndicator(),
                 if (_message != null) Text(_message!(context.sharedL10n)),
-                if (t != null)
-                  Expanded(child: file == null ? _tree(t) : _document(file)),
+                if (root >= 2)
+                  Expanded(child: root == 2 ? _tree(t!) : _document(file!)),
               ],
             ),
           ),
