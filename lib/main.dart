@@ -59,19 +59,53 @@ import 'nextgen/nextgen_home.dart';
 import 'nextgen/nextgen_l10n.dart';
 import 'nextgen/nextgen_preferences.dart';
 import 'nextgen/theme/nextgen_theme.dart';
+import 'src/rust/api/main_entry.dart' as rust_mn;
+import 'src/rust/frb_generated.dart' show RustLib;
+
+bool _mnBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
+
+int _mnCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    RustLib.init().catchError((Object _) {});
+    return fallback();
+  }
+}
 
 void main([List<String> args = const []]) {
   WidgetsFlutterBinding.ensureInitialized();
   CompletionCuePlayer.instance.useDeviceAudio();
-  if (args.contains(workspacePopoutMarker)) {
+  final entryCode = _mnCode(
+    () => rust_mn.mnEntryCode(
+      popout: args.contains(workspacePopoutMarker),
+      pet: args.contains(petWindowMarker),
+      quickEntry: args.contains(quickEntryMarker),
+    ),
+    () => args.contains(workspacePopoutMarker)
+        ? 0
+        : args.contains(petWindowMarker)
+        ? 1
+        : args.contains(quickEntryMarker)
+        ? 2
+        : 3,
+  );
+  if (entryCode == 0) {
     runWorkspacePopoutChild(args);
     return;
   }
-  if (args.contains(petWindowMarker)) {
+  if (entryCode == 1) {
     unawaited(runPetCompanionChild());
     return;
   }
-  if (args.contains(quickEntryMarker)) {
+  if (entryCode == 2) {
     runQuickEntryChild(args);
     return;
   }
@@ -180,18 +214,25 @@ class _StartupAppState extends State<StartupApp> {
   @override
   Widget build(BuildContext context) {
     final prefs = _prefs;
-    if (prefs != null) {
-      final connManager = _connManager;
-      if (connManager != null) {
+    final connManager = _connManager;
+    final startupCode = _mnCode(
+      () => rust_mn.mnStartupCode(
+        prefsPresent: prefs != null,
+        managerPresent: connManager != null,
+      ),
+      () => prefs == null ? 0 : (connManager != null ? 1 : 2),
+    );
+    if (startupCode != 0) {
+      if (startupCode == 1) {
         return HermesApp(
-          connManager: connManager,
+          connManager: connManager!,
           shareIntents: _shareIntents,
           launchIntents: _launchIntents,
           testNextGenGatewayFactory: widget.testNextGenGatewayFactory,
         );
       }
       return _StartupRecoveryApp(
-        prefs: prefs,
+        prefs: prefs!,
         error: _startupError,
         createConnectionManager: _createConnectionManager,
         onRecovered: (manager) {
@@ -344,10 +385,18 @@ class HermesApp extends StatefulWidget {
 
   static ThemeMode getThemeMode(SharedPreferences prefs) {
     final ng = prefs.getString(NextGenPreferences.themeModeKey);
-    if (ng != null) {
-      return switch (ng) {
-        'light' => ThemeMode.light,
-        'dark' => ThemeMode.dark,
+    final themeCode = _mnCode(
+      () => rust_mn.mnThemeModeCode(
+        hasNextgen: ng != null,
+        isLight: ng == 'light',
+        isDark: ng == 'dark',
+      ),
+      () => ng == null ? 0 : (ng == 'light' ? 1 : (ng == 'dark' ? 2 : 3)),
+    );
+    if (themeCode != 0) {
+      return switch (themeCode) {
+        1 => ThemeMode.light,
+        2 => ThemeMode.dark,
         _ => ThemeMode.system,
       };
     }
@@ -427,7 +476,13 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     _mobilePush = widget.mobilePush ?? MobilePushService.shared;
     _notificationHandler = _handleNotificationResponse;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    _background = lifecycle != null && lifecycle != AppLifecycleState.resumed;
+    _background = _mnBool(
+      () => rust_mn.mnBackgroundInitial(
+        lifecyclePresent: lifecycle != null,
+        resumed: lifecycle == AppLifecycleState.resumed,
+      ),
+      () => lifecycle != null && lifecycle != AppLifecycleState.resumed,
+    );
     _keepAlive.onPolicyChanged(false);
     _turnApplicationController.setLifecycle(
       background: _background,
@@ -453,9 +508,15 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     _keepAwake = KeepAwakeController(
       adapter: const MethodChannelKeepAwakeAdapter(),
       store: KeepAwakePolicyStore(widget.connManager.prefs),
-      background:
-          lifecycle == AppLifecycleState.paused ||
-          lifecycle == AppLifecycleState.detached,
+      background: _mnBool(
+        () => rust_mn.mnKeepAwakeBackground(
+          paused: lifecycle == AppLifecycleState.paused,
+          detached: lifecycle == AppLifecycleState.detached,
+        ),
+        () =>
+            lifecycle == AppLifecycleState.paused ||
+            lifecycle == AppLifecycleState.detached,
+      ),
     )..setWorking(_hasActiveTurn);
     _shortcutsStore = ShortcutsStore(widget.connManager.prefs);
     if (isDesktopOs) {
@@ -498,10 +559,18 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       // After the handler is set: a connector tap that cold-started Ares.
       unawaited(ConnectorPush.instance.initialize().catchError((Object _) {}));
       final initial = await _notifications.takeInitialNotificationResponse();
-      if (initial != null &&
-          mounted &&
-          initialGeneration == _notificationGeneration) {
-        _notificationHandler(initial);
+      if (_mnBool(
+        () => rust_mn.mnInitialDispatch(
+          present: initial != null,
+          mounted: mounted,
+          generationSame: initialGeneration == _notificationGeneration,
+        ),
+        () =>
+            initial != null &&
+            mounted &&
+            initialGeneration == _notificationGeneration,
+      )) {
+        _notificationHandler(initial!);
       }
     });
   }
@@ -510,7 +579,13 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     try {
       await (widget.loadBackgroundPolicy?.call() ??
           BackgroundWorkPrefsStore.load());
-      if (!mounted || _closingTurnOwner) return;
+      if (_mnBool(
+        () =>
+            rust_mn.mnPolicyAbort(mounted: mounted, closing: _closingTurnOwner),
+        () => !mounted || _closingTurnOwner,
+      )) {
+        return;
+      }
       _confirmedBackgroundPolicy = BackgroundWorkPrefsStore.confirmedEnabled;
       _onBackgroundWorkPolicyChanged();
     } catch (_) {
@@ -518,31 +593,91 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     }
   }
 
-  bool get _hasActiveTurn =>
-      _turnApplicationController.hasActiveTurn || nextGenTurnActive.value;
+  bool get _hasActiveTurn {
+    final ownerActive = _turnApplicationController.hasActiveTurn;
+    final nextgenActive = ownerActive ? false : nextGenTurnActive.value;
+    return _mnBool(
+      () => rust_mn.mnHasActiveTurn(
+        ownerActive: ownerActive,
+        nextgenActive: nextgenActive,
+      ),
+      () => ownerActive || nextgenActive,
+    );
+  }
 
-  bool get _protectBackgroundWork =>
-      _confirmedBackgroundPolicy == true &&
-      !BackgroundWorkPrefsStore.pendingChoice.value &&
-      backgroundWorkEnabled.value;
+  bool get _protectBackgroundWork {
+    final confirmed = _confirmedBackgroundPolicy == true;
+    final pending = confirmed
+        ? BackgroundWorkPrefsStore.pendingChoice.value
+        : false;
+    final enabled = confirmed && !pending ? backgroundWorkEnabled.value : false;
+    return _mnBool(
+      () => rust_mn.mnProtectBackground(
+        confirmed: confirmed,
+        pendingChoice: pending,
+        enabled: enabled,
+      ),
+      () => confirmed && !pending && enabled,
+    );
+  }
 
   Future<void> _initializeForegroundNotifications() async {
     await _notifications.ensureInitialized(refreshPermission: false);
-    if (!mounted || _closingTurnOwner || _background) return;
+    if (_mnBool(
+      () => rust_mn.mnForegroundAbort(
+        mounted: mounted,
+        closing: _closingTurnOwner,
+        background: _background,
+      ),
+      () => !mounted || _closingTurnOwner || _background,
+    )) {
+      return;
+    }
     await _notifications.ensureInitialized(
       requestPermission: true,
       refreshPermission: false,
     );
-    if (!mounted || _closingTurnOwner || _background) return;
+    if (_mnBool(
+      () => rust_mn.mnForegroundAbort(
+        mounted: mounted,
+        closing: _closingTurnOwner,
+        background: _background,
+      ),
+      () => !mounted || _closingTurnOwner || _background,
+    )) {
+      return;
+    }
     await _notifications.refreshAuthorization();
-    if (!mounted || _closingTurnOwner) return;
+    if (_mnBool(
+      () => rust_mn.mnPolicyAbort(mounted: mounted, closing: _closingTurnOwner),
+      () => !mounted || _closingTurnOwner,
+    )) {
+      return;
+    }
     _ongoingSignature = null;
     _syncOngoingChats();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    final lifecycleCode = _mnCode(
+      () => rust_mn.mnLifecycleCode(
+        resumed: state == AppLifecycleState.resumed,
+        inactive: state == AppLifecycleState.inactive,
+        paused: state == AppLifecycleState.paused,
+        hidden: state == AppLifecycleState.hidden,
+        detached: state == AppLifecycleState.detached,
+      ),
+      () => state == AppLifecycleState.resumed
+          ? 0
+          : (state == AppLifecycleState.inactive ||
+                state == AppLifecycleState.paused ||
+                state == AppLifecycleState.hidden ||
+                state == AppLifecycleState.detached)
+          ? 1
+          : 2,
+    );
+    if (lifecycleCode == 0) {
       _background = false;
       unawaited(AndroidUserCaStore.load());
       _restoreNormalSessions();
@@ -552,10 +687,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         _onMobilePushChanged();
         _resumeNormalNotificationResponses();
       }
-    } else if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached) {
+    } else if (lifecycleCode == 1) {
       _background = true;
     }
     _turnApplicationController.setLifecycle(
@@ -564,12 +696,19 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     );
     _syncOngoingChats();
     _keepAlive.onAppLifecycleState(state, hasActiveTurn: _hasActiveTurn);
-    if (state == AppLifecycleState.resumed) {
+    if (lifecycleCode == 0) {
       _keepAwake?.setBackground(false);
       // A server-push notification tap resumes the activity: route it.
       unawaited(ConnectorPush.instance.initialize().catchError((Object _) {}));
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached) {
+    } else if (_mnBool(
+      () => rust_mn.mnKeepAwakeBackground(
+        paused: state == AppLifecycleState.paused,
+        detached: state == AppLifecycleState.detached,
+      ),
+      () =>
+          state == AppLifecycleState.paused ||
+          state == AppLifecycleState.detached,
+    )) {
       _keepAwake?.setBackground(true);
     }
   }
@@ -586,13 +725,36 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
 
   void _flushNotificationNotice() {
     final text = _pendingNotificationNotice;
-    if (text == null || !mounted || _closingTurnOwner) return;
-    if (_background || !_rootFrameReady) return;
+    if (_mnBool(
+      () => rust_mn.mnNoticeAbort(
+        textPresent: text != null,
+        mounted: mounted,
+        closing: _closingTurnOwner,
+      ),
+      () => text == null || !mounted || _closingTurnOwner,
+    )) {
+      return;
+    }
+    if (_mnBool(
+      () => rust_mn.mnDeferForeground(
+        background: _background,
+        rootReady: _rootFrameReady,
+      ),
+      () => _background || !_rootFrameReady,
+    )) {
+      return;
+    }
     final context = _navigatorKey.currentContext;
     final messenger = context == null
         ? null
         : ScaffoldMessenger.maybeOf(context);
-    if (context == null || messenger == null) {
+    if (_mnBool(
+      () => rust_mn.mnNoticeNeedsFrame(
+        contextPresent: context != null,
+        messengerPresent: messenger != null,
+      ),
+      () => context == null || messenger == null,
+    )) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (identical(_pendingNotificationNotice, text)) {
           _flushNotificationNotice();
@@ -601,7 +763,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       return;
     }
     _pendingNotificationNotice = null;
-    messenger.showSnackBar(SnackBar(content: Text(text(context.l10n))));
+    messenger!.showSnackBar(SnackBar(content: Text(text!(context!.l10n))));
   }
 
   void _pruneApprovalActions() {
@@ -631,7 +793,14 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     _pruneApprovalActions();
     final connections = widget.connManager.getConnections();
     for (final connection in connections) {
-      if (DesktopGatewayClient.endpointDigestFor(connection) == null) continue;
+      final digestPresent =
+          DesktopGatewayClient.endpointDigestFor(connection) != null;
+      if (_mnBool(
+        () => rust_mn.mnRestoreSkip(digestPresent: digestPresent),
+        () => !digestPresent,
+      )) {
+        continue;
+      }
       try {
         final session = _turnApplicationController.normalSessionFor(connection);
         unawaited(session.ready.catchError((Object _) {}));
@@ -692,7 +861,12 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
           activity.status,
         ],
     ]);
-    if (signature == _ongoingSignature) return;
+    if (_mnBool(
+      () => rust_mn.mnSignatureUnchanged(same: signature == _ongoingSignature),
+      () => signature == _ongoingSignature,
+    )) {
+      return;
+    }
     _ongoingSignature = signature;
     _ongoingWrites = _ongoingWrites
         .then((_) async {
@@ -702,12 +876,21 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
               .toList();
           final desired = <String>{};
           var failed = false;
-          for (final activity in current.where(
-            (_) =>
-                _background &&
-                _protectBackgroundWork &&
-                notificationPrefs.value.enabled,
-          )) {
+          for (final activity in current.where((_) {
+            final background = _background;
+            final protect = background ? _protectBackgroundWork : false;
+            final enabled = background && protect
+                ? notificationPrefs.value.enabled
+                : false;
+            return _mnBool(
+              () => rust_mn.mnOngoingGate(
+                background: background,
+                protect: protect,
+                enabled: enabled,
+              ),
+              () => background && protect && enabled,
+            );
+          })) {
             if (_closingTurnOwner) break;
             final key = jsonEncode([
               activity.connectionId,
@@ -732,7 +915,13 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
           for (final stale in _ongoingChats.difference(desired)) {
             if (!await _cancelTrackedOngoingChat(stale)) failed = true;
           }
-          if (failed && _ongoingSignature == signature) {
+          if (_mnBool(
+            () => rust_mn.mnOngoingReset(
+              failed: failed,
+              signatureSame: _ongoingSignature == signature,
+            ),
+            () => failed && _ongoingSignature == signature,
+          )) {
             _ongoingSignature = null;
           }
         })
@@ -756,24 +945,60 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
   }
 
   void _onMobilePushChanged() {
-    if (!_rootFrameReady || !mounted || _closingTurnOwner) return;
+    if (_mnBool(
+      () => rust_mn.mnPushAbort(
+        rootReady: _rootFrameReady,
+        mounted: mounted,
+        closing: _closingTurnOwner,
+      ),
+      () => !_rootFrameReady || !mounted || _closingTurnOwner,
+    )) {
+      return;
+    }
     final signature = jsonEncode([
       _mobilePush.connectionId,
       _mobilePush.events,
     ]);
-    if (_pushHintsSignature != signature) {
+    if (_mnBool(
+      () => rust_mn.mnSignatureChanged(same: _pushHintsSignature == signature),
+      () => _pushHintsSignature != signature,
+    )) {
       _pushHintsSignature = signature;
       final connection = _connectionById(_mobilePush.connectionId);
-      if (connection != null && _mobilePush.active) {
-        final normal = _turnApplicationController.normalSessionFor(connection);
+      if (_mnBool(
+        () => rust_mn.mnPushBump(
+          routing: connection != null,
+          hasPendingTap: _mobilePush.active,
+        ),
+        () => connection != null && _mobilePush.active,
+      )) {
+        final normal = _turnApplicationController.normalSessionFor(connection!);
         unawaited(
           normal.ready
               .then<void>((_) {
-                if (!mounted ||
-                    _closingTurnOwner ||
-                    _pushHintsSignature != signature ||
-                    !_mobilePush.active ||
-                    !_connectionIsCurrent(connection)) {
+                final readyMounted = mounted;
+                final readyClosing = _closingTurnOwner;
+                final readySame = _pushHintsSignature == signature;
+                final readyActive = _mobilePush.active;
+                final readyCurrent =
+                    readyMounted && !readyClosing && readySame && readyActive
+                    ? _connectionIsCurrent(connection)
+                    : false;
+                if (_mnBool(
+                  () => rust_mn.mnPushReadyAbort(
+                    mounted: readyMounted,
+                    closing: readyClosing,
+                    signatureSame: readySame,
+                    active: readyActive,
+                    current: readyCurrent,
+                  ),
+                  () =>
+                      !readyMounted ||
+                      readyClosing ||
+                      !readySame ||
+                      !readyActive ||
+                      !readyCurrent,
+                )) {
                   return;
                 }
                 for (final event in _mobilePush.events) {
@@ -786,7 +1011,15 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       }
     }
     if (_background) return;
-    if (_pushRouting && _mobilePush.hasPendingTap) ++_notificationGeneration;
+    if (_mnBool(
+      () => rust_mn.mnPushBump(
+        routing: _pushRouting,
+        hasPendingTap: _mobilePush.hasPendingTap,
+      ),
+      () => _pushRouting && _mobilePush.hasPendingTap,
+    )) {
+      ++_notificationGeneration;
+    }
     _pushDirty = true;
     if (_pushRouting) return;
     unawaited(_drainPushRoutes());
@@ -795,12 +1028,35 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
   Future<void> _drainPushRoutes() async {
     _pushRouting = true;
     try {
-      while (_pushDirty && mounted && !_closingTurnOwner && !_background) {
+      while (_mnBool(
+        () => rust_mn.mnDrainLoop(
+          dirty: _pushDirty,
+          mounted: mounted,
+          closing: _closingTurnOwner,
+          background: _background,
+        ),
+        () => _pushDirty && mounted && !_closingTurnOwner && !_background,
+      )) {
         _pushDirty = false;
         final generation = _notificationGeneration;
         final route = await _mobilePush.takePendingNotificationRoute();
-        if (!mounted || _closingTurnOwner) return;
-        if (generation != _notificationGeneration) continue;
+        if (_mnBool(
+          () => rust_mn.mnPolicyAbort(
+            mounted: mounted,
+            closing: _closingTurnOwner,
+          ),
+          () => !mounted || _closingTurnOwner,
+        )) {
+          return;
+        }
+        if (_mnBool(
+          () => rust_mn.mnGenerationStale(
+            same: generation == _notificationGeneration,
+          ),
+          () => generation != _notificationGeneration,
+        )) {
+          continue;
+        }
         if (route == null) continue;
         await _openNotificationSession(
           route.connection,
@@ -812,7 +1068,15 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       // Optional native push failure must not break normal notification taps.
     } finally {
       _pushRouting = false;
-      if (_pushDirty && mounted && !_closingTurnOwner && !_background) {
+      if (_mnBool(
+        () => rust_mn.mnDrainLoop(
+          dirty: _pushDirty,
+          mounted: mounted,
+          closing: _closingTurnOwner,
+          background: _background,
+        ),
+        () => _pushDirty && mounted && !_closingTurnOwner && !_background,
+      )) {
         _onMobilePushChanged();
       }
     }
@@ -820,17 +1084,34 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
 
   bool _connectionIsCurrent(SavedConnection connection) {
     final current = _connectionById(connection.id);
-    if (current == null) return false;
-    if (MobilePushService.binding(current) ==
-        MobilePushService.binding(connection)) {
-      return true;
-    }
-    if (!supportsServerProfileSwitching(current) ||
-        !supportsServerProfileSwitching(connection)) {
-      return false;
-    }
+    final bindingSame = current == null
+        ? false
+        : MobilePushService.binding(current) ==
+              MobilePushService.binding(connection);
+    final supportsCurrent = current == null || bindingSame
+        ? false
+        : supportsServerProfileSwitching(current);
+    final supportsOrigin = current == null || bindingSame || !supportsCurrent
+        ? false
+        : supportsServerProfileSwitching(connection);
+    final connectionCode = _mnCode(
+      () => rust_mn.mnConnectionCode(
+        currentPresent: current != null,
+        bindingSame: bindingSame,
+        supportsCurrent: supportsCurrent,
+        supportsOrigin: supportsOrigin,
+      ),
+      () => current == null
+          ? 0
+          : bindingSame
+          ? 1
+          : (!supportsCurrent || !supportsOrigin)
+          ? 0
+          : 2,
+    );
+    if (connectionCode != 2) return connectionCode == 1;
     final originProfile = normalizeServerProfile(connection.gatewayProfile);
-    final projected = current.copyWith(
+    final projected = current!.copyWith(
       gatewayProfile: originProfile,
       clearGatewayProfile: originProfile == null,
     );
@@ -842,29 +1123,49 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     SavedConnection saved,
     NotificationRoute route,
   ) {
-    final SavedConnection candidate;
-    if (route.hasOriginProfile) {
-      final targetProfile = normalizeServerProfile(route.originProfile);
-      final savedProfile = normalizeServerProfile(saved.gatewayProfile);
-      if (targetProfile == savedProfile) {
-        candidate = saved;
-      } else if (supportsServerProfileSwitching(saved)) {
-        candidate = saved.copyWith(
-          gatewayProfile: targetProfile,
-          clearGatewayProfile: targetProfile == null,
-        );
-      } else {
-        return null;
-      }
-    } else {
-      candidate = saved;
-    }
-    if (route.hasProvenance &&
-        !NotificationApprovalAuthority.matchesOrigin(
-          candidate,
-          route.approvalAccount,
-          route.approvalMutation,
-        )) {
+    final targetProfile = route.hasOriginProfile
+        ? normalizeServerProfile(route.originProfile)
+        : null;
+    final savedProfile = route.hasOriginProfile
+        ? normalizeServerProfile(saved.gatewayProfile)
+        : null;
+    final profileSame = targetProfile == savedProfile;
+    final supports = route.hasOriginProfile && !profileSame
+        ? supportsServerProfileSwitching(saved)
+        : false;
+    final originCode = _mnCode(
+      () => rust_mn.mnOriginCode(
+        hasOrigin: route.hasOriginProfile,
+        profileSame: profileSame,
+        supports: supports,
+      ),
+      () => !route.hasOriginProfile || profileSame
+          ? 0
+          : supports
+          ? 1
+          : 2,
+    );
+    if (originCode == 2) return null;
+    final candidate = originCode == 1
+        ? saved.copyWith(
+            gatewayProfile: targetProfile,
+            clearGatewayProfile: targetProfile == null,
+          )
+        : saved;
+    final matches = route.hasProvenance
+        ? NotificationApprovalAuthority.matchesOrigin(
+            candidate,
+            route.approvalAccount,
+            route.approvalMutation,
+          )
+        : true;
+    if (_mnBool(
+      () => rust_mn.mnProvenanceRefused(
+        hasProvenance: route.hasProvenance,
+        matches: matches,
+      ),
+      () => route.hasProvenance && !matches,
+    )) {
       return null;
     }
     return candidate;
@@ -875,7 +1176,16 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     SavedConnection connection,
     NotificationApprovalAuthority authority,
   ) {
-    if (!mounted || _closingTurnOwner || !authority.isCurrent) return;
+    if (_mnBool(
+      () => rust_mn.mnDispatchAbort(
+        mounted: mounted,
+        closing: _closingTurnOwner,
+        authorityCurrent: authority.isCurrent,
+      ),
+      () => !mounted || _closingTurnOwner || !authority.isCurrent,
+    )) {
+      return;
+    }
     if (routeNotificationAnswerToNextGen(
       connectionId: connection.id,
       profile: connection.gatewayProfile,
@@ -914,7 +1224,13 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         );
       }
 
-      if (_background || !_rootFrameReady) {
+      if (_mnBool(
+        () => rust_mn.mnDeferForeground(
+          background: _background,
+          rootReady: _rootFrameReady,
+        ),
+        () => _background || !_rootFrameReady,
+      )) {
         _pendingNormalResponse = open;
       } else {
         open();
@@ -947,11 +1263,23 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         accountBinding: route.approvalAccount,
         originMutation: route.approvalMutation,
         owner: Object(),
-        ownerIsCurrent: () =>
-            mounted &&
-            !_closingTurnOwner &&
-            identical(widget.connManager, manager) &&
-            _connectionIsCurrent(connection),
+        ownerIsCurrent: () {
+          final ownerMounted = mounted;
+          final ownerClosing = _closingTurnOwner;
+          final managerSame = identical(widget.connManager, manager);
+          final ownerCurrent = ownerMounted && !ownerClosing && managerSame
+              ? _connectionIsCurrent(connection)
+              : false;
+          return _mnBool(
+            () => rust_mn.mnOwnerCurrent(
+              mounted: ownerMounted,
+              closing: ownerClosing,
+              managerSame: managerSame,
+              current: ownerCurrent,
+            ),
+            () => ownerMounted && !ownerClosing && managerSame && ownerCurrent,
+          );
+        },
         refresh: () async {
           await manager.prefs.reload();
           await manager.refreshConnectionCredentials(connection.id);
@@ -962,13 +1290,30 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         // Reject untrusted/legacy approval actions without proof.
         return;
       }
-      if (_background || !_rootFrameReady) {
-        final duplicate = _pendingApprovalResponses.any(
-          (entry) =>
-              entry.route.sessionId == route.sessionId &&
-              entry.route.requestId == route.requestId &&
-              entry.authority.sameCapture(authority),
-        );
+      if (_mnBool(
+        () => rust_mn.mnDeferForeground(
+          background: _background,
+          rootReady: _rootFrameReady,
+        ),
+        () => _background || !_rootFrameReady,
+      )) {
+        final duplicate = _pendingApprovalResponses.any((entry) {
+          final sessionSame = entry.route.sessionId == route.sessionId;
+          final requestSame = sessionSame
+              ? entry.route.requestId == route.requestId
+              : false;
+          final captureSame = sessionSame && requestSame
+              ? entry.authority.sameCapture(authority)
+              : false;
+          return _mnBool(
+            () => rust_mn.mnDuplicateApproval(
+              sessionSame: sessionSame,
+              requestSame: requestSame,
+              captureSame: captureSame,
+            ),
+            () => sessionSame && requestSame && captureSame,
+          );
+        });
         if (!duplicate) {
           _pendingApprovalResponses.add((
             route: route,
@@ -983,26 +1328,54 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     }
 
     void openTap() {
-      if (!mounted ||
-          _closingTurnOwner ||
-          ConnectionMutationBarrier.isPending(connection.id) ||
-          !_connectionIsCurrent(connection)) {
+      final openMounted = mounted;
+      final openClosing = _closingTurnOwner;
+      final openPending = openMounted && !openClosing
+          ? ConnectionMutationBarrier.isPending(connection.id)
+          : false;
+      final openCurrent = openMounted && !openClosing && !openPending
+          ? _connectionIsCurrent(connection)
+          : false;
+      if (_mnBool(
+        () => rust_mn.mnOpenAbort(
+          mounted: openMounted,
+          closing: openClosing,
+          pending: openPending,
+          current: openCurrent,
+        ),
+        () => !openMounted || openClosing || openPending || !openCurrent,
+      )) {
         return;
       }
-      if (!routeNotificationToNextGen(
-            connection.id,
-            route.sessionId,
-            profile: connection.gatewayProfile,
-            hasProfile: route.hasOriginProfile || route.hasProvenance,
-            accountBinding: route.approvalAccount,
-            originMutation: route.approvalMutation,
-          ) &&
-          (route.sessionId == null || route.sessionId!.isEmpty)) {
+      final routed = routeNotificationToNextGen(
+        connection.id,
+        route.sessionId,
+        profile: connection.gatewayProfile,
+        hasProfile: route.hasOriginProfile || route.hasProvenance,
+        accountBinding: route.approvalAccount,
+        originMutation: route.approvalMutation,
+      );
+      final sessionPresent = route.sessionId != null;
+      final sessionEmpty = sessionPresent ? route.sessionId!.isEmpty : false;
+      if (_mnBool(
+        () => rust_mn.mnOpenFallback(
+          routed: routed,
+          sessionPresent: sessionPresent,
+          sessionEmpty: sessionEmpty,
+        ),
+        () => !routed && (!sessionPresent || sessionEmpty),
+      )) {
         nextGenConnectionRequest.value = connection.id;
       }
     }
 
-    if (_background || !_rootFrameReady) {
+    if (_mnBool(
+      () => rust_mn.mnDeferForeground(
+        background: _background,
+        rootReady: _rootFrameReady,
+      ),
+      () => _background || !_rootFrameReady,
+    )) {
       _pendingNormalResponse = openTap;
     } else {
       openTap();
@@ -1010,7 +1383,15 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
   }
 
   SavedConnection? _connectionById(String? id) {
-    if (id == null || id.isEmpty) return null;
+    if (_mnBool(
+      () => rust_mn.mnIdMissing(
+        idPresent: id != null,
+        idEmpty: id?.isEmpty ?? false,
+      ),
+      () => id == null || id.isEmpty,
+    )) {
+      return null;
+    }
     return widget.connManager
         .getConnections()
         .where((connection) => connection.id == id)
@@ -1031,10 +1412,23 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     MobilePushRoute? pushRoute,
     WindowsToastTarget? windowsTarget,
   }) async {
-    if (!mounted ||
-        _closingTurnOwner ||
-        ConnectionMutationBarrier.isPending(connection.id) ||
-        !_connectionIsCurrent(connection)) {
+    final openMounted = mounted;
+    final openClosing = _closingTurnOwner;
+    final openPending = openMounted && !openClosing
+        ? ConnectionMutationBarrier.isPending(connection.id)
+        : false;
+    final openCurrent = openMounted && !openClosing && !openPending
+        ? _connectionIsCurrent(connection)
+        : false;
+    if (_mnBool(
+      () => rust_mn.mnOpenAbort(
+        mounted: openMounted,
+        closing: openClosing,
+        pending: openPending,
+        current: openCurrent,
+      ),
+      () => !openMounted || openClosing || openPending || !openCurrent,
+    )) {
       return;
     }
     if (routeNotificationToNextGen(
@@ -1046,7 +1440,13 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     )) {
       return;
     }
-    if (pushRoute == null && windowsTarget == null) {
+    if (_mnBool(
+      () => rust_mn.mnSessionFallback(
+        pushPresent: pushRoute != null,
+        windowsPresent: windowsTarget != null,
+      ),
+      () => pushRoute == null && windowsTarget == null,
+    )) {
       nextGenConnectionRequest.value = connection.id;
     }
   }
@@ -1226,7 +1626,10 @@ class HermesHeader extends StatelessWidget {
               letterSpacing: 6,
             ),
           ),
-          if (subtitle != null) ...[
+          if (_mnBool(
+            () => rust_mn.mnSubtitleShown(present: subtitle != null),
+            () => subtitle != null,
+          )) ...[
             const SizedBox(height: 4),
             Text(
               subtitle!,

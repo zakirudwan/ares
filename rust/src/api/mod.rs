@@ -101,6 +101,7 @@ pub mod legacy_lcm;
 pub mod link_plugin;
 pub mod local_pins;
 pub mod locale;
+pub mod main_entry;
 pub mod main_model_route;
 pub mod main_page;
 pub mod managed_ssh;
