@@ -1246,6 +1246,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     // The gateway refuses to stop a screen a person is driving unless told
     // to (methods_display.py); say so before asking.
     final humanHeld = _display?.lease.isAgent == false;
+    final stopRefused = context.sharedL10n.ng_bots_stop_refused;
     final confirmed = await _confirm(
       title: context.sharedL10n.ng_bots_stop_title(profile),
       message: humanHeld
@@ -1273,7 +1274,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         _cancelThumbnail();
         setState(() => _display = status);
       },
-      failure: context.sharedL10n.ng_bots_stop_refused,
+      failure: stopRefused,
     );
   }
 
@@ -1282,6 +1283,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
   /// lease goes back.
   Future<void> _takeOverScreen() async {
     final l10n = context.sharedL10n;
+    final navigator = Navigator.of(context);
     final target = _target;
     final profile = _screenProfile;
     if (target == null || profile == null || _session != null) return;
@@ -1319,7 +1321,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         _screenBusy = false;
         _display = _display?.copyWith(lease: session!.lease);
       });
-      await Navigator.of(context).push(
+      await navigator.push(
         MaterialPageRoute<void>(
           builder: (_) =>
               BotDesktopViewerPage(session: session!, botName: profile),
