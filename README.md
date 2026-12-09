@@ -370,7 +370,7 @@ See [4.0.0 release notes](docs/releases/4.0.0.md).
   Dart original as fallback and a 50 MP decoded-pixel cap checked before
   allocation. Animated PNG/WebP keep their frames.
 
-## What's new in upstream v5.1.0
+## What's new in v5.1.0
 
 - **NextGen everywhere.** Classic mode has been removed; stay on 5.0.6 if you
   still need it.
