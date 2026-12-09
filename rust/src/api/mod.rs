@@ -170,3 +170,4 @@ pub mod desktop_gateway;
 pub mod connection_manager;
 pub mod gateway_turn;
 pub mod bots_screen;
+pub mod kanban_board_screen;
