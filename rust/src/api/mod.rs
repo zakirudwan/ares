@@ -169,3 +169,4 @@ pub mod cert_model;
 pub mod desktop_gateway;
 pub mod connection_manager;
 pub mod gateway_turn;
+pub mod bots_screen;

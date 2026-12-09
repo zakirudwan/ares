@@ -24,6 +24,7 @@ import 'api/barge_desktop_background.dart';
 import 'api/barge_echo.dart';
 import 'api/bool_prefs.dart';
 import 'api/bot_sections.dart';
+import 'api/bots_screen.dart';
 import 'api/bundle_registry.dart';
 import 'api/ca_pdf.dart';
 import 'api/canonical.dart';

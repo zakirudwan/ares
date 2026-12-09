@@ -17,6 +17,39 @@ import '../../nextgen/data/nextgen_gateway.dart';
 import '../../nextgen/ui/chat_view.dart';
 import '../../nextgen/ui/nextgen_scope.dart';
 import 'bot_profile_forms.dart';
+import '../../src/rust/api/bots_screen.dart' as rust_bots;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustBotsInitStarted = false;
+
+/// Bots-screen decisions live in Rust (`rust/src/api/bots_screen.rs`); any
+/// native failure falls back to the Dart original. The fallback is lazy so
+/// it never runs when Rust answers, and it is the original expression,
+/// never this wrapper.
+bool _bsBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustBotsFailure();
+    return fallback();
+  }
+}
+
+int _bsCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustBotsFailure();
+    return fallback();
+  }
+}
+
+void _noteRustBotsFailure() {
+  if (!_rustBotsInitStarted) {
+    _rustBotsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Native Bot Mode workspace (`F11`): the bot roster, canonical bot chats,
 /// per-bot routines, multi-bot rooms and the Bot Desktop (status, start/stop,
@@ -183,9 +216,17 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // In the background the user can neither see nor drive the screen.
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached) {
+    if (_bsBool(
+      () => rust_bots.bsLifecycleEnd(
+        paused: state == AppLifecycleState.paused,
+        hidden: state == AppLifecycleState.hidden,
+        detached: state == AppLifecycleState.detached,
+      ),
+      () =>
+          state == AppLifecycleState.paused ||
+          state == AppLifecycleState.hidden ||
+          state == AppLifecycleState.detached,
+    )) {
       unawaited(_endSession(BotDesktopClose.background));
     }
   }
@@ -306,14 +347,43 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
   /// its target (and its bot) before the first await and checks again after
   /// each one, so a late reply is dropped instead of landing on whatever is
   /// selected now.
-  bool _owns(WorkspaceTarget target) =>
-      mounted && identical(target, _target) && target.isCurrent;
+  bool _owns(WorkspaceTarget target) => _bsBool(
+    () => rust_bots.bsOwnsGate(
+      mounted: mounted,
+      identicalTarget: identical(target, _target),
+      isCurrent: target.isCurrent,
+      profileEqual: true,
+    ),
+    () => mounted && identical(target, _target) && target.isCurrent,
+  );
 
-  bool _ownsScreen(WorkspaceTarget target, String bot) =>
-      _owns(target) && _screenProfile == bot;
+  bool _ownsScreen(WorkspaceTarget target, String bot) => _bsBool(
+    () => rust_bots.bsOwnsGate(
+      mounted: mounted,
+      identicalTarget: identical(target, _target),
+      isCurrent: target.isCurrent,
+      profileEqual: _screenProfile == bot,
+    ),
+    () =>
+        mounted &&
+        identical(target, _target) &&
+        target.isCurrent &&
+        _screenProfile == bot,
+  );
 
-  bool _ownsRoutines(WorkspaceTarget target, String bot) =>
-      _owns(target) && _routinesProfile == bot;
+  bool _ownsRoutines(WorkspaceTarget target, String bot) => _bsBool(
+    () => rust_bots.bsOwnsGate(
+      mounted: mounted,
+      identicalTarget: identical(target, _target),
+      isCurrent: target.isCurrent,
+      profileEqual: _routinesProfile == bot,
+    ),
+    () =>
+        mounted &&
+        identical(target, _target) &&
+        target.isCurrent &&
+        _routinesProfile == bot,
+  );
 
   /// Reads the stored pictures of the bots that have one (Desktop's
   /// `pullServerAvatars`), one at a time, on [target] only.
@@ -592,8 +662,18 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
 
   void _moveSection(String id, int delta) {
     final from = _sections.indexWhere((s) => s.id == id);
-    final to = from + delta;
-    if (from < 0 || to < 0 || to >= _sections.length) return;
+    final to = _bsCode(
+      () => rust_bots.bsMoveSectionTarget(
+        from: from,
+        delta: delta,
+        len: _sections.length,
+      ),
+      () {
+        final raw = from + delta;
+        return from < 0 || raw < 0 || raw >= _sections.length ? -1 : raw;
+      },
+    );
+    if (to < 0) return;
     setState(() {
       final next = [..._sections];
       next.insert(to, next.removeAt(from));
@@ -693,9 +773,24 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         ],
       ),
     );
-    if (choice == null || !_owns(target)) return;
-    if (choice == fresh) return _newSection(bot);
-    await _fileBots(target, [bot], choice == none ? null : choice);
+    final movePlan = _bsCode(
+      () => rust_bots.bsMoveToChoice(
+        choiceNull: choice == null,
+        owns: _owns(target),
+        isFresh: choice == fresh,
+        isNone: choice == none,
+      ),
+      () => choice == null || !_owns(target)
+          ? 0
+          : choice == fresh
+          ? 1
+          : choice == none
+          ? 2
+          : 3,
+    );
+    if (movePlan == 0) return;
+    if (movePlan == 1) return _newSection(bot);
+    await _fileBots(target, [bot], movePlan == 2 ? null : choice);
   }
 
   // ── Edit Profile ──────────────────────────────────────────────────────
@@ -740,7 +835,18 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     final failed = <String>[];
     var modelKept = false;
     try {
-      if (edit.look != null || edit.lookRemove.isNotEmpty) {
+      final saveSteps = _bsCode(
+        () => rust_bots.bsSaveProfileSteps(
+          lookPresent: edit.look != null,
+          removeCount: edit.lookRemove.length,
+          descriptionPresent: edit.description != null,
+          advanced: edit.advanced,
+        ),
+        () =>
+            (edit.look != null || edit.lookRemove.isNotEmpty ? 1 : 0) |
+            (edit.description != null || edit.advanced ? 2 : 0),
+      );
+      if (saveSteps & 1 != 0) {
         final saved = await target.botSaveLook(
           name,
           edit.look ?? const {},
@@ -758,7 +864,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
           if (image != null) _avatars = {..._avatars, name: image};
         }
       }
-      if (edit.description != null || edit.advanced) {
+      if (saveSteps & 2 != 0) {
         final result = await target.botProfileConfigure(
           name,
           description: edit.description,
@@ -772,10 +878,16 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         if (!_owns(target)) return const BotFormDropped();
         failed.addAll(result.failed);
         final message = result.confirmMessage;
-        if (message != null && edit.model != null) {
+        if (_bsBool(
+          () => rust_bots.bsModelConfirmGate(
+            messagePresent: message != null,
+            modelPresent: edit.model != null,
+          ),
+          () => message != null && edit.model != null,
+        )) {
           final ok = await _confirm(
             title: l10n.ng_bots_model_confirm_title,
-            message: message,
+            message: message!,
             confirmLabel: l10n.ng_bots_model_confirm_ok,
           );
           if (!_owns(target)) return const BotFormDropped();
@@ -818,7 +930,14 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
 
   Future<void> _loadRooms(WorkspaceTarget target) async {
     final request = ++_roomsRequest;
-    bool current() => request == _roomsRequest && _owns(target);
+    bool current() => _bsBool(
+      () => rust_bots.bsRequestCurrent(
+        request: request,
+        currentRequest: _roomsRequest,
+        owns: _owns(target),
+      ),
+      () => request == _roomsRequest && _owns(target),
+    );
     setState(() => _roomsLoading = true);
     try {
       final caps = await target.roomCapabilities();
@@ -845,7 +964,14 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     final bot = _routinesProfile;
     if (bot == null) return;
     final request = ++_routinesRequest;
-    bool current() => request == _routinesRequest && _ownsRoutines(target, bot);
+    bool current() => _bsBool(
+      () => rust_bots.bsRequestCurrent(
+        request: request,
+        currentRequest: _routinesRequest,
+        owns: _ownsRoutines(target, bot),
+      ),
+      () => request == _routinesRequest && _ownsRoutines(target, bot),
+    );
     setState(() => _routinesLoading = true);
     try {
       final result = await target.botRoutinesWithLegacyPause(bot);
@@ -874,7 +1000,14 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     final bot = _screenProfile;
     if (bot == null) return;
     final request = ++_screenRequest;
-    bool current() => request == _screenRequest && _ownsScreen(target, bot);
+    bool current() => _bsBool(
+      () => rust_bots.bsRequestCurrent(
+        request: request,
+        currentRequest: _screenRequest,
+        owns: _ownsScreen(target, bot),
+      ),
+      () => request == _screenRequest && _ownsScreen(target, bot),
+    );
     try {
       final status = await target.displayStatus(bot);
       if (!current()) return;
@@ -905,7 +1038,16 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     final request = ++_thumbnailRequest;
     try {
       final thumb = await target.displayThumbnail(bot);
-      if (request != _thumbnailRequest || !_ownsScreen(target, bot)) return;
+      if (!_bsBool(
+        () => rust_bots.bsRequestCurrent(
+          request: request,
+          currentRequest: _thumbnailRequest,
+          owns: _ownsScreen(target, bot),
+        ),
+        () => request == _thumbnailRequest && _ownsScreen(target, bot),
+      )) {
+        return;
+      }
       setState(() {
         _thumbnail = thumb;
         _thumbnailSuppressed = thumb.suppressed != null;
@@ -1024,10 +1166,23 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     int code,
     DisplayStatus? status,
   ) {
-    if (code != 0 || status?.installed != true) {
-      _installFailed(install, switch (code) {
-        -1 => context.sharedL10n.ng_bots_install_cancelled,
-        -2 => context.sharedL10n.ng_bots_install_no_sudo,
+    final installPlan = _bsCode(
+      () => rust_bots.bsInstallDonePlan(
+        code: code,
+        installed: status?.installed == true,
+      ),
+      () => code == 0 && status?.installed == true
+          ? 0
+          : code == -1
+          ? 1
+          : code == -2
+          ? 2
+          : 3,
+    );
+    if (installPlan != 0) {
+      _installFailed(install, switch (installPlan) {
+        1 => context.sharedL10n.ng_bots_install_cancelled,
+        2 => context.sharedL10n.ng_bots_install_no_sudo,
         _ => context.sharedL10n.ng_bots_install_exit_code('$code'),
       });
       return;
@@ -1060,10 +1215,16 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
       barrierDismissible: false,
       builder: (_) => _SudoPasswordDialog(bot: install.bot),
     );
-    if (password == null || password.isEmpty) {
-      request.skip();
+    if (_bsBool(
+      () => rust_bots.bsSudoAnswerGate(
+        mounted: mounted,
+        passwordNonempty: password != null && password.isNotEmpty,
+      ),
+      () => mounted && password != null && password.isNotEmpty,
+    )) {
+      request.answer(password!);
     } else {
-      request.answer(password);
+      request.skip();
     }
   }
 
@@ -1092,9 +1253,22 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
           : context.sharedL10n.ng_bots_stop_body,
       confirmLabel: context.sharedL10n.ng_stop,
     );
-    if (!confirmed || !mounted || _screenProfile != profile) return;
+    final stopPlan = _bsCode(
+      () => rust_bots.bsStopScreenPlan(
+        confirmed: confirmed,
+        mounted: mounted,
+        profileUnchanged: _screenProfile == profile,
+        humanHeld: humanHeld,
+      ),
+      () => !confirmed || !mounted || _screenProfile != profile
+          ? -1
+          : humanHeld
+          ? 1
+          : 0,
+    );
+    if (stopPlan < 0) return;
     await _screenAction(
-      send: (target, bot) => target.displayStop(bot, force: humanHeld),
+      send: (target, bot) => target.displayStop(bot, force: stopPlan == 1),
       apply: (target, bot, status) {
         _cancelThumbnail();
         setState(() => _display = status);
@@ -1120,10 +1294,22 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         connect: widget.displayConnector,
         reason: l10n.ng_bots_take_over_reason,
       );
-      final foreground =
-          WidgetsBinding.instance.lifecycleState == null ||
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-      if (!mounted || !_ownsScreen(target, profile) || !foreground) {
+      if (_bsBool(
+        () => rust_bots.bsTakeoverCloseGate(
+          mounted: mounted,
+          ownsScreen: _ownsScreen(target, profile),
+          lifecycleNull: WidgetsBinding.instance.lifecycleState == null,
+          lifecycleResumed:
+              WidgetsBinding.instance.lifecycleState ==
+              AppLifecycleState.resumed,
+        ),
+        () =>
+            !mounted ||
+            !_ownsScreen(target, profile) ||
+            !(WidgetsBinding.instance.lifecycleState == null ||
+                WidgetsBinding.instance.lifecycleState ==
+                    AppLifecycleState.resumed),
+      )) {
         await session.close();
         return;
       }
@@ -1363,9 +1549,31 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
   }
 
   void _onTabChanged(_BotsTab tab) {
-    if (tab == _tab) return;
-    setState(() => _tab = tab);
     final target = _target;
+    final tabPlan = _bsCode(
+      () => rust_bots.bsTabChangePlan(
+        sameTab: tab == _tab,
+        hasTarget: target != null,
+        tabCode: switch (tab) {
+          _BotsTab.roster => 0,
+          _BotsTab.rooms => 1,
+          _BotsTab.screen => 2,
+          _BotsTab.routines => 3,
+        },
+      ),
+      () => tab == _tab
+          ? 0
+          : target == null
+          ? 1
+          : switch (tab) {
+              _BotsTab.rooms => 2,
+              _BotsTab.routines => 3,
+              _BotsTab.screen => 4,
+              _BotsTab.roster => 5,
+            },
+    );
+    if (tabPlan == 0) return;
+    setState(() => _tab = tab);
     if (target == null) return;
     switch (tab) {
       case _BotsTab.rooms:
@@ -2292,8 +2500,27 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     final l10n = context.sharedL10n;
     final target = _target;
     final profile = _routinesProfile;
-    if (target == null || profile == null) return;
-    if (action == 'remove') {
+    var routinePlan = _bsCode(
+      () => rust_bots.bsRoutineActionPlan(
+        hasTarget: target != null,
+        hasProfile: profile != null,
+        isPause: action == 'pause',
+        isResume: action == 'resume',
+        isRemove: action == 'remove',
+        confirmed: false,
+      ),
+      () => target == null || profile == null
+          ? 0
+          : action == 'remove'
+          ? 1
+          : action == 'pause'
+          ? 2
+          : action == 'resume'
+          ? 3
+          : 5,
+    );
+    if (routinePlan == 0 || target == null || profile == null) return;
+    if (routinePlan == 1) {
       final title = RoutineJob.splitTags(job.name).title;
       final confirmed = await _confirm(
         title: l10n.ng_bots_remove_routine_title(
@@ -2303,15 +2530,16 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         confirmLabel: l10n.ng_remove,
       );
       if (!confirmed || !_ownsRoutines(target, profile)) return;
+      routinePlan = 4;
     }
     setState(() => _routinesLoading = true);
     try {
-      switch (action) {
-        case 'pause':
+      switch (routinePlan) {
+        case 2:
           await target.botRoutinePause(profile, job.jobId);
-        case 'resume':
+        case 3:
           await target.botRoutineResume(profile, job.jobId);
-        case 'remove':
+        case 4:
           await target.botRoutineRemove(profile, job.jobId);
       }
       if (!_ownsRoutines(target, profile)) return;
@@ -2677,7 +2905,17 @@ class _CreateRoomSheetState extends State<_CreateRoomSheet> {
                 const SizedBox(height: 8),
                 FilledButton(
                   onPressed:
-                      _busy || _nameInput.text.trim().isEmpty || members.isEmpty
+                      !_bsBool(
+                        () => rust_bots.bsCreateRoomGate(
+                          busy: _busy,
+                          nameTrimEmpty: _nameInput.text.trim().isEmpty,
+                          membersCount: members.length,
+                        ),
+                        () =>
+                            !_busy &&
+                            _nameInput.text.trim().isNotEmpty &&
+                            members.isNotEmpty,
+                      )
                       ? null
                       : () async {
                           setState(() => _busy = true);
@@ -2869,11 +3107,19 @@ class _RoutineDialogState extends State<_RoutineDialog> {
     return every < 1 ? '' : 'every $every$_intervalUnit';
   }
 
-  bool get _canAdd =>
-      !_busy &&
-      _titleInput.text.trim().isNotEmpty &&
-      _instructionInput.text.trim().isNotEmpty &&
-      _schedule.isNotEmpty;
+  bool get _canAdd => _bsBool(
+    () => rust_bots.bsRoutineCanAdd(
+      busy: _busy,
+      titleNonempty: _titleInput.text.trim().isNotEmpty,
+      instructionNonempty: _instructionInput.text.trim().isNotEmpty,
+      scheduleNonempty: _schedule.isNotEmpty,
+    ),
+    () =>
+        !_busy &&
+        _titleInput.text.trim().isNotEmpty &&
+        _instructionInput.text.trim().isNotEmpty &&
+        _schedule.isNotEmpty,
+  );
 
   Future<void> _submit() async {
     if (!_canAdd) return;
@@ -3469,15 +3715,30 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
   }
 
   Widget _roomHeaderCard(RoomSummary room, RoomDriverStatus? driver) {
-    final status = driver == null
-        ? context.sharedL10n.ng_bots_room_unknown
-        : driver.running
-        ? (driver.blocked
-              ? context.sharedL10n.ng_bots_room_blocked
-              : (driver.working
-                    ? context.sharedL10n.ng_bots_room_working
-                    : context.sharedL10n.ng_bots_room_running))
-        : context.sharedL10n.ng_bots_room_idle;
+    final driverPlan = _bsCode(
+      () => rust_bots.bsRoomDriverPlan(
+        hasDriver: driver != null,
+        running: driver?.running ?? false,
+        blocked: driver?.blocked ?? false,
+        working: driver?.working ?? false,
+      ),
+      () => driver == null
+          ? 0
+          : driver.running && driver.blocked
+          ? 1
+          : driver.running && driver.working
+          ? 2
+          : driver.running
+          ? 3
+          : 4,
+    );
+    final status = switch (driverPlan) {
+      1 => context.sharedL10n.ng_bots_room_blocked,
+      2 => context.sharedL10n.ng_bots_room_working,
+      3 => context.sharedL10n.ng_bots_room_running,
+      4 => context.sharedL10n.ng_bots_room_idle,
+      _ => context.sharedL10n.ng_bots_room_unknown,
+    };
     return Card(
       child: ListTile(
         leading: Icon(
