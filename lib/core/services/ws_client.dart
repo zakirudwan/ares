@@ -30,6 +30,27 @@ import '../history/rewind_submit.dart'
 
 bool _rustWsInitStarted = false;
 
+/// Ws decisions live in Rust (`rust/src/api/ws.rs`); any native failure
+/// falls back to the Dart original. The fallback is lazy so it never runs
+/// when Rust answers, and it is the original expression, never this wrapper.
+bool _wsBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustWsFailure();
+    return fallback();
+  }
+}
+
+int _wsCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustWsFailure();
+    return fallback();
+  }
+}
+
 void _noteRustWsFailure() {
   if (!_rustWsInitStarted) {
     _rustWsInitStarted = true;
@@ -409,9 +430,14 @@ class WsClient {
   /// binding is left missing: this never invents authority.
   void adoptConfirmedWorkspaceCwd(String storedId, String cwd) {
     final old = _workspaceBindings[storedId];
-    if (old == null || old.cwd == cwd) return;
+    if (!_wsBool(
+      () => rust_ws.wsAdoptCwd(hasOld: old != null, cwdEqual: old?.cwd == cwd),
+      () => old != null && old.cwd != cwd,
+    )) {
+      return;
+    }
     _workspaceBindings[storedId] = WorkspaceRuntime._(
-      old.runtimeId,
+      old!.runtimeId,
       old.profile,
       cwd,
       old.backend,
@@ -451,7 +477,13 @@ class WsClient {
   void Function() observeQueueChanges(String session, void Function() changed) {
     final listeners = _sessionStreams.putIfAbsent(session, () => []);
     void notify(StreamEvent event) {
-      if (event.type == 'session.info' && event.data['pending'] is List) {
+      if (_wsBool(
+        () => rust_ws.wsQueueNotify(
+          typeIsSessionInfo: event.type == 'session.info',
+          pendingIsList: event.data['pending'] is List,
+        ),
+        () => event.type == 'session.info' && event.data['pending'] is List,
+      )) {
         changed();
       }
     }
@@ -597,8 +629,15 @@ class WsClient {
 
   /// Connect to the WebSocket gateway.
   Future<void> connect() async {
-    if (_connected) return;
-    if (_channel != null) {
+    final connectGate = _wsCode(
+      () => rust_ws.wsConnectGate(
+        connected: _connected,
+        hasChannel: _channel != null,
+      ),
+      () => _connected ? 1 : (_channel != null ? 2 : 0),
+    );
+    if (connectGate == 1) return;
+    if (connectGate == 2) {
       throw StateError('A WebSocket connection is already in progress');
     }
     final generation = ++_connectionGeneration;
@@ -613,7 +652,13 @@ class WsClient {
     // Observe that error future immediately; the waiter still receives it.
     readyCompleter.future.ignore();
     final ticket = _ticket?.trim() ?? '';
-    final useProtocol = ticketInSubprotocol && ticket.isNotEmpty;
+    final useProtocol = _wsBool(
+      () => rust_ws.wsUseTicketProtocol(
+        ticketInSubprotocol: ticketInSubprotocol,
+        ticketNonempty: ticket.isNotEmpty,
+      ),
+      () => ticketInSubprotocol && ticket.isNotEmpty,
+    );
     final wsUrl = useProtocol
         ? '${baseUrl.replaceFirst('http://', 'ws://').replaceFirst('https://', 'wss://')}/api/ws'
         : buildWebSocketUrl(baseUrl, token: _token, ticket: _ticket);
@@ -775,15 +820,42 @@ class WsClient {
   /// instead of leaving later RPCs parked on a dead pipe.
   void _startHeartbeat(int generation) {
     _stopHeartbeat();
-    if (heartbeatInterval.inMilliseconds <= 0 ||
-        heartbeatDeadline.inMilliseconds <= 0) {
+    if (_wsCode(
+          () => rust_ws.wsHeartbeatPlan(
+            intervalMs: heartbeatInterval.inMilliseconds,
+            deadlineMs: heartbeatDeadline.inMilliseconds,
+            generationCurrent: true,
+            connected: true,
+            silenceMs: 0,
+          ),
+          () =>
+              heartbeatInterval.inMilliseconds <= 0 ||
+                  heartbeatDeadline.inMilliseconds <= 0
+              ? 0
+              : 3,
+        ) ==
+        0) {
       return;
     }
     _lastLivenessMs = DateTime.now().millisecondsSinceEpoch;
     _heartbeatTimer = Timer.periodic(heartbeatInterval, (_) {
-      if (generation != _connectionGeneration || !_connected) return;
       final silenceMs = DateTime.now().millisecondsSinceEpoch - _lastLivenessMs;
-      if (silenceMs >= heartbeatDeadline.inMilliseconds) {
+      final heartbeatPlan = _wsCode(
+        () => rust_ws.wsHeartbeatPlan(
+          intervalMs: heartbeatInterval.inMilliseconds,
+          deadlineMs: heartbeatDeadline.inMilliseconds,
+          generationCurrent: generation == _connectionGeneration,
+          connected: _connected,
+          silenceMs: silenceMs,
+        ),
+        () => generation != _connectionGeneration || !_connected
+            ? 1
+            : silenceMs >= heartbeatDeadline.inMilliseconds
+            ? 2
+            : 3,
+      );
+      if (heartbeatPlan == 1) return;
+      if (heartbeatPlan == 2) {
         // Half-open socket (phone slept, NAT dropped the mapping, proxy
         // died): close it so the close path rejects pending calls and the
         // owner can reconnect on a fresh ticket. 4000 = private close
@@ -825,9 +897,20 @@ class WsClient {
         .replaceFirst('http://', 'ws://')
         .replaceFirst('https://', 'wss://');
     final uri = Uri.parse('$socketBase/api/ws');
-    final credential = ticket?.trim().isNotEmpty == true
+    final credentialPick = _wsCode(
+      () => rust_ws.wsCredentialPick(
+        ticketNonempty: ticket?.trim().isNotEmpty == true,
+        tokenNonempty: token?.trim().isNotEmpty == true,
+      ),
+      () => ticket?.trim().isNotEmpty == true
+          ? 1
+          : token?.trim().isNotEmpty == true
+          ? 2
+          : 0,
+    );
+    final credential = credentialPick == 1
         ? {'ticket': ticket!.trim()}
-        : token?.trim().isNotEmpty == true
+        : credentialPick == 2
         ? {'token': token!.trim()}
         : const <String, String>{};
     return uri.replace(queryParameters: credential).toString();
@@ -848,7 +931,15 @@ class WsClient {
     String? profile,
   ) {
     final name = profile?.trim() ?? '';
-    if (name.isEmpty || params.containsKey('profile')) return params;
+    if (!_wsBool(
+      () => rust_ws.wsWithProfile(
+        profileNonempty: name.isNotEmpty,
+        paramsHasProfile: params.containsKey('profile'),
+      ),
+      () => name.isNotEmpty && !params.containsKey('profile'),
+    )) {
+      return params;
+    }
     return <String, dynamic>{...params, 'profile': name};
   }
 
@@ -884,10 +975,28 @@ class WsClient {
     // server→client requests so they cannot collide with our integer IDs.
     // Route these before the normal response path; treating them as an
     // unknown response silently drops clarify/approval/secret prompts.
-    if (id is String && method != null && method != 'event') {
+    final route = _wsCode(
+      () => rust_ws.wsInboundRoute(
+        idKind: id == null ? 0 : (id is String ? 1 : 2),
+        methodIsEvent: method == 'event',
+        methodPresent: method != null,
+        paramsIsMap: params is Map<String, dynamic>,
+        paramsTypeIsGatewayReady:
+            params is Map<String, dynamic> && params['type'] == 'gateway.ready',
+        hasPending: id != null && _pending.containsKey(id),
+      ),
+      () => id is String && method != null && method != 'event'
+          ? 1
+          : method == 'event' && id == null && params is Map<String, dynamic>
+          ? (params['type'] == 'gateway.ready' ? 2 : 3)
+          : id != null && _pending.containsKey(id)
+          ? 4
+          : 0,
+    );
+    if (route == 1) {
       _deliverServerRequest(
-        id,
-        method,
+        id as String,
+        method!,
         params is Map<String, dynamic> ? params : const {},
       );
       return;
@@ -895,39 +1004,45 @@ class WsClient {
 
     // Server-pushed events have the JSON-RPC method `event` and carry their
     // actual type/session/payload inside params.
-    if (method == 'event' && id == null && params is Map<String, dynamic>) {
-      if (params['type'] == 'gateway.ready') {
+    if (route == 2 || route == 3) {
+      final eventParams = params as Map<String, dynamic>;
+      if (route == 2) {
         _handleGatewayReady(data, generation);
         _advertiseServerRequestSupport();
         return;
       }
-      final event = parseGatewayEvent(params);
+      final event = parseGatewayEvent(eventParams);
       if (event != null) _dispatchEvent(event);
       return;
     }
 
     // Response to a request (has id, may have method for streaming completion)
-    if (id != null) {
-      final pending = _pending[id];
-      if (pending != null) {
-        _pending.remove(id);
-        pending.timer?.cancel();
-        if (method == null || params == null) {
-          _streams.remove(id);
-        }
-        _noteSessionFences(pending, data);
-        pending.completer.complete(data);
-        // Internal request state is terminal before observers see the final
-        // stream event. Observer failures cannot retain a pending request.
-        if (method != null && params != null) {
-          _dispatchStreamEvent(
-            id,
-            method,
-            params is Map<String, dynamic> ? params : {},
-          );
-        }
-        return;
+    if (route == 4) {
+      final pending = _pending[id]!;
+      _pending.remove(id);
+      pending.timer?.cancel();
+      final responsePlan = _wsCode(
+        () => rust_ws.wsResponsePlan(
+          methodIsNull: method == null,
+          paramsIsNull: params == null,
+        ),
+        () => method == null || params == null ? 1 : 2,
+      );
+      if (responsePlan == 1) {
+        _streams.remove(id);
       }
+      _noteSessionFences(pending, data);
+      pending.completer.complete(data);
+      // Internal request state is terminal before observers see the final
+      // stream event. Observer failures cannot retain a pending request.
+      if (responsePlan == 2) {
+        _dispatchStreamEvent(
+          id as int,
+          method!,
+          params is Map<String, dynamic> ? params : {},
+        );
+      }
+      return;
     }
   }
 
@@ -935,8 +1050,16 @@ class WsClient {
     // Never claim support unless this socket can actually route the requests.
     // A recovery socket without a handler would otherwise make the gateway
     // send prompts that this client immediately rejects with -32601.
-    if (_serverRequestsAdvertised ||
-        (onServerRequest == null && _requestHandlers.isEmpty)) {
+    if (!_wsBool(
+      () => rust_ws.wsAdvertiseGate(
+        alreadyAdvertised: _serverRequestsAdvertised,
+        hasListener: onServerRequest != null,
+        handlersEmpty: _requestHandlers.isEmpty,
+      ),
+      () =>
+          !_serverRequestsAdvertised &&
+          (onServerRequest != null || _requestHandlers.isNotEmpty),
+    )) {
       return;
     }
     _serverRequestsAdvertised = true;
@@ -947,12 +1070,32 @@ class WsClient {
       send('client.capabilities', const {
         'server_requests': true,
       }, includeProfile: false).then<void>((reply) {
+        final replyPlan = _wsCode(
+          () => rust_ws.wsCapabilityReply(
+            generationCurrent: _connectionGeneration == generation,
+            activityIsTrue: switch (reply['result']) {
+              {'client_activity': true} => true,
+              _ => false,
+            },
+            toolsetsIsTrue: switch (reply['result']) {
+              {'client_toolsets': true} => true,
+              _ => false,
+            },
+          ),
+          () => _connectionGeneration != generation
+              ? 0
+              : (switch (reply['result']) {
+                      {'client_activity': true} => 1,
+                      _ => 0,
+                    } |
+                    switch (reply['result']) {
+                      {'client_toolsets': true} => 2,
+                      _ => 0,
+                    }),
+        );
         if (_connectionGeneration == generation) {
-          _activityAccepted = switch (reply['result']) {
-            {'client_activity': true} => true,
-            _ => false,
-          };
-          if (reply['result'] case {'client_toolsets': true}) {
+          _activityAccepted = replyPlan & 1 != 0;
+          if (replyPlan & 2 != 0) {
             unawaited(_declareClientToolsets(generation));
           }
         }
@@ -968,7 +1111,15 @@ class WsClient {
     final declare = await PhoneUsePlatform.instance.shouldDeclare().catchError(
       (_) => false,
     );
-    if (!declare || _connectionGeneration != generation) return;
+    if (!_wsBool(
+      () => rust_ws.wsDeclareGate(
+        declare: declare,
+        generationCurrent: _connectionGeneration == generation,
+      ),
+      () => declare && _connectionGeneration == generation,
+    )) {
+      return;
+    }
     await send('client.capabilities', const {
       'client_toolsets': ['phone'],
     }, includeProfile: false).then<void>((_) {}, onError: (_, _) {});
@@ -1113,7 +1264,15 @@ class WsClient {
     final frame = _deepFreezeJsonMap(data);
     final canonical = _canonicalJson(frame);
     final pinned = _gatewayReadyCanonical;
-    if (pinned == null) {
+    final readyPin = _wsCode(
+      () => rust_ws.wsReadyPin(
+        generationCurrent: true,
+        pinnedIsNull: pinned == null,
+        canonicalEqual: pinned == canonical,
+      ),
+      () => pinned == null ? 1 : (pinned == canonical ? 2 : 3),
+    );
+    if (readyPin == 1) {
       _gatewayReadyCanonical = canonical;
       _gatewayReadyFrame = frame;
       final ready = _gatewayReadyCompleter;
@@ -1125,7 +1284,7 @@ class WsClient {
       }
       return;
     }
-    if (pinned == canonical) return;
+    if (readyPin == 2) return;
 
     _gatewayReadyFailure = JsonRpcError(
       'gateway.ready',
@@ -1208,8 +1367,19 @@ class WsClient {
   static bool readyFrameHasSessionAuthority(Map<String, dynamic>? frame) {
     final params = frame?['params'];
     final payload = params is Map<String, dynamic> ? params['payload'] : null;
-    return payload is Map<String, dynamic> &&
-        payload['session_authority'] == true;
+    return _wsBool(
+      () => rust_ws.wsReadyAuthority(
+        framePresent: frame != null,
+        paramsIsMap: params is Map<String, dynamic>,
+        payloadIsMap: payload is Map<String, dynamic>,
+        flagIsTrue:
+            payload is Map<String, dynamic> &&
+            payload['session_authority'] == true,
+      ),
+      () =>
+          payload is Map<String, dynamic> &&
+          payload['session_authority'] == true,
+    );
   }
 
   /// Whether this socket's gateway routes session RPCs through the canonical
@@ -1334,11 +1504,23 @@ class WsClient {
       _executionGenerations[sessionId];
 
   void _noteExecutionGeneration(String? sessionId, Object? value) {
-    if (sessionId == null || sessionId.isEmpty || value is! int) return;
-    final known = _executionGenerations[sessionId];
-    if (known == null || value > known) {
-      _executionGenerations[sessionId] = value;
+    final known = sessionId == null ? null : _executionGenerations[sessionId];
+    if (!_wsBool(
+      () => rust_ws.wsGenerationStep(
+        sessionNonempty: sessionId != null && sessionId.isNotEmpty,
+        valueIsInt: value is int,
+        known: known,
+        value: value is int ? value : 0,
+      ),
+      () =>
+          sessionId != null &&
+          sessionId.isNotEmpty &&
+          value is int &&
+          (known == null || value > known),
+    )) {
+      return;
     }
+    _executionGenerations[sessionId!] = value as int;
   }
 
   /// The revision this socket was last told for [sessionId] on the canonical
@@ -1374,9 +1556,16 @@ class WsClient {
   /// params refuse the key. A canonical socket that has admitted no
   /// generation for the session refuses locally rather than guess one.
   int? _controlGeneration(String method, String sessionId) {
-    if (!sessionAuthority) return null;
     final generation = _executionGenerations[sessionId];
-    if (generation == null) {
+    final controlPlan = _wsCode(
+      () => rust_ws.wsControlGeneration(
+        sessionAuthority: sessionAuthority,
+        generationPresent: generation != null,
+      ),
+      () => !sessionAuthority ? 0 : (generation == null ? 1 : 2),
+    );
+    if (controlPlan == 0) return null;
+    if (controlPlan == 1) {
       throw JsonRpcError(
         method,
         'The running turn is not known yet.',
@@ -1468,7 +1657,13 @@ class WsClient {
     required void Function()? onSent,
     required bool includeProfile,
   }) {
-    if (!_connected || _channel == null) {
+    if (!_wsBool(
+      () => rust_ws.wsSendGate(
+        connected: _connected,
+        hasChannel: _channel != null,
+      ),
+      () => _connected && _channel != null,
+    )) {
       return Future.error(Exception('Not connected'));
     }
     final canonical = _canonical;
@@ -1551,7 +1746,13 @@ class WsClient {
     void Function()? onSent,
     bool includeProfile = true,
   }) async {
-    if (!_connected || _channel == null) {
+    if (!_wsBool(
+      () => rust_ws.wsSendGate(
+        connected: _connected,
+        hasChannel: _channel != null,
+      ),
+      () => _connected && _channel != null,
+    )) {
       throw Exception('Not connected');
     }
 
@@ -1699,7 +1900,13 @@ class WsClient {
     StreamCallback? onEvent,
     Duration timeout = const Duration(seconds: 120),
   }) async {
-    if (!_connected || _channel == null) {
+    if (!_wsBool(
+      () => rust_ws.wsSendGate(
+        connected: _connected,
+        hasChannel: _channel != null,
+      ),
+      () => _connected && _channel != null,
+    )) {
       throw Exception('Not connected');
     }
 
@@ -2507,7 +2714,13 @@ class WsClient {
 
   static String normalizeReasoningEffort(Object? value) {
     final normalized = value?.toString().trim().toLowerCase() ?? '';
-    return validReasoningEfforts.contains(normalized) ? normalized : 'medium';
+    final pick = _wsCode(
+      () => rust_ws.wsReasoningPick(
+        code: validReasoningEfforts.toList().indexOf(normalized),
+      ),
+      () => validReasoningEfforts.toList().indexOf(normalized),
+    );
+    return pick >= 0 ? validReasoningEfforts.toList()[pick] : 'medium';
   }
 
   /// Builds the gateway `/model` value used for one live session.
@@ -2522,7 +2735,16 @@ class WsClient {
   }) {
     final normalizedProvider = provider.trim();
     final modelValue = model.trim();
-    if (normalizedProvider.isEmpty || normalizedProvider == 'custom') {
+    if (_wsCode(
+          () => rust_ws.wsModelValueShape(
+            providerEmpty: normalizedProvider.isEmpty,
+            providerIsCustom: normalizedProvider == 'custom',
+          ),
+          () => normalizedProvider.isEmpty || normalizedProvider == 'custom'
+              ? 0
+              : 1,
+        ) ==
+        0) {
       return '$modelValue --session';
     }
     return '$modelValue --provider $normalizedProvider --session';
@@ -2532,7 +2754,15 @@ class WsClient {
 
   /// Close the connection.
   void close() {
-    if (!_connected && _channel == null) return;
+    if (!_wsBool(
+      () => rust_ws.wsCloseGate(
+        connected: _connected,
+        hasChannel: _channel != null,
+      ),
+      () => _connected || _channel != null,
+    )) {
+      return;
+    }
     final generation = _connectionGeneration;
     final channel = _channel;
     _handleClosedConnection(generation);

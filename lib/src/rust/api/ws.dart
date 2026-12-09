@@ -17,3 +17,192 @@ bool wsRejectedSubmissionId({int? code, required String message}) => RustLib
     .instance
     .api
     .crateApiWsWsRejectedSubmissionId(code: code, message: message);
+
+/// Connect gate: 0 proceed, 1 already connected, 2 in progress.
+int wsConnectGate({required bool connected, required bool hasChannel}) =>
+    RustLib.instance.api.crateApiWsWsConnectGate(
+      connected: connected,
+      hasChannel: hasChannel,
+    );
+
+/// Ticket travels in the subprotocol only when present after Dart trim.
+bool wsUseTicketProtocol({
+  required bool ticketInSubprotocol,
+  required bool ticketNonempty,
+}) => RustLib.instance.api.crateApiWsWsUseTicketProtocol(
+  ticketInSubprotocol: ticketInSubprotocol,
+  ticketNonempty: ticketNonempty,
+);
+
+/// Heartbeat plan: 0 disabled, 1 skip tick, 2 timeout-close, 3 ping.
+int wsHeartbeatPlan({
+  required PlatformInt64 intervalMs,
+  required PlatformInt64 deadlineMs,
+  required bool generationCurrent,
+  required bool connected,
+  required PlatformInt64 silenceMs,
+}) => RustLib.instance.api.crateApiWsWsHeartbeatPlan(
+  intervalMs: intervalMs,
+  deadlineMs: deadlineMs,
+  generationCurrent: generationCurrent,
+  connected: connected,
+  silenceMs: silenceMs,
+);
+
+/// Close proceeds when connected or a channel exists.
+bool wsCloseGate({required bool connected, required bool hasChannel}) => RustLib
+    .instance
+    .api
+    .crateApiWsWsCloseGate(connected: connected, hasChannel: hasChannel);
+
+/// Inbound route: 0 ignore, 1 server request, 2 gateway ready, 3 event,
+/// 4 response. Id kind: 0 null, 1 string, 2 other non-null.
+int wsInboundRoute({
+  required int idKind,
+  required bool methodIsEvent,
+  required bool methodPresent,
+  required bool paramsIsMap,
+  required bool paramsTypeIsGatewayReady,
+  required bool hasPending,
+}) => RustLib.instance.api.crateApiWsWsInboundRoute(
+  idKind: idKind,
+  methodIsEvent: methodIsEvent,
+  methodPresent: methodPresent,
+  paramsIsMap: paramsIsMap,
+  paramsTypeIsGatewayReady: paramsTypeIsGatewayReady,
+  hasPending: hasPending,
+);
+
+/// Response plan bitmask: 1 remove stream, 2 dispatch stream event.
+int wsResponsePlan({required bool methodIsNull, required bool paramsIsNull}) =>
+    RustLib.instance.api.crateApiWsWsResponsePlan(
+      methodIsNull: methodIsNull,
+      paramsIsNull: paramsIsNull,
+    );
+
+/// Ready frame session authority flag, exactly true.
+bool wsReadyAuthority({
+  required bool framePresent,
+  required bool paramsIsMap,
+  required bool payloadIsMap,
+  required bool flagIsTrue,
+}) => RustLib.instance.api.crateApiWsWsReadyAuthority(
+  framePresent: framePresent,
+  paramsIsMap: paramsIsMap,
+  payloadIsMap: payloadIsMap,
+  flagIsTrue: flagIsTrue,
+);
+
+/// Ready pin: 0 ignore stale, 1 pin, 2 duplicate, 3 drift.
+int wsReadyPin({
+  required bool generationCurrent,
+  required bool pinnedIsNull,
+  required bool canonicalEqual,
+}) => RustLib.instance.api.crateApiWsWsReadyPin(
+  generationCurrent: generationCurrent,
+  pinnedIsNull: pinnedIsNull,
+  canonicalEqual: canonicalEqual,
+);
+
+/// Advertise server-request support once, only with a handler.
+bool wsAdvertiseGate({
+  required bool alreadyAdvertised,
+  required bool hasListener,
+  required bool handlersEmpty,
+}) => RustLib.instance.api.crateApiWsWsAdvertiseGate(
+  alreadyAdvertised: alreadyAdvertised,
+  hasListener: hasListener,
+  handlersEmpty: handlersEmpty,
+);
+
+/// Capability reply bitmask: 1 activity accepted, 2 declare toolsets.
+int wsCapabilityReply({
+  required bool generationCurrent,
+  required bool activityIsTrue,
+  required bool toolsetsIsTrue,
+}) => RustLib.instance.api.crateApiWsWsCapabilityReply(
+  generationCurrent: generationCurrent,
+  activityIsTrue: activityIsTrue,
+  toolsetsIsTrue: toolsetsIsTrue,
+);
+
+/// Declare client toolsets when asked and generation still current.
+bool wsDeclareGate({required bool declare, required bool generationCurrent}) =>
+    RustLib.instance.api.crateApiWsWsDeclareGate(
+      declare: declare,
+      generationCurrent: generationCurrent,
+    );
+
+/// Send gate: connected with a channel.
+bool wsSendGate({required bool connected, required bool hasChannel}) => RustLib
+    .instance
+    .api
+    .crateApiWsWsSendGate(connected: connected, hasChannel: hasChannel);
+
+/// Credential pick: 0 none, 1 ticket, 2 token. Presence after Dart trim.
+int wsCredentialPick({
+  required bool ticketNonempty,
+  required bool tokenNonempty,
+}) => RustLib.instance.api.crateApiWsWsCredentialPick(
+  ticketNonempty: ticketNonempty,
+  tokenNonempty: tokenNonempty,
+);
+
+/// Add profile param when named and not already set by the caller.
+bool wsWithProfile({
+  required bool profileNonempty,
+  required bool paramsHasProfile,
+}) => RustLib.instance.api.crateApiWsWsWithProfile(
+  profileNonempty: profileNonempty,
+  paramsHasProfile: paramsHasProfile,
+);
+
+/// Queue-change notify for a session.info pending list.
+bool wsQueueNotify({
+  required bool typeIsSessionInfo,
+  required bool pendingIsList,
+}) => RustLib.instance.api.crateApiWsWsQueueNotify(
+  typeIsSessionInfo: typeIsSessionInfo,
+  pendingIsList: pendingIsList,
+);
+
+/// Adopt a confirmed cwd only into an existing, different binding.
+bool wsAdoptCwd({required bool hasOld, required bool cwdEqual}) => RustLib
+    .instance
+    .api
+    .crateApiWsWsAdoptCwd(hasOld: hasOld, cwdEqual: cwdEqual);
+
+/// Record an execution generation when it advances the known one.
+bool wsGenerationStep({
+  required bool sessionNonempty,
+  required bool valueIsInt,
+  PlatformInt64? known,
+  required PlatformInt64 value,
+}) => RustLib.instance.api.crateApiWsWsGenerationStep(
+  sessionNonempty: sessionNonempty,
+  valueIsInt: valueIsInt,
+  known: known,
+  value: value,
+);
+
+/// Control generation: 0 null on legacy, 1 throw unknown, 2 value.
+int wsControlGeneration({
+  required bool sessionAuthority,
+  required bool generationPresent,
+}) => RustLib.instance.api.crateApiWsWsControlGeneration(
+  sessionAuthority: sessionAuthority,
+  generationPresent: generationPresent,
+);
+
+/// Reasoning effort pick: index into the Dart list, or -1 for the default.
+int wsReasoningPick({required int code}) =>
+    RustLib.instance.api.crateApiWsWsReasoningPick(code: code);
+
+/// Model value shape: 0 session only, 1 with provider flag.
+int wsModelValueShape({
+  required bool providerEmpty,
+  required bool providerIsCustom,
+}) => RustLib.instance.api.crateApiWsWsModelValueShape(
+  providerEmpty: providerEmpty,
+  providerIsCustom: providerIsCustom,
+);

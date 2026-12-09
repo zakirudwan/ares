@@ -234,7 +234,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1920345623;
+  int get rustContentHash => -311196390;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -7460,9 +7460,117 @@ abstract class RustLibApi extends BaseApi {
     required String page,
   });
 
+  bool crateApiWsWsAdoptCwd({required bool hasOld, required bool cwdEqual});
+
+  bool crateApiWsWsAdvertiseGate({
+    required bool alreadyAdvertised,
+    required bool hasListener,
+    required bool handlersEmpty,
+  });
+
   String? crateApiWsWsCanonicalJson({required String valueJson});
 
+  int crateApiWsWsCapabilityReply({
+    required bool generationCurrent,
+    required bool activityIsTrue,
+    required bool toolsetsIsTrue,
+  });
+
+  bool crateApiWsWsCloseGate({
+    required bool connected,
+    required bool hasChannel,
+  });
+
+  int crateApiWsWsConnectGate({
+    required bool connected,
+    required bool hasChannel,
+  });
+
+  int crateApiWsWsControlGeneration({
+    required bool sessionAuthority,
+    required bool generationPresent,
+  });
+
+  int crateApiWsWsCredentialPick({
+    required bool ticketNonempty,
+    required bool tokenNonempty,
+  });
+
+  bool crateApiWsWsDeclareGate({
+    required bool declare,
+    required bool generationCurrent,
+  });
+
+  bool crateApiWsWsGenerationStep({
+    required bool sessionNonempty,
+    required bool valueIsInt,
+    PlatformInt64? known,
+    required PlatformInt64 value,
+  });
+
+  int crateApiWsWsHeartbeatPlan({
+    required PlatformInt64 intervalMs,
+    required PlatformInt64 deadlineMs,
+    required bool generationCurrent,
+    required bool connected,
+    required PlatformInt64 silenceMs,
+  });
+
+  int crateApiWsWsInboundRoute({
+    required int idKind,
+    required bool methodIsEvent,
+    required bool methodPresent,
+    required bool paramsIsMap,
+    required bool paramsTypeIsGatewayReady,
+    required bool hasPending,
+  });
+
+  int crateApiWsWsModelValueShape({
+    required bool providerEmpty,
+    required bool providerIsCustom,
+  });
+
+  bool crateApiWsWsQueueNotify({
+    required bool typeIsSessionInfo,
+    required bool pendingIsList,
+  });
+
+  bool crateApiWsWsReadyAuthority({
+    required bool framePresent,
+    required bool paramsIsMap,
+    required bool payloadIsMap,
+    required bool flagIsTrue,
+  });
+
+  int crateApiWsWsReadyPin({
+    required bool generationCurrent,
+    required bool pinnedIsNull,
+    required bool canonicalEqual,
+  });
+
+  int crateApiWsWsReasoningPick({required int code});
+
   bool crateApiWsWsRejectedSubmissionId({int? code, required String message});
+
+  int crateApiWsWsResponsePlan({
+    required bool methodIsNull,
+    required bool paramsIsNull,
+  });
+
+  bool crateApiWsWsSendGate({
+    required bool connected,
+    required bool hasChannel,
+  });
+
+  bool crateApiWsWsUseTicketProtocol({
+    required bool ticketInSubprotocol,
+    required bool ticketNonempty,
+  });
+
+  bool crateApiWsWsWithProfile({
+    required bool profileNonempty,
+    required bool paramsHasProfile,
+  });
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -59416,6 +59524,71 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  bool crateApiWsWsAdoptCwd({required bool hasOld, required bool cwdEqual}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(hasOld, serializer);
+          sse_encode_bool(cwdEqual, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1471,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsAdoptCwdConstMeta,
+        argValues: [hasOld, cwdEqual],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsAdoptCwdConstMeta => const TaskConstMeta(
+    debugName: "ws_adopt_cwd",
+    argNames: ["hasOld", "cwdEqual"],
+  );
+
+  @override
+  bool crateApiWsWsAdvertiseGate({
+    required bool alreadyAdvertised,
+    required bool hasListener,
+    required bool handlersEmpty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(alreadyAdvertised, serializer);
+          sse_encode_bool(hasListener, serializer);
+          sse_encode_bool(handlersEmpty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1472,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsAdvertiseGateConstMeta,
+        argValues: [alreadyAdvertised, hasListener, handlersEmpty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsAdvertiseGateConstMeta => const TaskConstMeta(
+    debugName: "ws_advertise_gate",
+    argNames: ["alreadyAdvertised", "hasListener", "handlersEmpty"],
+  );
+
+  @override
   String? crateApiWsWsCanonicalJson({required String valueJson}) {
     return handler.executeSync(
       SyncTask(
@@ -59425,7 +59598,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 1471,
+            funcId: 1473,
           )!;
         },
         codec: SseCodec(
@@ -59445,6 +59618,517 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  int crateApiWsWsCapabilityReply({
+    required bool generationCurrent,
+    required bool activityIsTrue,
+    required bool toolsetsIsTrue,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(generationCurrent, serializer);
+          sse_encode_bool(activityIsTrue, serializer);
+          sse_encode_bool(toolsetsIsTrue, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1474,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsCapabilityReplyConstMeta,
+        argValues: [generationCurrent, activityIsTrue, toolsetsIsTrue],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsCapabilityReplyConstMeta =>
+      const TaskConstMeta(
+        debugName: "ws_capability_reply",
+        argNames: ["generationCurrent", "activityIsTrue", "toolsetsIsTrue"],
+      );
+
+  @override
+  bool crateApiWsWsCloseGate({
+    required bool connected,
+    required bool hasChannel,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(connected, serializer);
+          sse_encode_bool(hasChannel, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1475,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsCloseGateConstMeta,
+        argValues: [connected, hasChannel],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsCloseGateConstMeta => const TaskConstMeta(
+    debugName: "ws_close_gate",
+    argNames: ["connected", "hasChannel"],
+  );
+
+  @override
+  int crateApiWsWsConnectGate({
+    required bool connected,
+    required bool hasChannel,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(connected, serializer);
+          sse_encode_bool(hasChannel, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1476,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsConnectGateConstMeta,
+        argValues: [connected, hasChannel],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsConnectGateConstMeta => const TaskConstMeta(
+    debugName: "ws_connect_gate",
+    argNames: ["connected", "hasChannel"],
+  );
+
+  @override
+  int crateApiWsWsControlGeneration({
+    required bool sessionAuthority,
+    required bool generationPresent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(sessionAuthority, serializer);
+          sse_encode_bool(generationPresent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1477,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsControlGenerationConstMeta,
+        argValues: [sessionAuthority, generationPresent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsControlGenerationConstMeta =>
+      const TaskConstMeta(
+        debugName: "ws_control_generation",
+        argNames: ["sessionAuthority", "generationPresent"],
+      );
+
+  @override
+  int crateApiWsWsCredentialPick({
+    required bool ticketNonempty,
+    required bool tokenNonempty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(ticketNonempty, serializer);
+          sse_encode_bool(tokenNonempty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1478,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsCredentialPickConstMeta,
+        argValues: [ticketNonempty, tokenNonempty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsCredentialPickConstMeta => const TaskConstMeta(
+    debugName: "ws_credential_pick",
+    argNames: ["ticketNonempty", "tokenNonempty"],
+  );
+
+  @override
+  bool crateApiWsWsDeclareGate({
+    required bool declare,
+    required bool generationCurrent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(declare, serializer);
+          sse_encode_bool(generationCurrent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1479,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsDeclareGateConstMeta,
+        argValues: [declare, generationCurrent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsDeclareGateConstMeta => const TaskConstMeta(
+    debugName: "ws_declare_gate",
+    argNames: ["declare", "generationCurrent"],
+  );
+
+  @override
+  bool crateApiWsWsGenerationStep({
+    required bool sessionNonempty,
+    required bool valueIsInt,
+    PlatformInt64? known,
+    required PlatformInt64 value,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(sessionNonempty, serializer);
+          sse_encode_bool(valueIsInt, serializer);
+          sse_encode_opt_box_autoadd_i_64(known, serializer);
+          sse_encode_i_64(value, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1480,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsGenerationStepConstMeta,
+        argValues: [sessionNonempty, valueIsInt, known, value],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsGenerationStepConstMeta => const TaskConstMeta(
+    debugName: "ws_generation_step",
+    argNames: ["sessionNonempty", "valueIsInt", "known", "value"],
+  );
+
+  @override
+  int crateApiWsWsHeartbeatPlan({
+    required PlatformInt64 intervalMs,
+    required PlatformInt64 deadlineMs,
+    required bool generationCurrent,
+    required bool connected,
+    required PlatformInt64 silenceMs,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(intervalMs, serializer);
+          sse_encode_i_64(deadlineMs, serializer);
+          sse_encode_bool(generationCurrent, serializer);
+          sse_encode_bool(connected, serializer);
+          sse_encode_i_64(silenceMs, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1481,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsHeartbeatPlanConstMeta,
+        argValues: [
+          intervalMs,
+          deadlineMs,
+          generationCurrent,
+          connected,
+          silenceMs,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsHeartbeatPlanConstMeta => const TaskConstMeta(
+    debugName: "ws_heartbeat_plan",
+    argNames: [
+      "intervalMs",
+      "deadlineMs",
+      "generationCurrent",
+      "connected",
+      "silenceMs",
+    ],
+  );
+
+  @override
+  int crateApiWsWsInboundRoute({
+    required int idKind,
+    required bool methodIsEvent,
+    required bool methodPresent,
+    required bool paramsIsMap,
+    required bool paramsTypeIsGatewayReady,
+    required bool hasPending,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_32(idKind, serializer);
+          sse_encode_bool(methodIsEvent, serializer);
+          sse_encode_bool(methodPresent, serializer);
+          sse_encode_bool(paramsIsMap, serializer);
+          sse_encode_bool(paramsTypeIsGatewayReady, serializer);
+          sse_encode_bool(hasPending, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1482,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsInboundRouteConstMeta,
+        argValues: [
+          idKind,
+          methodIsEvent,
+          methodPresent,
+          paramsIsMap,
+          paramsTypeIsGatewayReady,
+          hasPending,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsInboundRouteConstMeta => const TaskConstMeta(
+    debugName: "ws_inbound_route",
+    argNames: [
+      "idKind",
+      "methodIsEvent",
+      "methodPresent",
+      "paramsIsMap",
+      "paramsTypeIsGatewayReady",
+      "hasPending",
+    ],
+  );
+
+  @override
+  int crateApiWsWsModelValueShape({
+    required bool providerEmpty,
+    required bool providerIsCustom,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(providerEmpty, serializer);
+          sse_encode_bool(providerIsCustom, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1483,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsModelValueShapeConstMeta,
+        argValues: [providerEmpty, providerIsCustom],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsModelValueShapeConstMeta =>
+      const TaskConstMeta(
+        debugName: "ws_model_value_shape",
+        argNames: ["providerEmpty", "providerIsCustom"],
+      );
+
+  @override
+  bool crateApiWsWsQueueNotify({
+    required bool typeIsSessionInfo,
+    required bool pendingIsList,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(typeIsSessionInfo, serializer);
+          sse_encode_bool(pendingIsList, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1484,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsQueueNotifyConstMeta,
+        argValues: [typeIsSessionInfo, pendingIsList],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsQueueNotifyConstMeta => const TaskConstMeta(
+    debugName: "ws_queue_notify",
+    argNames: ["typeIsSessionInfo", "pendingIsList"],
+  );
+
+  @override
+  bool crateApiWsWsReadyAuthority({
+    required bool framePresent,
+    required bool paramsIsMap,
+    required bool payloadIsMap,
+    required bool flagIsTrue,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(framePresent, serializer);
+          sse_encode_bool(paramsIsMap, serializer);
+          sse_encode_bool(payloadIsMap, serializer);
+          sse_encode_bool(flagIsTrue, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1485,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsReadyAuthorityConstMeta,
+        argValues: [framePresent, paramsIsMap, payloadIsMap, flagIsTrue],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsReadyAuthorityConstMeta => const TaskConstMeta(
+    debugName: "ws_ready_authority",
+    argNames: ["framePresent", "paramsIsMap", "payloadIsMap", "flagIsTrue"],
+  );
+
+  @override
+  int crateApiWsWsReadyPin({
+    required bool generationCurrent,
+    required bool pinnedIsNull,
+    required bool canonicalEqual,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(generationCurrent, serializer);
+          sse_encode_bool(pinnedIsNull, serializer);
+          sse_encode_bool(canonicalEqual, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1486,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsReadyPinConstMeta,
+        argValues: [generationCurrent, pinnedIsNull, canonicalEqual],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsReadyPinConstMeta => const TaskConstMeta(
+    debugName: "ws_ready_pin",
+    argNames: ["generationCurrent", "pinnedIsNull", "canonicalEqual"],
+  );
+
+  @override
+  int crateApiWsWsReasoningPick({required int code}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_32(code, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1487,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsReasoningPickConstMeta,
+        argValues: [code],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsReasoningPickConstMeta =>
+      const TaskConstMeta(debugName: "ws_reasoning_pick", argNames: ["code"]);
+
+  @override
   bool crateApiWsWsRejectedSubmissionId({int? code, required String message}) {
     return handler.executeSync(
       SyncTask(
@@ -59455,7 +60139,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 1472,
+            funcId: 1488,
           )!;
         },
         codec: SseCodec(
@@ -59474,6 +60158,139 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "ws_rejected_submission_id",
         argNames: ["code", "message"],
       );
+
+  @override
+  int crateApiWsWsResponsePlan({
+    required bool methodIsNull,
+    required bool paramsIsNull,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(methodIsNull, serializer);
+          sse_encode_bool(paramsIsNull, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1489,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsResponsePlanConstMeta,
+        argValues: [methodIsNull, paramsIsNull],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsResponsePlanConstMeta => const TaskConstMeta(
+    debugName: "ws_response_plan",
+    argNames: ["methodIsNull", "paramsIsNull"],
+  );
+
+  @override
+  bool crateApiWsWsSendGate({
+    required bool connected,
+    required bool hasChannel,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(connected, serializer);
+          sse_encode_bool(hasChannel, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1490,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsSendGateConstMeta,
+        argValues: [connected, hasChannel],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsSendGateConstMeta => const TaskConstMeta(
+    debugName: "ws_send_gate",
+    argNames: ["connected", "hasChannel"],
+  );
+
+  @override
+  bool crateApiWsWsUseTicketProtocol({
+    required bool ticketInSubprotocol,
+    required bool ticketNonempty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(ticketInSubprotocol, serializer);
+          sse_encode_bool(ticketNonempty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1491,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsUseTicketProtocolConstMeta,
+        argValues: [ticketInSubprotocol, ticketNonempty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsUseTicketProtocolConstMeta =>
+      const TaskConstMeta(
+        debugName: "ws_use_ticket_protocol",
+        argNames: ["ticketInSubprotocol", "ticketNonempty"],
+      );
+
+  @override
+  bool crateApiWsWsWithProfile({
+    required bool profileNonempty,
+    required bool paramsHasProfile,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(profileNonempty, serializer);
+          sse_encode_bool(paramsHasProfile, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1492,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWsWsWithProfileConstMeta,
+        argValues: [profileNonempty, paramsHasProfile],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWsWsWithProfileConstMeta => const TaskConstMeta(
+    debugName: "ws_with_profile",
+    argNames: ["profileNonempty", "paramsHasProfile"],
+  );
 
   @protected
   String dco_decode_String(dynamic raw) {
