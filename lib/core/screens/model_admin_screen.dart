@@ -7,6 +7,39 @@ import '../l10n/l10n.dart';
 import '../services/connection_manager.dart';
 import '../services/model_admin.dart';
 import '../services/remote_model_admin.dart';
+import '../../src/rust/api/model_admin.dart' as rust_ma;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustMaInitStarted = false;
+
+/// Model admin decisions live in Rust (`rust/src/api/model_admin.rs`);
+/// any native failure falls back to the Dart original. The fallback is
+/// lazy so it never runs when Rust answers, and it is the original
+/// expression, never this wrapper.
+bool _maBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustMaFailure();
+    return fallback();
+  }
+}
+
+int _maCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustMaFailure();
+    return fallback();
+  }
+}
+
+void _noteRustMaFailure() {
+  if (!_rustMaInitStarted) {
+    _rustMaInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 enum ModelAdminSection {
   keys,
@@ -40,11 +73,22 @@ class PreferencesModelPresetStore implements ModelPresetStore {
   @override
   ModelPreset? read(String provider, String model) {
     final row = _all()[MemoryModelPresetStore.keyFor(provider, model)];
-    if (row is! Map) return null;
-    final effort = row['effort']?.toString();
+    final effort = row is Map ? row['effort']?.toString() : null;
+    final mask = _maCode(
+      () => rust_ma.maPresetRowMask(
+        rowIsMap: row is Map,
+        effortValid: reasoningEffortLevels.contains(effort),
+        fastIsBool: row is Map && row['fast'] is bool,
+      ),
+      () => row is! Map
+          ? -1
+          : (reasoningEffortLevels.contains(effort) ? 1 : 0) +
+                (row['fast'] is bool ? 2 : 0),
+    );
+    if (mask < 0 || row is! Map) return null;
     return ModelPreset(
-      effort: reasoningEffortLevels.contains(effort) ? effort : null,
-      fast: row['fast'] is bool ? row['fast'] as bool : null,
+      effort: mask & 1 != 0 ? effort : null,
+      fast: mask & 2 != 0 ? row['fast'] as bool : null,
     );
   }
 
@@ -67,9 +111,17 @@ class PreferencesModelPresetStore implements ModelPresetStore {
     final stored =
         memory.values[MemoryModelPresetStore.keyFor(provider, model)];
     final next = _all();
+    final includeMask = _maCode(
+      () => rust_ma.maPresetIncludeMask(
+        effortPresent: stored?.effort != null,
+        fastPresent: stored?.fast != null,
+      ),
+      () => (stored?.effort != null ? 1 : 0) + (stored?.fast != null ? 2 : 0),
+    );
     next[MemoryModelPresetStore.keyFor(provider, model)] = {
-      if (stored?.effort != null) 'effort': stored!.effort,
-      if (stored?.fast != null) 'fast': stored!.fast,
+      if (includeMask & 1 != 0 && stored?.effort != null)
+        'effort': stored!.effort,
+      if (includeMask & 2 != 0 && stored?.fast != null) 'fast': stored!.fast,
     };
     await prefs.setString(storageKey, jsonEncode(next));
   }
@@ -90,7 +142,16 @@ class _SlotFields {
     ...?base,
     'provider': provider.text.trim(),
     'model': model.text.trim(),
-    'enabled': base?['enabled'] ?? true,
+    'enabled':
+        _maBool(
+          () => rust_ma.maSlotEnabledDefault(
+            basePresent: base != null,
+            enabledPresent: base?['enabled'] != null,
+          ),
+          () => base == null || base['enabled'] == null,
+        )
+        ? true
+        : base!['enabled'],
   };
 }
 
@@ -239,7 +300,19 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
           if (!mounted) return;
           setState(() {
             _keys = keys;
-            _selectedKey = keys.any((key) => key.envKey == _selectedKey)
+            _selectedKey =
+                _maCode(
+                      () => rust_ma.maKeepOrFirstCode(
+                        currentInList: keys.any(
+                          (key) => key.envKey == _selectedKey,
+                        ),
+                        listEmpty: keys.isEmpty,
+                      ),
+                      () => keys.any((key) => key.envKey == _selectedKey)
+                          ? 0
+                          : (keys.isEmpty ? 2 : 1),
+                    ) ==
+                    0
                 ? _selectedKey
                 : keys.firstOrNull?.envKey;
           });
@@ -280,7 +353,19 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             _previewPrice = null;
             _previewWhen = null;
             final presets = _amounts(state);
-            _amount = presets.contains(_amount) ? _amount : presets.firstOrNull;
+            _amount =
+                _maCode(
+                      () => rust_ma.maKeepOrFirstCode(
+                        currentInList: presets.contains(_amount),
+                        listEmpty: presets.isEmpty,
+                      ),
+                      () => presets.contains(_amount)
+                          ? 0
+                          : (presets.isEmpty ? 2 : 1),
+                    ) ==
+                    0
+                ? _amount
+                : presets.firstOrNull;
           });
       }
     });
@@ -339,7 +424,24 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
   void _applyMixture(Map<String, dynamic> mixture) {
     final presets = mixture['presets'];
     final active = mixture['active_preset']?.toString();
-    final preset = presets is Map && active != null && presets[active] is Map
+    final preset =
+        _maCode(
+                  () => rust_ma.maMixtureSourceCode(
+                    presetsIsMap: presets is Map,
+                    activePresent: active != null,
+                    presetIsMap:
+                        presets is Map &&
+                        active != null &&
+                        presets[active] is Map,
+                  ),
+                  () =>
+                      presets is Map && active != null && presets[active] is Map
+                      ? 1
+                      : 0,
+                ) ==
+                1 &&
+            presets is Map &&
+            active != null
         ? Map<String, dynamic>.from(presets[active] as Map)
         : mixture;
     final aggregator = preset['aggregator'] is Map
@@ -350,10 +452,17 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
     }
     setState(() {
       _mixture = mixture;
-      _mixtureEnabled = preset['enabled'] == true;
-      _policy = preset['degraded_reference_policy'] == 'silent'
-          ? 'silent'
-          : 'loud';
+      final applyMask = _maCode(
+        () => rust_ma.maMixtureApplyMask(
+          enabledIsTrue: preset['enabled'] == true,
+          policyIsSilent: preset['degraded_reference_policy'] == 'silent',
+        ),
+        () =>
+            (preset['enabled'] == true ? 1 : 0) +
+            (preset['degraded_reference_policy'] == 'silent' ? 2 : 0),
+      );
+      _mixtureEnabled = applyMask & 1 != 0;
+      _policy = applyMask & 2 != 0 ? 'silent' : 'loud';
       _aggregator.provider.text = aggregator['provider']?.toString() ?? '';
       _aggregator.model.text = aggregator['model']?.toString() ?? '';
       _references = [
@@ -412,7 +521,13 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         ],
       ),
     );
-    return agreed == true && mounted;
+    return _maBool(
+      () => rust_ma.maConfirmResult(
+        agreedIsTrue: agreed == true,
+        mounted: mounted,
+      ),
+      () => agreed == true && mounted,
+    );
   }
 
   EndpointDraft _draft({bool makeDefault = false}) => EndpointDraft(
@@ -430,7 +545,15 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         in state?['charge_presets'] is List
             ? state!['charge_presets'] as List
             : const [])
-      if (amount is String && amount.isNotEmpty) amount,
+      if (_maBool(
+            () => rust_ma.maAmountItemKept(
+              isString: amount is String,
+              nonEmpty: amount is String && amount.isNotEmpty,
+            ),
+            () => amount is String && amount.isNotEmpty,
+          ) &&
+          amount is String)
+        amount,
   ];
 
   @override
@@ -540,7 +663,14 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       ),
       FilledButton(
         key: const Key('provider-key-save'),
-        onPressed: _busy || _selectedKey == null
+        onPressed:
+            _maBool(
+              () => rust_ma.maKeyDisabled(
+                busy: _busy,
+                selectedPresent: _selectedKey != null,
+              ),
+              () => _busy || _selectedKey == null,
+            )
             ? null
             : () => _run(() async {
                 await _admin.saveKey(_selectedKey!, _keyValue.text);
@@ -555,7 +685,14 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       ),
       TextButton(
         key: const Key('provider-key-clear'),
-        onPressed: _busy || _selectedKey == null
+        onPressed:
+            _maBool(
+              () => rust_ma.maKeyDisabled(
+                busy: _busy,
+                selectedPresent: _selectedKey != null,
+              ),
+              () => _busy || _selectedKey == null,
+            )
             ? null
             : () => _run(() async {
                 final key = _selectedKey!;
@@ -655,12 +792,21 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             : () => _run(() async {
                 final result = await _admin.testEndpoint(_draft());
                 if (!mounted) return;
-                final transport = result.transport.isEmpty
+                final testMask = _maCode(
+                  () => rust_ma.maEndpointTestMask(
+                    transportEmpty: result.transport.isEmpty,
+                    reachable: result.reachable,
+                  ),
+                  () =>
+                      (result.transport.isEmpty ? 1 : 0) +
+                      (result.reachable ? 2 : 0),
+                );
+                final transport = testMask & 1 != 0
                     ? l.rel_admin_auto_lower
                     : result.transport;
                 setState(() {
                   _testResult = l.rel_admin_endpoint_result(
-                    result.reachable
+                    testMask & 2 != 0
                         ? l.rel_admin_reachable
                         : l.rel_admin_unreachable,
                     transport,
@@ -690,7 +836,14 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       ),
       TextButton(
         key: const Key('endpoint-activate'),
-        onPressed: _busy || _endpointId.isEmpty
+        onPressed:
+            _maBool(
+              () => rust_ma.maEndpointDisabled(
+                busy: _busy,
+                idEmpty: _endpointId.isEmpty,
+              ),
+              () => _busy || _endpointId.isEmpty,
+            )
             ? null
             : () => _run(() async {
                 final agreed = await _confirm(
@@ -707,7 +860,14 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       ),
       TextButton(
         key: const Key('endpoint-delete'),
-        onPressed: _busy || _endpointId.isEmpty
+        onPressed:
+            _maBool(
+              () => rust_ma.maEndpointDisabled(
+                busy: _busy,
+                idEmpty: _endpointId.isEmpty,
+              ),
+              () => _busy || _endpointId.isEmpty,
+            )
             ? null
             : () => _run(() async {
                 final agreed = await _confirm(
@@ -742,7 +902,18 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                 ? l.rel_admin_signed_in
                 : l.rel_admin_not_signed_in,
           ),
-          trailing: account.disconnectable && account.loggedIn
+          trailing:
+              _maCode(
+                    () => rust_ma.maAccountRowCode(
+                      loggedIn: account.loggedIn,
+                      disconnectable: account.disconnectable,
+                      busy: _busy,
+                    ),
+                    () => !(account.disconnectable && account.loggedIn)
+                        ? 0
+                        : (_busy ? 2 : 1),
+                  ) !=
+                  0
               ? TextButton(
                   key: Key('disconnect-${account.id}'),
                   onPressed: _busy
@@ -842,7 +1013,14 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                   _presetProvider.text,
                   _presetModel.text,
                 );
-                if (preset == null || preset.isEmpty) {
+                if (_maBool(
+                      () => rust_ma.maPresetApplyRefused(
+                        presetPresent: preset != null,
+                        presetEmpty: preset?.isEmpty ?? false,
+                      ),
+                      () => preset == null || preset.isEmpty,
+                    ) ||
+                    preset == null) {
                   throw const ModelAdminException(
                     ModelAdminFailure.presetRequired,
                   );
@@ -886,7 +1064,14 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
   List<Widget> _delegationSection() {
     final l = context.sharedL10n;
     return [
-      if (_blocked != null && _blocked!.isNotEmpty)
+      if (_maBool(
+            () => rust_ma.maBlockedShown(
+              blockedPresent: _blocked != null,
+              blockedNonEmpty: _blocked?.isNotEmpty ?? false,
+            ),
+            () => _blocked != null && _blocked!.isNotEmpty,
+          ) &&
+          _blocked != null)
         Text(
           l.rel_admin_delegation_blocked(_blocked!),
           key: const Key('delegation-blocked'),
@@ -894,7 +1079,14 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       DropdownButton<String>(
         key: const Key('delegation-backend'),
         isExpanded: true,
-        value: _backends.any((row) => row['name'] == _backend)
+        value:
+            _maCode(
+                  () => rust_ma.maDropdownKeepCode(
+                    inList: _backends.any((row) => row['name'] == _backend),
+                  ),
+                  () => _backends.any((row) => row['name'] == _backend) ? 0 : 1,
+                ) ==
+                0
             ? _backend
             : null,
         hint: Text(l.rel_admin_delegation_backend),
@@ -916,12 +1108,27 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       ),
       FilledButton(
         key: const Key('delegation-backend-save'),
-        onPressed: _busy || _backend == null
+        onPressed:
+            _maBool(
+              () => rust_ma.maBackendSaveDisabled(
+                busy: _busy,
+                backendPresent: _backend != null,
+              ),
+              () => _busy || _backend == null,
+            )
             ? null
             : () => _run(() async {
                 await _admin.selectDelegationBackend(_backend!, [
                   for (final backend in _backends)
-                    if (backend['available'] == true &&
+                    if (_maBool(
+                          () => rust_ma.maBackendKept(
+                            availableIsTrue: backend['available'] == true,
+                            nameIsString: backend['name'] is String,
+                          ),
+                          () =>
+                              backend['available'] == true &&
+                              backend['name'] is String,
+                        ) &&
                         backend['name'] is String)
                       backend['name'] as String,
                 ]);
@@ -1043,7 +1250,18 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       DropdownButton<String>(
         key: const Key('delegation-default'),
         isExpanded: true,
-        value: _routes.any((route) => route['name'] == _defaultRoute)
+        value:
+            _maCode(
+                  () => rust_ma.maDropdownKeepCode(
+                    inList: _routes.any(
+                      (route) => route['name'] == _defaultRoute,
+                    ),
+                  ),
+                  () => _routes.any((route) => route['name'] == _defaultRoute)
+                      ? 0
+                      : 1,
+                ) ==
+                0
             ? _defaultRoute
             : null,
         hint: Text(l.rel_admin_default_route),
@@ -1081,7 +1299,20 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             _profileRoutes = [
               for (final route in _profileRoutes)
                 if (route['name'] != name) route,
-              if (checked == true)
+              if (_maCode(
+                    () => rust_ma.maProfileCheckCode(
+                      checkedIsTrue: checked == true,
+                      existingFound: _profileRoutes.any(
+                        (route) => route['name'] == name,
+                      ),
+                    ),
+                    () => checked != true
+                        ? 0
+                        : (_profileRoutes.any((route) => route['name'] == name)
+                              ? 1
+                              : 2),
+                  ) !=
+                  0)
                 _profileRoutes
                         .where((route) => route['name'] == name)
                         .firstOrNull ??
@@ -1171,7 +1402,14 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       ),
       FilledButton(
         key: const Key('moa-save'),
-        onPressed: _busy || _mixture == null
+        onPressed:
+            _maBool(
+              () => rust_ma.maMixtureSaveDisabled(
+                busy: _busy,
+                mixturePresent: _mixture != null,
+              ),
+              () => _busy || _mixture == null,
+            )
             ? null
             : () => _run(() async {
                 final source = Map<String, dynamic>.from(_mixture!);
@@ -1232,14 +1470,27 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
   String _usdLabel(Object? display, Object? raw) {
     const dollar = r'$';
     final shown = display?.toString().trim() ?? '';
-    var base = shown;
-    if (base.isEmpty) {
-      final amount = raw?.toString().trim() ?? '';
-      if (amount.isEmpty) return '';
-      base = amount.startsWith(dollar) ? amount : '$dollar$amount';
-    }
-    if (base.toUpperCase().contains('USD')) return base;
-    return '$base USD';
+    final amount = raw?.toString().trim() ?? '';
+    final rawBase = amount.startsWith(dollar) ? amount : '$dollar$amount';
+    final base = shown.isNotEmpty ? shown : rawBase;
+    final code = _maCode(
+      () => rust_ma.maUsdLabelCode(
+        displayEmpty: shown.isEmpty,
+        rawEmpty: amount.isEmpty,
+        rawHasDollar: amount.startsWith(dollar),
+        baseContainsUsd: base.toUpperCase().contains('USD'),
+      ),
+      () {
+        final kind = shown.isNotEmpty
+            ? 1
+            : (amount.isEmpty ? 0 : (amount.startsWith(dollar) ? 2 : 3));
+        return kind == 0 || base.toUpperCase().contains('USD')
+            ? kind
+            : kind + 4;
+      },
+    );
+    if (code % 4 == 0) return '';
+    return code >= 4 ? '$base USD' : base;
   }
 
   String _autoReloadConfirm(bool enabled, Map<dynamic, dynamic> reload) {
@@ -1263,21 +1514,34 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
     final name = (_previewName ?? _previewTier ?? l.rel_admin_this_plan).trim();
     final price = (_previewPrice ?? '').trim();
     final when = (_previewWhen ?? '').trim();
-    if (price.isEmpty) {
-      return when.isEmpty
-          ? l.rel_admin_plan_confirm(name)
-          : l.rel_admin_plan_confirm_when(name, when);
-    }
-    return when.isEmpty
-        ? l.rel_admin_plan_confirm_price(name, price)
-        : l.rel_admin_plan_confirm_price_when(name, price, when);
+    final code = _maCode(
+      () => rust_ma.maPlanConfirmCode(
+        priceEmpty: price.isEmpty,
+        whenEmpty: when.isEmpty,
+      ),
+      () => price.isEmpty ? (when.isEmpty ? 0 : 1) : (when.isEmpty ? 2 : 3),
+    );
+    return switch (code) {
+      0 => l.rel_admin_plan_confirm(name),
+      1 => l.rel_admin_plan_confirm_when(name, when),
+      2 => l.rel_admin_plan_confirm_price(name, price),
+      _ => l.rel_admin_plan_confirm_price_when(name, price, when),
+    };
   }
 
   Future<void> _buyCredits(String amount, {required bool retry}) async {
     final l = context.sharedL10n;
-    if (_chargeUnknown && !retry) return;
     final stored = _chargeKey?.trim() ?? '';
-    final key = retry && stored.isNotEmpty ? stored : newIdempotencyKey();
+    final gateCode = _maCode(
+      () => rust_ma.maChargeGateCode(
+        chargeUnknown: _chargeUnknown,
+        retry: retry,
+        storedNonEmpty: stored.isNotEmpty,
+      ),
+      () => _chargeUnknown && !retry ? 0 : (retry && stored.isNotEmpty ? 1 : 2),
+    );
+    if (gateCode == 0) return;
+    final key = gateCode == 1 ? stored : newIdempotencyKey();
     if (mounted) {
       setState(() {
         _chargeKey = key;
@@ -1327,13 +1591,20 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
   ) {
     final l = context.sharedL10n;
     final outcome = watched['outcome']?.toString();
-    if (outcome == 'settled') {
+    final outcomeCode = _maCode(
+      () => rust_ma.maWatchedChargeCode(
+        isSettled: outcome == 'settled',
+        isUnknown: outcome == 'unknown',
+      ),
+      () => outcome == 'settled' ? 0 : (outcome == 'unknown' ? 1 : 2),
+    );
+    if (outcomeCode == 0) {
       _chargeUnknown = false;
       _chargeKey = null;
       _notice = l.rel_admin_credit_purchase_settled;
       return;
     }
-    if (outcome == 'unknown') {
+    if (outcomeCode == 1) {
       _chargeUnknown = true;
       _chargeKey = key;
       _chargeAmount = amount;
@@ -1377,7 +1648,15 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         ),
         FilledButton(
           key: const Key('billing-buy'),
-          onPressed: _busy || _amount == null || _chargeUnknown
+          onPressed:
+              _maBool(
+                () => rust_ma.maBuyDisabled(
+                  busy: _busy,
+                  amountPresent: _amount != null,
+                  chargeUnknown: _chargeUnknown,
+                ),
+                () => _busy || _amount == null || _chargeUnknown,
+              )
               ? null
               : () => _run(() async {
                   final amount = _amount!;
@@ -1397,7 +1676,15 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
           ),
           TextButton(
             key: const Key('billing-charge-retry'),
-            onPressed: _busy || _chargeKey == null || _chargeAmount == null
+            onPressed:
+                _maBool(
+                  () => rust_ma.maRetryDisabled(
+                    busy: _busy,
+                    keyPresent: _chargeKey != null,
+                    amountPresent: _chargeAmount != null,
+                  ),
+                  () => _busy || _chargeKey == null || _chargeAmount == null,
+                )
                 ? null
                 : () => _run(() async {
                     final agreed = await _confirm(
@@ -1415,9 +1702,20 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
           l.rel_admin_credit_purchases_are_not_available_for_this_account,
           key: Key('billing-unavailable'),
         ),
-      if (reload is Map &&
-          reload['threshold_usd'] is String &&
-          reload['reload_to_usd'] is String) ...[
+      if (_maBool(
+            () => rust_ma.maAutoReloadShown(
+              reloadIsMap: reload is Map,
+              thresholdIsString:
+                  reload is Map && reload['threshold_usd'] is String,
+              reloadToIsString:
+                  reload is Map && reload['reload_to_usd'] is String,
+            ),
+            () =>
+                reload is Map &&
+                reload['threshold_usd'] is String &&
+                reload['reload_to_usd'] is String,
+          ) &&
+          reload is Map) ...[
         SwitchListTile(
           key: const Key('billing-auto-reload'),
           title: Text(l.rel_admin_auto_reload),
@@ -1484,8 +1782,18 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         ),
       if (plansChangeInApp(subscription))
         for (final tier in tiers)
-          if (tier['is_enabled'] == true &&
-              tier['is_current'] != true &&
+          if (_maBool(
+                () => rust_ma.maTierShown(
+                  plansInApp: true,
+                  isEnabledTrue: tier['is_enabled'] == true,
+                  isCurrentTrue: tier['is_current'] == true,
+                  tierIdIsString: tier['tier_id'] is String,
+                ),
+                () =>
+                    tier['is_enabled'] == true &&
+                    tier['is_current'] != true &&
+                    tier['tier_id'] is String,
+              ) &&
               tier['tier_id'] is String)
             ListTile(
               title: Text(
@@ -1501,9 +1809,15 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                         final preview = await _admin.previewPlan(id);
                         if (!mounted) return;
                         final effect = preview['effect']?.toString();
-                        final committable =
-                            preview['ok'] == true &&
-                            planChangeCanCommit(effect);
+                        final committable = _maBool(
+                          () => rust_ma.maPlanCommittable(
+                            okIsTrue: preview['ok'] == true,
+                            canCommit: planChangeCanCommit(effect),
+                          ),
+                          () =>
+                              preview['ok'] == true &&
+                              planChangeCanCommit(effect),
+                        );
                         setState(() {
                           if (!committable) {
                             _clearPreview();
@@ -1539,7 +1853,14 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
           l.rel_admin_team_portal(billingPortalUrl(billing)),
           key: const Key('plan-portal'),
         ),
-      if (planChangeCanCommit(_previewEffect) && _previewTier != null)
+      if (_maBool(
+            () => rust_ma.maPlanConfirmShown(
+              canCommit: planChangeCanCommit(_previewEffect),
+              tierPresent: _previewTier != null,
+            ),
+            () => planChangeCanCommit(_previewEffect) && _previewTier != null,
+          ) &&
+          _previewTier != null)
         FilledButton(
           key: const Key('plan-confirm'),
           onPressed: _busy

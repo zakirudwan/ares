@@ -109,6 +109,7 @@ import 'api/media.dart';
 import 'api/memory_fact.dart';
 import 'api/mermaid.dart';
 import 'api/message_content.dart';
+import 'api/model_admin.dart';
 import 'api/model_override.dart';
 import 'api/model_picker.dart';
 import 'api/model_search.dart';
