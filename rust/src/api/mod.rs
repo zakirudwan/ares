@@ -52,6 +52,7 @@ pub mod color_contrast;
 pub mod companion_search;
 pub mod completion_tones;
 pub mod composer_commands;
+pub mod composer_context_status;
 pub mod composer_snippet;
 pub mod config_backup_card;
 pub mod config_backup_io;
