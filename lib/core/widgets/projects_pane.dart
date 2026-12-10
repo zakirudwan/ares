@@ -26,6 +26,25 @@ import 'pane_visibility.dart';
 import 'space_migration_preview.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
+import '../../src/rust/api/projects_pane.dart' as rust_pp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _ppInitStarted = false;
+void _noteRustPpFailure() {
+  if (!_ppInitStarted) {
+    _ppInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _ppBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustPpFailure();
+    return fallback();
+  }
+}
 
 class ProjectsPane extends StatefulWidget {
   final ProjectsRepository repository;
@@ -91,15 +110,31 @@ class _ProjectsPaneState extends State<ProjectsPane>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final visible = HermesPaneVisibility.of(context);
-    if (_wasVisible == false && visible) unawaited(_refresh());
+    if (_ppBool(
+      () => rust_pp.ppRefreshOnVisible(
+        wasVisible: _wasVisible == null ? -1 : (_wasVisible! ? 1 : 0),
+        visible: visible,
+      ),
+      () => _wasVisible == false && visible,
+    )) {
+      unawaited(_refresh());
+    }
     _wasVisible = visible;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        _wasVisible == true &&
-        (ModalRoute.of(context)?.isCurrent ?? true)) {
+    if (_ppBool(
+      () => rust_pp.ppRefreshOnResume(
+        resumed: state == AppLifecycleState.resumed,
+        wasVisible: _wasVisible == null ? -1 : (_wasVisible! ? 1 : 0),
+        routeCurrent: ModalRoute.of(context)?.isCurrent ?? true,
+      ),
+      () =>
+          state == AppLifecycleState.resumed &&
+          _wasVisible == true &&
+          (ModalRoute.of(context)?.isCurrent ?? true),
+    )) {
       unawaited(_refresh());
     }
   }
@@ -107,7 +142,13 @@ class _ProjectsPaneState extends State<ProjectsPane>
   /// Show the cache first so the pane opens with content, then reconcile.
   Future<void> _bootstrap() async {
     final cached = await widget.repository.loadCached();
-    if (cached.projects.isEmpty && cached.archived.isEmpty) {
+    if (!_ppBool(
+      () => rust_pp.ppCacheWorthShowing(
+        projectsEmpty: cached.projects.isEmpty,
+        archivedEmpty: cached.archived.isEmpty,
+      ),
+      () => !(cached.projects.isEmpty && cached.archived.isEmpty),
+    )) {
       // Nothing worth showing: keep the skeleton until the live read lands.
       if (mounted) setState(() => _view = null);
     }
@@ -118,10 +159,24 @@ class _ProjectsPaneState extends State<ProjectsPane>
   Future<void> _refresh() async {
     final generation = ++_refreshGeneration;
     await widget.repository.refresh();
-    if (!mounted || generation != _refreshGeneration) return;
+    if (!_ppBool(
+      () => rust_pp.ppRefreshCurrent(
+        mounted: mounted,
+        generationEqual: generation == _refreshGeneration,
+      ),
+      () => mounted && generation == _refreshGeneration,
+    )) {
+      return;
+    }
     try {
       final overview = await widget.repository.overview(refresh: true);
-      if (mounted && generation == _refreshGeneration) {
+      if (_ppBool(
+        () => rust_pp.ppRefreshCurrent(
+          mounted: mounted,
+          generationEqual: generation == _refreshGeneration,
+        ),
+        () => mounted && generation == _refreshGeneration,
+      )) {
         setState(() => _overview = overview);
       }
     } catch (_) {
@@ -163,7 +218,13 @@ class _ProjectsPaneState extends State<ProjectsPane>
             plan: plan,
             onMigrate: () async {
               final result = await widget.repository.migrateSpaces(spaces);
-              if (result.isComplete && mounted) {
+              if (_ppBool(
+                () => rust_pp.ppMigrationRefresh(
+                  isComplete: result.isComplete,
+                  mounted: mounted,
+                ),
+                () => result.isComplete && mounted,
+              )) {
                 await _refresh();
               }
               return result;
@@ -176,7 +237,13 @@ class _ProjectsPaneState extends State<ProjectsPane>
   }
 
   /// Only offer the migration when there is something real to migrate.
-  bool get _hasLocalSpaces => _spaces?.spaces.isNotEmpty ?? false;
+  bool get _hasLocalSpaces => _ppBool(
+    () => rust_pp.ppHasLocalSpaces(
+      spacesPresent: _spaces != null,
+      spacesNonempty: _spaces?.spaces.isNotEmpty ?? false,
+    ),
+    () => _spaces?.spaces.isNotEmpty ?? false,
+  );
 
   Widget _discovery(RemoteWorkspaceOwner owner) {
     final route = owner.route();
@@ -200,14 +267,36 @@ class _ProjectsPaneState extends State<ProjectsPane>
       context: context,
       builder: (dialogContext) => const _CreateProjectDialog(),
     );
-    if (spec == null || !mounted || widget.repository != repository) return;
+    if (!_ppBool(
+      () => rust_pp.ppCreateApplies(
+        specPresent: spec != null,
+        mounted: mounted,
+        repoEqual: widget.repository == repository,
+      ),
+      () => spec != null && mounted && widget.repository == repository,
+    )) {
+      return;
+    }
 
+    final specValue = spec!;
     try {
-      final created = await repository.create(spec.name, idea: spec.idea);
-      if (mounted &&
-          widget.repository == repository &&
-          spec.idea.isNotEmpty &&
-          created.description != spec.idea) {
+      final created = await repository.create(
+        specValue.name,
+        idea: specValue.idea,
+      );
+      if (_ppBool(
+        () => rust_pp.ppCreateWarn(
+          mounted: mounted,
+          repoEqual: widget.repository == repository,
+          ideaNonempty: specValue.idea.isNotEmpty,
+          descDiffers: created.description != specValue.idea,
+        ),
+        () =>
+            mounted &&
+            widget.repository == repository &&
+            specValue.idea.isNotEmpty &&
+            created.description != specValue.idea,
+      )) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -239,12 +328,20 @@ class _ProjectsPaneState extends State<ProjectsPane>
       adopt: ({required String name, required String path}) =>
           widget.repository.adoptFolder(name: name, path: path),
     );
-    if (project == null || !mounted) return;
+    if (!_ppBool(
+      () => rust_pp.ppAdoptApplies(
+        projectPresent: project != null,
+        mounted: mounted,
+      ),
+      () => project != null && mounted,
+    )) {
+      return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           context.l10n.adopt_folder_added(
-            project.name,
+            project!.name,
             project.workingDirectory ?? '',
           ),
         ),
@@ -258,9 +355,18 @@ class _ProjectsPaneState extends State<ProjectsPane>
       context: context,
       builder: (_) => _RenameProjectDialog(project: project),
     );
-    if (name == null || !mounted || name == project.name) return;
+    if (!_ppBool(
+      () => rust_pp.ppRenameApplies(
+        namePresent: name != null,
+        mounted: mounted,
+        nameDiffers: name != project.name,
+      ),
+      () => name != null && mounted && name != project.name,
+    )) {
+      return;
+    }
     try {
-      await widget.repository.rename(project.id, name);
+      await widget.repository.rename(project.id, name!);
     } catch (error) {
       if (mounted) _showMutationError('rename', error);
     }
@@ -286,7 +392,15 @@ class _ProjectsPaneState extends State<ProjectsPane>
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (!_ppBool(
+      () => rust_pp.ppArchiveApplies(
+        confirmed: confirmed == true,
+        mounted: mounted,
+      ),
+      () => confirmed == true && mounted,
+    )) {
+      return;
+    }
     try {
       await widget.repository.archive(project.id);
     } catch (error) {
@@ -324,7 +438,13 @@ class _ProjectsPaneState extends State<ProjectsPane>
       tooltip: context.l10n.new_project,
       child: const Icon(Icons.add),
     );
-    if (widget.folderDiscovery == null) return createProject;
+    if (!_ppBool(
+      () =>
+          rust_pp.ppShowAdopt(discoveryPresent: widget.folderDiscovery != null),
+      () => widget.folderDiscovery != null,
+    )) {
+      return createProject;
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -438,7 +558,12 @@ class _ProjectsPaneState extends State<ProjectsPane>
                   onArchive: () => _archiveProject(project),
                 ),
               ),
-            if (view.archived.isNotEmpty) ...[
+            if (_ppBool(
+              () => rust_pp.ppShowArchived(
+                archivedNonempty: view.archived.isNotEmpty,
+              ),
+              () => view.archived.isNotEmpty,
+            )) ...[
               SectionHeader(
                 title: context.l10n.archived,
                 count: view.archived.length,
@@ -522,7 +647,10 @@ class _CompatibilityMode extends StatelessWidget {
               ),
             ),
           ),
-          if (localSpaces.isEmpty)
+          if (_ppBool(
+            () => rust_pp.ppCompatEmpty(localEmpty: localSpaces.isEmpty),
+            () => localSpaces.isEmpty,
+          ))
             EmptyState(
               icon: Icons.folder_outlined,
               title: context.l10n.no_spaces_on_this_device,
@@ -790,7 +918,10 @@ class _RenameProjectDialogState extends State<_RenameProjectDialog> {
 
   void _submit() {
     final name = _draft.trim();
-    if (name.isEmpty) {
+    if (_ppBool(
+      () => rust_pp.ppNameInvalid(nameEmpty: name.isEmpty),
+      () => name.isEmpty,
+    )) {
       setState(() => _error = context.l10n.enter_a_name);
       return;
     }
@@ -839,7 +970,10 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
 
   void _submit() {
     final name = _draft.trim();
-    if (name.isEmpty) {
+    if (_ppBool(
+      () => rust_pp.ppNameInvalid(nameEmpty: name.isEmpty),
+      () => name.isEmpty,
+    )) {
       setState(() => _error = context.l10n.enter_a_name);
       return;
     }
