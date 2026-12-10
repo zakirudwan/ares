@@ -31,6 +31,7 @@ pub mod capability_operational;
 pub mod capability_pages;
 pub mod capture_integration;
 pub mod catalog_check;
+pub mod catalog_install;
 pub mod catalog_power;
 pub mod cert_model;
 pub mod cert_terminal;

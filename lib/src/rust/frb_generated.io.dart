@@ -36,6 +36,7 @@ import 'api/capability_operational.dart';
 import 'api/capability_pages.dart';
 import 'api/capture_integration.dart';
 import 'api/catalog_check.dart';
+import 'api/catalog_install.dart';
 import 'api/catalog_power.dart';
 import 'api/cert_model.dart';
 import 'api/cert_terminal.dart';
