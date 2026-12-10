@@ -22,9 +22,46 @@ import '../../core/services/gateway_wake_word.dart';
 import '../../core/services/gpt_live_conversation.dart';
 import '../../core/services/voice_live_mode.dart';
 import '../../core/services/ws_client.dart';
+import '../../src/rust/api/nextgen_gateway.dart' as rust_ngw;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
 import 'nextgen_projects.dart';
 import '../../core/services/system_sleep_gate.dart';
+
+bool _ngwNativeFailed = false;
+void _ngwNoteFailure(Object error) {
+  if (_ngwNativeFailed) return;
+  _ngwNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _ngwNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _ngwNativeFailed = false;
+      });
+}
+
+bool _ngwBool(bool Function() call, bool Function() fallback) {
+  if (_ngwNativeFailed) return fallback();
+  try {
+    return call();
+  } catch (e) {
+    _ngwNoteFailure(e);
+    return fallback();
+  }
+}
+
+int _ngwCode(Object Function() call, int Function() fallback) {
+  if (_ngwNativeFailed) return fallback();
+  try {
+    final v = call();
+    return v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    _ngwNoteFailure(e);
+    return fallback();
+  }
+}
 
 enum NgConnectionPhase {
   idle,
@@ -621,8 +658,19 @@ class NextGenGateway extends ChangeNotifier {
   /// Starts keeping the socket alive. Safe to call repeatedly. While the
   /// computer sleeps or the session is locked it waits for the wake.
   void start() {
-    if (_running || _disposed || _localRuntimeRecovery) return;
-    if (SystemSleepGate.instance.value) {
+    final action = _ngwCode(
+      () => rust_ngw.ngwStartAction(
+        running: _running,
+        disposed: _disposed,
+        recovery: _localRuntimeRecovery,
+        sleeping: SystemSleepGate.instance.value,
+      ),
+      () => (_running || _disposed || _localRuntimeRecovery)
+          ? 0
+          : (SystemSleepGate.instance.value ? 1 : 2),
+    );
+    if (action == 0) return;
+    if (action == 1) {
       _pausedForSleep = true;
       return;
     }
@@ -639,8 +687,17 @@ class NextGenGateway extends ChangeNotifier {
   /// ones without a recovery owner, keep plain transport [retry].
   void requestRetry() {
     final hook = onLocalRuntimeRetry;
-    if (!_disposed && connection.isLocalDevice && hook != null) {
-      hook();
+    if (_ngwCode(
+          () => rust_ngw.ngwRequestRetryAction(
+            disposed: _disposed,
+            isLocal: connection.isLocalDevice,
+            hasHook: hook != null,
+          ),
+          () =>
+              (!_disposed && connection.isLocalDevice && hook != null) ? 0 : 1,
+        ) ==
+        0) {
+      hook!();
       return;
     }
     retry();
@@ -656,7 +713,15 @@ class NextGenGateway extends ChangeNotifier {
   /// [status]. Waiters fail exactly as on a dropped connection; nothing that
   /// was in flight is resent.
   void beginLocalRuntimeRecovery(String status) {
-    if (_disposed || !connection.isLocalDevice) return;
+    if (!_ngwBool(
+      () => rust_ngw.ngwBeginRecovery(
+        disposed: _disposed,
+        isLocal: connection.isLocalDevice,
+      ),
+      () => !_disposed && connection.isLocalDevice,
+    )) {
+      return;
+    }
     _localRuntimeRecovery = true;
     stop();
     _set(NgConnectionState(NgConnectionPhase.connecting, reason: status));
@@ -665,10 +730,19 @@ class NextGenGateway extends ChangeNotifier {
   /// Ends [beginLocalRuntimeRecovery]: reconnects to the same verified
   /// endpoint, or shows [failure] with Retry available.
   void endLocalRuntimeRecovery({String? failure}) {
-    if (!_localRuntimeRecovery || _disposed) return;
+    final action = _ngwCode(
+      () => rust_ngw.ngwEndRecoveryAction(
+        active: _localRuntimeRecovery,
+        disposed: _disposed,
+        hasFailure: failure != null,
+      ),
+      () =>
+          (!_localRuntimeRecovery || _disposed) ? 0 : (failure != null ? 1 : 2),
+    );
+    if (action == 0) return;
     _localRuntimeRecovery = false;
-    if (failure != null) {
-      _fail(failure);
+    if (action == 1) {
+      _fail(failure!);
       return;
     }
     _attempt = 0;
@@ -678,7 +752,11 @@ class NextGenGateway extends ChangeNotifier {
 
   /// Skips the current backoff wait, or restarts after a failure.
   void retry() {
-    if (!_running) {
+    if (_ngwCode(
+          () => rust_ngw.ngwRetryAction(running: _running),
+          () => _running ? 1 : 0,
+        ) ==
+        0) {
       _attempt = 0;
       _ticketRejections = 0;
       start();
@@ -690,22 +768,38 @@ class NextGenGateway extends ChangeNotifier {
 
   Future<String?> _mintTicket() async {
     final res = await dashboard.apiRequest('POST', 'auth/ws-ticket');
-    if (res.statusCode == 401) {
+    final mintCode = _ngwCode(
+      () => rust_ngw.ngwMintStatusCode(status: res.statusCode),
+      () => res.statusCode == 401
+          ? 0
+          : res.statusCode == 429
+          ? 1
+          : res.statusCode == 200
+          ? 2
+          : 3,
+    );
+    if (mintCode == 0) {
       _set(const NgConnectionState(NgConnectionPhase.sessionExpired));
       _running = false;
       return null;
     }
-    if (res.statusCode == 429) {
+    if (mintCode == 1) {
       throw _Retry(ngL.ng_rate_limited_by_gateway);
     }
-    if (res.statusCode != 200) {
+    if (mintCode == 3) {
       throw _Retry(
         ngL.ng_couldn_t_open_the_chat_connection(dashboardErrorMessage(res)),
       );
     }
     final data = jsonDecode(res.body);
     final ticket = data is Map ? data['ticket'] : null;
-    if (ticket is! String || ticket.isEmpty) {
+    if (!_ngwBool(
+      () => rust_ngw.ngwTicketAccept(
+        isString: ticket is String,
+        nonEmpty: ticket is String && ticket.isNotEmpty,
+      ),
+      () => ticket is String && ticket.isNotEmpty,
+    )) {
       throw _Retry(ngL.ng_the_gateway_returned_no_websocket_ticket);
     }
     return ticket;
@@ -723,14 +817,22 @@ class NextGenGateway extends ChangeNotifier {
         // uses its mobile ASGI wrapper to mint single-use subprotocol tickets
         // over `POST /api/auth/ws-ticket` (no query-string token).
         final deploymentToken = dashboard.deploymentToken;
-        final useSubprotocolTicket =
-            deploymentToken == null || connection.isLocalDevice;
+        final useSubprotocolTicket = _ngwBool(
+          () => rust_ngw.ngwUseSubprotocol(
+            hasToken: deploymentToken != null,
+            isLocal: connection.isLocalDevice,
+          ),
+          () => deploymentToken == null || connection.isLocalDevice,
+        );
         String? ticket;
         if (useSubprotocolTicket) {
           try {
             ticket = await _mintTicket();
           } on DashboardHttpException catch (e) {
-            if (e.statusCode == 401) {
+            if (_ngwBool(
+              () => rust_ngw.ngwMintExceptionTerminal(status: e.statusCode),
+              () => e.statusCode == 401,
+            )) {
               _set(const NgConnectionState(NgConnectionPhase.sessionExpired));
               _running = false;
               return;
@@ -781,10 +883,16 @@ class NextGenGateway extends ChangeNotifier {
         await closed.future;
         _forgetSocket();
         if (!_running || _disposed) return;
-        final held =
-            _connectedAt != null &&
-            DateTime.now().difference(_connectedAt!) >
-                const Duration(seconds: 30);
+        final heldMs = _connectedAt == null
+            ? 0
+            : DateTime.now().difference(_connectedAt!).inMilliseconds;
+        final held = _ngwBool(
+          () => rust_ngw.ngwHeldReset(
+            hasConnected: _connectedAt != null,
+            heldMs: heldMs,
+          ),
+          () => _connectedAt != null && heldMs > 30000,
+        );
         if (held) _attempt = 0;
         await _backoffWait(ngL.ng_connection_lost);
       } on _Retry catch (e) {
@@ -799,22 +907,43 @@ class NextGenGateway extends ChangeNotifier {
         final status = RegExp(
           r"(?:status code:? |HTTP |')(\d{3})",
         ).firstMatch(message)?.group(1);
-        if (status == '404') {
+        final statusCode = status == null ? -1 : int.parse(status);
+        final has4403 = message.contains('4403');
+        final has4401 = message.contains('4401');
+        final plan = _ngwCode(
+          () => rust_ngw.ngwErrorPlan(
+            status: statusCode,
+            has4403: has4403,
+            has4401: has4401,
+            rejections: _ticketRejections,
+          ),
+          () {
+            if (statusCode == 404) return 10;
+            var delta = 0;
+            if (statusCode == 403 || has4403) {
+              delta++;
+              if (_ticketRejections + delta > 2) return 20 + delta;
+            }
+            if (has4401) {
+              delta++;
+              if (_ticketRejections + delta > 2) return 30 + delta;
+            }
+            return delta;
+          },
+        );
+        _ticketRejections += plan % 10;
+        if (plan >= 10 && plan < 20) {
           _fail(ngL.ng_this_dashboard_has_no_chat_endpoint_2);
           return;
         }
-        if (status == '403' || message.contains('4403')) {
-          if (++_ticketRejections > 2) {
-            _fail(ngL.ng_the_gateway_refused_the_chat_connection_2);
-            return;
-          }
+        if (plan >= 20 && plan < 30) {
+          _fail(ngL.ng_the_gateway_refused_the_chat_connection_2);
+          return;
         }
-        if (message.contains('4401')) {
-          if (++_ticketRejections > 2) {
-            _set(const NgConnectionState(NgConnectionPhase.sessionExpired));
-            _running = false;
-            return;
-          }
+        if (plan >= 30) {
+          _set(const NgConnectionState(NgConnectionPhase.sessionExpired));
+          _running = false;
+          return;
         }
         await _backoffWait(_short(message));
       }
@@ -835,7 +964,10 @@ class NextGenGateway extends ChangeNotifier {
 
   Future<void> _backoffWait(String reason) async {
     if (!_running || _disposed) return;
-    final seconds = _backoff[(_attempt - 1).clamp(0, _backoff.length - 1)];
+    final seconds = _ngwCode(
+      () => rust_ngw.ngwBackoffSeconds(attempt: _attempt),
+      () => _backoff[(_attempt - 1).clamp(0, _backoff.length - 1)],
+    );
     final retryAt = DateTime.now().add(Duration(seconds: seconds));
     _set(
       NgConnectionState(

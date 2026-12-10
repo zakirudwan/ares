@@ -133,6 +133,7 @@ import 'api/model_search.dart';
 import 'api/model_wheel.dart';
 import 'api/models_page.dart';
 import 'api/new_chat.dart';
+import 'api/nextgen_gateway.dart';
 import 'api/nextgen_home.dart';
 import 'api/normal_gateway.dart';
 import 'api/notification_tailnet.dart';
