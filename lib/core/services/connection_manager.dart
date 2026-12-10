@@ -4777,7 +4777,10 @@ class DashboardClient {
     if (fileWrite || gitPost != null) {
       request.headers['Content-Type'] = 'application/json';
       request.bodyBytes = utf8.encode(jsonEncode(fileReplacement ?? gitPost));
-    } else if (patchDirection || makeWebappPrimary || startFleetUpdate) {
+    } else if (patchDirection ||
+        makeWebappPrimary ||
+        startFleetUpdate ||
+        mintHostTerminalTicket) {
       request.headers['Origin'] = base.origin;
       request.headers['Content-Type'] = 'application/json';
       request.body = patchDirection
@@ -4895,6 +4898,7 @@ class DashboardClient {
       'POST',
       Uri.parse('$_baseUrl/api/auth/ws-ticket'),
       headers: headers,
+      body: '{}',
     );
     if ((_cm(
               () => rust_cm.cmRetry401Code(

@@ -319,7 +319,11 @@ Future<ConnectionReport> runConnectionCheck(
           customHeaders: connection.customHeaders,
         );
       } else {
-        final ticketRes = await dashboard.apiRequest('POST', 'auth/ws-ticket');
+        final ticketRes = await dashboard.apiRequest(
+          'POST',
+          'auth/ws-ticket',
+          body: const {},
+        );
         if (ticketRes.statusCode != 200) {
           record(
             CheckStage.live,

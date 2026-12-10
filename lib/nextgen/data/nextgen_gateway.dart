@@ -782,7 +782,11 @@ class NextGenGateway extends ChangeNotifier {
   }
 
   Future<String?> _mintTicket() async {
-    final res = await dashboard.apiRequest('POST', 'auth/ws-ticket');
+    final res = await dashboard.apiRequest(
+      'POST',
+      'auth/ws-ticket',
+      body: const {},
+    );
     final mintCode = _ngwCode(
       () => rust_ngw.ngwMintStatusCode(status: res.statusCode),
       () => res.statusCode == 401

@@ -88,6 +88,7 @@ const Set<String> kSlashExecutableCommands = {
   'toolsets',
   'platforms',
   'cron',
+  'reload',
 };
 
 /// Parsed `commands.catalog` response (`CommandsCatalogResult`).
