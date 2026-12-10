@@ -134,6 +134,7 @@ import 'api/message_content.dart';
 import 'api/model_admin.dart';
 import 'api/model_override.dart';
 import 'api/model_picker.dart';
+import 'api/model_picker_settings.dart';
 import 'api/model_search.dart';
 import 'api/model_settings.dart';
 import 'api/model_wheel.dart';

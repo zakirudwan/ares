@@ -129,6 +129,7 @@ pub mod message_content;
 pub mod model_admin;
 pub mod model_override;
 pub mod model_picker;
+pub mod model_picker_settings;
 pub mod model_search;
 pub mod model_settings;
 pub mod model_wheel;
