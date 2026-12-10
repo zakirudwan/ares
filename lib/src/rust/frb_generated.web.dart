@@ -269,6 +269,7 @@ import 'api/workspace.dart';
 import 'api/workspace_discovery.dart';
 import 'api/workspace_discovery_view.dart';
 import 'api/workspace_layout.dart';
+import 'api/workspace_workers_screen.dart';
 import 'api/ws.dart';
 import 'dart:async';
 import 'dart:convert';

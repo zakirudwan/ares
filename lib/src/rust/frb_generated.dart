@@ -266,6 +266,7 @@ import 'api/workspace.dart';
 import 'api/workspace_discovery.dart';
 import 'api/workspace_discovery_view.dart';
 import 'api/workspace_layout.dart';
+import 'api/workspace_workers_screen.dart';
 import 'api/ws.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -327,7 +328,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1126094226;
+  int get rustContentHash => 1296116460;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -20200,6 +20201,114 @@ abstract class RustLibApi extends BaseApi {
   bool crateApiWsWsWithProfile({
     required bool profileNonempty,
     required bool paramsHasProfile,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkAccountRefresh({
+    required bool isCurrent,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkBindGroup({
+    required bool groupPresent,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkEmptyVisible({
+    required PlatformInt64 groupsCount,
+    required PlatformInt64 workersCount,
+  });
+
+  PlatformInt64 crateApiWorkspaceWorkersScreenWwrkFailureLabelCode({
+    required PlatformInt64 reasonIndex,
+  });
+
+  PlatformInt64 crateApiWorkspaceWorkersScreenWwrkFailureReasonCode({
+    required bool isWorkspaceException,
+    required PlatformInt64 reasonIndex,
+  });
+
+  PlatformInt64 crateApiWorkspaceWorkersScreenWwrkGoalCode({
+    required bool goalPresentNonempty,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkGroupOpenable({
+    required bool attached,
+    required PlatformInt64 children,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkLoadGroups({required bool roster});
+
+  bool crateApiWorkspaceWorkersScreenWwrkLoadWorkers({required bool roster});
+
+  bool crateApiWorkspaceWorkersScreenWwrkNoticeVisible({
+    required bool noticePresent,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkPopClose({required bool didPop});
+
+  bool crateApiWorkspaceWorkersScreenWwrkRebind({
+    required bool ownerNeq,
+    required bool routeNeq,
+    required bool groupNeq,
+  });
+
+  PlatformInt64 crateApiWorkspaceWorkersScreenWwrkReceiptCode({
+    required PlatformInt64 receiptIndex,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkResetSending({required bool mounted});
+
+  bool crateApiWorkspaceWorkersScreenWwrkRoster({
+    required bool storedSessionNull,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkRowSelected({required bool identical});
+
+  bool crateApiWorkspaceWorkersScreenWwrkSelectBlocked({
+    required bool sending,
+    required bool identicalSelected,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkSendEnabled({
+    required bool sending,
+    required bool draftTrimEmpty,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkSnapshotFailure({
+    required bool hasError,
+    required bool targetCurrent,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkSnapshotLoading({
+    required bool stateDone,
+  });
+
+  PlatformInt64 crateApiWorkspaceWorkersScreenWwrkStatusLabelCode({
+    required PlatformInt64 statusIndex,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkSteerBlocked({
+    required bool sending,
+    required bool identicalSelected,
+    required bool draftTrimEmpty,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkSteerContinue({required bool mounted});
+
+  PlatformInt64 crateApiWorkspaceWorkersScreenWwrkSteerErrorCode({
+    required PlatformInt64 reasonIndex,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkUnattachedVisible({
+    required bool attached,
+    required PlatformInt64 children,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkWorkerTappable({
+    required bool canSteer,
+    required bool sending,
+  });
+
+  bool crateApiWorkspaceWorkersScreenWwrkWorkersVisible({
+    required PlatformInt64 workersCount,
   });
 }
 
@@ -165051,6 +165160,889 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     debugName: "ws_with_profile",
     argNames: ["profileNonempty", "paramsHasProfile"],
   );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkAccountRefresh({
+    required bool isCurrent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(isCurrent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4174,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkAccountRefreshConstMeta,
+        argValues: [isCurrent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceWorkersScreenWwrkAccountRefreshConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_account_refresh",
+        argNames: ["isCurrent"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkBindGroup({
+    required bool groupPresent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(groupPresent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4175,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkBindGroupConstMeta,
+        argValues: [groupPresent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkBindGroupConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_bind_group",
+        argNames: ["groupPresent"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkEmptyVisible({
+    required PlatformInt64 groupsCount,
+    required PlatformInt64 workersCount,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(groupsCount, serializer);
+          sse_encode_i_64(workersCount, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4176,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkEmptyVisibleConstMeta,
+        argValues: [groupsCount, workersCount],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkEmptyVisibleConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_empty_visible",
+        argNames: ["groupsCount", "workersCount"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceWorkersScreenWwrkFailureLabelCode({
+    required PlatformInt64 reasonIndex,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(reasonIndex, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4177,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkFailureLabelCodeConstMeta,
+        argValues: [reasonIndex],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceWorkersScreenWwrkFailureLabelCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_failure_label_code",
+        argNames: ["reasonIndex"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceWorkersScreenWwrkFailureReasonCode({
+    required bool isWorkspaceException,
+    required PlatformInt64 reasonIndex,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(isWorkspaceException, serializer);
+          sse_encode_i_64(reasonIndex, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4178,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta:
+            kCrateApiWorkspaceWorkersScreenWwrkFailureReasonCodeConstMeta,
+        argValues: [isWorkspaceException, reasonIndex],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceWorkersScreenWwrkFailureReasonCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_failure_reason_code",
+        argNames: ["isWorkspaceException", "reasonIndex"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceWorkersScreenWwrkGoalCode({
+    required bool goalPresentNonempty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(goalPresentNonempty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4179,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkGoalCodeConstMeta,
+        argValues: [goalPresentNonempty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkGoalCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_goal_code",
+        argNames: ["goalPresentNonempty"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkGroupOpenable({
+    required bool attached,
+    required PlatformInt64 children,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(attached, serializer);
+          sse_encode_i_64(children, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4180,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkGroupOpenableConstMeta,
+        argValues: [attached, children],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkGroupOpenableConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_group_openable",
+        argNames: ["attached", "children"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkLoadGroups({required bool roster}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(roster, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4181,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkLoadGroupsConstMeta,
+        argValues: [roster],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkLoadGroupsConstMeta =>
+      const TaskConstMeta(debugName: "wwrk_load_groups", argNames: ["roster"]);
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkLoadWorkers({required bool roster}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(roster, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4182,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkLoadWorkersConstMeta,
+        argValues: [roster],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkLoadWorkersConstMeta =>
+      const TaskConstMeta(debugName: "wwrk_load_workers", argNames: ["roster"]);
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkNoticeVisible({
+    required bool noticePresent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(noticePresent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4183,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkNoticeVisibleConstMeta,
+        argValues: [noticePresent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkNoticeVisibleConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_notice_visible",
+        argNames: ["noticePresent"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkPopClose({required bool didPop}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(didPop, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4184,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkPopCloseConstMeta,
+        argValues: [didPop],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkPopCloseConstMeta =>
+      const TaskConstMeta(debugName: "wwrk_pop_close", argNames: ["didPop"]);
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkRebind({
+    required bool ownerNeq,
+    required bool routeNeq,
+    required bool groupNeq,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(ownerNeq, serializer);
+          sse_encode_bool(routeNeq, serializer);
+          sse_encode_bool(groupNeq, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4185,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkRebindConstMeta,
+        argValues: [ownerNeq, routeNeq, groupNeq],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkRebindConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_rebind",
+        argNames: ["ownerNeq", "routeNeq", "groupNeq"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceWorkersScreenWwrkReceiptCode({
+    required PlatformInt64 receiptIndex,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(receiptIndex, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4186,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkReceiptCodeConstMeta,
+        argValues: [receiptIndex],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkReceiptCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_receipt_code",
+        argNames: ["receiptIndex"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkResetSending({required bool mounted}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(mounted, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4187,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkResetSendingConstMeta,
+        argValues: [mounted],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkResetSendingConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_reset_sending",
+        argNames: ["mounted"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkRoster({
+    required bool storedSessionNull,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(storedSessionNull, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4188,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkRosterConstMeta,
+        argValues: [storedSessionNull],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkRosterConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_roster",
+        argNames: ["storedSessionNull"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkRowSelected({
+    required bool identical,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(identical, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4189,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkRowSelectedConstMeta,
+        argValues: [identical],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkRowSelectedConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_row_selected",
+        argNames: ["identical"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkSelectBlocked({
+    required bool sending,
+    required bool identicalSelected,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(sending, serializer);
+          sse_encode_bool(identicalSelected, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4190,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkSelectBlockedConstMeta,
+        argValues: [sending, identicalSelected],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkSelectBlockedConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_select_blocked",
+        argNames: ["sending", "identicalSelected"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkSendEnabled({
+    required bool sending,
+    required bool draftTrimEmpty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(sending, serializer);
+          sse_encode_bool(draftTrimEmpty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4191,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkSendEnabledConstMeta,
+        argValues: [sending, draftTrimEmpty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkSendEnabledConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_send_enabled",
+        argNames: ["sending", "draftTrimEmpty"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkSnapshotFailure({
+    required bool hasError,
+    required bool targetCurrent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(hasError, serializer);
+          sse_encode_bool(targetCurrent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4192,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkSnapshotFailureConstMeta,
+        argValues: [hasError, targetCurrent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceWorkersScreenWwrkSnapshotFailureConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_snapshot_failure",
+        argNames: ["hasError", "targetCurrent"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkSnapshotLoading({
+    required bool stateDone,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(stateDone, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4193,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkSnapshotLoadingConstMeta,
+        argValues: [stateDone],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceWorkersScreenWwrkSnapshotLoadingConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_snapshot_loading",
+        argNames: ["stateDone"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceWorkersScreenWwrkStatusLabelCode({
+    required PlatformInt64 statusIndex,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(statusIndex, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4194,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkStatusLabelCodeConstMeta,
+        argValues: [statusIndex],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceWorkersScreenWwrkStatusLabelCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_status_label_code",
+        argNames: ["statusIndex"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkSteerBlocked({
+    required bool sending,
+    required bool identicalSelected,
+    required bool draftTrimEmpty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(sending, serializer);
+          sse_encode_bool(identicalSelected, serializer);
+          sse_encode_bool(draftTrimEmpty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4195,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkSteerBlockedConstMeta,
+        argValues: [sending, identicalSelected, draftTrimEmpty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkSteerBlockedConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_steer_blocked",
+        argNames: ["sending", "identicalSelected", "draftTrimEmpty"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkSteerContinue({
+    required bool mounted,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(mounted, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4196,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkSteerContinueConstMeta,
+        argValues: [mounted],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceWorkersScreenWwrkSteerContinueConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_steer_continue",
+        argNames: ["mounted"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceWorkersScreenWwrkSteerErrorCode({
+    required PlatformInt64 reasonIndex,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(reasonIndex, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4197,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkSteerErrorCodeConstMeta,
+        argValues: [reasonIndex],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceWorkersScreenWwrkSteerErrorCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_steer_error_code",
+        argNames: ["reasonIndex"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkUnattachedVisible({
+    required bool attached,
+    required PlatformInt64 children,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(attached, serializer);
+          sse_encode_i_64(children, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4198,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta:
+            kCrateApiWorkspaceWorkersScreenWwrkUnattachedVisibleConstMeta,
+        argValues: [attached, children],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceWorkersScreenWwrkUnattachedVisibleConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_unattached_visible",
+        argNames: ["attached", "children"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkWorkerTappable({
+    required bool canSteer,
+    required bool sending,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(canSteer, serializer);
+          sse_encode_bool(sending, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4199,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkWorkerTappableConstMeta,
+        argValues: [canSteer, sending],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceWorkersScreenWwrkWorkerTappableConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_worker_tappable",
+        argNames: ["canSteer", "sending"],
+      );
+
+  @override
+  bool crateApiWorkspaceWorkersScreenWwrkWorkersVisible({
+    required PlatformInt64 workersCount,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(workersCount, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4200,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceWorkersScreenWwrkWorkersVisibleConstMeta,
+        argValues: [workersCount],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceWorkersScreenWwrkWorkersVisibleConstMeta =>
+      const TaskConstMeta(
+        debugName: "wwrk_workers_visible",
+        argNames: ["workersCount"],
+      );
 
   @protected
   String dco_decode_String(dynamic raw) {
