@@ -157,6 +157,7 @@ pub mod regenerate;
 pub mod render_provider;
 pub mod retention;
 pub mod retired_search;
+pub mod rich_transcript;
 pub mod rewind_profile;
 pub mod scope_keys;
 pub mod screen_pane;
