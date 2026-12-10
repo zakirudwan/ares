@@ -150,6 +150,7 @@ pub mod pins;
 pub mod popout;
 pub mod popout_owner;
 pub mod presentation_prefs;
+pub mod presentation_settings;
 pub mod preview_barrier;
 pub mod preview_release;
 pub mod profile_fleet;
