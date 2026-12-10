@@ -7,6 +7,34 @@ import '../services/remote_workspace.dart';
 import '../models/connection.dart';
 import 'profile_transfer_screen.dart';
 import 'profile_bundle_screen.dart';
+import '../../src/rust/api/profile_admin_panel.dart' as rust_pap;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _papInit = false;
+void _notePap() {
+  if (!_papInit) {
+    _papInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _papBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _notePap();
+    return f();
+  }
+}
+
+int _papInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _notePap();
+    return f();
+  }
+}
 
 /// English default preserves the caller outside this owned screen group.
 String profileError(Object e, [AppLocalizations? strings]) {
@@ -139,7 +167,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
 
   Future<void> run(Future<void> Function() work) async {
     final l = context.sharedL10n;
-    if (busy) return;
+    if (_papBool(() => rust_pap.papRunRefused(busy: busy), () => busy)) return;
     setState(() {
       busy = true;
       message = '';
@@ -160,7 +188,9 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
       ListTile(
         title: Text(text),
         subtitle: detail == null ? null : Text(detail),
-        onTap: busy ? null : () => run(work),
+        onTap: _papBool(() => rust_pap.papRunRefused(busy: busy), () => busy)
+            ? null
+            : () => run(work),
       );
   void changeRoster(String msg) {
     if (!mounted) return;
@@ -213,7 +243,15 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
         for (var i = 0; i < c.fields.length; i++) {
           final f = c.fields[i];
           final val = v[i + 1].trim();
-          if (val.isNotEmpty && val != f.listValue && !clear.contains(f.key)) {
+          if (_papBool(
+            () => rust_pap.papEnvInclude(
+              nonempty: val.isNotEmpty,
+              changed: val != f.listValue,
+              inClearList: clear.contains(f.key),
+            ),
+            () =>
+                val.isNotEmpty && val != f.listValue && !clear.contains(f.key),
+          )) {
             env[f.key] = val;
           }
         }
@@ -364,7 +402,10 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
                 enableSuggestions: false,
                 minLines: form.fields[i].lines,
                 maxLines: form.fields[i].lines,
-                maxLength: form.fields[i].lines > 1 ? 131072 : 8192,
+                maxLength: _papInt(
+                  () => rust_pap.papFieldMaxLength(lines: form.fields[i].lines),
+                  () => form.fields[i].lines > 1 ? 131072 : 8192,
+                ),
                 decoration: InputDecoration(
                   labelText: form.fields[i].label,
                   counterText: '',
@@ -439,7 +480,10 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
               },
             ),
           ),
-          if (a.name != 'default')
+          if (_papBool(
+            () => rust_pap.papDeleteShown(isDefault: a.name == 'default'),
+            () => a.name != 'default',
+          ))
             action(
               l.rel_admin_delete_profile,
               () async => edit(
@@ -726,7 +770,10 @@ class _QR extends CustomPainter {
   final QrImage image;
   @override
   void paint(Canvas canvas, Size size) {
-    final side = image.moduleCount + 8;
+    final side = _papInt(
+      () => rust_pap.papQrSide(moduleCount: image.moduleCount),
+      () => image.moduleCount + 8,
+    );
     final unit = size.shortestSide / side;
     canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
     final pen = Paint()
@@ -745,5 +792,8 @@ class _QR extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_QR oldDelegate) => image != oldDelegate.image;
+  bool shouldRepaint(_QR oldDelegate) => _papBool(
+    () => rust_pap.papQrRepaint(sameImage: image == oldDelegate.image),
+    () => image != oldDelegate.image,
+  );
 }

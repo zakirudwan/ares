@@ -155,6 +155,7 @@ import 'api/popout_owner.dart';
 import 'api/presentation_prefs.dart';
 import 'api/preview_barrier.dart';
 import 'api/preview_release.dart';
+import 'api/profile_admin_panel.dart';
 import 'api/profile_fleet.dart';
 import 'api/profile_license.dart';
 import 'api/profile_memory.dart';
