@@ -125,6 +125,7 @@ import 'api/image.dart';
 import 'api/image_format.dart';
 import 'api/imported_theme.dart';
 import 'api/insight_session.dart';
+import 'api/insights_page.dart';
 import 'api/intake_pending.dart';
 import 'api/intake_reading.dart';
 import 'api/journal.dart';

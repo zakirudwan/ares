@@ -8,6 +8,19 @@ import '../theme/nextgen_theme.dart';
 import 'nextgen_scope.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
+import '../../src/rust/api/insights_page.dart' as rust_ngi;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _ngiBool(bool Function() c, bool Function() f) {
+  try { return c(); } catch (_) { _noteNgi(); return f(); }
+}
+int _ngiInt(int Function() c, int Function() f) {
+  try { return c(); } catch (_) { _noteNgi(); return f(); }
+}
+bool _ngiInit = false;
+void _noteNgi() {
+  if (!_ngiInit) { _ngiInit = true; RustLib.init().catchError((_) {}); }
+}
 
 class NgInsightsPage extends StatefulWidget {
   const NgInsightsPage({super.key});
@@ -30,8 +43,8 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
   int _generation = 0;
 
   Future<void> _load() async {
-    final generation = ++_generation;
-    bool current() => mounted && generation == _generation;
+    final generation = _generation = _ngiInt(() => rust_ngi.ngiNextGeneration(generation: _generation), () => _generation + 1);
+    bool current() => _ngiBool(() => rust_ngi.ngiCurrent(mounted: mounted, generationCurrent: generation == _generation), () => mounted && generation == _generation);
     setState(() {
       _data = null;
       _error = null;
@@ -42,7 +55,7 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
       ).gateway.dashboard.getAnalytics(days: _days);
       if (current()) setState(() => _data = data);
     } on TimeoutException {
-      if (current()) setState(() => _error = ngL.ng_insights_timed_out);
+      if (current() && _ngiInt(() => rust_ngi.ngiErrorCode(isTimeout: true), () => 0) == 0) setState(() => _error = ngL.ng_insights_timed_out);
     } catch (e) {
       if (current()) {
         setState(
@@ -54,7 +67,7 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
     }
   }
 
-  static num _n(Object? v) => v is num ? v : num.tryParse('$v') ?? 0;
+  static num _n(Object? v) => _ngiInt(() => rust_ngi.ngiNCode(isNum: v is num), () => v is num ? 0 : 1) == 0 ? v as num : num.tryParse('$v') ?? 0;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +88,7 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
             },
           ),
           const SizedBox(height: 16),
-          if (_error != null)
+          if (_ngiInt(() => rust_ngi.ngiBodyCode(errorPresent: _error != null, dataPresent: data != null), () => _error != null ? 0 : data == null ? 1 : 2) == 0)
             NgEmpty(
               icon: Icons.insights_outlined,
               title: ngL.ng_couldn_t_load_insights,
@@ -85,7 +98,7 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
                 child: Text(ngL.ng_try_again),
               ),
             )
-          else if (data == null)
+          else if (_ngiInt(() => rust_ngi.ngiBodyCode(errorPresent: _error != null, dataPresent: data != null), () => _error != null ? 0 : data == null ? 1 : 2) == 1)
             Padding(
               padding: const EdgeInsets.all(40),
               child: Column(
@@ -101,17 +114,17 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
               ),
             )
           else
-            ..._content(c, data),
+            ..._content(c, data!),
         ],
       ),
     );
   }
 
   List<Widget> _content(NgColors c, Map<String, dynamic> data) {
-    final totals = data['totals'] is Map
+    final totals = _ngiInt(() => rust_ngi.ngiTotalsCode(totalsIsMap: data['totals'] is Map), () => data['totals'] is Map ? 0 : 1) == 0
         ? Map<String, dynamic>.from(data['totals'] as Map)
         : <String, dynamic>{};
-    final daily = (data['daily'] as List? ?? const [])
+    final daily = (_ngiBool(() => rust_ngi.ngiDailyPresent(dailyPresent: data['daily'] != null), () => data['daily'] != null) ? data['daily'] as List : const [])
         .whereType<Map>()
         .toList();
     Widget stat(String label, String value) => Expanded(
@@ -130,12 +143,14 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
     final cost = _n(totals['total_estimated_cost']);
     final maxTokens = daily.fold<num>(
       0,
-      (m, d) => (_n(d['input_tokens']) + _n(d['output_tokens'])) > m
+      (m, d) => _ngiInt(() => rust_ngi.ngiPickMaxCode(candidateGreater: (_n(d['input_tokens']) + _n(d['output_tokens'])) > m), () => (_n(d['input_tokens']) + _n(d['output_tokens'])) > m ? 0 : 1) == 0
           ? _n(d['input_tokens']) + _n(d['output_tokens'])
           : m,
     );
-    List<Map> ranked(Object? rows) =>
-        (rows is List ? rows : const []).whereType<Map>().take(6).toList();
+    List<Map> ranked(Object? rows) {
+      final maps = (_ngiBool(() => rust_ngi.ngiRankedIsList(rowsIsList: rows is List), () => rows is List) ? rows as List : const []).whereType<Map>().toList();
+      return maps.take(_ngiInt(() => rust_ngi.ngiRankedTake(count: maps.length), () => maps.length < 6 ? maps.length : 6)).toList();
+    }
     final skills = data['skills'];
     Widget rankCard(
       String title,
@@ -143,10 +158,10 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
       String nameKey,
       String valueKey,
     ) {
-      if (rows.isEmpty) return const SizedBox.shrink();
+      if (!_ngiBool(() => rust_ngi.ngiRankCardVisible(rowsEmpty: rows.isEmpty), () => rows.isNotEmpty)) return const SizedBox.shrink();
       final top = rows
           .map((r) => _n(r[valueKey]))
-          .fold<num>(0, (a, b) => b > a ? b : a);
+          .fold<num>(0, (a, b) => _ngiInt(() => rust_ngi.ngiRankPickTopCode(candidateGreater: b > a), () => b > a ? 0 : 1) == 0 ? b : a);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -164,7 +179,7 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
                           children: [
                             Expanded(
                               child: Text(
-                                '${r[nameKey] ?? r['name'] ?? '—'}',
+                                '${switch (_ngiInt(() => rust_ngi.ngiRankNameCode(namePresent: r[nameKey] != null, fallbackPresent: r['name'] != null), () => r[nameKey] != null ? 0 : r['name'] != null ? 1 : 2)) { 0 => r[nameKey], 1 => r['name'], _ => '—' }}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: NgType.label.copyWith(color: c.text),
@@ -181,7 +196,7 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
                           borderRadius: BorderRadius.circular(3),
                           child: LinearProgressIndicator(
                             minHeight: 5,
-                            value: top == 0 ? 0 : _n(r[valueKey]) / top,
+                            value: _ngiInt(() => rust_ngi.ngiRankValueCode(topZero: top == 0), () => top == 0 ? 0 : 1) == 0 ? 0 : _n(r[valueKey]) / top,
                             backgroundColor: c.well,
                             color: c.accent,
                           ),
@@ -219,11 +234,11 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
           const SizedBox(width: 10),
           stat(
             ngL.ng_est_cost,
-            cost == 0 ? '—' : '\$${cost.toStringAsFixed(2)}',
+            _ngiInt(() => rust_ngi.ngiCostCode(costZero: cost == 0), () => cost == 0 ? 0 : 1) == 0 ? '—' : '\$${cost.toStringAsFixed(2)}',
           ),
         ],
       ),
-      if (daily.isNotEmpty) ...[
+      if (_ngiBool(() => rust_ngi.ngiDailyVisible(dailyNotEmpty: daily.isNotEmpty), () => daily.isNotEmpty)) ...[
         NgSectionLabel(ngL.ng_daily_tokens),
         NgCard(
           child: SizedBox(
@@ -239,7 +254,7 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 1),
                         child: Container(
-                          height: maxTokens == 0
+                          height: _ngiInt(() => rust_ngi.ngiMaxTokensCode(maxZero: maxTokens == 0), () => maxTokens == 0 ? 0 : 1) == 0
                               ? 2
                               : 2 +
                                     138 *
@@ -262,7 +277,7 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
       rankCard(ngL.ng_models, ranked(data['by_model']), 'model', 'sessions'),
       rankCard(
         ngL.ng_skills,
-        ranked(skills is Map ? skills['top_skills'] : skills),
+        ranked(_ngiInt(() => rust_ngi.ngiSkillsSourceCode(skillsIsMap: skills is Map), () => skills is Map ? 0 : 1) == 0 ? (skills as Map)['top_skills'] : skills),
         'skill',
         'total_count',
       ),
