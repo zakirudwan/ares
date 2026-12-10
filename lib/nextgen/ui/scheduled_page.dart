@@ -8,27 +8,75 @@ import 'nextgen_scope.dart';
 import 'sessions_sidebar.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
+import '../../src/rust/api/scheduled_page.dart' as rust_sch;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _schInit = false;
+void _noteSch() {
+  if (!_schInit) {
+    _schInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _schBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteSch();
+    return f();
+  }
+}
+
+int _schInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteSch();
+    return f();
+  }
+}
 
 DateTime? ngParseTime(Object? v) {
-  if (v == null) return null;
-  if (v is num) {
-    return DateTime.fromMillisecondsSinceEpoch(
-      (v > 1e12 ? v : v * 1000).round(),
+  final kind = _schInt(
+    () => rust_sch.schTimeKind(isNull: v == null, isNum: v is num),
+    () => v == null ? 0 : (v is num ? 1 : 2),
+  );
+  if (kind == 0) return null;
+  if (kind == 1) {
+    final n = v as num;
+    final isMs = _schBool(
+      () => rust_sch.schEpochIsMs(overThreshold: n > 1e12),
+      () => n > 1e12,
     );
+    return DateTime.fromMillisecondsSinceEpoch((isMs ? n : n * 1000).round());
   }
   return DateTime.tryParse('$v')?.toLocal();
 }
 
 String ngWhen(DateTime? t) {
-  if (t == null) return '—';
   final now = DateTime.now();
-  final diff = t.difference(now);
+  final sameDay =
+      t != null &&
+      t.year == now.year &&
+      t.month == now.month &&
+      t.day == now.day;
+  final diffDays = t == null ? 0 : t.difference(now).inDays.abs();
+  final whenCode = _schInt(
+    () => rust_sch.schWhenCode(
+      isNull: t == null,
+      sameDay: sameDay,
+      diffDaysAbs: diffDays,
+    ),
+    () => t == null ? 0 : (sameDay ? 1 : (diffDays < 7 ? 2 : 3)),
+  );
+  if (whenCode == 0 || t == null) return '—';
   final hm =
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-  if (t.year == now.year && t.month == now.month && t.day == now.day) {
+  if (whenCode == 1) {
     return ngL.ng_today(hm);
   }
-  if (diff.inDays.abs() < 7) {
+  if (whenCode == 2) {
     final days = [
       ngL.ng_mon,
       ngL.ng_tue,
@@ -64,14 +112,24 @@ class _NgScheduledPageState extends State<NgScheduledPage> {
   Future<void> _load() async {
     try {
       final jobs = await NgScope.of(context).gateway.dashboard.getCronJobs();
-      if (mounted) {
+      if (_schInt(
+            () => rust_sch.schMountedCode(mounted: mounted),
+            () => mounted ? 1 : 0,
+          ) ==
+          1) {
         setState(() {
           _jobs = jobs;
           _error = null;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (_schInt(
+            () => rust_sch.schMountedCode(mounted: mounted),
+            () => mounted ? 1 : 0,
+          ) ==
+          1) {
+        setState(() => _error = '$e');
+      }
     }
   }
 
@@ -80,7 +138,12 @@ class _NgScheduledPageState extends State<NgScheduledPage> {
       context,
       builder: (_) => _NewJobSheet(scope: NgScope.of(context)),
     );
-    if (created == true) await _load();
+    if (_schBool(
+      () => rust_sch.schCreatedReload(createdTrue: created == true),
+      () => created == true,
+    )) {
+      await _load();
+    }
   }
 
   @override
@@ -98,7 +161,18 @@ class _NgScheduledPageState extends State<NgScheduledPage> {
       ),
       body: RefreshIndicator(
         onRefresh: _load,
-        child: _error != null
+        child:
+            _schInt(
+                  () => rust_sch.schListCode(
+                    hasError: _error != null,
+                    loaded: jobs != null,
+                    empty: jobs?.isEmpty ?? false,
+                  ),
+                  () => _error != null
+                      ? 1
+                      : (jobs == null ? 2 : (jobs.isEmpty ? 3 : 0)),
+                ) ==
+                1
             ? ListView(
                 children: [
                   NgEmpty(
@@ -108,9 +182,29 @@ class _NgScheduledPageState extends State<NgScheduledPage> {
                   ),
                 ],
               )
-            : jobs == null
+            : _schInt(
+                    () => rust_sch.schListCode(
+                      hasError: _error != null,
+                      loaded: jobs != null,
+                      empty: jobs?.isEmpty ?? false,
+                    ),
+                    () => _error != null
+                        ? 1
+                        : (jobs == null ? 2 : (jobs.isEmpty ? 3 : 0)),
+                  ) ==
+                  2
             ? const Center(child: CircularProgressIndicator())
-            : jobs.isEmpty
+            : _schInt(
+                    () => rust_sch.schListCode(
+                      hasError: _error != null,
+                      loaded: jobs != null,
+                      empty: jobs?.isEmpty ?? false,
+                    ),
+                    () => _error != null
+                        ? 1
+                        : (jobs == null ? 2 : (jobs.isEmpty ? 3 : 0)),
+                  ) ==
+                  3
             ? ListView(
                 children: [
                   NgEmpty(
@@ -122,13 +216,19 @@ class _NgScheduledPageState extends State<NgScheduledPage> {
               )
             : ListView.separated(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                itemCount: jobs.length,
+                itemCount: jobs!.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, i) {
                   final job = jobs[i];
-                  final enabled =
-                      job['enabled'] != false &&
-                      job['state']?.toString() != 'paused';
+                  final enabled = _schBool(
+                    () => rust_sch.schEnabled(
+                      enabledNotFalse: job['enabled'] != false,
+                      statePaused: job['state']?.toString() == 'paused',
+                    ),
+                    () =>
+                        job['enabled'] != false &&
+                        job['state']?.toString() != 'paused',
+                  );
                   final last = job['last_status']?.toString();
                   return NgCard(
                     onTap: () async {
@@ -175,18 +275,43 @@ class _NgScheduledPageState extends State<NgScheduledPage> {
                               ngL.ng_next(
                                 ngWhen(ngParseTime(job['next_run_at'])),
                               ),
-                            if (job['last_run_at'] != null)
-                              last == null
-                                  ? ngL.ng_last(
-                                      ngWhen(ngParseTime(job['last_run_at'])),
-                                    )
-                                  : ngL.ng_last_2(
-                                      ngWhen(ngParseTime(job['last_run_at'])),
-                                      ngScheduledStatusLabel(last),
-                                    ),
+                            if (_schInt(
+                                  () => rust_sch.schLastCode(
+                                    hasLastRun: job['last_run_at'] != null,
+                                    hasLastStatus: last != null,
+                                  ),
+                                  () => job['last_run_at'] == null
+                                      ? 0
+                                      : (last == null ? 1 : 2),
+                                ) ==
+                                1)
+                              ngL.ng_last(
+                                ngWhen(ngParseTime(job['last_run_at'])),
+                              ),
+                            if (_schInt(
+                                  () => rust_sch.schLastCode(
+                                    hasLastRun: job['last_run_at'] != null,
+                                    hasLastStatus: last != null,
+                                  ),
+                                  () => job['last_run_at'] == null
+                                      ? 0
+                                      : (last == null ? 1 : 2),
+                                ) ==
+                                2)
+                              ngL.ng_last_2(
+                                ngWhen(ngParseTime(job['last_run_at'])),
+                                ngScheduledStatusLabel(last!),
+                              ),
                           ].join('   '),
                           style: NgType.caption.copyWith(
-                            color: last == 'error' || last == 'failed'
+                            color:
+                                _schBool(
+                                  () => rust_sch.schLastDanger(
+                                    isError: last == 'error',
+                                    isFailed: last == 'failed',
+                                  ),
+                                  () => last == 'error' || last == 'failed',
+                                )
                                 ? c.danger
                                 : c.text3,
                           ),
@@ -201,23 +326,59 @@ class _NgScheduledPageState extends State<NgScheduledPage> {
   }
 }
 
-String ngScheduledStatusLabel(String status) => switch (status) {
-  'success' || 'ok' || 'done' || 'completed' => ngL.status_completed,
-  'error' || 'failed' => ngL.status_failed,
-  'running' => ngL.status_running,
-  'paused' => ngL.ng_paused,
-  'idle' => ngL.status_idle,
-  'skipped' => ngL.catalog_skipped,
-  'interrupted' => ngL.task_status_interrupted,
-  'cancelled' || 'canceled' => ngL.task_status_cancelled,
-  _ => ngL.task_status_unknown(status),
-};
+String ngScheduledStatusLabel(String status) {
+  final code = _schInt(
+    () => rust_sch.schStatusCode(
+      completed:
+          status == 'success' ||
+          status == 'ok' ||
+          status == 'done' ||
+          status == 'completed',
+      failed: status == 'error' || status == 'failed',
+      running: status == 'running',
+      paused: status == 'paused',
+      idle: status == 'idle',
+      skipped: status == 'skipped',
+      interrupted: status == 'interrupted',
+      cancelled: status == 'cancelled' || status == 'canceled',
+    ),
+    () => switch (status) {
+      'success' || 'ok' || 'done' || 'completed' => 1,
+      'error' || 'failed' => 2,
+      'running' => 3,
+      'paused' => 4,
+      'idle' => 5,
+      'skipped' => 6,
+      'interrupted' => 7,
+      'cancelled' || 'canceled' => 8,
+      _ => 0,
+    },
+  );
+  return switch (code) {
+    1 => ngL.status_completed,
+    2 => ngL.status_failed,
+    3 => ngL.status_running,
+    4 => ngL.ng_paused,
+    5 => ngL.status_idle,
+    6 => ngL.catalog_skipped,
+    7 => ngL.task_status_interrupted,
+    8 => ngL.task_status_cancelled,
+    _ => ngL.task_status_unknown(status),
+  };
+}
 
 String _jobName(Map<String, dynamic> job) {
   final name = job['name']?.toString().trim() ?? '';
-  if (name.isNotEmpty) return name;
   final prompt = job['prompt']?.toString().trim() ?? '';
-  return prompt.isEmpty ? ngL.ng_job(job['id']) : prompt.split('\n').first;
+  final code = _schInt(
+    () => rust_sch.schJobNameCode(
+      nameEmpty: name.isEmpty,
+      promptEmpty: prompt.isEmpty,
+    ),
+    () => name.isNotEmpty ? 1 : (prompt.isEmpty ? 2 : 3),
+  );
+  if (code == 1) return name;
+  return code == 2 ? ngL.ng_job(job['id']) : prompt.split('\n').first;
 }
 
 class _JobPage extends StatefulWidget {
@@ -235,8 +396,13 @@ class _JobPageState extends State<_JobPage> {
   bool _busy = false;
 
   String get _id => '${_job['id']}';
-  bool get _enabled =>
-      _job['enabled'] != false && _job['state']?.toString() != 'paused';
+  bool get _enabled => _schBool(
+    () => rust_sch.schEnabled(
+      enabledNotFalse: _job['enabled'] != false,
+      statePaused: _job['state']?.toString() == 'paused',
+    ),
+    () => _job['enabled'] != false && _job['state']?.toString() != 'paused',
+  );
 
   @override
   void initState() {
@@ -254,7 +420,11 @@ class _JobPageState extends State<_JobPage> {
       if (!mounted) return;
       setState(() {
         final job = results[0] as Map<String, dynamic>;
-        _job = job['job'] is Map
+        _job =
+            _schBool(
+              () => rust_sch.schJobUnwrap(isMap: job['job'] is Map),
+              () => job['job'] is Map,
+            )
             ? Map<String, dynamic>.from(job['job'] as Map)
             : job;
         _runs = results[1] as List<Session>;
@@ -288,7 +458,12 @@ class _JobPageState extends State<_JobPage> {
         IconButton(
           tooltip: ngL.ng_delete,
           icon: Icon(Icons.delete_outline, color: c.danger),
-          onPressed: _busy
+          onPressed:
+              _schInt(
+                    () => rust_sch.schBusyCode(busy: _busy),
+                    () => _busy ? 1 : 0,
+                  ) ==
+                  1
               ? null
               : () async {
                   final ok = await ngConfirm(
@@ -296,7 +471,15 @@ class _JobPageState extends State<_JobPage> {
                     title: ngL.ng_delete_this_job,
                     body: ngL.ng_it_stops_running_past_runs_stay,
                   );
-                  if (!ok || !context.mounted) return;
+                  if (!_schBool(
+                    () => rust_sch.schDeleteGate(
+                      ok: ok,
+                      mounted: context.mounted,
+                    ),
+                    () => ok && context.mounted,
+                  )) {
+                    return;
+                  }
                   try {
                     await d.deleteJob(_id);
                     if (context.mounted) Navigator.pop(context);
@@ -328,7 +511,12 @@ class _JobPageState extends State<_JobPage> {
                       : ngL.ng_paused,
                   style: NgType.bodySmall.copyWith(color: c.text3),
                 ),
-                if ((_job['deliver']?.toString() ?? '').isNotEmpty) ...[
+                if (_schBool(
+                  () => rust_sch.schDeliverShown(
+                    nonEmpty: (_job['deliver']?.toString() ?? '').isNotEmpty,
+                  ),
+                  () => (_job['deliver']?.toString() ?? '').isNotEmpty,
+                )) ...[
                   const SizedBox(height: 2),
                   Text(
                     ngL.ng_delivers_to(_job['deliver']),
@@ -350,11 +538,25 @@ class _JobPageState extends State<_JobPage> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: NgSecondaryButton(
-                        label: _enabled ? ngL.ng_pause : ngL.ng_resume,
+                        label:
+                            _schInt(
+                                  () => rust_sch.schPauseLabelCode(
+                                    enabled: _enabled,
+                                  ),
+                                  () => _enabled ? 1 : 0,
+                                ) ==
+                                1
+                            ? ngL.ng_pause
+                            : ngL.ng_resume,
                         icon: _enabled
                             ? Icons.pause
                             : Icons.play_circle_outline,
-                        onPressed: _busy
+                        onPressed:
+                            _schInt(
+                                  () => rust_sch.schBusyCode(busy: _busy),
+                                  () => _busy ? 1 : 0,
+                                ) ==
+                                1
                             ? null
                             : () => _do(
                                 () => d.setJobPaused(_id, paused: _enabled),
@@ -375,12 +577,26 @@ class _JobPageState extends State<_JobPage> {
             ),
           ),
           NgSectionLabel(ngL.ng_runs),
-          if (runs == null)
+          if (_schInt(
+                () => rust_sch.schRunsCode(
+                  loaded: runs != null,
+                  empty: runs?.isEmpty ?? false,
+                ),
+                () => runs == null ? 1 : (runs.isEmpty ? 2 : 0),
+              ) ==
+              1)
             const Padding(
               padding: EdgeInsets.all(24),
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (runs.isEmpty)
+          else if (_schInt(
+                () => rust_sch.schRunsCode(
+                  loaded: runs != null,
+                  empty: runs?.isEmpty ?? false,
+                ),
+                () => runs == null ? 1 : (runs.isEmpty ? 2 : 0),
+              ) ==
+              2)
             Text(
               ngL.ng_no_runs_yet,
               style: NgType.bodySmall.copyWith(color: c.text3),
@@ -390,7 +606,7 @@ class _JobPageState extends State<_JobPage> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               child: Column(
                 children: [
-                  for (final run in runs)
+                  for (final run in runs!)
                     NgRow(
                       icon: Icons.chat_bubble_outline,
                       title: ngSessionTitle(run),
@@ -433,7 +649,13 @@ class _NewJobSheetState extends State<_NewJobSheet> {
   }
 
   Future<void> _save() async {
-    if (_schedule.text.trim().isEmpty || _prompt.text.trim().isEmpty) {
+    if (!_schBool(
+      () => rust_sch.schSaveValid(
+        scheduleEmpty: _schedule.text.trim().isEmpty,
+        promptEmpty: _prompt.text.trim().isEmpty,
+      ),
+      () => _schedule.text.trim().isNotEmpty && _prompt.text.trim().isNotEmpty,
+    )) {
       setState(() => _error = ngL.ng_enter_a_schedule_and_a_prompt);
       return;
     }
