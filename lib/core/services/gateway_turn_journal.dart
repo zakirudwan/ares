@@ -901,8 +901,10 @@ class GatewayTurnJournal {
     }
 
     String? previous;
+    var previousRead = false;
     try {
       previous = await _store.read();
+      previousRead = true;
       if (encoded == null) {
         await _store.delete();
       } else {
@@ -912,10 +914,12 @@ class GatewayTurnJournal {
       if (verified != encoded) throw const GatewayTurnJournalException();
     } catch (_) {
       try {
-        if (previous == null) {
+        // Roll back only when the previous value is known. A failed first
+        // read leaves previous == null, which must not delete the journal.
+        if (previousRead && previous == null) {
           await _store.delete();
-        } else {
-          await _store.write(previous);
+        } else if (previousRead) {
+          await _store.write(previous!);
         }
       } catch (_) {
         // The caller still receives only the generic fail-closed exception.

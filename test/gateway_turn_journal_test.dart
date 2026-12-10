@@ -20,6 +20,7 @@ class _MemoryJournalStore implements GatewayTurnJournalStore {
   bool unavailable = false;
   bool failNextWrite = false;
   bool corruptNextReadback = false;
+  int readsUntilFailure = -1;
   bool failV1Delete = false;
   Duration delay = Duration.zero;
 
@@ -34,6 +35,11 @@ class _MemoryJournalStore implements GatewayTurnJournalStore {
   Future<String?> read() async {
     await Future<void>.delayed(delay);
     if (unavailable) throw StateError('unavailable');
+    if (readsUntilFailure == 0) {
+      readsUntilFailure = -1;
+      throw StateError('read failed');
+    }
+    if (readsUntilFailure > 0) readsUntilFailure -= 1;
     if (corruptNextReadback) {
       corruptNextReadback = false;
       return '${value ?? ''}corrupt';
@@ -1032,6 +1038,17 @@ void main() {
       await expectLater(
         journal.upsert(
           _entry(clientTurnId: _uuidFor(2), updatedAtEpochMs: _baseMs + 1),
+        ),
+        throwsA(isA<GatewayTurnJournalException>()),
+      );
+      expect(store.value, original);
+
+      // The read inside _writeData fails: previous is unknown, so rollback
+      // must not delete the existing journal.
+      store.readsUntilFailure = 1;
+      await expectLater(
+        journal.upsert(
+          _entry(clientTurnId: _uuidFor(3), updatedAtEpochMs: _baseMs + 2),
         ),
         throwsA(isA<GatewayTurnJournalException>()),
       );
