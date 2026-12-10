@@ -11,6 +11,34 @@ import '../services/remote_workspace.dart' as remote;
 import 'ssh_terminal_dialog.dart';
 import 'terminal_chat_link.dart';
 import 'workspace_registry.dart';
+import '../../src/rust/api/terminal_page.dart' as rust_tp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _tpInitStarted = false;
+void _noteRustTpFailure() {
+  if (!_tpInitStarted) {
+    _tpInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _tpBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustTpFailure();
+    return fallback();
+  }
+}
+
+int _tpInt(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustTpFailure();
+    return fallback();
+  }
+}
 
 Widget buildTerminalPage(BuildContext context, WorkspaceTarget target) =>
     TerminalPage(target: target);
@@ -118,7 +146,13 @@ class _TerminalPageState extends State<TerminalPage> {
   /// may use it; anything else keeps the chat-linked terminal contract.
   HostCliLaunch? get cli {
     final target = widget.target;
-    return target.session == null && target.chatLink == null
+    return _tpBool(
+          () => rust_tp.tpCliAllowed(
+            sessionPresent: target.session != null,
+            chatPresent: target.chatLink != null,
+          ),
+          () => target.session == null && target.chatLink == null,
+        )
         ? target.cli
         : null;
   }
@@ -141,16 +175,34 @@ class _TerminalPageState extends State<TerminalPage> {
   /// later local, SSH or gateway shell.
   void _startCli() {
     final launch = cli;
-    if (!mounted || launch == null || _cliAttempted) return;
+    if (!_tpBool(
+      () => rust_tp.tpStartCli(
+        mounted: mounted,
+        launchPresent: launch != null,
+        attempted: _cliAttempted,
+      ),
+      () => mounted && launch != null && !_cliAttempted,
+    ))
+      return;
     _cliAttempted = true;
-    unawaited(run(() => _startGateway(command: launch.command)));
+    unawaited(run(() => _startGateway(command: launch!.command)));
   }
 
   void check(_Tab tab) {
-    if (!current ||
-        !tabs.contains(tab) ||
-        (tab.source != null &&
-            (!identical(tab.source, source) || !tab.source!.current()))) {
+    if (_tpBool(
+      () => rust_tp.tpTabStale(
+        current: current,
+        contains: tabs.contains(tab),
+        sourcePresent: tab.source != null,
+        sourceIdentical: identical(tab.source, source),
+        sourceCurrent: tab.source?.current() ?? false,
+      ),
+      () =>
+          !current ||
+          !tabs.contains(tab) ||
+          (tab.source != null &&
+              (!identical(tab.source, source) || !tab.source!.current())),
+    )) {
       throw const remote.WorkspaceException(remote.WorkspaceFailure.stale);
     }
   }
@@ -182,7 +234,11 @@ class _TerminalPageState extends State<TerminalPage> {
       };
 
   Future<void> run(Future<void> Function() task) async {
-    if (busy || !current) return;
+    if (!_tpBool(
+      () => rust_tp.tpRunAllowed(busy: busy, current: current),
+      () => !busy && current,
+    ))
+      return;
     setState(() {
       busy = true;
       message = null;
@@ -213,10 +269,22 @@ class _TerminalPageState extends State<TerminalPage> {
   }
 
   _Tab add(String Function(BuildContext context) label, {String? process}) {
-    if (tabs.length >= 12) throw StateError('Tab limit');
+    if (_tpBool(
+      () => rust_tp.tpTabLimit(count: tabs.length),
+      () => tabs.length >= 12,
+    ))
+      throw StateError('Tab limit');
     final tab = _Tab(label, source, process: process);
     tab.emulator.onOutput = (s) {
-      if (!tab.live || tab.feeding || process != null) return;
+      if (!_tpBool(
+        () => rust_tp.tpInputAllowed(
+          live: tab.live,
+          feeding: tab.feeding,
+          processPresent: process != null,
+        ),
+        () => tab.live && !tab.feeding && process == null,
+      ))
+        return;
       try {
         check(tab);
         tab.device?.write(s);
@@ -226,7 +294,14 @@ class _TerminalPageState extends State<TerminalPage> {
       }
     };
     tab.emulator.onResize = (cols, rows, _, _) {
-      if (!tab.live || process != null) return;
+      if (!_tpBool(
+        () => rust_tp.tpResizeAllowed(
+          live: tab.live,
+          processPresent: process != null,
+        ),
+        () => tab.live && process == null,
+      ))
+        return;
       try {
         check(tab);
         tab.device?.resize(cols, rows);
@@ -246,7 +321,12 @@ class _TerminalPageState extends State<TerminalPage> {
   }
 
   void remove(_Tab t) {
-    if (!mounted || !tabs.contains(t)) return;
+    if (!_tpBool(
+      () =>
+          rust_tp.tpRemoveAllowed(mounted: mounted, contains: tabs.contains(t)),
+      () => mounted && tabs.contains(t),
+    ))
+      return;
     setState(() {
       tabs.remove(t);
       if (active == t) active = tabs.lastOrNull;
@@ -366,12 +446,20 @@ class _TerminalPageState extends State<TerminalPage> {
   Future<void> _startGateway({String? command}) async {
     final origin = widget.target, chat = source, launch = cli;
     final owner = launch?.owner ?? chat?.owner;
-    if (owner == null ||
-        (launch == null && (chat == null || !chat.current()))) {
+    if (!_tpBool(
+      () => rust_tp.tpGatewayOwner(
+        ownerPresent: owner != null,
+        launchPresent: launch != null,
+        chatPresent: chat != null,
+        chatCurrent: chat?.current() ?? false,
+      ),
+      () =>
+          owner != null && (launch != null || (chat != null && chat.current())),
+    )) {
       show((context) => context.sharedL10n.rel_ops_term_no_owner);
       return;
     }
-    final route = owner.route(
+    final route = owner!.route(
       storedSessionId: launch == null ? origin.session!.id : null,
     );
     if (!await confirm(
@@ -423,7 +511,11 @@ class _TerminalPageState extends State<TerminalPage> {
       },
       disconnected: (code) => ended(
         t,
-        (context) => code == 4410
+        (context) =>
+            _tpBool(
+              () => rust_tp.tpDisconnectExpired(code: code ?? -1),
+              () => code == 4410,
+            )
             ? context.sharedL10n.rel_ops_term_shell_expired
             : context.sharedL10n.rel_ops_term_disconnected,
       ),
@@ -441,14 +533,26 @@ class _TerminalPageState extends State<TerminalPage> {
     final cols = t.emulator.viewWidth;
     final rows = t.emulator.viewHeight;
     if (t.gateway!.replayTrimmed) {
-      t.gateway!.resize(cols, rows > 2 ? rows - 1 : rows + 1);
+      t.gateway!.resize(
+        cols,
+        _tpInt(
+          () => rust_tp.tpNudgeRows(rows: rows),
+          () => rows > 2 ? rows - 1 : rows + 1,
+        ),
+      );
     }
     t.gateway!.resize(cols, rows);
   }
 
   Future<void> closeTab(_Tab t) async {
-    if (t.process == null &&
-        (t.live || t.gateway?.retained == true) &&
+    if (_tpBool(
+          () => rust_tp.tpCloseConfirm(
+            processPresent: t.process != null,
+            live: t.live,
+            retained: t.gateway?.retained == true,
+          ),
+          () => t.process == null && (t.live || t.gateway?.retained == true),
+        ) &&
         !await confirm(
           context.sharedL10n.rel_ops_term_close_tab_title(t.label(context)),
           context.sharedL10n.rel_ops_term_close_body,
@@ -475,30 +579,49 @@ class _TerminalPageState extends State<TerminalPage> {
 
   Future<void> monitors() async {
     final chat = source, owner = source?.owner;
-    if (chat == null || owner == null || !chat.current()) {
+    if (!_tpBool(
+      () => rust_tp.tpMonitorAllowed(
+        chatPresent: chat != null,
+        ownerPresent: owner != null,
+        chatCurrent: chat?.current() ?? false,
+      ),
+      () => chat != null && owner != null && chat.current(),
+    )) {
       show((context) => context.sharedL10n.rel_ops_term_processes_require_chat);
       return;
     }
     stopMonitoring?.call();
     monitorPane?.close();
     dismissed.clear();
-    final pane = monitorPane = owner.pane(),
+    final pane = monitorPane = owner!.pane(),
         target = await pane.bind(
           owner.route(storedSessionId: widget.target.session!.id),
         );
     bool valid() =>
         current &&
-        chat.current() &&
+        chat!.current() &&
         target.isCurrent &&
         identical(pane, monitorPane);
     if (!valid()) return;
     _Tab? mirror(String id) => tabs.where((t) => t.process == id).firstOrNull;
     _Tab? ensure(String id) {
-      if (dismissed.contains(id)) return null;
-      return mirror(id) ??
-          (tabs.length < 12
-              ? add((context) => '$gatewayLabel · $id', process: id)
-              : null);
+      final code = _tpInt(
+        () => rust_tp.tpEnsureCode(
+          dismissed: dismissed.contains(id),
+          mirrorPresent: mirror(id) != null,
+          count: tabs.length,
+        ),
+        () => dismissed.contains(id)
+            ? 0
+            : mirror(id) != null
+            ? 1
+            : tabs.length < 12
+            ? 2
+            : 3,
+      );
+      if (code == 0 || code == 3) return null;
+      if (code == 1) return mirror(id);
+      return add((context) => '$gatewayLabel · $id', process: id);
     }
 
     void change(remote.ProcessChange e) {
@@ -521,7 +644,10 @@ class _TerminalPageState extends State<TerminalPage> {
       if (!valid()) return;
       if (waiting) {
         buffered += (e.chunk?.length ?? 0) + 64;
-        if (buffered <= 131072) {
+        if (!_tpBool(
+          () => rust_tp.tpBufferOverflow(buffered: buffered),
+          () => buffered > 131072,
+        )) {
           pending.add(e);
         } else {
           overflow = true;
@@ -599,10 +725,23 @@ class _TerminalPageState extends State<TerminalPage> {
   }
 
   Future<void> paste(_Tab t, String text) async {
-    if (text.isEmpty || !t.live || t.process != null) return;
+    final pasteCode = _tpInt(
+      () => rust_tp.tpPasteCode(
+        empty: text.isEmpty,
+        live: t.live,
+        processPresent: t.process != null,
+        length: text.length,
+      ),
+      () => text.isEmpty || !t.live || t.process != null
+          ? 0
+          : text.length > 16384
+          ? 1
+          : 2,
+    );
+    if (pasteCode == 0) return;
     // A paste may contain a newline/escape that executes immediately. Never
     // stream a platform paste/drop to stdin without reviewing the payload.
-    if (text.length > 16384) {
+    if (pasteCode == 1) {
       show((context) => context.sharedL10n.rel_ops_term_paste_limit);
       return;
     }
@@ -648,16 +787,28 @@ class _TerminalPageState extends State<TerminalPage> {
 
   void insert(_Tab t, String text) {
     check(t);
-    if (text.isEmpty) {
+    final chat = t.source;
+    final insertCode = _tpInt(
+      () => rust_tp.tpInsertCode(
+        empty: text.isEmpty,
+        chatPresent: chat != null,
+        chatCurrent: chat?.current() ?? false,
+      ),
+      () => text.isEmpty
+          ? 0
+          : chat == null || !chat.current()
+          ? 1
+          : 2,
+    );
+    if (insertCode == 0) {
       show((context) => context.sharedL10n.rel_ops_term_select_first);
       return;
     }
-    final chat = t.source;
-    if (chat == null || !chat.current()) {
+    if (insertCode == 1) {
       show((context) => context.sharedL10n.rel_ops_term_open_chat_to_insert);
       return;
     }
-    chat.insert(text);
+    chat!.insert(text);
     show((context) => context.sharedL10n.rel_ops_term_added_to_draft);
   }
 
@@ -712,7 +863,10 @@ class _TerminalPageState extends State<TerminalPage> {
           children: [
             PopupMenuButton<String>(
               tooltip: context.sharedL10n.rel_ops_term_new_terminal,
-              enabled: !busy && tabs.length < 12,
+              enabled: _tpBool(
+                () => rust_tp.tpNewEnabled(busy: busy, count: tabs.length),
+                () => !busy && tabs.length < 12,
+              ),
               icon: const Icon(Icons.add),
               onSelected: (v) => run(
                 v == 'gateway' ? startGateway : () => startDevice(v == 'ssh'),
@@ -763,7 +917,13 @@ class _TerminalPageState extends State<TerminalPage> {
                   Icons.content_paste,
                   () => pasteClipboard(t),
                 ),
-              if (!t.live && t.gateway?.retained == true)
+              if (_tpBool(
+                () => rust_tp.tpReconnectVisible(
+                  live: t.live,
+                  retained: t.gateway?.retained == true,
+                ),
+                () => !t.live && t.gateway?.retained == true,
+              ))
                 action(
                   context.sharedL10n.rel_ops_term_reconnect,
                   Icons.refresh,
@@ -836,7 +996,13 @@ class _TerminalPageState extends State<TerminalPage> {
                   t.emulator,
                   key: ObjectKey(t),
                   controller: t.selection,
-                  readOnly: t.process != null || !t.live,
+                  readOnly: _tpBool(
+                    () => rust_tp.tpReadOnly(
+                      processPresent: t.process != null,
+                      live: t.live,
+                    ),
+                    () => t.process != null || !t.live,
+                  ),
                   autofocus: false,
                   shortcuts: _reviewedShortcuts(),
                   onSecondaryTapUp: (details, _) {

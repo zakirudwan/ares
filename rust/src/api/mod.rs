@@ -154,6 +154,7 @@ pub mod profile_store;
 pub mod project_detail;
 pub mod project_record;
 pub mod projects_pane;
+pub mod terminal_page;
 pub mod projects_readaloud;
 pub mod projects_root;
 pub mod projects_signin;
