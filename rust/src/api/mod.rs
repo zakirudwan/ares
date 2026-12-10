@@ -53,6 +53,7 @@ pub mod companion_search;
 pub mod completion_tones;
 pub mod composer_commands;
 pub mod composer_snippet;
+pub mod config_backup_card;
 pub mod config_backup_io;
 pub mod connect_screen;
 pub mod connection_editor;
