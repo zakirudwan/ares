@@ -148,6 +148,7 @@ import 'api/oauth_url.dart';
 import 'api/overview.dart';
 import 'api/parallel_workspace.dart';
 import 'api/persisted_cron.dart';
+import 'api/phone_use_settings.dart';
 import 'api/pins.dart';
 import 'api/popout.dart';
 import 'api/popout_owner.dart';

@@ -6,16 +6,87 @@ import '../../core/services/phone_use_platform.dart';
 import '../../l10n/app_localizations.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
+import '../../src/rust/api/phone_use_settings.dart' as rust_pus;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'phone_use_remote_guide.dart';
 import 'widgets.dart';
+
+bool _pusInitStarted = false;
+void _noteRustPusFailure() {
+  if (!_pusInitStarted) {
+    _pusInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _pusBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustPusFailure();
+    return fallback();
+  }
+}
+
+int _pusInt(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustPusFailure();
+    return fallback();
+  }
+}
+
+int _pusCategoryCode(String key) => _pusInt(
+  () => rust_pus.pusCategoryCode(
+    screenRead: key == PhoneCategories.screenRead,
+    screenControl: key == PhoneCategories.screenControl,
+    apps: key == PhoneCategories.apps,
+    calendar: key == PhoneCategories.calendar,
+    contacts: key == PhoneCategories.contacts,
+    messaging: key == PhoneCategories.messaging,
+    alarms: key == PhoneCategories.alarms,
+    location: key == PhoneCategories.location,
+    notifications: key == PhoneCategories.notifications,
+    clipboard: key == PhoneCategories.clipboard,
+  ),
+  () => switch (key) {
+    PhoneCategories.screenRead => 1,
+    PhoneCategories.screenControl => 2,
+    PhoneCategories.apps => 3,
+    PhoneCategories.calendar => 4,
+    PhoneCategories.contacts => 5,
+    PhoneCategories.messaging => 6,
+    PhoneCategories.alarms => 7,
+    PhoneCategories.location => 8,
+    PhoneCategories.notifications => 9,
+    PhoneCategories.clipboard => 10,
+    _ => 0,
+  },
+);
+
+int _pusDisclosureCode(String key) => _pusInt(
+  () => rust_pus.pusDisclosureCode(
+    accessibility: key == PhoneDisclosures.accessibility,
+    notifications: key == PhoneDisclosures.notifications,
+    calendar: key == PhoneDisclosures.calendar,
+    contacts: key == PhoneDisclosures.contacts,
+    location: key == PhoneDisclosures.location,
+  ),
+  () => switch (key) {
+    PhoneDisclosures.accessibility => 1,
+    PhoneDisclosures.notifications => 2,
+    PhoneDisclosures.calendar => 3,
+    PhoneDisclosures.contacts => 4,
+    PhoneDisclosures.location => 5,
+    _ => 0,
+  },
+);
 
 /// Prominent in-app disclosure copy for each sensitive Android access gate.
 @immutable
 class _DisclosureCopy {
-  const _DisclosureCopy({
-    required this.title,
-    required this.dataAccessed,
-  });
+  const _DisclosureCopy({required this.title, required this.dataAccessed});
 
   final String title;
   final String dataAccessed;
@@ -40,7 +111,8 @@ class PhoneUseSettingsPage extends StatefulWidget {
 
 class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
     with WidgetsBindingObserver {
-  PhoneUsePlatform get _platform => widget.platform ?? PhoneUsePlatform.instance;
+  PhoneUsePlatform get _platform =>
+      widget.platform ?? PhoneUsePlatform.instance;
   PhoneUseStatus? _status;
   List<Map<String, Object?>> _audit = const [];
   bool _saving = false;
@@ -53,55 +125,71 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
     AppLocalizations l,
     String key, {
     required bool isIos,
-  }) => switch (key) {
-    PhoneCategories.screenRead => (
+  }) => switch (_pusCategoryCode(key)) {
+    1 => (
       l.ng_phone_use_cat_screen_read_title,
       l.ng_phone_use_cat_screen_read_desc,
       Icons.visibility_outlined,
     ),
-    PhoneCategories.screenControl => (
+    2 => (
       l.ng_phone_use_cat_screen_control_title,
       l.ng_phone_use_cat_screen_control_desc,
       Icons.touch_app_outlined,
     ),
-    PhoneCategories.apps => (
+    3 => (
       l.ng_phone_use_cat_apps_title,
-      isIos ? l.ng_phone_use_cat_apps_desc_ios : l.ng_phone_use_cat_apps_desc,
+      _pusBool(
+            () => rust_pus.pusCategoryIosDesc(
+              isIos: isIos,
+              isApps: true,
+              isLocation: false,
+            ),
+            () => isIos,
+          )
+          ? l.ng_phone_use_cat_apps_desc_ios
+          : l.ng_phone_use_cat_apps_desc,
       Icons.apps_outlined,
     ),
-    PhoneCategories.calendar => (
+    4 => (
       l.ng_phone_use_cat_calendar_title,
       l.ng_phone_use_cat_calendar_desc,
       Icons.event_outlined,
     ),
-    PhoneCategories.contacts => (
+    5 => (
       l.ng_phone_use_cat_contacts_title,
       l.ng_phone_use_cat_contacts_desc,
       Icons.contacts_outlined,
     ),
-    PhoneCategories.messaging => (
+    6 => (
       l.ng_phone_use_cat_messaging_title,
       l.ng_phone_use_cat_messaging_desc,
       Icons.sms_outlined,
     ),
-    PhoneCategories.alarms => (
+    7 => (
       l.ng_phone_use_cat_alarms_title,
       l.ng_phone_use_cat_alarms_desc,
       Icons.alarm_outlined,
     ),
-    PhoneCategories.location => (
+    8 => (
       l.ng_phone_use_cat_location_title,
-      isIos
+      _pusBool(
+            () => rust_pus.pusCategoryIosDesc(
+              isIos: isIos,
+              isApps: false,
+              isLocation: true,
+            ),
+            () => isIos,
+          )
           ? l.ng_phone_use_cat_location_desc_ios
           : l.ng_phone_use_cat_location_desc,
       Icons.place_outlined,
     ),
-    PhoneCategories.notifications => (
+    9 => (
       l.ng_phone_use_cat_notifications_title,
       l.ng_phone_use_cat_notifications_desc,
       Icons.notifications_outlined,
     ),
-    PhoneCategories.clipboard => (
+    10 => (
       l.ng_phone_use_cat_clipboard_title,
       l.ng_phone_use_cat_clipboard_desc,
       Icons.content_paste_outlined,
@@ -113,26 +201,30 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
     AppLocalizations l,
     String key, {
     required bool isIos,
-  }) => switch (key) {
-    PhoneDisclosures.accessibility => _DisclosureCopy(
+  }) => switch (_pusDisclosureCode(key)) {
+    1 => _DisclosureCopy(
       title: l.ng_phone_use_disclosure_accessibility_title,
       dataAccessed: l.ng_phone_use_disclosure_accessibility_body,
     ),
-    PhoneDisclosures.notifications => _DisclosureCopy(
+    2 => _DisclosureCopy(
       title: l.ng_phone_use_disclosure_notifications_title,
       dataAccessed: l.ng_phone_use_disclosure_notifications_body,
     ),
-    PhoneDisclosures.calendar => _DisclosureCopy(
+    3 => _DisclosureCopy(
       title: l.ng_phone_use_disclosure_calendar_title,
       dataAccessed: l.ng_phone_use_disclosure_calendar_body,
     ),
-    PhoneDisclosures.contacts => _DisclosureCopy(
+    4 => _DisclosureCopy(
       title: l.ng_phone_use_disclosure_contacts_title,
       dataAccessed: l.ng_phone_use_disclosure_contacts_body,
     ),
-    PhoneDisclosures.location => _DisclosureCopy(
+    5 => _DisclosureCopy(
       title: l.ng_phone_use_disclosure_location_title,
-      dataAccessed: isIos
+      dataAccessed:
+          _pusBool(
+            () => rust_pus.pusDisclosureIosBody(isIos: isIos, isLocation: true),
+            () => isIos,
+          )
           ? l.ng_phone_use_disclosure_location_body_ios
           : l.ng_phone_use_disclosure_location_body,
     ),
@@ -163,9 +255,19 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
     final status = await _platform.status();
     var audit = const <Map<String, Object?>>[];
     if (status.supported) {
-      audit = await _platform.audit(limit: 50).catchError((_) => const <Map<String, Object?>>[]);
+      audit = await _platform
+          .audit(limit: 50)
+          .catchError((_) => const <Map<String, Object?>>[]);
     }
-    if (!mounted || generation != _generation) return;
+    if (!_pusBool(
+      () => rust_pus.pusRefreshApply(
+        mounted: mounted,
+        generationCurrent: generation == _generation,
+      ),
+      () => mounted && generation == _generation,
+    )) {
+      return;
+    }
     setState(() {
       _status = status;
       _audit = audit;
@@ -239,10 +341,28 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
     String disclosureKey,
     Future<bool> Function() action,
   ) async {
-    if (_saving) return;
-    if (!status.settings.hasAcceptedDisclosure(disclosureKey)) {
+    final openCode = _pusInt(
+      () => rust_pus.pusOpenAccessCode(
+        saving: _saving,
+        disclosureAccepted: status.settings.hasAcceptedDisclosure(
+          disclosureKey,
+        ),
+      ),
+      () => _saving
+          ? 0
+          : status.settings.hasAcceptedDisclosure(disclosureKey)
+          ? 2
+          : 1,
+    );
+    if (openCode == 0) return;
+    if (openCode == 1) {
       final agreed = await _showDisclosureDialog(disclosureKey);
-      if (!agreed || !mounted) return;
+      if (!_pusBool(
+        () => rust_pus.pusStepContinue(ok: agreed, mounted: mounted),
+        () => agreed && mounted,
+      )) {
+        return;
+      }
       final saved = await _save(
         status.settings.copyWith(
           disclosuresAccepted: {
@@ -251,7 +371,12 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
           },
         ),
       );
-      if (!saved || !mounted) return;
+      if (!_pusBool(
+        () => rust_pus.pusStepContinue(ok: saved, mounted: mounted),
+        () => saved && mounted,
+      )) {
+        return;
+      }
     }
     await action();
   }
@@ -261,9 +386,28 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
     String key,
     bool enabled,
   ) async {
-    if (_saving) return;
     final settings = status.settings;
-    if (!enabled) {
+    final disclosureKey0 = PhoneDisclosures.forCategory(key);
+    final toggleCode = _pusInt(
+      () => rust_pus.pusToggleCode(
+        saving: _saving,
+        enabled: enabled,
+        hasDisclosure: disclosureKey0 != null,
+        disclosureAccepted:
+            disclosureKey0 != null &&
+            settings.disclosuresAccepted.contains(disclosureKey0),
+      ),
+      () => _saving
+          ? 0
+          : !enabled
+          ? 1
+          : (disclosureKey0 != null &&
+                !settings.disclosuresAccepted.contains(disclosureKey0))
+          ? 2
+          : 3,
+    );
+    if (toggleCode == 0) return;
+    if (toggleCode == 1) {
       await _save(
         settings.copyWith(
           enabled: {...settings.enabled}..remove(key),
@@ -272,11 +416,16 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
       );
       return;
     }
-    final disclosureKey = PhoneDisclosures.forCategory(key);
+    final disclosureKey = disclosureKey0;
     var accepted = settings.disclosuresAccepted;
-    if (disclosureKey != null && !accepted.contains(disclosureKey)) {
+    if (toggleCode == 2 && disclosureKey != null) {
       final agreed = await _showDisclosureDialog(disclosureKey);
-      if (!agreed || !mounted) return;
+      if (!_pusBool(
+        () => rust_pus.pusStepContinue(ok: agreed, mounted: mounted),
+        () => agreed && mounted,
+      )) {
+        return;
+      }
       accepted = {...accepted, disclosureKey};
     }
     final saved = await _save(
@@ -285,13 +434,27 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
         disclosuresAccepted: accepted,
       ),
     );
-    if (!saved || !mounted) return;
+    if (!_pusBool(
+      () => rust_pus.pusStepContinue(ok: saved, mounted: mounted),
+      () => saved && mounted,
+    )) {
+      return;
+    }
     // Runtime permissions are requested only when the user enables that
     // category, never at startup.
-    if ((key == PhoneCategories.calendar ||
-            key == PhoneCategories.contacts ||
-            key == PhoneCategories.location) &&
-        status.permissions[key] != true) {
+    if (_pusBool(
+      () => rust_pus.pusRequestPermission(
+        isCalendar: key == PhoneCategories.calendar,
+        isContacts: key == PhoneCategories.contacts,
+        isLocation: key == PhoneCategories.location,
+        permissionGranted: status.permissions[key] == true,
+      ),
+      () =>
+          (key == PhoneCategories.calendar ||
+              key == PhoneCategories.contacts ||
+              key == PhoneCategories.location) &&
+          status.permissions[key] != true,
+    )) {
       unawaited(_platform.requestPermission(key));
     }
   }
@@ -311,13 +474,23 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
       for (final k in PhoneCategories.all)
         if (supported.contains(k)) k,
     ];
-    final hasAccessRows =
-        supported.contains(PhoneCategories.screenRead) ||
-        supported.contains(PhoneCategories.screenControl) ||
-        supported.contains(PhoneCategories.notifications) ||
-        supported.contains(PhoneCategories.calendar) ||
-        supported.contains(PhoneCategories.contacts) ||
-        supported.contains(PhoneCategories.location);
+    final hasAccessRows = _pusBool(
+      () => rust_pus.pusHasAccessRows(
+        screenRead: supported.contains(PhoneCategories.screenRead),
+        screenControl: supported.contains(PhoneCategories.screenControl),
+        notifications: supported.contains(PhoneCategories.notifications),
+        calendar: supported.contains(PhoneCategories.calendar),
+        contacts: supported.contains(PhoneCategories.contacts),
+        location: supported.contains(PhoneCategories.location),
+      ),
+      () =>
+          supported.contains(PhoneCategories.screenRead) ||
+          supported.contains(PhoneCategories.screenControl) ||
+          supported.contains(PhoneCategories.notifications) ||
+          supported.contains(PhoneCategories.calendar) ||
+          supported.contains(PhoneCategories.contacts) ||
+          supported.contains(PhoneCategories.location),
+    );
     return Scaffold(
       backgroundColor: c.background,
       appBar: AppBar(
@@ -335,7 +508,13 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
                 children: [
                   _intro(c, l, isIos: isIos),
                   const SizedBox(height: 12),
-                  if (!status.supported || visibleCategories.isEmpty)
+                  if (_pusBool(
+                    () => rust_pus.pusUnavailable(
+                      supported: status.supported,
+                      visibleCount: visibleCategories.length,
+                    ),
+                    () => !status.supported || visibleCategories.isEmpty,
+                  ))
                     NgCard(
                       child: Text(
                         l.ng_phone_use_unavailable,
@@ -351,7 +530,19 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
                           isIos
                               ? l.ng_phone_use_section_permissions
                               : l.ng_phone_use_section_android_access,
-                          trailing: status.settings.disclosuresAccepted.isEmpty
+                          trailing:
+                              !_pusBool(
+                                () => rust_pus.pusNonempty(
+                                  count: status
+                                      .settings
+                                      .disclosuresAccepted
+                                      .length,
+                                ),
+                                () => status
+                                    .settings
+                                    .disclosuresAccepted
+                                    .isNotEmpty,
+                              )
                               ? null
                               : TextButton(
                                   key: const ValueKey(
@@ -373,12 +564,22 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
                       ],
                       const SizedBox(height: 16),
                       NgSectionLabel(l.ng_phone_use_section_categories),
-                      _categories(c, l, status, visibleCategories, isIos: isIos),
+                      _categories(
+                        c,
+                        l,
+                        status,
+                        visibleCategories,
+                        isIos: isIos,
+                      ),
                     ],
                     const SizedBox(height: 16),
                     NgSectionLabel(
                       l.ng_phone_use_section_activity,
-                      trailing: _audit.isEmpty
+                      trailing:
+                          !_pusBool(
+                            () => rust_pus.pusNonempty(count: _audit.length),
+                            () => _audit.isNotEmpty,
+                          )
                           ? null
                           : TextButton(
                               key: const ValueKey('phone-use-clear-audit'),
@@ -397,37 +598,38 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
     );
   }
 
-  Widget _intro(NgColors c, AppLocalizations l, {required bool isIos}) => NgCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          l.ng_phone_use_intro_heading,
-          style: NgType.heading.copyWith(color: c.text),
+  Widget _intro(NgColors c, AppLocalizations l, {required bool isIos}) =>
+      NgCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l.ng_phone_use_intro_heading,
+              style: NgType.heading.copyWith(color: c.text),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              isIos ? l.ng_phone_use_intro_body_ios : l.ng_phone_use_intro_body,
+              style: NgType.body.copyWith(color: c.text2),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              isIos
+                  ? l.ng_phone_use_intro_servers_ios
+                  : l.ng_phone_use_intro_servers,
+              style: NgType.body.copyWith(color: c.text),
+            ),
+            const SizedBox(height: 4),
+            TextButton.icon(
+              key: const ValueKey('phone-use-remote-guide-link'),
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: _openGuide,
+              icon: const Icon(Icons.menu_book_outlined, size: 18),
+              label: Text(l.ng_phone_use_remote_guide_link),
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
-        Text(
-          isIos ? l.ng_phone_use_intro_body_ios : l.ng_phone_use_intro_body,
-          style: NgType.body.copyWith(color: c.text2),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          isIos
-              ? l.ng_phone_use_intro_servers_ios
-              : l.ng_phone_use_intro_servers,
-          style: NgType.body.copyWith(color: c.text),
-        ),
-        const SizedBox(height: 4),
-        TextButton.icon(
-          key: const ValueKey('phone-use-remote-guide-link'),
-          style: TextButton.styleFrom(padding: EdgeInsets.zero),
-          onPressed: _openGuide,
-          icon: const Icon(Icons.menu_book_outlined, size: 18),
-          label: Text(l.ng_phone_use_remote_guide_link),
-        ),
-      ],
-    ),
-  );
+      );
 
   Widget _master(NgColors c, AppLocalizations l, PhoneUseStatus status) =>
       NgCard(
@@ -475,8 +677,15 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: Column(
         children: [
-          if (supported.contains(PhoneCategories.screenRead) ||
-              supported.contains(PhoneCategories.screenControl))
+          if (_pusBool(
+            () => rust_pus.pusA11YRowShown(
+              screenRead: supported.contains(PhoneCategories.screenRead),
+              screenControl: supported.contains(PhoneCategories.screenControl),
+            ),
+            () =>
+                supported.contains(PhoneCategories.screenRead) ||
+                supported.contains(PhoneCategories.screenControl),
+          ))
             row(
               'phone-use-a11y',
               l.ng_phone_use_access_a11y_title,
@@ -541,7 +750,18 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
               'phone-use-location',
               l.ng_phone_use_access_location_title,
               perms['location'] == true,
-              perms['locationFine'] == true
+              _pusInt(
+                        () => rust_pus.pusLocationPrecisionCode(
+                          locationOk: perms['location'] == true,
+                          fine: perms['locationFine'] == true,
+                        ),
+                        () => perms['location'] != true
+                            ? 0
+                            : perms['locationFine'] == true
+                            ? 2
+                            : 1,
+                      ) ==
+                      2
                   ? l.ng_phone_use_location_precise
                   : l.ng_phone_use_location_approximate,
               l.ng_phone_use_access_location_fix,
@@ -586,8 +806,15 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
                 );
               },
             ),
-            if (settings.enabled.contains(key) &&
-                PhoneCategories.withActions.contains(key))
+            if (_pusBool(
+              () => rust_pus.pusAllowRowShown(
+                categoryEnabled: settings.enabled.contains(key),
+                hasActions: PhoneCategories.withActions.contains(key),
+              ),
+              () =>
+                  settings.enabled.contains(key) &&
+                  PhoneCategories.withActions.contains(key),
+            ))
               Padding(
                 padding: const EdgeInsets.only(left: 56),
                 child: CheckboxListTile(
@@ -613,7 +840,10 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
   }
 
   Widget _auditList(NgColors c, AppLocalizations l) {
-    if (_audit.isEmpty) {
+    if (!_pusBool(
+      () => rust_pus.pusNonempty(count: _audit.length),
+      () => _audit.isNotEmpty,
+    )) {
       return NgCard(
         child: Text(
           l.ng_phone_use_no_activity,
@@ -626,14 +856,29 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
       child: Column(
         children: [
           for (final e in _audit)
-            NgRow(
-              icon: e['allowed'] == true ? Icons.check : Icons.block,
-              title: '${e['tool']}',
-              subtitle: [
-                if (e['result'] != 'ok') '${e['result']}',
-                if (e['target_package'] != null) '${e['target_package']}',
-                _time(e['ts']),
-              ].join(' · '),
+            Builder(
+              builder: (_) {
+                final code = _pusInt(
+                  () => rust_pus.pusAuditRowCode(
+                    allowed: e['allowed'] == true,
+                    resultIsOk: e['result'] == 'ok',
+                    hasTarget: e['target_package'] != null,
+                  ),
+                  () =>
+                      (e['allowed'] == true ? 1 : 0) +
+                      (e['result'] == 'ok' ? 0 : 2) +
+                      (e['target_package'] != null ? 4 : 0),
+                );
+                return NgRow(
+                  icon: code & 1 != 0 ? Icons.check : Icons.block,
+                  title: '${e['tool']}',
+                  subtitle: [
+                    if (code & 2 != 0) '${e['result']}',
+                    if (code & 4 != 0) '${e['target_package']}',
+                    _time(e['ts']),
+                  ].join(' · '),
+                );
+              },
             ),
         ],
       ),
