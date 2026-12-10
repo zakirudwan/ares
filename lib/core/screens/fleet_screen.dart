@@ -455,8 +455,10 @@ class _GatewayGroup extends StatelessWidget {
                                     () => name != c.gatewayProfile,
                                   )
                                   ? () {
+                                      final displayed = target;
+                                      if (displayed == null) return;
                                       try {
-                                        host.attachProfile(name, target!);
+                                        host.attachProfile(name, displayed);
                                       } catch (e) {
                                         _notice(context, e);
                                       }
@@ -482,10 +484,14 @@ class _GatewayGroup extends StatelessWidget {
                             () => c.gatewayProfile != null ? 1 : 0,
                           ) ==
                           0) {
-                        host.attachProfile(r.profile, target!);
+                        final displayed = target;
+                        if (displayed == null) return;
+                        host.attachProfile(r.profile, displayed);
                         return;
                       }
-                      final chat = await host.openSession(r, target!);
+                      final displayed = target;
+                      if (displayed == null) return;
+                      final chat = await host.openSession(r, displayed);
                       if (_fltBool(
                         () => rust_flt.fltOpenNav(
                           mounted: context.mounted,
@@ -732,7 +738,10 @@ class _FleetChatState extends State<_FleetChat> {
                                 !chat.running &&
                                 !sending,
                           )
-                          ? () => send(widget.host.target!)
+                          ? () {
+                              final displayed = widget.host.target;
+                              if (displayed != null) send(displayed);
+                            }
                           : null,
                       icon: const Icon(Icons.send),
                     ),

@@ -92,6 +92,7 @@ import 'api/gateway_headers.dart';
 import 'api/gateway_turn.dart';
 import 'api/gateway_turn_application.dart';
 import 'api/gateway_turn_contract.dart';
+import 'api/gateway_wake_controls.dart';
 import 'api/generated_media.dart';
 import 'api/git_review.dart';
 import 'api/gpt_live.dart';
