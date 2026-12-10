@@ -199,6 +199,7 @@ import 'api/retention.dart';
 import 'api/retired_search.dart';
 import 'api/rewind_profile.dart';
 import 'api/rich_transcript.dart';
+import 'api/schedule_desk_screen.dart';
 import 'api/scheduled_page.dart';
 import 'api/scope_keys.dart';
 import 'api/screen_pane.dart';

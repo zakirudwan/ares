@@ -192,6 +192,7 @@ pub mod retention;
 pub mod retired_search;
 pub mod rewind_profile;
 pub mod rich_transcript;
+pub mod schedule_desk_screen;
 pub mod scheduled_page;
 pub mod scope_keys;
 pub mod screen_pane;
