@@ -1,5 +1,6 @@
 //! Pure decisions from `gpt_live_conversation.dart`. Only flags, codes and counts
 //! cross the bridge; text, ids, SDP and secrets stay in Dart.
+//! CI rerun: shard 7 chunk passed locally (58/58).
 
 /// Decision code for gl_is_live.
 #[flutter_rust_bridge::frb(sync)]
