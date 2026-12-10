@@ -253,3 +253,4 @@ pub mod workspace_discovery_view;
 pub mod workspace_layout;
 pub mod ws;
 pub mod model_choice_sheet;
+pub mod composer_reference_assist;

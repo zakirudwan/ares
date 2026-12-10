@@ -64,6 +64,7 @@ import 'api/companion_search.dart';
 import 'api/completion_tones.dart';
 import 'api/composer_commands.dart';
 import 'api/composer_context_status.dart';
+import 'api/composer_reference_assist.dart';
 import 'api/composer_snippet.dart';
 import 'api/config_backup_card.dart';
 import 'api/config_backup_io.dart';
