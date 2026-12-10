@@ -76,6 +76,7 @@ import 'api/cron_screen.dart';
 import 'api/dashboard_api.dart';
 import 'api/deeplink.dart';
 import 'api/delegated_labels.dart';
+import 'api/delegated_task_timeline.dart';
 import 'api/delivered.dart';
 import 'api/desktop_gateway.dart';
 import 'api/desktop_os.dart';

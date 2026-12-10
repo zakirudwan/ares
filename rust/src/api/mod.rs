@@ -71,6 +71,7 @@ pub mod cron_screen;
 pub mod dashboard_api;
 pub mod deeplink;
 pub mod delegated_labels;
+pub mod delegated_task_timeline;
 pub mod delivered;
 pub mod desktop_gateway;
 pub mod desktop_os;
