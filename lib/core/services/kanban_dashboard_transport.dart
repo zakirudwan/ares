@@ -1255,8 +1255,9 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
       if (_kdtBool(
         () => rust_kdt.kdtTextEmpty(len: trimmed.length),
         () => trimmed.isEmpty,
-      ))
+      )) {
         throw const FormatException('Empty comment');
+      }
       return (
         method: 'POST',
         segments: path(['tasks', validTask, 'comments']),
@@ -1311,8 +1312,9 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
       if (_kdtBool(
         () => rust_kdt.kdtTextEmpty(len: trimmed.length),
         () => trimmed.isEmpty,
-      ))
+      )) {
         throw const FormatException('Title required');
+      }
       return (
         method: 'POST',
         segments: path(['estimate']),
