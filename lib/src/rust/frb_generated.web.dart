@@ -198,6 +198,7 @@ import 'api/session_sources.dart';
 import 'api/sessions_sidebar.dart';
 import 'api/settings_page.dart';
 import 'api/settings_screen.dart';
+import 'api/shadow_rewind.dart';
 import 'api/shortcuts.dart';
 import 'api/slash.dart';
 import 'api/slash_catalog.dart';

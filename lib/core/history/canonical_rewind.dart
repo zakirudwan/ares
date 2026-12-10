@@ -12,6 +12,7 @@
 library;
 
 import '../../src/rust/api/rewind_profile.dart' as rust_rp;
+import '../../src/rust/api/shadow_rewind.dart' as rust_sr;
 import '../../src/rust/frb_generated.dart' show RustLib;
 
 bool _rustRpInitStarted = false;
@@ -141,9 +142,65 @@ RewindSubmitSplit? splitRewindSubmit(Map<String, dynamic> params) {
 class CanonicalSessionRevisions {
   final Map<String, int> _revisions = {};
 
+  // Shadow compare-only harness: Dart is the authority, Rust only
+  // checks each note outcome. Anonymous slots per epoch, cap 512
+  // poisons (never evicts), session ids never cross.
+  final Map<String, int> _shadowSlots = {};
+  int _shadowEpoch = 1;
+  bool _shadowPoisoned = false;
+
   int? of(String sessionId) => _revisions[sessionId];
 
-  void clear() => _revisions.clear();
+  void clear() {
+    _revisions.clear();
+    _shadowSlots.clear();
+    _shadowPoisoned = false;
+    if (_shadowEpoch >= 0x7fffffffffffffff) {
+      _shadowPoisoned = true;
+    } else {
+      _shadowEpoch++;
+    }
+  }
+
+  void _shadowCompare(
+    int mode,
+    bool matches,
+    String sessionId,
+    int revision,
+    bool hadKnown,
+    int known,
+  ) {
+    if (_shadowPoisoned) return;
+    try {
+      var slot = _shadowSlots[sessionId];
+      if (slot == null) {
+        final verdict = rust_sr.srSlotCode(
+          slot: _shadowSlots.length,
+          allocated: _shadowSlots.length,
+        );
+        if (verdict != 1) {
+          _shadowPoisoned = true;
+          return;
+        }
+        slot = _shadowSlots.length;
+        _shadowSlots[sessionId] = slot;
+      }
+      final result = _revisions[sessionId];
+      final code = rust_sr.srCompare(
+        mode: mode,
+        matches: matches,
+        hasKnown: hadKnown,
+        known: known,
+        revision: revision,
+        resultHas: result != null,
+        result: result ?? 0,
+      );
+      if (code != 1) _shadowPoisoned = true;
+    } catch (_) {
+      _shadowPoisoned = true;
+      _rustRpFallbackInit();
+    }
+  }
 
   /// `session.info` states the revision; `session.updated` (another
   /// viewer's committed mutation) only ever moves it forwards.
@@ -154,16 +211,21 @@ class CanonicalSessionRevisions {
     int revision, {
     required bool raiseOnly,
   }) {
+    final hadKnown = _revisions.containsKey(sessionId);
+    final known = _revisions[sessionId] ?? 0;
     try {
       final code = rust_rp.rewindRevisionCode(
         mode: mode,
         matches: matches,
-        hasKnown: _revisions.containsKey(sessionId),
-        known: (_revisions[sessionId] ?? 0).toDouble(),
+        hasKnown: hadKnown,
+        known: known.toDouble(),
         revision: revision.toDouble(),
       );
       if (code == 1) _revisions[sessionId] = revision;
-      if (code >= 0) return;
+      if (code >= 0) {
+        _shadowCompare(mode, matches, sessionId, revision, hadKnown, known);
+        return;
+      }
     } catch (_) {
       _rustRpFallbackInit();
     }
@@ -172,6 +234,7 @@ class CanonicalSessionRevisions {
     } else {
       _revisions[sessionId] = revision;
     }
+    _shadowCompare(mode, matches, sessionId, revision, hadKnown, known);
   }
 
   void noteEvent(String type, String? sessionId, Map<String, dynamic> payload) {
