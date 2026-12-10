@@ -218,6 +218,7 @@ pub mod toast_ledger;
 pub mod toast_tailnet_node;
 pub mod transcript;
 pub mod transcript_export;
+pub mod transcript_reader;
 pub mod turn_notification;
 pub mod video_owner;
 pub mod video_playback;
