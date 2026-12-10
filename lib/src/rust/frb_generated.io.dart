@@ -143,6 +143,7 @@ import 'api/main_model_route.dart';
 import 'api/main_page.dart';
 import 'api/managed_ssh.dart';
 import 'api/media.dart';
+import 'api/media_artifact_card.dart';
 import 'api/memory_fact.dart';
 import 'api/memory_graph.dart';
 import 'api/mermaid.dart';

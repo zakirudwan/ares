@@ -139,6 +139,7 @@ pub mod main_model_route;
 pub mod main_page;
 pub mod managed_ssh;
 pub mod media;
+pub mod media_artifact_card;
 pub mod memory_fact;
 pub mod mermaid;
 pub mod message_content;
