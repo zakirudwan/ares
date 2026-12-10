@@ -25,6 +25,7 @@ import 'api/attachment_video_preview.dart';
 import 'api/audio_refs.dart';
 import 'api/audio_voice.dart';
 import 'api/auto_delegated.dart';
+import 'api/auxiliary_models.dart';
 import 'api/background_report.dart';
 import 'api/backup_crypto.dart';
 import 'api/barge_desktop_background.dart';
