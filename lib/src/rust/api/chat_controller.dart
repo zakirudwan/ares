@@ -331,3 +331,226 @@ bool ccCanonicalReplayHeaderRejected({
       latest: latest,
       from: from,
     );
+
+/// Transcript reload is refused.
+bool ccReloadRefused({required bool idNull, required bool disposed}) => RustLib
+    .instance
+    .api
+    .crateApiChatControllerCcReloadRefused(idNull: idNull, disposed: disposed);
+
+/// History page is full.
+bool ccHistoryPageFull({
+  required PlatformInt64 pageLen,
+  required PlatformInt64 limit,
+}) => RustLib.instance.api.crateApiChatControllerCcHistoryPageFull(
+  pageLen: pageLen,
+  limit: limit,
+);
+
+/// Loading older history is refused.
+bool ccLoadOlderRefused({
+  required bool idNull,
+  required bool hasOlder,
+  required bool loadingOlder,
+  required bool loadingHistory,
+}) => RustLib.instance.api.crateApiChatControllerCcLoadOlderRefused(
+  idNull: idNull,
+  hasOlder: hasOlder,
+  loadingOlder: loadingOlder,
+  loadingHistory: loadingHistory,
+);
+
+/// Older-history fetch offset.
+PlatformInt64 ccLoadOlderOffset({
+  required PlatformInt64 rowLen,
+  required PlatformInt64 shift,
+}) => RustLib.instance.api.crateApiChatControllerCcLoadOlderOffset(
+  rowLen: rowLen,
+  shift: shift,
+);
+
+/// Older-history guard moved during the fetch.
+bool ccLoadOlderGuardMoved({
+  required PlatformInt64 rowLen,
+  required PlatformInt64 guardLen,
+  required PlatformInt64 shift,
+  required PlatformInt64 guardShift,
+}) => RustLib.instance.api.crateApiChatControllerCcLoadOlderGuardMoved(
+  rowLen: rowLen,
+  guardLen: guardLen,
+  shift: shift,
+  guardShift: guardShift,
+);
+
+/// Older-history shift after a page.
+PlatformInt64 ccOlderShiftAfter({
+  required PlatformInt64 shift,
+  required PlatformInt64 pageLen,
+  required PlatformInt64 unknownLen,
+}) => RustLib.instance.api.crateApiChatControllerCcOlderShiftAfter(
+  shift: shift,
+  pageLen: pageLen,
+  unknownLen: unknownLen,
+);
+
+/// Persisted-id adoption is refused.
+bool ccAdoptRefused({
+  required bool idNull,
+  required bool disposed,
+  required bool adopting,
+  required bool rowEmpty,
+}) => RustLib.instance.api.crateApiChatControllerCcAdoptRefused(
+  idNull: idNull,
+  disposed: disposed,
+  adopting: adopting,
+  rowEmpty: rowEmpty,
+);
+
+/// Persisted-id adoption page offset.
+PlatformInt64 ccAdoptPageOffset({
+  required PlatformInt64 page,
+  required PlatformInt64 pageSize,
+}) => RustLib.instance.api.crateApiChatControllerCcAdoptPageOffset(
+  page: page,
+  pageSize: pageSize,
+);
+
+/// Persisted-id adoption fetch is aborted.
+bool ccAdoptFetchAborted({
+  required bool disposed,
+  required bool storedMismatch,
+  required PlatformInt64 rowLen,
+  required PlatformInt64 baseline,
+}) => RustLib.instance.api.crateApiChatControllerCcAdoptFetchAborted(
+  disposed: disposed,
+  storedMismatch: storedMismatch,
+  rowLen: rowLen,
+  baseline: baseline,
+);
+
+/// Older-history shift after adoption.
+PlatformInt64 ccAdoptShiftAfter({
+  required PlatformInt64 shift,
+  required PlatformInt64 adopted,
+}) => RustLib.instance.api.crateApiChatControllerCcAdoptShiftAfter(
+  shift: shift,
+  adopted: adopted,
+);
+
+/// Snapshot header is rejected.
+bool ccSnapshotHeaderRejected({
+  required bool epochValid,
+  required bool sequenceIsInt,
+  required PlatformInt64 sequence,
+}) => RustLib.instance.api.crateApiChatControllerCcSnapshotHeaderRejected(
+  epochValid: epochValid,
+  sequenceIsInt: sequenceIsInt,
+  sequence: sequence,
+);
+
+/// Settled-turn frame plan: 0 apply, 1 clear drop flag then apply, 2 drop.
+PlatformInt64 ccSettledFrameCode({
+  required bool draining,
+  required bool dropSettled,
+  required bool isStart,
+  required bool isSettled,
+}) => RustLib.instance.api.crateApiChatControllerCcSettledFrameCode(
+  draining: draining,
+  dropSettled: dropSettled,
+  isStart: isStart,
+  isSettled: isSettled,
+);
+
+/// Legacy sequence plan: 0 apply, 1 drop, 2 catch up.
+PlatformInt64 ccLegacySeqCode({
+  required bool hasSeq,
+  required bool hasLast,
+  required bool epochMismatch,
+  required PlatformInt64 seq,
+  required PlatformInt64 last,
+}) => RustLib.instance.api.crateApiChatControllerCcLegacySeqCode(
+  hasSeq: hasSeq,
+  hasLast: hasLast,
+  epochMismatch: epochMismatch,
+  seq: seq,
+  last: last,
+);
+
+/// Canonical sequence plan: 0 apply, 1 drop, 2 catch up, 3 gap apply.
+PlatformInt64 ccCanonicalSeqCode({
+  required bool missing,
+  required bool epochSame,
+  required bool draining,
+  required bool retired,
+  required PlatformInt64 seq,
+  required PlatformInt64 cursorSeq,
+}) => RustLib.instance.api.crateApiChatControllerCcCanonicalSeqCode(
+  missing: missing,
+  epochSame: epochSame,
+  draining: draining,
+  retired: retired,
+  seq: seq,
+  cursorSeq: cursorSeq,
+);
+
+/// Reattach plan: 0 nothing, 1 attach, 2 catch up resubscribe, 3 attach then catch up.
+PlatformInt64 ccReattachCode({
+  required bool disposed,
+  required bool attachedOnce,
+  required bool canonical,
+  required bool hasCursor,
+}) => RustLib.instance.api.crateApiChatControllerCcReattachCode(
+  disposed: disposed,
+  attachedOnce: attachedOnce,
+  canonical: canonical,
+  hasCursor: hasCursor,
+);
+
+/// Catch-up source: 0 none, 1 canonical replay, 2 legacy replay.
+PlatformInt64 ccCatchupSourceCode({
+  required bool hasRuntime,
+  required bool canonical,
+  required bool hasCursor,
+  required bool hasLastSeq,
+  required bool epochEqual,
+}) => RustLib.instance.api.crateApiChatControllerCcCatchupSourceCode(
+  hasRuntime: hasRuntime,
+  canonical: canonical,
+  hasCursor: hasCursor,
+  hasLastSeq: hasLastSeq,
+  epochEqual: epochEqual,
+);
+
+/// Legacy replay header is rejected.
+bool ccLegacyReplayHeaderRejected({
+  required bool latestIsNum,
+  required bool eventsIsList,
+  required bool truncatedFalse,
+  required bool hasEpoch,
+  required bool epochEqual,
+  required bool latestBelowFrom,
+}) => RustLib.instance.api.crateApiChatControllerCcLegacyReplayHeaderRejected(
+  latestIsNum: latestIsNum,
+  eventsIsList: eventsIsList,
+  truncatedFalse: truncatedFalse,
+  hasEpoch: hasEpoch,
+  epochEqual: epochEqual,
+  latestBelowFrom: latestBelowFrom,
+);
+
+/// Replay frame plan: 0 accept, 1 skip duplicate, 2 reject replay.
+PlatformInt64 ccReplayFrameCode({
+  required bool isMap,
+  required bool sessionEqual,
+  required bool epochEqual,
+  required bool seqIsInt,
+  required PlatformInt64 seq,
+  required PlatformInt64 cursor,
+}) => RustLib.instance.api.crateApiChatControllerCcReplayFrameCode(
+  isMap: isMap,
+  sessionEqual: sessionEqual,
+  epochEqual: epochEqual,
+  seqIsInt: seqIsInt,
+  seq: seq,
+  cursor: cursor,
+);

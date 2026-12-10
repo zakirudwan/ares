@@ -1445,8 +1445,13 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   /// Re-read the transcript after a compression. Does not open a new session.
   Future<void> reloadTranscript() async {
     final id = storedId;
-    if (id == null || _disposed) return;
-    final messages = await _fetchRows(id, limit: ngHistoryPage);
+    if (_ccBool(
+      () => rust_cc.ccReloadRefused(idNull: id == null, disposed: _disposed),
+      () => id == null || _disposed,
+    )) {
+      return;
+    }
+    final messages = await _fetchRows(id!, limit: ngHistoryPage);
     if (_disposed) return;
     _setRows(messages, ngHistoryPage);
     _changedNow();
@@ -1462,7 +1467,10 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   /// transcript.
   void _setRows(List<Map<String, dynamic>> page, int limit) {
     kanban.observeHistoryRows(page);
-    final full = page.length >= limit;
+    final full = _ccBool(
+      () => rust_cc.ccHistoryPageFull(pageLen: page.length, limit: limit),
+      () => page.length >= limit,
+    );
     final rows = full ? ngFromFirstTurn(page) : page;
     hasOlder = full;
     _olderShift = 0;
@@ -1478,22 +1486,54 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   /// when the transcript is scrolled near its top.
   Future<void> loadOlder() async {
     final id = storedId;
-    if (id == null || !hasOlder || loadingOlder || loadingHistory) return;
+    if (_ccBool(
+      () => rust_cc.ccLoadOlderRefused(
+        idNull: id == null,
+        hasOlder: hasOlder,
+        loadingOlder: loadingOlder,
+        loadingHistory: loadingHistory,
+      ),
+      () => id == null || !hasOlder || loadingOlder || loadingHistory,
+    )) {
+      return;
+    }
     loadingOlder = true;
     _changed();
     try {
-      final offset = _rowIds.length + _olderShift;
+      final offset = _ccCode(
+        () => rust_cc.ccLoadOlderOffset(
+          rowLen: _rowIds.length,
+          shift: _olderShift,
+        ),
+        () => _rowIds.length + _olderShift,
+      );
       final guardLength = _rowIds.length;
       final guardShift = _olderShift;
-      final page = await _fetchRows(id, limit: ngHistoryPage, offset: offset);
+      final page = await _fetchRows(id!, limit: ngHistoryPage, offset: offset);
       if (_disposed) return;
       kanban.observeHistoryRows(page);
       // Adoption or a window rebuild during the fetch moved the accounting
       // this page's offset was computed from. Applying it would double-count
       // the adopted rows in the shift; drop it and let the next scroll retry
       // against the current window.
-      if (_rowIds.length != guardLength || _olderShift != guardShift) return;
-      final full = page.length >= ngHistoryPage;
+      if (_ccBool(
+        () => rust_cc.ccLoadOlderGuardMoved(
+          rowLen: _rowIds.length,
+          guardLen: guardLength,
+          shift: _olderShift,
+          guardShift: guardShift,
+        ),
+        () => _rowIds.length != guardLength || _olderShift != guardShift,
+      )) {
+        return;
+      }
+      final full = _ccBool(
+        () => rust_cc.ccHistoryPageFull(
+          pageLen: page.length,
+          limit: ngHistoryPage,
+        ),
+        () => page.length >= ngHistoryPage,
+      );
       final known = _rowIds.whereType<String>().toSet();
       // Rows already shown come again when the chat grew since.
       // Drop rows already shown before trimming: a partially-known page's
@@ -1510,7 +1550,14 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       // them on top of the shown rows instead of pointing back into them.
       // Rows trimmed away below count as neither known nor shown, so the
       // next page re-reads exactly them.
-      _olderShift += page.length - unknown.length;
+      _olderShift = _ccCode(
+        () => rust_cc.ccOlderShiftAfter(
+          shift: _olderShift,
+          pageLen: page.length,
+          unknownLen: unknown.length,
+        ),
+        () => _olderShift + page.length - unknown.length,
+      );
       if (fresh.isNotEmpty) {
         _rowIds.insertAll(0, fresh.map((r) => r['id']?.toString()));
         items.insertAll(0, _itemsFrom(fresh));
@@ -1537,20 +1584,43 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   /// a fetch and its adopt stay covered by [_olderShift].
   Future<void> _adoptPersistedIds() async {
     final id = storedId;
-    if (id == null || _disposed || _adopting) return;
     // An empty trimmed window shows nothing to reconcile against; adopting
     // would mark unseen history as shown. A resync rebuilds the window.
-    if (_rowIds.isEmpty) return;
+    if (_ccBool(
+      () => rust_cc.ccAdoptRefused(
+        idNull: id == null,
+        disposed: _disposed,
+        adopting: _adopting,
+        rowEmpty: _rowIds.isEmpty,
+      ),
+      () => id == null || _disposed || _adopting || _rowIds.isEmpty,
+    )) {
+      return;
+    }
     _adopting = true;
     try {
       var baseline = _rowIds.length;
       for (var page = 0; ; page++) {
         final rows = await _fetchRows(
-          id,
+          id!,
           limit: ngHistoryPage,
-          offset: page * ngHistoryPage,
+          offset: _ccCode(
+            () =>
+                rust_cc.ccAdoptPageOffset(page: page, pageSize: ngHistoryPage),
+            () => page * ngHistoryPage,
+          ),
         );
-        if (_disposed || storedId != id || _rowIds.length != baseline) return;
+        if (_ccBool(
+          () => rust_cc.ccAdoptFetchAborted(
+            disposed: _disposed,
+            storedMismatch: storedId != id,
+            rowLen: _rowIds.length,
+            baseline: baseline,
+          ),
+          () => _disposed || storedId != id || _rowIds.length != baseline,
+        )) {
+          return;
+        }
         // The finished turn's stored rows: its Kanban calls are here even
         // when the gateway sent no live tool events for them.
         kanban.observeHistoryRows(rows);
@@ -1569,8 +1639,13 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         // The shift was carrying these same rows as unlearned growth; now
         // that they are shown ids, drop them from the shift so the next
         // offset does not overshoot real coverage.
-        _olderShift -= adopted;
-        if (_olderShift < 0) _olderShift = 0;
+        _olderShift = _ccCode(
+          () => rust_cc.ccAdoptShiftAfter(shift: _olderShift, adopted: adopted),
+          () {
+            final next = _olderShift - adopted;
+            return next < 0 ? 0 : next;
+          },
+        );
         baseline = _rowIds.length;
         if (_ccBool(
           () => rust_cc.ccAdoptPersistedStop(cut: cut, rowCount: rows.length),
@@ -1816,8 +1891,17 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   void _acceptSnapshot(Map<String, dynamic> snapshot) {
     final epoch = snapshot['replay_epoch'];
     final sequence = snapshot['last_sequence'];
-    if (epoch is! String || epoch.isEmpty || sequence is! int) return;
-    if (sequence < 0) return;
+    if (_ccBool(
+      () => rust_cc.ccSnapshotHeaderRejected(
+        epochValid: epoch is String && epoch.isNotEmpty,
+        sequenceIsInt: sequence is int,
+        sequence: sequence is int ? sequence : 0,
+      ),
+      () =>
+          epoch is! String || epoch.isEmpty || sequence is! int || sequence < 0,
+    )) {
+      return;
+    }
     final next = NgReplayCursor(epoch, sequence);
     final previous = _cursor;
     if (previous != null && previous.epoch != epoch) {
@@ -1857,28 +1941,52 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       _deliverCanonical(event, draining: draining);
       return;
     }
-    if (draining && _legacyDropSettledTurn) {
-      if (event.type == 'message.start') {
-        _legacyDropSettledTurn = false;
-      } else if (_settledTurnFrames.contains(event.type)) {
-        return;
-      }
-    }
+    final settledCode = _ccCode(
+      () => rust_cc.ccSettledFrameCode(
+        draining: draining,
+        dropSettled: _legacyDropSettledTurn,
+        isStart: event.type == 'message.start',
+        isSettled: _settledTurnFrames.contains(event.type),
+      ),
+      () => draining && _legacyDropSettledTurn
+          ? (event.type == 'message.start'
+                ? 1
+                : _settledTurnFrames.contains(event.type)
+                ? 2
+                : 0)
+          : 0,
+    );
+    if (settledCode == 1) _legacyDropSettledTurn = false;
+    if (settledCode == 2) return;
     final seq = event.seq;
     final last = _lastSeq;
-    if (seq != null && last != null) {
-      if (_seqEpoch != null && _readyEpoch() != _seqEpoch) {
-        // The gateway restarted and counts anew: reload rather than trust.
-        _held = [event];
-        unawaited(_catchUp());
-        return;
-      }
-      if (seq <= last) return;
-      if (seq > last + 1) {
-        _held = [event];
-        unawaited(_catchUp());
-        return;
-      }
+    final legacyCode = _ccCode(
+      () => rust_cc.ccLegacySeqCode(
+        hasSeq: seq != null,
+        hasLast: last != null,
+        epochMismatch:
+            seq != null &&
+            last != null &&
+            _seqEpoch != null &&
+            _readyEpoch() != _seqEpoch,
+        seq: seq ?? 0,
+        last: last ?? 0,
+      ),
+      () {
+        if (seq == null || last == null) return 0;
+        if (_seqEpoch != null && _readyEpoch() != _seqEpoch) return 2;
+        if (seq <= last) return 1;
+        if (seq > last + 1) return 2;
+        return 0;
+      },
+    );
+    if (legacyCode == 1) return;
+    if (legacyCode == 2) {
+      // The gateway restarted and counts anew, or a gap: reload rather
+      // than trust.
+      _held = [event];
+      unawaited(_catchUp());
+      return;
     }
     _applyEvent(event);
   }
@@ -1911,32 +2019,37 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     final seq = event.seq;
     final epoch = _frameEpoch(event);
     final cursor = _cursor;
-    if (seq == null || epoch == null || cursor == null) {
-      _applyEvent(event);
-      return;
-    }
-    if (epoch != cursor.epoch) {
-      // A retired stream's straggler; or, right after a catch-up settled
-      // the current stream, a frame from before what it accepted.
-      if (draining || _retiredEpochs.contains(epoch)) return;
+    final canonicalCode = _ccCode(
+      () => rust_cc.ccCanonicalSeqCode(
+        missing: seq == null || epoch == null || cursor == null,
+        epochSame: epoch != null && cursor != null && epoch == cursor.epoch,
+        draining: draining,
+        retired: epoch != null && _retiredEpochs.contains(epoch),
+        seq: seq ?? 0,
+        cursorSeq: cursor?.sequence ?? 0,
+      ),
+      () {
+        if (seq == null || epoch == null || cursor == null) return 0;
+        if (epoch != cursor.epoch) {
+          return draining || _retiredEpochs.contains(epoch) ? 1 : 2;
+        }
+        if (seq <= cursor.sequence) return 1;
+        if (seq > cursor.sequence + 1) return draining ? 3 : 2;
+        return 0;
+      },
+    );
+    if (canonicalCode == 1) return;
+    if (canonicalCode == 2) {
       _held = [event];
       unawaited(_catchUp());
       return;
     }
-    if (seq <= cursor.sequence) return;
-    if (seq > cursor.sequence + 1) {
-      if (draining) {
-        // Past what the catch-up just settled. Never chase it with another
-        // catch-up straight away (an owner answering with an older
-        // watermark would loop): apply it, and the running reply's final
-        // text fills the hole.
-        if (running) _replyGap = true;
-        _applyEvent(event);
-        return;
-      }
-      _held = [event];
-      unawaited(_catchUp());
-      return;
+    if (canonicalCode == 3 && running) {
+      // Past what the catch-up just settled. Never chase it with another
+      // catch-up straight away (an owner answering with an older
+      // watermark would loop): apply it, and the running reply's final
+      // text fills the hole.
+      _replyGap = true;
     }
     _applyEvent(event);
   }
@@ -1971,14 +2084,29 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   /// Re-attaches after the socket came back, then fills what was missed.
   Future<void> _reattach() async {
     try {
-      if (_disposed) return;
+      final reattachCode = _ccCode(
+        () => rust_cc.ccReattachCode(
+          disposed: _disposed,
+          attachedOnce: _attachedOnce,
+          canonical: gateway.sessionAuthority,
+          hasCursor: _cursor != null,
+        ),
+        () => _disposed
+            ? 0
+            : !_attachedOnce
+            ? 1
+            : gateway.sessionAuthority && _cursor != null
+            ? 2
+            : 3,
+      );
+      if (reattachCode == 0) return;
       // The first connect is the chat opening, which reads everything anyway.
-      if (!_attachedOnce) {
+      if (reattachCode == 1) {
         await _attach();
         return;
       }
       _held ??= [];
-      if (gateway.sessionAuthority && _cursor != null) {
+      if (reattachCode == 2) {
         // Replay first, then attach: the owner bridges whatever it publishes
         // between the two onto this socket.
         await _catchUp(resubscribe: true);
@@ -2008,9 +2136,26 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   }) async {
     final rt = runtimeId;
     List<StreamEvent>? missed;
-    if (rt != null && gateway.sessionAuthority) {
+    final catchupCode = _ccCode(
+      () => rust_cc.ccCatchupSourceCode(
+        hasRuntime: rt != null,
+        canonical: gateway.sessionAuthority,
+        hasCursor: _cursor != null,
+        hasLastSeq: _lastSeq != null,
+        epochEqual: _seqEpoch == _readyEpoch(),
+      ),
+      () => rt != null && gateway.sessionAuthority && _cursor != null
+          ? 1
+          : rt != null &&
+                !gateway.sessionAuthority &&
+                _lastSeq != null &&
+                _seqEpoch == _readyEpoch()
+          ? 2
+          : 0,
+    );
+    if (catchupCode == 1) {
       final cursor = _cursor;
-      if (cursor != null) {
+      if (cursor != null && rt != null) {
         try {
           final known = gateway.openRequestIdsFor([rt, storedId]);
           final reply = await gateway.call('session.events.since', {
@@ -2033,9 +2178,9 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           missed = null; // replay unavailable, or the link went again
         }
       }
-    } else if (rt != null) {
+    } else if (catchupCode == 2 && rt != null) {
       final from = _lastSeq;
-      if (from != null && _seqEpoch == _readyEpoch()) {
+      if (from != null) {
         try {
           final known = gateway.openRequestIdsFor([rt, storedId]);
           final reply = await gateway.call('session.events.since', {
@@ -4594,22 +4739,53 @@ List<StreamEvent>? ngParseReplay(
 ) {
   final latest = reply['latest_seq'];
   final events = reply['events'];
-  if (latest is! num || events is! List) return null;
-  if (reply['truncated'] != false) return null;
   final replyEpoch = reply['epoch']?.toString();
-  if (epoch != null && replyEpoch != epoch) return null;
-  if (latest < from) return null;
+  if (_ccBool(
+    () => rust_cc.ccLegacyReplayHeaderRejected(
+      latestIsNum: latest is num,
+      eventsIsList: events is List,
+      truncatedFalse: reply['truncated'] == false,
+      hasEpoch: epoch != null,
+      epochEqual: replyEpoch == epoch,
+      latestBelowFrom: latest is num && latest < from,
+    ),
+    () =>
+        latest is! num ||
+        events is! List ||
+        reply['truncated'] != false ||
+        (epoch != null && replyEpoch != epoch) ||
+        latest < from,
+  )) {
+    return null;
+  }
   var cursor = from;
   final missed = <StreamEvent>[];
   for (final raw in events) {
-    if (raw is! Map) return null;
-    final frame = Map<String, dynamic>.from(raw);
-    if (frame['session_id'] != runtimeId) return null;
+    final frame = raw is Map
+        ? Map<String, dynamic>.from(raw)
+        : const <String, dynamic>{};
     final seq = frame['seq'];
-    if (seq is! int) return null;
-    if (seq <= cursor) continue;
-    if (seq != cursor + 1) return null;
-    cursor = seq;
+    final frameCode = _ccCode(
+      () => rust_cc.ccReplayFrameCode(
+        isMap: raw is Map,
+        sessionEqual: frame['session_id'] == runtimeId,
+        epochEqual: true,
+        seqIsInt: seq is int,
+        seq: seq is int ? seq : 0,
+        cursor: cursor,
+      ),
+      () {
+        if (raw is! Map) return 2;
+        if (frame['session_id'] != runtimeId) return 2;
+        if (seq is! int) return 2;
+        if (seq <= cursor) return 1;
+        if (seq != cursor + 1) return 2;
+        return 0;
+      },
+    );
+    if (frameCode == 2) return null;
+    if (frameCode == 1) continue;
+    cursor = seq as int;
     final event = WsClient.parseGatewayEvent(frame);
     if (event == null) return null;
     missed.add(event);
@@ -4676,15 +4852,32 @@ List<StreamEvent>? ngParseCanonicalReplay(
   var cursor = from;
   final missed = <StreamEvent>[];
   for (final raw in events) {
-    if (raw is! Map) return null;
-    final frame = Map<String, dynamic>.from(raw);
-    if (frame['session_id'] != sessionId) return null;
-    if (frame['replay_epoch'] != epoch) return null;
+    final frame = raw is Map
+        ? Map<String, dynamic>.from(raw)
+        : const <String, dynamic>{};
     final seq = frame['seq'];
-    if (seq is! int) return null;
-    if (seq <= cursor) continue;
-    if (seq != cursor + 1) return null;
-    cursor = seq;
+    final frameCode = _ccCode(
+      () => rust_cc.ccReplayFrameCode(
+        isMap: raw is Map,
+        sessionEqual: frame['session_id'] == sessionId,
+        epochEqual: frame['replay_epoch'] == epoch,
+        seqIsInt: seq is int,
+        seq: seq is int ? seq : 0,
+        cursor: cursor,
+      ),
+      () {
+        if (raw is! Map) return 2;
+        if (frame['session_id'] != sessionId) return 2;
+        if (frame['replay_epoch'] != epoch) return 2;
+        if (seq is! int) return 2;
+        if (seq <= cursor) return 1;
+        if (seq != cursor + 1) return 2;
+        return 0;
+      },
+    );
+    if (frameCode == 2) return null;
+    if (frameCode == 1) continue;
+    cursor = seq as int;
     final event = WsClient.parseGatewayEvent(frame);
     if (event == null) return null;
     missed.add(event);

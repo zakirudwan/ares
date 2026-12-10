@@ -322,6 +322,243 @@ pub fn cc_canonical_replay_header_rejected(
         || latest < from
 }
 
+
+/// Transcript reload is refused.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_reload_refused(id_null: bool, disposed: bool) -> bool {
+    id_null || disposed
+}
+
+/// History page is full.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_history_page_full(page_len: i64, limit: i64) -> bool {
+    page_len >= limit
+}
+
+/// Loading older history is refused.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_load_older_refused(
+    id_null: bool,
+    has_older: bool,
+    loading_older: bool,
+    loading_history: bool,
+) -> bool {
+    id_null || !has_older || loading_older || loading_history
+}
+
+/// Older-history fetch offset.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_load_older_offset(row_len: i64, shift: i64) -> i64 {
+    row_len + shift
+}
+
+/// Older-history guard moved during the fetch.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_load_older_guard_moved(
+    row_len: i64,
+    guard_len: i64,
+    shift: i64,
+    guard_shift: i64,
+) -> bool {
+    row_len != guard_len || shift != guard_shift
+}
+
+/// Older-history shift after a page.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_older_shift_after(shift: i64, page_len: i64, unknown_len: i64) -> i64 {
+    shift + page_len - unknown_len
+}
+
+/// Persisted-id adoption is refused.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_adopt_refused(
+    id_null: bool,
+    disposed: bool,
+    adopting: bool,
+    row_empty: bool,
+) -> bool {
+    id_null || disposed || adopting || row_empty
+}
+
+/// Persisted-id adoption page offset.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_adopt_page_offset(page: i64, page_size: i64) -> i64 {
+    page * page_size
+}
+
+/// Persisted-id adoption fetch is aborted.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_adopt_fetch_aborted(
+    disposed: bool,
+    stored_mismatch: bool,
+    row_len: i64,
+    baseline: i64,
+) -> bool {
+    disposed || stored_mismatch || row_len != baseline
+}
+
+/// Older-history shift after adoption.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_adopt_shift_after(shift: i64, adopted: i64) -> i64 {
+    (shift - adopted).max(0)
+}
+
+/// Snapshot header is rejected.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_snapshot_header_rejected(
+    epoch_valid: bool,
+    sequence_is_int: bool,
+    sequence: i64,
+) -> bool {
+    !epoch_valid || !sequence_is_int || sequence < 0
+}
+
+/// Settled-turn frame plan: 0 apply, 1 clear drop flag then apply, 2 drop.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_settled_frame_code(
+    draining: bool,
+    drop_settled: bool,
+    is_start: bool,
+    is_settled: bool,
+) -> i64 {
+    if draining && drop_settled && is_start {
+        1
+    } else if draining && drop_settled && is_settled {
+        2
+    } else {
+        0
+    }
+}
+
+/// Legacy sequence plan: 0 apply, 1 drop, 2 catch up.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_legacy_seq_code(
+    has_seq: bool,
+    has_last: bool,
+    epoch_mismatch: bool,
+    seq: i64,
+    last: i64,
+) -> i64 {
+    if !has_seq || !has_last {
+        0
+    } else if epoch_mismatch || seq > last + 1 {
+        2
+    } else if seq <= last {
+        1
+    } else {
+        0
+    }
+}
+
+/// Canonical sequence plan: 0 apply, 1 drop, 2 catch up, 3 gap apply.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_canonical_seq_code(
+    missing: bool,
+    epoch_same: bool,
+    draining: bool,
+    retired: bool,
+    seq: i64,
+    cursor_seq: i64,
+) -> i64 {
+    if missing {
+        0
+    } else if !epoch_same {
+        if draining || retired {
+            1
+        } else {
+            2
+        }
+    } else if seq <= cursor_seq {
+        1
+    } else if seq > cursor_seq + 1 {
+        if draining {
+            3
+        } else {
+            2
+        }
+    } else {
+        0
+    }
+}
+
+
+
+/// Reattach plan: 0 nothing, 1 attach, 2 catch up resubscribe, 3 attach then catch up.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_reattach_code(
+    disposed: bool,
+    attached_once: bool,
+    canonical: bool,
+    has_cursor: bool,
+) -> i64 {
+    if disposed {
+        0
+    } else if !attached_once {
+        1
+    } else if canonical && has_cursor {
+        2
+    } else {
+        3
+    }
+}
+
+/// Catch-up source: 0 none, 1 canonical replay, 2 legacy replay.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_catchup_source_code(
+    has_runtime: bool,
+    canonical: bool,
+    has_cursor: bool,
+    has_last_seq: bool,
+    epoch_equal: bool,
+) -> i64 {
+    if has_runtime && canonical && has_cursor {
+        1
+    } else if has_runtime && !canonical && has_last_seq && epoch_equal {
+        2
+    } else {
+        0
+    }
+}
+
+/// Legacy replay header is rejected.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_legacy_replay_header_rejected(
+    latest_is_num: bool,
+    events_is_list: bool,
+    truncated_false: bool,
+    has_epoch: bool,
+    epoch_equal: bool,
+    latest_below_from: bool,
+) -> bool {
+    !latest_is_num
+        || !events_is_list
+        || !truncated_false
+        || (has_epoch && !epoch_equal)
+        || latest_below_from
+}
+
+/// Replay frame plan: 0 accept, 1 skip duplicate, 2 reject replay.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_replay_frame_code(
+    is_map: bool,
+    session_equal: bool,
+    epoch_equal: bool,
+    seq_is_int: bool,
+    seq: i64,
+    cursor: i64,
+) -> i64 {
+    if !is_map || !session_equal || !epoch_equal || !seq_is_int {
+        2
+    } else if seq <= cursor {
+        1
+    } else if seq != cursor + 1 {
+        2
+    } else {
+        0
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,6 +581,44 @@ mod tests {
         assert!(!cc_create_mark_uncertain(4000));
         assert!(cc_steer_rejected(false, false));
         assert!(!cc_steer_rejected(false, true));
+        assert!(cc_reload_refused(true, false) && !cc_reload_refused(false, false));
+        assert!(cc_history_page_full(60, 60) && !cc_history_page_full(59, 60));
+        assert!(cc_load_older_refused(false, false, false, false));
+        assert!(!cc_load_older_refused(false, true, false, false));
+        assert_eq!(cc_load_older_offset(60, 3), 63);
+        assert!(cc_load_older_guard_moved(61, 60, 0, 0));
+        assert_eq!(cc_older_shift_after(2, 60, 55), 7);
+        assert!(cc_adopt_refused(false, false, false, true));
+        assert_eq!(cc_adopt_page_offset(2, 60), 120);
+        assert!(cc_adopt_fetch_aborted(false, false, 61, 60));
+        assert_eq!(cc_adopt_shift_after(2, 5), 0);
+        assert!(cc_snapshot_header_rejected(true, true, -1));
+        assert!(!cc_snapshot_header_rejected(true, true, 0));
+        assert_eq!(cc_settled_frame_code(true, true, true, false), 1);
+        assert_eq!(cc_settled_frame_code(true, true, false, true), 2);
+        assert_eq!(cc_settled_frame_code(false, true, false, true), 0);
+        assert_eq!(cc_legacy_seq_code(true, true, true, 5, 4), 2);
+        assert_eq!(cc_legacy_seq_code(true, true, false, 4, 4), 1);
+        assert_eq!(cc_legacy_seq_code(true, true, false, 7, 4), 2);
+        assert_eq!(cc_legacy_seq_code(false, true, true, 0, 4), 0);
+        assert_eq!(cc_canonical_seq_code(false, false, true, false, 5, 4), 1);
+        assert_eq!(cc_canonical_seq_code(false, false, false, false, 5, 4), 2);
+        assert_eq!(cc_canonical_seq_code(false, true, true, false, 7, 4), 3);
+        assert_eq!(cc_canonical_seq_code(false, true, false, false, 7, 4), 2);
+        assert_eq!(cc_canonical_seq_code(true, false, false, false, 0, 0), 0);
+        assert_eq!(cc_reattach_code(true, true, true, true), 0);
+        assert_eq!(cc_reattach_code(false, false, true, true), 1);
+        assert_eq!(cc_reattach_code(false, true, true, true), 2);
+        assert_eq!(cc_reattach_code(false, true, false, true), 3);
+        assert_eq!(cc_catchup_source_code(true, true, true, false, false), 1);
+        assert_eq!(cc_catchup_source_code(true, false, false, true, true), 2);
+        assert_eq!(cc_catchup_source_code(true, false, false, true, false), 0);
+        assert!(cc_legacy_replay_header_rejected(true, true, true, true, false, false));
+        assert!(!cc_legacy_replay_header_rejected(true, true, true, false, false, false));
+        assert_eq!(cc_replay_frame_code(true, true, true, true, 5, 4), 0);
+        assert_eq!(cc_replay_frame_code(true, true, true, true, 4, 4), 1);
+        assert_eq!(cc_replay_frame_code(true, true, true, true, 6, 4), 2);
+        assert_eq!(cc_replay_frame_code(false, true, true, true, 5, 4), 2);
         assert!(cc_model_use_token(true, true, true, false, true));
         assert!(!cc_model_use_token(true, true, false, true, true));
     }
