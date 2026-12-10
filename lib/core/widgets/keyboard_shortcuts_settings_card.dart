@@ -12,6 +12,35 @@ import '../l10n/l10n.dart';
 import '../services/shortcuts_store.dart' as shortcuts_store;
 import 'desktop_shortcuts.dart' show desktopShortcutsAvailable;
 
+import '../../src/rust/api/keyboard_shortcuts_settings_card.dart' as rust_kssc;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _ksscBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteKssc();
+    return f();
+  }
+}
+
+int _ksscInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteKssc();
+    return f();
+  }
+}
+
+bool _ksscInit = false;
+void _noteKssc() {
+  if (!_ksscInit) {
+    _ksscInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// The localised name of a bindable action.
 String shortcutActionLabel(
   AppLocalizations l10n,
@@ -33,9 +62,15 @@ class KeyboardShortcutsSettingsCard extends StatelessWidget {
 
   final SharedPreferences preferences;
 
-  bool get _appleSymbols =>
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.iOS;
+  bool get _appleSymbols => _ksscBool(
+    () => rust_kssc.ksscAppleSymbols(
+      isMacos: defaultTargetPlatform == TargetPlatform.macOS,
+      isIos: defaultTargetPlatform == TargetPlatform.iOS,
+    ),
+    () =>
+        defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.iOS,
+  );
 
   Future<void> _rebind(
     BuildContext context,
@@ -43,13 +78,21 @@ class KeyboardShortcutsSettingsCard extends StatelessWidget {
     shortcuts_store.ShortcutAction action,
   ) async {
     final current = store.chordFor(action);
-    final isNarrow = MediaQuery.sizeOf(context).width < 480;
+    final isNarrow = _ksscBool(
+      () => rust_kssc.ksscIsNarrow(width: MediaQuery.sizeOf(context).width),
+      () => MediaQuery.sizeOf(context).width < 480,
+    );
     final editor = _ShortcutChordEditor(
       action: action,
       initial: current,
       fullscreen: isNarrow,
     );
-    final next = isNarrow
+    final next =
+        _ksscInt(
+              () => rust_kssc.ksscRouteCode(isNarrow: isNarrow),
+              () => isNarrow ? 1 : 0,
+            ) ==
+            1
         ? await Navigator.of(context).push<shortcuts_store.KeyChord>(
             MaterialPageRoute<shortcuts_store.KeyChord>(
               fullscreenDialog: true,
@@ -60,14 +103,25 @@ class KeyboardShortcutsSettingsCard extends StatelessWidget {
             context: context,
             builder: (_) => editor,
           );
-    if (next == null) return;
-    await store.setChord(action, next);
+    if (!_ksscBool(
+      () => rust_kssc.ksscShouldApplyRebind(nextIsNull: next == null),
+      () => next != null,
+    )) {
+      return;
+    }
+    await store.setChord(action, next!);
   }
 
   @override
   Widget build(BuildContext context) {
     // Bindings only fire on the desktop runners; never show a dead control.
-    if (!desktopShortcutsAvailable()) return const SizedBox.shrink();
+    if (!_ksscBool(
+      () =>
+          rust_kssc.ksscShowCard(desktopAvailable: desktopShortcutsAvailable()),
+      desktopShortcutsAvailable,
+    )) {
+      return const SizedBox.shrink();
+    }
     final l10n = context.sharedL10n;
     final theme = Theme.of(context);
     final store = shortcuts_store.ShortcutsStore(preferences);
@@ -88,9 +142,25 @@ class KeyboardShortcutsSettingsCard extends StatelessWidget {
             // cut, undo, redo, select all) away from text fields.
             final editing = [
               for (final action in shortcuts_store.ShortcutRegistry.actions)
-                if (customMap.containsKey(action.id) &&
-                    !plan.reverted.contains(action) &&
-                    shortcuts_store.isTextEditingChord(store.chordFor(action)))
+                if (_ksscBool(
+                  () => rust_kssc.ksscEditingWarningFor(
+                    isCustom: customMap.containsKey(action.id),
+                    reverted: plan.reverted.contains(action),
+                    textEditing:
+                        customMap.containsKey(action.id) &&
+                            !plan.reverted.contains(action)
+                        ? shortcuts_store.isTextEditingChord(
+                            store.chordFor(action),
+                          )
+                        : false,
+                  ),
+                  () =>
+                      customMap.containsKey(action.id) &&
+                      !plan.reverted.contains(action) &&
+                      shortcuts_store.isTextEditingChord(
+                        store.chordFor(action),
+                      ),
+                ))
                   action,
             ];
             return Column(
@@ -109,7 +179,11 @@ class KeyboardShortcutsSettingsCard extends StatelessWidget {
                         style: theme.textTheme.titleMedium,
                       ),
                     ),
-                    if (customMap.isNotEmpty)
+                    if (_ksscBool(
+                      () =>
+                          rust_kssc.ksscResetAllShown(count: customMap.length),
+                      () => customMap.isNotEmpty,
+                    ))
                       TextButton(
                         key: const Key('shortcuts-reset-all'),
                         onPressed: store.resetToDefaults,
@@ -117,7 +191,10 @@ class KeyboardShortcutsSettingsCard extends StatelessWidget {
                       ),
                   ],
                 ),
-                if (conflicts.isNotEmpty) ...[
+                if (_ksscBool(
+                  () => rust_kssc.ksscConflictsShown(count: conflicts.length),
+                  () => conflicts.isNotEmpty,
+                )) ...[
                   const SizedBox(height: 8),
                   Container(
                     key: const Key('shortcuts-conflict-banner'),
@@ -145,7 +222,10 @@ class KeyboardShortcutsSettingsCard extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (editing.isNotEmpty) ...[
+                if (_ksscBool(
+                  () => rust_kssc.ksscEditingShown(count: editing.length),
+                  () => editing.isNotEmpty,
+                )) ...[
                   const SizedBox(height: 8),
                   Container(
                     key: const Key('shortcuts-text-editing-warning'),
@@ -195,7 +275,11 @@ class KeyboardShortcutsSettingsCard extends StatelessWidget {
                               ),
                               onPressed: () => _rebind(context, store, action),
                             ),
-                            if (isCustom)
+                            if (_ksscBool(
+                              () =>
+                                  rust_kssc.ksscResetShown(isCustom: isCustom),
+                              () => isCustom,
+                            ))
                               IconButton(
                                 key: Key('shortcut-reset-${action.id}'),
                                 tooltip: l10n.shortcuts_reset_to_default,
@@ -224,13 +308,20 @@ Future<shortcuts_store.KeyChord?> showShortcutChordEditor(
   required String title,
   required shortcuts_store.KeyChord initial,
 }) {
-  final isNarrow = MediaQuery.sizeOf(context).width < 480;
+  final isNarrow = _ksscBool(
+    () => rust_kssc.ksscIsNarrow(width: MediaQuery.sizeOf(context).width),
+    () => MediaQuery.sizeOf(context).width < 480,
+  );
   final editor = _ShortcutChordEditor(
     title: title,
     initial: initial,
     fullscreen: isNarrow,
   );
-  return isNarrow
+  return _ksscInt(
+            () => rust_kssc.ksscRouteCode(isNarrow: isNarrow),
+            () => isNarrow ? 1 : 0,
+          ) ==
+          1
       ? Navigator.of(context).push<shortcuts_store.KeyChord>(
           MaterialPageRoute<shortcuts_store.KeyChord>(
             fullscreenDialog: true,
@@ -266,7 +357,20 @@ class _ShortcutChordEditorState extends State<_ShortcutChordEditor> {
   late bool _alt = widget.initial.alt;
   late bool _shift = widget.initial.shift;
   late String _keyName =
-      shortcuts_store.supportedShortcutKeys.containsKey(widget.initial.keyName)
+      _ksscInt(
+            () => rust_kssc.ksscInitialKeyCode(
+              supported: shortcuts_store.supportedShortcutKeys.containsKey(
+                widget.initial.keyName,
+              ),
+            ),
+            () =>
+                shortcuts_store.supportedShortcutKeys.containsKey(
+                  widget.initial.keyName,
+                )
+                ? 1
+                : 0,
+          ) ==
+          1
       ? widget.initial.keyName
       : 'keyK';
 
@@ -293,11 +397,23 @@ class _ShortcutChordEditorState extends State<_ShortcutChordEditor> {
     shift: _shift,
   );
 
-  bool get _hasModifier => _meta || _ctrl || _alt;
+  bool get _hasModifier => _ksscBool(
+    () => rust_kssc.ksscHasModifier(meta: _meta, ctrl: _ctrl, alt: _alt),
+    () => _meta || _ctrl || _alt,
+  );
 
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    if (_modifierKeys.contains(event.logicalKey)) {
+    if (_ksscInt(
+          () => rust_kssc.ksscKeyEventGate(
+            isKeyDown: event is KeyDownEvent,
+            isModifierKey: _modifierKeys.contains(event.logicalKey),
+          ),
+          () =>
+              event is KeyDownEvent && !_modifierKeys.contains(event.logicalKey)
+              ? 1
+              : 0,
+        ) ==
+        0) {
       return KeyEventResult.ignored;
     }
     for (final entry in shortcuts_store.supportedShortcutKeys.entries) {
@@ -307,7 +423,10 @@ class _ShortcutChordEditorState extends State<_ShortcutChordEditor> {
         final ctrl = hw.isControlPressed;
         final alt = hw.isAltPressed;
         final shift = hw.isShiftPressed;
-        if (meta || ctrl || alt) {
+        if (_ksscBool(
+          () => rust_kssc.ksscLoopModifier(meta: meta, ctrl: ctrl, alt: alt),
+          () => meta || ctrl || alt,
+        )) {
           setState(() {
             _keyName = entry.key;
             _meta = meta;
@@ -376,26 +495,63 @@ class _ShortcutChordEditorState extends State<_ShortcutChordEditor> {
                   label: Text(shortcuts_store.formatShortcutKeyName(k)),
                   selected: _keyName == k,
                   onSelected: (v) {
-                    if (v) setState(() => _keyName = k);
+                    if (_ksscBool(
+                      () => rust_kssc.ksscChipSelect(selected: v),
+                      () => v,
+                    )) {
+                      setState(() => _keyName = k);
+                    }
                   },
                 ),
             ],
           ),
-          if (!_hasModifier) ...[
+          if (_ksscInt(
+                () => rust_kssc.ksscEditorWarningCode(
+                  hasModifier: _hasModifier,
+                  textEditing: _hasModifier
+                      ? shortcuts_store.isTextEditingChord(_chord)
+                      : false,
+                ),
+                () => !_hasModifier
+                    ? 0
+                    : shortcuts_store.isTextEditingChord(_chord)
+                    ? 1
+                    : 2,
+              ) ==
+              0) ...[
             const SizedBox(height: 8),
             Text(
               l10n.shortcuts_editor_needs_modifier,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          ] else if (shortcuts_store.isTextEditingChord(_chord)) ...[
+          ] else if (_ksscInt(
+                () => rust_kssc.ksscEditorWarningCode(
+                  hasModifier: _hasModifier,
+                  textEditing: _hasModifier
+                      ? shortcuts_store.isTextEditingChord(_chord)
+                      : false,
+                ),
+                () => !_hasModifier
+                    ? 0
+                    : shortcuts_store.isTextEditingChord(_chord)
+                    ? 1
+                    : 2,
+              ) ==
+              1) ...[
             const SizedBox(height: 8),
             Text(
               l10n.shortcuts_text_editing_warning(
                 shortcuts_store.formatKeyChord(
                   _chord,
-                  appleSymbols:
-                      defaultTargetPlatform == TargetPlatform.macOS ||
-                      defaultTargetPlatform == TargetPlatform.iOS,
+                  appleSymbols: _ksscBool(
+                    () => rust_kssc.ksscAppleSymbols(
+                      isMacos: defaultTargetPlatform == TargetPlatform.macOS,
+                      isIos: defaultTargetPlatform == TargetPlatform.iOS,
+                    ),
+                    () =>
+                        defaultTargetPlatform == TargetPlatform.macOS ||
+                        defaultTargetPlatform == TargetPlatform.iOS,
+                  ),
                 ),
               ),
               key: const Key('chord-text-editing-warning'),
@@ -407,16 +563,31 @@ class _ShortcutChordEditorState extends State<_ShortcutChordEditor> {
     );
 
     final title =
-        widget.title ??
-        l10n.shortcuts_editor_title(shortcutActionLabel(l10n, widget.action!));
-    if (widget.fullscreen) {
+        _ksscInt(
+              () => rust_kssc.ksscTitleCode(titleIsNull: widget.title == null),
+              () => widget.title == null ? 1 : 0,
+            ) ==
+            0
+        ? widget.title!
+        : l10n.shortcuts_editor_title(
+            shortcutActionLabel(l10n, widget.action!),
+          );
+    if (_ksscInt(
+          () => rust_kssc.ksscEditorLayoutCode(fullscreen: widget.fullscreen),
+          () => widget.fullscreen ? 1 : 0,
+        ) ==
+        1) {
       return Scaffold(
         appBar: AppBar(
           title: Text(title),
           actions: [
             TextButton(
               key: const Key('chord-save-button'),
-              onPressed: _hasModifier
+              onPressed:
+                  _ksscBool(
+                    () => rust_kssc.ksscSaveEnabled(hasModifier: _hasModifier),
+                    () => _hasModifier,
+                  )
                   ? () => Navigator.of(context).pop(_chord)
                   : null,
               child: Text(l10n.save),
@@ -442,7 +613,11 @@ class _ShortcutChordEditorState extends State<_ShortcutChordEditor> {
         ),
         FilledButton(
           key: const Key('chord-save-button'),
-          onPressed: _hasModifier
+          onPressed:
+              _ksscBool(
+                () => rust_kssc.ksscSaveEnabled(hasModifier: _hasModifier),
+                () => _hasModifier,
+              )
               ? () => Navigator.of(context).pop(_chord)
               : null,
           child: Text(l10n.save),

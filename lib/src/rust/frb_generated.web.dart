@@ -125,6 +125,7 @@ import 'api/kanban_dock.dart';
 import 'api/kanban_transport.dart';
 import 'api/keepalive_route.dart';
 import 'api/keyboard_room.dart';
+import 'api/keyboard_shortcuts_settings_card.dart';
 import 'api/lan_terminal.dart';
 import 'api/launch_chat_end.dart';
 import 'api/layout_time.dart';
