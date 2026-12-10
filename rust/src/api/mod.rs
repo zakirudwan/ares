@@ -50,6 +50,7 @@ pub mod chrome_preparer;
 pub mod clarify;
 pub mod clipboard_recall;
 pub mod color_contrast;
+pub mod command_palette;
 pub mod companion_search;
 pub mod completion_tones;
 pub mod composer_commands;

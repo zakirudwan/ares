@@ -55,6 +55,7 @@ import 'api/clarify.dart';
 import 'api/clipboard_recall.dart';
 import 'api/cloud_providers_page.dart';
 import 'api/color_contrast.dart';
+import 'api/command_palette.dart';
 import 'api/companion_search.dart';
 import 'api/completion_tones.dart';
 import 'api/composer_commands.dart';

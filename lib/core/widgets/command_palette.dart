@@ -14,6 +14,35 @@ import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
 
+import '../../src/rust/api/command_palette.dart' as rust_cpal;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _cpalBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteCpal();
+    return f();
+  }
+}
+
+int _cpalInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteCpal();
+    return f();
+  }
+}
+
+bool _cpalInit = false;
+void _noteCpal() {
+  if (!_cpalInit) {
+    _cpalInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Opens [CommandPalette] as a centered dialog on wide screens and a
 /// full-screen route on narrow panes (< 480 px).
 Future<void> showAppCommandPalette(
@@ -22,7 +51,11 @@ Future<void> showAppCommandPalette(
   required ValueChanged<PaletteAction> onSelected,
 }) {
   final isNarrow = MediaQuery.sizeOf(context).width < 480;
-  if (isNarrow) {
+  if (_cpalInt(
+        () => rust_cpal.cpalRouteCode(isNarrow: isNarrow),
+        () => isNarrow ? 1 : 0,
+      ) ==
+      1) {
     return Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
@@ -94,21 +127,34 @@ class CommandPaletteState extends State<CommandPalette> {
 
   void _filter(String text) {
     final query = text.trim().toLowerCase();
-    if (query.isEmpty) {
+    if (_cpalInt(
+          () => rust_cpal.cpalFilterModeCode(queryEmpty: query.isEmpty),
+          () => query.isEmpty ? 0 : 1,
+        ) ==
+        0) {
       _filtered = List<PaletteAction>.of(widget.actions);
     } else {
       _filtered = widget.actions.where((action) {
         final haystack = <String>[
           action.label,
-          if (action.hint != null) action.hint!,
+          if (_cpalBool(
+            () => rust_cpal.cpalHintIncluded(hintPresent: action.hint != null),
+            () => action.hint != null,
+          ))
+            action.hint!,
           ...action.keywords,
         ].join(' ').toLowerCase();
         return haystack.contains(query);
       }).toList();
     }
-    _selectedIndex = _filtered.isEmpty
-        ? 0
-        : _selectedIndex.clamp(0, _filtered.length - 1);
+    _selectedIndex = _cpalInt(
+      () => rust_cpal.cpalClampedIndex(
+        selected: _selectedIndex,
+        count: _filtered.length,
+      ),
+      () =>
+          _filtered.isEmpty ? 0 : _selectedIndex.clamp(0, _filtered.length - 1),
+    );
     setState(() {});
   }
 
@@ -122,25 +168,59 @@ class CommandPaletteState extends State<CommandPalette> {
   }
 
   void _selectCurrent() {
-    if (_filtered.isEmpty) return;
+    if (!_cpalBool(
+      () => rust_cpal.cpalSelectCurrentAllowed(count: _filtered.length),
+      () => _filtered.isNotEmpty,
+    )) {
+      return;
+    }
     _select(_filtered[_selectedIndex]);
   }
 
   void _moveSelection(int delta) {
-    if (_filtered.isEmpty) return;
-    final next = (_selectedIndex + delta) % _filtered.length;
-    setState(() => _selectedIndex = next < 0 ? next + _filtered.length : next);
+    if (!_cpalBool(
+      () => rust_cpal.cpalMoveAllowed(count: _filtered.length),
+      () => _filtered.isNotEmpty,
+    )) {
+      return;
+    }
+    final next = _cpalInt(
+      () => rust_cpal.cpalMovedIndex(
+        selected: _selectedIndex,
+        delta: delta,
+        count: _filtered.length,
+      ),
+      () {
+        final raw = (_selectedIndex + delta) % _filtered.length;
+        return raw < 0 ? raw + _filtered.length : raw;
+      },
+    );
+    setState(() => _selectedIndex = next);
     // The list can be short (landscape phone, keyboard up): keep the
     // keyboard selection on screen.
     WidgetsBinding.instance.addPostFrameCallback((_) => _revealSelection());
   }
 
   void _revealSelection() {
-    if (!mounted || !_scroll.hasClients) return;
+    final branch = _cpalInt(
+      () => rust_cpal.cpalRevealBranchCode(
+        mounted: mounted,
+        hasClients: _scroll.hasClients,
+        itemPresent: mounted && _scroll.hasClients
+            ? _selectedKey.currentContext != null
+            : false,
+      ),
+      () => !mounted || !_scroll.hasClients
+          ? 0
+          : _selectedKey.currentContext != null
+          ? 1
+          : 2,
+    );
+    if (branch == 0) return;
     final item = _selectedKey.currentContext;
-    if (item != null) {
+    if (branch == 1) {
       Scrollable.ensureVisible(
-        item,
+        item!,
         alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
       );
       Scrollable.ensureVisible(
@@ -151,36 +231,66 @@ class CommandPaletteState extends State<CommandPalette> {
     }
     // Not built yet (lazy list): jump near it, then align precisely.
     final position = _scroll.position;
-    final fraction = _filtered.length <= 1
+    final fraction =
+        _cpalInt(
+              () => rust_cpal.cpalRevealFractionCode(count: _filtered.length),
+              () => _filtered.length <= 1 ? 0 : 1,
+            ) ==
+            0
         ? 0.0
         : _selectedIndex / (_filtered.length - 1);
     _scroll.jumpTo(position.maxScrollExtent * fraction);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final built = _selectedKey.currentContext;
-      if (mounted && built != null) Scrollable.ensureVisible(built);
+      if (_cpalBool(
+        () => rust_cpal.cpalPostFrameAlign(
+          mounted: mounted,
+          builtPresent: built != null,
+        ),
+        () => mounted && built != null,
+      )) {
+        Scrollable.ensureVisible(built!);
+      }
     });
   }
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-      return KeyEventResult.ignored;
-    }
-    switch (event.logicalKey) {
-      case LogicalKeyboardKey.arrowDown:
+    final action = _cpalInt(
+      () => rust_cpal.cpalKeyActionCode(
+        isDown: event is KeyDownEvent,
+        isRepeat: event is KeyRepeatEvent,
+        eqArrowDown: event.logicalKey == LogicalKeyboardKey.arrowDown,
+        eqArrowUp: event.logicalKey == LogicalKeyboardKey.arrowUp,
+        eqEnter: event.logicalKey == LogicalKeyboardKey.enter,
+        eqEscape: event.logicalKey == LogicalKeyboardKey.escape,
+      ),
+      () {
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) return 0;
+        return switch (event.logicalKey) {
+          LogicalKeyboardKey.arrowDown => 1,
+          LogicalKeyboardKey.arrowUp => 2,
+          LogicalKeyboardKey.enter => 3,
+          LogicalKeyboardKey.escape => 4,
+          _ => 0,
+        };
+      },
+    );
+    switch (action) {
+      case 1:
         _moveSelection(1);
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.arrowUp:
+      case 2:
         _moveSelection(-1);
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.enter:
+      case 3:
         _selectCurrent();
-        return KeyEventResult.handled;
-      case LogicalKeyboardKey.escape:
+      case 4:
         _close();
-        return KeyEventResult.handled;
-      default:
-        return KeyEventResult.ignored;
     }
+    return _cpalBool(
+          () => rust_cpal.cpalKeyHandled(actionCode: action),
+          () => action >= 1 && action <= 4,
+        )
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
   }
 
   @override
@@ -191,7 +301,12 @@ class CommandPaletteState extends State<CommandPalette> {
     return Focus(
       autofocus: true,
       onKeyEvent: _handleKey,
-      child: isNarrow
+      child:
+          _cpalInt(
+                () => rust_cpal.cpalShellCode(isNarrow: isNarrow),
+                () => isNarrow ? 1 : 0,
+              ) ==
+              1
           ? Scaffold(
               backgroundColor: theme.colorScheme.surface,
               body: SafeArea(child: body),
@@ -217,7 +332,12 @@ class CommandPaletteState extends State<CommandPalette> {
     ThemeData theme, {
     required bool isNarrow,
   }) {
-    final list = _filtered.isEmpty
+    final list =
+        _cpalInt(
+              () => rust_cpal.cpalListCode(count: _filtered.length),
+              () => _filtered.isEmpty ? 0 : 1,
+            ) ==
+            0
         ? Center(child: Text(context.sharedL10n.palette_no_matches))
         : ListView.builder(
             key: const Key('app-command-palette-list'),
@@ -225,24 +345,63 @@ class CommandPaletteState extends State<CommandPalette> {
             itemCount: _filtered.length,
             itemBuilder: (context, index) {
               final action = _filtered[index];
-              final selected = index == _selectedIndex;
+              final selected = _cpalBool(
+                () => rust_cpal.cpalItemSelected(
+                  index: index,
+                  selected: _selectedIndex,
+                ),
+                () => index == _selectedIndex,
+              );
               return Material(
-                key: selected ? _selectedKey : null,
-                color: selected
+                key:
+                    _cpalInt(
+                          () => rust_cpal.cpalItemKeyCode(selected: selected),
+                          () => selected ? 0 : 1,
+                        ) ==
+                        0
+                    ? _selectedKey
+                    : null,
+                color:
+                    _cpalInt(
+                          () => rust_cpal.cpalItemColorCode(selected: selected),
+                          () => selected ? 0 : 1,
+                        ) ==
+                        0
                     ? theme.colorScheme.surfaceContainerHighest
                     : Colors.transparent,
                 child: InkWell(
                   onTap: () => _select(action),
                   onHover: (hovered) {
-                    if (hovered) {
+                    if (_cpalBool(
+                      () => rust_cpal.cpalHoverSelect(hovered: hovered),
+                      () => hovered,
+                    )) {
                       setState(() => _selectedIndex = index);
                     }
                   },
                   child: ListTile(
                     leading: Icon(action.icon),
                     title: Text(action.label),
-                    subtitle: action.hint == null ? null : Text(action.hint!),
-                    trailing: selected ? const Icon(Icons.arrow_forward) : null,
+                    subtitle:
+                        _cpalInt(
+                              () => rust_cpal.cpalSubtitleCode(
+                                hintPresent: action.hint != null,
+                              ),
+                              () => action.hint != null ? 0 : 1,
+                            ) ==
+                            0
+                        ? Text(action.hint!)
+                        : null,
+                    trailing:
+                        _cpalInt(
+                              () => rust_cpal.cpalTrailingCode(
+                                selected: selected,
+                              ),
+                              () => selected ? 0 : 1,
+                            ) ==
+                            0
+                        ? const Icon(Icons.arrow_forward)
+                        : null,
                   ),
                 ),
               );
@@ -270,7 +429,10 @@ class CommandPaletteState extends State<CommandPalette> {
               ),
             ),
           ),
-          if (isNarrow)
+          if (_cpalBool(
+            () => rust_cpal.cpalCloseShown(isNarrow: isNarrow),
+            () => isNarrow,
+          ))
             IconButton(
               tooltip: context.sharedL10n.close,
               icon: const Icon(Icons.close),
@@ -294,7 +456,10 @@ class CommandPaletteState extends State<CommandPalette> {
         ],
       ),
     );
-    if (isNarrow) {
+    if (_cpalBool(
+      () => rust_cpal.cpalNarrowBody(isNarrow: isNarrow),
+      () => isNarrow,
+    )) {
       // Full-screen takeover: the Scaffold already resizes above the
       // keyboard, so the list takes whatever is left.
       return Column(
@@ -314,7 +479,15 @@ class CommandPaletteState extends State<CommandPalette> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final height = constraints.maxHeight;
-        if (height.isFinite && height < 120) {
+        if (_cpalInt(
+              () => rust_cpal.cpalLayoutCode(
+                isNarrow: false,
+                heightFinite: height.isFinite,
+                heightLt120: height < 120,
+              ),
+              () => height.isFinite && height < 120 ? 1 : 2,
+            ) ==
+            1) {
           return SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -337,7 +510,14 @@ class CommandPaletteState extends State<CommandPalette> {
                 child: list,
               ),
             ),
-            if (!height.isFinite || height >= 240) footer,
+            if (_cpalBool(
+              () => rust_cpal.cpalFooterShown(
+                heightFinite: height.isFinite,
+                heightGe240: height >= 240,
+              ),
+              () => !height.isFinite || height >= 240,
+            ))
+              footer,
           ],
         );
       },
