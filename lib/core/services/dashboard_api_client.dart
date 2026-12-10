@@ -11,10 +11,52 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
+import '../../src/rust/api/dashboard_api.dart' as rust_da;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'connection_manager.dart';
 import 'hermes_sign_in.dart';
 import 'session_search_client.dart';
 import '../utils/session_sources.dart' as sources;
+
+bool _daNativeFailed = false;
+void _daNoteFailure(Object error) {
+  if (_daNativeFailed) return;
+  _daNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _daNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _daNativeFailed = false;
+      });
+}
+
+bool _daBool(bool Function() call, bool Function() fallback) {
+  if (_daNativeFailed) return fallback();
+  try {
+    return call();
+  } catch (e) {
+    _daNoteFailure(e);
+    return fallback();
+  }
+}
+
+int _daCode(Object Function() call, int Function() fallback) {
+  if (_daNativeFailed) return fallback();
+  try {
+    final v = call();
+    return v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    _daNoteFailure(e);
+    return fallback();
+  }
+}
+
+bool _daOk(int status) => _daBool(
+  () => rust_da.daOk(status: status),
+  () => status >= 200 && status < 300,
+);
 
 /// Thrown for API-server-only operations a dashboard can't perform.
 class DashboardUnsupportedException implements Exception {
@@ -88,17 +130,29 @@ class DashboardSessionWrites {
       queryParameters: _profileQuery,
     );
     final isJson = (res.headers['content-type'] ?? '').contains('json');
-    if (res.statusCode == 404) {
-      final message = dashboardErrorMessage(res);
-      if (!isJson ||
-          message == 'Not Found' ||
-          message.startsWith('No such API endpoint')) {
-        return null;
-      }
-      throw SessionNotFoundException(sessionId);
-    }
-    if (!isJson) return null;
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    final message = res.statusCode == 404 ? dashboardErrorMessage(res) : '';
+    final identityCode = _daCode(
+      () => rust_da.daIdentityCode(
+        status: res.statusCode,
+        isJson: isJson,
+        msgNotFound: message == 'Not Found',
+        msgNoEndpoint: message.startsWith('No such API endpoint'),
+      ),
+      () {
+        if (res.statusCode == 404) {
+          return (!isJson ||
+                  message == 'Not Found' ||
+                  message.startsWith('No such API endpoint'))
+              ? 0
+              : 1;
+        }
+        if (!isJson) return 0;
+        return _daOk(res.statusCode) ? 2 : 3;
+      },
+    );
+    if (identityCode == 0) return null;
+    if (identityCode == 1) throw SessionNotFoundException(sessionId);
+    if (identityCode == 3) {
       throw DashboardRequestException(
         res.statusCode,
         dashboardErrorMessage(res),
@@ -116,10 +170,13 @@ class DashboardSessionWrites {
   }
 
   static bool _lostRace(http.Response res) {
-    if (res.statusCode != 409) return false;
-    final body = res.body;
-    return body.contains('revision_conflict') ||
-        body.contains('stale_generation');
+    final hasMarker =
+        res.body.contains('revision_conflict') ||
+        res.body.contains('stale_generation');
+    return _daBool(
+      () => rust_da.daLostRace(status: res.statusCode, hasMarker: hasMarker),
+      () => res.statusCode == 409 && hasMarker,
+    );
   }
 
   /// `PATCH /api/sessions/{id}` with any of title / archived / pinned /
@@ -128,7 +185,10 @@ class DashboardSessionWrites {
     String sessionId,
     Map<String, dynamic> fields,
   ) async {
-    final attempts = fields.containsKey('title') ? 1 : 2;
+    final attempts = _daCode(
+      () => rust_da.daPatchAttempts(hasTitle: fields.containsKey('title')),
+      () => fields.containsKey('title') ? 1 : 2,
+    );
     http.Response? last;
     for (var i = 0; i < attempts; i++) {
       final identity = await _identity(sessionId);
@@ -146,7 +206,7 @@ class DashboardSessionWrites {
         },
       );
       last = res;
-      if (res.statusCode >= 200 && res.statusCode < 300) return _decodeMap(res);
+      if (_daOk(res.statusCode)) return _decodeMap(res);
       if (res.statusCode == 404) throw SessionNotFoundException(sessionId);
       if (identity == null || !_lostRace(res)) break;
     }
@@ -179,7 +239,7 @@ class DashboardSessionWrites {
         },
       );
       if (res.statusCode == 404) return;
-      if (res.statusCode >= 200 && res.statusCode < 300) return;
+      if (_daOk(res.statusCode)) return;
       if (identity == null || !_lostRace(res)) {
         throw DashboardRequestException(
           res.statusCode,
@@ -237,7 +297,7 @@ class DashboardApiClient extends ApiClient {
       'profiles/sessions',
       queryParameters: {'limit': '1'},
     );
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    if (!_daOk(res.statusCode)) {
       throw DashboardRequestException(
         res.statusCode,
         dashboardErrorMessage(res),
@@ -256,7 +316,7 @@ class DashboardApiClient extends ApiClient {
   /// status probe, so this is the only place to learn them after signing in.
   Future<List<String>> listProfiles() async {
     final res = await dashboard.apiRequest('GET', 'profiles');
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    if (!_daOk(res.statusCode)) {
       throw DashboardRequestException(
         res.statusCode,
         dashboardErrorMessage(res),
@@ -317,7 +377,7 @@ class DashboardApiClient extends ApiClient {
           'exclude_sources': sources.kChatListingExcludedSources,
         },
       );
-      if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (!_daOk(res.statusCode)) {
         throw DashboardRequestException(
           res.statusCode,
           dashboardErrorMessage(res),
@@ -350,7 +410,7 @@ class DashboardApiClient extends ApiClient {
       queryParameters: {..._profileQuery, ...?query},
       timeout: timeout,
     );
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    if (!_daOk(res.statusCode)) {
       throw DashboardRequestException(
         res.statusCode,
         dashboardErrorMessage(res),
@@ -521,7 +581,9 @@ class DashboardApiClient extends ApiClient {
       'sessions/${Uri.encodeComponent(sessionId)}/messages',
       queryParameters: {
         ..._profileQuery,
-        if (limit != null) 'limit': '${limit.clamp(0, 500)}',
+        if (limit != null)
+          'limit':
+              '${_daCode(() => rust_da.daLimitClamp(limit: limit), () => limit.clamp(0, 500))}',
         if (offset != 0) 'offset': '$offset',
         if (latest || limit == null) 'order': 'latest',
         // History never draws inline images; skip multi-MB data URIs.
@@ -529,7 +591,7 @@ class DashboardApiClient extends ApiClient {
       },
       timeout: ApiClient.requestTimeout,
     );
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    if (!_daOk(res.statusCode)) {
       throw DashboardRequestException(
         res.statusCode,
         dashboardErrorMessage(res),
@@ -548,7 +610,9 @@ class DashboardApiClient extends ApiClient {
     final data = await _getMap(
       'sessions/${Uri.encodeComponent(sessionId)}/messages',
       query: {
-        if (limit != null) 'limit': '${limit.clamp(0, 500)}',
+        if (limit != null)
+          'limit':
+              '${_daCode(() => rust_da.daLimitClamp(limit: limit), () => limit.clamp(0, 500))}',
         if (offset != 0) 'offset': '$offset',
         if (latest || limit == null) 'order': 'latest',
       },

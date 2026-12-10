@@ -63,6 +63,7 @@ import 'api/context_status.dart';
 import 'api/conversation_wake.dart';
 import 'api/cron_prompt.dart';
 import 'api/cron_schedule.dart';
+import 'api/dashboard_api.dart';
 import 'api/deeplink.dart';
 import 'api/delegated_labels.dart';
 import 'api/delivered.dart';
