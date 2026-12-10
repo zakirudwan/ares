@@ -10,6 +10,7 @@ pub mod asset_projection;
 pub mod assets_screen;
 pub mod attachment;
 pub mod attachment_document;
+pub mod attachment_preview_dialog;
 pub mod audio_refs;
 pub mod audio_voice;
 pub mod auto_delegated;

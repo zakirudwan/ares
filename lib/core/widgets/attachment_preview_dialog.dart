@@ -18,8 +18,36 @@ import 'attachment_video_preview.dart';
 import 'attachment_audio_preview.dart';
 import 'hermes_system_ui.dart';
 import 'markdown_file_preview.dart';
+import '../../src/rust/api/attachment_preview_dialog.dart' as rust_apd;
+import '../../src/rust/frb_generated.dart' show RustLib;
 
 export '../utils/attachment_types.dart' show attachmentIsImage;
+
+bool _apdBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteApd();
+    return f();
+  }
+}
+
+int _apdInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteApd();
+    return f();
+  }
+}
+
+bool _apdInit = false;
+void _noteApd() {
+  if (!_apdInit) {
+    _apdInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 bool attachmentIsText(String extension) => const {
   'txt',
@@ -64,21 +92,35 @@ class AttachmentTextContent {
   final String? text;
   final bool truncated;
   AttachmentTextContent(Uint8List bytes)
-    : truncated = bytes.length > maxBytes,
+    : truncated = _apdBool(
+        () => rust_apd.apdTextTruncated(len: bytes.length, maxBytes: maxBytes),
+        () => bytes.length > maxBytes,
+      ),
       text = _decode(bytes);
 
   static String? _decode(Uint8List bytes) {
-    final prefix = Uint8List.sublistView(
-      bytes,
-      0,
-      bytes.length > maxBytes ? maxBytes : bytes.length,
+    final prefixLen = _apdInt(
+      () => rust_apd.apdTextPrefixLen(len: bytes.length, maxBytes: maxBytes),
+      () => bytes.length > maxBytes ? maxBytes : bytes.length,
     );
+    final prefix = Uint8List.sublistView(bytes, 0, prefixLen);
     var controls = 0;
+    var hasNul = false;
     for (final byte in prefix) {
-      if (byte == 0) return null;
+      if (byte == 0) hasNul = true;
       if (byte < 32 && byte != 9 && byte != 10 && byte != 13) controls++;
     }
-    if (controls > prefix.length ~/ 10) return null;
+    final reject = _apdBool(
+      () => rust_apd.apdTextReject(
+        hasNul: hasNul,
+        controls: controls,
+        prefixLen: prefix.length,
+      ),
+      () => hasNul || controls > prefix.length ~/ 10,
+    );
+    if (reject) {
+      return null;
+    }
     return utf8.decode(prefix, allowMalformed: true);
   }
 }
@@ -86,17 +128,39 @@ class AttachmentTextContent {
 String? attachmentFeedbackText(
   BuildContext context,
   AttachmentFeedback? feedback,
-) => switch (feedback) {
-  AttachmentFeedback.downloadedTooLarge =>
-    context.l10n.attachment_preview_too_large,
-  AttachmentFeedback.overPhoneLimit => context.l10n.attachment_over_phone_limit,
-  AttachmentFeedback.downloadFailed => context.l10n.attachment_download_failed,
-  AttachmentFeedback.saved => context.l10n.attachment_saved,
-  AttachmentFeedback.saveCancelled => context.l10n.attachment_save_cancelled,
-  AttachmentFeedback.saveFailed => context.l10n.attachment_save_failed,
-  AttachmentFeedback.shareFailed => context.l10n.attachment_share_failed,
-  null => null,
-};
+) {
+  final code = _apdInt(
+    () => rust_apd.apdFeedbackCode(
+      tooLarge: feedback == AttachmentFeedback.downloadedTooLarge,
+      overPhoneLimit: feedback == AttachmentFeedback.overPhoneLimit,
+      downloadFailed: feedback == AttachmentFeedback.downloadFailed,
+      saved: feedback == AttachmentFeedback.saved,
+      saveCancelled: feedback == AttachmentFeedback.saveCancelled,
+      saveFailed: feedback == AttachmentFeedback.saveFailed,
+      shareFailed: feedback == AttachmentFeedback.shareFailed,
+    ),
+    () => switch (feedback) {
+      AttachmentFeedback.downloadedTooLarge => 0,
+      AttachmentFeedback.overPhoneLimit => 1,
+      AttachmentFeedback.downloadFailed => 2,
+      AttachmentFeedback.saved => 3,
+      AttachmentFeedback.saveCancelled => 4,
+      AttachmentFeedback.saveFailed => 5,
+      AttachmentFeedback.shareFailed => 6,
+      null => 7,
+    },
+  );
+  return switch (code) {
+    0 => context.l10n.attachment_preview_too_large,
+    1 => context.l10n.attachment_over_phone_limit,
+    2 => context.l10n.attachment_download_failed,
+    3 => context.l10n.attachment_saved,
+    4 => context.l10n.attachment_save_cancelled,
+    5 => context.l10n.attachment_save_failed,
+    6 => context.l10n.attachment_share_failed,
+    _ => null,
+  };
+}
 
 /// Shared by the timeline and the popup, so Save/Share are single-flight even
 /// when one surface is obscured by the other. A picker cancellation is not a
@@ -112,7 +176,12 @@ class AttachmentActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final enabled = controller.active && !controller.acting;
+    final active = controller.active;
+    final acting = controller.acting;
+    final enabled = _apdBool(
+      () => rust_apd.apdActionsEnabled(active: active, acting: acting),
+      () => active && !acting,
+    );
     final l10n = context.l10n;
     void save() => unawaited(
       controller.save(
@@ -122,7 +191,11 @@ class AttachmentActions extends StatelessWidget {
     );
     void share() =>
         unawaited(controller.share(isOwnerCurrent: () => context.mounted));
-    if (card) {
+    final layout = _apdInt(
+      () => rust_apd.apdActionsCode(card: card),
+      () => card ? 1 : 0,
+    );
+    if (layout == 1) {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -155,7 +228,12 @@ class AttachmentActions extends StatelessWidget {
         FilledButton.icon(
           key: const Key('attachment-preview-save'),
           onPressed: enabled ? save : null,
-          icon: controller.acting
+          icon:
+              _apdInt(
+                    () => rust_apd.apdSaveIconCode(acting: acting),
+                    () => acting ? 1 : 0,
+                  ) ==
+                  1
               ? const SizedBox(
                   width: 18,
                   height: 18,
@@ -182,7 +260,12 @@ DialogRoute<void> attachmentPreviewRoute({
   final chat = RenderScope.maybeOf(context)?.chatKey;
   return DialogRoute<void>(
     context: context,
-    builder: (_) => controller.active
+    builder: (_) =>
+        _apdInt(
+              () => rust_apd.apdRouteCode(active: controller.active),
+              () => controller.active ? 1 : 0,
+            ) ==
+            1
         ? AttachmentPreviewDialog(
             controller: controller,
             playbackScope: chat,
@@ -217,7 +300,7 @@ class AttachmentPreviewDialog extends StatelessWidget {
       // unsupported types use the active application palette throughout.
       final foreground = image ? Colors.white : scheme.onSurface;
       return HermesSystemUi(
-        cinema: image,
+        cinema: _apdBool(() => rust_apd.apdCinema(image: image), () => image),
         child: Dialog.fullscreen(
           key: const Key('attachment-preview-dialog'),
           backgroundColor: image ? Colors.black : scheme.surface,
@@ -259,11 +342,16 @@ class AttachmentPreviewDialog extends StatelessWidget {
                   ),
                   const Divider(height: 1),
                   Expanded(child: _content(context)),
-                  if (feedback != null)
+                  if (_apdBool(
+                    () => rust_apd.apdFeedbackVisible(
+                      hasFeedback: feedback != null,
+                    ),
+                    () => feedback != null,
+                  ))
                     Padding(
                       padding: const EdgeInsets.all(12),
                       child: Text(
-                        feedback,
+                        feedback!,
                         style: TextStyle(color: foreground),
                       ),
                     ),
@@ -282,15 +370,85 @@ class AttachmentPreviewDialog extends StatelessWidget {
 
   Widget _content(BuildContext context) {
     final bytes = controller.bytes;
-    if (bytes == null) {
-      if (controller.loading) {
-        return Center(
-          child: Semantics(
-            label: context.l10n.attachment_loading,
-            child: const CircularProgressIndicator(),
-          ),
-        );
-      }
+    final extension = controller.ref.extension;
+    final hasBytes = bytes != null;
+    final loading = controller.loading;
+    // Flags computed in original order; supported() stays short-circuited.
+    final image = hasBytes && attachmentIsImage(extension);
+    final audio = hasBytes && !image && attachmentIsAudio(extension);
+    final video = hasBytes && !image && !audio && attachmentIsVideo(extension);
+    final videoSupported =
+        video && !isParkedAutomotive && attachmentVideoPreviewSupported();
+    final document =
+        hasBytes &&
+        !image &&
+        !audio &&
+        !videoSupported &&
+        attachmentIsDocument(extension);
+    final pdf =
+        hasBytes &&
+        !image &&
+        !audio &&
+        !videoSupported &&
+        !document &&
+        extension == 'pdf';
+    final pdfSupported = pdf && attachmentPdfPreviewSupported();
+    final text =
+        hasBytes &&
+        !image &&
+        !audio &&
+        !videoSupported &&
+        !document &&
+        !pdf &&
+        attachmentIsText(extension);
+    final code = _apdInt(
+      () => rust_apd.apdContentCode(
+        hasBytes: hasBytes,
+        loading: loading,
+        image: image,
+        audio: audio,
+        parked: isParkedAutomotive,
+        video: video,
+        videoSupported: videoSupported,
+        document: document,
+        pdf: pdf,
+        pdfSupported: pdfSupported,
+        text: text,
+      ),
+      () {
+        if (!hasBytes) {
+          return loading ? 0 : 1;
+        }
+        if (image) {
+          return 2;
+        }
+        if (audio) {
+          return 3;
+        }
+        if (!isParkedAutomotive && video && videoSupported) {
+          return 4;
+        }
+        if (document) {
+          return 5;
+        }
+        if (pdf) {
+          return pdfSupported ? 7 : 6;
+        }
+        if (text) {
+          return 8;
+        }
+        return 9;
+      },
+    );
+    if (code == 0) {
+      return Center(
+        child: Semantics(
+          label: context.l10n.attachment_loading,
+          child: const CircularProgressIndicator(),
+        ),
+      );
+    }
+    if (code == 1 || bytes == null) {
       return Center(
         child: TextButton.icon(
           onPressed: () => unawaited(controller.ensureBytes()),
@@ -299,8 +457,7 @@ class AttachmentPreviewDialog extends StatelessWidget {
         ),
       );
     }
-    final extension = controller.ref.extension;
-    if (attachmentIsImage(extension)) {
+    if (code == 2) {
       return InteractiveViewer(
         key: const Key('attachment-image-preview'),
         minScale: 0.5,
@@ -308,7 +465,7 @@ class AttachmentPreviewDialog extends StatelessWidget {
         child: Center(child: attachmentImage(context, bytes)),
       );
     }
-    if (attachmentIsAudio(extension)) {
+    if (code == 3) {
       return Center(
         child: SingleChildScrollView(
           child: AttachmentAudioPreview(
@@ -321,9 +478,7 @@ class AttachmentPreviewDialog extends StatelessWidget {
         ),
       );
     }
-    if (!isParkedAutomotive &&
-        attachmentIsVideo(extension) &&
-        attachmentVideoPreviewSupported()) {
+    if (code == 4) {
       return AttachmentVideoPreview(
         key: ObjectKey(controller),
         bytes: bytes,
@@ -332,24 +487,33 @@ class AttachmentPreviewDialog extends StatelessWidget {
         playbackSource: controller.ref.path,
       );
     }
-    if (attachmentIsDocument(extension)) {
+    if (code == 5) {
       return AttachmentDocumentPreview(
         key: ObjectKey(controller),
         bytes: bytes,
         extension: extension,
       );
     }
-    if (extension == 'pdf') {
-      if (!attachmentPdfPreviewSupported()) {
-        return _AttachmentInfo(
-          message: context.l10n.attachment_pdf_unavailable,
-        );
-      }
+    if (code == 6) {
+      return _AttachmentInfo(message: context.l10n.attachment_pdf_unavailable);
+    }
+    if (code == 7) {
       return _AttachmentPdfPreview(bytes: bytes);
     }
-    if (attachmentIsText(extension)) {
+    if (code == 8) {
       final content = AttachmentTextContent(bytes);
-      if (content.text == null) {
+      final viewCode = _apdInt(
+        () => rust_apd.apdTextViewCode(
+          hasText: content.text != null,
+          markdown: isMarkdownFilename(controller.ref.filename),
+        ),
+        () => content.text == null
+            ? 0
+            : isMarkdownFilename(controller.ref.filename)
+            ? 1
+            : 2,
+      );
+      if (viewCode == 0) {
         return _AttachmentInfo(
           message: context.l10n.attachment_text_unavailable,
         );
@@ -357,13 +521,16 @@ class AttachmentPreviewDialog extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (content.truncated)
+          if (_apdBool(
+            () => rust_apd.apdTruncatedVisible(truncated: content.truncated),
+            () => content.truncated,
+          ))
             Padding(
               padding: const EdgeInsets.all(12),
               child: Text(context.l10n.attachment_text_truncated),
             ),
           Expanded(
-            child: isMarkdownFilename(controller.ref.filename)
+            child: viewCode == 1
                 ? Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: MarkdownFilePreview(
@@ -398,8 +565,14 @@ Widget attachmentImage(
   // preserves aspect ratio without allocating a full-resolution RGBA image.
   image: ResizeImage(
     MemoryImage(bytes),
-    width: thumbnail ? 1080 : 2048,
-    height: thumbnail ? 1080 : 2048,
+    width: _apdInt(
+      () => rust_apd.apdImageBound(thumbnail: thumbnail),
+      () => thumbnail ? 1080 : 2048,
+    ),
+    height: _apdInt(
+      () => rust_apd.apdImageBound(thumbnail: thumbnail),
+      () => thumbnail ? 1080 : 2048,
+    ),
     policy: ResizeImagePolicy.fit,
   ),
   fit: BoxFit.contain,
@@ -462,15 +635,40 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
     final generation = _generation;
     try {
       final document = await AttachmentPdfDocument.open(widget.bytes);
-      if (!mounted || generation != _generation) {
+      if (!mounted ||
+          _apdBool(
+            () => rust_apd.apdPdfStale(
+              mounted: mounted,
+              generationSame: generation == _generation,
+            ),
+            () => !mounted || generation != _generation,
+          )) {
         await _close(document);
         return;
       }
       _document = document;
       await _render(0);
-      if (!mounted || generation != _generation) return;
+      if (!mounted ||
+          _apdBool(
+            () => rust_apd.apdPdfStale(
+              mounted: mounted,
+              generationSame: generation == _generation,
+            ),
+            () => !mounted || generation != _generation,
+          )) {
+        return;
+      }
     } catch (_) {
-      if (!mounted || generation != _generation) return;
+      if (!mounted ||
+          _apdBool(
+            () => rust_apd.apdPdfStale(
+              mounted: mounted,
+              generationSame: generation == _generation,
+            ),
+            () => !mounted || generation != _generation,
+          )) {
+        return;
+      }
       setState(() {
         _loading = false;
         _failed = true;
@@ -480,7 +678,15 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
 
   Future<void> _render(int page) async {
     final document = _document;
-    if (document == null || _rendering) return;
+    if (_apdBool(
+      () => rust_apd.apdPdfRenderRefused(
+        hasDocument: document != null,
+        rendering: _rendering,
+      ),
+      () => document == null || _rendering,
+    )) {
+      return;
+    }
     _rendering = true;
     final generation = _generation;
     setState(() {
@@ -488,10 +694,19 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
       _failed = false;
     });
     try {
-      final bytes = await document.render(page);
+      final bytes = await document!.render(page);
       if (!mounted ||
-          generation != _generation ||
-          !identical(document, _document)) {
+          _apdBool(
+            () => rust_apd.apdPdfRenderStale(
+              mounted: mounted,
+              generationSame: generation == _generation,
+              sameDocument: identical(document, _document),
+            ),
+            () =>
+                !mounted ||
+                generation != _generation ||
+                !identical(document, _document),
+          )) {
         return;
       }
       setState(() {
@@ -500,13 +715,31 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
         _loading = false;
       });
     } catch (_) {
-      if (!mounted || generation != _generation) return;
+      if (!mounted ||
+          _apdBool(
+            () => rust_apd.apdPdfStale(
+              mounted: mounted,
+              generationSame: generation == _generation,
+            ),
+            () => !mounted || generation != _generation,
+          )) {
+        return;
+      }
       setState(() {
         _loading = false;
         _failed = true;
       });
     } finally {
-      if (mounted && generation == _generation) _rendering = false;
+      if (mounted &&
+          _apdBool(
+            () => rust_apd.apdPdfClearRendering(
+              mounted: mounted,
+              generationSame: generation == _generation,
+            ),
+            () => mounted && generation == _generation,
+          )) {
+        _rendering = false;
+      }
     }
   }
 
@@ -523,7 +756,13 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
     _generation++;
     final document = _document;
     _document = null;
-    if (document != null) unawaited(_close(document));
+    if (_apdBool(
+          () => rust_apd.apdPdfCloseOnDispose(hasDocument: document != null),
+          () => document != null,
+        ) &&
+        document != null) {
+      unawaited(_close(document));
+    }
     super.dispose();
   }
 
@@ -531,17 +770,25 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
   Widget build(BuildContext context) {
     final document = _document;
     final l10n = context.l10n;
+    final bodyCode = _apdInt(
+      () => rust_apd.apdPdfBodyCode(loading: _loading, failed: _failed),
+      () => _loading
+          ? 0
+          : _failed
+          ? 1
+          : 2,
+    );
     return Column(
       children: [
         Expanded(
-          child: _loading
+          child: bodyCode == 0
               ? Center(
                   child: Semantics(
                     label: l10n.attachment_loading,
                     child: const CircularProgressIndicator(),
                   ),
                 )
-              : _failed
+              : bodyCode == 1
               ? _AttachmentInfo(message: l10n.attachment_pdf_failed)
               : InteractiveViewer(
                   key: const Key('attachment-pdf-preview'),
@@ -556,27 +803,52 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
                   ),
                 ),
         ),
-        if (document != null)
+        if (_apdBool(
+              () => rust_apd.apdPdfNavVisible(hasDocument: document != null),
+              () => document != null,
+            ) &&
+            document != null)
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               IconButton(
                 key: const Key('attachment-pdf-previous'),
                 tooltip: l10n.attachment_previous_page,
-                onPressed: !_loading && _page > 0
+                onPressed:
+                    _apdBool(
+                      () => rust_apd.apdPdfPrevEnabled(
+                        loading: _loading,
+                        page: _page,
+                      ),
+                      () => !_loading && _page > 0,
+                    )
                     ? () => unawaited(_render(_page - 1))
                     : null,
                 icon: const Icon(Icons.chevron_left),
               ),
               Flexible(
                 child: Text(
-                  l10n.attachment_pdf_page(_page + 1, document.pageCount),
+                  l10n.attachment_pdf_page(
+                    _apdInt(
+                      () => rust_apd.apdPdfPageLabel(page: _page),
+                      () => _page + 1,
+                    ),
+                    document.pageCount,
+                  ),
                 ),
               ),
               IconButton(
                 key: const Key('attachment-pdf-next'),
                 tooltip: l10n.attachment_next_page,
-                onPressed: !_loading && _page + 1 < document.pageCount
+                onPressed:
+                    _apdBool(
+                      () => rust_apd.apdPdfNextEnabled(
+                        loading: _loading,
+                        page: _page,
+                        pageCount: document.pageCount,
+                      ),
+                      () => !_loading && _page + 1 < document.pageCount,
+                    )
                     ? () => unawaited(_render(_page + 1))
                     : null,
                 icon: const Icon(Icons.chevron_right),
