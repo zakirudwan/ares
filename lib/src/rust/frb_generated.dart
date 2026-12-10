@@ -244,6 +244,7 @@ import 'api/whats_new.dart';
 import 'api/worker_owner.dart';
 import 'api/workspace.dart';
 import 'api/workspace_discovery.dart';
+import 'api/workspace_discovery_view.dart';
 import 'api/workspace_layout.dart';
 import 'api/ws.dart';
 import 'dart:async';
@@ -306,7 +307,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -217590458;
+  int get rustContentHash => -325890025;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -17565,6 +17566,143 @@ abstract class RustLibApi extends BaseApi {
   });
 
   String? crateApiWakeVoiceWakeProfileKeyPlan({required String name});
+
+  bool crateApiWorkspaceDiscoveryViewWdvAccountStale({required bool isCurrent});
+
+  bool crateApiWorkspaceDiscoveryViewWdvApplyEnabled({required bool busy});
+
+  bool crateApiWorkspaceDiscoveryViewWdvApplyMounted({required bool mounted});
+
+  bool crateApiWorkspaceDiscoveryViewWdvBusyShown({required bool busy});
+
+  bool crateApiWorkspaceDiscoveryViewWdvConfigureHint({
+    required bool rootsEmpty,
+    required bool enabled,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvContentShown({
+    required bool snapshotNull,
+    required bool targetNull,
+    required bool filtersNull,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvEditBlocked({
+    required bool mounted,
+    required bool busy,
+    required bool targetMismatch,
+    required bool displayedMismatch,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvEditBusyClear({required bool mounted});
+
+  bool crateApiWorkspaceDiscoveryViewWdvEditFailureClears({
+    required bool isInvalid,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvEditShowFields({
+    required bool updateFields,
+    required bool rootsSame,
+    required bool exclusionsSame,
+  });
+
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvEmptyCode({
+    required bool reposEmpty,
+    required bool shownEmpty,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvErrorApply({required bool mounted});
+
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvExcludedCode({
+    required bool excludedEmpty,
+  });
+
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvFailureCode({
+    required bool stale,
+    required bool failureNull,
+  });
+
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvFailureMessageCode({
+    required bool isInvalid,
+    required bool isUnsupported,
+    required bool isDenied,
+    required bool isStale,
+    required bool isMismatch,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvFailureShown({
+    required bool failureNull,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvHiddenShown({
+    required bool hiddenEmpty,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvHideEnabled({required bool busy});
+
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvItemCount({
+    required PlatformInt64 reposCount,
+  });
+
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvLabelCode({
+    required bool labelEmpty,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvLineKept({required bool lineEmpty});
+
+  bool crateApiWorkspaceDiscoveryViewWdvLoadBlocked({
+    required bool mounted,
+    required bool busy,
+    required bool scanPresent,
+    required bool scanMismatch,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvLoadBusyClear({required bool mounted});
+
+  bool crateApiWorkspaceDiscoveryViewWdvLoadClears({required bool scanPresent});
+
+  bool crateApiWorkspaceDiscoveryViewWdvPathEnabled({required bool busy});
+
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvPolicyCode({
+    required bool policyNull,
+  });
+
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvPolicyEnabledCode({
+    required bool enabled,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvRefreshEnabled({required bool busy});
+
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvRepoIndex({
+    required PlatformInt64 index,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvRepoRow({required PlatformInt64 index});
+
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvRootsCode({
+    required bool rootsEmpty,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvScanEnabled({
+    required bool busy,
+    required bool policyNull,
+    required bool enabled,
+    required bool rootsEmpty,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvScanFlag({required bool scanPresent});
+
+  bool crateApiWorkspaceDiscoveryViewWdvScanTapProceed({
+    required bool snapshotSame,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvSnapshotShown({required bool stale});
+
+  bool crateApiWorkspaceDiscoveryViewWdvStale({
+    required bool targetNull,
+    required bool isCurrent,
+  });
+
+  bool crateApiWorkspaceDiscoveryViewWdvUndoEnabled({required bool busy});
 
   Int32List crateApiWhatsNewWhatsNewPendingPlan({
     required List<String> versions,
@@ -141256,6 +141394,1183 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  bool crateApiWorkspaceDiscoveryViewWdvAccountStale({
+    required bool isCurrent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(isCurrent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3525,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvAccountStaleConstMeta,
+        argValues: [isCurrent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvAccountStaleConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_account_stale",
+        argNames: ["isCurrent"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvApplyEnabled({required bool busy}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(busy, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3526,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvApplyEnabledConstMeta,
+        argValues: [busy],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvApplyEnabledConstMeta =>
+      const TaskConstMeta(debugName: "wdv_apply_enabled", argNames: ["busy"]);
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvApplyMounted({required bool mounted}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(mounted, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3527,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvApplyMountedConstMeta,
+        argValues: [mounted],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvApplyMountedConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_apply_mounted",
+        argNames: ["mounted"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvBusyShown({required bool busy}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(busy, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3528,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvBusyShownConstMeta,
+        argValues: [busy],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvBusyShownConstMeta =>
+      const TaskConstMeta(debugName: "wdv_busy_shown", argNames: ["busy"]);
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvConfigureHint({
+    required bool rootsEmpty,
+    required bool enabled,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(rootsEmpty, serializer);
+          sse_encode_bool(enabled, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3529,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvConfigureHintConstMeta,
+        argValues: [rootsEmpty, enabled],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvConfigureHintConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_configure_hint",
+        argNames: ["rootsEmpty", "enabled"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvContentShown({
+    required bool snapshotNull,
+    required bool targetNull,
+    required bool filtersNull,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(snapshotNull, serializer);
+          sse_encode_bool(targetNull, serializer);
+          sse_encode_bool(filtersNull, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3530,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvContentShownConstMeta,
+        argValues: [snapshotNull, targetNull, filtersNull],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvContentShownConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_content_shown",
+        argNames: ["snapshotNull", "targetNull", "filtersNull"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvEditBlocked({
+    required bool mounted,
+    required bool busy,
+    required bool targetMismatch,
+    required bool displayedMismatch,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(mounted, serializer);
+          sse_encode_bool(busy, serializer);
+          sse_encode_bool(targetMismatch, serializer);
+          sse_encode_bool(displayedMismatch, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3531,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvEditBlockedConstMeta,
+        argValues: [mounted, busy, targetMismatch, displayedMismatch],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvEditBlockedConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_edit_blocked",
+        argNames: ["mounted", "busy", "targetMismatch", "displayedMismatch"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvEditBusyClear({required bool mounted}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(mounted, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3532,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvEditBusyClearConstMeta,
+        argValues: [mounted],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvEditBusyClearConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_edit_busy_clear",
+        argNames: ["mounted"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvEditFailureClears({
+    required bool isInvalid,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(isInvalid, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3533,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvEditFailureClearsConstMeta,
+        argValues: [isInvalid],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceDiscoveryViewWdvEditFailureClearsConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_edit_failure_clears",
+        argNames: ["isInvalid"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvEditShowFields({
+    required bool updateFields,
+    required bool rootsSame,
+    required bool exclusionsSame,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(updateFields, serializer);
+          sse_encode_bool(rootsSame, serializer);
+          sse_encode_bool(exclusionsSame, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3534,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvEditShowFieldsConstMeta,
+        argValues: [updateFields, rootsSame, exclusionsSame],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvEditShowFieldsConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_edit_show_fields",
+        argNames: ["updateFields", "rootsSame", "exclusionsSame"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvEmptyCode({
+    required bool reposEmpty,
+    required bool shownEmpty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(reposEmpty, serializer);
+          sse_encode_bool(shownEmpty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3535,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvEmptyCodeConstMeta,
+        argValues: [reposEmpty, shownEmpty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvEmptyCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_empty_code",
+        argNames: ["reposEmpty", "shownEmpty"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvErrorApply({required bool mounted}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(mounted, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3536,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvErrorApplyConstMeta,
+        argValues: [mounted],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvErrorApplyConstMeta =>
+      const TaskConstMeta(debugName: "wdv_error_apply", argNames: ["mounted"]);
+
+  @override
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvExcludedCode({
+    required bool excludedEmpty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(excludedEmpty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3537,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvExcludedCodeConstMeta,
+        argValues: [excludedEmpty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvExcludedCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_excluded_code",
+        argNames: ["excludedEmpty"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvFailureCode({
+    required bool stale,
+    required bool failureNull,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(stale, serializer);
+          sse_encode_bool(failureNull, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3538,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvFailureCodeConstMeta,
+        argValues: [stale, failureNull],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvFailureCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_failure_code",
+        argNames: ["stale", "failureNull"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvFailureMessageCode({
+    required bool isInvalid,
+    required bool isUnsupported,
+    required bool isDenied,
+    required bool isStale,
+    required bool isMismatch,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(isInvalid, serializer);
+          sse_encode_bool(isUnsupported, serializer);
+          sse_encode_bool(isDenied, serializer);
+          sse_encode_bool(isStale, serializer);
+          sse_encode_bool(isMismatch, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3539,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta:
+            kCrateApiWorkspaceDiscoveryViewWdvFailureMessageCodeConstMeta,
+        argValues: [isInvalid, isUnsupported, isDenied, isStale, isMismatch],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceDiscoveryViewWdvFailureMessageCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_failure_message_code",
+        argNames: [
+          "isInvalid",
+          "isUnsupported",
+          "isDenied",
+          "isStale",
+          "isMismatch",
+        ],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvFailureShown({
+    required bool failureNull,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(failureNull, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3540,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvFailureShownConstMeta,
+        argValues: [failureNull],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvFailureShownConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_failure_shown",
+        argNames: ["failureNull"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvHiddenShown({
+    required bool hiddenEmpty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(hiddenEmpty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3541,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvHiddenShownConstMeta,
+        argValues: [hiddenEmpty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvHiddenShownConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_hidden_shown",
+        argNames: ["hiddenEmpty"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvHideEnabled({required bool busy}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(busy, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3542,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvHideEnabledConstMeta,
+        argValues: [busy],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvHideEnabledConstMeta =>
+      const TaskConstMeta(debugName: "wdv_hide_enabled", argNames: ["busy"]);
+
+  @override
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvItemCount({
+    required PlatformInt64 reposCount,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(reposCount, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3543,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvItemCountConstMeta,
+        argValues: [reposCount],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvItemCountConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_item_count",
+        argNames: ["reposCount"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvLabelCode({
+    required bool labelEmpty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(labelEmpty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3544,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvLabelCodeConstMeta,
+        argValues: [labelEmpty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvLabelCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_label_code",
+        argNames: ["labelEmpty"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvLineKept({required bool lineEmpty}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(lineEmpty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3545,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvLineKeptConstMeta,
+        argValues: [lineEmpty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvLineKeptConstMeta =>
+      const TaskConstMeta(debugName: "wdv_line_kept", argNames: ["lineEmpty"]);
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvLoadBlocked({
+    required bool mounted,
+    required bool busy,
+    required bool scanPresent,
+    required bool scanMismatch,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(mounted, serializer);
+          sse_encode_bool(busy, serializer);
+          sse_encode_bool(scanPresent, serializer);
+          sse_encode_bool(scanMismatch, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3546,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvLoadBlockedConstMeta,
+        argValues: [mounted, busy, scanPresent, scanMismatch],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvLoadBlockedConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_load_blocked",
+        argNames: ["mounted", "busy", "scanPresent", "scanMismatch"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvLoadBusyClear({required bool mounted}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(mounted, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3547,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvLoadBusyClearConstMeta,
+        argValues: [mounted],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvLoadBusyClearConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_load_busy_clear",
+        argNames: ["mounted"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvLoadClears({
+    required bool scanPresent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(scanPresent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3548,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvLoadClearsConstMeta,
+        argValues: [scanPresent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvLoadClearsConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_load_clears",
+        argNames: ["scanPresent"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvPathEnabled({required bool busy}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(busy, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3549,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvPathEnabledConstMeta,
+        argValues: [busy],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvPathEnabledConstMeta =>
+      const TaskConstMeta(debugName: "wdv_path_enabled", argNames: ["busy"]);
+
+  @override
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvPolicyCode({
+    required bool policyNull,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(policyNull, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3550,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvPolicyCodeConstMeta,
+        argValues: [policyNull],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvPolicyCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_policy_code",
+        argNames: ["policyNull"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvPolicyEnabledCode({
+    required bool enabled,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(enabled, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3551,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvPolicyEnabledCodeConstMeta,
+        argValues: [enabled],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceDiscoveryViewWdvPolicyEnabledCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_policy_enabled_code",
+        argNames: ["enabled"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvRefreshEnabled({required bool busy}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(busy, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3552,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvRefreshEnabledConstMeta,
+        argValues: [busy],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvRefreshEnabledConstMeta =>
+      const TaskConstMeta(debugName: "wdv_refresh_enabled", argNames: ["busy"]);
+
+  @override
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvRepoIndex({
+    required PlatformInt64 index,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(index, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3553,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvRepoIndexConstMeta,
+        argValues: [index],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvRepoIndexConstMeta =>
+      const TaskConstMeta(debugName: "wdv_repo_index", argNames: ["index"]);
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvRepoRow({
+    required PlatformInt64 index,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(index, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3554,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvRepoRowConstMeta,
+        argValues: [index],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvRepoRowConstMeta =>
+      const TaskConstMeta(debugName: "wdv_repo_row", argNames: ["index"]);
+
+  @override
+  PlatformInt64 crateApiWorkspaceDiscoveryViewWdvRootsCode({
+    required bool rootsEmpty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(rootsEmpty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3555,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvRootsCodeConstMeta,
+        argValues: [rootsEmpty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvRootsCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_roots_code",
+        argNames: ["rootsEmpty"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvScanEnabled({
+    required bool busy,
+    required bool policyNull,
+    required bool enabled,
+    required bool rootsEmpty,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(busy, serializer);
+          sse_encode_bool(policyNull, serializer);
+          sse_encode_bool(enabled, serializer);
+          sse_encode_bool(rootsEmpty, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3556,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvScanEnabledConstMeta,
+        argValues: [busy, policyNull, enabled, rootsEmpty],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvScanEnabledConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_scan_enabled",
+        argNames: ["busy", "policyNull", "enabled", "rootsEmpty"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvScanFlag({required bool scanPresent}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(scanPresent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3557,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvScanFlagConstMeta,
+        argValues: [scanPresent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvScanFlagConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_scan_flag",
+        argNames: ["scanPresent"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvScanTapProceed({
+    required bool snapshotSame,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(snapshotSame, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3558,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvScanTapProceedConstMeta,
+        argValues: [snapshotSame],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvScanTapProceedConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_scan_tap_proceed",
+        argNames: ["snapshotSame"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvSnapshotShown({required bool stale}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(stale, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3559,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvSnapshotShownConstMeta,
+        argValues: [stale],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvSnapshotShownConstMeta =>
+      const TaskConstMeta(debugName: "wdv_snapshot_shown", argNames: ["stale"]);
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvStale({
+    required bool targetNull,
+    required bool isCurrent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(targetNull, serializer);
+          sse_encode_bool(isCurrent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3560,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvStaleConstMeta,
+        argValues: [targetNull, isCurrent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvStaleConstMeta =>
+      const TaskConstMeta(
+        debugName: "wdv_stale",
+        argNames: ["targetNull", "isCurrent"],
+      );
+
+  @override
+  bool crateApiWorkspaceDiscoveryViewWdvUndoEnabled({required bool busy}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(busy, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3561,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceDiscoveryViewWdvUndoEnabledConstMeta,
+        argValues: [busy],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceDiscoveryViewWdvUndoEnabledConstMeta =>
+      const TaskConstMeta(debugName: "wdv_undo_enabled", argNames: ["busy"]);
+
+  @override
   Int32List crateApiWhatsNewWhatsNewPendingPlan({
     required List<String> versions,
     required List<int> itemCounts,
@@ -141279,7 +142594,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3525,
+            funcId: 3562,
           )!;
         },
         codec: SseCodec(
@@ -141325,7 +142640,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3526,
+            funcId: 3563,
           )!;
         },
         codec: SseCodec(
@@ -141356,7 +142671,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3527,
+            funcId: 3564,
           )!;
         },
         codec: SseCodec(
@@ -141394,7 +142709,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3528,
+            funcId: 3565,
           )!;
         },
         codec: SseCodec(
@@ -141433,7 +142748,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3529,
+            funcId: 3566,
           )!;
         },
         codec: SseCodec(
@@ -141463,7 +142778,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3530,
+            funcId: 3567,
           )!;
         },
         codec: SseCodec(
@@ -141493,7 +142808,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3531,
+            funcId: 3568,
           )!;
         },
         codec: SseCodec(
@@ -141529,7 +142844,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3532,
+            funcId: 3569,
           )!;
         },
         codec: SseCodec(
@@ -141565,7 +142880,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3533,
+            funcId: 3570,
           )!;
         },
         codec: SseCodec(
@@ -141595,7 +142910,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3534,
+            funcId: 3571,
           )!;
         },
         codec: SseCodec(
@@ -141629,7 +142944,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3535,
+            funcId: 3572,
           )!;
         },
         codec: SseCodec(
@@ -141659,7 +142974,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3536,
+            funcId: 3573,
           )!;
         },
         codec: SseCodec(
@@ -141693,7 +143008,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3537,
+            funcId: 3574,
           )!;
         },
         codec: SseCodec(
@@ -141724,7 +143039,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3538,
+            funcId: 3575,
           )!;
         },
         codec: SseCodec(
@@ -141759,7 +143074,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3539,
+            funcId: 3576,
           )!;
         },
         codec: SseCodec(
@@ -141788,7 +143103,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3540,
+            funcId: 3577,
           )!;
         },
         codec: SseCodec(
@@ -141823,7 +143138,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3541,
+            funcId: 3578,
           )!;
         },
         codec: SseCodec(
@@ -141857,7 +143172,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3542,
+            funcId: 3579,
           )!;
         },
         codec: SseCodec(
@@ -141890,7 +143205,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3543,
+            funcId: 3580,
           )!;
         },
         codec: SseCodec(
@@ -141923,7 +143238,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3544,
+            funcId: 3581,
           )!;
         },
         codec: SseCodec(
@@ -141957,7 +143272,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3545,
+            funcId: 3582,
           )!;
         },
         codec: SseCodec(
@@ -141990,7 +143305,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3546,
+            funcId: 3583,
           )!;
         },
         codec: SseCodec(
@@ -142027,7 +143342,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3547,
+            funcId: 3584,
           )!;
         },
         codec: SseCodec(
@@ -142066,7 +143381,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3548,
+            funcId: 3585,
           )!;
         },
         codec: SseCodec(
@@ -142119,7 +143434,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3549,
+            funcId: 3586,
           )!;
         },
         codec: SseCodec(
@@ -142166,7 +143481,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3550,
+            funcId: 3587,
           )!;
         },
         codec: SseCodec(
@@ -142200,7 +143515,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3551,
+            funcId: 3588,
           )!;
         },
         codec: SseCodec(
@@ -142237,7 +143552,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3552,
+            funcId: 3589,
           )!;
         },
         codec: SseCodec(
@@ -142272,7 +143587,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3553,
+            funcId: 3590,
           )!;
         },
         codec: SseCodec(
@@ -142301,7 +143616,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3554,
+            funcId: 3591,
           )!;
         },
         codec: SseCodec(
@@ -142329,7 +143644,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3555,
+            funcId: 3592,
           )!;
         },
         codec: SseCodec(
@@ -142363,7 +143678,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3556,
+            funcId: 3593,
           )!;
         },
         codec: SseCodec(
@@ -142396,7 +143711,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3557,
+            funcId: 3594,
           )!;
         },
         codec: SseCodec(
@@ -142429,7 +143744,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3558,
+            funcId: 3595,
           )!;
         },
         codec: SseCodec(
@@ -142463,7 +143778,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3559,
+            funcId: 3596,
           )!;
         },
         codec: SseCodec(

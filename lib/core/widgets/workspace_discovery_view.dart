@@ -10,6 +10,35 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/connection_mutation_barrier.dart';
 import '../services/remote_workspace.dart';
 
+import '../../src/rust/api/workspace_discovery_view.dart' as rust_wdv;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _wdvBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteWdv();
+    return f();
+  }
+}
+
+int _wdvInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteWdv();
+    return f();
+  }
+}
+
+bool _wdvInit = false;
+void _noteWdv() {
+  if (!_wdvInit) {
+    _wdvInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// A read/modify/write is shared across panes addressing the same physical
 /// preference. An old pane must not overwrite a sibling's hidden roots.
 class DiscoveryFilterPreferences {
@@ -149,9 +178,17 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
   }
 
   void _accountChanged() {
-    if (ConnectionMutationBarrier.isCurrent(
-      widget.route.connectionId,
-      _account,
+    if (!_wdvBool(
+      () => rust_wdv.wdvAccountStale(
+        isCurrent: ConnectionMutationBarrier.isCurrent(
+          widget.route.connectionId,
+          _account,
+        ),
+      ),
+      () => !ConnectionMutationBarrier.isCurrent(
+        widget.route.connectionId,
+        _account,
+      ),
     )) {
       return;
     }
@@ -179,13 +216,24 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
   /// A refresh may bind a fresh socket. A Scan gesture may only act upon
   /// the exact target whose policy was on screen when the user requested it.
   Future<void> _load({WorkspaceTarget? scanTarget}) async {
-    if (!mounted || _busy || (scanTarget != null && scanTarget != _target)) {
+    if (_wdvBool(
+      () => rust_wdv.wdvLoadBlocked(
+        mounted: mounted,
+        busy: _busy,
+        scanPresent: scanTarget != null,
+        scanMismatch: scanTarget != null && scanTarget != _target,
+      ),
+      () => !mounted || _busy || (scanTarget != null && scanTarget != _target),
+    )) {
       return;
     }
     setState(() {
       _busy = true;
       _failure = null;
-      if (scanTarget == null) {
+      if (_wdvBool(
+        () => rust_wdv.wdvLoadClears(scanPresent: scanTarget != null),
+        () => scanTarget == null,
+      )) {
         _target = null;
         _snapshot = null;
         _filters = null;
@@ -194,9 +242,18 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
     try {
       final target = scanTarget ?? await _pane.bind(widget.route);
       final snapshot = await target.discoverRepositories(
-        scan: scanTarget != null,
+        scan: _wdvBool(
+          () => rust_wdv.wdvScanFlag(scanPresent: scanTarget != null),
+          () => scanTarget != null,
+        ),
       );
       final filters = await DiscoveryFilterPreferences(target).read();
+      if (!_wdvBool(
+        () => rust_wdv.wdvApplyMounted(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       if (!mounted) return;
       target.checkCurrent();
       setState(() {
@@ -205,6 +262,12 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
         _showFilters(filters);
       });
     } on WorkspaceException catch (e) {
+      if (!_wdvBool(
+        () => rust_wdv.wdvErrorApply(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _failure = e.reason;
@@ -213,7 +276,12 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
         _filters = null;
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (_wdvBool(
+        () => rust_wdv.wdvLoadBusyClear(mounted: mounted),
+        () => mounted,
+      )) {
+        if (mounted) setState(() => _busy = false);
+      }
     }
   }
 
@@ -229,47 +297,108 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
     Future<WorkspaceRepoFilters> Function(DiscoveryFilterPreferences) change, {
     bool updateFields = false,
   }) async {
-    if (!mounted || _busy || target != _target || displayed != _filters) return;
+    if (_wdvBool(
+      () => rust_wdv.wdvEditBlocked(
+        mounted: mounted,
+        busy: _busy,
+        targetMismatch: target != _target,
+        displayedMismatch: displayed != _filters,
+      ),
+      () => !mounted || _busy || target != _target || displayed != _filters,
+    )) {
+      return;
+    }
     setState(() {
       _busy = true;
       _failure = null;
     });
     try {
       final filters = await change(DiscoveryFilterPreferences(target));
+      if (!_wdvBool(
+        () => rust_wdv.wdvApplyMounted(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       if (!mounted) return;
       target.checkCurrent();
       setState(() {
-        if (updateFields ||
-            !setEquals(displayed.roots, filters.roots) ||
-            !setEquals(displayed.exclusions, filters.exclusions)) {
+        if (_wdvBool(
+          () => rust_wdv.wdvEditShowFields(
+            updateFields: updateFields,
+            rootsSame: setEquals(displayed.roots, filters.roots),
+            exclusionsSame: setEquals(displayed.exclusions, filters.exclusions),
+          ),
+          () =>
+              updateFields ||
+              !setEquals(displayed.roots, filters.roots) ||
+              !setEquals(displayed.exclusions, filters.exclusions),
+        )) {
           _showFilters(filters);
         } else {
           _filters = filters;
         }
       });
     } on WorkspaceException catch (e) {
+      if (!_wdvBool(
+        () => rust_wdv.wdvErrorApply(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _failure = e.reason;
-        if (e.reason != WorkspaceFailure.invalid) {
+        if (_wdvBool(
+          () => rust_wdv.wdvEditFailureClears(
+            isInvalid: e.reason == WorkspaceFailure.invalid,
+          ),
+          () => e.reason != WorkspaceFailure.invalid,
+        )) {
           _snapshot = null;
           _filters = null;
         }
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (_wdvBool(
+        () => rust_wdv.wdvEditBusyClear(mounted: mounted),
+        () => mounted,
+      )) {
+        if (mounted) setState(() => _busy = false);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final target = _target;
-    final stale = target != null && !target.isCurrent;
-    final snapshot = stale ? null : _snapshot;
+    final stale = _wdvBool(
+      () => rust_wdv.wdvStale(
+        targetNull: target == null,
+        isCurrent: target?.isCurrent ?? false,
+      ),
+      () => target != null && !target.isCurrent,
+    );
+    final snapshot =
+        _wdvBool(() => rust_wdv.wdvSnapshotShown(stale: stale), () => !stale)
+        ? _snapshot
+        : null;
     final filters = _filters;
     final repos =
         snapshot?.repos.where((r) => filters!.shows(r.root)).toList() ?? [];
-    final failure = stale ? WorkspaceFailure.stale : _failure;
+    final failure = switch (_wdvInt(
+      () =>
+          rust_wdv.wdvFailureCode(stale: stale, failureNull: _failure == null),
+      () => stale
+          ? 0
+          : _failure == null
+          ? 1
+          : 2,
+    )) {
+      0 => WorkspaceFailure.stale,
+      2 => _failure,
+      _ => null,
+    };
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -283,20 +412,46 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                 .sharedL10n
                 .release_core_workspace_discovery_view_refresh_results,
             icon: const Icon(Icons.refresh),
-            onPressed: _busy ? null : () => _load(),
+            onPressed:
+                _wdvBool(
+                  () => rust_wdv.wdvRefreshEnabled(busy: _busy),
+                  () => !_busy,
+                )
+                ? () => _load()
+                : null,
           ),
         ],
       ),
       body: SafeArea(
         child: ListView.builder(
           padding: const EdgeInsets.all(16),
-          itemCount: 1 + repos.length,
+          itemCount: _wdvInt(
+            () => rust_wdv.wdvItemCount(reposCount: repos.length),
+            () => 1 + repos.length,
+          ),
           itemBuilder: (context, index) {
-            if (index > 0) {
-              final repo = repos[index - 1];
+            if (_wdvBool(
+              () => rust_wdv.wdvRepoRow(index: index),
+              () => index > 0,
+            )) {
+              final repo =
+                  repos[_wdvInt(
+                    () => rust_wdv.wdvRepoIndex(index: index),
+                    () => index - 1,
+                  )];
               return ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(repo.label.isEmpty ? repo.root : repo.label),
+                title: Text(
+                  _wdvInt(
+                            () => rust_wdv.wdvLabelCode(
+                              labelEmpty: repo.label.isEmpty,
+                            ),
+                            () => repo.label.isEmpty ? 0 : 1,
+                          ) ==
+                          0
+                      ? repo.root
+                      : repo.label,
+                ),
                 subtitle: Text(
                   context.sharedL10n.release_core_discovery_repository_sessions(
                     repo.root,
@@ -309,41 +464,68 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                         (repo.root).toString(),
                       ),
                   icon: const Icon(Icons.visibility_off_outlined),
-                  onPressed: _busy
-                      ? null
-                      : () => _edit(
+                  onPressed:
+                      _wdvBool(
+                        () => rust_wdv.wdvHideEnabled(busy: _busy),
+                        () => !_busy,
+                      )
+                      ? () => _edit(
                           target!,
                           filters!,
                           (store) => store.setHidden(repo.root, true),
-                        ),
+                        )
+                      : null,
                 ),
               );
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_busy) const LinearProgressIndicator(),
-                if (failure != null)
+                if (_wdvBool(
+                  () => rust_wdv.wdvBusyShown(busy: _busy),
+                  () => _busy,
+                ))
+                  const LinearProgressIndicator(),
+                if (_wdvBool(
+                  () => rust_wdv.wdvFailureShown(failureNull: failure == null),
+                  () => failure != null,
+                ))
                   Semantics(
                     liveRegion: true,
-                    child: Text(switch (failure) {
-                      WorkspaceFailure.invalid =>
+                    child: Text(switch (_wdvInt(
+                      () => rust_wdv.wdvFailureMessageCode(
+                        isInvalid: failure == WorkspaceFailure.invalid,
+                        isUnsupported: failure == WorkspaceFailure.unsupported,
+                        isDenied: failure == WorkspaceFailure.denied,
+                        isStale: failure == WorkspaceFailure.stale,
+                        isMismatch: failure == WorkspaceFailure.mismatch,
+                      ),
+                      () => switch (failure) {
+                        WorkspaceFailure.invalid => 0,
+                        WorkspaceFailure.unsupported => 1,
+                        WorkspaceFailure.denied => 2,
+                        WorkspaceFailure.stale => 3,
+                        WorkspaceFailure.mismatch => 4,
+                        _ => 5,
+                      },
+                    )) {
+                      0 =>
                         context
                             .sharedL10n
                             .release_core_workspace_discovery_view_invalid_path_or_discovery_data_use_absolute_server,
-                      WorkspaceFailure.unsupported =>
+                      1 =>
                         context
                             .sharedL10n
                             .release_core_workspace_discovery_view_this_gateway_does_not_support_repository_discovery,
-                      WorkspaceFailure.denied =>
+                      2 =>
                         context
                             .sharedL10n
                             .release_core_workspace_discovery_view_the_gateway_denied_access_to_repository_discovery,
-                      WorkspaceFailure.stale =>
+                      3 =>
                         context
                             .sharedL10n
                             .release_core_workspace_discovery_view_the_connection_changed_reopen_discovery_on_the_current,
-                      WorkspaceFailure.mismatch =>
+                      4 =>
                         context
                             .sharedL10n
                             .release_core_workspace_discovery_view_the_displayed_settings_have_changed_refresh_before_trying,
@@ -353,9 +535,16 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                             .release_core_workspace_discovery_view_could_not_load_or_verify_discovery_settings_refresh,
                     }),
                   ),
-                if (snapshot != null && target != null && filters != null) ...[
-                  _hostPolicy(snapshot, target),
-                  _localSettings(filters, target),
+                if (_wdvBool(
+                  () => rust_wdv.wdvContentShown(
+                    snapshotNull: snapshot == null,
+                    targetNull: target == null,
+                    filtersNull: filters == null,
+                  ),
+                  () => snapshot != null && target != null && filters != null,
+                )) ...[
+                  _hostPolicy(snapshot!, target!),
+                  _localSettings(filters!, target),
                   const Divider(),
                   Text(
                     context.sharedL10n
@@ -365,13 +554,35 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                         ),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  if (snapshot.repos.isEmpty)
+                  if (_wdvInt(
+                        () => rust_wdv.wdvEmptyCode(
+                          reposEmpty: snapshot.repos.isEmpty,
+                          shownEmpty: repos.isEmpty,
+                        ),
+                        () => snapshot.repos.isEmpty
+                            ? 0
+                            : repos.isEmpty
+                            ? 1
+                            : 2,
+                      ) ==
+                      0)
                     Text(
                       context
                           .sharedL10n
                           .release_core_workspace_discovery_view_the_gateway_returned_no_repositories,
                     )
-                  else if (repos.isEmpty)
+                  else if (_wdvInt(
+                        () => rust_wdv.wdvEmptyCode(
+                          reposEmpty: snapshot.repos.isEmpty,
+                          shownEmpty: repos.isEmpty,
+                        ),
+                        () => snapshot.repos.isEmpty
+                            ? 0
+                            : repos.isEmpty
+                            ? 1
+                            : 2,
+                      ) ==
+                      1)
                     Text(
                       context
                           .sharedL10n
@@ -398,12 +609,22 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
           style: Theme.of(context).textTheme.titleMedium,
         ),
         Text(
-          policy == null
+          _wdvInt(
+                    () => rust_wdv.wdvPolicyCode(policyNull: policy == null),
+                    () => policy == null ? 0 : 1,
+                  ) ==
+                  0
               ? context
                     .sharedL10n
                     .release_core_workspace_discovery_view_this_gateway_did_not_report_a_scan_policy
               : context.sharedL10n.release_core_discovery_scanning(
-                  policy.enabled
+                  _wdvInt(
+                            () => rust_wdv.wdvPolicyEnabledCode(
+                              enabled: policy!.enabled,
+                            ),
+                            () => policy!.enabled ? 0 : 1,
+                          ) ==
+                          0
                       ? context.sharedL10n.release_core_discovery_enabled
                       : context.sharedL10n.release_core_discovery_disabled,
                 ),
@@ -411,19 +632,37 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
         if (policy != null) ...[
           Text(
             context.sharedL10n.release_core_discovery_roots(
-              policy.roots.isEmpty
+              _wdvInt(
+                        () => rust_wdv.wdvRootsCode(
+                          rootsEmpty: policy.roots.isEmpty,
+                        ),
+                        () => policy.roots.isEmpty ? 0 : 1,
+                      ) ==
+                      0
                   ? context.sharedL10n.release_core_discovery_none
                   : policy.roots.join('\n'),
             ),
           ),
           Text(
             context.sharedL10n.release_core_discovery_excluded(
-              policy.excludedSubtrees.isEmpty
+              _wdvInt(
+                        () => rust_wdv.wdvExcludedCode(
+                          excludedEmpty: policy.excludedSubtrees.isEmpty,
+                        ),
+                        () => policy.excludedSubtrees.isEmpty ? 0 : 1,
+                      ) ==
+                      0
                   ? context.sharedL10n.release_core_discovery_none
                   : policy.excludedSubtrees.join('\n'),
             ),
           ),
-          if (policy.roots.isEmpty || !policy.enabled)
+          if (_wdvBool(
+            () => rust_wdv.wdvConfigureHint(
+              rootsEmpty: policy.roots.isEmpty,
+              enabled: policy.enabled,
+            ),
+            () => policy.roots.isEmpty || !policy.enabled,
+          ))
             Text(
               context
                   .sharedL10n
@@ -438,11 +677,30 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
         ),
         OutlinedButton.icon(
           onPressed:
-              _busy || policy == null || !policy.enabled || policy.roots.isEmpty
-              ? null
-              : () {
-                  if (_snapshot == snapshot) _load(scanTarget: target);
-                },
+              _wdvBool(
+                () => rust_wdv.wdvScanEnabled(
+                  busy: _busy,
+                  policyNull: policy == null,
+                  enabled: policy?.enabled ?? false,
+                  rootsEmpty: policy?.roots.isEmpty ?? true,
+                ),
+                () =>
+                    !_busy &&
+                    policy != null &&
+                    policy.enabled &&
+                    policy.roots.isNotEmpty,
+              )
+              ? () {
+                  if (_wdvBool(
+                    () => rust_wdv.wdvScanTapProceed(
+                      snapshotSame: _snapshot == snapshot,
+                    ),
+                    () => _snapshot == snapshot,
+                  )) {
+                    _load(scanTarget: target);
+                  }
+                }
+              : null,
           icon: const Icon(Icons.search),
           label: Text(
             context
@@ -485,9 +743,12 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                 .release_core_workspace_discovery_view_exclude_subtrees,
           ),
           TextButton(
-            onPressed: _busy
-                ? null
-                : () => _edit(
+            onPressed:
+                _wdvBool(
+                  () => rust_wdv.wdvApplyEnabled(busy: _busy),
+                  () => !_busy,
+                )
+                ? () => _edit(
                     target,
                     filters,
                     (store) => store.setSubtrees(
@@ -496,7 +757,8 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                       _lines(_exclusions),
                     ),
                     updateFields: true,
-                  ),
+                  )
+                : null,
             child: Text(
               context
                   .sharedL10n
@@ -505,7 +767,10 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
           ),
         ],
       ),
-      if (filters.hidden.isNotEmpty)
+      if (_wdvBool(
+        () => rust_wdv.wdvHiddenShown(hiddenEmpty: filters.hidden.isEmpty),
+        () => filters.hidden.isNotEmpty,
+      ))
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
           title: Text(
@@ -520,13 +785,17 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                 contentPadding: EdgeInsets.zero,
                 title: Text(path),
                 trailing: TextButton(
-                  onPressed: _busy
-                      ? null
-                      : () => _edit(
+                  onPressed:
+                      _wdvBool(
+                        () => rust_wdv.wdvUndoEnabled(busy: _busy),
+                        () => !_busy,
+                      )
+                      ? () => _edit(
                           target,
                           filters,
                           (store) => store.setHidden(path, false),
-                        ),
+                        )
+                      : null,
                   child: Text(
                     context
                         .sharedL10n
@@ -543,7 +812,10 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: TextField(
       controller: controller,
-      enabled: !_busy,
+      enabled: _wdvBool(
+        () => rust_wdv.wdvPathEnabled(busy: _busy),
+        () => !_busy,
+      ),
       minLines: 1,
       maxLines: 4,
       autocorrect: false,
@@ -561,6 +833,11 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
 
   List<String> _lines(TextEditingController c) => const LineSplitter()
       .convert(c.text)
-      .where((line) => line.isNotEmpty)
+      .where(
+        (line) => _wdvBool(
+          () => rust_wdv.wdvLineKept(lineEmpty: line.isEmpty),
+          () => line.isNotEmpty,
+        ),
+      )
       .toList();
 }

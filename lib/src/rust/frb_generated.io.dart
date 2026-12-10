@@ -244,6 +244,7 @@ import 'api/whats_new.dart';
 import 'api/worker_owner.dart';
 import 'api/workspace.dart';
 import 'api/workspace_discovery.dart';
+import 'api/workspace_discovery_view.dart';
 import 'api/workspace_layout.dart';
 import 'api/ws.dart';
 import 'dart:async';

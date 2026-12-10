@@ -239,5 +239,6 @@ pub mod whats_new;
 pub mod worker_owner;
 pub mod workspace;
 pub mod workspace_discovery;
+pub mod workspace_discovery_view;
 pub mod workspace_layout;
 pub mod ws;
