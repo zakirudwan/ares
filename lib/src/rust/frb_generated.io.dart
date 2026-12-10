@@ -41,6 +41,7 @@ import 'api/changed_files.dart';
 import 'api/chat_controller.dart';
 import 'api/chat_kanban.dart';
 import 'api/chat_pins.dart';
+import 'api/chat_preview.dart';
 import 'api/chat_scroll.dart';
 import 'api/chat_time.dart';
 import 'api/chat_timeline.dart';

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../src/rust/api/chat_preview.dart' as rust_cp;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../models/attachment_draft.dart';
 import '../services/attachment_draft_service.dart';
@@ -13,6 +15,41 @@ import 'preview_evidence.dart';
 import 'preview_messages.dart';
 import 'reader_canvas.dart';
 import 'reader_document.dart';
+
+bool _cpNativeFailed = false;
+void _cpNoteFailure(Object error) {
+  if (_cpNativeFailed) return;
+  _cpNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _cpNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _cpNativeFailed = false;
+      });
+}
+
+bool _cpBool(bool Function() call, bool Function() fallback) {
+  if (_cpNativeFailed) return fallback();
+  try {
+    return call();
+  } catch (e) {
+    _cpNoteFailure(e);
+    return fallback();
+  }
+}
+
+int _cpCode(Object Function() call, int Function() fallback) {
+  if (_cpNativeFailed) return fallback();
+  try {
+    final v = call();
+    return v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    _cpNoteFailure(e);
+    return fallback();
+  }
+}
 
 /// Kept by the originating chat State; never resolve a pending operation via
 /// a different current chat, a persisted ID alone or a global controller.
@@ -330,8 +367,16 @@ class _ChatPreviewState extends State<ChatPreview> {
         } else {
           _history.removeRange(_index + 1, _history.length);
           _history.add(url);
-          if (_history.length > 40) _history.removeAt(0);
-          _index = _history.length - 1;
+          if (_cpBool(
+            () => rust_cp.cpHistoryEvict(length: _history.length),
+            () => _history.length > 40,
+          )) {
+            _history.removeAt(0);
+          }
+          _index = _cpCode(
+            () => rust_cp.cpHistoryIndex(length: _history.length),
+            () => _history.length - 1,
+          );
         }
         _document = next;
         _address.text = url.toString();
@@ -394,8 +439,19 @@ class _ChatPreviewState extends State<ChatPreview> {
           return null;
         }
         final text = doc.blocks.map((b) => b.text).join('\n');
-        final from = start.clamp(0, text.length),
-            end = (start + count).clamp(from, text.length);
+        final from = _cpCode(
+          () => rust_cp.cpSliceFrom(start: start, total: text.length),
+          () => start.clamp(0, text.length),
+        );
+        final end = _cpCode(
+          () => rust_cp.cpSliceEnd(
+            start: start,
+            count: count,
+            from: from,
+            total: text.length,
+          ),
+          () => (start + count).clamp(from, text.length),
+        );
         return switch (action) {
           PreviewAction.read => {
             'kind': 'url',
@@ -409,11 +465,22 @@ class _ChatPreviewState extends State<ChatPreview> {
           PreviewAction.elements => {
             'success': true,
             'elements': [
-              for (final b in doc.blocks.take(60))
+              for (final b in doc.blocks.take(
+                _cpCode(
+                  () => rust_cp.cpElementsTake(total: doc.blocks.length),
+                  () => 60,
+                ),
+              ))
                 {
                   'selector': b.selector,
                   'tag': b.tag,
-                  'text': b.text.substring(0, b.text.length.clamp(0, 100)),
+                  'text': b.text.substring(
+                    0,
+                    _cpCode(
+                      () => rust_cp.cpElementTextLen(length: b.text.length),
+                      () => b.text.length.clamp(0, 100),
+                    ),
+                  ),
                 },
             ],
           },
@@ -433,26 +500,63 @@ class _ChatPreviewState extends State<ChatPreview> {
   }
 
   Map<String, dynamic>? _scrollPage(int amount, String direction) {
-    if (!widget.visible ||
-        _annotate ||
-        _console ||
-        _scroll.positions.length != 1 ||
-        !['up', 'down', 'top', 'bottom'].contains(direction)) {
+    final directionCode = switch (direction) {
+      'up' => 0,
+      'down' => 1,
+      'top' => 2,
+      'bottom' => 3,
+      _ => -1,
+    };
+    if (!_cpBool(
+      () => rust_cp.cpScrollGuard(
+        visible: widget.visible,
+        annotate: _annotate,
+        console: _console,
+        positions: _scroll.positions.length,
+        directionCode: directionCode,
+      ),
+      () =>
+          widget.visible &&
+          !_annotate &&
+          !_console &&
+          _scroll.positions.length == 1 &&
+          directionCode >= 0,
+    )) {
       return null;
     }
     final max = _scroll.position.maxScrollExtent;
-    final pos = switch (direction) {
-      'top' => 0.0,
-      'bottom' => max,
-      'up' => _scroll.offset - amount.abs(),
-      _ => _scroll.offset + amount.abs(),
-    };
-    _scroll.jumpTo(pos.clamp(0.0, max));
+    final posMilli = _cpCode(
+      () => rust_cp.cpScrollTarget(
+        directionCode: directionCode,
+        offsetMilli: (_scroll.offset * 1000).round(),
+        amount: amount,
+        maxMilli: (max * 1000).round(),
+      ),
+      () {
+        final pos = switch (direction) {
+          'top' => 0.0,
+          'bottom' => max,
+          'up' => _scroll.offset - amount.abs(),
+          _ => _scroll.offset + amount.abs(),
+        };
+        return (pos.clamp(0.0, max) * 1000).round();
+      },
+    );
+    _scroll.jumpTo((posMilli / 1000).clamp(0.0, max));
     return {'success': true};
   }
 
   Future<void> _addPin(Rect rect, String selector, Uint8List crop) async {
-    if (_busy || _pins.length >= 10 || !widget.visible) return;
+    if (!_cpBool(
+      () => rust_cp.cpPinCanAdd(
+        busy: _busy,
+        pins: _pins.length,
+        visible: widget.visible,
+      ),
+      () => !_busy && _pins.length < 10 && widget.visible,
+    )) {
+      return;
+    }
     final rev = _revision;
     String note = '';
     setState(() => _busy = true);
@@ -803,7 +907,10 @@ class PreviewConsoleLog {
 
   void _add(String text, ({String origin, int count})? request) {
     lines.add((id: _next++, text: text, request: request));
-    if (lines.length > 50) {
+    if (_cpBool(
+      () => rust_cp.cpConsoleEvict(length: lines.length),
+      () => lines.length > 50,
+    )) {
       selected.remove(lines.first.id);
       lines.removeAt(0);
     }
@@ -832,7 +939,13 @@ class PreviewConsoleLog {
       for (final line in lines)
         if (selected.contains(line.id)) text(line),
     ];
-    if (picked.isNotEmpty) return picked;
+    if (_cpCode(
+          () => rust_cp.cpExportMode(selectedPicked: picked.length),
+          () => picked.isNotEmpty ? 0 : 1,
+        ) ==
+        0) {
+      return picked;
+    }
     return [for (final line in lines) text(line)];
   }
 }
