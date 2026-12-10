@@ -196,6 +196,7 @@ import 'api/project_settings_view.dart';
 import 'api/projects_pane.dart';
 import 'api/projects_readaloud.dart';
 import 'api/projects_root.dart';
+import 'api/projects_root_settings_card.dart';
 import 'api/projects_signin.dart';
 import 'api/provider_browser_oauth.dart';
 import 'api/provider_oauth_screen.dart';
