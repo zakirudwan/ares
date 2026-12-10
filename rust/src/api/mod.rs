@@ -73,6 +73,7 @@ pub mod emoji;
 pub mod failure_rewind;
 pub mod fallback_entry;
 pub mod fallback_speed;
+pub mod fleet_screen;
 pub mod fleet_update;
 pub mod fork_lineage;
 pub mod gateway_activity;
