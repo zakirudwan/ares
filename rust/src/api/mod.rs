@@ -85,6 +85,7 @@ pub mod fallback_speed;
 pub mod files_screen;
 pub mod fleet_screen;
 pub mod fleet_update;
+pub mod fleet_webapp_screen;
 pub mod fork_lineage;
 pub mod gateway_activity;
 pub mod gateway_bounded;

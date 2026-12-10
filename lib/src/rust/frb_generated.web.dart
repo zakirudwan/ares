@@ -94,6 +94,7 @@ import 'api/fallback_speed.dart';
 import 'api/files_screen.dart';
 import 'api/fleet_screen.dart';
 import 'api/fleet_update.dart';
+import 'api/fleet_webapp_screen.dart';
 import 'api/fork_lineage.dart';
 import 'api/gateway_activity.dart';
 import 'api/gateway_bounded.dart';
