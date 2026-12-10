@@ -10,6 +10,7 @@
 // Cocoa's delete-to-end-of-line instead of opening the palette.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -108,10 +109,13 @@ void main() {
         ),
       );
       await tester.pump();
-      for (final key in [
+      // The Windows key-code map has no numpad Enter in this Flutter.
+      final enterKeys = [
         LogicalKeyboardKey.enter,
-        LogicalKeyboardKey.numpadEnter,
-      ]) {
+        if (debugDefaultTargetPlatformOverride != TargetPlatform.windows)
+          LogicalKeyboardKey.numpadEnter,
+      ];
+      for (final key in enterKeys) {
         final before = sends;
         await tester.sendKeyEvent(key);
         expect(sends, greaterThan(before));
@@ -119,10 +123,7 @@ void main() {
       }
       final before = sends;
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-      for (final key in [
-        LogicalKeyboardKey.enter,
-        LogicalKeyboardKey.numpadEnter,
-      ]) {
+      for (final key in enterKeys) {
         await tester.sendKeyEvent(key);
         expect(navigated, contains(key));
       }
