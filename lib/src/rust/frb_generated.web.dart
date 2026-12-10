@@ -86,6 +86,7 @@ import 'api/emoji.dart';
 import 'api/failure_rewind.dart';
 import 'api/fallback_entry.dart';
 import 'api/fallback_speed.dart';
+import 'api/files_screen.dart';
 import 'api/fleet_screen.dart';
 import 'api/fleet_update.dart';
 import 'api/fork_lineage.dart';

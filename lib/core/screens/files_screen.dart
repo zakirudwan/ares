@@ -12,6 +12,35 @@ import '../widgets/attachment_audio_preview.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 
+import '../../src/rust/api/files_screen.dart' as rust_fscr;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _fscrBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteFscr();
+    return f();
+  }
+}
+
+int _fscrInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteFscr();
+    return f();
+  }
+}
+
+bool _fscrInit = false;
+void _noteFscr() {
+  if (!_fscrInit) {
+    _fscrInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 class FilesScreen extends StatefulWidget {
   final RemoteFilesDataSource files;
   final String? initialDirectory;
@@ -69,13 +98,26 @@ class _FilesScreenState extends State<FilesScreen> {
   @override
   void didUpdateWidget(FilesScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(widget.files, oldWidget.files) ||
-        widget.initialDirectory != oldWidget.initialDirectory) {
+    if (_fscrBool(
+      () => rust_fscr.fscrReloadNeeded(
+        identicalFiles: identical(widget.files, oldWidget.files),
+        directoryEqual: widget.initialDirectory == oldWidget.initialDirectory,
+      ),
+      () =>
+          !identical(widget.files, oldWidget.files) ||
+          widget.initialDirectory != oldWidget.initialDirectory,
+    )) {
       unawaited(_loadRoot());
     }
   }
 
-  bool _owns(int generation) => mounted && generation == _generation;
+  bool _owns(int generation) => _fscrBool(
+    () => rust_fscr.fscrOwns(
+      mounted: mounted,
+      generationEqual: generation == _generation,
+    ),
+    () => mounted && generation == _generation,
+  );
 
   Future<void> _loadRoot() async {
     final generation = ++_generation;
@@ -91,9 +133,15 @@ class _FilesScreenState extends State<FilesScreen> {
     });
     try {
       final directory = widget.initialDirectory;
-      final root = directory == null
+      final root =
+          _fscrInt(
+                () =>
+                    rust_fscr.fscrRootCode(directoryIsNull: directory == null),
+                () => directory == null ? 0 : 1,
+              ) ==
+              0
           ? await widget.files.defaultDirectory()
-          : RemoteDirectory(path: directory);
+          : RemoteDirectory(path: directory!);
       if (!_owns(generation)) return;
       if (!isSafeWorkspacePath(root.path)) {
         throw const FormatException('Invalid gateway root');
@@ -120,7 +168,14 @@ class _FilesScreenState extends State<FilesScreen> {
     try {
       final entries = await widget.files.listDirectory(path);
       if (!_owns(generation)) return;
-      if (!entries.every((e) => isWorkspaceChild(path, e.name, e.path))) {
+      if (!_fscrBool(
+        () => rust_fscr.fscrListingOk(
+          allChildren: entries.every(
+            (e) => isWorkspaceChild(path, e.name, e.path),
+          ),
+        ),
+        () => entries.every((e) => isWorkspaceChild(path, e.name, e.path)),
+      )) {
         throw const FormatException('Invalid gateway listing');
       }
       setState(() {
@@ -147,14 +202,23 @@ class _FilesScreenState extends State<FilesScreen> {
       _loading = true;
       _error = null;
     });
-    if (attachmentAudioExtension(entry.name).isNotEmpty) {
+    if (_fscrBool(
+      () => rust_fscr.fscrAudioSkip(
+        extensionNotEmpty: attachmentAudioExtension(entry.name).isNotEmpty,
+      ),
+      () => attachmentAudioExtension(entry.name).isNotEmpty,
+    )) {
       setState(() => _loading = false);
       return;
     }
     try {
       final preview = await widget.files.readText(entry.path);
       if (!_owns(generation)) return;
-      if (preview.path != entry.path) {
+      if (_fscrBool(
+        () =>
+            rust_fscr.fscrPreviewChanged(pathEqual: preview.path == entry.path),
+        () => preview.path != entry.path,
+      )) {
         throw const FormatException('Gateway file changed');
       }
       setState(() {
@@ -176,7 +240,14 @@ class _FilesScreenState extends State<FilesScreen> {
   }
 
   void _back() {
-    if (_selected != null) {
+    final backCode = _fscrInt(
+      () => rust_fscr.fscrBackCode(
+        selectedPresent: _selected != null,
+        parentsNotEmpty: _parents.isNotEmpty,
+      ),
+      () => _selected != null ? 0 : (_parents.isNotEmpty ? 1 : 2),
+    );
+    if (backCode == 0) {
       _generation++;
       setState(() {
         _loading = false;
@@ -187,7 +258,7 @@ class _FilesScreenState extends State<FilesScreen> {
       });
       return;
     }
-    if (_parents.isNotEmpty) {
+    if (backCode == 1) {
       unawaited(_openDirectory(_parents.removeLast()));
       return;
     }
@@ -198,30 +269,76 @@ class _FilesScreenState extends State<FilesScreen> {
     final generation = _generation;
     final route = ModalRoute.of(context);
     final selected = _selected;
-    if (selected == null || _downloading) return;
+    if (_fscrBool(
+      () => rust_fscr.fscrDownloadBlocked(
+        selectedIsNull: selected == null,
+        downloading: _downloading,
+      ),
+      () => selected == null || _downloading,
+    )) {
+      return;
+    }
     setState(() => _downloading = true);
     try {
-      final download = await widget.files.download(selected.path);
-      if (!mounted || generation != _generation || route?.isActive == false) {
+      final download = await widget.files.download(selected!.path);
+      if (_fscrBool(
+        () => rust_fscr.fscrDownloadStale(
+          mounted: mounted,
+          generationEqual: generation == _generation,
+          routeInactive: route?.isActive == false,
+        ),
+        () => !mounted || generation != _generation || route?.isActive == false,
+      )) {
         return;
       }
+      if (!mounted) return;
       final saver = widget.onSaveDownload;
-      if (saver != null) {
-        await saver(download);
+      if (_fscrInt(
+            () => rust_fscr.fscrSaverCode(saverPresent: saver != null),
+            () => saver != null ? 1 : 0,
+          ) ==
+          1) {
+        await saver!(download);
       } else {
         final destination = await FilePicker.saveFile(
           dialogTitle: context.l10n.save_2(download.filename),
           fileName: download.filename,
           bytes: download.bytes,
         );
-        if (destination == null || destination.isEmpty) return;
+        if (_fscrBool(
+          () => rust_fscr.fscrDestinationMissing(
+            destinationIsNull: destination == null,
+            destinationEmpty: destination?.isEmpty ?? false,
+          ),
+          () => destination == null || destination.isEmpty,
+        )) {
+          return;
+        }
       }
-      if (!mounted || generation != _generation) return;
+      if (!_fscrBool(
+        () => rust_fscr.fscrSnackAllowed(
+          mounted: mounted,
+          generationEqual: generation == _generation,
+        ),
+        () => mounted && generation == _generation,
+      )) {
+        return;
+      }
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.downloaded(download.filename))),
       );
     } catch (error) {
-      if (!mounted || generation != _generation) return;
+      if (!_fscrBool(
+        () => rust_fscr.fscrSnackAllowed(
+          mounted: mounted,
+          generationEqual: generation == _generation,
+        ),
+        () => mounted && generation == _generation,
+      )) {
+        return;
+      }
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.download_failed(error))),
       );
@@ -231,7 +348,10 @@ class _FilesScreenState extends State<FilesScreen> {
   }
 
   Widget _directoryBody() {
-    if (_entries.isEmpty) {
+    if (_fscrBool(
+      () => rust_fscr.fscrDirectoryEmpty(count: _entries.length),
+      () => _entries.isEmpty,
+    )) {
       return Center(
         child: EmptyState(
           icon: Icons.folder_open_outlined,
@@ -254,13 +374,26 @@ class _FilesScreenState extends State<FilesScreen> {
               horizontal: HermesSpacing.lg,
               vertical: HermesSpacing.md,
             ),
-            onTap: () => entry.isDirectory
+            onTap: () =>
+                _fscrInt(
+                      () => rust_fscr.fscrEntryTapCode(
+                        isDirectory: entry.isDirectory,
+                      ),
+                      () => entry.isDirectory ? 1 : 0,
+                    ) ==
+                    1
                 ? _enterDirectory(entry.path)
                 : unawaited(_openFile(entry)),
             child: Row(
               children: [
                 Icon(
-                  entry.isDirectory
+                  _fscrInt(
+                            () => rust_fscr.fscrEntryIconCode(
+                              isDirectory: entry.isDirectory,
+                            ),
+                            () => entry.isDirectory ? 1 : 0,
+                          ) ==
+                          1
                       ? Icons.folder_outlined
                       : Icons.description_outlined,
                   color: HermesTokens.of(context).accent,
@@ -281,7 +414,27 @@ class _FilesScreenState extends State<FilesScreen> {
       selected.name,
       preview?.mimeType,
     );
-    if (extension.isNotEmpty) {
+    final contentCode = _fscrInt(
+      () => rust_fscr.fscrFileContentCode(
+        audioNotEmpty: extension.isNotEmpty,
+        errorPresent: _error != null,
+        previewPresent: preview != null,
+        previewBinary: preview?.binary ?? false,
+        markdown: preview != null && !preview.binary
+            ? isMarkdownFilename(selected.name)
+            : false,
+      ),
+      () => extension.isNotEmpty
+          ? 0
+          : _error != null
+          ? 1
+          : (preview != null &&
+                !preview.binary &&
+                isMarkdownFilename(selected.name))
+          ? 2
+          : 3,
+    );
+    if (contentCode == 0) {
       final source = widget.files;
       return Center(
         child: SingleChildScrollView(
@@ -289,8 +442,17 @@ class _FilesScreenState extends State<FilesScreen> {
             sourceIdentity: (source, _generation, selected.path),
             extension: extension,
             loadBytes: () async {
-              final result = source is RemoteFilesClient
-                  ? await source.downloadPreview(selected.path)
+              final result =
+                  _fscrInt(
+                        () => rust_fscr.fscrAudioSourceCode(
+                          isClient: source is RemoteFilesClient,
+                        ),
+                        () => source is RemoteFilesClient ? 1 : 0,
+                      ) ==
+                      1
+                  ? await (source as RemoteFilesClient).downloadPreview(
+                      selected.path,
+                    )
                   : await source.download(selected.path);
               return result.bytes;
             },
@@ -298,7 +460,7 @@ class _FilesScreenState extends State<FilesScreen> {
         ),
       );
     }
-    if (_error != null) {
+    if (contentCode == 1) {
       return SingleChildScrollView(
         child: ErrorState(
           title: context.l10n.could_not_preview_file,
@@ -307,18 +469,27 @@ class _FilesScreenState extends State<FilesScreen> {
         ),
       );
     }
-    if (preview != null &&
-        !preview.binary &&
-        isMarkdownFilename(selected.name)) {
+    if (contentCode == 2) {
       return MarkdownFilePreview(
         key: ValueKey(selected.path),
-        text: preview.text,
+        text: preview!.text,
       );
     }
     final tokens = HermesTokens.of(context);
     return SingleChildScrollView(
       child: SelectableText(
-        preview?.binary == true
+        _fscrInt(
+                  () => rust_fscr.fscrTextCode(
+                    binaryTrue: preview?.binary == true,
+                    textIsNull: preview?.text == null,
+                  ),
+                  () => preview?.binary == true
+                      ? 0
+                      : preview?.text == null
+                      ? 1
+                      : 2,
+                ) ==
+                0
             ? context
                   .l10n
                   .binary_preview_is_unavailable_download_the_file_to_open_it
@@ -346,9 +517,19 @@ class _FilesScreenState extends State<FilesScreen> {
             spacing: HermesSpacing.sm,
             runSpacing: HermesSpacing.sm,
             children: [
-              if (preview != null)
-                StatusChip(status: HermesStatus.idle, label: preview.language),
-              if (preview?.truncated == true)
+              if (_fscrBool(
+                () => rust_fscr.fscrLanguageChipShown(
+                  previewPresent: preview != null,
+                ),
+                () => preview != null,
+              ))
+                StatusChip(status: HermesStatus.idle, label: preview!.language),
+              if (_fscrBool(
+                () => rust_fscr.fscrTruncatedChipShown(
+                  truncatedTrue: preview?.truncated == true,
+                ),
+                () => preview?.truncated == true,
+              ))
                 StatusChip(
                   status: HermesStatus.blocked,
                   label: context.l10n.preview_truncated,
@@ -362,18 +543,42 @@ class _FilesScreenState extends State<FilesScreen> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: _downloading ? null : _download,
+                  onPressed:
+                      _fscrBool(
+                        () => rust_fscr.fscrDownloadEnabled(
+                          downloading: _downloading,
+                        ),
+                        () => !_downloading,
+                      )
+                      ? _download
+                      : null,
                   icon: const Icon(Icons.download_outlined),
                   label: Text(context.l10n.download),
                 ),
               ),
-              if (widget.onAddToChat != null) ...[
+              if (_fscrBool(
+                () => rust_fscr.fscrAddChatShown(
+                  callbackPresent: widget.onAddToChat != null,
+                ),
+                () => widget.onAddToChat != null,
+              )) ...[
                 const SizedBox(width: HermesSpacing.md),
                 Expanded(
                   child: FilledButton.icon(
                     onPressed:
-                        _preview == null &&
-                            attachmentAudioExtension(selected.name).isEmpty
+                        _fscrBool(
+                          () => rust_fscr.fscrAddChatDisabled(
+                            previewIsNull: _preview == null,
+                            audioEmpty: _preview == null
+                                ? attachmentAudioExtension(
+                                    selected.name,
+                                  ).isEmpty
+                                : false,
+                          ),
+                          () =>
+                              _preview == null &&
+                              attachmentAudioExtension(selected.name).isEmpty,
+                        )
                         ? null
                         : () {
                             widget.onAddToChat!(selected.path);
@@ -398,18 +603,39 @@ class _FilesScreenState extends State<FilesScreen> {
   }
 
   Widget _body() {
-    if (_loading) return const LoadingSkeleton(rows: 6);
-    if (_error != null && _selected == null) {
+    final bodyCode = _fscrInt(
+      () => rust_fscr.fscrBodyCode(
+        loading: _loading,
+        errorPresent: _error != null,
+        selectedPresent: _selected != null,
+      ),
+      () => _loading
+          ? 0
+          : (_error != null && _selected == null)
+          ? 1
+          : _selected != null
+          ? 3
+          : 2,
+    );
+    if (bodyCode == 0) return const LoadingSkeleton(rows: 6);
+    if (bodyCode == 1) {
       return Center(
         child: ErrorState(
           title: context.l10n.could_not_load_files,
           message: context.l10n.check_the_dashboard_connection_and_try_again,
-          onRetry: () =>
-              unawaited(_path == null ? _loadRoot() : _openDirectory(_path!)),
+          onRetry: () => unawaited(
+            _fscrInt(
+                      () => rust_fscr.fscrRetryCode(pathIsNull: _path == null),
+                      () => _path == null ? 0 : 1,
+                    ) ==
+                    0
+                ? _loadRoot()
+                : _openDirectory(_path!),
+          ),
         ),
       );
     }
-    return _selected == null ? _directoryBody() : _previewBody();
+    return bodyCode == 2 ? _directoryBody() : _previewBody();
   }
 
   @override
@@ -417,7 +643,14 @@ class _FilesScreenState extends State<FilesScreen> {
     appBar: AppBar(
       leading: IconButton(onPressed: _back, icon: const Icon(Icons.arrow_back)),
       title: Text(context.l10n.files),
-      bottom: _selected == null && _path != null
+      bottom:
+          _fscrBool(
+            () => rust_fscr.fscrAppbarBottomShown(
+              selectedPresent: _selected != null,
+              pathPresent: _path != null,
+            ),
+            () => _selected == null && _path != null,
+          )
           ? PreferredSize(
               preferredSize: const Size.fromHeight(42),
               child: Padding(
@@ -436,7 +669,12 @@ class _FilesScreenState extends State<FilesScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (_root?.branch != null)
+                    if (_fscrBool(
+                      () => rust_fscr.fscrBranchShown(
+                        branchPresent: _root?.branch != null,
+                      ),
+                      () => _root?.branch != null,
+                    ))
                       StatusChip(
                         status: HermesStatus.idle,
                         label: _root!.branch,
