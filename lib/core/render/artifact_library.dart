@@ -8,22 +8,25 @@ import '../../src/rust/frb_generated.dart' show RustLib;
 // pay a throw (and an init attempt) on every call; cleared if init lands.
 bool _alNativeFailed = false;
 
-void _alNoteFailure() {
+void _alNoteFailure(Object error) {
   if (_alNativeFailed) return;
   _alNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
   RustLib.init()
       .then((_) {
         _alNativeFailed = false;
       })
-      .catchError((Object _) {});
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _alNativeFailed = false;
+      });
 }
 
 bool _alBool(bool Function() call, bool Function() fallback) {
   if (_alNativeFailed) return fallback();
   try {
     return call();
-  } catch (_) {
-    _alNoteFailure();
+  } catch (e) {
+    _alNoteFailure(e);
     return fallback();
   }
 }
@@ -32,8 +35,8 @@ int _alCode(int Function() call, int Function() fallback) {
   if (_alNativeFailed) return fallback();
   try {
     return call();
-  } catch (_) {
-    _alNoteFailure();
+  } catch (e) {
+    _alNoteFailure(e);
     return fallback();
   }
 }

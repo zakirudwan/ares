@@ -98,6 +98,7 @@ import 'api/host_operations.dart';
 import 'api/hotkey_tray.dart';
 import 'api/image.dart';
 import 'api/image_format.dart';
+import 'api/imported_theme.dart';
 import 'api/insight_session.dart';
 import 'api/intake_pending.dart';
 import 'api/intake_reading.dart';

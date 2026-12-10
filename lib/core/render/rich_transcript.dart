@@ -18,16 +18,16 @@ import '../../src/rust/frb_generated.dart' show RustLib;
 // throw (and an init attempt) on every call; cleared if init lands.
 bool _rtNativeFailed = false;
 
-void _rtNoteFailure() {
+void _rtNoteFailure(Object error) {
   if (_rtNativeFailed) return;
   _rtNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
   RustLib.init()
       .then((_) {
         _rtNativeFailed = false;
       })
-      .catchError((Object error) {
-        // Already initialized elsewhere: Rust is healthy, clear the latch.
-        if (error.toString().contains('twice')) _rtNativeFailed = false;
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _rtNativeFailed = false;
       });
 }
 
@@ -35,8 +35,8 @@ bool _rtBool(bool Function() call, bool Function() fallback) {
   if (_rtNativeFailed) return fallback();
   try {
     return call();
-  } catch (_) {
-    _rtNoteFailure();
+  } catch (e) {
+    _rtNoteFailure(e);
     return fallback();
   }
 }
@@ -46,8 +46,8 @@ int _rtCode(Object Function() call, int Function() fallback) {
   try {
     final value = call();
     return value is int ? value : (value as dynamic).toInt() as int;
-  } catch (_) {
-    _rtNoteFailure();
+  } catch (e) {
+    _rtNoteFailure(e);
     return fallback();
   }
 }
