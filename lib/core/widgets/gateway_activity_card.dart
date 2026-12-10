@@ -5,18 +5,35 @@ import '../l10n/l10n.dart';
 import '../render/rich_transcript.dart';
 import '../theme/hermes_theme.dart';
 import 'hermes_components.dart';
+import '../../src/rust/api/gateway_activity_card.dart' as rust_gac;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _gacBool(bool Function() c, bool Function() f) {
+  try { return c(); } catch (_) { _noteGac(); return f(); }
+}
+int _gacInt(int Function() c, int Function() f) {
+  try { return c(); } catch (_) { _noteGac(); return f(); }
+}
+bool _gacInit = false;
+void _noteGac() {
+  if (!_gacInit) { _gacInit = true; RustLib.init().catchError((_) {}); }
+}
 
 String _localClockTime(DateTime instant) {
   final local = instant.toLocal();
-  String two(int value) => value.toString().padLeft(2, '0');
+  String two(int value) => _gacBool(() => rust_gac.gacClockPad(value: value), () => value < 10) ? '0$value' : '$value';
   return '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
 }
 
 String _lastActivityTimeLabel(BuildContext context, GatewayToolActivity? item) {
   final at = item?.lastActivityAt;
-  if (at == null) return context.l10n.tool_time_unavailable;
-  final time = _localClockTime(at);
-  return item!.lastActivityTimeSource == GatewayToolTimeSource.storedResult
+  final code = _gacInt(
+    () => rust_gac.gacTimeLabelCode(hasAt: at != null, storedResult: item?.lastActivityTimeSource == GatewayToolTimeSource.storedResult),
+    () => at == null ? 0 : (item!.lastActivityTimeSource == GatewayToolTimeSource.storedResult ? 1 : 2),
+  );
+  if (code == 0) return context.l10n.tool_time_unavailable;
+  final time = _localClockTime(at!);
+  return code == 1
       ? context.l10n.tool_result_recorded(time)
       : context.l10n.tool_last_observed(time);
 }
@@ -64,14 +81,21 @@ class _GatewayActivityCardState extends State<GatewayActivityCard> {
   /// `onExpansionChanged` is not mistaken for a tap by the user.
   bool _syncingExpansion = false;
 
-  bool get _hasRunningActivity =>
-      widget.activities.any((activity) => !activity.isTerminal);
+  bool get _hasRunningActivity => _gacBool(
+    () => rust_gac.gacHasRunning(nonterminalCount: widget.activities.where((a) => !a.isTerminal).length),
+    () => widget.activities.any((activity) => !activity.isTerminal),
+  );
 
   // Verbose controls visibility, never automatic expansion. In-flight tools
   // and gateway hints must not open a section the reader has not requested.
-  bool get _autoExpanded => false;
+  bool get _autoExpanded => _gacBool(() => rust_gac.gacAutoExpanded(verbose: widget.verbose), () => false);
 
   GatewayToolActivity? get _previewActivity {
+    final code = _gacInt(
+      () => rust_gac.gacPreviewCode(hasRunning: _hasRunningActivity, hasAny: widget.activities.isNotEmpty),
+      () => _hasRunningActivity ? 1 : (widget.activities.isNotEmpty ? 2 : 0),
+    );
+    if (code == 0) return null;
     // Prefer work still in flight, even when a parallel call finished later.
     for (final activity in widget.activities.reversed) {
       if (!activity.isTerminal) return activity;
@@ -81,23 +105,36 @@ class _GatewayActivityCardState extends State<GatewayActivityCard> {
 
   /// What a freshly built tile opens to: a remembered choice beats the
   /// automatic behaviour, which is what carries a pin across a remount.
-  bool get _initialExpanded => _userExpanded ?? _autoExpanded;
+  bool get _initialExpanded => _gacBool(
+    () => rust_gac.gacInitialExpanded(userPresent: _userExpanded != null, userValue: _userExpanded ?? false, auto: _autoExpanded),
+    () => _userExpanded ?? _autoExpanded,
+  );
 
   /// Whether the body rows render at full length. Reads intent rather than the
   /// tile controller so the first frame (before the tile exists) is not wrong.
-  bool get _expanded => _userExpanded ?? _autoExpanded;
+  bool get _expanded => _gacBool(
+    () => rust_gac.gacExpanded(userPresent: _userExpanded != null, userValue: _userExpanded ?? false, auto: _autoExpanded),
+    () => _userExpanded ?? _autoExpanded,
+  );
 
   @override
   void didUpdateWidget(GatewayActivityCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.pinnedExpansion != oldWidget.pinnedExpansion) {
+    int pinCode(bool? v) => v == null ? -1 : (v ? 1 : 0);
+    if (_gacBool(
+      () => rust_gac.gacPinChanged(newCode: pinCode(widget.pinnedExpansion), oldCode: pinCode(oldWidget.pinnedExpansion)),
+      () => widget.pinnedExpansion != oldWidget.pinnedExpansion,
+    )) {
       _userExpanded = widget.pinnedExpansion;
     }
     // A tap pins the card: new tool calls arriving must not reopen it.
-    if (_userExpanded != null) return;
-    if (_autoExpanded == _tileController.isExpanded) return;
+    final syncCode = _gacInt(
+      () => rust_gac.gacSyncCode(userPresent: _userExpanded != null, auto: _autoExpanded, tileExpanded: _tileController.isExpanded),
+      () => _userExpanded != null ? 0 : (_autoExpanded == _tileController.isExpanded ? 1 : (_autoExpanded ? 2 : 3)),
+    );
+    if (syncCode == 0 || syncCode == 1) return;
     _syncingExpansion = true;
-    if (_autoExpanded) {
+    if (syncCode == 2) {
       _tileController.expand();
     } else {
       _tileController.collapse();
@@ -112,8 +149,11 @@ class _GatewayActivityCardState extends State<GatewayActivityCard> {
   }
 
   void _handleExpansionChanged(bool expanded) {
-    if (_syncingExpansion) return;
-    if (_userExpanded == expanded) return;
+    final handleCode = _gacInt(
+      () => rust_gac.gacHandleCode(syncing: _syncingExpansion, same: _userExpanded == expanded),
+      () => _syncingExpansion ? 0 : (_userExpanded == expanded ? 1 : 2),
+    );
+    if (handleCode != 2) return;
     widget.onPinChanged?.call(expanded);
     setState(() => _userExpanded = expanded);
   }
@@ -125,19 +165,29 @@ class _GatewayActivityCardState extends State<GatewayActivityCard> {
     final preview = _previewActivity;
     final active = _hasRunningActivity;
     final failures = activities.where((activity) => activity.isFailed).length;
-    final subtitle = active
-        ? (activities.length == 1
-              ? context.l10n.hermes_is_using_a_tool
-              : context.l10n.hermes_is_using_tools(activities.length))
-        : failures > 0
-        ? context.l10n.activity_failed_summary(failures, activities.length)
-        : context.l10n.activity_completed_summary(activities.length);
-
-    final cardStatus = active
-        ? HermesStatus.running
-        : failures > 0
-        ? HermesStatus.failed
-        : HermesStatus.completed;
+    final subtitleCode = _gacInt(
+      () => rust_gac.gacSubtitleCode(active: active, count: activities.length, failures: failures),
+      () => active ? (activities.length == 1 ? 0 : 1) : (failures > 0 ? 2 : 3),
+    );
+    final subtitle = switch (subtitleCode) {
+      0 => context.l10n.hermes_is_using_a_tool,
+      1 => context.l10n.hermes_is_using_tools(activities.length),
+      2 => context.l10n.activity_failed_summary(failures, activities.length),
+      _ => context.l10n.activity_completed_summary(activities.length),
+    };
+    final statusCode = _gacInt(
+      () => rust_gac.gacStatusCode(active: active, failures: failures),
+      () => active ? 0 : (failures > 0 ? 1 : 2),
+    );
+    final cardStatus = switch (statusCode) {
+      0 => HermesStatus.running,
+      1 => HermesStatus.failed,
+      _ => HermesStatus.completed,
+    };
+    final leadingCode = _gacInt(
+      () => rust_gac.gacLeadingCode(active: active, failures: failures),
+      () => active ? 0 : (failures > 0 ? 1 : 2),
+    );
     final latestTime = _lastActivityTimeLabel(
       context,
       latestKnownToolActivity(activities),
@@ -163,7 +213,7 @@ class _GatewayActivityCardState extends State<GatewayActivityCard> {
               // user had just collapsed. Expansion state belongs to this State.
               initiallyExpanded: _initialExpanded,
               onExpansionChanged: _handleExpansionChanged,
-              leading: active
+              leading: leadingCode == 0
                   ? SizedBox.square(
                       dimension: 22,
                       child: CircularProgressIndicator(
@@ -172,20 +222,20 @@ class _GatewayActivityCardState extends State<GatewayActivityCard> {
                       ),
                     )
                   : Icon(
-                      failures > 0
+                      leadingCode == 1
                           ? Icons.error_outline
                           : Icons.check_circle_outline,
-                      color: failures > 0 ? tokens.danger : tokens.success,
+                      color: leadingCode == 1 ? tokens.danger : tokens.success,
                     ),
               title: Text(context.l10n.tool_activity),
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(subtitle),
-                  if (!_expanded && preview != null)
+                  if (_gacBool(() => rust_gac.gacPreviewVisible(expanded: _expanded, hasPreview: preview != null), () => !_expanded && preview != null))
                     Text(
                       context.l10n.activity_name_status(
-                        preview.displayName,
+                        preview!.displayName,
                         preview.statusLabel,
                       ),
                       maxLines: 2,
@@ -219,13 +269,20 @@ class _GatewayActivityRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = HermesTokens.of(context);
-    final color = activity.isFailed
-        ? tokens.danger
-        : activity.isTerminal
-        ? tokens.success
-        : tokens.running;
+    final colorCode = _gacInt(
+      () => rust_gac.gacRowColorCode(failed: activity.isFailed, terminal: activity.isTerminal),
+      () => activity.isFailed ? 0 : (activity.isTerminal ? 1 : 2),
+    );
+    final color = switch (colorCode) {
+      0 => tokens.danger,
+      1 => tokens.success,
+      _ => tokens.running,
+    };
     final timeLabel = _lastActivityTimeLabel(context, activity);
-    final startLabel = activity.startedAt == null
+    final startLabel = !_gacBool(
+          () => rust_gac.gacStartLabelPresent(hasStarted: activity.startedAt != null),
+          () => activity.startedAt != null,
+        )
         ? null
         : context.l10n.tool_start_observed(
             _localClockTime(activity.startedAt!),
@@ -237,7 +294,7 @@ class _GatewayActivityRow extends StatelessWidget {
           activity.displayName,
           activity.statusLabel,
         ),
-        ?startLabel,
+        if (_gacBool(() => rust_gac.gacSemanticsStartPresent(hasStartLabel: startLabel != null), () => startLabel != null)) startLabel!,
         timeLabel,
       ].join(', '),
       child: Padding(
@@ -247,9 +304,17 @@ class _GatewayActivityRow extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: activity.isTerminal
+              child: _gacInt(
+                        () => rust_gac.gacRowIconCode(terminal: activity.isTerminal, failed: activity.isFailed),
+                        () => !activity.isTerminal ? 0 : (activity.isFailed ? 1 : 2),
+                      ) !=
+                      0
                   ? Icon(
-                      activity.isFailed
+                      _gacInt(
+                                () => rust_gac.gacRowIconCode(terminal: activity.isTerminal, failed: activity.isFailed),
+                                () => !activity.isTerminal ? 0 : (activity.isFailed ? 1 : 2),
+                              ) ==
+                              1
                           ? Icons.error_outline
                           : Icons.check_rounded,
                       size: 19,
@@ -282,25 +347,30 @@ class _GatewayActivityRow extends StatelessWidget {
                       context,
                     ).textTheme.bodySmall?.copyWith(color: color),
                   ),
-                  if (startLabel != null) ...[
+                  if (_gacBool(() => rust_gac.gacSemanticsStartPresent(hasStartLabel: startLabel != null), () => startLabel != null)) ...[
                     const SizedBox(height: 2),
                     Text(
-                      startLabel,
+                      startLabel!,
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
                   Text(timeLabel, style: Theme.of(context).textTheme.bodySmall),
-                  if (activity.detail != null) ...[
+                  if (_gacBool(() => rust_gac.gacDetailVisible(hasDetail: activity.detail != null), () => activity.detail != null)) ...[
                     const SizedBox(height: 4),
                     Text(
                       activity.detail!,
-                      maxLines: expanded ? null : 3,
-                      overflow: expanded ? null : TextOverflow.ellipsis,
+                      maxLines: () {
+                        final n = _gacInt(() => rust_gac.gacDetailMaxLines(expanded: expanded), () => expanded ? -1 : 3);
+                        return n < 0 ? null : n;
+                      }(),
+                      overflow: _gacBool(() => rust_gac.gacDetailEllipsis(expanded: expanded), () => !expanded) ? TextOverflow.ellipsis : null,
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
-                  if (activity.name == 'vision_analyze' ||
-                      activity.name == 'image_generate')
+                  if (_gacBool(
+                    () => rust_gac.gacInspectedVisible(isVision: activity.name == 'vision_analyze', isImageGenerate: activity.name == 'image_generate'),
+                    () => activity.name == 'vision_analyze' || activity.name == 'image_generate',
+                  ))
                     InspectedImageTile(source: activity.detail ?? ''),
                 ],
               ),
@@ -312,31 +382,35 @@ class _GatewayActivityRow extends StatelessWidget {
   }
 
   String _emojiFor(String name) {
-    switch (name.toLowerCase()) {
-      case 'browser_navigate':
-      case 'browser_console':
-      case 'browser':
-        return '🌐';
-      case 'read_file':
-      case 'read':
-        return '📄';
-      case 'write_file':
-      case 'write':
-      case 'patch':
-        return '✏️';
-      case 'search':
-      case 'search_files':
-      case 'google_search':
-        return '🔍';
-      case 'execute':
-      case 'shell':
-      case 'terminal':
-        return '💻';
-      case 'think':
-      case 'reasoning':
-        return '🧠';
-      default:
-        return '🔧';
-    }
+    final n = name.toLowerCase();
+    bool anyOf(List<String> xs) => xs.contains(n);
+    final code = _gacInt(
+      () => rust_gac.gacEmojiCode(
+        browser: anyOf(['browser_navigate', 'browser_console', 'browser']),
+        read: anyOf(['read_file', 'read']),
+        write: anyOf(['write_file', 'write', 'patch']),
+        search: anyOf(['search', 'search_files', 'google_search']),
+        execute: anyOf(['execute', 'shell', 'terminal']),
+        think: anyOf(['think', 'reasoning']),
+      ),
+      () => switch (n) {
+        'browser_navigate' || 'browser_console' || 'browser' => 0,
+        'read_file' || 'read' => 1,
+        'write_file' || 'write' || 'patch' => 2,
+        'search' || 'search_files' || 'google_search' => 3,
+        'execute' || 'shell' || 'terminal' => 4,
+        'think' || 'reasoning' => 5,
+        _ => 6,
+      },
+    );
+    return switch (code) {
+      0 => '🌐',
+      1 => '📄',
+      2 => '✏️',
+      3 => '🔍',
+      4 => '💻',
+      5 => '🧠',
+      _ => '🔧',
+    };
   }
 }

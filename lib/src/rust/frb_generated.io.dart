@@ -94,6 +94,7 @@ import 'api/fleet_update.dart';
 import 'api/fleet_webapp_screen.dart';
 import 'api/fork_lineage.dart';
 import 'api/gateway_activity.dart';
+import 'api/gateway_activity_card.dart';
 import 'api/gateway_bounded.dart';
 import 'api/gateway_errors.dart';
 import 'api/gateway_headers.dart';
