@@ -106,6 +106,7 @@ import 'api/journal.dart';
 import 'api/kanban.dart';
 import 'api/kanban_board_screen.dart';
 import 'api/kanban_bots.dart';
+import 'api/kanban_transport.dart';
 import 'api/keepalive_route.dart';
 import 'api/keyboard_room.dart';
 import 'api/lan_terminal.dart';

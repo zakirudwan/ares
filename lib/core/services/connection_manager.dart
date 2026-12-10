@@ -16,6 +16,7 @@ import '../models/session.dart';
 import '../models/provider_oauth.dart';
 import '../models/fallback_config.dart';
 import '../../src/rust/api/connection_manager.dart' as rust_cm;
+import '../../src/rust/api/kanban_transport.dart' as rust_kdt;
 import '../../src/rust/api/sse.dart' as rust_sse;
 import '../../src/rust/frb_generated.dart' show RustLib;
 
