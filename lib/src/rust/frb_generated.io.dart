@@ -5,6 +5,7 @@
 
 import 'api/activity.dart';
 import 'api/adaptive_platform.dart';
+import 'api/adopt_project_folder_sheet.dart';
 import 'api/ai_search_rewrite.dart';
 import 'api/android_prompt.dart';
 import 'api/android_share.dart';

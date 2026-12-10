@@ -26,6 +26,35 @@ import 'hermes_components.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 
+import '../../src/rust/api/adopt_project_folder_sheet.dart' as rust_apf;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _apfBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteApf();
+    return f();
+  }
+}
+
+int _apfInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteApf();
+    return f();
+  }
+}
+
+bool _apfInit = false;
+void _noteApf() {
+  if (!_apfInit) {
+    _apfInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Registers [path] as a Project named [name].
 typedef ProjectFolderAdopter =
     Future<HermesProject> Function({
@@ -101,20 +130,36 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
 
   @override
   void dispose() {
-    _generation++;
+    _generation = _apfInt(
+      () => rust_apf.apfGenerationNext(current: _generation),
+      () => _generation + 1,
+    );
     _pathController.dispose();
     _nameController.dispose();
     super.dispose();
   }
 
   Future<void> _scan() async {
-    final generation = ++_generation;
+    final generation = _generation = _apfInt(
+      () => rust_apf.apfGenerationNext(current: _generation),
+      () => _generation + 1,
+    );
     setState(() {
       _loading = true;
       _failure = null;
     });
     final result = await widget.discovery.scan(registered: widget.registered);
-    if (!mounted || generation != _generation) return;
+    if (!mounted ||
+        !_apfBool(
+          () => rust_apf.apfGenerationApply(
+            mounted: mounted,
+            generation: generation,
+            current: _generation,
+          ),
+          () => mounted && generation == _generation,
+        )) {
+      return;
+    }
     setState(() {
       _loading = false;
       _result = result;
@@ -129,18 +174,48 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
     });
     try {
       final project = await widget.adopt(name: name, path: path);
-      if (!mounted || generation != _generation) return;
+      if (!mounted ||
+          !_apfBool(
+            () => rust_apf.apfGenerationApply(
+              mounted: mounted,
+              generation: generation,
+              current: _generation,
+            ),
+            () => mounted && generation == _generation,
+          )) {
+        return;
+      }
       Navigator.of(context).pop(project);
     } on ProjectFolderAdoptionException catch (error) {
       // The Project exists but holds no folder. Never reported as success:
       // Hermes derives membership from the working folder.
-      if (!mounted || generation != _generation) return;
+      if (!mounted ||
+          !_apfBool(
+            () => rust_apf.apfGenerationApply(
+              mounted: mounted,
+              generation: generation,
+              current: _generation,
+            ),
+            () => mounted && generation == _generation,
+          )) {
+        return;
+      }
       setState(() {
         _adopting = false;
         _failure = context.l10n.adopt_folder_folderless(error.project.name);
       });
     } catch (error) {
-      if (!mounted || generation != _generation) return;
+      if (!mounted ||
+          !_apfBool(
+            () => rust_apf.apfGenerationApply(
+              mounted: mounted,
+              generation: generation,
+              current: _generation,
+            ),
+            () => mounted && generation == _generation,
+          )) {
+        return;
+      }
       setState(() {
         _adopting = false;
         _failure = context.l10n.adopt_folder_error('$error');
@@ -150,15 +225,26 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
 
   void _adoptManual() {
     final validation = _validatePath(_pathController.text);
-    if (validation != null) {
+    if (!_apfBool(
+      () => rust_apf.apfManualProceed(validationPresent: validation != null),
+      () => validation == null,
+    )) {
       setState(() => _pathIssue = validation);
       return;
     }
     final path = _pathController.text.trim();
     final typedName = _nameController.text.trim();
-    final name = typedName.isEmpty
-        ? (path.split('/').where((part) => part.isNotEmpty).lastOrNull ?? path)
-        : typedName;
+    final segment = typedName.isEmpty
+        ? path.split('/').where((part) => part.isNotEmpty).lastOrNull
+        : null;
+    final nameCode = _apfInt(
+      () => rust_apf.apfNameSourceCode(
+        typedEmpty: typedName.isEmpty,
+        hasSegment: segment != null,
+      ),
+      () => typedName.isNotEmpty ? 0 : (segment != null ? 1 : 2),
+    );
+    final name = nameCode == 0 ? typedName : (nameCode == 1 ? segment! : path);
     setState(() => _pathIssue = null);
     unawaited(_adopt(name: name, path: path));
   }
@@ -169,8 +255,15 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
   String? _validatePath(String raw) {
     final trimmed = raw.trim();
     final l10n = context.l10n;
-    if (trimmed.isEmpty) return l10n.projects_root_invalid_empty;
-    if (!trimmed.startsWith('/')) return l10n.projects_root_invalid_absolute;
+    final code = _apfInt(
+      () => rust_apf.apfValidateCode(
+        trimmedEmpty: trimmed.isEmpty,
+        startsWithSlash: trimmed.startsWith('/'),
+      ),
+      () => trimmed.isEmpty ? 1 : (!trimmed.startsWith('/') ? 2 : 0),
+    );
+    if (code == 1) return l10n.projects_root_invalid_empty;
+    if (code == 2) return l10n.projects_root_invalid_absolute;
     return null;
   }
 
@@ -217,28 +310,96 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
               HermesSpacing.lg,
             ),
             children: [
-              if (_loading)
-                const LoadingSkeleton(rows: 3)
+              if (_apfInt(
+                    () => rust_apf.apfBodyCode(
+                      loading: _loading,
+                      resultPresent: result != null,
+                    ),
+                    () => _loading ? 0 : (result != null ? 1 : 2),
+                  ) ==
+                  0)
+                LoadingSkeleton(
+                  rows: _apfInt(() => rust_apf.apfSkeletonRows(), () => 3),
+                )
               else if (result != null) ...[
-                if (result.status == ProjectFolderDiscoveryStatus.unsupported)
+                if (_apfInt(
+                      () => rust_apf.apfStatusBranchCode(
+                        eqUnsupported:
+                            result.status ==
+                            ProjectFolderDiscoveryStatus.unsupported,
+                        eqFailed:
+                            result.status ==
+                            ProjectFolderDiscoveryStatus.failed,
+                      ),
+                      () =>
+                          result.status ==
+                              ProjectFolderDiscoveryStatus.unsupported
+                          ? 0
+                          : (result.status ==
+                                    ProjectFolderDiscoveryStatus.failed
+                                ? 1
+                                : 2),
+                    ) ==
+                    0)
                   _Notice(
                     key: const Key('adopt-folder-unsupported'),
                     icon: Icons.info_outline,
                     message: l10n.adopt_folder_unsupported,
                   )
-                else if (result.status == ProjectFolderDiscoveryStatus.failed)
+                else if (_apfInt(
+                      () => rust_apf.apfStatusBranchCode(
+                        eqUnsupported:
+                            result.status ==
+                            ProjectFolderDiscoveryStatus.unsupported,
+                        eqFailed:
+                            result.status ==
+                            ProjectFolderDiscoveryStatus.failed,
+                      ),
+                      () =>
+                          result.status ==
+                              ProjectFolderDiscoveryStatus.unsupported
+                          ? 0
+                          : (result.status ==
+                                    ProjectFolderDiscoveryStatus.failed
+                                ? 1
+                                : 2),
+                    ) ==
+                    1)
                   _Notice(
                     key: const Key('adopt-folder-failed'),
                     icon: Icons.cloud_off_outlined,
-                    message: l10n.adopt_folder_failed('${result.error ?? ''}'),
+                    message: l10n.adopt_folder_failed(
+                      _apfBool(
+                            () => rust_apf.apfErrorFallback(
+                              errorPresent: result.error != null,
+                            ),
+                            () => result.error == null,
+                          )
+                          ? ''
+                          : '${result.error!}',
+                    ),
                   )
                 else ...[
                   Text(
-                    l10n.adopt_folder_description(result.root ?? ''),
+                    l10n.adopt_folder_description(
+                      _apfBool(
+                            () => rust_apf.apfRootFallback(
+                              rootPresent: result.root != null,
+                            ),
+                            () => result.root == null,
+                          )
+                          ? ''
+                          : result.root!,
+                    ),
                     style: tokens.typography.body.copyWith(color: tokens.muted),
                   ),
                   const SizedBox(height: HermesSpacing.md),
-                  if (result.unregistered.isEmpty)
+                  if (_apfBool(
+                    () => rust_apf.apfNoneNotice(
+                      unregisteredCount: result.unregistered.length,
+                    ),
+                    () => result.unregistered.isEmpty,
+                  ))
                     _Notice(
                       key: const Key('adopt-folder-none'),
                       icon: Icons.check_circle_outline,
@@ -247,47 +408,75 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
                   for (final folder in result.folders)
                     _FolderTile(
                       folder: folder,
-                      enabled: !_adopting && !folder.registered,
+                      enabled: _apfBool(
+                        () => rust_apf.apfTileEnabled(
+                          adopting: _adopting,
+                          registered: folder.registered,
+                        ),
+                        () => !_adopting && !folder.registered,
+                      ),
                       onTap: () => unawaited(
                         _adopt(name: folder.name, path: folder.path),
                       ),
                     ),
                 ],
-                const SizedBox(height: HermesSpacing.lg),
-                const Divider(),
-                const SizedBox(height: HermesSpacing.sm),
-                TextField(
-                  key: const Key('adopt-folder-path'),
-                  controller: _pathController,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    labelText: l10n.adopt_folder_manual_label,
-                    errorText: _pathIssue,
-                    prefixIcon: const Icon(Icons.folder_outlined),
+                if (_apfBool(
+                  () => rust_apf.apfManualFormShown(
+                    loading: _loading,
+                    resultPresent: true,
                   ),
-                ),
-                const SizedBox(height: HermesSpacing.sm),
-                TextField(
-                  key: const Key('adopt-folder-name'),
-                  controller: _nameController,
-                  maxLength: 80,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    labelText: l10n.adopt_folder_name_label,
+                  () => !_loading,
+                )) ...[
+                  const SizedBox(height: HermesSpacing.lg),
+                  const Divider(),
+                  const SizedBox(height: HermesSpacing.sm),
+                  TextField(
+                    key: const Key('adopt-folder-path'),
+                    controller: _pathController,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: l10n.adopt_folder_manual_label,
+                      errorText: _pathIssue,
+                      prefixIcon: const Icon(Icons.folder_outlined),
+                    ),
                   ),
-                ),
-                const SizedBox(height: HermesSpacing.sm),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: FilledButton(
-                    key: const Key('adopt-folder-submit'),
-                    onPressed: _adopting ? null : _adoptManual,
-                    child: Text(l10n.adopt_folder_add),
+                  const SizedBox(height: HermesSpacing.sm),
+                  TextField(
+                    key: const Key('adopt-folder-name'),
+                    controller: _nameController,
+                    maxLength: _apfInt(
+                      () => rust_apf.apfNameMaxLength(),
+                      () => 80,
+                    ),
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      labelText: l10n.adopt_folder_name_label,
+                    ),
                   ),
-                ),
+                  const SizedBox(height: HermesSpacing.sm),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton(
+                      key: const Key('adopt-folder-submit'),
+                      onPressed:
+                          _apfBool(
+                            () =>
+                                rust_apf.apfSubmitEnabled(adopting: _adopting),
+                            () => !_adopting,
+                          )
+                          ? _adoptManual
+                          : null,
+                      child: Text(l10n.adopt_folder_add),
+                    ),
+                  ),
+                ],
               ],
-              if (_failure != null) ...[
+              if (_apfBool(
+                () =>
+                    rust_apf.apfFailureShown(failurePresent: _failure != null),
+                () => _failure != null,
+              )) ...[
                 const SizedBox(height: HermesSpacing.md),
                 _Notice(
                   key: const Key('adopt-folder-error'),
@@ -320,16 +509,38 @@ class _FolderTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: HermesSpacing.sm),
       child: HermesCard(
-        onTap: enabled ? onTap : null,
+        onTap:
+            _apfInt(
+                  () => rust_apf.apfTileTapCode(enabled: enabled),
+                  () => enabled ? 1 : 0,
+                ) ==
+                1
+            ? onTap
+            : null,
         padding: const EdgeInsets.all(HermesSpacing.md),
         child: Row(
           children: [
             Icon(
-              folder.registered
+              _apfInt(
+                        () => rust_apf.apfTileIconCode(
+                          registered: folder.registered,
+                        ),
+                        () => folder.registered ? 0 : 1,
+                      ) ==
+                      0
                   ? Icons.folder_special_outlined
                   : Icons.drive_folder_upload_outlined,
               size: 20,
-              color: folder.registered ? tokens.muted : tokens.onSurface,
+              color:
+                  _apfInt(
+                        () => rust_apf.apfTileIconColorCode(
+                          registered: folder.registered,
+                        ),
+                        () => folder.registered ? 0 : 1,
+                      ) ==
+                      0
+                  ? tokens.muted
+                  : tokens.onSurface,
             ),
             const SizedBox(width: HermesSpacing.md),
             Expanded(
@@ -341,16 +552,37 @@ class _FolderTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: tokens.typography.body.copyWith(
-                      color: folder.registered
+                      color:
+                          _apfInt(
+                                () => rust_apf.apfTileNameColorCode(
+                                  registered: folder.registered,
+                                ),
+                                () => folder.registered ? 0 : 1,
+                              ) ==
+                              0
                           ? tokens.muted
                           : tokens.onSurface,
                     ),
                   ),
                   const SizedBox(height: HermesSpacing.xs),
                   Text(
-                    folder.registered
+                    _apfInt(
+                              () => rust_apf.apfTileSubtitleCode(
+                                registered: folder.registered,
+                              ),
+                              () => folder.registered ? 0 : 1,
+                            ) ==
+                            0
                         ? context.l10n.adopt_folder_registered(
-                            folder.registeredProjectName ?? folder.name,
+                            _apfBool(
+                                  () => rust_apf.apfSubtitleNameFallback(
+                                    namePresent:
+                                        folder.registeredProjectName != null,
+                                  ),
+                                  () => folder.registeredProjectName == null,
+                                )
+                                ? folder.name
+                                : folder.registeredProjectName!,
                           )
                         : folder.path,
                     maxLines: 1,

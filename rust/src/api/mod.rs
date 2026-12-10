@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod adopt_project_folder_sheet;
 pub mod adaptive_platform;
 pub mod ai_search_rewrite;
 pub mod android_prompt;
