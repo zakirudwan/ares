@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -158,7 +159,9 @@ void main() {
     expect(calls.where((call) => call['method'] == 'prompt.submit'), isEmpty);
     await tester.tap(find.byKey(const ValueKey('ng-composer-field')));
     await tester.pump();
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    debugDefaultTargetPlatformOverride = null;
     await tester.pump();
     await tester.pump();
     expect(
@@ -194,7 +197,9 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('ng-composer-field')));
     await tester.pump();
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    debugDefaultTargetPlatformOverride = null;
     await tester.pump();
     expect(calls.where((call) => call['method'] == 'prompt.submit'), isEmpty);
     expect(chat.localQueuePaused, isFalse);
