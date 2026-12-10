@@ -58,6 +58,7 @@ pub mod context_status;
 pub mod conversation_wake;
 pub mod cron_prompt;
 pub mod cron_schedule;
+pub mod cron_screen;
 pub mod dashboard_api;
 pub mod deeplink;
 pub mod delegated_labels;
