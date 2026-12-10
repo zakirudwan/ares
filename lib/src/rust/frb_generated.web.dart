@@ -154,6 +154,7 @@ import 'api/media.dart';
 import 'api/media_artifact_card.dart';
 import 'api/memory_fact.dart';
 import 'api/memory_graph.dart';
+import 'api/memory_screen.dart';
 import 'api/mermaid.dart';
 import 'api/message_content.dart';
 import 'api/mobile_connector_card.dart';

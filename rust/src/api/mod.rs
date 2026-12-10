@@ -264,3 +264,4 @@ pub mod auxiliary_models;
 pub mod mobile_connector_card;
 pub mod workspace_workers_screen;
 pub mod projects_root_settings_card;
+pub mod memory_screen;

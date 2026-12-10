@@ -6,6 +6,35 @@ import '../models/memory_fact.dart';
 import '../services/connection_manager.dart';
 import '../services/memory_repository.dart';
 
+import '../../src/rust/api/memory_screen.dart' as rust_mscr;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _mscrBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteMscr();
+    return f();
+  }
+}
+
+int _mscrInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteMscr();
+    return f();
+  }
+}
+
+bool _mscrInit = false;
+void _noteMscr() {
+  if (!_mscrInit) {
+    _mscrInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Saved built-in memory facts for the connected Hermes profile, not settings.
 class MemoryScreen extends StatefulWidget {
   final SavedConnection connection;
@@ -42,8 +71,15 @@ class _MemoryScreenState extends State<MemoryScreen> {
   @override
   void didUpdateWidget(covariant MemoryScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.connection != widget.connection ||
-        oldWidget.testHttpClient != widget.testHttpClient) {
+    if (_mscrBool(
+      () => rust_mscr.mscrRebind(
+        connectionNeq: oldWidget.connection != widget.connection,
+        clientNeq: oldWidget.testHttpClient != widget.testHttpClient,
+      ),
+      () =>
+          oldWidget.connection != widget.connection ||
+          oldWidget.testHttpClient != widget.testHttpClient,
+    )) {
       _generation++;
       _loadFlight = null;
       _repository?.close();
@@ -62,16 +98,34 @@ class _MemoryScreenState extends State<MemoryScreen> {
 
   Future<void> _loadMemory() {
     final inFlight = _loadFlight;
-    if (inFlight != null) return inFlight;
+    if (_mscrBool(
+      () => rust_mscr.mscrLoadBlocked(inFlightPresent: inFlight != null),
+      () => inFlight != null,
+    )) {
+      return inFlight!;
+    }
     final future = _readMemory(++_generation);
     _loadFlight = future;
     future.whenComplete(() {
-      if (identical(_loadFlight, future)) _loadFlight = null;
+      if (_mscrBool(
+        () => rust_mscr.mscrClearLoadFlight(
+          identical: identical(_loadFlight, future),
+        ),
+        () => identical(_loadFlight, future),
+      )) {
+        _loadFlight = null;
+      }
     }).ignore();
     return future;
   }
 
-  bool _owns(int generation) => mounted && generation == _generation;
+  bool _owns(int generation) => _mscrBool(
+    () => rust_mscr.mscrOwns(
+      mounted: mounted,
+      generationCurrent: generation == _generation,
+    ),
+    () => mounted && generation == _generation,
+  );
 
   Future<void> _readMemory(int generation) async {
     setState(() {
@@ -94,10 +148,17 @@ class _MemoryScreenState extends State<MemoryScreen> {
       if (!_owns(generation)) return;
       setState(() {
         _hasError = true;
-        _unavailable =
-            error is FormatException ||
-            (error is DashboardHttpException &&
-                const [404, 405, 501].contains(error.statusCode));
+        _unavailable = _mscrBool(
+          () => rust_mscr.mscrUnavailable(
+            isFormat: error is FormatException,
+            isDashboard: error is DashboardHttpException,
+            statusCode: error is DashboardHttpException ? error.statusCode : -1,
+          ),
+          () =>
+              error is FormatException ||
+              (error is DashboardHttpException &&
+                  const [404, 405, 501].contains(error.statusCode)),
+        );
         _loading = false;
       });
     }
@@ -119,7 +180,17 @@ class _MemoryScreenState extends State<MemoryScreen> {
             children: [
               Text(context.l10n.memory),
               Text(
-                widget.connection.gatewayProfile ?? widget.connection.label,
+                _mscrInt(
+                          () => rust_mscr.mscrTitleCode(
+                            gatewayProfilePresent:
+                                widget.connection.gatewayProfile != null,
+                          ),
+                          () =>
+                              widget.connection.gatewayProfile != null ? 0 : 1,
+                        ) ==
+                        0
+                    ? widget.connection.gatewayProfile!
+                    : widget.connection.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall,
@@ -130,7 +201,13 @@ class _MemoryScreenState extends State<MemoryScreen> {
             IconButton(
               tooltip: context.l10n.refresh,
               icon: const Icon(Icons.refresh),
-              onPressed: _loading ? null : _loadMemory,
+              onPressed:
+                  _mscrBool(
+                    () => rust_mscr.mscrRefreshEnabled(loading: _loading),
+                    () => !_loading,
+                  )
+                  ? _loadMemory
+                  : null,
             ),
           ],
           bottom: TabBar(
@@ -148,10 +225,14 @@ class _MemoryScreenState extends State<MemoryScreen> {
   }
 
   Widget _buildBody(BuildContext context) {
-    if (_loading) {
+    final bodyCode = _mscrInt(
+      () => rust_mscr.mscrBodyCode(loading: _loading, hasError: _hasError),
+      () => _loading ? 0 : (_hasError ? 1 : 2),
+    );
+    if (bodyCode == 0) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_hasError) {
+    if (bodyCode == 1) {
       return ListView(
         padding: const EdgeInsets.all(32),
         children: [
@@ -167,7 +248,13 @@ class _MemoryScreenState extends State<MemoryScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            _unavailable
+            _mscrInt(
+                      () => rust_mscr.mscrErrorTextCode(
+                        unavailable: _unavailable,
+                      ),
+                      () => _unavailable ? 0 : 1,
+                    ) ==
+                    0
                 ? context.l10n.memory_unavailable
                 : context.l10n.memory_load_error,
           ),
@@ -185,16 +272,30 @@ class _MemoryScreenState extends State<MemoryScreen> {
   }
 
   Widget _buildFacts(BuildContext context, MemoryFactSource source) {
-    final facts = _facts.where((fact) => fact.source == source).toList();
+    final facts = _facts
+        .where(
+          (fact) => _mscrBool(
+            () => rust_mscr.mscrSourceMatches(equal: fact.source == source),
+            () => fact.source == source,
+          ),
+        )
+        .toList();
     return RefreshIndicator(
       onRefresh: _loadMemory,
       child: ListView.builder(
         key: PageStorageKey(source),
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
-        itemCount: facts.length + 2,
+        itemCount: _mscrInt(
+          () => rust_mscr.mscrItemCount(factsLen: facts.length),
+          () => facts.length + 2,
+        ),
         itemBuilder: (context, index) {
-          if (index == 0) {
+          final itemKind = _mscrInt(
+            () => rust_mscr.mscrItemKind(index: index, factsLen: facts.length),
+            () => index == 0 ? 0 : (index == facts.length + 1 ? 2 : 1),
+          );
+          if (itemKind == 0) {
             return Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: Column(
@@ -215,8 +316,13 @@ class _MemoryScreenState extends State<MemoryScreen> {
               ),
             );
           }
-          if (index == facts.length + 1) {
-            if (facts.isNotEmpty) return const SizedBox.shrink();
+          if (itemKind == 2) {
+            if (_mscrBool(
+              () => rust_mscr.mscrFooterShrink(factsNotEmpty: facts.isNotEmpty),
+              () => facts.isNotEmpty,
+            )) {
+              return const SizedBox.shrink();
+            }
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 32),
               child: Column(
@@ -238,7 +344,11 @@ class _MemoryScreenState extends State<MemoryScreen> {
               ),
             );
           }
-          final fact = facts[index - 1];
+          final fact =
+              facts[_mscrInt(
+                () => rust_mscr.mscrFactIndex(index: index),
+                () => index - 1,
+              )];
           return _MemoryFactCard(
             key: ValueKey('$_generation:${fact.id}'),
             fact: fact,
@@ -270,20 +380,35 @@ class _MemoryFactCardState extends State<_MemoryFactCard> {
   bool _failed = false;
 
   Future<void> _loadFullFact() async {
-    if (_loading) return;
+    if (_mscrBool(
+      () => rust_mscr.mscrCardLoadBlocked(loading: _loading),
+      () => _loading,
+    )) {
+      return;
+    }
     setState(() {
       _loading = true;
       _failed = false;
     });
     try {
       final content = await widget.repository.loadFullFact(widget.fact);
-      if (!mounted) return;
+      if (!_mscrBool(
+        () => rust_mscr.mscrCardContinueAfterLoad(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       setState(() {
         _fullContent = content;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!_mscrBool(
+        () => rust_mscr.mscrCardContinueAfterError(mounted: mounted),
+        () => mounted,
+      )) {
+        return;
+      }
       setState(() {
         _failed = true;
         _loading = false;
@@ -300,20 +425,65 @@ class _MemoryFactCardState extends State<_MemoryFactCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SelectableText(_fullContent ?? widget.fact.content),
-            if (widget.fact.mayBeTruncated && _fullContent == null) ...[
+            SelectableText(
+              _mscrInt(
+                        () => rust_mscr.mscrContentCode(
+                          fullPresent: _fullContent != null,
+                        ),
+                        () => _fullContent != null ? 0 : 1,
+                      ) ==
+                      0
+                  ? _fullContent!
+                  : widget.fact.content,
+            ),
+            if (_mscrBool(
+              () => rust_mscr.mscrTruncatedVisible(
+                mayBeTruncated: widget.fact.mayBeTruncated,
+                fullPresent: _fullContent != null,
+              ),
+              () => widget.fact.mayBeTruncated && _fullContent == null,
+            )) ...[
               const SizedBox(height: 8),
               Text(
                 context.l10n.preview_truncated,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-              if (!widget.fact.hasStableIdentity)
+              if (_mscrBool(
+                () => rust_mscr.mscrStableHintVisible(
+                  hasStableIdentity: widget.fact.hasStableIdentity,
+                ),
+                () => !widget.fact.hasStableIdentity,
+              ))
                 Text(context.l10n.memory_full_fact_requires_update)
-              else ...[
-                if (_failed) Text(context.l10n.memory_fact_detail_error),
-                if (_loading)
+              else if (_mscrBool(
+                () => rust_mscr.mscrDetailControlsVisible(
+                  hasStableIdentity: widget.fact.hasStableIdentity,
+                ),
+                () => widget.fact.hasStableIdentity,
+              )) ...[
+                if (_mscrBool(
+                  () => rust_mscr.mscrFailedVisible(
+                    hasStableIdentity: widget.fact.hasStableIdentity,
+                    failed: _failed,
+                  ),
+                  () => widget.fact.hasStableIdentity && _failed,
+                ))
+                  Text(context.l10n.memory_fact_detail_error),
+                if (_mscrBool(
+                  () => rust_mscr.mscrDetailLoadingVisible(
+                    hasStableIdentity: widget.fact.hasStableIdentity,
+                    loading: _loading,
+                  ),
+                  () => widget.fact.hasStableIdentity && _loading,
+                ))
                   const LinearProgressIndicator()
-                else
+                else if (_mscrBool(
+                  () => rust_mscr.mscrReadButtonVisible(
+                    hasStableIdentity: widget.fact.hasStableIdentity,
+                    loading: _loading,
+                  ),
+                  () => widget.fact.hasStableIdentity && !_loading,
+                ))
                   TextButton(
                     onPressed: _loadFullFact,
                     child: Text(context.l10n.memory_read_full_fact),
