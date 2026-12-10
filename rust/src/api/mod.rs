@@ -7,6 +7,7 @@ pub mod approval;
 pub mod archive_approval;
 pub mod artifact_library;
 pub mod asset_projection;
+pub mod assets_screen;
 pub mod attachment;
 pub mod attachment_document;
 pub mod audio_refs;
