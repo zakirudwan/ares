@@ -144,6 +144,7 @@ import 'api/notify.dart';
 import 'api/oauth_cue.dart';
 import 'api/oauth_url.dart';
 import 'api/overview.dart';
+import 'api/parallel_workspace.dart';
 import 'api/persisted_cron.dart';
 import 'api/pins.dart';
 import 'api/popout.dart';

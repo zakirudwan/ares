@@ -16,6 +16,34 @@ import 'workspace_pane.dart';
 import 'workspace_picker.dart';
 import 'workspace_popout.dart';
 import 'workspace_registry.dart';
+import '../../src/rust/api/parallel_workspace.dart' as rust_pw;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _pwInitStarted = false;
+void _noteRustPwFailure() {
+  if (!_pwInitStarted) {
+    _pwInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _pwBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustPwFailure();
+    return fallback();
+  }
+}
+
+int _pwCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustPwFailure();
+    return fallback();
+  }
+}
 
 class ParallelWorkspace extends StatefulWidget {
   ParallelWorkspace({
@@ -157,7 +185,14 @@ class _WorkspaceState extends State<ParallelWorkspace> {
       setState(() {
         _roster = {
           for (final row in rows)
-            if (!row.isLocalDraft && !row.archived && row.id.isNotEmpty)
+            if (_pwBool(
+              () => rust_pw.pwRosterAccept(
+                isLocalDraft: row.isLocalDraft,
+                archived: row.archived,
+                idNonempty: row.id.isNotEmpty,
+              ),
+              () => !row.isLocalDraft && !row.archived && row.id.isNotEmpty,
+            ))
               row.id: row,
         };
         _failed = false;
@@ -174,7 +209,12 @@ class _WorkspaceState extends State<ParallelWorkspace> {
   }
 
   void _refresh() {
-    if (_loading) return;
+    if (!_pwBool(
+      () => rust_pw.pwRefreshAllowed(loading: _loading),
+      () => !_loading,
+    )) {
+      return;
+    }
     setState(() => _loading = true);
     unawaited(_load());
   }
@@ -183,7 +223,15 @@ class _WorkspaceState extends State<ParallelWorkspace> {
     context,
   )?.showSnackBar(SnackBar(content: Text(text)));
   void _edit(VoidCallback apply) {
-    if (!_current || _prefs == null) return;
+    if (!_pwBool(
+      () => rust_pw.pwEditAllowed(
+        current: _current,
+        prefsPresent: _prefs != null,
+      ),
+      () => _current && _prefs != null,
+    )) {
+      return;
+    }
     setState(() {
       apply();
       _versions.removeWhere((pane, _) => !_layout.tabs.contains(pane));
@@ -242,7 +290,16 @@ class _WorkspaceState extends State<ParallelWorkspace> {
 
   /// `/resume` from a pane: the picked chat opens as a pane here.
   Future<void> _openSession(Session session) async {
-    if (!_current || session.id.isEmpty || session.isLocalDraft) return;
+    if (!_pwBool(
+      () => rust_pw.pwOpenSessionAllowed(
+        current: _current,
+        idNonempty: session.id.isNotEmpty,
+        isLocalDraft: session.isLocalDraft,
+      ),
+      () => _current && session.id.isNotEmpty && !session.isLocalDraft,
+    )) {
+      return;
+    }
     // The pick may be outside the live roster this pane was chosen from.
     _roster = {..._roster, session.id: session};
     _open(chatPane(session.id));
@@ -330,11 +387,14 @@ class _WorkspaceState extends State<ParallelWorkspace> {
         _edit(() => _layout.stacked = !_layout.stacked);
       case _Command.ratio:
         _edit(
-          () => _layout.percent = switch (_layout.percent) {
-            50 => 60,
-            60 => 40,
-            _ => 50,
-          },
+          () => _layout.percent = _pwCode(
+            () => rust_pw.pwRatioNext(percent: _layout.percent),
+            () => switch (_layout.percent) {
+              50 => 60,
+              60 => 40,
+              _ => 50,
+            },
+          ),
         );
       case _Command.focus:
         setState(() => _focus = true);
@@ -666,14 +726,34 @@ class _WorkspaceState extends State<ParallelWorkspace> {
         (vertical ? box.maxHeight : box.maxWidth) *
         (_layout.percent <= 50 ? _layout.percent : 100 - _layout.percent) /
         100;
-    final both =
-        !_focus &&
-        s != null &&
-        (vertical ? minSide >= 340 && box.maxWidth >= 360 : minSide >= 440);
+    final both = _pwBool(
+      () => rust_pw.pwBothPanes(
+        focus: _focus,
+        hasSecondary: s != null,
+        vertical: vertical,
+        minSide: minSide.floor(),
+        width: box.maxWidth.floor(),
+      ),
+      () =>
+          !_focus &&
+          s != null &&
+          (vertical ? minSide >= 340 && box.maxWidth >= 360 : minSide >= 440),
+    );
     // The keyboard can squeeze a stacked pair down to one pane. The pane
     // being typed in stays the one shown, or its field would lose focus
     // (and the keyboard close) the moment the keyboard opened.
-    final shown = !both && typing && s != null && _lastTouched == s ? s : p;
+    final shown =
+        _pwBool(
+          () => rust_pw.pwShownSecondary(
+            both: both,
+            typing: typing,
+            hasSecondary: s != null,
+            lastTouchedSecondary: _lastTouched == s,
+          ),
+          () => !both && typing && s != null && _lastTouched == s,
+        )
+        ? s
+        : p;
     final first =
         (vertical ? box.maxHeight : box.maxWidth) * _layout.percent / 100;
     return Stack(

@@ -139,6 +139,7 @@ pub mod notify;
 pub mod oauth_cue;
 pub mod oauth_url;
 pub mod overview;
+pub mod parallel_workspace;
 pub mod persisted_cron;
 pub mod pins;
 pub mod popout;
