@@ -183,6 +183,7 @@ import 'api/profile_memory.dart';
 import 'api/profile_store.dart';
 import 'api/project_detail.dart';
 import 'api/project_record.dart';
+import 'api/project_settings_view.dart';
 import 'api/projects_pane.dart';
 import 'api/projects_readaloud.dart';
 import 'api/projects_root.dart';

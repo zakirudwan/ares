@@ -175,6 +175,7 @@ pub mod profile_memory;
 pub mod profile_store;
 pub mod project_detail;
 pub mod project_record;
+pub mod project_settings_view;
 pub mod projects_pane;
 pub mod terminal_page;
 pub mod projects_readaloud;
