@@ -182,8 +182,9 @@ class _TerminalPageState extends State<TerminalPage> {
         attempted: _cliAttempted,
       ),
       () => mounted && launch != null && !_cliAttempted,
-    ))
+    )) {
       return;
+    }
     _cliAttempted = true;
     unawaited(run(() => _startGateway(command: launch!.command)));
   }
@@ -237,8 +238,9 @@ class _TerminalPageState extends State<TerminalPage> {
     if (!_tpBool(
       () => rust_tp.tpRunAllowed(busy: busy, current: current),
       () => !busy && current,
-    ))
+    )) {
       return;
+    }
     setState(() {
       busy = true;
       message = null;
@@ -272,8 +274,9 @@ class _TerminalPageState extends State<TerminalPage> {
     if (_tpBool(
       () => rust_tp.tpTabLimit(count: tabs.length),
       () => tabs.length >= 12,
-    ))
+    )) {
       throw StateError('Tab limit');
+    }
     final tab = _Tab(label, source, process: process);
     tab.emulator.onOutput = (s) {
       if (!_tpBool(
@@ -283,8 +286,9 @@ class _TerminalPageState extends State<TerminalPage> {
           processPresent: process != null,
         ),
         () => tab.live && !tab.feeding && process == null,
-      ))
+      )) {
         return;
+      }
       try {
         check(tab);
         tab.device?.write(s);
@@ -300,8 +304,9 @@ class _TerminalPageState extends State<TerminalPage> {
           processPresent: process != null,
         ),
         () => tab.live && process == null,
-      ))
+      )) {
         return;
+      }
       try {
         check(tab);
         tab.device?.resize(cols, rows);
@@ -325,8 +330,9 @@ class _TerminalPageState extends State<TerminalPage> {
       () =>
           rust_tp.tpRemoveAllowed(mounted: mounted, contains: tabs.contains(t)),
       () => mounted && tabs.contains(t),
-    ))
+    )) {
       return;
+    }
     setState(() {
       tabs.remove(t);
       if (active == t) active = tabs.lastOrNull;

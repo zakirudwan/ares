@@ -297,6 +297,7 @@ class _ProjectsPaneState extends State<ProjectsPane>
             specValue.idea.isNotEmpty &&
             created.description != specValue.idea,
       )) {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -337,6 +338,7 @@ class _ProjectsPaneState extends State<ProjectsPane>
     )) {
       return;
     }
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
