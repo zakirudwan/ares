@@ -173,6 +173,7 @@ pub mod shortcuts;
 pub mod slash;
 pub mod slash_catalog;
 pub mod slash_exec;
+pub mod gpt_live;
 pub mod remote_host_ops;
 pub mod slash_highlight;
 pub mod slash_voice;
