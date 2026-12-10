@@ -223,6 +223,7 @@ import 'api/scope_keys.dart';
 import 'api/screen_pane.dart';
 import 'api/seen_chats.dart';
 import 'api/sensitive_preview.dart';
+import 'api/server_profile_sheet.dart';
 import 'api/session.dart';
 import 'api/session_control.dart';
 import 'api/session_dock.dart';
