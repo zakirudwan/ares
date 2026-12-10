@@ -135,6 +135,7 @@ import 'api/main_page.dart';
 import 'api/managed_ssh.dart';
 import 'api/media.dart';
 import 'api/memory_fact.dart';
+import 'api/memory_graph.dart';
 import 'api/mermaid.dart';
 import 'api/message_content.dart';
 import 'api/model_admin.dart';

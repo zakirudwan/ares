@@ -7,6 +7,43 @@ import '../l10n/workspace_strings.dart';
 
 import '../services/connection_manager.dart';
 import '../services/remote_workspace.dart';
+import '../../src/rust/api/memory_graph.dart' as rust_mg;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _mgBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteMg();
+    return f();
+  }
+}
+
+int _mgInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteMg();
+    return f();
+  }
+}
+
+double _mgDouble(double Function() c, double Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteMg();
+    return f();
+  }
+}
+
+bool _mgInit = false;
+void _noteMg() {
+  if (!_mgInit) {
+    _mgInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Timeline of learned skills and memories, with edits on the bound profile.
 class MemoryGraphScreen extends StatefulWidget {
@@ -65,7 +102,15 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
 
   Future<WorkspaceTarget> _bound() async {
     final current = _target;
-    if (current != null && current.isCurrent) return current;
+    if (_mgBool(
+      () => rust_mg.mgBoundReuse(
+        hasTarget: current != null,
+        isCurrent: current?.isCurrent ?? false,
+      ),
+      () => current != null && current.isCurrent,
+    )) {
+      return current!;
+    }
     _pane?.close();
     final pane = _pane = widget.owner.pane();
     final target = await pane.bind(widget.route);
@@ -101,18 +146,47 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
       for (final node in graph.nodes)
         if (node.timestamp != null) node.timestamp!,
     ];
-    final min = stamps.isEmpty ? 0 : stamps.reduce((a, b) => a < b ? a : b);
-    final max = stamps.isEmpty ? 0 : stamps.reduce((a, b) => a > b ? a : b);
-    final cutoff = min + ((max - min) * _layout.playback / 1000).round();
+    final min = _mgInt(
+      () => rust_mg.mgStampBound(
+        empty: stamps.isEmpty,
+        extreme: stamps.isEmpty ? 0 : stamps.reduce((a, b) => a < b ? a : b),
+      ),
+      () => stamps.isEmpty ? 0 : stamps.reduce((a, b) => a < b ? a : b),
+    );
+    final max = _mgInt(
+      () => rust_mg.mgStampBound(
+        empty: stamps.isEmpty,
+        extreme: stamps.isEmpty ? 0 : stamps.reduce((a, b) => a > b ? a : b),
+      ),
+      () => stamps.isEmpty ? 0 : stamps.reduce((a, b) => a > b ? a : b),
+    );
+    final cutoff = _mgInt(
+      () => rust_mg.mgCutoff(min: min, max: max, playback: _layout.playback),
+      () => min + ((max - min) * _layout.playback / 1000).round(),
+    );
     final query = _filter.text.trim().toLowerCase();
     return [
       for (final node in graph.nodes)
-        if ((_layout.kind == 'all' || node.kind == _layout.kind) &&
-            (!_layout.pinnedOnly || node.pinned) &&
-            (node.timestamp == null || node.timestamp! <= cutoff) &&
-            (query.isEmpty ||
-                node.label.toLowerCase().contains(query) ||
-                node.category.toLowerCase().contains(query)))
+        if (_mgBool(
+          () => rust_mg.mgNodeVisible(
+            layoutAll: _layout.kind == 'all',
+            kindEq: node.kind == _layout.kind,
+            pinnedOnly: _layout.pinnedOnly,
+            nodePinned: node.pinned,
+            hasTs: node.timestamp != null,
+            tsLeCutoff: node.timestamp != null && node.timestamp! <= cutoff,
+            queryEmpty: query.isEmpty,
+            labelMatch: node.label.toLowerCase().contains(query),
+            categoryMatch: node.category.toLowerCase().contains(query),
+          ),
+          () =>
+              (_layout.kind == 'all' || node.kind == _layout.kind) &&
+              (!_layout.pinnedOnly || node.pinned) &&
+              (node.timestamp == null || node.timestamp! <= cutoff) &&
+              (query.isEmpty ||
+                  node.label.toLowerCase().contains(query) ||
+                  node.category.toLowerCase().contains(query)),
+        ))
           node,
     ];
   }
@@ -127,14 +201,23 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
   void _playTimeline() {
     _play?.cancel();
     _play = Timer.periodic(const Duration(milliseconds: 200), (timer) {
-      if (!mounted || _layout.playback >= 1000) {
+      if (_mgBool(
+        () => rust_mg.mgPlayTickCancel(
+          mounted: mounted,
+          playback: _layout.playback,
+        ),
+        () => !mounted || _layout.playback >= 1000,
+      )) {
         timer.cancel();
         return;
       }
       _setLayout(
         MemoryLayout(
           zoom: _layout.zoom,
-          playback: (_layout.playback + 50).clamp(0, 1000),
+          playback: _mgInt(
+            () => rust_mg.mgPlaybackNext(playback: _layout.playback),
+            () => (_layout.playback + 50).clamp(0, 1000),
+          ),
           kind: _layout.kind,
           pinnedOnly: _layout.pinnedOnly,
         ),
@@ -144,15 +227,33 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
 
   Future<void> _edit(MemoryGraphNode node) async {
     final target = _target;
-    if (target == null) return;
+    if (_mgInt(
+          () => rust_mg.mgPresentCode(has: target != null),
+          () => target != null ? 1 : 0,
+        ) ==
+        0) {
+      return;
+    }
     final MemoryNodeDetail detail;
     try {
-      detail = await target.memoryNode(node.id);
+      detail = await target!.memoryNode(node.id);
     } on WorkspaceException catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (_mgInt(
+            () => rust_mg.mgErrorCode(isWorkspace: true, isFormat: false),
+            () => 0,
+          ) ==
+          0) {
+        if (mounted) setState(() => _error = error);
+      }
       return;
     } on FormatException catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (_mgInt(
+            () => rust_mg.mgErrorCode(isWorkspace: false, isFormat: true),
+            () => 1,
+          ) ==
+          1) {
+        if (mounted) setState(() => _error = error);
+      }
       return;
     }
     if (!mounted) return;
@@ -187,7 +288,12 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
     );
     final content = controller.text;
     controller.dispose();
-    if (save != true || !mounted) return;
+    if (!_mgBool(
+      () => rust_mg.mgEditProceed(saveTrue: save == true, mounted: mounted),
+      () => save == true && mounted,
+    )) {
+      return;
+    }
     await _guard(() async {
       await (await _bound()).saveMemoryNode(node.id, content);
       await _open();
@@ -195,7 +301,18 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
   }
 
   Future<void> _remove(MemoryGraphNode node) async {
-    final verb = node.kind == 'skill'
+    final kindCode = _mgInt(
+      () => rust_mg.mgKindCode(
+        isSkill: node.kind == 'skill',
+        isMemory: node.kind == 'memory',
+      ),
+      () => node.kind == 'skill'
+          ? 0
+          : node.kind == 'memory'
+          ? 1
+          : 2,
+    );
+    final verb = kindCode == 0
         ? context.sharedL10n.release_core_memory_graph_screen_archive_skill
         : context.sharedL10n.release_core_memory_graph_screen_delete_memory;
     final agreed = await showDialog<bool>(
@@ -203,7 +320,7 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
       builder: (context) => AlertDialog(
         title: Text(verb),
         content: Text(
-          node.kind == 'skill'
+          kindCode == 0
               ? context.sharedL10n
                     .release_core_memory_graph_screen_archive_on_it_can_be_restored_on_the(
                       (node.label).toString(),
@@ -227,7 +344,12 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
         ],
       ),
     );
-    if (agreed != true) return;
+    if (!_mgBool(
+      () => rust_mg.mgRemoveProceed(agreedTrue: agreed == true),
+      () => agreed == true,
+    )) {
+      return;
+    }
     await _guard(() async {
       await (await _bound()).removeMemoryNode(node.id);
       await _open();
@@ -243,7 +365,16 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
       _providerValues.clear();
       for (final field in config.fields) {
         _providerValues[field.key] = TextEditingController(
-          text: field.kind == 'secret' ? '' : field.value,
+          text:
+              _mgInt(
+                    () => rust_mg.mgProviderInitialCode(
+                      isSecret: field.kind == 'secret',
+                    ),
+                    () => field.kind == 'secret' ? 0 : 1,
+                  ) ==
+                  0
+              ? ''
+              : field.value,
         );
       }
       _provider = config;
@@ -256,14 +387,21 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
     final values = <String, String>{};
     for (final field in config.fields) {
       final text = _providerValues[field.key]?.text ?? '';
-      if (field.kind == 'secret') {
-        if (text.isNotEmpty) values[field.key] = text;
-        continue;
-      }
       // Unchanged fields stay stored. A blank must not clear, falsify or
       // default a value the user did not replace.
-      if (text == field.value || text.isEmpty) continue;
-      values[field.key] = text;
+      if (_mgInt(
+            () => rust_mg.mgProviderSaveCode(
+              isSecret: field.kind == 'secret',
+              textEmpty: text.isEmpty,
+              textEqValue: text == field.value,
+            ),
+            () => field.kind == 'secret'
+                ? (text.isNotEmpty ? 1 : 0)
+                : (text == field.value || text.isEmpty ? 0 : 1),
+          ) ==
+          1) {
+        values[field.key] = text;
+      }
     }
     await _guard(() async {
       await (await _bound()).saveMemoryProvider(config.name, values);
@@ -278,9 +416,21 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
     try {
       await action();
     } on WorkspaceException catch (error) {
-      _error = error;
+      if (_mgInt(
+            () => rust_mg.mgErrorCode(isWorkspace: true, isFormat: false),
+            () => 0,
+          ) ==
+          0) {
+        _error = error;
+      }
     } on FormatException catch (error) {
-      _error = error;
+      if (_mgInt(
+            () => rust_mg.mgErrorCode(isWorkspace: false, isFormat: true),
+            () => 1,
+          ) ==
+          1) {
+        _error = error;
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -299,22 +449,50 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
         children: [
           Text(
             context.sharedL10n.release_core_memory_profile_summary(
-              widget.route.profile ??
-                  context.sharedL10n.release_core_memory_gateway_profile,
+              _mgBool(
+                    () => rust_mg.mgProfileFallback(
+                      hasProfile: widget.route.profile != null,
+                    ),
+                    () => widget.route.profile == null,
+                  )
+                  ? context.sharedL10n.release_core_memory_gateway_profile
+                  : widget.route.profile!,
               widget.connection.label,
             ),
           ),
-          if (_error != null)
+          if (_mgInt(
+                () => rust_mg.mgPresentCode(has: _error != null),
+                () => _error != null ? 1 : 0,
+              ) ==
+              1)
             Text(
               workspaceErrorText(context.sharedL10n, _error!),
               key: const Key('memory-error'),
             ),
-          if (layers != null)
+          if (_mgInt(
+                () => rust_mg.mgLayersCode(
+                  hasLayers: layers != null,
+                  activeEmpty: layers?.active.isEmpty ?? true,
+                ),
+                () => layers == null
+                    ? 0
+                    : layers.active.isEmpty
+                    ? 1
+                    : 2,
+              ) !=
+              0)
             Text(
               context.sharedL10n.release_core_memory_layers_summary(
-                layers.memoryBytes,
+                layers!.memoryBytes,
                 layers.userBytes,
-                layers.active.isEmpty
+                _mgInt(
+                          () => rust_mg.mgLayersCode(
+                            hasLayers: true,
+                            activeEmpty: layers.active.isEmpty,
+                          ),
+                          () => layers.active.isEmpty ? 1 : 2,
+                        ) ==
+                        1
                     ? context.sharedL10n.release_core_schedule_builtin
                     : layers.active,
               ),
@@ -340,7 +518,10 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
                       context.sharedL10n.release_core_memory_kind_skill,
                     _ => context.sharedL10n.release_core_memory_kind_memory,
                   }),
-                  selected: _layout.kind == kind,
+                  selected: _mgBool(
+                    () => rust_mg.mgChipSelected(eq: _layout.kind == kind),
+                    () => _layout.kind == kind,
+                  ),
                   onSelected: (_) => _setLayout(
                     MemoryLayout(
                       zoom: _layout.zoom,
@@ -352,7 +533,10 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
                 ),
               FilterChip(
                 label: Text(context.sharedL10n.pinned_chats),
-                selected: _layout.pinnedOnly,
+                selected: _mgBool(
+                  () => rust_mg.mgChipSelected(eq: _layout.pinnedOnly),
+                  () => _layout.pinnedOnly,
+                ),
                 onSelected: (value) => _setLayout(
                   MemoryLayout(
                     zoom: _layout.zoom,
@@ -366,7 +550,10 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
           ),
           Slider(
             key: const Key('memory-time'),
-            value: _layout.playback.toDouble(),
+            value: _mgDouble(
+              () => rust_mg.mgSliderValue(playback: _layout.playback),
+              () => _layout.playback.toDouble(),
+            ),
             max: 1000,
             label: context.sharedL10n.release_core_memory_graph_screen_timeline,
             onChanged: (value) => _setLayout(
@@ -393,7 +580,10 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
               for (final zoom in MemoryLayout.zooms)
                 ChoiceChip(
                   label: Text('${zoom}x'),
-                  selected: _layout.zoom == zoom,
+                  selected: _mgBool(
+                    () => rust_mg.mgChipSelected(eq: _layout.zoom == zoom),
+                    () => _layout.zoom == zoom,
+                  ),
                   onSelected: (_) => _setLayout(
                     MemoryLayout(
                       zoom: zoom,
@@ -432,25 +622,68 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
                     key: Key('memory-node-${node.id}'),
                     title: Text(node.label),
                     subtitle: Text(
-                      '${node.kind == 'skill'
+                      '${_mgInt(() => rust_mg.mgKindCode(isSkill: node.kind == 'skill', isMemory: node.kind == 'memory'), () => node.kind == 'skill'
+                                  ? 0
+                                  : node.kind == 'memory'
+                                  ? 1
+                                  : 2) == 0
                           ? context.sharedL10n.release_core_memory_kind_skill
-                          : node.kind == 'memory'
+                          : _mgInt(() => rust_mg.mgKindCode(isSkill: node.kind == 'skill', isMemory: node.kind == 'memory'), () => node.kind == 'skill'
+                                    ? 0
+                                    : node.kind == 'memory'
+                                    ? 1
+                                    : 2) == 1
                           ? context.sharedL10n.release_core_memory_kind_memory
                           : node.kind} · ${node.category}',
                     ),
-                    onTap: _busy ? null : () => _edit(node),
+                    onTap:
+                        _mgBool(
+                          () => rust_mg.mgBusyDisabled(busy: _busy),
+                          () => _busy,
+                        )
+                        ? null
+                        : () => _edit(node),
                     trailing: IconButton(
                       key: Key('memory-remove-${node.id}'),
-                      tooltip: node.kind == 'skill'
+                      tooltip:
+                          _mgInt(
+                                () => rust_mg.mgKindCode(
+                                  isSkill: node.kind == 'skill',
+                                  isMemory: node.kind == 'memory',
+                                ),
+                                () => node.kind == 'skill'
+                                    ? 0
+                                    : node.kind == 'memory'
+                                    ? 1
+                                    : 2,
+                              ) ==
+                              0
                           ? context
                                 .sharedL10n
                                 .release_core_memory_graph_screen_archive_skill
                           : context
                                 .sharedL10n
                                 .release_core_memory_graph_screen_delete_memory,
-                      onPressed: _busy ? null : () => _remove(node),
+                      onPressed:
+                          _mgBool(
+                            () => rust_mg.mgBusyDisabled(busy: _busy),
+                            () => _busy,
+                          )
+                          ? null
+                          : () => _remove(node),
                       icon: Icon(
-                        node.kind == 'skill'
+                        _mgInt(
+                                  () => rust_mg.mgKindCode(
+                                    isSkill: node.kind == 'skill',
+                                    isMemory: node.kind == 'memory',
+                                  ),
+                                  () => node.kind == 'skill'
+                                      ? 0
+                                      : node.kind == 'memory'
+                                      ? 1
+                                      : 2,
+                                ) ==
+                                0
                             ? Icons.archive_outlined
                             : Icons.delete_outline,
                       ),
@@ -472,11 +705,21 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
                   in layers?.providers ?? const <MemoryProviderSummary>[])
                 ActionChip(
                   label: Text('${provider.name} (${provider.status})'),
-                  onPressed: _busy ? null : () => _loadProvider(provider.name),
+                  onPressed:
+                      _mgBool(
+                        () => rust_mg.mgBusyDisabled(busy: _busy),
+                        () => _busy,
+                      )
+                      ? null
+                      : () => _loadProvider(provider.name),
                 ),
             ],
           ),
-          if (_provider != null) ...[
+          if (_mgInt(
+                () => rust_mg.mgPresentCode(has: _provider != null),
+                () => _provider != null ? 1 : 0,
+              ) ==
+              1) ...[
             Text(_provider!.label),
             for (final field in _provider!.fields)
               TextField(
@@ -485,7 +728,15 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
                 obscureText: field.kind == 'secret',
                 decoration: InputDecoration(
                   labelText: field.label,
-                  helperText: field.kind == 'secret' && field.isSet
+                  helperText:
+                      _mgInt(
+                            () => rust_mg.mgFieldHelperCode(
+                              isSecret: field.kind == 'secret',
+                              isSet: field.isSet,
+                            ),
+                            () => field.kind == 'secret' && field.isSet ? 0 : 1,
+                          ) ==
+                          0
                       ? context
                             .sharedL10n
                             .release_core_memory_graph_screen_a_value_is_stored_leave_blank_to_keep
@@ -494,7 +745,13 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
               ),
             FilledButton(
               key: const Key('provider-save'),
-              onPressed: _busy ? null : _saveProvider,
+              onPressed:
+                  _mgBool(
+                    () => rust_mg.mgBusyDisabled(busy: _busy),
+                    () => _busy,
+                  )
+                  ? null
+                  : _saveProvider,
               child: Text(
                 context
                     .sharedL10n
