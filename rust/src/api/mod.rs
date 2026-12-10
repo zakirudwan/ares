@@ -180,6 +180,7 @@ pub mod screen_pane;
 pub mod seen_chats;
 pub mod sensitive_preview;
 pub mod session;
+pub mod session_control;
 pub mod session_dock;
 pub mod session_files;
 pub mod session_history;
