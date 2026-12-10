@@ -260,3 +260,4 @@ pub mod gateway_activity_card;
 pub mod attachment_audio_preview;
 pub mod mobile_push_settings;
 pub mod auxiliary_models;
+pub mod mobile_connector_card;
