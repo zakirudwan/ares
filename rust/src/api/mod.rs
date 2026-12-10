@@ -23,6 +23,7 @@ pub mod bots_screen;
 pub mod bundle_registry;
 pub mod ca_pdf;
 pub mod canonical;
+pub mod canonical_adapt;
 pub mod capability_admin;
 pub mod capability_operational;
 pub mod capability_pages;

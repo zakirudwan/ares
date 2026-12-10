@@ -22,6 +22,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../src/rust/api/canonical.dart' as rust_canonical;
+import '../../src/rust/api/canonical_adapt.dart' as rust_ca;
 import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart' show resolvePreferredLocale;
 
@@ -34,6 +35,43 @@ void _noteRustCanonicalFailure() {
   if (!_rustCanonicalInitStarted) {
     _rustCanonicalInitStarted = true;
     RustLib.init().catchError((_) {});
+  }
+}
+
+// Latched after the first native failure; cleared only when init lands
+// (or twice-init proves Rust is already up after an uninitialized failure).
+bool _caNativeFailed = false;
+void _caNoteFailure(Object error) {
+  if (_caNativeFailed) return;
+  _caNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _caNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _caNativeFailed = false;
+      });
+}
+
+bool _caBool(bool Function() call, bool Function() fallback) {
+  if (_caNativeFailed) return fallback();
+  try {
+    return call();
+  } catch (e) {
+    _caNoteFailure(e);
+    return fallback();
+  }
+}
+
+int _caCode(Object Function() call, int Function() fallback) {
+  if (_caNativeFailed) return fallback();
+  try {
+    final v = call();
+    return v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    _caNoteFailure(e);
+    return fallback();
   }
 }
 
@@ -1444,35 +1482,86 @@ class CanonicalWire {
   /// The owner's result for [request], in the shape the producer's own
   /// method answered with on a legacy gateway.
   Object? adaptResult(CanonicalRequest request, Object? value) {
-    if (value is! Map) return value;
-    final result = Map<String, dynamic>.from(value);
+    if (_caCode(
+          () => rust_ca.caValueRoute(isMap: value is Map),
+          () => value is Map ? 0 : 1,
+        ) !=
+        0) {
+      return value;
+    }
+    final result = Map<String, dynamic>.from(value as Map);
     final sessionId = result['session_id'];
     final revision = result['revision'];
     final profile = request.params['profile'];
     final mutation = request.operation != null;
-    if (sessionId is String && revision is int) {
-      final owner = _owner(sessionId, profile);
-      // An exact-retry receipt replays its original revision.
-      if (!mutation || revision >= (_revisions[owner] ?? -1)) {
-        _revisions[owner] = revision;
-      }
+    // An exact-retry receipt replays its original revision; the plan is
+    // flag/count only and Dart keeps writing its own map.
+    final owner = sessionId is String ? _owner(sessionId, profile) : null;
+    final current = owner == null ? null : _revisions[owner];
+    if (_caBool(
+      () => rust_ca.caRevisionApply(
+        sessionString: sessionId is String,
+        revisionInt: revision is int,
+        mutation: mutation,
+        hasCurrent: current != null,
+        current: current ?? 0,
+        revision: revision is int ? revision : 0,
+      ),
+      () =>
+          sessionId is String &&
+          revision is int &&
+          (!mutation || revision >= (current ?? -1)),
+    )) {
+      _revisions[owner!] = revision as int;
     }
-    if (mutation) {
+    final route = _caCode(
+      () => rust_ca.caAdaptRoute(
+        mutation: mutation,
+        snapshot:
+            request.method == 'session.resume' ||
+            request.method == 'session.create',
+        clarify:
+            request.sourceMethod == 'clarify.lock' &&
+            request.method == 'clarify.respond',
+      ),
+      () => mutation
+          ? 0
+          : (request.method == 'session.resume' ||
+                request.method == 'session.create')
+          ? 1
+          : (request.sourceMethod == 'clarify.lock' &&
+                request.method == 'clarify.respond')
+          ? 2
+          : 3,
+    );
+    if (route == 0) {
       _receiptSideEffects(request, result);
       return _adaptShape(request, result) ?? _receiptShapeDart(request, result);
     }
-    if (request.method == 'session.resume' ||
-        request.method == 'session.create') {
+    if (route == 1) {
       final prompts = _adoptSnapshotPrompts(result);
-      if (prompts.isEmpty) return result;
+      if (_caBool(
+        () => rust_ca.caSnapshotReturn(promptsEmpty: prompts.isEmpty),
+        () => prompts.isEmpty,
+      )) {
+        return result;
+      }
       final open = result['open_requests'];
       return {
         ...result,
-        'open_requests': [...(open is List ? open : const []), ...prompts],
+        'open_requests': [
+          ...(_caCode(
+                    () => rust_ca.caOpenRequestsCode(isList: open is List),
+                    () => open is List ? 0 : 1,
+                  ) ==
+                  0
+              ? open as List
+              : const []),
+          ...prompts,
+        ],
       };
     }
-    if (request.sourceMethod == 'clarify.lock' &&
-        request.method == 'clarify.respond') {
+    if (route == 2) {
       // The one question of a projected prompt is now answered.
       return _adaptShape(request, result) ??
           {...result, 'status': 'ok', 'remaining': const <String>[]};
@@ -1513,12 +1602,26 @@ class CanonicalWire {
     _forget(wire);
     _settleConfirmation(wire);
     final revision = value['revision'];
-    if (revision is int) {
-      _retireSuperseded(_owner(wire['session_id'], wire['profile']), revision);
+    if (_caBool(
+      () => rust_ca.caReceiptRetire(revisionInt: revision is int),
+      () => revision is int,
+    )) {
+      _retireSuperseded(
+        _owner(wire['session_id'], wire['profile']),
+        revision as int,
+      );
     }
-    if (request.operation == 'model' &&
-        value['status'] == 'confirmation_required' &&
-        value['confirm'] is String) {
+    if (_caBool(
+      () => rust_ca.caConfirmationKeep(
+        opModel: request.operation == 'model',
+        statusConfirmation: value['status'] == 'confirmation_required',
+        confirmString: value['confirm'] is String,
+      ),
+      () =>
+          request.operation == 'model' &&
+          value['status'] == 'confirmation_required' &&
+          value['confirm'] is String,
+    )) {
       // Nothing was written: keep the owner's token for the confirmed resend.
       _modelConfirmations[_confirmationKey(
         _owner(wire['session_id'], wire['profile']),
@@ -1535,12 +1638,32 @@ class CanonicalWire {
     Map<String, dynamic> value,
   ) {
     final wire = request.params;
-    if (request.operation == 'model' &&
-        value['status'] == 'confirmation_required' &&
-        value['confirm'] is String) {
+    final shape = _caCode(
+      () => rust_ca.caReceiptShapeCode(
+        opModel: request.operation == 'model',
+        statusConfirmation: value['status'] == 'confirmation_required',
+        confirmString: value['confirm'] is String,
+        opBranch: request.operation == 'branch',
+        statusDeferred: value['status'] == 'deferred',
+        opReasoning: request.operation == 'reasoning',
+      ),
+      () =>
+          request.operation == 'model' &&
+              value['status'] == 'confirmation_required' &&
+              value['confirm'] is String
+          ? 0
+          : request.operation == 'branch'
+          ? 1
+          : request.operation == 'model' && value['status'] == 'deferred'
+          ? 2
+          : request.operation == 'reasoning'
+          ? 3
+          : 4,
+    );
+    if (shape == 0) {
       return {...value, 'confirm_required': true};
     }
-    if (request.operation == 'branch') {
+    if (shape == 1) {
       return {
         ...value,
         'session_id': value['branched_session_id'],
@@ -1549,10 +1672,10 @@ class CanonicalWire {
         'message_count': value['copied_messages'],
       };
     }
-    if (request.operation == 'model' && value['status'] == 'deferred') {
+    if (shape == 2) {
       return {...value, 'ok': true, 'deferred': true};
     }
-    if (request.operation == 'reasoning') {
+    if (shape == 3) {
       return {...value, 'ok': true, 'value': value['effort']};
     }
     return {...value, 'ok': true};

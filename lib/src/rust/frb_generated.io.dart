@@ -28,6 +28,7 @@ import 'api/bots_screen.dart';
 import 'api/bundle_registry.dart';
 import 'api/ca_pdf.dart';
 import 'api/canonical.dart';
+import 'api/canonical_adapt.dart';
 import 'api/capability_admin.dart';
 import 'api/capability_operational.dart';
 import 'api/capability_pages.dart';
