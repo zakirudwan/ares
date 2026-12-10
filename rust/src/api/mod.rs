@@ -102,6 +102,7 @@ pub mod intake_reading;
 pub mod journal;
 pub mod kanban;
 pub mod kanban_board_screen;
+pub mod kanban_dock;
 pub mod kanban_bots;
 pub mod kanban_transport;
 pub mod keepalive_route;
