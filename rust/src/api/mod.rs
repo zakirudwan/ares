@@ -155,6 +155,7 @@ pub mod project_record;
 pub mod projects_readaloud;
 pub mod projects_root;
 pub mod projects_signin;
+pub mod provider_oauth_screen;
 pub mod provider_usage;
 pub mod push_root_scan;
 pub mod radio_quick;
