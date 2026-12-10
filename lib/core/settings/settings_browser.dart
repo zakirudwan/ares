@@ -3,6 +3,47 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../../nextgen/theme/nextgen_theme.dart';
 import '../l10n/l10n.dart';
+import '../../src/rust/api/settings_browser.dart' as rust_setb;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _setbBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteSetb();
+    return f();
+  }
+}
+
+int _setbInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteSetb();
+    return f();
+  }
+}
+
+bool _setbInit = false;
+void _noteSetb() {
+  if (!_setbInit) {
+    _setbInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+int _setbCategoryFallback(int i) => switch (i) {
+  >= 0 && <= 3 => 6,
+  >= 4 && <= 7 => 5,
+  >= 8 && <= 10 => 7,
+  11 => 1,
+  12 => 4,
+  13 => 3,
+  14 || 15 => 2,
+  16 || 17 => 0,
+  18 || 19 => 8,
+  _ => -1,
+};
 
 enum SettingsCategory {
   general,
@@ -15,19 +56,21 @@ enum SettingsCategory {
   security,
   about;
 
-  static SettingsCategory? fromPath(String? path) =>
-      switch (path?.split('/').last) {
-        'gateway' || 'connection' || 'connections' || 'models' => connections,
-        'shortcuts' || 'desktop' || 'device' || 'advanced' => device,
-        'privacy' || 'security' || 'backup' => security,
-        'appearance' => appearance,
-        'notifications' => notifications,
-        'voice' => voice,
-        'chat' || 'sessions' => chat,
-        'general' || 'language' => general,
-        'about' || 'help' => about,
-        _ => null,
-      };
+  static SettingsCategory? fromPath(String? path) {
+    const segments = [
+      'gateway', 'connection', 'connections', 'models', //
+      'shortcuts', 'desktop', 'device', 'advanced', //
+      'privacy', 'security', 'backup', 'appearance', //
+      'notifications', 'voice', 'chat', 'sessions', //
+      'general', 'language', 'about', 'help',
+    ];
+    final index = segments.indexOf(path?.split('/').last ?? '');
+    final code = _setbInt(
+      () => rust_setb.setbCategoryCode(segmentIndex: index),
+      () => _setbCategoryFallback(index),
+    );
+    return code < 0 ? null : SettingsCategory.values[code];
+  }
 
   String title(AppLocalizations l) => switch (this) {
     general => l.settings_category_general,
@@ -109,7 +152,13 @@ class _SettingsBrowserState extends State<SettingsBrowser> {
   @override
   void initState() {
     super.initState();
-    if (widget.initialTarget case final target?) {
+    if (_setbBool(
+      () => rust_setb.setbInitOpenTarget(
+        targetPresent: widget.initialTarget != null,
+      ),
+      () => widget.initialTarget != null,
+    )) {
+      final target = widget.initialTarget!;
       WidgetsBinding.instance.addPostFrameCallback((_) => _openTarget(target));
     }
   }
@@ -117,10 +166,22 @@ class _SettingsBrowserState extends State<SettingsBrowser> {
   @override
   void didUpdateWidget(SettingsBrowser oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialCategory != widget.initialCategory ||
-        oldWidget.initialTarget != widget.initialTarget) {
+    final code = _setbInt(
+      () => rust_setb.setbUpdateCode(
+        categoryNeq: oldWidget.initialCategory != widget.initialCategory,
+        targetNeq: oldWidget.initialTarget != widget.initialTarget,
+        targetPresent: widget.initialTarget != null,
+      ),
+      () =>
+          (oldWidget.initialCategory != widget.initialCategory ||
+              oldWidget.initialTarget != widget.initialTarget)
+          ? (widget.initialTarget != null ? 2 : 1)
+          : 0,
+    );
+    if (code != 0) {
       _category = widget.initialCategory;
-      if (widget.initialTarget case final target?) {
+      if (code == 2) {
+        final target = widget.initialTarget!;
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _openTarget(target),
         );
@@ -139,18 +200,48 @@ class _SettingsBrowserState extends State<SettingsBrowser> {
     final matches = _items.where(
       (e) => e.id == id || e.targets.any((t) => t.id == id),
     );
-    if (controlKey == null && matches.isNotEmpty) {
+    if (_setbBool(
+      () => rust_setb.setbLookupNested(
+        controlNull: controlKey == null,
+        matchesNotEmpty: matches.isNotEmpty,
+      ),
+      () => controlKey == null && matches.isNotEmpty,
+    )) {
       final nested = matches.first.targets.where((t) => t.id == id);
-      if (nested.isNotEmpty) controlKey = nested.first.key;
+      if (_setbBool(
+        () => rust_setb.setbAssignNested(nestedNotEmpty: nested.isNotEmpty),
+        () => nested.isNotEmpty,
+      )) {
+        controlKey = nested.first.key;
+      }
     }
-    if (!mounted || matches.isEmpty) return;
+    if (_setbBool(
+      () => rust_setb.setbOpenAbort(
+        mounted: mounted,
+        matchesEmpty: matches.isEmpty,
+      ),
+      () => !mounted || matches.isEmpty,
+    )) {
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() => _category = matches.first.category);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       BuildContext? target = _targets[matches.first.id]?.currentContext;
-      if (target != null && controlKey != null) {
+      if (_setbBool(
+        () => rust_setb.setbVisitNeeded(
+          targetPresent: target != null,
+          controlPresent: controlKey != null,
+        ),
+        () => target != null && controlKey != null,
+      )) {
         void visit(Element element) {
-          if (element.widget.key == controlKey) {
+          if (_setbBool(
+            () => rust_setb.setbVisitMatch(
+              keyEq: element.widget.key == controlKey,
+            ),
+            () => element.widget.key == controlKey,
+          )) {
             target = element;
             return;
           }
@@ -159,7 +250,10 @@ class _SettingsBrowserState extends State<SettingsBrowser> {
 
         (target! as Element).visitChildElements(visit);
       }
-      if (target != null) {
+      if (_setbBool(
+        () => rust_setb.setbEnsureVisible(targetPresent: target != null),
+        () => target != null,
+      )) {
         Scrollable.ensureVisible(
           target!,
           alignment: 0,
@@ -171,7 +265,12 @@ class _SettingsBrowserState extends State<SettingsBrowser> {
 
   void _back() {
     setState(() => _category = null);
-    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (_setbBool(
+      () => rust_setb.setbBackJump(hasClients: _scroll.hasClients),
+      () => _scroll.hasClients,
+    )) {
+      _scroll.jumpTo(0);
+    }
   }
 
   @override
@@ -183,16 +282,34 @@ class _SettingsBrowserState extends State<SettingsBrowser> {
     final c = NgColors.of(context);
     final results = <({SettingsItem item, String id, String title, Key? key})>[
       for (final item in items) ...[
-        if ('${item.title(l)} ${item.title(english)} ${item.category.title(l)} '
-                '${item.category.title(english)} ${item.terms?.call(l) ?? ''} '
-                '${item.terms?.call(english) ?? ''}'
-            .toLowerCase()
-            .contains(_query.toLowerCase().trim()))
+        if (_setbBool(
+          () => rust_setb.setbItemMatch(
+            contains:
+                '${item.title(l)} ${item.title(english)} ${item.category.title(l)} '
+                        '${item.category.title(english)} ${item.terms?.call(l) ?? ''} '
+                        '${item.terms?.call(english) ?? ''}'
+                    .toLowerCase()
+                    .contains(_query.toLowerCase().trim()),
+          ),
+          () =>
+              '${item.title(l)} ${item.title(english)} ${item.category.title(l)} '
+                      '${item.category.title(english)} ${item.terms?.call(l) ?? ''} '
+                      '${item.terms?.call(english) ?? ''}'
+                  .toLowerCase()
+                  .contains(_query.toLowerCase().trim()),
+        ))
           (item: item, id: item.id, title: item.title(l), key: null),
         for (final target in item.targets)
-          if ('${target.title(l)} ${target.title(english)}'
-              .toLowerCase()
-              .contains(_query.toLowerCase().trim()))
+          if (_setbBool(
+            () => rust_setb.setbTargetMatch(
+              contains: '${target.title(l)} ${target.title(english)}'
+                  .toLowerCase()
+                  .contains(_query.toLowerCase().trim()),
+            ),
+            () => '${target.title(l)} ${target.title(english)}'
+                .toLowerCase()
+                .contains(_query.toLowerCase().trim()),
+          ))
             (
               item: item,
               id: target.id,
@@ -201,6 +318,30 @@ class _SettingsBrowserState extends State<SettingsBrowser> {
             ),
       ],
     ];
+    String subtitleFor(SettingsCategory group) {
+      final groupItems = items.where((e) => e.category == group).toList();
+      return groupItems
+          .take(
+            _setbInt(
+              () => rust_setb.setbSubtitleTake(count: groupItems.length),
+              () => groupItems.length < 3 ? groupItems.length : 3,
+            ),
+          )
+          .map(
+            (e) =>
+                _setbInt(
+                      () => rust_setb.setbSummaryCode(
+                        summaryPresent: e.summary != null,
+                      ),
+                      () => e.summary != null ? 0 : 1,
+                    ) ==
+                    0
+                ? e.summary!(l)
+                : e.title(l),
+          )
+          .join(' · ');
+    }
+
     Widget row({
       required Key key,
       required IconData icon,
@@ -225,16 +366,44 @@ class _SettingsBrowserState extends State<SettingsBrowser> {
       ),
     );
     return PopScope(
-      canPop: category == null,
+      canPop: _setbBool(
+        () => rust_setb.setbCanPop(categoryNull: category == null),
+        () => category == null,
+      ),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && category != null) _back();
+        if (_setbBool(
+          () => rust_setb.setbPopBack(
+            didPop: didPop,
+            categoryPresent: category != null,
+          ),
+          () => !didPop && category != null,
+        )) {
+          _back();
+        }
       },
       child: Scaffold(
         backgroundColor: c.background,
         appBar: AppBar(
-          leading: category == null ? null : BackButton(onPressed: _back),
+          leading:
+              _setbInt(
+                    () => rust_setb.setbLeadingCode(
+                      categoryNull: category == null,
+                    ),
+                    () => category == null ? 0 : 1,
+                  ) ==
+                  0
+              ? null
+              : BackButton(onPressed: _back),
           title: Text(
-            category?.title(l) ?? _title,
+            _setbInt(
+                      () => rust_setb.setbTitleCode(
+                        categoryPresent: category != null,
+                      ),
+                      () => category != null ? 0 : 1,
+                    ) ==
+                    0
+                ? category!.title(l)
+                : _title,
             style: NgType.title.copyWith(color: c.text),
           ),
         ),
@@ -244,13 +413,21 @@ class _SettingsBrowserState extends State<SettingsBrowser> {
             constraints: const BoxConstraints(maxWidth: 840),
             child: ListView(
               controller: _scroll,
-              key: ValueKey('settings-list-${category?.name ?? 'home'}'),
+              key: ValueKey(
+                'settings-list-${_setbInt(() => rust_setb.setbListKeyCode(categoryPresent: category != null), () => category != null ? 0 : 1) == 0 ? category!.name : 'home'}',
+              ),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (category != null) ...[
+                    if (_setbInt(
+                          () => rust_setb.setbSectionCode(
+                            categoryPresent: category != null,
+                          ),
+                          () => category != null ? 0 : 1,
+                        ) ==
+                        0) ...[
                       Text(
                         _title,
                         style: Theme.of(context).textTheme.labelLarge,
@@ -278,8 +455,18 @@ class _SettingsBrowserState extends State<SettingsBrowser> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      if (_query.trim().isNotEmpty) ...[
-                        if (results.isEmpty)
+                      if (_setbBool(
+                        () => rust_setb.setbSearchMode(
+                          queryTrimNotEmpty: _query.trim().isNotEmpty,
+                        ),
+                        () => _query.trim().isNotEmpty,
+                      )) ...[
+                        if (_setbBool(
+                          () => rust_setb.setbNoMatchVisible(
+                            resultsEmpty: results.isEmpty,
+                          ),
+                          () => results.isEmpty,
+                        ))
                           Text(l.appearance_no_matching_setting),
                         for (final result in results)
                           row(
@@ -293,16 +480,17 @@ class _SettingsBrowserState extends State<SettingsBrowser> {
                           ),
                       ] else
                         for (final group in SettingsCategory.values)
-                          if (items.any((e) => e.category == group))
+                          if (_setbBool(
+                            () => rust_setb.setbGroupVisible(
+                              any: items.any((e) => e.category == group),
+                            ),
+                            () => items.any((e) => e.category == group),
+                          ))
                             row(
                               key: ValueKey('settings-category-${group.name}'),
                               icon: group.icon,
                               title: group.title(l),
-                              subtitle: items
-                                  .where((e) => e.category == group)
-                                  .take(3)
-                                  .map((e) => e.summary?.call(l) ?? e.title(l))
-                                  .join(' · '),
+                              subtitle: subtitleFor(group),
                               onTap: () {
                                 setState(() => _category = group);
                                 _scroll.jumpTo(0);

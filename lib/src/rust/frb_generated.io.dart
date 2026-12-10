@@ -228,6 +228,7 @@ import 'api/session_history.dart';
 import 'api/session_sort.dart';
 import 'api/session_sources.dart';
 import 'api/sessions_sidebar.dart';
+import 'api/settings_browser.dart';
 import 'api/settings_page.dart';
 import 'api/settings_screen.dart';
 import 'api/setup_beat.dart';
