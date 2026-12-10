@@ -85,6 +85,7 @@ pub mod gateway_activity;
 pub mod gateway_bounded;
 pub mod gateway_errors;
 pub mod gateway_headers;
+pub mod gateway_queue_screen;
 pub mod gateway_turn;
 pub mod gateway_turn_application;
 pub mod gateway_turn_contract;
