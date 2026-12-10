@@ -43,6 +43,7 @@ pub mod chat_preview;
 pub mod chat_scroll;
 pub mod chat_time;
 pub mod chat_timeline;
+pub mod cloud_providers_page;
 pub mod chat_view;
 pub mod chrome_preparer;
 pub mod clarify;

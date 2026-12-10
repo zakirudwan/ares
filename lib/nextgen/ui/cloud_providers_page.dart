@@ -17,12 +17,40 @@ import '../../core/services/connection_manager.dart';
 import '../../core/services/model_admin.dart';
 import '../../core/services/provider_oauth_flow_store.dart';
 import '../../core/services/remote_model_admin.dart';
+import '../../src/rust/api/cloud_providers_page.dart' as rust_cpp;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../data/model_capabilities.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
 import 'models_page.dart';
 import 'nextgen_scope.dart';
 import 'widgets.dart';
+
+bool _cppBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteCpp();
+    return f();
+  }
+}
+
+int _cppInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteCpp();
+    return f();
+  }
+}
+
+bool _cppInit = false;
+void _noteCpp() {
+  if (!_cppInit) {
+    _cppInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 class NgCloudProvidersPage extends StatefulWidget {
   const NgCloudProvidersPage({
@@ -56,7 +84,10 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
   }
 
   void _bind() {
-    _ownsClient = widget.client == null;
+    _ownsClient = _cppBool(
+      () => rust_cpp.cppOwnsClient(clientNull: widget.client == null),
+      () => widget.client == null,
+    );
     _client =
         widget.client ?? DashboardClient.fromConnection(widget.connection);
     _admin = RemoteModelAdmin(_client);
@@ -68,44 +99,105 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
   @override
   void didUpdateWidget(covariant NgCloudProvidersPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.client, widget.client) ||
-        oldWidget.connection != widget.connection) {
-      _generation++;
-      if (_ownsClient) _client.close();
+    if (_cppBool(
+      () => rust_cpp.cppRebind(
+        clientChanged: !identical(oldWidget.client, widget.client),
+        connectionChanged: oldWidget.connection != widget.connection,
+      ),
+      () =>
+          !identical(oldWidget.client, widget.client) ||
+          oldWidget.connection != widget.connection,
+    )) {
+      _generation = _cppInt(
+        () => rust_cpp.cppNextGeneration(generation: _generation),
+        () => _generation + 1,
+      );
+      if (_cppBool(
+        () => rust_cpp.cppCloseOwned(ownsClient: _ownsClient),
+        () => _ownsClient,
+      )) {
+        _client.close();
+      }
       _bind();
     }
   }
 
   @override
   void dispose() {
-    _generation++;
-    if (_ownsClient) _client.close();
+    _generation = _cppInt(
+      () => rust_cpp.cppNextGeneration(generation: _generation),
+      () => _generation + 1,
+    );
+    if (_cppBool(
+      () => rust_cpp.cppCloseOwned(ownsClient: _ownsClient),
+      () => _ownsClient,
+    )) {
+      _client.close();
+    }
     super.dispose();
   }
 
   Future<void> _load() async {
-    final generation = ++_generation;
-    if (mounted) setState(() => _failed = false);
+    _generation = _cppInt(
+      () => rust_cpp.cppNextGeneration(generation: _generation),
+      () => _generation + 1,
+    );
+    final generation = _generation;
+    if (_cppBool(
+      () => rust_cpp.cppLoadReset(mounted: mounted),
+      () => mounted,
+    )) {
+      setState(() => _failed = false);
+    }
     try {
       final keys = await _admin.keys();
-      if (!mounted || generation != _generation) return;
+      if (!_cppBool(
+        () => rust_cpp.cppLoadApply(
+          mounted: mounted,
+          generationCurrent: generation == _generation,
+        ),
+        () => mounted && generation == _generation,
+      )) {
+        return;
+      }
       setState(() => _keys = keys);
     } catch (_) {
-      if (!mounted || generation != _generation) return;
+      if (!_cppBool(
+        () => rust_cpp.cppLoadApply(
+          mounted: mounted,
+          generationCurrent: generation == _generation,
+        ),
+        () => mounted && generation == _generation,
+      )) {
+        return;
+      }
       setState(() => _failed = true);
     }
   }
 
   Map<String, String>? get _profileQuery {
     final profile = _client.gatewayProfile;
-    return profile == null || profile.isEmpty ? null : {'profile': profile};
+    return _cppBool(
+          () => rust_cpp.cppProfileQueryPresent(
+            profileNull: profile == null,
+            profileEmpty: profile?.isEmpty ?? false,
+          ),
+          () => profile != null && profile.isNotEmpty,
+        )
+        ? {'profile': profile!}
+        : null;
   }
 
   /// Validates then saves [value] for [group]. Returns a message to show in
   /// the dialog, or null once saved.
   Future<String?> _save(ProviderKeyGroup group, String value) async {
     final secret = value.trim();
-    if (secret.isEmpty) return ngL.ng_cloud_key_rejected;
+    if (_cppBool(
+      () => rust_cpp.cppSecretRejected(trimEmpty: secret.isEmpty),
+      () => secret.isEmpty,
+    )) {
+      return ngL.ng_cloud_key_rejected;
+    }
     try {
       final res = await _client.apiRequest(
         'POST',
@@ -115,13 +207,29 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
       );
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
-        if (decoded is Map &&
-            decoded['ok'] == false &&
-            decoded['reachable'] == true) {
-          final message = decoded['message']?.toString().trim();
-          return message == null || message.isEmpty
+        if (_cppBool(
+          () => rust_cpp.cppValidateReject(
+            statusOk: res.statusCode == 200,
+            isMap: decoded is Map,
+            okFalse: decoded is Map && decoded['ok'] == false,
+            reachableTrue: decoded is Map && decoded['reachable'] == true,
+          ),
+          () =>
+              decoded is Map &&
+              decoded['ok'] == false &&
+              decoded['reachable'] == true,
+        )) {
+          final message = (decoded as Map)['message']?.toString().trim();
+          return _cppInt(
+                    () => rust_cpp.cppValidateMessageCode(
+                      messageNull: message == null,
+                      messageEmpty: message?.isEmpty ?? false,
+                    ),
+                    () => message == null || message.isEmpty ? 0 : 1,
+                  ) ==
+                  0
               ? ngL.ng_cloud_key_rejected
-              : message;
+              : message!;
         }
       }
       // An older Hermes without the probe, or an offline probe: save anyway,
@@ -157,13 +265,32 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
       builder: (_) => _KeyDialog(
         group: group,
         onSave: (value) => _save(group, value),
-        onRemove: group.saved ? () => _remove(group) : null,
+        onRemove:
+            _cppBool(
+              () => rust_cpp.cppRemovePresent(saved: group.saved),
+              () => group.saved,
+            )
+            ? () => _remove(group)
+            : null,
       ),
     );
-    if (!mounted || outcome == null) return;
+    if (!_cppBool(
+      () =>
+          rust_cpp.cppEditApply(mounted: mounted, outcomeNull: outcome == null),
+      () => mounted && outcome != null,
+    )) {
+      return;
+    }
+    if (!mounted) return;
     ngToast(
       context,
-      outcome == _KeyOutcome.saved
+      _cppInt(
+                () => rust_cpp.cppToastCode(
+                  savedOutcome: outcome == _KeyOutcome.saved,
+                ),
+                () => outcome == _KeyOutcome.saved ? 0 : 1,
+              ) ==
+              0
           ? ngL.ng_cloud_key_saved_toast(group.name)
           : ngL.ng_cloud_key_removed_toast(group.name),
     );
@@ -201,7 +328,21 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
             ),
           ),
           NgSectionLabel(ngL.ng_cloud_api_keys),
-          if (_failed)
+          if (_cppInt(
+                () => rust_cpp.cppBodyCode(
+                  failed: _failed,
+                  keysNull: keys == null,
+                  keysEmpty: keys?.isEmpty ?? false,
+                ),
+                () => _failed
+                    ? 0
+                    : keys == null
+                    ? 1
+                    : keys.isEmpty
+                    ? 2
+                    : 3,
+              ) ==
+              0)
             NgCard(
               child: Row(
                 children: [
@@ -216,12 +357,40 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
                 ],
               ),
             )
-          else if (keys == null)
+          else if (_cppInt(
+                () => rust_cpp.cppBodyCode(
+                  failed: _failed,
+                  keysNull: keys == null,
+                  keysEmpty: keys?.isEmpty ?? false,
+                ),
+                () => _failed
+                    ? 0
+                    : keys == null
+                    ? 1
+                    : keys.isEmpty
+                    ? 2
+                    : 3,
+              ) ==
+              1)
             const Padding(
               padding: EdgeInsets.all(24),
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (keys.isEmpty)
+          else if (_cppInt(
+                () => rust_cpp.cppBodyCode(
+                  failed: _failed,
+                  keysNull: keys == null,
+                  keysEmpty: keys?.isEmpty ?? false,
+                ),
+                () => _failed
+                    ? 0
+                    : keys == null
+                    ? 1
+                    : keys.isEmpty
+                    ? 2
+                    : 3,
+              ) ==
+              2)
             NgCard(
               child: Text(
                 ngL.ng_cloud_no_keys,
@@ -233,19 +402,38 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               child: Column(
                 children: [
-                  for (final group in keys)
+                  for (final group in keys!)
                     NgRow(
                       key: ValueKey('ng-cloud-key-${group.envKey}'),
                       icon: Icons.key_outlined,
                       title: group.name,
-                      subtitle: group.description.isEmpty
-                          ? null
-                          : group.description,
+                      subtitle:
+                          _cppBool(
+                            () => rust_cpp.cppSubtitlePresent(
+                              descriptionEmpty: group.description.isEmpty,
+                            ),
+                            () => group.description.isNotEmpty,
+                          )
+                          ? group.description
+                          : null,
                       trailing: NgPill(
-                        group.saved
+                        _cppInt(
+                                  () =>
+                                      rust_cpp.cppSavedCode(saved: group.saved),
+                                  () => group.saved ? 0 : 1,
+                                ) ==
+                                0
                             ? ngL.ng_cloud_key_saved
                             : ngL.ng_cloud_key_not_set,
-                        tone: group.saved ? NgTone.success : NgTone.neutral,
+                        tone:
+                            _cppInt(
+                                  () =>
+                                      rust_cpp.cppSavedCode(saved: group.saved),
+                                  () => group.saved ? 0 : 1,
+                                ) ==
+                                0
+                            ? NgTone.success
+                            : NgTone.neutral,
                       ),
                       onTap: () => _edit(group),
                     ),
@@ -266,9 +454,15 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
                     ProviderOAuthScreen(
                       connection: widget.connection,
                       dashboardClient: _client,
-                      flowStore: preferences == null
-                          ? null
-                          : ProviderOAuthFlowStore(preferences),
+                      flowStore:
+                          _cppBool(
+                            () => rust_cpp.cppFlowStorePresent(
+                              preferencesNull: preferences == null,
+                            ),
+                            () => preferences != null,
+                          )
+                          ? ProviderOAuthFlowStore(preferences!)
+                          : null,
                       onProviderChanged: _changed,
                     ),
                   ),
@@ -341,15 +535,24 @@ class _KeyDialogState extends State<_KeyDialog> {
       _error = null;
     });
     final error = await action();
+    if (!_cppBool(
+      () => rust_cpp.cppRunApply(mounted: mounted),
+      () => mounted,
+    )) {
+      return;
+    }
     if (!mounted) return;
-    if (error == null) {
+    if (_cppBool(
+      () => rust_cpp.cppRunSuccess(errorNull: error == null),
+      () => error == null,
+    )) {
       _value.clear();
       Navigator.of(context).pop(outcome);
       return;
     }
     setState(() {
       _busy = false;
-      _error = error;
+      _error = error!;
     });
   }
 
@@ -363,7 +566,12 @@ class _KeyDialogState extends State<_KeyDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (widget.group.description.isNotEmpty) ...[
+          if (_cppBool(
+            () => rust_cpp.cppDialogDescriptionShown(
+              descriptionNotEmpty: widget.group.description.isNotEmpty,
+            ),
+            () => widget.group.description.isNotEmpty,
+          )) ...[
             Text(
               widget.group.description,
               style: NgType.bodySmall.copyWith(color: c.text2),
@@ -379,13 +587,25 @@ class _KeyDialogState extends State<_KeyDialog> {
             enableIMEPersonalizedLearning: false,
             keyboardType: TextInputType.visiblePassword,
             autofillHints: const <String>[],
-            enabled: !_busy,
+            enabled: _cppBool(
+              () => rust_cpp.cppFieldEnabled(busy: _busy),
+              () => !_busy,
+            ),
             decoration: InputDecoration(
               labelText: ngL.ng_cloud_key_field,
               errorText: _error,
               errorMaxLines: 4,
               suffixIcon: IconButton(
-                icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
+                icon: Icon(
+                  _cppInt(
+                            () =>
+                                rust_cpp.cppObscureIconCode(obscure: _obscure),
+                            () => _obscure ? 0 : 1,
+                          ) ==
+                          0
+                      ? Icons.visibility
+                      : Icons.visibility_off,
+                ),
                 onPressed: () => setState(() => _obscure = !_obscure),
               ),
             ),
@@ -393,23 +613,47 @@ class _KeyDialogState extends State<_KeyDialog> {
         ],
       ),
       actions: [
-        if (remove != null)
+        if (_cppBool(
+          () => rust_cpp.cppRemoveShown(removeNull: remove == null),
+          () => remove != null,
+        ))
           TextButton(
             key: const ValueKey('ng-cloud-key-remove'),
             style: TextButton.styleFrom(foregroundColor: c.danger),
-            onPressed: _busy ? null : () => _run(remove, _KeyOutcome.removed),
+            onPressed:
+                _cppBool(
+                  () => rust_cpp.cppActionEnabled(busy: _busy),
+                  () => !_busy,
+                )
+                ? () => _run(remove!, _KeyOutcome.removed)
+                : null,
             child: Text(ngL.ng_cloud_key_remove),
           ),
         TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          onPressed:
+              _cppBool(
+                () => rust_cpp.cppActionEnabled(busy: _busy),
+                () => !_busy,
+              )
+              ? () => Navigator.of(context).pop()
+              : null,
           child: Text(ngL.ng_cancel),
         ),
         FilledButton(
           key: const ValueKey('ng-cloud-key-save'),
-          onPressed: _busy
-              ? null
-              : () => _run(() => widget.onSave(_value.text), _KeyOutcome.saved),
-          child: _busy
+          onPressed:
+              _cppBool(
+                () => rust_cpp.cppActionEnabled(busy: _busy),
+                () => !_busy,
+              )
+              ? () => _run(() => widget.onSave(_value.text), _KeyOutcome.saved)
+              : null,
+          child:
+              _cppInt(
+                    () => rust_cpp.cppSaveChildCode(busy: _busy),
+                    () => _busy ? 0 : 1,
+                  ) ==
+                  0
               ? const SizedBox.square(
                   dimension: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
@@ -443,7 +687,9 @@ class _NgCloudProviderOnboardingStepState
   bool _done = false;
 
   void _finish() {
-    if (_done) return;
+    if (!_cppBool(() => rust_cpp.cppFinishOnce(done: _done), () => !_done)) {
+      return;
+    }
     _done = true;
     widget.onDone();
   }
