@@ -143,6 +143,7 @@ pub mod oauth_url;
 pub mod overview;
 pub mod parallel_workspace;
 pub mod persisted_cron;
+pub mod more_page;
 pub mod phone_use_settings;
 pub mod profile_admin_panel;
 pub mod pins;
