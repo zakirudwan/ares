@@ -113,6 +113,7 @@ pub mod legacy_lcm;
 pub mod link_plugin;
 pub mod local_pins;
 pub mod local_runtime;
+pub mod local_runtime_screen;
 pub mod locale;
 pub mod main_entry;
 pub mod main_model_route;
