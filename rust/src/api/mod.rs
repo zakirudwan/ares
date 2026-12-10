@@ -257,3 +257,4 @@ pub mod ws;
 pub mod model_choice_sheet;
 pub mod composer_reference_assist;
 pub mod gateway_activity_card;
+pub mod attachment_audio_preview;
