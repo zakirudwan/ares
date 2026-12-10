@@ -36,6 +36,34 @@ import '../desktop/desktop_integration_card.dart';
 import '../desktop/desktop_os.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
+import '../../src/rust/api/settings_screen.dart' as rust_ss;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _ssInitStarted = false;
+void _noteRustSettingsScreenFailure() {
+  if (!_ssInitStarted) {
+    _ssInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _ssBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustSettingsScreenFailure();
+    return fallback();
+  }
+}
+
+int _ssCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustSettingsScreenFailure();
+    return fallback();
+  }
+}
 
 class SettingsScreen extends StatefulWidget {
   final SavedConnection connection;
@@ -198,7 +226,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               '${l.appearance_chat_font} ${l.appearance_terminal_font} ${l.appearance_tour_direction_title} ${l.appearance_inline_embeds} ${l.appearance_pet_companion} ${l.appearance_radio} ${l.appearance_replay_tour}',
           builder: (_) => PresentationSettingsPanel(preferences: prefs),
         ),
-        if (!isParkedAutomotive) ...[
+        if (_ssBool(
+          () => rust_ss.ssVoiceVisible(parked: isParkedAutomotive),
+          () => !isParkedAutomotive,
+        )) ...[
           SettingsItem(
             id: 'voice.reply',
             category: SettingsCategory.voice,
@@ -218,10 +249,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             builder: (_) => const _BargeInToggle(),
           ),
         ],
-        if (!isParkedAutomotive &&
-            (supportsLocalNotifications || isWindowsPlatform) &&
-            // NextGen supplies its own consolidated notifications page.
-            !extraIds.contains('ng.notifications'))
+        if (_ssBool(
+          () => rust_ss.ssNotifVisible(
+            parked: isParkedAutomotive,
+            localNotif: supportsLocalNotifications,
+            windows: isWindowsPlatform,
+            ngNotif: extraIds.contains('ng.notifications'),
+          ),
+          () =>
+              !isParkedAutomotive &&
+              (supportsLocalNotifications || isWindowsPlatform) &&
+              !extraIds.contains('ng.notifications'),
+        ))
           SettingsItem(
             id: 'notifications',
             category: SettingsCategory.notifications,
@@ -263,11 +302,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 '${l.completion_sound} ${l.app_sounds_mute} ${l.chat_activity_share} ${l.send_test_notification} ${l.ng_recent_notifications}',
             builder: (_) => const _NotificationSettings(),
           ),
-        if (supportsAndroidBackgroundWork) ...[
-          if (supportsEmbeddedMobilePush &&
-              !isParkedAutomotive &&
-              // Classic UnifiedPush hints; NextGen uses the connector relay.
-              !extraIds.contains('ng.notifications'))
+        if (_ssBool(
+          () => rust_ss.ssBackgroundVisible(
+            androidBg: supportsAndroidBackgroundWork,
+          ),
+          () => supportsAndroidBackgroundWork,
+        )) ...[
+          if (_ssBool(
+            () => rust_ss.ssPushVisible(
+              androidBg: supportsAndroidBackgroundWork,
+              embedded: supportsEmbeddedMobilePush,
+              parked: isParkedAutomotive,
+              ngNotif: extraIds.contains('ng.notifications'),
+            ),
+            () =>
+                supportsEmbeddedMobilePush &&
+                !isParkedAutomotive &&
+                !extraIds.contains('ng.notifications'),
+          ))
             SettingsItem(
               id: 'notifications.push',
               category: SettingsCategory.notifications,
@@ -288,24 +340,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
           id: 'device.keep-awake',
           category: SettingsCategory.device,
           title: (l) =>
-              isDesktopOs ? l.keep_awake_title : l.keep_awake_title_mobile,
+              _ssCode(
+                    () => rust_ss.ssKeepAwakeTitleCode(isDesktop: isDesktopOs),
+                    () => isDesktopOs ? 1 : 0,
+                  ) ==
+                  1
+              ? l.keep_awake_title
+              : l.keep_awake_title_mobile,
           builder: (_) => KeepAwakeSettingsCard(preferences: prefs),
         ),
-        if (isDesktopOs)
+        if (_ssBool(
+          () => rust_ss.ssDesktopVisible(desktopOs: isDesktopOs),
+          () => isDesktopOs,
+        ))
           SettingsItem(
             id: 'desktop',
             category: SettingsCategory.device,
             title: (l) => l.desktop_integration_title,
             builder: (_) => DesktopIntegrationCard(preferences: prefs),
           ),
-        if (desktopShortcutsAvailable())
+        if (_ssBool(
+          () => rust_ss.ssShortcutsVisible(
+            shortcuts: desktopShortcutsAvailable(),
+          ),
+          desktopShortcutsAvailable,
+        ))
           SettingsItem(
             id: 'shortcuts',
             category: SettingsCategory.device,
             title: (l) => l.keyboard_shortcuts_title,
             builder: (_) => KeyboardShortcutsSettingsCard(preferences: prefs),
           ),
-        if (!extraIds.contains('ng.connection'))
+        if (_ssBool(
+          () => rust_ss.ssConnectionVisible(
+            ngConnectionExtra: extraIds.contains('ng.connection'),
+          ),
+          () => !extraIds.contains('ng.connection'),
+        ))
           SettingsItem(
             id: 'connection.info',
             category: SettingsCategory.connections,
@@ -326,7 +397,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ),
-        if (!extraIds.contains('ng.models.picker'))
+        if (_ssBool(
+          () => rust_ss.ssModelsVisible(
+            ngModelsExtra: extraIds.contains('ng.models.picker'),
+          ),
+          () => !extraIds.contains('ng.models.picker'),
+        ))
           SettingsItem(
             id: 'models.picker',
             category: SettingsCategory.connections,

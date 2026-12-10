@@ -183,6 +183,7 @@ pub mod session_sort;
 pub mod session_sources;
 pub mod sessions_sidebar;
 pub mod settings_page;
+pub mod settings_screen;
 pub mod shortcuts;
 pub mod slash;
 pub mod slash_catalog;
