@@ -218,6 +218,7 @@ pub mod session_sources;
 pub mod sessions_sidebar;
 pub mod settings_page;
 pub mod settings_screen;
+pub mod setup_beat;
 pub mod shadow_rewind;
 pub mod shortcuts;
 pub mod slash;
