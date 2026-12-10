@@ -8,7 +8,35 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/models/fallback_config.dart';
 import '../../core/services/connection_manager.dart';
+import '../../src/rust/api/model_settings.dart' as rust_ms;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import 'model_catalog.dart';
+
+bool _msInitStarted = false;
+void _noteRustMsFailure() {
+  if (!_msInitStarted) {
+    _msInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _msBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustMsFailure();
+    return fallback();
+  }
+}
+
+int _msInt(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustMsFailure();
+    return fallback();
+  }
+}
 
 /// How a change ended.
 sealed class NgModelSave {
@@ -63,8 +91,15 @@ class NgModelSettingsController extends ChangeNotifier {
   /// A change is being saved and read back.
   bool saving = false;
 
-  bool get loading =>
-      mainLoading || catalogLoading || auxLoading || fallbackLoading;
+  bool get loading => _msBool(
+    () => rust_ms.msLoading(
+      main: mainLoading,
+      catalog: catalogLoading,
+      aux: auxLoading,
+      fallback: fallbackLoading,
+    ),
+    () => mainLoading || catalogLoading || auxLoading || fallbackLoading,
+  );
 
   /// The default model's route was read and matches what `model/info` names.
   bool get routeVerified => _routeVerified;
@@ -75,32 +110,73 @@ class NgModelSettingsController extends ChangeNotifier {
   /// on a named endpoint at its own address, on a provider's reviewed
   /// standard address or on a provider plugin's own address can be changed:
   /// the gateway restores those when the provider is chosen again.
-  bool get endpointOnlyHere => !_routeVerified || _endpointOnlyHere;
+  bool get endpointOnlyHere => _msBool(
+    () => rust_ms.msEndpointOnlyHere(
+      routeVerified: _routeVerified,
+      onlyHere: _endpointOnlyHere,
+    ),
+    () => !_routeVerified || _endpointOnlyHere,
+  );
 
-  bool get canChangeMain =>
-      !_disposed &&
-      !saving &&
-      !mainLoading &&
-      !mainFailed &&
-      main != null &&
-      catalog != null &&
-      !endpointOnlyHere;
+  bool get canChangeMain => _msBool(
+    () => rust_ms.msCanChangeMain(
+      disposed: _disposed,
+      saving: saving,
+      mainLoading: mainLoading,
+      mainFailed: mainFailed,
+      mainPresent: main != null,
+      catalogPresent: catalog != null,
+      endpointOnlyHere: endpointOnlyHere,
+    ),
+    () =>
+        !_disposed &&
+        !saving &&
+        !mainLoading &&
+        !mainFailed &&
+        main != null &&
+        catalog != null &&
+        !endpointOnlyHere,
+  );
 
-  bool get canEditFallbacks =>
-      !_disposed &&
-      !saving &&
-      !fallbackLoading &&
-      !fallbackFailed &&
-      fallback != null;
+  bool get canEditFallbacks => _msBool(
+    () => rust_ms.msCanEditFallbacks(
+      disposed: _disposed,
+      saving: saving,
+      loading: fallbackLoading,
+      failed: fallbackFailed,
+      present: fallback != null,
+    ),
+    () =>
+        !_disposed &&
+        !saving &&
+        !fallbackLoading &&
+        !fallbackFailed &&
+        fallback != null,
+  );
 
-  bool get canEditAux =>
-      !_disposed && !saving && !auxLoading && !auxFailed && auxTasks != null;
+  bool get canEditAux => _msBool(
+    () => rust_ms.msCanEditAux(
+      disposed: _disposed,
+      saving: saving,
+      loading: auxLoading,
+      failed: auxFailed,
+      present: auxTasks != null,
+    ),
+    () =>
+        !_disposed && !saving && !auxLoading && !auxFailed && auxTasks != null,
+  );
 
   bool get fallbackDirty {
     final saved = fallback?.entries;
-    if (saved == null || saved.length != fallbackDraft.length) {
-      return saved != null;
-    }
+    final code = _msInt(
+      () => rust_ms.msFallbackDirtyCode(
+        savedPresent: saved != null,
+        sameLength: saved != null && saved.length == fallbackDraft.length,
+      ),
+      () => saved == null ? 2 : (saved.length != fallbackDraft.length ? 1 : 0),
+    );
+    if (code != 0) return code == 1;
+    if (saved == null) return false;
     for (var i = 0; i < saved.length; i++) {
       if (!_sameJson(saved[i].toJson(), fallbackDraft[i].toJson())) return true;
     }
@@ -111,12 +187,26 @@ class NgModelSettingsController extends ChangeNotifier {
   /// details the app must not move to another model, or names a provider
   /// that is not in the list models are assigned from. It can still be
   /// moved or removed.
-  bool fallbackLocked(FallbackEntry entry) =>
-      entry.hasMetadata ||
-      (catalog != null &&
-          !catalog!.assignable.any((p) => p.slug == entry.provider));
+  bool fallbackLocked(FallbackEntry entry) => _msBool(
+    () => rust_ms.msFallbackLocked(
+      hasMetadata: entry.hasMetadata,
+      catalogPresent: catalog != null,
+      assignableContains:
+          catalog?.assignable.any((p) => p.slug == entry.provider) ?? false,
+    ),
+    () =>
+        entry.hasMetadata ||
+        (catalog != null &&
+            !catalog!.assignable.any((p) => p.slug == entry.provider)),
+  );
 
-  bool _alive(int generation) => !_disposed && generation == _generation;
+  bool _alive(int generation) => _msBool(
+    () => rust_ms.msAlive(
+      disposed: _disposed,
+      generationEqual: generation == _generation,
+    ),
+    () => !_disposed && generation == _generation,
+  );
 
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -132,7 +222,12 @@ class NgModelSettingsController extends ChangeNotifier {
   /// Reads everything again. Does nothing while a change is being saved, so
   /// a reload can never overtake a read-back.
   Future<void> load() async {
-    if (saving || _disposed) return;
+    if (_msBool(
+      () => rust_ms.msLoadBlocked(saving: saving, disposed: _disposed),
+      () => saving || _disposed,
+    )) {
+      return;
+    }
     // Edits to the fallback list that are not saved yet survive a refresh.
     final keepDraft = fallbackDirty;
     final generation = ++_generation;
@@ -225,10 +320,17 @@ class NgModelSettingsController extends ChangeNotifier {
   }
 
   void _acceptRoute(_Route? route) {
-    _routeVerified =
-        route != null &&
-        route.provider == main?.provider &&
-        route.model == main?.model;
+    _routeVerified = _msBool(
+      () => rust_ms.msRouteVerified(
+        routePresent: route != null,
+        providerEqual: route != null && route.provider == main?.provider,
+        modelEqual: route != null && route.model == main?.model,
+      ),
+      () =>
+          route != null &&
+          route.provider == main?.provider &&
+          route.model == main?.model,
+    );
     _endpointOnlyHere = route?.endpointOnlyHere ?? false;
   }
 
@@ -239,7 +341,13 @@ class NgModelSettingsController extends ChangeNotifier {
     String model, {
     bool confirmed = false,
   }) async {
-    if (!canChangeMain || !catalog!.canAssign(provider, model)) {
+    if (!_msBool(
+      () => rust_ms.msSetMainAllowed(
+        canChange: canChangeMain,
+        canAssign: catalog?.canAssign(provider, model) ?? false,
+      ),
+      () => canChangeMain && catalog!.canAssign(provider, model),
+    )) {
       return const NgModelSaveFailed();
     }
     return _save((generation) async {
@@ -261,14 +369,27 @@ class NgModelSettingsController extends ChangeNotifier {
       // it even when it is not the model that was asked for.
       main = info;
       _acceptRoute(readback[1] as _Route?);
-      if (info.provider != provider || info.model != model) {
+      final matches = _msBool(
+        () => rust_ms.msReadbackMatch(
+          providerEqual: info.provider == provider,
+          modelEqual: info.model == model,
+        ),
+        () => info.provider == provider && info.model == model,
+      );
+      if (!matches) {
         return const NgModelSaveFailed();
       }
       // A route that cannot be confirmed after the write, or an address the
       // gateway left behind from the old model, is not a clean save.
-      return endpointOnlyHere
-          ? const NgModelSaveFailed()
-          : const NgModelSaved();
+      return _msBool(
+            () => rust_ms.msMainSaveClean(
+              matches: matches,
+              endpointOnlyHere: endpointOnlyHere,
+            ),
+            () => matches && !endpointOnlyHere,
+          )
+          ? const NgModelSaved()
+          : const NgModelSaveFailed();
     });
   }
 
@@ -289,12 +410,18 @@ class NgModelSettingsController extends ChangeNotifier {
     bool confirmed = false,
   }) {
     final row = _auxTask(task);
-    if (row == null || !row.effortSupported) {
+    if (!_msBool(
+      () => rust_ms.msEffortWriteAllowed(
+        rowPresent: row != null,
+        effortSupported: row?.effortSupported ?? false,
+      ),
+      () => row != null && row.effortSupported,
+    )) {
       return Future.value(const NgModelSaveFailed());
     }
     return _writeAux(
       task,
-      row.provider,
+      row!.provider,
       row.model,
       confirmed: confirmed,
       setEffort: true,
@@ -318,18 +445,42 @@ class NgModelSettingsController extends ChangeNotifier {
     String? effort,
   }) async {
     final current = _auxTask(task);
-    final auto = provider == 'auto' && model.isEmpty;
-    final unchangedRoute =
-        current != null &&
-        current.provider == provider &&
-        current.model == model;
-    if (!canEditAux ||
-        current == null ||
+    final auto = _msBool(
+      () => rust_ms.msAuxAuto(
+        providerAuto: provider == 'auto',
+        modelEmpty: model.isEmpty,
+      ),
+      () => provider == 'auto' && model.isEmpty,
+    );
+    final unchangedRoute = _msBool(
+      () => rust_ms.msAuxUnchanged(
+        currentPresent: current != null,
+        providerEqual: current != null && current.provider == provider,
+        modelEqual: current != null && current.model == model,
+      ),
+      () =>
+          current != null &&
+          current.provider == provider &&
+          current.model == model,
+    );
+    if (!_msBool(
+      () => rust_ms.msAuxWriteAllowed(
+        canEdit: canEditAux,
+        currentPresent: current != null,
         // The gateway drops a task's own endpoint when it is reassigned.
-        current.endpoint ||
-        (!auto &&
-            !unchangedRoute &&
-            !(catalog?.canAssign(provider, model) ?? false))) {
+        endpoint: current?.endpoint ?? false,
+        auto: auto,
+        unchanged: unchangedRoute,
+        canAssign: catalog?.canAssign(provider, model) ?? false,
+      ),
+      () =>
+          canEditAux &&
+          current != null &&
+          !current.endpoint &&
+          (auto ||
+              unchangedRoute ||
+              (catalog?.canAssign(provider, model) ?? false)),
+    )) {
       return const NgModelSaveFailed();
     }
     return _save((generation) async {
@@ -348,10 +499,20 @@ class NgModelSettingsController extends ChangeNotifier {
       if (!_alive(generation)) return const NgModelSaveFailed();
       auxTasks = rows;
       final saved = _auxTask(task);
-      return saved != null &&
-              saved.provider == provider &&
-              saved.model == model &&
-              (!setEffort || saved.effort == effort)
+      return _msBool(
+            () => rust_ms.msAuxSaved(
+              savedPresent: saved != null,
+              providerEqual: saved != null && saved.provider == provider,
+              modelEqual: saved != null && saved.model == model,
+              setEffort: setEffort,
+              effortEqual: saved != null && saved.effort == effort,
+            ),
+            () =>
+                saved != null &&
+                saved.provider == provider &&
+                saved.model == model &&
+                (!setEffort || saved.effort == effort),
+          )
           ? const NgModelSaved()
           : const NgModelSaveFailed();
     });
@@ -360,12 +521,25 @@ class NgModelSettingsController extends ChangeNotifier {
   // HTTP 200 with ok:false is a refusal, or a request to confirm an
   // expensive model. Neither is a save.
   NgModelSave? _refusal(Map<String, dynamic> result, bool confirmed) {
-    if (result['ok'] == true) return null;
     final message = result['confirm_message'];
-    if (!confirmed &&
-        result['confirm_required'] == true &&
-        message is String &&
-        message.trim().isNotEmpty) {
+    final code = _msInt(
+      () => rust_ms.msRefusalCode(
+        ok: result['ok'] == true,
+        confirmed: confirmed,
+        confirmRequired: result['confirm_required'] == true,
+        messageNonempty: message is String && message.trim().isNotEmpty,
+      ),
+      () => result['ok'] == true
+          ? 0
+          : (!confirmed &&
+                    result['confirm_required'] == true &&
+                    message is String &&
+                    message.trim().isNotEmpty
+                ? 1
+                : 2),
+    );
+    if (code == 0) return null;
+    if (code == 1 && message is String) {
       return NgModelNeedsConfirmation(message.trim());
     }
     return const NgModelSaveFailed();
@@ -374,9 +548,19 @@ class NgModelSettingsController extends ChangeNotifier {
   /// Adds a fallback to the end of the draft. Nothing is sent until
   /// [saveFallbacks].
   bool addFallback(String provider, String model) {
-    if (!canEditFallbacks ||
-        !(catalog?.canAssign(provider, model) ?? false) ||
-        fallbackDraft.any((e) => e.provider == provider && e.model == model)) {
+    if (!_msBool(
+      () => rust_ms.msAddFallbackAllowed(
+        canEdit: canEditFallbacks,
+        canAssign: catalog?.canAssign(provider, model) ?? false,
+        duplicate: fallbackDraft.any(
+          (e) => e.provider == provider && e.model == model,
+        ),
+      ),
+      () =>
+          canEditFallbacks &&
+          (catalog?.canAssign(provider, model) ?? false) &&
+          !fallbackDraft.any((e) => e.provider == provider && e.model == model),
+    )) {
       return false;
     }
     fallbackDraft = [
@@ -391,21 +575,41 @@ class NgModelSettingsController extends ChangeNotifier {
   /// [saveFallbacks]. A row that carries routing details is left alone: its
   /// address and key belong to the model it has.
   bool replaceFallback(int index, String provider, String model) {
-    if (!canEditFallbacks ||
-        index < 0 ||
-        index >= fallbackDraft.length ||
-        fallbackLocked(fallbackDraft[index]) ||
-        !(catalog?.canAssign(provider, model) ?? false)) {
-      return false;
-    }
+    final inRange = _msBool(
+      () => rust_ms.msIndexInRange(index: index, length: fallbackDraft.length),
+      () => index >= 0 && index < fallbackDraft.length,
+    );
+    var duplicateOther = false;
     for (var i = 0; i < fallbackDraft.length; i++) {
       final other = fallbackDraft[i];
       if (i != index && other.provider == provider && other.model == model) {
-        return false;
+        duplicateOther = true;
       }
     }
-    final current = fallbackDraft[index];
-    if (current.provider == provider && current.model == model) return false;
+    final current = inRange ? fallbackDraft[index] : null;
+    if (!_msBool(
+      () => rust_ms.msReplaceFallbackAllowed(
+        canEdit: canEditFallbacks,
+        inRange: inRange,
+        locked: current != null && fallbackLocked(current),
+        canAssign: catalog?.canAssign(provider, model) ?? false,
+        duplicateOther: duplicateOther,
+        same:
+            current != null &&
+            current.provider == provider &&
+            current.model == model,
+      ),
+      () =>
+          canEditFallbacks &&
+          inRange &&
+          current != null &&
+          !fallbackLocked(current) &&
+          (catalog?.canAssign(provider, model) ?? false) &&
+          !duplicateOther &&
+          !(current.provider == provider && current.model == model),
+    )) {
+      return false;
+    }
     fallbackDraft = [...fallbackDraft]
       ..[index] = FallbackEntry({'provider': provider, 'model': model});
     _notify();
@@ -413,18 +617,36 @@ class NgModelSettingsController extends ChangeNotifier {
   }
 
   void removeFallback(int index) {
-    if (!canEditFallbacks || index < 0 || index >= fallbackDraft.length) return;
+    if (!canEditFallbacks ||
+        !_msBool(
+          () => rust_ms.msIndexInRange(
+            index: index,
+            length: fallbackDraft.length,
+          ),
+          () => index >= 0 && index < fallbackDraft.length,
+        )) {
+      return;
+    }
     fallbackDraft = [...fallbackDraft]..removeAt(index);
     _notify();
   }
 
   void moveFallback(int index, int by) {
     final to = index + by;
-    if (!canEditFallbacks ||
-        index < 0 ||
-        index >= fallbackDraft.length ||
-        to < 0 ||
-        to >= fallbackDraft.length) {
+    if (!_msBool(
+      () => rust_ms.msMoveFallbackAllowed(
+        canEdit: canEditFallbacks,
+        index: index,
+        by: by,
+        length: fallbackDraft.length,
+      ),
+      () =>
+          canEditFallbacks &&
+          index >= 0 &&
+          index < fallbackDraft.length &&
+          to >= 0 &&
+          to < fallbackDraft.length,
+    )) {
       return;
     }
     final rows = [...fallbackDraft];
@@ -442,7 +664,13 @@ class NgModelSettingsController extends ChangeNotifier {
   /// Replaces the saved fallback list with the draft, in order. The draft is
   /// kept when the save cannot be confirmed.
   Future<NgModelSave> saveFallbacks() async {
-    if (!canEditFallbacks || fallbackDraft.any((e) => !e.complete)) {
+    if (!_msBool(
+      () => rust_ms.msSaveFallbacksAllowed(
+        canEdit: canEditFallbacks,
+        anyIncomplete: fallbackDraft.any((e) => !e.complete),
+      ),
+      () => canEditFallbacks && !fallbackDraft.any((e) => !e.complete),
+    )) {
       return const NgModelSaveFailed();
     }
     final before = fallback!;
