@@ -5635,48 +5635,102 @@ class _InputPanelState extends State<_InputPanel> {
             fraction: 0.6,
           ),
         ),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.pan_tool_alt, size: 18, color: c.warning),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      r.title,
-                      style: NgType.heading.copyWith(color: c.text),
+        // The question scrolls; its buttons stay in sight under it.
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.pan_tool_alt, size: 18, color: c.warning),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            r.title,
+                            style: NgType.heading.copyWith(color: c.text),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
-              if (r.body.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(r.body, style: NgType.bodySmall.copyWith(color: c.text2)),
-              ],
-              if (r.command != null && r.command!.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: c.well,
-                    borderRadius: BorderRadius.circular(NgRadii.sm),
-                  ),
-                  child: SelectableText(
-                    r.command!,
-                    style: NgType.code.copyWith(color: c.text),
-                  ),
+                    if (r.body.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        r.body,
+                        style: NgType.bodySmall.copyWith(color: c.text2),
+                      ),
+                    ],
+                    if (r.command != null && r.command!.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: c.well,
+                          borderRadius: BorderRadius.circular(NgRadii.sm),
+                        ),
+                        child: SelectableText(
+                          r.command!,
+                          style: NgType.code.copyWith(color: c.text),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    ..._body(c, r),
+                  ],
                 ),
-              ],
-              const SizedBox(height: 14),
-              ..._body(c, r),
-            ],
-          ),
+              ),
+            ),
+            ?_actions(c, r),
+          ],
         ),
       ),
+    );
+  }
+
+  /// The clarify card's Skip and Answer, kept below the scrolling questions
+  /// so long options never push them out of sight.
+  Widget? _actions(NgColors c, NgInputRequest r) {
+    if (r.kind != NgRequestKind.clarify) return null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Marks where the scrolling questions end.
+        Divider(height: 1, thickness: 1, color: c.stroke),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            TextButton(
+              key: const ValueKey('clarify-skip'),
+              onPressed: () => _done(widget.chat.cancelClarify()),
+              child: Text(ngL.ng_skip),
+            ),
+            const Spacer(),
+            FilledButton(
+              key: const ValueKey('clarify-answer'),
+              style: FilledButton.styleFrom(
+                backgroundColor: c.accent,
+                foregroundColor: c.onAccent,
+                shape: const StadiumBorder(),
+              ),
+              onPressed: () => _done(
+                widget.chat.answerClarify([
+                  for (var i = 0; i < r.questions.length; i++)
+                    _answers[i].text.trim().isNotEmpty
+                        ? [_answers[i].text.trim()]
+                        : _picked[i].toList(),
+                ]),
+              ),
+              child: Text(ngL.ng_answer),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -5730,21 +5784,22 @@ class _InputPanelState extends State<_InputPanel> {
                   style: NgType.label.copyWith(color: c.text),
                 ),
               ),
-            if (r.questions[i].choices.isNotEmpty)
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final choice in r.questions[i].choices)
-                    FilterChip(
-                      label: Text(choice),
-                      selected: _picked[i].contains(choice),
-                      onSelected: (on) => setState(() {
-                        if (!r.questions[i].multiSelect) _picked[i].clear();
-                        on ? _picked[i].add(choice) : _picked[i].remove(choice);
-                      }),
-                    ),
-                ],
+            // One full-width row per option: long wording wraps onto as many
+            // lines as it needs instead of being cut off.
+            for (final (j, choice) in r.questions[i].choices.indexed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: _ClarifyChoice(
+                  key: ValueKey('clarify-choice-$i-$j'),
+                  label: choice,
+                  selected: _picked[i].contains(choice),
+                  multiSelect: r.questions[i].multiSelect,
+                  onTap: () => setState(() {
+                    final on = !_picked[i].contains(choice);
+                    if (!r.questions[i].multiSelect) _picked[i].clear();
+                    on ? _picked[i].add(choice) : _picked[i].remove(choice);
+                  }),
+                ),
               ),
             const SizedBox(height: 8),
             NgField(
@@ -5755,31 +5810,6 @@ class _InputPanelState extends State<_InputPanel> {
             ),
             const SizedBox(height: 12),
           ],
-          Row(
-            children: [
-              TextButton(
-                onPressed: () => _done(widget.chat.cancelClarify()),
-                child: Text(ngL.ng_skip),
-              ),
-              const Spacer(),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: c.accent,
-                  foregroundColor: c.onAccent,
-                  shape: const StadiumBorder(),
-                ),
-                onPressed: () => _done(
-                  widget.chat.answerClarify([
-                    for (var i = 0; i < r.questions.length; i++)
-                      _answers[i].text.trim().isNotEmpty
-                          ? [_answers[i].text.trim()]
-                          : _picked[i].toList(),
-                  ]),
-                ),
-                child: Text(ngL.ng_answer),
-              ),
-            ],
-          ),
         ];
       case NgRequestKind.secret:
         return [
@@ -5832,6 +5862,81 @@ class _InputPanelState extends State<_InputPanel> {
           ),
         ];
     }
+  }
+}
+
+/// One clarify option: the whole width of the card, its wording wrapped onto
+/// as many lines as it needs, with a radio (one answer) or a tick box (several).
+class _ClarifyChoice extends StatelessWidget {
+  const _ClarifyChoice({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.multiSelect,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final bool multiSelect;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = NgColors.of(context);
+    final icon = multiSelect
+        ? (selected ? Icons.check_box : Icons.check_box_outline_blank)
+        : (selected
+              ? Icons.radio_button_checked
+              : Icons.radio_button_unchecked);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? c.accent.withValues(alpha: 0.14) : c.surface2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(NgRadii.md),
+          side: BorderSide(
+            color: selected ? c.accent : c.stroke,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(
+                      icon,
+                      size: 18,
+                      color: selected ? c.accent : c.text3,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      label,
+                      softWrap: true,
+                      style: NgType.bodySmall.copyWith(
+                        color: c.text,
+                        fontWeight: selected ? FontWeight.w600 : null,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

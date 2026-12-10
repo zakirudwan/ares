@@ -2024,7 +2024,11 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             cursor.epoch,
             cursor.sequence,
           );
-          gateway.reconcileOpenRequests(reply['open_requests'], known: known);
+          gateway.reconcileOpenRequests(
+            reply['open_requests'],
+            known: known,
+            listsPrompts: false,
+          );
         } catch (_) {
           missed = null; // replay unavailable, or the link went again
         }
@@ -2047,7 +2051,11 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     }
     if (_disposed) return;
     if (missed != null) {
+      final socket = gateway.socket;
       for (final e in missed) {
+        // A question or approval asked while this chat was away comes back
+        // only as a replayed frame: show it (or take it down) like a live one.
+        socket?.replayPromptEvent(e);
         _applyEvent(e);
       }
       if (resubscribe) await _attach();
@@ -2729,6 +2737,9 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       _acceptPhoneTool(req);
       return;
     }
+    // The same request delivered again (a re-attach, a replay) keeps the
+    // card as it is, with whatever the user already picked or typed.
+    if (request?.request.id == req.id) return;
     final parsed = NgInputRequest.parse(req);
     if (parsed == null) return;
     request = parsed;
