@@ -21,6 +21,34 @@ import '../data/slash_catalog.dart';
 import '../data/slash_suggest.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
+import '../../src/rust/api/slash_suggestions.dart' as rust_ssg;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _ssgInitStarted = false;
+void _noteRustSsgFailure() {
+  if (!_ssgInitStarted) {
+    _ssgInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _ssgBool(bool Function() call, bool Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustSsgFailure();
+    return fallback();
+  }
+}
+
+int _ssgInt(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustSsgFailure();
+    return fallback();
+  }
+}
 
 class NgSlashSuggestions extends StatefulWidget {
   const NgSlashSuggestions({
@@ -79,7 +107,13 @@ class NgSlashSuggestions extends StatefulWidget {
   /// covers a chat shown on a route of its own.
   static bool dismissForBack() {
     for (final state in _states.toList().reversed) {
-      if (state.mounted && state._visible) {
+      if (_ssgBool(
+        () => rust_ssg.ssgDismissForBack(
+          mounted: state.mounted,
+          visible: state._visible,
+        ),
+        () => state.mounted && state._visible,
+      )) {
         state._dismiss();
         return true;
       }
@@ -129,16 +163,33 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
 
   bool get _visible {
     final query = _query;
-    return query != null &&
-        !_dismissed &&
-        widget.focusNode.hasFocus &&
-        (!query.isArgument || _items.isNotEmpty);
+    return _ssgBool(
+      () => rust_ssg.ssgVisible(
+        queryPresent: query != null,
+        dismissed: _dismissed,
+        hasFocus: widget.focusNode.hasFocus,
+        isArgument: query?.isArgument ?? false,
+        itemsEmpty: _items.isEmpty,
+      ),
+      () =>
+          query != null &&
+          !_dismissed &&
+          widget.focusNode.hasFocus &&
+          (!query.isArgument || _items.isNotEmpty),
+    );
   }
 
-  bool get _loading =>
-      (_timer?.isActive ?? false) ||
-      _asking == _epoch ||
-      widget.catalog.isLoading;
+  bool get _loading => _ssgBool(
+    () => rust_ssg.ssgLoading(
+      timerActive: _timer?.isActive ?? false,
+      askingCurrent: _asking == _epoch,
+      catalogLoading: widget.catalog.isLoading,
+    ),
+    () =>
+        (_timer?.isActive ?? false) ||
+        _asking == _epoch ||
+        widget.catalog.isLoading,
+  );
 
   @override
   void initState() {
@@ -167,9 +218,17 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
   @override
   void didUpdateWidget(covariant NgSlashSuggestions old) {
     super.didUpdateWidget(old);
-    if (old.controller != widget.controller ||
-        old.focusNode != widget.focusNode ||
-        old.catalog != widget.catalog) {
+    if (_ssgBool(
+      () => rust_ssg.ssgReattach(
+        controllerDiff: old.controller != widget.controller,
+        focusDiff: old.focusNode != widget.focusNode,
+        catalogDiff: old.catalog != widget.catalog,
+      ),
+      () =>
+          old.controller != widget.controller ||
+          old.focusNode != widget.focusNode ||
+          old.catalog != widget.catalog,
+    )) {
       _detach(old);
       _attach(widget);
       _lastText = widget.controller.text;
@@ -202,7 +261,15 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
   }
 
   void _onCatalog() {
-    if (!mounted || _query == null) return;
+    if (!_ssgBool(
+      () => rust_ssg.ssgCatalogApplies(
+        mounted: mounted,
+        queryPresent: _query != null,
+      ),
+      () => mounted && _query != null,
+    )) {
+      return;
+    }
     _recompute();
     _sync();
   }
@@ -211,8 +278,15 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
 
   bool get _canAsk {
     final gateway = _gateway;
-    return gateway.state.isConnected &&
-        !ngCompleteSlashUnsupported(gateway.socket ?? gateway);
+    return _ssgBool(
+      () => rust_ssg.ssgCanAsk(
+        connected: gateway.state.isConnected,
+        unsupported: ngCompleteSlashUnsupported(gateway.socket ?? gateway),
+      ),
+      () =>
+          gateway.state.isConnected &&
+          !ngCompleteSlashUnsupported(gateway.socket ?? gateway),
+    );
   }
 
   void _scopeCatalog() {
@@ -231,19 +305,35 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     final query = widget.focusNode.hasFocus && !_dismissed
         ? NgSlashQuery.of(widget.controller.value)
         : null;
-    if (query == null) return _close();
+    final updateCode = _ssgInt(
+      () => rust_ssg.ssgUpdateCode(
+        queryPresent: query != null,
+        sameAs: query?.sameAs(_query) ?? false,
+        edited: edited,
+        visible: _visible,
+        isArgument: query?.isArgument ?? false,
+        canAsk: _canAsk,
+      ),
+      () => query == null
+          ? 0
+          : query.sameAs(_query)
+          ? 1
+          : !edited && !_visible
+          ? 0
+          : query.isArgument && !_canAsk
+          ? 0
+          : 2,
+    );
+    if (updateCode == 0) return _close();
     // Composing-only and other same-place updates change nothing.
-    if (query.sameAs(_query)) return;
+    if (updateCode == 1) return;
+    if (query == null) return _close();
     // A tap or caret move never opens the box (a tap on the token shows the
     // command's info card instead); it only re-filters a showing box. This
     // also drops an argument query that had nothing to show.
-    if (!edited && !_visible) return _close();
     _scopeCatalog();
     // Argument discovery is read-only. Let the gateway resolve commands even
     // when an older/partial catalogue omitted them (5.0 completion behaviour).
-    if (query.isArgument && !_canAsk) {
-      return _close();
-    }
     final previous = _query;
     final previousItems = _items;
     _query = query;
@@ -253,7 +343,15 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     if (query.isArgument) _server = _argumentCache[query.text];
     if (!query.isArgument) unawaited(widget.catalog.ensureLoaded());
     _recompute(
-      carried: previous != null && previous.isArgument && query.isArgument
+      carried:
+          _ssgBool(
+            () => rust_ssg.ssgCarry(
+              previousPresent: previous != null,
+              previousArgument: previous?.isArgument ?? false,
+              isArgument: query.isArgument,
+            ),
+            () => previous != null && previous.isArgument && query.isArgument,
+          )
           ? previousItems
           : const [],
     );
@@ -271,14 +369,34 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
   void _recompute({List<NgSlashSuggestion> carried = const []}) {
     final query = _query;
     if (query == null) return;
-    final marked = _markedByUser && _marked < _items.length
+    final marked =
+        _ssgBool(
+          () => rust_ssg.ssgMarkedValid(
+            markedByUser: _markedByUser,
+            marked: _marked,
+            itemsLen: _items.length,
+          ),
+          () => _markedByUser && _marked < _items.length,
+        )
         ? _items[_marked]
         : null;
     final server = _server;
     var replaceFrom = 1;
     List<NgSlashSuggestion> items;
+    final recomputeCode = _ssgInt(
+      () => rust_ssg.ssgRecomputeCode(
+        isArgument: query.isArgument,
+        serverPresent: server != null,
+        serverArgument: server?.isArgument ?? false,
+      ),
+      () => !query.isArgument
+          ? (server != null && !server.isArgument ? 1 : 0)
+          : server != null
+          ? (server.isArgument ? 1 : 3)
+          : 2,
+    );
     if (!query.isArgument) {
-      items = server != null && !server.isArgument
+      items = recomputeCode == 1 && server != null
           ? ngRunnableSlashSuggestions(
               server,
               query.name,
@@ -294,7 +412,7 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
             );
     } else if (server != null) {
       replaceFrom = server.replaceFrom;
-      items = server.isArgument
+      items = recomputeCode == 1
           ? _newOptions(server.items, query, replaceFrom)
           : const [];
     } else {
@@ -315,13 +433,28 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     int replaceFrom,
   ) {
     final typed = query.text;
-    if (replaceFrom > typed.length) return const [];
+    if (_ssgBool(
+      () => rust_ssg.ssgOptionsBlocked(
+        replaceFrom: replaceFrom,
+        typedLen: typed.length,
+      ),
+      () => replaceFrom > typed.length,
+    )) {
+      return const [];
+    }
     final head = typed.substring(0, replaceFrom);
     final lower = typed.toLowerCase();
     return [
       for (final item in items)
-        if ((head + item.insert).toLowerCase().startsWith(lower) &&
-            (head + item.insert).trim() != typed.trim())
+        if (_ssgBool(
+          () => rust_ssg.ssgOptionKept(
+            startsWith: (head + item.insert).toLowerCase().startsWith(lower),
+            trimEqual: (head + item.insert).trim() == typed.trim(),
+          ),
+          () =>
+              (head + item.insert).toLowerCase().startsWith(lower) &&
+              (head + item.insert).trim() != typed.trim(),
+        ))
           item,
     ];
   }
@@ -331,9 +464,18 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     _timer = null;
     // A bare `/` browses the catalogue, as Hermes Desktop and Kyllene do;
     // typing narrows it through the gateway's ranking.
-    if (!_canAsk ||
-        (!query.isArgument && query.name.isEmpty) ||
-        (query.isArgument && _argumentCache.containsKey(query.text))) {
+    if (_ssgBool(
+      () => rust_ssg.ssgScheduleSkip(
+        canAsk: _canAsk,
+        isArgument: query.isArgument,
+        nameEmpty: query.name.isEmpty,
+        cacheContains: _argumentCache.containsKey(query.text),
+      ),
+      () =>
+          !_canAsk ||
+          (!query.isArgument && query.name.isEmpty) ||
+          (query.isArgument && _argumentCache.containsKey(query.text)),
+    )) {
       return;
     }
     final epoch = _epoch;
@@ -344,7 +486,13 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
   }
 
   Future<void> _ask(NgSlashQuery query, int epoch) async {
-    if (!mounted || epoch != _epoch) return;
+    if (!_ssgBool(
+      () =>
+          rust_ssg.ssgAskCurrent(mounted: mounted, epochEqual: epoch == _epoch),
+      () => mounted && epoch == _epoch,
+    )) {
+      return;
+    }
     _asking = epoch;
     NgSlashCompletion? answer;
     try {
@@ -358,13 +506,22 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
       // catalogue's matches stay.
     }
     // Newer typing (or a closed box) owns the rows now.
-    if (!mounted || epoch != _epoch) return;
+    if (!_ssgBool(
+      () =>
+          rust_ssg.ssgAskCurrent(mounted: mounted, epochEqual: epoch == _epoch),
+      () => mounted && epoch == _epoch,
+    )) {
+      return;
+    }
     _asking = null;
     if (answer != null) {
       _server = answer;
       if (query.isArgument) {
         _argumentCache[query.text] = answer;
-        if (_argumentCache.length > 64) {
+        if (_ssgBool(
+          () => rust_ssg.ssgCacheEvict(len: _argumentCache.length),
+          () => _argumentCache.length > 64,
+        )) {
           _argumentCache.remove(_argumentCache.keys.first);
         }
       }
@@ -400,7 +557,13 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
       widget.controller.text,
       suggestion,
       replaceFrom: _replaceFrom,
-      appendSpace: !query.isArgument || widget.appendArgumentSpace,
+      appendSpace: _ssgBool(
+        () => rust_ssg.ssgAppendSpace(
+          isArgument: query.isArgument,
+          appendArgumentSpace: widget.appendArgumentSpace,
+        ),
+        () => !query.isArgument || widget.appendArgumentSpace,
+      ),
     );
     _close();
     // The edit may open argument choices for the command just picked.
@@ -410,9 +573,12 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
 
   void _mark(int index) {
     if (_items.isEmpty) return;
-    final next = index % _items.length;
+    final next = _ssgInt(
+      () => rust_ssg.ssgMarkIndex(index: index, itemsLen: _items.length),
+      () => index % _items.length,
+    );
     _markedByUser = true;
-    setState(() => _marked = next < 0 ? next + _items.length : next);
+    setState(() => _marked = next);
     SchedulerBinding.instance.addPostFrameCallback((_) => _reveal());
   }
 
@@ -423,10 +589,22 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     final extent = _rowExtent(context);
     final top = _listPadding + _marked * extent;
     final bottom = top + extent;
-    if (top - _listPadding < position.pixels) {
+    final revealCode = _ssgInt(
+      () => rust_ssg.ssgRevealCode(
+        topAbove: top - _listPadding < position.pixels,
+        bottomBelow:
+            bottom + _listPadding >
+            position.pixels + position.viewportDimension,
+      ),
+      () => top - _listPadding < position.pixels
+          ? 1
+          : bottom + _listPadding > position.pixels + position.viewportDimension
+          ? 2
+          : 0,
+    );
+    if (revealCode == 1) {
       _scroll.jumpTo(math.max(0, top - _listPadding));
-    } else if (bottom + _listPadding >
-        position.pixels + position.viewportDimension) {
+    } else if (revealCode == 2) {
       _scroll.jumpTo(
         math.min(
           position.maxScrollExtent,
@@ -438,11 +616,21 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final physical = event.physicalKey;
-    if (_swallowed.contains(physical)) {
+    final keyRoute = _ssgInt(
+      () => rust_ssg.ssgKeyRoute(
+        swallowed: _swallowed.contains(physical),
+        isKeyUp: event is KeyUpEvent,
+        visible: _visible,
+      ),
+      () => _swallowed.contains(physical) || (event is! KeyUpEvent && _visible)
+          ? 1
+          : 0,
+    );
+    if (keyRoute == 1 && _swallowed.contains(physical)) {
       if (event is KeyUpEvent) _swallowed.remove(physical);
       return KeyEventResult.handled;
     }
-    if (event is! KeyUpEvent && _visible) {
+    if (keyRoute == 1) {
       final handled = _key(event);
       if (handled != null) {
         if (handled && event is KeyDownEvent) _swallowed.add(physical);
@@ -461,10 +649,19 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
       if (event is KeyDownEvent) _dismiss();
       return true;
     }
-    if (_items.isEmpty ||
-        keyboard.isControlPressed ||
-        keyboard.isMetaPressed ||
-        keyboard.isAltPressed) {
+    if (_ssgBool(
+      () => rust_ssg.ssgKeyIgnored(
+        itemsEmpty: _items.isEmpty,
+        control: keyboard.isControlPressed,
+        meta: keyboard.isMetaPressed,
+        alt: keyboard.isAltPressed,
+      ),
+      () =>
+          _items.isEmpty ||
+          keyboard.isControlPressed ||
+          keyboard.isMetaPressed ||
+          keyboard.isAltPressed,
+    )) {
       return null;
     }
     if (key == LogicalKeyboardKey.arrowDown) {
@@ -478,7 +675,15 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     final enter =
         key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter;
-    if (!(enter || key == LogicalKeyboardKey.tab) || keyboard.isShiftPressed) {
+    if (!_ssgBool(
+      () => rust_ssg.ssgAcceptKey(
+        enter: enter,
+        tab: key == LogicalKeyboardKey.tab,
+        shift: keyboard.isShiftPressed,
+      ),
+      () =>
+          (enter || key == LogicalKeyboardKey.tab) && !keyboard.isShiftPressed,
+    )) {
       return null;
     }
     final item = _items[_marked];
@@ -495,11 +700,23 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
   /// Whether the caret ends a leading token that already is [item].
   bool _typedExactly(NgSlashSuggestion item) {
     final query = _query;
-    return query != null &&
-        !query.isArgument &&
-        query.caret == query.tokenEnd &&
-        item.kind != NgSlashSuggestionKind.option &&
-        item.insert.toLowerCase() == query.text.toLowerCase();
+    return _ssgBool(
+      () => rust_ssg.ssgTypedExactly(
+        queryPresent: query != null,
+        isArgument: query?.isArgument ?? false,
+        caretAtTokenEnd: query != null && query.caret == query.tokenEnd,
+        kindOption: item.kind == NgSlashSuggestionKind.option,
+        insertEqual:
+            query != null &&
+            item.insert.toLowerCase() == query.text.toLowerCase(),
+      ),
+      () =>
+          query != null &&
+          !query.isArgument &&
+          query.caret == query.tokenEnd &&
+          item.kind != NgSlashSuggestionKind.option &&
+          item.insert.toLowerCase() == query.text.toLowerCase(),
+    );
   }
 
   /// Shows or hides the overlay and tells the owner, outside any build.
@@ -508,9 +725,23 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     void apply() {
       if (!mounted) return;
       final visible = _visible;
-      if (visible && !_portal.isShowing) _portal.show();
-      if (!visible && _portal.isShowing) _portal.hide();
-      if (visible != _reported) {
+      final syncCode = _ssgInt(
+        () => rust_ssg.ssgSyncCode(
+          visible: visible,
+          portalShowing: _portal.isShowing,
+        ),
+        () => visible && !_portal.isShowing
+            ? 1
+            : !visible && _portal.isShowing
+            ? 2
+            : 0,
+      );
+      if (syncCode == 1) _portal.show();
+      if (syncCode == 2) _portal.hide();
+      if (_ssgBool(
+        () => rust_ssg.ssgReportChanged(visible: visible, reported: _reported),
+        () => visible != _reported,
+      )) {
         _reported = visible;
         widget.onOpenChanged?.call(visible);
       }
@@ -532,7 +763,13 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
       math.max(36, MediaQuery.textScalerOf(context).scale(17) + 20);
 
   Widget _overlay(BuildContext context, OverlayChildLayoutInfo info) {
-    if (!_visible || info.childPaintTransform.determinant() == 0) {
+    if (!_ssgBool(
+      () => rust_ssg.ssgOverlayShows(
+        visible: _visible,
+        determinantZero: info.childPaintTransform.determinant() == 0,
+      ),
+      () => _visible && info.childPaintTransform.determinant() != 0,
+    )) {
       return const SizedBox.shrink();
     }
     final child = MatrixUtils.transformRect(
@@ -633,7 +870,15 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         canRequestFocus: false,
         onTap: () => _accept(item),
         onHover: (hovering) {
-          if (!hovering || _marked == index) return;
+          if (!_ssgBool(
+            () => rust_ssg.ssgHoverMarks(
+              hovering: hovering,
+              markedEqual: _marked == index,
+            ),
+            () => hovering && _marked != index,
+          )) {
+            return;
+          }
           _markedByUser = true;
           setState(() => _marked = index);
         },

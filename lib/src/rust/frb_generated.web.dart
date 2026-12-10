@@ -202,6 +202,7 @@ import 'api/slash.dart';
 import 'api/slash_catalog.dart';
 import 'api/slash_exec.dart';
 import 'api/slash_highlight.dart';
+import 'api/slash_suggestions.dart';
 import 'api/slash_voice.dart';
 import 'api/slug.dart';
 import 'api/space_keepawake.dart';
