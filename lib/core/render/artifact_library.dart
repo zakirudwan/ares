@@ -1,6 +1,42 @@
 import 'package:flutter/foundation.dart';
 
 import '../utils/media_tags.dart';
+import '../../src/rust/api/artifact_library.dart' as rust_al;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+// Latched after the first native failure so hot per-character scans do not
+// pay a throw (and an init attempt) on every call; cleared if init lands.
+bool _alNativeFailed = false;
+
+void _alNoteFailure() {
+  if (_alNativeFailed) return;
+  _alNativeFailed = true;
+  RustLib.init()
+      .then((_) {
+        _alNativeFailed = false;
+      })
+      .catchError((Object _) {});
+}
+
+bool _alBool(bool Function() call, bool Function() fallback) {
+  if (_alNativeFailed) return fallback();
+  try {
+    return call();
+  } catch (_) {
+    _alNoteFailure();
+    return fallback();
+  }
+}
+
+int _alCode(int Function() call, int Function() fallback) {
+  if (_alNativeFailed) return fallback();
+  try {
+    return call();
+  } catch (_) {
+    _alNoteFailure();
+    return fallback();
+  }
+}
 
 /// Agent text is inspected only up to this many characters. Titles,
 /// document markers and tags sit near the start; a longer body is never
@@ -25,14 +61,24 @@ class ContentMemo<V> {
   V lookup(String content, V Function() compute, {String scope = ''}) {
     final key = '$scope:${artifactContentHash(content)}:${content.length}';
     final hit = _entries.remove(key);
-    if (hit != null && hit.$1 == scope && hit.$2 == content) {
-      _entries[key] = hit;
+    if (_alBool(
+      () => rust_al.alMemoHit(
+        hitNotNull: hit != null,
+        scopeEq: hit?.$1 == scope,
+        contentEq: hit?.$2 == content,
+      ),
+      () => hit != null && hit.$1 == scope && hit.$2 == content,
+    )) {
+      _entries[key] = hit!;
       return hit.$3;
     }
     misses++;
     final value = compute();
     _entries[key] = (scope, content, value);
-    while (_entries.length > capacity) {
+    while (_alBool(
+      () => rust_al.alEvict(len: _entries.length, capacity: capacity),
+      () => _entries.length > capacity,
+    )) {
       _entries.remove(_entries.keys.first);
     }
     return value;
@@ -42,11 +88,18 @@ class ContentMemo<V> {
   ({V value})? peek(String content, {String scope = ''}) {
     final key = '$scope:${artifactContentHash(content)}:${content.length}';
     final hit = _entries.remove(key);
-    if (hit == null || hit.$1 != scope || hit.$2 != content) {
+    if (_alBool(
+      () => rust_al.alMemoPeekMiss(
+        hitNull: hit == null,
+        scopeNeq: hit != null && hit.$1 != scope,
+        contentNeq: hit != null && hit.$2 != content,
+      ),
+      () => hit == null || hit.$1 != scope || hit.$2 != content,
+    )) {
       if (hit != null) _entries[key] = hit;
       return null;
     }
-    _entries[key] = hit;
+    _entries[key] = hit!;
     return (value: hit.$3);
   }
 
@@ -55,7 +108,10 @@ class ContentMemo<V> {
     final key = '$scope:${artifactContentHash(content)}:${content.length}';
     _entries.remove(key);
     _entries[key] = (scope, content, value);
-    while (_entries.length > capacity) {
+    while (_alBool(
+      () => rust_al.alEvict(len: _entries.length, capacity: capacity),
+      () => _entries.length > capacity,
+    )) {
       _entries.remove(_entries.keys.first);
     }
   }
@@ -66,10 +122,17 @@ class ContentMemo<V> {
   }
 }
 
-String _head(String text) => text.length > artifactInspectChars
-    ? text.substring(0, artifactInspectChars)
-    : text;
+String _head(String text) => text.substring(
+  0,
+  _alCode(
+    () => rust_al.alHeadLen(len: text.length),
+    () =>
+        text.length > artifactInspectChars ? artifactInspectChars : text.length,
+  ),
+);
 
+// Per-character predicates stay in Dart: an FFI call per code unit blew
+// the render scan budgets (R1). Their Rust twins exist for parity tests.
 bool _asciiLetter(int c) =>
     (c >= 0x61 && c <= 0x7a) || (c >= 0x41 && c <= 0x5a);
 
@@ -176,30 +239,60 @@ const _codeMinChars = 3000;
 
 String sanitizeLanguageTag(String? tag) {
   final first = (tag ?? '').trim().split(RegExp(r'\s')).first;
-  if (first.isEmpty || first.length > 16 || !_languageTag.hasMatch(first)) {
+  if (_alBool(
+    () => rust_al.alSanitizeReject(
+      empty: first.isEmpty,
+      len: first.length,
+      hasMatch:
+          first.isNotEmpty &&
+          first.length <= 16 &&
+          _languageTag.hasMatch(first),
+    ),
+    () => first.isEmpty || first.length > 16 || !_languageTag.hasMatch(first),
+  )) {
     return '';
   }
   return first.toLowerCase();
 }
 
 bool isLikelyProseCodeBlock(String language, String code) {
-  if (_commonCodeLanguages.contains(language)) return false;
+  if (_alBool(
+    () => rust_al.alProseGate(common: _commonCodeLanguages.contains(language)),
+    () => _commonCodeLanguages.contains(language),
+  )) {
+    return false;
+  }
   var prose = 0;
   var signals = 0;
   for (final line in _head(code).split('\n')) {
     if (_codeSignal.hasMatch(line)) {
       signals++;
-    } else if (line.trim().split(_wordGap).length > 8) {
+    } else if (_alBool(
+      () => rust_al.alWordProse(wordCount: line.trim().split(_wordGap).length),
+      () => line.trim().split(_wordGap).length > 8,
+    )) {
       prose++;
     }
   }
-  return prose >= 2 && signals <= 1;
+  return _alBool(
+    () => rust_al.alProseVerdict(prose: prose, signals: signals),
+    () => prose >= 2 && signals <= 1,
+  );
 }
 
 /// [lowerAscii] is a lower-case ASCII pattern; [text] is compared without
 /// regard to ASCII case, in place, so offsets stay those of [text].
 bool _matchesAt(String text, int at, String lowerAscii) {
-  if (at < 0 || at + lowerAscii.length > text.length) return false;
+  if (_alBool(
+    () => rust_al.alMatchesBounds(
+      at: at,
+      patLen: lowerAscii.length,
+      textLen: text.length,
+    ),
+    () => at < 0 || at + lowerAscii.length > text.length,
+  )) {
+    return false;
+  }
   for (var i = 0; i < lowerAscii.length; i++) {
     var c = text.codeUnitAt(at + i);
     if (c >= 0x41 && c <= 0x5a) c |= 0x20;
@@ -234,7 +327,12 @@ bool _looksLikeHtmlDocument(String text) {
       final next = at + 5;
       if (next < text.length) {
         final c = text.codeUnitAt(next);
-        if (c == 0x3e || isMarkupSpace(c)) return true;
+        if (_alBool(
+          () => rust_al.alTagNext(c: c),
+          () => c == 0x3e || isMarkupSpace(c),
+        )) {
+          return true;
+        }
       }
     }
     at = text.indexOf('<', at + 1);
@@ -250,7 +348,12 @@ bool _hasOpenTag(String text, String name) {
     final next = at + open.length;
     if (next < text.length) {
       final c = text.codeUnitAt(next);
-      if (c == 0x3e || isMarkupSpace(c)) return true;
+      if (_alBool(
+        () => rust_al.alTagNext(c: c),
+        () => c == 0x3e || isMarkupSpace(c),
+      )) {
+        return true;
+      }
     }
     at = _indexOfIgnoreCase(text, open, at + 1);
   }
@@ -315,15 +418,35 @@ String _titleFromTag(String content, String tag) {
   final close = _indexOfIgnoreCase(head, '</$tag>', gt + 1);
   if (close < 0) return '';
   final text = _stripTags(head.substring(gt + 1, close));
-  return text.length > 80 ? text.substring(0, 80) : text;
+  return text.substring(
+    0,
+    _alCode(
+      () => rust_al.alTitleClip(len: text.length),
+      () => text.length > 80 ? 80 : text.length,
+    ),
+  );
 }
 
 String _codeTitle(String language, String content) {
-  final head = content.length > 2000 ? content.substring(0, 2000) : content;
+  final head = content.substring(
+    0,
+    _alCode(
+      () => rust_al.alCodeHeadLen(len: content.length),
+      () => content.length > 2000 ? 2000 : content.length,
+    ),
+  );
   final fileName = _filenameComment.firstMatch(head)?.group(1);
-  if (fileName != null && fileName.isNotEmpty) return fileName;
-  final declaration = _codeDeclaration.firstMatch(head)?.group(1);
-  if (declaration != null && declaration.isNotEmpty) return declaration;
+  final fileOk = fileName != null && fileName.isNotEmpty;
+  final declaration = fileOk
+      ? null
+      : _codeDeclaration.firstMatch(head)?.group(1);
+  final declOk = declaration != null && declaration.isNotEmpty;
+  final source = _alCode(
+    () => rust_al.alFilenameSource(fileOk: fileOk, declOk: declOk),
+    () => fileOk ? 0 : (declOk ? 1 : 2),
+  );
+  if (source == 0) return fileName!;
+  if (source == 1) return declaration!;
   return language;
 }
 
@@ -365,25 +488,61 @@ GeneratedArtifact? detectArtifact(String? language, String? code) {
 }
 
 GeneratedArtifact? _detect(String clean, String trimmed) {
-  if (_htmlLanguages.contains(clean)) {
+  final kindCode = _alCode(
+    () => rust_al.alDetectKind(
+      isHtml: _htmlLanguages.contains(clean),
+      isSvg: clean == 'svg',
+      isNon: _nonArtifactLanguages.contains(clean),
+    ),
+    () => _htmlLanguages.contains(clean)
+        ? 0
+        : (clean == 'svg'
+              ? 1
+              : (_nonArtifactLanguages.contains(clean) ? 2 : 3)),
+  );
+  if (kindCode == 0) {
     final head = _head(trimmed);
     final document = _looksLikeHtmlDocument(head);
     // A fenced HTML document is one artefact even when the draft is short.
     // Fragments still have to be large so a tag example stays a code fence.
-    final substantial =
-        document ||
-        (trimmed.length >= _htmlFragmentMinChars && _hasHtmlTag(head));
+    final fragmentOk =
+        !document &&
+        trimmed.length >= _htmlFragmentMinChars &&
+        _hasHtmlTag(head);
+    final substantial = _alBool(
+      () =>
+          rust_al.alHtmlSubstantial(document: document, fragmentOk: fragmentOk),
+      () =>
+          document ||
+          (trimmed.length >= _htmlFragmentMinChars && _hasHtmlTag(head)),
+    );
     if (!substantial) return null;
     final title = _titleFromTag(head, 'title');
     final heading = title.isEmpty ? _titleFromTag(head, 'h1') : '';
+    final titleSource = _alCode(
+      () => rust_al.alHtmlTitleSource(
+        titleNotEmpty: title.isNotEmpty,
+        headingNotEmpty: heading.isNotEmpty,
+      ),
+      () => title.isNotEmpty ? 0 : (heading.isNotEmpty ? 1 : 2),
+    );
     return GeneratedArtifact(
       kind: GeneratedArtifactKind.html,
       language: clean,
-      title: title.isNotEmpty ? title : (heading.isNotEmpty ? heading : 'HTML'),
+      title: titleSource == 0 ? title : (titleSource == 1 ? heading : 'HTML'),
     );
   }
-  if (clean == 'svg') {
-    if (trimmed.length >= _svgMinChars && _hasOpenTag(_head(trimmed), 'svg')) {
+  if (kindCode == 1) {
+    if (_alBool(
+      () => rust_al.alSvgGate(
+        len: trimmed.length,
+        hasOpen:
+            trimmed.length >= _svgMinChars &&
+            _hasOpenTag(_head(trimmed), 'svg'),
+      ),
+      () =>
+          trimmed.length >= _svgMinChars && _hasOpenTag(_head(trimmed), 'svg'),
+    )) {
       final title = _titleFromTag(trimmed, 'title');
       return GeneratedArtifact(
         kind: GeneratedArtifactKind.svg,
@@ -393,8 +552,14 @@ GeneratedArtifact? _detect(String clean, String trimmed) {
     }
     return null;
   }
-  if (_nonArtifactLanguages.contains(clean)) return null;
-  if (trimmed.length < _codeMinChars && _lineCount(trimmed) < _codeMinLines) {
+  if (kindCode == 2) return null;
+  if (_alBool(
+    () => rust_al.alCodeSizeGate(
+      len: trimmed.length,
+      lines: trimmed.length < _codeMinChars ? _lineCount(trimmed) : 0,
+    ),
+    () => trimmed.length < _codeMinChars && _lineCount(trimmed) < _codeMinLines,
+  )) {
     return null;
   }
   if (isLikelyProseCodeBlock(clean, trimmed)) return null;
@@ -424,7 +589,13 @@ String artifactSlug(GeneratedArtifact detection) {
     detection.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-'),
     '-',
   );
-  final trimmed = title.length > 48 ? title.substring(0, 48) : title;
+  final trimmed = title.substring(
+    0,
+    _alCode(
+      () => rust_al.alSlugClip(len: title.length),
+      () => title.length > 48 ? 48 : title.length,
+    ),
+  );
   return '${detection.kind.name}:${detection.language}:${trimmed.isEmpty ? 'untitled' : trimmed}';
 }
 
@@ -478,7 +649,13 @@ String artifactDownloadName(GeneratedArtifact detection) {
   );
   var clipped = base.isEmpty
       ? 'artifact'
-      : (base.length > 60 ? base.substring(0, 60) : base);
+      : base.substring(
+          0,
+          _alCode(
+            () => rust_al.alDownloadClip(len: base.length),
+            () => base.length > 60 ? 60 : base.length,
+          ),
+        );
   var end = clipped.length;
   while (end > 0 && ' .'.contains(clipped[end - 1])) {
     end--;
@@ -532,13 +709,31 @@ List<VersionedArtifact> artifactHistoryFromText(String corpus) =>
 /// everything after the opening line.
 ({String language, String body})? openFenceTail(String corpus, int from) {
   final open = corpus.lastIndexOf('```');
-  if (open < from) return null;
+  if (_alBool(
+    () => rust_al.alOpenFenceGate(open: open, from: from),
+    () => open < from,
+  )) {
+    return null;
+  }
   var lineStart = open;
   while (lineStart > 0 && corpus.codeUnitAt(lineStart - 1) == 0x20) {
     lineStart--;
   }
-  if (open - lineStart > 3) return null;
-  if (lineStart > 0 && corpus.codeUnitAt(lineStart - 1) != 0x0a) return null;
+  if (_alBool(
+    () => rust_al.alOpenFenceIndent(open: open, lineStart: lineStart),
+    () => open - lineStart > 3,
+  )) {
+    return null;
+  }
+  if (_alBool(
+    () => rust_al.alOpenFenceLine(
+      lineStart: lineStart,
+      prevNewline: lineStart > 0 && corpus.codeUnitAt(lineStart - 1) == 0x0a,
+    ),
+    () => lineStart > 0 && corpus.codeUnitAt(lineStart - 1) != 0x0a,
+  )) {
+    return null;
+  }
   final infoEnd = corpus.indexOf('\n', open + 3);
   if (infoEnd < 0) return null;
   final info = corpus.substring(open + 3, infoEnd);
@@ -568,7 +763,15 @@ List<VersionedArtifact> _historyFromText(String corpus) {
       order.add(slug);
       return <ArtifactRevision>[];
     });
-    if (revisions.isNotEmpty && revisions.last.hash == hash) continue;
+    if (_alBool(
+      () => rust_al.alHistoryDup(
+        notEmpty: revisions.isNotEmpty,
+        hashEq: revisions.isNotEmpty && revisions.last.hash == hash,
+      ),
+      () => revisions.isNotEmpty && revisions.last.hash == hash,
+    )) {
+      continue;
+    }
     revisions.add(
       ArtifactRevision(
         index: revisions.length + 1,
@@ -662,16 +865,37 @@ List<_BracketLink> _bracketLinks(String text, {required bool image}) {
     final labelEnd = nextClose(labelStart);
     final labelLength = labelEnd - labelStart;
     var next = at + 1;
-    if (labelEnd < text.length &&
-        (image || labelLength > 0) &&
-        labelLength <= markdownLinkLabelMaxChars &&
-        labelEnd + 1 < text.length &&
-        text.codeUnitAt(labelEnd + 1) == 0x28 /* ( */ ) {
+    if (_alBool(
+      () => rust_al.alBracketLabelGate(
+        labelEnd: labelEnd,
+        textLen: text.length,
+        image: image,
+        labelLen: labelLength,
+        parenEq:
+            labelEnd + 1 < text.length && text.codeUnitAt(labelEnd + 1) == 0x28,
+      ),
+      () =>
+          labelEnd < text.length &&
+          (image || labelLength > 0) &&
+          labelLength <= markdownLinkLabelMaxChars &&
+          labelEnd + 1 < text.length &&
+          text.codeUnitAt(labelEnd + 1) == 0x28,
+    )) {
       final targetStart = labelEnd + 2;
       final targetEnd = nextStop(targetStart);
-      if (targetEnd > targetStart &&
-          targetEnd < text.length &&
-          text.codeUnitAt(targetEnd) == 0x29) {
+      if (_alBool(
+        () => rust_al.alBracketTargetGate(
+          targetEnd: targetEnd,
+          targetStart: targetStart,
+          textLen: text.length,
+          closeEq:
+              targetEnd < text.length && text.codeUnitAt(targetEnd) == 0x29,
+        ),
+        () =>
+            targetEnd > targetStart &&
+            targetEnd < text.length &&
+            text.codeUnitAt(targetEnd) == 0x29,
+      )) {
         found.add((
           start: at,
           end: targetEnd + 1,
@@ -713,9 +937,18 @@ bool _packageDownload(String value) {
 String _cleanArtifactValue(String value) {
   var trimmed = value.trim();
   for (var i = 0; i < 3; i++) {
-    if (trimmed.length >= 2 &&
-        '"\'`'.contains(trimmed[0]) &&
-        trimmed[0] == trimmed[trimmed.length - 1]) {
+    if (_alBool(
+      () => rust_al.alCleanQuoteGate(
+        len: trimmed.length,
+        firstQuote: trimmed.isNotEmpty && '"\'`'.contains(trimmed[0]),
+        firstEqLast:
+            trimmed.isNotEmpty && trimmed[0] == trimmed[trimmed.length - 1],
+      ),
+      () =>
+          trimmed.length >= 2 &&
+          '"\'`'.contains(trimmed[0]) &&
+          trimmed[0] == trimmed[trimmed.length - 1],
+    )) {
       trimmed = trimmed.substring(1, trimmed.length - 1).trim();
       continue;
     }
@@ -734,20 +967,42 @@ String _cleanArtifactValue(String value) {
 }
 
 IndexedArtifactKind? _kindFor(String value, {required bool explicit}) {
-  if (!explicit && _packageDownload(value)) return null;
-  if (value.startsWith('https://') || value.startsWith('http://')) {
-    return _fileExt.hasMatch(value)
-        ? (_imageExt.hasMatch(value)
-              ? IndexedArtifactKind.image
-              : IndexedArtifactKind.file)
-        : IndexedArtifactKind.link;
-  }
-  if (explicit || _fileExt.hasMatch(value)) {
-    return _imageExt.hasMatch(value)
-        ? IndexedArtifactKind.image
-        : IndexedArtifactKind.file;
-  }
-  return null;
+  final package = !explicit && _packageDownload(value);
+  final isHttp = value.startsWith('https://') || value.startsWith('http://');
+  final needExt = !package && (isHttp || explicit || true);
+  final fileExt = needExt && _fileExt.hasMatch(value);
+  final imageExt = fileExt && _imageExt.hasMatch(value);
+  // Explicit non-http values are image/file even without a file extension;
+  // the image check still runs there in the original.
+  final imageExtExplicit =
+      !package && !isHttp && explicit && !fileExt && _imageExt.hasMatch(value);
+  final code = _alCode(
+    () => rust_al.alKindCode(
+      explicit: explicit,
+      package: package,
+      isHttp: isHttp,
+      fileExt: fileExt,
+      imageExt: imageExt || imageExtExplicit,
+    ),
+    () {
+      if (!explicit && _packageDownload(value)) return -1;
+      if (isHttp) {
+        return _fileExt.hasMatch(value)
+            ? (_imageExt.hasMatch(value) ? 0 : 1)
+            : 2;
+      }
+      if (explicit || _fileExt.hasMatch(value)) {
+        return _imageExt.hasMatch(value) ? 0 : 1;
+      }
+      return -1;
+    },
+  );
+  return switch (code) {
+    0 => IndexedArtifactKind.image,
+    1 => IndexedArtifactKind.file,
+    2 => IndexedArtifactKind.link,
+    _ => null,
+  };
 }
 
 void _pushIndexed(
@@ -758,7 +1013,12 @@ void _pushIndexed(
   required double timestamp,
   bool explicit = false,
 }) {
-  if (raw.length > indexedValueMaxChars) return;
+  if (_alBool(
+    () => rust_al.alPushGate(rawLen: raw.length),
+    () => raw.length > indexedValueMaxChars,
+  )) {
+    return;
+  }
   final value = _cleanArtifactValue(raw);
   if (value.isEmpty) return;
   final kind = _kindFor(value, explicit: explicit);
@@ -804,7 +1064,15 @@ void _fromProse(
   }
   for (final link in _bracketLinks(text, image: false)) {
     final start = link.start;
-    if (start > 0 && text.codeUnitAt(start - 1) == 0x21 /* ! */ ) continue;
+    if (_alBool(
+      () => rust_al.alBracketImageSkip(
+        start: start,
+        prevBang: start > 0 && text.codeUnitAt(start - 1) == 0x21,
+      ),
+      () => start > 0 && text.codeUnitAt(start - 1) == 0x21,
+    )) {
+      continue;
+    }
     _pushIndexed(
       into,
       link.target,
@@ -840,7 +1108,15 @@ double _timestampOf(Map<String, dynamic> message) {
       : raw is String
       ? double.tryParse(raw)
       : null;
-  return parsed != null && parsed.isFinite ? parsed : 0;
+  return _alBool(
+        () => rust_al.alTimestampValid(
+          notNull: parsed != null,
+          isFinite: parsed?.isFinite ?? false,
+        ),
+        () => parsed != null && parsed.isFinite,
+      )
+      ? parsed!
+      : 0;
 }
 
 /// Indexes ordinary links, recognised paths and selected tool output.
@@ -855,7 +1131,17 @@ List<IndexedArtifact> indexArtifactsFromMessages({
     final role = message['role']?.toString() ?? '';
     final text = message['content']?.toString() ?? '';
     final timestamp = _timestampOf(message);
-    if (role == 'assistant' || role == 'agent') {
+    final roleCode = _alCode(
+      () => rust_al.alRoleCode(
+        assistant: role == 'assistant',
+        agent: role == 'agent',
+        tool: role == 'tool',
+      ),
+      () => (role == 'assistant' || role == 'agent')
+          ? 0
+          : (role == 'tool' ? 1 : 2),
+    );
+    if (roleCode == 0) {
       if (text.isNotEmpty) {
         _fromProse(
           found,
@@ -867,15 +1153,27 @@ List<IndexedArtifact> indexArtifactsFromMessages({
       }
       continue;
     }
-    if (role != 'tool') continue;
+    if (roleCode != 1) continue;
     final name = (message['tool_name'] ?? message['name'] ?? '')
         .toString()
         .trim()
         .toLowerCase();
-    final producer =
-        _producerTool.hasMatch(name) || name.startsWith('bfl_flux3_');
+    final producer = _alBool(
+      () => rust_al.alProducerGate(
+        producerMatch: _producerTool.hasMatch(name),
+        startsBfl: name.startsWith('bfl_flux3_'),
+      ),
+      () => _producerTool.hasMatch(name) || name.startsWith('bfl_flux3_'),
+    );
     final terminal = name == 'terminal';
-    if (text.isNotEmpty && (producer || terminal)) {
+    if (_alBool(
+      () => rust_al.alToolProseGate(
+        textNotEmpty: text.isNotEmpty,
+        producer: producer,
+        terminal: terminal,
+      ),
+      () => text.isNotEmpty && (producer || terminal),
+    )) {
       _fromProse(
         found,
         text,
@@ -884,7 +1182,13 @@ List<IndexedArtifact> indexArtifactsFromMessages({
         timestamp: timestamp,
       );
     }
-    if (name == 'browser_vision' || name == 'vision_analyze') {
+    if (_alBool(
+      () => rust_al.alVisionGate(
+        nameA: name == 'browser_vision',
+        nameB: name == 'vision_analyze',
+      ),
+      () => name == 'browser_vision' || name == 'vision_analyze',
+    )) {
       for (final match in RegExp(
         r'Screenshot path:\s*([^\r\n<>]+)',
         caseSensitive: false,
@@ -903,7 +1207,12 @@ List<IndexedArtifact> indexArtifactsFromMessages({
   final values = found.values.toList()
     ..sort((a, b) {
       final byTime = b.timestamp.compareTo(a.timestamp);
-      return byTime == 0 ? a.id.compareTo(b.id) : byTime;
+      return _alBool(
+            () => rust_al.alSortUseId(byTime: byTime),
+            () => byTime == 0,
+          )
+          ? a.id.compareTo(b.id)
+          : byTime;
     });
   return values;
 }

@@ -10,6 +10,7 @@ import 'api/android_prompt.dart';
 import 'api/android_share.dart';
 import 'api/approval.dart';
 import 'api/archive_approval.dart';
+import 'api/artifact_library.dart';
 import 'api/asset_projection.dart';
 import 'api/attachment.dart';
 import 'api/attachment_document.dart';

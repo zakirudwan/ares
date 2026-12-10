@@ -5,6 +5,7 @@ pub mod android_prompt;
 pub mod android_share;
 pub mod approval;
 pub mod archive_approval;
+pub mod artifact_library;
 pub mod asset_projection;
 pub mod attachment;
 pub mod attachment_document;
