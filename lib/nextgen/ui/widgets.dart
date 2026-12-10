@@ -5,6 +5,34 @@ import 'package:intl/intl.dart';
 
 import '../theme/nextgen_theme.dart';
 import '../nextgen_l10n.dart';
+import '../../src/rust/api/nextgen_widgets.dart' as rust_ngui;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _nguiInit = false;
+void _noteNgui() {
+  if (!_nguiInit) {
+    _nguiInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+bool _nguiBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteNgui();
+    return f();
+  }
+}
+
+int _nguiInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteNgui();
+    return f();
+  }
+}
 
 /// A page scaffold with Kyllene's soft accent glow behind the top edge.
 class NgPage extends StatelessWidget {
@@ -58,7 +86,9 @@ class NgGlow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
-    if (!c.glow) return child;
+    if (!_nguiBool(() => rust_ngui.nguiGlowShown(glow: c.glow), () => c.glow)) {
+      return child;
+    }
     return Stack(
       children: [
         Positioned(
@@ -105,11 +135,18 @@ class NgCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
     final radius = BorderRadius.circular(NgRadii.lg);
+    final source = _nguiInt(
+      () => rust_ngui.nguiCardSourceCode(
+        hasColor: color != null,
+        hasBorder: borderColor != null,
+      ),
+      () => (color != null ? 1 : 0) | (borderColor != null ? 2 : 0),
+    );
     return Material(
-      color: color ?? c.surface,
+      color: source & 1 != 0 ? color : c.surface,
       shape: RoundedRectangleBorder(
         borderRadius: radius,
-        side: BorderSide(color: borderColor ?? c.stroke),
+        side: BorderSide(color: source & 2 != 0 ? borderColor! : c.stroke),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -139,7 +176,11 @@ class NgSectionLabel extends StatelessWidget {
               style: NgType.eyebrow.copyWith(color: c.text3),
             ),
           ),
-          ?trailing,
+          if (_nguiBool(
+            () => rust_ngui.nguiSectionTrailingShown(present: trailing != null),
+            () => trailing != null,
+          ))
+            trailing!,
         ],
       ),
     );
@@ -168,7 +209,11 @@ class NgRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
-    final color = danger ? c.danger : c.text;
+    final titleCode = _nguiInt(
+      () => rust_ngui.nguiRowTitleCode(danger: danger),
+      () => danger ? 1 : 0,
+    );
+    final color = titleCode == 1 ? c.danger : c.text;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(NgRadii.md),
@@ -176,8 +221,22 @@ class NgRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
         child: Row(
           children: [
-            if (icon != null) ...[
-              Icon(icon, size: 20, color: danger ? c.danger : c.text2),
+            if (_nguiBool(
+              () => rust_ngui.nguiRowIconShown(iconPresent: icon != null),
+              () => icon != null,
+            )) ...[
+              Icon(
+                icon,
+                size: 20,
+                color:
+                    _nguiInt(
+                          () => rust_ngui.nguiRowIconCode(danger: danger),
+                          () => danger ? 1 : 0,
+                        ) ==
+                        1
+                    ? c.danger
+                    : c.text2,
+              ),
               const SizedBox(width: 14),
             ],
             Expanded(
@@ -185,7 +244,13 @@ class NgRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(title, style: NgType.label.copyWith(color: color)),
-                  if (subtitle != null && subtitle!.isNotEmpty) ...[
+                  if (_nguiBool(
+                    () => rust_ngui.nguiRowSubtitleShown(
+                      present: subtitle != null,
+                      nonEmpty: subtitle?.isNotEmpty ?? false,
+                    ),
+                    () => subtitle != null && subtitle!.isNotEmpty,
+                  )) ...[
                     const SizedBox(height: 2),
                     Text(
                       subtitle!,
@@ -195,8 +260,20 @@ class NgRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (trailing != null) ...[const SizedBox(width: 12), trailing!],
-            if (trailing == null && onTap != null)
+            if (_nguiBool(
+              () => rust_ngui.nguiRowTrailingShown(present: trailing != null),
+              () => trailing != null,
+            )) ...[
+              const SizedBox(width: 12),
+              trailing!,
+            ],
+            if (_nguiBool(
+              () => rust_ngui.nguiRowChevronShown(
+                trailingPresent: trailing != null,
+                onTapPresent: onTap != null,
+              ),
+              () => trailing == null && onTap != null,
+            ))
               Icon(Icons.chevron_right, size: 18, color: c.text3),
           ],
         ),
@@ -243,11 +320,25 @@ class NgPill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (icon != null || leading != null) ...[
+              if (_nguiBool(
+                () => rust_ngui.nguiPillLeadingShown(
+                  iconPresent: icon != null,
+                  leadingPresent: leading != null,
+                ),
+                () => icon != null || leading != null,
+              )) ...[
                 SizedBox(
                   width: 14,
                   height: 14,
-                  child: leading ?? Icon(icon, size: 14, color: fg),
+                  child:
+                      _nguiBool(
+                        () => rust_ngui.nguiPillUseLeading(
+                          leadingPresent: leading != null,
+                        ),
+                        () => leading != null,
+                      )
+                      ? leading
+                      : Icon(icon, size: 14, color: fg),
                 ),
                 const SizedBox(width: 5),
               ],
@@ -301,8 +392,22 @@ class NgPrimaryButton extends StatelessWidget {
           disabledBackgroundColor: c.surface3,
           shape: const StadiumBorder(),
         ),
-        onPressed: busy ? null : onPressed,
-        child: busy
+        onPressed:
+            _nguiInt(
+                  () => rust_ngui.nguiPrimaryPressCode(
+                    busy: busy,
+                    onPressedPresent: onPressed != null,
+                  ),
+                  () => busy || onPressed == null ? 0 : 1,
+                ) ==
+                1
+            ? onPressed
+            : null,
+        child:
+            _nguiBool(
+              () => rust_ngui.nguiPrimaryBusyShown(busy: busy),
+              () => busy,
+            )
             ? SizedBox(
                 width: 20,
                 height: 20,
@@ -314,7 +419,12 @@ class NgPrimaryButton extends StatelessWidget {
             : Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (icon != null) ...[
+                  if (_nguiBool(
+                    () => rust_ngui.nguiButtonIconShown(
+                      iconPresent: icon != null,
+                    ),
+                    () => icon != null,
+                  )) ...[
                     Icon(icon, size: 18),
                     const SizedBox(width: 8),
                   ],
@@ -357,7 +467,10 @@ class NgSecondaryButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (icon != null) ...[
+            if (_nguiBool(
+              () => rust_ngui.nguiButtonIconShown(iconPresent: icon != null),
+              () => icon != null,
+            )) ...[
               Icon(icon, size: 18),
               const SizedBox(width: 8),
             ],
@@ -410,7 +523,10 @@ class NgField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (label != null)
+        if (_nguiBool(
+          () => rust_ngui.nguiFieldLabelShown(present: label != null),
+          () => label != null,
+        ))
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 6),
             child: Text(label!, style: NgType.label.copyWith(color: c.text2)),
@@ -419,7 +535,10 @@ class NgField extends StatelessWidget {
           controller: controller,
           obscureText: obscure,
           autocorrect: false,
-          enableSuggestions: !obscure,
+          enableSuggestions: _nguiBool(
+            () => rust_ngui.nguiFieldSuggestionsEnabled(obscure: obscure),
+            () => !obscure,
+          ),
           keyboardType: keyboardType,
           autofocus: autofocus,
           autofillHints: autofillHints,
@@ -536,21 +655,42 @@ class NgEmpty extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (header != null) ...[
+            if (_nguiBool(
+              () => rust_ngui.nguiEmptyHeaderShown(present: header != null),
+              () => header != null,
+            )) ...[
               header!,
-              SizedBox(height: icon == null ? 26 : 30),
+              SizedBox(
+                height: _nguiInt(
+                  () => rust_ngui.nguiEmptyHeaderGap(iconPresent: icon != null),
+                  () => icon == null ? 26 : 30,
+                ).toDouble(),
+              ),
             ],
-            if (icon != null) ...[
+            if (_nguiBool(
+              () => rust_ngui.nguiEmptyIconShown(present: icon != null),
+              () => icon != null,
+            )) ...[
               Icon(icon, size: 36, color: c.text3),
               const SizedBox(height: 14),
             ],
-            titleWidget ??
+            (_nguiBool(
+                      () => rust_ngui.nguiEmptyTitleWidgetShown(
+                        present: titleWidget != null,
+                      ),
+                      () => titleWidget != null,
+                    )
+                    ? titleWidget
+                    : null) ??
                 Text(
                   title,
                   textAlign: TextAlign.center,
                   style: NgType.heading.copyWith(color: c.text),
                 ),
-            if (body != null) ...[
+            if (_nguiBool(
+              () => rust_ngui.nguiEmptyBodyShown(present: body != null),
+              () => body != null,
+            )) ...[
               const SizedBox(height: 6),
               Text(
                 body!,
@@ -558,7 +698,13 @@ class NgEmpty extends StatelessWidget {
                 style: NgType.bodySmall.copyWith(color: c.text3),
               ),
             ],
-            if (action != null) ...[const SizedBox(height: 18), action!],
+            if (_nguiBool(
+              () => rust_ngui.nguiEmptyActionShown(present: action != null),
+              () => action != null,
+            )) ...[
+              const SizedBox(height: 18),
+              action!,
+            ],
           ],
         ),
       ),
@@ -589,8 +735,14 @@ Future<T?> showNgSheet<T>(
 /// Short snackbar.
 void ngToast(BuildContext context, String message) {
   final messenger = ScaffoldMessenger.maybeOf(context);
-  messenger?.hideCurrentSnackBar();
-  messenger?.showSnackBar(
+  if (!_nguiBool(
+    () => rust_ngui.nguiToastShown(hasMessenger: messenger != null),
+    () => messenger != null,
+  )) {
+    return;
+  }
+  messenger!.hideCurrentSnackBar();
+  messenger.showSnackBar(
     SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
   );
 }
@@ -656,32 +808,82 @@ Future<bool> ngConfirm(
       ],
     ),
   );
-  return ok ?? false;
+  return _nguiBool(
+    () => rust_ngui.nguiConfirmResult(okPresent: ok != null, ok: ok ?? false),
+    () => ok ?? false,
+  );
 }
 
 /// "3m ago"-style relative time.
 String ngAgo(DateTime? time) {
   if (time == null) return '';
   final d = DateTime.now().difference(time);
-  if (d.inSeconds < 60) return ngL.now_label;
-  if (d.inMinutes < 60) return ngL.ng_release_age_minutes(d.inMinutes);
-  if (d.inHours < 24) return ngL.ng_release_age_hours(d.inHours);
-  if (d.inDays < 7) return ngL.ng_release_age_days(d.inDays);
-  if (d.inDays < 365) return ngL.ng_release_age_weeks((d.inDays / 7).floor());
-  return ngL.ng_release_age_years((d.inDays / 365).floor());
+  final bucket = _nguiInt(
+    () => rust_ngui.nguiAgoBucket(
+      seconds: d.inSeconds,
+      minutes: d.inMinutes,
+      hours: d.inHours,
+      days: d.inDays,
+    ),
+    () => d.inSeconds < 60
+        ? 0
+        : d.inMinutes < 60
+        ? 1
+        : d.inHours < 24
+        ? 2
+        : d.inDays < 7
+        ? 3
+        : d.inDays < 365
+        ? 4
+        : 5,
+  );
+  final value = _nguiInt(
+    () => rust_ngui.nguiAgoValue(
+      bucket: bucket,
+      minutes: d.inMinutes,
+      hours: d.inHours,
+      days: d.inDays,
+    ),
+    () => switch (bucket) {
+      1 => d.inMinutes,
+      2 => d.inHours,
+      3 => d.inDays,
+      4 => (d.inDays / 7).floor(),
+      5 => (d.inDays / 365).floor(),
+      _ => 0,
+    },
+  );
+  return switch (bucket) {
+    1 => ngL.ng_release_age_minutes(value),
+    2 => ngL.ng_release_age_hours(value),
+    3 => ngL.ng_release_age_days(value),
+    4 => ngL.ng_release_age_weeks(value),
+    5 => ngL.ng_release_age_years(value),
+    _ => ngL.now_label,
+  };
 }
 
 String ngCompactNumber(num n) {
-  if (n >= 1e9) {
-    return ngL.ng_release_compact_billions((n / 1e9).toStringAsFixed(1));
-  }
-  if (n >= 1e6) {
-    return ngL.ng_release_compact_millions((n / 1e6).toStringAsFixed(1));
-  }
-  if (n >= 1e3) {
-    return ngL.ng_release_compact_thousands((n / 1e3).toStringAsFixed(1));
-  }
-  return n.toStringAsFixed(n is int ? 0 : 0);
+  final bucket = _nguiInt(
+    () => rust_ngui.nguiCompactBucket(
+      geBillion: n >= 1e9,
+      geMillion: n >= 1e6,
+      geThousand: n >= 1e3,
+    ),
+    () => n >= 1e9
+        ? 3
+        : n >= 1e6
+        ? 2
+        : n >= 1e3
+        ? 1
+        : 0,
+  );
+  return switch (bucket) {
+    3 => ngL.ng_release_compact_billions((n / 1e9).toStringAsFixed(1)),
+    2 => ngL.ng_release_compact_millions((n / 1e6).toStringAsFixed(1)),
+    1 => ngL.ng_release_compact_thousands((n / 1e3).toStringAsFixed(1)),
+    _ => n.toStringAsFixed(n is int ? 0 : 0),
+  };
 }
 
 /// A message or tool call's time: "3:45 PM" today, "12 Nov, 3:45 PM" this
@@ -691,21 +893,60 @@ String ngStamp(BuildContext context, DateTime time, {bool seconds = false}) {
   final local = time.toLocal();
   final now = DateTime.now();
   final h24 = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;
-  var locale = Localizations.maybeLocaleOf(context)?.toString() ?? 'en';
-  if (!DateFormat.localeExists(locale)) {
-    locale = Localizations.maybeLocaleOf(context)?.languageCode ?? 'en';
-    if (!DateFormat.localeExists(locale)) locale = 'en';
-  }
-  DateFormat clock() => seconds
-      ? (h24 ? DateFormat.Hms(locale) : DateFormat.jms(locale))
-      : (h24 ? DateFormat.Hm(locale) : DateFormat.jm(locale));
+  final fullLocale = Localizations.maybeLocaleOf(context)?.toString() ?? 'en';
+  final languageLocale =
+      Localizations.maybeLocaleOf(context)?.languageCode ?? 'en';
+  final localeCode = _nguiInt(
+    () => rust_ngui.nguiStampLocaleCode(
+      fullExists: DateFormat.localeExists(fullLocale),
+      languageExists: DateFormat.localeExists(languageLocale),
+    ),
+    () => DateFormat.localeExists(fullLocale)
+        ? 0
+        : DateFormat.localeExists(languageLocale)
+        ? 1
+        : 2,
+  );
+  final locale = switch (localeCode) {
+    0 => fullLocale,
+    1 => languageLocale,
+    _ => 'en',
+  };
+  final clockCode = _nguiInt(
+    () => rust_ngui.nguiStampClockCode(seconds: seconds, h24: h24),
+    () => seconds ? (h24 ? 3 : 1) : (h24 ? 2 : 0),
+  );
+  DateFormat clock() => switch (clockCode) {
+    1 => DateFormat.jms(locale),
+    2 => DateFormat.Hm(locale),
+    3 => DateFormat.Hms(locale),
+    _ => DateFormat.jm(locale),
+  };
   try {
-    final sameDay =
-        local.year == now.year &&
-        local.month == now.month &&
-        local.day == now.day;
-    if (sameDay) return clock().format(local);
-    final date = local.year == now.year
+    final sameDay = _nguiBool(
+      () => rust_ngui.nguiStampSameDay(
+        yearEq: local.year == now.year,
+        monthEq: local.month == now.month,
+        dayEq: local.day == now.day,
+      ),
+      () =>
+          local.year == now.year &&
+          local.month == now.month &&
+          local.day == now.day,
+    );
+    final dateCode = _nguiInt(
+      () => rust_ngui.nguiStampDateCode(
+        sameDay: sameDay,
+        yearEq: local.year == now.year,
+      ),
+      () => sameDay
+          ? 0
+          : local.year == now.year
+          ? 1
+          : 2,
+    );
+    if (dateCode == 0) return clock().format(local);
+    final date = dateCode == 1
         ? DateFormat.MMMd(locale)
         : DateFormat.yMMMd(locale);
     return '${date.format(local)}, ${clock().format(local)}';

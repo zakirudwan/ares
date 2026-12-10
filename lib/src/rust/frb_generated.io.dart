@@ -143,6 +143,7 @@ import 'api/more_page.dart';
 import 'api/new_chat.dart';
 import 'api/nextgen_gateway.dart';
 import 'api/nextgen_home.dart';
+import 'api/nextgen_widgets.dart';
 import 'api/normal_gateway.dart';
 import 'api/notification_tailnet.dart';
 import 'api/notify.dart';
