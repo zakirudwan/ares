@@ -97,6 +97,7 @@ pub mod history_quick;
 pub mod home_digest;
 pub mod home_signals;
 pub mod host_operations;
+pub mod host_operations_screen;
 pub mod hotkey_tray;
 pub mod image;
 pub mod image_format;

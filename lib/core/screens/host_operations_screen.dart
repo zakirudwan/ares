@@ -3,6 +3,34 @@ import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import '../services/connection_manager.dart';
 import '../services/remote_workspace.dart';
+import '../../src/rust/api/host_operations_screen.dart' as rust_hos;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _hosBool(bool Function() c, bool Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteHos();
+    return f();
+  }
+}
+
+int _hosInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteHos();
+    return f();
+  }
+}
+
+bool _hosInit = false;
+void _noteHos() {
+  if (!_hosInit) {
+    _hosInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 /// Remote-host logs, health, maintenance, Curator and update. This is not the
 /// Ares client update check and it does not operate this device.
@@ -58,7 +86,15 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
 
   Future<WorkspaceTarget> _bound() async {
     final current = _target;
-    if (current != null && current.isCurrent) return current;
+    if (_hosBool(
+      () => rust_hos.hosBoundReuse(
+        hasTarget: current != null,
+        isCurrent: current?.isCurrent ?? false,
+      ),
+      () => current != null && current.isCurrent,
+    )) {
+      return current!;
+    }
     _pane?.close();
     final pane = _pane = widget.owner.pane();
     final target = await pane.bind(widget.route);
@@ -79,7 +115,14 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
       final logs = await target.hostLogs(
         file: _file,
         level: _level,
-        search: search.isEmpty ? null : search,
+        search:
+            _hosInt(
+                  () => rust_hos.hosSearchCode(empty: search.isEmpty),
+                  () => search.isEmpty ? 0 : 1,
+                ) ==
+                0
+            ? null
+            : search,
       );
       final eligibility = await target.updateEligibility();
       final computer = await target.computerUse();
@@ -102,8 +145,12 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
   String _errorText(AppLocalizations l, Object error) {
     // Do not surface client service exception prose or raw FormatExceptions.
     // WorkspaceException exposes the structured reason without server text.
-    if (error is WorkspaceException) {
-      return switch (error.reason) {
+    if (_hosInt(
+          () => rust_hos.hosErrorCode(isWorkspace: error is WorkspaceException),
+          () => error is WorkspaceException ? 0 : 1,
+        ) ==
+        0) {
+      return switch ((error as WorkspaceException).reason) {
         WorkspaceFailure.stale => l.rel_ops_host_error_stale,
         WorkspaceFailure.mismatch => l.rel_ops_host_error_mismatch,
         WorkspaceFailure.unbound => l.rel_ops_host_error_unbound,
@@ -121,12 +168,26 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
   String _refusalText(AppLocalizations l, String refusal) {
     // The service mixes local admission messages and server refusal text in
     // this field. Map its known local fallbacks; preserve other server prose.
-    return switch (refusal) {
-      'This installation is unknown, so the update was not sent' =>
-        l.rel_ops_host_update_unknown_installation,
-      'A chat on this installation is running' =>
-        l.rel_ops_host_update_busy_installation,
-      'Remote update refused' => l.rel_ops_host_update_refused,
+    return switch (_hosInt(
+      () => rust_hos.hosRefusalCode(
+        eqUnknown:
+            refusal ==
+            'This installation is unknown, so the update was not sent',
+        eqBusy: refusal == 'A chat on this installation is running',
+        eqRefused: refusal == 'Remote update refused',
+      ),
+      () =>
+          refusal == 'This installation is unknown, so the update was not sent'
+          ? 0
+          : refusal == 'A chat on this installation is running'
+          ? 1
+          : refusal == 'Remote update refused'
+          ? 2
+          : 3,
+    )) {
+      0 => l.rel_ops_host_update_unknown_installation,
+      1 => l.rel_ops_host_update_busy_installation,
+      2 => l.rel_ops_host_update_refused,
       _ => refusal,
     };
   }
@@ -149,24 +210,50 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
         ],
       ),
     );
-    return answer == true && mounted;
+    return _hosBool(
+      () => rust_hos.hosConfirmProceed(
+        answerTrue: answer == true,
+        mounted: mounted,
+      ),
+      () => answer == true && mounted,
+    );
   }
+
+  String _profile(AppLocalizations l) =>
+      _hosBool(
+        () => rust_hos.hosProfileFallback(
+          hasProfile: widget.route.profile != null,
+        ),
+        () => widget.route.profile == null,
+      )
+      ? l.rel_ops_host_default_profile
+      : widget.route.profile!;
 
   Future<void> _update() async {
     final eligibility = _eligibility;
-    if (eligibility == null || !hostUpdateMayStart(eligibility)) return;
+    if (!_hosBool(
+      () => rust_hos.hosUpdateProceed(
+        hasEligibility: eligibility != null,
+        mayStart: eligibility != null && hostUpdateMayStart(eligibility),
+      ),
+      () => eligibility != null && hostUpdateMayStart(eligibility),
+    )) {
+      return;
+    }
     final l = context.sharedL10n;
     final agreed = await _confirm(
       l.rel_ops_host_update,
-      l.rel_ops_host_update_confirmation(
-        widget.route.profile ?? l.rel_ops_host_default_profile,
-      ),
+      l.rel_ops_host_update_confirmation(_profile(l)),
     );
     if (!agreed) return;
     await _guard(() async {
       final target = await _bound();
       final launch = await target.startHostUpdate();
-      if (launch.refused != null) {
+      if (_hosInt(
+            () => rust_hos.hosPresentCode(has: launch.refused != null),
+            () => launch.refused != null ? 1 : 0,
+          ) ==
+          1) {
         final refusal = launch.refused!;
         _output = (l) => _refusalText(l, refusal);
         return;
@@ -177,9 +264,15 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
 
   Future<void> _recheckUpdate() async {
     final actionId = _launchedUpdate;
-    if (actionId == null) return;
+    if (_hosInt(
+          () => rust_hos.hosPresentCode(has: actionId != null),
+          () => actionId != null ? 1 : 0,
+        ) ==
+        0) {
+      return;
+    }
     await _guard(() async {
-      await _readUpdate(await _bound(), actionId);
+      await _readUpdate(await _bound(), actionId!);
     });
   }
 
@@ -191,28 +284,43 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
       running: status.running,
       receipt: status.receipt,
     );
-    final unmatched =
-        status.receipt == null || status.receipt!.actionId != actionId;
+    final unmatched = _hosBool(
+      () => rust_hos.hosUnmatched(
+        hasReceipt: status.receipt != null,
+        idEq: status.receipt?.actionId == actionId,
+      ),
+      () => status.receipt == null || status.receipt!.actionId != actionId,
+    );
     _launchedUpdate = actionId;
-    _output = (l) => unmatched && status.running
-        ? l.rel_ops_host_update_awaiting
-        : switch (verdict) {
-            HostUpdateVerdict.success => l.rel_ops_host_receipt_success,
-            HostUpdateVerdict.partial => l.rel_ops_host_receipt_partial,
-            HostUpdateVerdict.failed => l.rel_ops_host_receipt_failed,
-            HostUpdateVerdict.refused => l.rel_ops_host_receipt_refused,
-            HostUpdateVerdict.pending => l.rel_ops_host_update_running,
-            HostUpdateVerdict.unknown => l.rel_ops_host_update_unknown,
-          };
+    _output = (l) => switch (_hosInt(
+      () => rust_hos.hosUpdateOutputCode(
+        unmatched: unmatched,
+        running: status.running,
+        verdictCode: verdict.index,
+      ),
+      () => unmatched && status.running ? 0 : verdict.index + 1,
+    )) {
+      0 => l.rel_ops_host_update_awaiting,
+      2 => l.rel_ops_host_receipt_success,
+      3 => l.rel_ops_host_receipt_partial,
+      4 => l.rel_ops_host_receipt_failed,
+      5 => l.rel_ops_host_receipt_refused,
+      1 => l.rel_ops_host_update_running,
+      _ => l.rel_ops_host_update_unknown,
+    };
   }
 
   Future<void> _restart() async {
     final shared = _status?.sharedWith ?? const <String>[];
     final l = context.sharedL10n;
-    final profile = widget.route.profile ?? l.rel_ops_host_default_profile;
+    final profile = _profile(l);
     final agreed = await _confirm(
       l.rel_ops_host_restart,
-      shared.length > 1
+      _hosInt(
+                () => rust_hos.hosRestartSharedCode(sharedCount: shared.length),
+                () => shared.length > 1 ? 1 : 0,
+              ) ==
+              1
           ? l.rel_ops_host_restart_shared_confirmation(shared.join(', '))
           : l.rel_ops_host_restart_confirmation(profile),
     );
@@ -221,11 +329,21 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
       final target = await _bound();
       await target.restartHost();
       final status = await target.actionStatus('gateway-restart');
-      _output = (l) => status.running
-          ? l.rel_ops_host_restart_running
-          : status.exitCode == 0
-          ? l.rel_ops_host_restart_finished
-          : l.rel_ops_host_restart_failed;
+      _output = (l) => switch (_hosInt(
+        () => rust_hos.hosActionOutputCode(
+          running: status.running,
+          exitZero: status.exitCode == 0,
+        ),
+        () => status.running
+            ? 0
+            : status.exitCode == 0
+            ? 1
+            : 2,
+      )) {
+        0 => l.rel_ops_host_restart_running,
+        1 => l.rel_ops_host_restart_finished,
+        _ => l.rel_ops_host_restart_failed,
+      };
     });
   }
 
@@ -235,11 +353,21 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
       final status = await target.startMaintenance(name);
       _output = (l) {
         // name is the exact command identifier; diagnostics are server output.
-        final head = status.running
-            ? l.rel_ops_host_maintenance_running(name)
-            : status.exitCode == 0
-            ? l.rel_ops_host_maintenance_finished(name)
-            : l.rel_ops_host_maintenance_failed(name);
+        final head = switch (_hosInt(
+          () => rust_hos.hosActionOutputCode(
+            running: status.running,
+            exitZero: status.exitCode == 0,
+          ),
+          () => status.running
+              ? 0
+              : status.exitCode == 0
+              ? 1
+              : 2,
+        )) {
+          0 => l.rel_ops_host_maintenance_running(name),
+          1 => l.rel_ops_host_maintenance_finished(name),
+          _ => l.rel_ops_host_maintenance_failed(name),
+        };
         return '$head\n${status.lines.join('\n')}';
       };
     });
@@ -249,7 +377,12 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
     await _guard(() async {
       final target = await _bound();
       _curator = await target.setCuratorPaused(paused);
-      _output = (l) => paused
+      _output = (l) =>
+          _hosInt(
+                () => rust_hos.hosCuratorOutputCode(paused: paused),
+                () => paused ? 0 : 1,
+              ) ==
+              0
           ? l.rel_ops_host_curator_paused_result
           : l.rel_ops_host_curator_resumed_result;
     });
@@ -259,10 +392,7 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
     final l = context.sharedL10n;
     final agreed = await _confirm(
       l.rel_ops_host_reset,
-      l.rel_ops_host_reset_confirmation(
-        targetName,
-        widget.route.profile ?? l.rel_ops_host_default_profile,
-      ),
+      l.rel_ops_host_reset_confirmation(targetName, _profile(l)),
     );
     if (!agreed) return;
     await _guard(() async {
@@ -273,11 +403,20 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
   }
 
   Future<void> _share() async {
-    if (!_consent) return;
+    if (!_hosBool(
+      () => rust_hos.hosShareProceed(consent: _consent),
+      () => _consent,
+    )) {
+      return;
+    }
     await _guard(() async {
       final target = await _bound();
       final share = await target.shareDiagnostics(consent: true);
-      if (!share.redacted) {
+      if (_hosInt(
+            () => rust_hos.hosShareCode(redacted: share.redacted),
+            () => share.redacted ? 1 : 0,
+          ) ==
+          0) {
         _output = (l) => l.rel_ops_host_share_not_redacted;
         return;
       }
@@ -308,14 +447,26 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
     final l = context.sharedL10n;
     final scheme = Theme.of(context).colorScheme;
     final eligibility = _eligibility;
-    final mayUpdate = eligibility != null && hostUpdateMayStart(eligibility);
+    final mayUpdate = _hosBool(
+      () => rust_hos.hosMayUpdate(
+        hasEligibility: eligibility != null,
+        mayStart: eligibility != null && hostUpdateMayStart(eligibility),
+      ),
+      () => eligibility != null && hostUpdateMayStart(eligibility),
+    );
     return Scaffold(
       appBar: AppBar(
         title: Text(l.rel_ops_host_title),
         actions: [
           IconButton(
             tooltip: l.rel_ops_host_refresh,
-            onPressed: _busy ? null : _open,
+            onPressed:
+                _hosBool(
+                  () => rust_hos.hosBusyDisabled(busy: _busy),
+                  () => _busy,
+                )
+                ? null
+                : _open,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -324,17 +475,27 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            l.rel_ops_host_scope(
-              widget.connection.label,
-              widget.route.profile ?? l.rel_ops_host_default_profile,
-            ),
+            l.rel_ops_host_scope(widget.connection.label, _profile(l)),
             style: TextStyle(color: scheme.onSurfaceVariant),
           ),
-          if (_error != null)
+          if (_hosInt(
+                () => rust_hos.hosPresentCode(has: _error != null),
+                () => _error != null ? 1 : 0,
+              ) ==
+              1)
             Text(_errorText(l, _error!), key: const Key('host-error')),
-          if (_status != null)
+          if (_hosInt(
+                () => rust_hos.hosPresentCode(has: _status != null),
+                () => _status != null ? 1 : 0,
+              ) ==
+              1)
             Text(
-              _status!.running
+              _hosInt(
+                        () =>
+                            rust_hos.hosRunningCode(running: _status!.running),
+                        () => _status!.running ? 1 : 0,
+                      ) ==
+                      1
                   ? l.rel_ops_host_health_running(
                       _status!.version,
                       _status!.activeSessions,
@@ -345,7 +506,13 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
                     ),
               key: const Key('host-health'),
             ),
-          if (_status?.heartbeatStaleSeconds != null)
+          if (_hosInt(
+                () => rust_hos.hosPresentCode(
+                  has: _status?.heartbeatStaleSeconds != null,
+                ),
+                () => _status?.heartbeatStaleSeconds != null ? 1 : 0,
+              ) ==
+              1)
             Text(
               l.rel_ops_host_heartbeat_stale(_status!.heartbeatStaleSeconds!),
             ),
@@ -354,33 +521,84 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
             children: [
               FilledButton(
                 key: const Key('host-restart'),
-                onPressed: _busy ? null : _restart,
+                onPressed:
+                    _hosBool(
+                      () => rust_hos.hosBusyDisabled(busy: _busy),
+                      () => _busy,
+                    )
+                    ? null
+                    : _restart,
                 child: Text(l.rel_ops_host_restart),
               ),
               FilledButton(
                 key: const Key('host-update'),
-                onPressed: _busy || !mayUpdate ? null : _update,
+                onPressed:
+                    _hosBool(
+                      () => rust_hos.hosUpdateDisabled(
+                        busy: _busy,
+                        mayUpdate: mayUpdate,
+                      ),
+                      () => _busy || !mayUpdate,
+                    )
+                    ? null
+                    : _update,
                 child: Text(l.rel_ops_host_update),
               ),
               OutlinedButton(
-                onPressed: _busy ? null : () => _maintenance('doctor'),
+                onPressed:
+                    _hosBool(
+                      () => rust_hos.hosBusyDisabled(busy: _busy),
+                      () => _busy,
+                    )
+                    ? null
+                    : () => _maintenance('doctor'),
                 child: Text(l.rel_ops_host_doctor),
               ),
               OutlinedButton(
-                onPressed: _busy ? null : () => _maintenance('security-audit'),
+                onPressed:
+                    _hosBool(
+                      () => rust_hos.hosBusyDisabled(busy: _busy),
+                      () => _busy,
+                    )
+                    ? null
+                    : () => _maintenance('security-audit'),
                 child: Text(l.rel_ops_host_security_audit),
               ),
             ],
           ),
           // Eligibility message, logs, driver checks and last-run timestamp are
           // explicit backend diagnostics, not client-authored status labels.
-          if (eligibility?.message != null)
+          if (_hosInt(
+                () =>
+                    rust_hos.hosPresentCode(has: eligibility?.message != null),
+                () => eligibility?.message != null ? 1 : 0,
+              ) ==
+              1)
             Text(eligibility!.message!, key: const Key('host-update-message')),
-          Text(_output?.call(l) ?? '', key: const Key('host-output')),
-          if (_launchedUpdate != null)
+          Text(
+            _hosInt(
+                      () => rust_hos.hosPresentCode(has: _output != null),
+                      () => _output != null ? 1 : 0,
+                    ) ==
+                    1
+                ? _output!.call(l)
+                : '',
+            key: const Key('host-output'),
+          ),
+          if (_hosInt(
+                () => rust_hos.hosPresentCode(has: _launchedUpdate != null),
+                () => _launchedUpdate != null ? 1 : 0,
+              ) ==
+              1)
             OutlinedButton(
               key: const Key('host-update-recheck'),
-              onPressed: _busy ? null : _recheckUpdate,
+              onPressed:
+                  _hosBool(
+                    () => rust_hos.hosBusyDisabled(busy: _busy),
+                    () => _busy,
+                  )
+                  ? null
+                  : _recheckUpdate,
               child: Text(l.rel_ops_host_check_receipt),
             ),
           const SizedBox(height: 12),
@@ -391,7 +609,10 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
               for (final file in _files)
                 ChoiceChip(
                   label: Text(file),
-                  selected: _file == file,
+                  selected: _hosBool(
+                    () => rust_hos.hosSelected(eq: _file == file),
+                    () => _file == file,
+                  ),
                   onSelected: _busy
                       ? null
                       : (_) {
@@ -402,11 +623,25 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
               for (final level in ['INFO', 'WARNING', 'ERROR'])
                 ChoiceChip(
                   label: Text(level),
-                  selected: _level == level,
+                  selected: _hosBool(
+                    () => rust_hos.hosSelected(eq: _level == level),
+                    () => _level == level,
+                  ),
                   onSelected: _busy
                       ? null
                       : (selected) {
-                          setState(() => _level = selected ? level : null);
+                          setState(
+                            () => _level =
+                                _hosInt(
+                                      () => rust_hos.hosLevelNextCode(
+                                        selected: selected,
+                                      ),
+                                      () => selected ? 1 : 0,
+                                    ) ==
+                                    1
+                                ? level
+                                : null,
+                          );
                           _open();
                         },
                 ),
@@ -421,17 +656,37 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
           const SizedBox(height: 12),
           Text(l.rel_ops_host_driver),
           Text(l.rel_ops_host_driver_scope),
-          if (_computer != null)
+          if (_hosInt(
+                () => rust_hos.hosPresentCode(has: _computer != null),
+                () => _computer != null ? 1 : 0,
+              ) ==
+              1)
             Text(
               l.rel_ops_host_computer_status(
                 _computer!.platform,
-                _computer!.installed
+                _hosInt(
+                          () => rust_hos.hosPresentCode(
+                            has: _computer!.installed,
+                          ),
+                          () => _computer!.installed ? 1 : 0,
+                        ) ==
+                        1
                     ? l.rel_ops_host_true
                     : l.rel_ops_host_false,
-                switch (_computer!.ready) {
-                  true => l.rel_ops_host_true,
-                  false => l.rel_ops_host_false,
-                  null => l.rel_ops_host_null,
+                switch (_hosInt(
+                  () => rust_hos.hosReadyCode(
+                    hasReady: _computer!.ready != null,
+                    ready: _computer!.ready ?? false,
+                  ),
+                  () => switch (_computer!.ready) {
+                    true => 0,
+                    false => 1,
+                    null => 2,
+                  },
+                )) {
+                  0 => l.rel_ops_host_true,
+                  1 => l.rel_ops_host_false,
+                  _ => l.rel_ops_host_null,
                 },
               ),
               key: const Key('host-computer-use'),
@@ -440,20 +695,56 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
             Text('${check.label}: ${check.status}. ${check.message}'),
           const SizedBox(height: 12),
           Text(l.rel_ops_host_curator),
-          if (_curator != null)
+          if (_hosInt(
+                () => rust_hos.hosPresentCode(has: _curator != null),
+                () => _curator != null ? 1 : 0,
+              ) ==
+              1)
             SwitchListTile(
               key: const Key('host-curator-paused'),
               title: Text(
-                _curator!.paused
+                _hosInt(
+                          () =>
+                              rust_hos.hosPausedCode(paused: _curator!.paused),
+                          () => _curator!.paused ? 1 : 0,
+                        ) ==
+                        1
                     ? l.rel_ops_host_curator_paused
                     : l.rel_ops_host_curator_running,
               ),
-              subtitle: Text(_curator!.lastRunAt ?? l.rel_ops_host_no_run),
-              value: _curator!.paused,
-              onChanged: _busy ? null : _pauseCurator,
+              subtitle: Text(
+                _hosInt(
+                          () => rust_hos.hosPresentCode(
+                            has: _curator!.lastRunAt != null,
+                          ),
+                          () => _curator!.lastRunAt != null ? 1 : 0,
+                        ) ==
+                        1
+                    ? _curator!.lastRunAt!
+                    : l.rel_ops_host_no_run,
+              ),
+              value:
+                  _hosInt(
+                    () => rust_hos.hosPausedCode(paused: _curator!.paused),
+                    () => _curator!.paused ? 1 : 0,
+                  ) ==
+                  1,
+              onChanged:
+                  _hosBool(
+                    () => rust_hos.hosBusyDisabled(busy: _busy),
+                    () => _busy,
+                  )
+                  ? null
+                  : _pauseCurator,
             ),
           OutlinedButton(
-            onPressed: _busy ? null : () => _maintenance('curator-run'),
+            onPressed:
+                _hosBool(
+                  () => rust_hos.hosBusyDisabled(busy: _busy),
+                  () => _busy,
+                )
+                ? null
+                : () => _maintenance('curator-run'),
             child: Text(l.rel_ops_host_run_curator),
           ),
           const SizedBox(height: 12),
@@ -463,15 +754,33 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
             children: [
               OutlinedButton(
                 key: const Key('host-reset-memory'),
-                onPressed: _busy ? null : () => _reset('memory'),
+                onPressed:
+                    _hosBool(
+                      () => rust_hos.hosBusyDisabled(busy: _busy),
+                      () => _busy,
+                    )
+                    ? null
+                    : () => _reset('memory'),
                 child: Text(l.rel_ops_host_reset_memory),
               ),
               OutlinedButton(
-                onPressed: _busy ? null : () => _reset('user'),
+                onPressed:
+                    _hosBool(
+                      () => rust_hos.hosBusyDisabled(busy: _busy),
+                      () => _busy,
+                    )
+                    ? null
+                    : () => _reset('user'),
                 child: Text(l.rel_ops_host_reset_user),
               ),
               OutlinedButton(
-                onPressed: _busy ? null : () => _reset('all'),
+                onPressed:
+                    _hosBool(
+                      () => rust_hos.hosBusyDisabled(busy: _busy),
+                      () => _busy,
+                    )
+                    ? null
+                    : () => _reset('all'),
                 child: Text(l.rel_ops_host_reset_both),
               ),
             ],
@@ -481,13 +790,28 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
             value: _consent,
             onChanged: _busy
                 ? null
-                : (value) => setState(() => _consent = value ?? false),
+                : (value) => setState(
+                    () => _consent = _hosBool(
+                      () => rust_hos.hosConsentValue(
+                        hasValue: value != null,
+                        value: value ?? false,
+                      ),
+                      () => value ?? false,
+                    ),
+                  ),
             title: Text(l.rel_ops_host_share_consent),
             controlAffinity: ListTileControlAffinity.leading,
           ),
           FilledButton(
             key: const Key('host-share'),
-            onPressed: _busy || !_consent ? null : _share,
+            onPressed:
+                _hosBool(
+                  () =>
+                      rust_hos.hosShareDisabled(busy: _busy, consent: _consent),
+                  () => _busy || !_consent,
+                )
+                ? null
+                : _share,
             child: Text(l.rel_ops_host_share),
           ),
         ],
