@@ -149,6 +149,7 @@ import 'api/memory_graph.dart';
 import 'api/mermaid.dart';
 import 'api/message_content.dart';
 import 'api/model_admin.dart';
+import 'api/model_choice_sheet.dart';
 import 'api/model_override.dart';
 import 'api/model_picker.dart';
 import 'api/model_picker_settings.dart';
