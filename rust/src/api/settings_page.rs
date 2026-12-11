@@ -262,6 +262,35 @@ pub fn sp_attempt_code(succeeded: bool, outcome_code: i64) -> i64 {
     }
 }
 
+/// Classic attempt icon tone: succeeded 0 primary, failed 1 error,
+/// everything else 2 onSurfaceVariant. Unlike the NextGen colour
+/// (which reuses the icon code), only `failed` is an error here.
+/// Outcome codes from Dart: skipped 0, unknown 1, failed 2, other 3.
+#[flutter_rust_bridge::frb(sync)]
+pub fn sp_attempt_tone_code(succeeded: bool, outcome_code: i64) -> i64 {
+    if succeeded {
+        0
+    } else if outcome_code == 2 {
+        1
+    } else {
+        2
+    }
+}
+
+/// Classic attempt subtitle mask: bit0 title, bit1 reference,
+/// bit2 detail. Subtitle shows when the mask is non-zero; the
+/// lines themselves are composed in Dart.
+#[flutter_rust_bridge::frb(sync)]
+pub fn sp_attempt_subtitle_mask(
+    title_nonempty: bool,
+    reference_nonempty: bool,
+    detail_present: bool,
+) -> i64 {
+    i64::from(title_nonempty)
+        | (i64::from(reference_nonempty) << 1)
+        | (i64::from(detail_present) << 2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,5 +350,13 @@ mod tests {
         assert_eq!(sp_recent_mask(true, false, 0), 5);
         assert_eq!(sp_attempt_code(false, 0), 1);
         assert_eq!(sp_attempt_code(true, 2), 0);
+        assert_eq!(sp_attempt_tone_code(true, 2), 0);
+        assert_eq!(sp_attempt_tone_code(false, 2), 1);
+        assert_eq!(sp_attempt_tone_code(false, 0), 2);
+        assert_eq!(sp_attempt_tone_code(false, 1), 2);
+        assert_eq!(sp_attempt_tone_code(false, 3), 2);
+        assert_eq!(sp_attempt_subtitle_mask(false, false, false), 0);
+        assert_eq!(sp_attempt_subtitle_mask(true, false, true), 5);
+        assert_eq!(sp_attempt_subtitle_mask(true, true, true), 7);
     }
 }

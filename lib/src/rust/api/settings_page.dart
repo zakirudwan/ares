@@ -261,3 +261,28 @@ PlatformInt64 spAttemptCode({
   succeeded: succeeded,
   outcomeCode: outcomeCode,
 );
+
+/// Classic attempt icon tone: succeeded 0 primary, failed 1 error,
+/// everything else 2 onSurfaceVariant. Unlike the NextGen colour
+/// (which reuses the icon code), only `failed` is an error here.
+/// Outcome codes from Dart: skipped 0, unknown 1, failed 2, other 3.
+PlatformInt64 spAttemptToneCode({
+  required bool succeeded,
+  required PlatformInt64 outcomeCode,
+}) => RustLib.instance.api.crateApiSettingsPageSpAttemptToneCode(
+  succeeded: succeeded,
+  outcomeCode: outcomeCode,
+);
+
+/// Classic attempt subtitle mask: bit0 title, bit1 reference,
+/// bit2 detail. Subtitle shows when the mask is non-zero; the
+/// lines themselves are composed in Dart.
+PlatformInt64 spAttemptSubtitleMask({
+  required bool titleNonempty,
+  required bool referenceNonempty,
+  required bool detailPresent,
+}) => RustLib.instance.api.crateApiSettingsPageSpAttemptSubtitleMask(
+  titleNonempty: titleNonempty,
+  referenceNonempty: referenceNonempty,
+  detailPresent: detailPresent,
+);
