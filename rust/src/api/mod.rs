@@ -170,6 +170,7 @@ pub mod oauth_url;
 pub mod overview;
 pub mod parallel_chat_pane;
 pub mod parallel_workspace;
+pub mod parallel_workspace_page;
 pub mod persisted_cron;
 pub mod more_page;
 pub mod phone_use_settings;

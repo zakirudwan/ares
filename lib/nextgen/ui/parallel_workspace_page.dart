@@ -7,6 +7,26 @@ import '../../core/workspace/parallel_workspace.dart';
 import '../data/nextgen_gateway.dart';
 import 'parallel_chat_pane.dart';
 
+import '../../src/rust/api/parallel_workspace_page.dart' as rust_ngpwp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _ngpwpInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteNgpwp();
+    return f();
+  }
+}
+
+bool _ngpwpInit = false;
+void _noteNgpwp() {
+  if (!_ngpwpInit) {
+    _ngpwpInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 class NgParallelWorkspacePage extends StatefulWidget {
   const NgParallelWorkspacePage({required this.gateway, super.key});
   final NextGenGateway gateway;
@@ -32,11 +52,29 @@ class _NgParallelState extends State<NgParallelWorkspacePage> {
     final rows = await _roster.load();
     return [
       for (final row in rows)
-        if (!row.archived &&
-            !isCronSession(row) &&
-            !isInternalListingSession(row, showSubagents: showSubagents))
-          row,
+        if (_rowEligible(row, showSubagents)) row,
     ];
+  }
+
+  // Short-circuit order archived -> cron -> internal, as the collection-if
+  // did; no isLocalDraft term, so drafts stay in this roster (unlike pane).
+  bool _rowEligible(Session row, bool? showSubagents) {
+    if (row.archived) return false;
+    final cron = isCronSession(row);
+    if (cron) return false;
+    final internal = isInternalListingSession(
+      row,
+      showSubagents: showSubagents,
+    );
+    return _ngpwpInt(
+          () => rust_ngpwp.ngpwpRowEligibleCode(
+            archived: row.archived,
+            isCron: cron,
+            isInternal: internal,
+          ),
+          () => internal ? 0 : 1,
+        ) ==
+        1;
   }
 
   @override
