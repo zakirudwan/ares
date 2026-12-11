@@ -6,16 +6,29 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `dart_trim_ascii`, `dns_ok`, `encode_component`, `user_ok`
+/// normalizeServerProfile: 1 keep Dart-trimmed profile, 0 null,
+/// -1 decline impossible flags (nonempty trim without a profile).
+int spNormalizeCode({
+  required bool hasProfile,
+  required bool trimmedNonempty,
+}) => RustLib.instance.api.crateApiProfileFleetSpNormalizeCode(
+  hasProfile: hasProfile,
+  trimmedNonempty: trimmedNonempty,
+);
 
-/// normalizeServerProfile / optionalString: ["1", trimmed], ["0"] null,
-/// ["-1"] decline non-ASCII (Unicode trim stays Dart).
-List<String> spNormalizePlan({String? profile}) =>
-    RustLib.instance.api.crateApiProfileFleetSpNormalizePlan(profile: profile);
-
-/// isValidServerProfileName: 1 valid, 0 invalid, -1 decline non-ASCII.
-int spValidCode({required String name}) =>
-    RustLib.instance.api.crateApiProfileFleetSpValidCode(name: name);
+/// isValidServerProfileName: 1 valid, 0 invalid, -1 decline impossible
+/// flags. Dart computes empty/trim/slash/bad-char (Unicode exact).
+int spValidCode({
+  required bool isEmpty,
+  required bool trimDiffers,
+  required bool hasSlash,
+  required bool hasBadChar,
+}) => RustLib.instance.api.crateApiProfileFleetSpValidCode(
+  isEmpty: isEmpty,
+  trimDiffers: trimDiffers,
+  hasSlash: hasSlash,
+  hasBadChar: hasBadChar,
+);
 
 /// supportsServerProfileSwitching.
 int spSupportsCode({required bool singleLogin, required bool isLocalDevice}) =>
@@ -23,23 +36,6 @@ int spSupportsCode({required bool singleLogin, required bool isLocalDevice}) =>
       singleLogin: singleLogin,
       isLocalDevice: isLocalDevice,
     );
-
-/// connectionProfileScopeKey: ["1", key], ["-1"] decline non-ASCII.
-List<String> spScopeKeyPlan({required String connectionId, String? profile}) =>
-    RustLib.instance.api.crateApiProfileFleetSpScopeKeyPlan(
-      connectionId: connectionId,
-      profile: profile,
-    );
-
-/// connectionProfileScopePrefix.
-String spScopePrefix({required String connectionId}) => RustLib.instance.api
-    .crateApiProfileFleetSpScopePrefix(connectionId: connectionId);
-
-/// ServerProfileOption.title: ["1", title], ["-1"] decline non-ASCII.
-List<String> spTitlePlan({String? displayName, required String name}) => RustLib
-    .instance
-    .api
-    .crateApiProfileFleetSpTitlePlan(displayName: displayName, name: name);
 
 /// fetchServerProfiles status: 0 unsupported, 1 auth, 2 network, 3 ok.
 int spStatusCode({required int status}) =>
@@ -49,61 +45,52 @@ int spStatusCode({required int status}) =>
 int spActiveGateCode({required int status}) =>
     RustLib.instance.api.crateApiProfileFleetSpActiveGateCode(status: status);
 
-/// ServerProfileLoadException.toString choice: 0 detail, 1 HTTP, 2 plain.
+/// ServerProfileLoadException text choice: 0 detail, 1 HTTP, 2 plain.
 int spErrorTextCode({required bool hasDetail, required bool hasStatus}) =>
     RustLib.instance.api.crateApiProfileFleetSpErrorTextCode(
       hasDetail: hasDetail,
       hasStatus: hasStatus,
     );
 
-/// SshDestination validation: 1 ok, 0 invalid, -1 decline non-ASCII.
-/// `is_ipv6` is Dart's InternetAddress.tryParse type check.
+/// SshDestination validation: 1 ok, 0 invalid, -1 decline impossible
+/// flags. Dart computes DNS/user regex, trim, percent; `is_ipv6` is
+/// guarded behind !dns_ok exactly like the Dart short-circuit.
 int fsDestinationCode({
-  required String host,
-  required String user,
-  required int port,
+  required bool dnsOk,
   required bool isIpv6,
-}) => RustLib.instance.api.crateApiProfileFleetFsDestinationCode(
-  host: host,
-  user: user,
-  port: port,
-  isIpv6: isIpv6,
-);
-
-/// SshDestination.label.
-String fsLabel({
-  required String user,
-  required String host,
+  required bool hostTrimDiffers,
+  required bool hostHasPercent,
+  required bool userOk,
   required int port,
-}) => RustLib.instance.api.crateApiProfileFleetFsLabel(
-  user: user,
-  host: host,
+}) => RustLib.instance.api.crateApiProfileFleetFsDestinationCode(
+  dnsOk: dnsOk,
+  isIpv6: isIpv6,
+  hostTrimDiffers: hostTrimDiffers,
+  hostHasPercent: hostHasPercent,
+  userOk: userOk,
   port: port,
 );
 
-/// pinKey hash input: lowercased host:port. ["1", input], ["-1"] decline.
-List<String> fsPinInputPlan({required String host, required int port}) =>
-    RustLib.instance.api.crateApiProfileFleetFsPinInputPlan(
-      host: host,
-      port: port,
-    );
-
-/// SshPublicKey.parse shape: ["1", encoded], ["0"] publicKeyRequired,
-/// ["-1"] decline non-ASCII (Dart \s split stays exact).
-List<String> fsPubkeyShapePlan({required String input}) =>
-    RustLib.instance.api.crateApiProfileFleetFsPubkeyShapePlan(input: input);
+/// SshPublicKey.parse shape: 1 keep Dart parts[1], 0 publicKeyRequired,
+/// -1 decline impossible flags. Dart trims/splits/regex (Unicode exact);
+/// first/second flags are guarded behind part count.
+int fsPubkeyShapeCode({
+  required int partsLen,
+  required bool firstIsEd25519,
+  required bool secondShapeOk,
+}) => RustLib.instance.api.crateApiProfileFleetFsPubkeyShapeCode(
+  partsLen: partsLen,
+  firstIsEd25519: firstIsEd25519,
+  secondShapeOk: secondShapeOk,
+);
 
 /// Decoded key bytes check: 51 bytes with the ssh-ed25519 prefix.
-int fsPubkeyBytesCode({required List<int> bytes}) =>
-    RustLib.instance.api.crateApiProfileFleetFsPubkeyBytesCode(bytes: bytes);
-
-/// Fingerprint padding strip (base64 '=' removal).
-String fsStripEquals({required String s}) =>
-    RustLib.instance.api.crateApiProfileFleetFsStripEquals(s: s);
-
-/// SshPublicKey.line.
-String fsKeyLine({required String encoded}) =>
-    RustLib.instance.api.crateApiProfileFleetFsKeyLine(encoded: encoded);
+/// Dart keeps the bytes; prefix flag guarded behind length 51.
+int fsPubkeyBytesCode({required int bytesLen, required bool prefixEqual}) =>
+    RustLib.instance.api.crateApiProfileFleetFsPubkeyBytesCode(
+      bytesLen: bytesLen,
+      prefixEqual: prefixEqual,
+    );
 
 /// enrolled() shape: 0 unenrolled (empty), 1 parse rest, 2 invalidSavedKey
 /// prefix. Equality with key.line is checked by fs_enrolled_equal_code.
@@ -136,21 +123,15 @@ int fsSupportedCode({
   isWindows: isWindows,
 );
 
-/// _binary path. SystemRoot presence/value stays Dart-side for Windows:
-/// ["1", path] non-Windows or with root, ["-1"] decline.
-List<String> fsBinaryPlan({required bool isWindows, String? systemRoot}) =>
-    RustLib.instance.api.crateApiProfileFleetFsBinaryPlan(
-      isWindows: isWindows,
-      systemRoot: systemRoot,
-    );
-
-/// Identity path shape: 1 ok, 0 absoluteIdentityRequired. `is_absolute`
-/// is Dart File.isAbsolute; control/% scan is exact on any string.
-int fsIdentityCode({required bool isAbsolute, required String identity}) =>
-    RustLib.instance.api.crateApiProfileFleetFsIdentityCode(
-      isAbsolute: isAbsolute,
-      identity: identity,
-    );
+/// Identity path shape: 1 ok, 0 absoluteIdentityRequired. Dart keeps
+/// the path; `has_control_or_percent` is its regex scan.
+int fsIdentityCode({
+  required bool isAbsolute,
+  required bool hasControlOrPercent,
+}) => RustLib.instance.api.crateApiProfileFleetFsIdentityCode(
+  isAbsolute: isAbsolute,
+  hasControlOrPercent: hasControlOrPercent,
+);
 
 /// _start gates in Dart order: 0 openSshUnavailable, 1 confirmHostKey,
 /// 2 absoluteIdentityRequired, 3 proceed. Identity code only consulted
@@ -213,7 +194,3 @@ int fsHealthCode({required bool isMap, required bool okTrue}) => RustLib
     .instance
     .api
     .crateApiProfileFleetFsHealthCode(isMap: isMap, okTrue: okTrue);
-
-/// readLoopback request path: preview "/" else "/api/health".
-String fsRequestPath({required bool preview}) =>
-    RustLib.instance.api.crateApiProfileFleetFsRequestPath(preview: preview);

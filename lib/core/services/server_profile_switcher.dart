@@ -23,30 +23,33 @@ int? _pf(int Function() f) {
   }
 }
 
-List<String>? _pfPlan(List<String> Function() f) {
-  try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    return null;
-  }
-}
-
 /// Normalizes a Hermes server profile name (trimmed, or `null` when blank).
 String? normalizeServerProfile(String? profile) {
-  final plan = _pfPlan(() => rust_pf.spNormalizePlan(profile: profile));
-  if (plan != null && plan.isNotEmpty && plan[0] != '-1') {
-    return plan[0] == '1' ? plan[1] : null;
-  }
   final trimmed = profile?.trim();
+  final code = _pf(
+    () => rust_pf.spNormalizeCode(
+      hasProfile: profile != null,
+      trimmedNonempty: trimmed != null && trimmed.isNotEmpty,
+    ),
+  );
+  if (code != null && code >= 0 && code <= 1) {
+    return code == 1 ? trimmed : null;
+  }
   return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
 }
 
 /// Validates a plain Hermes profile name returned by the server or entered by
 /// the user. Rejects path separators, whitespace, and control characters.
 bool isValidServerProfileName(String name) {
-  final code = _pf(() => rust_pf.spValidCode(name: name));
-  if (code != null && code >= 0) return code == 1;
+  final code = _pf(
+    () => rust_pf.spValidCode(
+      isEmpty: name.isEmpty,
+      trimDiffers: name.trim() != name,
+      hasSlash: name.contains('/') || name.contains('\\'),
+      hasBadChar: RegExp(r'[\s\x00-\x1f\x7f]').hasMatch(name),
+    ),
+  );
+  if (code != null && code >= 0 && code <= 1) return code == 1;
   if (name.isEmpty || name.trim() != name) return false;
   if (name.contains('/') || name.contains('\\')) return false;
   if (RegExp(r'[\s\x00-\x1f\x7f]').hasMatch(name)) return false;
@@ -78,10 +81,6 @@ bool supportsServerProfileSwitching(SavedConnection connection) =>
 /// caches, and tests remain backwards-compatible. When [profile] is named,
 /// produces a distinct, collision-free key on the same connection id.
 String connectionProfileScopeKey(String connectionId, String? profile) {
-  final plan = _pfPlan(
-    () => rust_pf.spScopeKeyPlan(connectionId: connectionId, profile: profile),
-  );
-  if (plan != null && plan.length > 1 && plan[0] == '1') return plan[1];
   final normalized = normalizeServerProfile(profile);
   if (normalized == null) return connectionId;
   return '$connectionId::profile:${Uri.encodeComponent(normalized)}';
@@ -89,14 +88,8 @@ String connectionProfileScopeKey(String connectionId, String? profile) {
 
 /// Prefix matching profile-scoped keys for [connectionId] (excluding the base
 /// unscoped key).
-String connectionProfileScopePrefix(String connectionId) {
-  try {
-    RustLib.init().catchError((Object _) {});
-    return rust_pf.spScopePrefix(connectionId: connectionId);
-  } catch (_) {
-    return '$connectionId::profile:';
-  }
-}
+String connectionProfileScopePrefix(String connectionId) =>
+    '$connectionId::profile:';
 
 @immutable
 class ServerProfileOption {
@@ -115,15 +108,10 @@ class ServerProfileOption {
   final bool isDefault;
 
   /// Human-facing label: uses [displayName] when distinct from [name].
-  String get title {
-    final plan = _pfPlan(
-      () => rust_pf.spTitlePlan(displayName: displayName, name: name),
-    );
-    if (plan != null && plan.length > 1 && plan[0] == '1') return plan[1];
-    return displayName != null && displayName!.isNotEmpty && displayName != name
-        ? '$displayName ($name)'
-        : name;
-  }
+  String get title =>
+      displayName != null && displayName!.isNotEmpty && displayName != name
+      ? '$displayName ($name)'
+      : name;
 }
 
 @immutable

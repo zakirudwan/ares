@@ -17,24 +17,6 @@ int? _pf(int Function() f) {
   }
 }
 
-List<String>? _pfPlan(List<String> Function() f) {
-  try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    return null;
-  }
-}
-
-String? _pfText(String Function() f) {
-  try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    return null;
-  }
-}
-
 /// Direct OpenSSH channels. No TCP listener, proxy, `ssh -D`, inherited jump
 /// command, remote command string, forwarded agent or saved gateway bearer.
 /// A remote shell is a distinct, explicit user action and has its own child.
@@ -69,16 +51,20 @@ Never _refuse(FleetSshFailure reason) => throw FleetSshException(reason);
 
 class SshDestination {
   SshDestination(this.host, this.port, this.user) {
+    final dnsOk = RegExp(r'^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$').hasMatch(host);
     final code = _pf(
       () => rust_pf.fsDestinationCode(
-        host: host,
-        user: user,
-        port: port,
+        dnsOk: dnsOk,
         isIpv6:
+            !dnsOk &&
             InternetAddress.tryParse(host)?.type == InternetAddressType.IPv6,
+        hostTrimDiffers: host.trim() != host,
+        hostHasPercent: host.contains('%'),
+        userOk: RegExp(r'^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,63}$').hasMatch(user),
+        port: port,
       ),
     );
-    if (code != null && code >= 0) {
+    if (code != null && code >= 0 && code <= 1) {
       if (code == 0) _refuse(FleetSshFailure.invalidDestination);
     } else {
       final dns = RegExp(r'^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$');
@@ -96,16 +82,9 @@ class SshDestination {
   }
   final String host, user;
   final int port;
-  String get label =>
-      _pfText(() => rust_pf.fsLabel(user: user, host: host, port: port)) ??
-      '$user@$host:$port';
-  String get pinKey {
-    final plan = _pfPlan(() => rust_pf.fsPinInputPlan(host: host, port: port));
-    final input = (plan != null && plan.length > 1 && plan[0] == '1')
-        ? plan[1]
-        : '${host.toLowerCase()}:$port';
-    return sha256.convert(utf8.encode(input)).toString();
-  }
+  String get label => '$user@$host:$port';
+  String get pinKey =>
+      sha256.convert(utf8.encode('${host.toLowerCase()}:$port')).toString();
 }
 
 class SshPublicKey {
@@ -115,13 +94,21 @@ class SshPublicKey {
     // A complete OpenSSH ed25519 public key from an independent source;
     // accepting only its canonical binary representation prevents injection of
     // markers, host patterns or options into the known_hosts file.
-    final plan = _pfPlan(() => rust_pf.fsPubkeyShapePlan(input: input));
+    final parts = input.trim().split(RegExp(r'\s+'));
+    final shapeCode = _pf(
+      () => rust_pf.fsPubkeyShapeCode(
+        partsLen: parts.length,
+        firstIsEd25519: parts.isNotEmpty && parts[0] == 'ssh-ed25519',
+        secondShapeOk:
+            parts.length >= 2 &&
+            RegExp(r'^[A-Za-z0-9+/]{68}$').hasMatch(parts[1]),
+      ),
+    );
     final String encoded;
-    if (plan != null && plan.isNotEmpty && plan[0] != '-1') {
-      if (plan[0] == '0') _refuse(FleetSshFailure.publicKeyRequired);
-      encoded = plan[1];
+    if (shapeCode != null && shapeCode >= 0 && shapeCode <= 1) {
+      if (shapeCode == 0) _refuse(FleetSshFailure.publicKeyRequired);
+      encoded = parts[1];
     } else {
-      final parts = input.trim().split(RegExp(r'\s+'));
       if (parts.length < 2 ||
           parts[0] != 'ssh-ed25519' ||
           !RegExp(r'^[A-Za-z0-9+/]{68}$').hasMatch(parts[1])) {
@@ -130,11 +117,21 @@ class SshPublicKey {
       encoded = parts[1];
     }
     final bytes = base64.decode(encoded);
-    final bytesCode = _pf(() => rust_pf.fsPubkeyBytesCode(bytes: bytes));
-    if (bytesCode != null) {
+    final prefix = [0, 0, 0, 11, ...ascii.encode('ssh-ed25519'), 0, 0, 0, 32];
+    final bytesCode = _pf(
+      () => rust_pf.fsPubkeyBytesCode(
+        bytesLen: bytes.length,
+        prefixEqual:
+            bytes.length == 51 &&
+            List.generate(
+              prefix.length,
+              (i) => bytes[i] == prefix[i],
+            ).every((b) => b),
+      ),
+    );
+    if (bytesCode != null && bytesCode >= 0 && bytesCode <= 1) {
       if (bytesCode == 0) _refuse(FleetSshFailure.invalidPublicKey);
     } else {
-      final prefix = [0, 0, 0, 11, ...ascii.encode('ssh-ed25519'), 0, 0, 0, 32];
       if (bytes.length != 51 ||
           !List.generate(
             prefix.length,
@@ -144,14 +141,9 @@ class SshPublicKey {
       }
     }
     final digest = base64.encode(sha256.convert(bytes).bytes);
-    return SshPublicKey._(
-      encoded,
-      'SHA256:${_pfText(() => rust_pf.fsStripEquals(s: digest)) ?? digest.replaceAll('=', '')}',
-    );
+    return SshPublicKey._(encoded, 'SHA256:${digest.replaceAll('=', '')}');
   }
-  String get line =>
-      _pfText(() => rust_pf.fsKeyLine(encoded: encoded)) ??
-      'ares-pinned ssh-ed25519 $encoded\n';
+  String get line => 'ares-pinned ssh-ed25519 $encoded\n';
 }
 
 class FleetSsh {
@@ -169,18 +161,9 @@ class FleetSsh {
               ? 1
               : 0)) ==
       1;
-  String get _binary {
-    final plan = _pfPlan(
-      () => rust_pf.fsBinaryPlan(
-        isWindows: Platform.isWindows,
-        systemRoot: Platform.environment['SystemRoot'],
-      ),
-    );
-    if (plan != null && plan.length > 1 && plan[0] == '1') return plan[1];
-    return Platform.isWindows
-        ? '${Platform.environment['SystemRoot']}\\System32\\OpenSSH\\ssh.exe'
-        : '/usr/bin/ssh';
-  }
+  String get _binary => Platform.isWindows
+      ? '${Platform.environment['SystemRoot']}\\System32\\OpenSSH\\ssh.exe'
+      : '/usr/bin/ssh';
 
   Directory _dir(SshDestination d) =>
       Directory.fromUri(directory.uri.resolve('${d.pinKey}/'));
@@ -275,7 +258,9 @@ class FleetSsh {
         : ((_pf(
                     () => rust_pf.fsIdentityCode(
                       isAbsolute: File(identity).isAbsolute,
-                      identity: identity,
+                      hasControlOrPercent: identity.contains(
+                        RegExp(r'[\x00-\x1f%]'),
+                      ),
                     ),
                   ) ??
                   (File(identity).isAbsolute &&
@@ -393,7 +378,7 @@ class FleetSsh {
     final timer = Timer(const Duration(seconds: 15), p.kill);
     try {
       p.stdin.write(
-        'GET ${_pfText(() => rust_pf.fsRequestPath(preview: preview)) ?? (preview ? '/' : '/api/health')} HTTP/1.0\r\nHost: 127.0.0.1:$port\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n',
+        'GET ${preview ? '/' : '/api/health'} HTTP/1.0\r\nHost: 127.0.0.1:$port\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n',
       );
       await p.stdin.flush();
       await for (final chunk in p.stdout) {

@@ -1,68 +1,37 @@
-//! Server-profile switcher and fleet SSH decisions.
-//! Dart keeps HTTP, JSON maps, objects, files, processes, crypto and
-//! originals as fallback. Header/head decisions are flag-only: response
-//! text, header names/values and body never cross. Other String inputs
-//! (profile names, host/user shape, a public key's public encoding) still
-//! cross in older functions below.
-//! String inputs Dart trims/lowercases decline non-ASCII so Unicode
-//! semantics stay exact in the Dart fallback.
-
-fn dart_trim_ascii(s: &str) -> &str {
-    s.trim_matches(|c| matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' '))
-}
-
-fn encode_component(s: &str) -> String {
-    // Uri.encodeComponent on ASCII: unreserved A-Za-z0-9-_.!~*'() stay.
-    let mut out = String::new();
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~'
-            | b'*' | b'\'' | b'(' | b')' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
+//! Server-profile switcher and fleet SSH decisions, flag/code/count only.
+//! Dart keeps HTTP, JSON maps, objects, files, processes, crypto, all
+//! text (profile names, connection ids, host/user, key material, paths)
+//! and originals as fallback. Trim/lowercase/regex/split/format stay in
+//! Dart; only flags and counts cross. Impossible flag combinations
+//! decline -1 so the Dart original decides.
 
 // ---- Server profile switcher ----
 
-/// normalizeServerProfile / optionalString: ["1", trimmed], ["0"] null,
-/// ["-1"] decline non-ASCII (Unicode trim stays Dart).
+/// normalizeServerProfile: 1 keep Dart-trimmed profile, 0 null,
+/// -1 decline impossible flags (nonempty trim without a profile).
 #[flutter_rust_bridge::frb(sync)]
-pub fn sp_normalize_plan(profile: Option<String>) -> Vec<String> {
-    let Some(p) = profile else {
-        return vec!["0".into()];
-    };
-    if !p.is_ascii() {
-        return vec!["-1".into()];
-    }
-    let t = dart_trim_ascii(&p);
-    if t.is_empty() {
-        vec!["0".into()]
-    } else {
-        vec!["1".into(), t.to_string()]
-    }
-}
-
-/// isValidServerProfileName: 1 valid, 0 invalid, -1 decline non-ASCII.
-#[flutter_rust_bridge::frb(sync)]
-pub fn sp_valid_code(name: String) -> i32 {
-    if !name.is_ascii() {
+pub fn sp_normalize_code(has_profile: bool, trimmed_nonempty: bool) -> i32 {
+    if !has_profile && trimmed_nonempty {
         return -1;
     }
-    if name.is_empty() || dart_trim_ascii(&name) != name {
-        return 0;
-    }
-    if name.contains('/') || name.contains('\\') {
-        return 0;
-    }
-    if name
-        .bytes()
-        .any(|b| b.is_ascii_whitespace() || b < 0x20 || b == 0x7f)
+    i32::from(has_profile && trimmed_nonempty)
+}
+
+/// isValidServerProfileName: 1 valid, 0 invalid, -1 decline impossible
+/// flags. Dart computes empty/trim/slash/bad-char (Unicode exact).
+#[flutter_rust_bridge::frb(sync)]
+pub fn sp_valid_code(
+    is_empty: bool,
+    trim_differs: bool,
+    has_slash: bool,
+    has_bad_char: bool,
+) -> i32 {
+    if (is_empty && (trim_differs || has_slash || has_bad_char))
+        || (trim_differs && !has_bad_char)
     {
-        return 0;
+        return -1;
     }
-    1
+    i32::from(!is_empty && !trim_differs && !has_slash && !has_bad_char)
 }
 
 /// supportsServerProfileSwitching.
@@ -71,40 +40,6 @@ pub fn sp_supports_code(single_login: bool, is_local_device: bool) -> i32 {
     i32::from(single_login && !is_local_device)
 }
 
-/// connectionProfileScopeKey: ["1", key], ["-1"] decline non-ASCII.
-#[flutter_rust_bridge::frb(sync)]
-pub fn sp_scope_key_plan(connection_id: String, profile: Option<String>) -> Vec<String> {
-    if !connection_id.is_ascii() {
-        return vec!["-1".into()];
-    }
-    let plan = sp_normalize_plan(profile);
-    match plan[0].as_str() {
-        "-1" => vec!["-1".into()],
-        "0" => vec!["1".into(), connection_id],
-        _ => vec![
-            "1".into(),
-            format!("{connection_id}::profile:{}", encode_component(&plan[1])),
-        ],
-    }
-}
-
-/// connectionProfileScopePrefix.
-#[flutter_rust_bridge::frb(sync)]
-pub fn sp_scope_prefix(connection_id: String) -> String {
-    format!("{connection_id}::profile:")
-}
-
-/// ServerProfileOption.title: ["1", title], ["-1"] decline non-ASCII.
-#[flutter_rust_bridge::frb(sync)]
-pub fn sp_title_plan(display_name: Option<String>, name: String) -> Vec<String> {
-    if !name.is_ascii() || display_name.as_deref().is_some_and(|d| !d.is_ascii()) {
-        return vec!["-1".into()];
-    }
-    match display_name {
-        Some(d) if !d.is_empty() && d != name => vec!["1".into(), format!("{d} ({name})")],
-        _ => vec!["1".into(), name],
-    }
-}
 
 /// fetchServerProfiles status: 0 unsupported, 1 auth, 2 network, 3 ok.
 #[flutter_rust_bridge::frb(sync)]
@@ -123,7 +58,7 @@ pub fn sp_active_gate_code(status: i32) -> i32 {
     i32::from((200..300).contains(&status))
 }
 
-/// ServerProfileLoadException.toString choice: 0 detail, 1 HTTP, 2 plain.
+/// ServerProfileLoadException text choice: 0 detail, 1 HTTP, 2 plain.
 #[flutter_rust_bridge::frb(sync)]
 pub fn sp_error_text_code(has_detail: bool, has_status: bool) -> i32 {
     if has_detail {
@@ -137,102 +72,58 @@ pub fn sp_error_text_code(has_detail: bool, has_status: bool) -> i32 {
 
 // ---- Fleet SSH ----
 
-fn dns_ok(host: &str) -> bool {
-    // ^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$
-    let b = host.as_bytes();
-    !b.is_empty()
-        && b.len() <= 253
-        && b[0].is_ascii_alphanumeric()
-        && b[1..]
-            .iter()
-            .all(|c| c.is_ascii_alphanumeric() || *c == b'.' || *c == b'-')
-}
-
-fn user_ok(user: &str) -> bool {
-    // ^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,63}$
-    let b = user.as_bytes();
-    !b.is_empty()
-        && b.len() <= 64
-        && (b[0].is_ascii_alphanumeric() || b[0] == b'_')
-        && b[1..]
-            .iter()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
-}
-
-/// SshDestination validation: 1 ok, 0 invalid, -1 decline non-ASCII.
-/// `is_ipv6` is Dart's InternetAddress.tryParse type check.
+/// SshDestination validation: 1 ok, 0 invalid, -1 decline impossible
+/// flags. Dart computes DNS/user regex, trim, percent; `is_ipv6` is
+/// guarded behind !dns_ok exactly like the Dart short-circuit.
 #[flutter_rust_bridge::frb(sync)]
-pub fn fs_destination_code(host: String, user: String, port: i32, is_ipv6: bool) -> i32 {
-    if !host.is_ascii() || !user.is_ascii() {
+pub fn fs_destination_code(
+    dns_ok: bool,
+    is_ipv6: bool,
+    host_trim_differs: bool,
+    host_has_percent: bool,
+    user_ok: bool,
+    port: i32,
+) -> i32 {
+    if (dns_ok && (is_ipv6 || host_trim_differs || host_has_percent)) {
         return -1;
     }
-    let bad = (!dns_ok(&host) && !is_ipv6)
-        || dart_trim_ascii(&host) != host
-        || host.contains('%')
-        || !user_ok(&user)
+    let bad = (!dns_ok && !is_ipv6)
+        || host_trim_differs
+        || host_has_percent
+        || !user_ok
         || !(1..=65535).contains(&port);
     i32::from(!bad)
 }
 
-/// SshDestination.label.
-#[flutter_rust_bridge::frb(sync)]
-pub fn fs_label(user: String, host: String, port: i32) -> String {
-    format!("{user}@{host}:{port}")
-}
 
-/// pinKey hash input: lowercased host:port. ["1", input], ["-1"] decline.
+/// SshPublicKey.parse shape: 1 keep Dart parts[1], 0 publicKeyRequired,
+/// -1 decline impossible flags. Dart trims/splits/regex (Unicode exact);
+/// first/second flags are guarded behind part count.
 #[flutter_rust_bridge::frb(sync)]
-pub fn fs_pin_input_plan(host: String, port: i32) -> Vec<String> {
-    if !host.is_ascii() {
-        return vec!["-1".into()];
-    }
-    vec!["1".into(), format!("{}:{port}", host.to_ascii_lowercase())]
-}
-
-/// SshPublicKey.parse shape: ["1", encoded], ["0"] publicKeyRequired,
-/// ["-1"] decline non-ASCII (Dart \s split stays exact).
-#[flutter_rust_bridge::frb(sync)]
-pub fn fs_pubkey_shape_plan(input: String) -> Vec<String> {
-    if !input.is_ascii() {
-        return vec!["-1".into()];
-    }
-    let parts: Vec<&str> = dart_trim_ascii(&input)
-        .split(|c: char| matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' '))
-        .filter(|p| !p.is_empty())
-        .collect();
-    if parts.len() < 2
-        || parts[0] != "ssh-ed25519"
-        || parts[1].len() != 68
-        || !parts[1]
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+pub fn fs_pubkey_shape_code(
+    parts_len: i32,
+    first_is_ed25519: bool,
+    second_shape_ok: bool,
+) -> i32 {
+    if parts_len < 0
+        || (first_is_ed25519 && parts_len < 1)
+        || (second_shape_ok && parts_len < 2)
     {
-        return vec!["0".into()];
+        return -1;
     }
-    vec!["1".into(), parts[1].to_string()]
+    i32::from(parts_len >= 2 && first_is_ed25519 && second_shape_ok)
 }
 
 /// Decoded key bytes check: 51 bytes with the ssh-ed25519 prefix.
+/// Dart keeps the bytes; prefix flag guarded behind length 51.
 #[flutter_rust_bridge::frb(sync)]
-pub fn fs_pubkey_bytes_code(bytes: Vec<u8>) -> i32 {
-    let prefix: [u8; 19] = [
-        0, 0, 0, 11, b's', b's', b'h', b'-', b'e', b'd', b'2', b'5', b'5', b'1', b'9', 0, 0, 0,
-        32,
-    ];
-    i32::from(bytes.len() == 51 && bytes[..19] == prefix)
+pub fn fs_pubkey_bytes_code(bytes_len: i32, prefix_equal: bool) -> i32 {
+    if bytes_len < 0 || (prefix_equal && bytes_len != 51) {
+        return -1;
+    }
+    i32::from(bytes_len == 51 && prefix_equal)
 }
 
-/// Fingerprint padding strip (base64 '=' removal).
-#[flutter_rust_bridge::frb(sync)]
-pub fn fs_strip_equals(s: String) -> String {
-    s.replace('=', "")
-}
-
-/// SshPublicKey.line.
-#[flutter_rust_bridge::frb(sync)]
-pub fn fs_key_line(encoded: String) -> String {
-    format!("ares-pinned ssh-ed25519 {encoded}\n")
-}
 
 /// enrolled() shape: 0 unenrolled (empty), 1 parse rest, 2 invalidSavedKey
 /// prefix. Equality with key.line is checked by fs_enrolled_equal_code.
@@ -271,29 +162,12 @@ pub fn fs_supported_code(is_macos: bool, is_linux: bool, is_windows: bool) -> i3
     i32::from(is_macos || is_linux || is_windows)
 }
 
-/// _binary path. SystemRoot presence/value stays Dart-side for Windows:
-/// ["1", path] non-Windows or with root, ["-1"] decline.
-#[flutter_rust_bridge::frb(sync)]
-pub fn fs_binary_plan(is_windows: bool, system_root: Option<String>) -> Vec<String> {
-    if !is_windows {
-        return vec!["1".into(), "/usr/bin/ssh".into()];
-    }
-    match system_root {
-        Some(r) => vec!["1".into(), format!("{r}\\System32\\OpenSSH\\ssh.exe")],
-        // Dart interpolates null as "null".
-        None => vec!["1".into(), "null\\System32\\OpenSSH\\ssh.exe".into()],
-    }
-}
 
-/// Identity path shape: 1 ok, 0 absoluteIdentityRequired. `is_absolute`
-/// is Dart File.isAbsolute; control/% scan is exact on any string.
+/// Identity path shape: 1 ok, 0 absoluteIdentityRequired. Dart keeps
+/// the path; `has_control_or_percent` is its regex scan.
 #[flutter_rust_bridge::frb(sync)]
-pub fn fs_identity_code(is_absolute: bool, identity: String) -> i32 {
-    let bad = !is_absolute
-        || identity
-            .chars()
-            .any(|c| (c as u32) <= 0x1f || c == '%');
-    i32::from(!bad)
+pub fn fs_identity_code(is_absolute: bool, has_control_or_percent: bool) -> i32 {
+    i32::from(is_absolute && !has_control_or_percent)
 }
 
 /// _start gates in Dart order: 0 openSshUnavailable, 1 confirmHostKey,
@@ -382,15 +256,6 @@ pub fn fs_health_code(is_map: bool, ok_true: bool) -> i32 {
     i32::from(is_map && ok_true)
 }
 
-/// readLoopback request path: preview "/" else "/api/health".
-#[flutter_rust_bridge::frb(sync)]
-pub fn fs_request_path(preview: bool) -> String {
-    if preview {
-        "/".into()
-    } else {
-        "/api/health".into()
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -398,27 +263,18 @@ mod tests {
 
     #[test]
     fn profile_decisions() {
-        assert_eq!(sp_normalize_plan(None), ["0"]);
-        assert_eq!(sp_normalize_plan(Some("  a ".into())), ["1", "a"]);
-        assert_eq!(sp_normalize_plan(Some(" ".into())), ["0"]);
-        assert_eq!(sp_normalize_plan(Some("é".into())), ["-1"]);
-        assert_eq!(sp_valid_code("work-1".into()), 1);
-        assert_eq!(sp_valid_code("a/b".into()), 0);
-        assert_eq!(sp_valid_code(" a".into()), 0);
-        assert_eq!(sp_valid_code("".into()), 0);
+        assert_eq!(sp_normalize_code(false, false), 0);
+        assert_eq!(sp_normalize_code(true, true), 1);
+        assert_eq!(sp_normalize_code(true, false), 0);
+        assert_eq!(sp_normalize_code(false, true), -1);
+        assert_eq!(sp_valid_code(false, false, false, false), 1);
+        assert_eq!(sp_valid_code(false, false, true, false), 0);
+        assert_eq!(sp_valid_code(false, true, false, true), 0);
+        assert_eq!(sp_valid_code(true, false, false, false), 0);
+        assert_eq!(sp_valid_code(true, true, false, true), -1);
+        assert_eq!(sp_valid_code(false, true, false, false), -1);
         assert_eq!(sp_supports_code(true, false), 1);
         assert_eq!(sp_supports_code(true, true), 0);
-        assert_eq!(
-            sp_scope_key_plan("c1".into(), Some("a b".into())),
-            ["1", "c1::profile:a%20b"]
-        );
-        assert_eq!(sp_scope_key_plan("c1".into(), None), ["1", "c1"]);
-        assert_eq!(sp_scope_prefix("c1".into()), "c1::profile:");
-        assert_eq!(
-            sp_title_plan(Some("Work".into()), "work".into()),
-            ["1", "Work (work)"]
-        );
-        assert_eq!(sp_title_plan(None, "work".into()), ["1", "work"]);
         assert_eq!(sp_status_code(404), 0);
         assert_eq!(sp_status_code(403), 1);
         assert_eq!(sp_status_code(500), 2);
@@ -431,45 +287,28 @@ mod tests {
 
     #[test]
     fn fleet_decisions() {
-        assert_eq!(
-            fs_destination_code("host.example".into(), "user_1".into(), 22, false),
-            1
-        );
-        assert_eq!(
-            fs_destination_code("-bad".into(), "user".into(), 22, false),
-            0
-        );
-        assert_eq!(
-            fs_destination_code("::1".into(), "user".into(), 22, true),
-            1
-        );
-        assert_eq!(
-            fs_destination_code("host".into(), "user".into(), 0, false),
-            0
-        );
-        assert_eq!(fs_label("u".into(), "h".into(), 22), "u@h:22");
-        assert_eq!(fs_pin_input_plan("HOST".into(), 22), ["1", "host:22"]);
-        let enc = "A".repeat(68);
-        assert_eq!(
-            fs_pubkey_shape_plan(format!("ssh-ed25519 {enc} comment")),
-            ["1", enc.as_str()]
-        );
-        assert_eq!(fs_pubkey_shape_plan("ssh-rsa x".into()), ["0"]);
-        let mut bytes = vec![
-            0, 0, 0, 11, b's', b's', b'h', b'-', b'e', b'd', b'2', b'5', b'5', b'1', b'9', 0,
-            0, 0, 32,
-        ];
-        bytes.extend([7u8; 32]);
-        assert_eq!(fs_pubkey_bytes_code(bytes), 1);
-        assert_eq!(fs_strip_equals("ab==".into()), "ab");
+        assert_eq!(fs_destination_code(true, false, false, false, true, 22), 1);
+        assert_eq!(fs_destination_code(false, false, false, false, true, 22), 0);
+        assert_eq!(fs_destination_code(false, true, false, false, true, 22), 1);
+        assert_eq!(fs_destination_code(true, false, false, false, true, 0), 0);
+        assert_eq!(fs_destination_code(true, true, false, false, true, 22), -1);
+        assert_eq!(fs_destination_code(true, false, true, false, true, 22), -1);
+        assert_eq!(fs_pubkey_shape_code(3, true, true), 1);
+        assert_eq!(fs_pubkey_shape_code(2, false, false), 0);
+        assert_eq!(fs_pubkey_shape_code(1, true, true), -1);
+        assert_eq!(fs_pubkey_shape_code(0, true, false), -1);
+        assert_eq!(fs_pubkey_shape_code(-1, false, false), -1);
+        assert_eq!(fs_pubkey_bytes_code(51, true), 1);
+        assert_eq!(fs_pubkey_bytes_code(51, false), 0);
+        assert_eq!(fs_pubkey_bytes_code(50, true), -1);
         assert_eq!(fs_enrolled_code(true, false), 0);
         assert_eq!(fs_enroll_result_code(false, true), 0);
         assert_eq!(fs_enroll_result_code(true, false), 1);
         assert_eq!(fs_enroll_result_code(false, false), 2);
         assert_eq!(fs_supported_code(false, true, false), 1);
-        assert_eq!(fs_binary_plan(false, None), ["1", "/usr/bin/ssh"]);
-        assert_eq!(fs_identity_code(true, "/home/u/key".into()), 1);
-        assert_eq!(fs_identity_code(true, "/home/u/%h".into()), 0);
+        assert_eq!(fs_identity_code(true, false), 1);
+        assert_eq!(fs_identity_code(true, true), 0);
+        assert_eq!(fs_identity_code(false, false), 0);
         assert_eq!(fs_start_gate_code(true, true, false, false, false), 3);
         assert_eq!(fs_start_gate_code(false, true, false, false, false), 0);
         assert_eq!(fs_port_code(65535), 1);
@@ -494,6 +333,5 @@ mod tests {
         assert_eq!(fs_content_type_code(vec![]), -1);
         assert_eq!(fs_content_type_code(vec![true]), -1);
         assert_eq!(fs_health_code(true, true), 1);
-        assert_eq!(fs_request_path(true), "/");
     }
 }
