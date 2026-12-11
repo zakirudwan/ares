@@ -199,15 +199,31 @@ class EffortClamp {
 }
 
 EffortClamp? reasoningEffortClamp(String? effort, String? wire) {
-  final plan = _cm(
-    () => rust_cm.modelEffortClampPlan(effort: effort ?? '', wire: wire ?? ''),
-  );
-  if (plan != null && plan.isNotEmpty) {
-    if (plan[0] == 0) return null;
-    return EffortClamp(_effortLevelNames[plan[1]], _effortLevelNames[plan[2]]);
-  }
   final picked = (effort ?? '').trim().toLowerCase();
   final sent = (wire ?? '').trim().toLowerCase();
+  final pickedIndex = _effortLevelNames.indexOf(picked);
+  final sentIndex = _effortLevelNames.indexOf(sent);
+  final code = _cm(
+    () => rust_cm.modelEffortClampPlan(
+      pickedIndex: pickedIndex,
+      sentIndex: sentIndex,
+      sentEmpty: sent.isEmpty,
+      equal: sent == picked,
+    ),
+  );
+  if (code == 1 &&
+      pickedIndex >= 0 &&
+      pickedIndex < _effortLevelNames.length &&
+      sentIndex >= 0 &&
+      sentIndex < _effortLevelNames.length &&
+      sent.isNotEmpty &&
+      sent != picked) {
+    return EffortClamp(
+      _effortLevelNames[pickedIndex],
+      _effortLevelNames[sentIndex],
+    );
+  }
+  if (code == 0) return null;
   if (sent.isEmpty || sent == picked) return null;
   if (!reasoningEffortLevels.contains(picked) ||
       !reasoningEffortLevels.contains(sent)) {
@@ -245,10 +261,12 @@ class MemoryModelPresetStore implements ModelPresetStore {
     final saveCode =
         _cm(
           () => rust_cm.modelPresetSaveCode(
-            provider: provider,
-            model: model,
+            providerTrimEmpty: provider.trim().isEmpty,
+            modelTrimEmpty: model.trim().isEmpty,
             effortPresent: preset.effort != null,
-            effort: preset.effort ?? '',
+            effortKnown:
+                preset.effort != null &&
+                reasoningEffortLevels.contains(preset.effort),
           ),
         ) ??
         -1;
@@ -334,9 +352,7 @@ List<ProviderKeyGroup> providerKeyGroups(Map<String, dynamic> env) {
             categoryProvider: true,
             nameTrimmedEmpty: name.isEmpty,
             nameIsOther: name == 'Other',
-            envKeyValid: RegExp(
-              r'^[A-Z][A-Z0-9_]{0,127}$',
-            ).hasMatch(entry.key),
+            envKeyValid: RegExp(r'^[A-Z][A-Z0-9_]{0,127}$').hasMatch(entry.key),
           ),
         ) ??
         -1;
@@ -456,10 +472,8 @@ const endpointCredentialQueryKeys = <String>{
 int _apiModeCode(Object? value) {
   final code = _cm(
     () => rust_cm.modelApiModeCode(
-      isEmpty: value == '',
-      isChat: value == 'chat_completions',
-      isCodex: value == 'codex_responses',
-      isAnthropic: value == 'anthropic_messages',
+      valueIsString: value is String,
+      apiModeIndex: value is String ? _apiModeNames.indexOf(value) : -1,
     ),
   );
   if (code != null && code >= -1 && code <= 3) return code;
@@ -498,17 +512,21 @@ void validateEndpointDraft(EndpointDraft draft) {
   final key0 = draft.apiKey?.trim();
   final name0 = draft.name.trim();
   final model0 = draft.model.trim();
+  final queryCredential0 = uri0 != null && endpointQueryHasCredential(uri0);
   final validateCode =
       _cm(
         () => rust_cm.modelEndpointValidateCode(
+          nameTrimEmpty: name0.isEmpty,
           nameTrimmedLen: name0.length,
           nameHasCrlf: name0.contains(RegExp(r'[\r\n]')),
+          modelTrimEmpty: model0.isEmpty,
           modelTrimmedLen: model0.length,
           apiModeKnown: customEndpointApiModes.contains(draft.apiMode),
           idPresent: draft.id != null,
           idValid:
               draft.id != null &&
-              RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(draft.id!),          uriOk: uri0 != null,
+              RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(draft.id!),
+          uriOk: uri0 != null,
           hasScheme: uri0?.hasScheme ?? false,
           scheme: uri0?.scheme == 'https'
               ? 1
@@ -519,7 +537,7 @@ void validateEndpointDraft(EndpointDraft draft) {
           loopback:
               host0 == 'localhost' || host0 == '127.0.0.1' || host0 == '::1',
           userinfoPresent: uri0?.userInfo.isNotEmpty ?? false,
-          queryCredential: uri0 != null && endpointQueryHasCredential(uri0),
+          queryCredential: queryCredential0,
           keyPresent: key0 != null,
           keyTrimmedLen: key0?.length ?? 0,
           keyHasLf: key0?.contains('\n') ?? false,
@@ -559,7 +577,7 @@ void validateEndpointDraft(EndpointDraft draft) {
       !uri.hasScheme ||
       host.isEmpty ||
       uri.userInfo.isNotEmpty ||
-      endpointQueryHasCredential(uri) ||
+      queryCredential0 ||
       (uri.scheme != 'https' && !(uri.scheme == 'http' && loopback))) {
     throw const ModelAdminException(ModelAdminFailure.endpointHttps);
   }
@@ -721,6 +739,7 @@ List<ProviderAccountRow> providerAccounts(Map<String, dynamic> body) {
           ((_cm(
                     () => rust_cm.modelAccountRowCode(
                       isMap: true,
+                      idIsString: row['id'] is String,
                       idValid:
                           row['id'] is String &&
                           RegExp(
@@ -773,17 +792,28 @@ class DelegationLimits {
 
 int? _boundedInt(Object? value, int max) {
   if (value is! int) {
+    final parsed = int.tryParse(value?.toString() ?? '');
     final plan = _cm(
-      () =>
-          rust_cm.modelBoundedIntPlan(text: value?.toString() ?? '', max: max),
+      () => rust_cm.modelBoundedIntPlan(
+        parsedPresent: parsed != null,
+        parsedValue: parsed ?? 0,
+        max: max,
+      ),
     );
-    if (plan != null && plan.isNotEmpty) {
-      return plan[0] == 1 ? plan[1] : null;
+    if (plan != null && plan.isNotEmpty && plan[0] >= 0) {
+      if (plan[0] == 0) return null;
+      if (plan.length > 1 &&
+          plan[1] >= 1 &&
+          plan[1] <= max &&
+          plan[1] == parsed) {
+        return plan[1];
+      }
     }
+    if (parsed == null || parsed < 1 || parsed > max) return null;
+    return parsed;
   }
-  final parsed = value is int ? value : int.tryParse(value?.toString() ?? '');
-  if (parsed == null || parsed < 1 || parsed > max) return null;
-  return parsed;
+  if (value < 1 || value > max) return null;
+  return value;
 }
 
 DelegationLimits delegationLimitsFromConfig(Map<String, dynamic> body) {
@@ -796,12 +826,14 @@ DelegationLimits delegationLimitsFromConfig(Map<String, dynamic> body) {
   final effortCode =
       _cm(
         () => rust_cm.modelDelegationEffortCode(
-          effort: effortRaw ?? '',
           present: effortRaw != null,
+          effortIndex: effortRaw == null
+              ? -1
+              : _effortLevelNames.indexOf(effortRaw.trim().toLowerCase()),
         ),
       ) ??
       -2;
-  final effort = effortCode >= 0
+  final effort = effortCode >= 0 && effortCode < _effortLevelNames.length
       ? _effortLevelNames[effortCode]
       : effortCode == -1
       ? null
@@ -833,7 +865,9 @@ Map<String, dynamic> delegationLimitsPatch(DelegationLimits limits) {
           childrenPresent: children != null,
           timeoutPresent: timeout != null,
           effortPresent: limits.reasoningEffort != null,
-          effort: limits.reasoningEffort ?? '',
+          effortKnown:
+              limits.reasoningEffort != null &&
+              reasoningEffortLevels.contains(limits.reasoningEffort),
         ),
       ) ??
       (iterations == null || children == null || timeout == null
@@ -865,28 +899,42 @@ Map<String, dynamic> modelRouteBody({
   final options = <Map<String, dynamic>>[];
   for (final route in routes) {
     final copy = Map<String, dynamic>.from(route);
-    final name =
-        _cm(
-          () =>
-              rust_cm.modelRouteTrimPlan(value: copy['name']?.toString() ?? ''),
-        ) ??
-        copy['name']?.toString().trim() ??
-        '';
-    final model =
-        _cm(
-          () => rust_cm.modelRouteTrimPlan(
-            value: copy['model']?.toString() ?? '',
-          ),
-        ) ??
-        copy['model']?.toString().trim() ??
-        '';
+    String trimmedRouteValue(Object? rawValue) {
+      final raw = rawValue?.toString() ?? '';
+      final trimmed = raw.trim();
+      final leading = raw.length - raw.trimLeft().length;
+      final start = _cm(
+        () => rust_cm.modelRouteTrimPlan(
+          rawLen: raw.length,
+          trimmedLen: trimmed.length,
+          leadingTrimCount: leading,
+        ),
+      );
+      if (start != null &&
+          start >= 0 &&
+          start + trimmed.length <= raw.length &&
+          raw.substring(start, start + trimmed.length) == trimmed) {
+        return raw.substring(start, start + trimmed.length);
+      }
+      return trimmed;
+    }
+
+    final name = trimmedRouteValue(copy['name']);
+    final model = trimmedRouteValue(copy['model']);
+    final effortRaw = copy['reasoning_effort']?.toString();
+    final effortTrimmed = effortRaw?.trim() ?? '';
     final routeCode =
         _cm(
           () => rust_cm.modelRouteRowCode(
-            name: copy['name']?.toString() ?? '',
-            model: copy['model']?.toString() ?? '',
-            effort: copy['reasoning_effort']?.toString() ?? '',
+            nameValid: RegExp(r'^[A-Za-z0-9_.:-]{1,64}$').hasMatch(name),
+            modelTrimEmpty: model.isEmpty,
             effortPresent: copy['reasoning_effort'] != null,
+            effortTrimEmpty:
+                copy['reasoning_effort'] != null && effortTrimmed.isEmpty,
+            effortKnown:
+                copy['reasoning_effort'] != null &&
+                effortTrimmed.isNotEmpty &&
+                reasoningEffortLevels.contains(effortTrimmed.toLowerCase()),
           ),
         ) ??
         -1;
@@ -901,14 +949,20 @@ Map<String, dynamic> modelRouteBody({
     }
     copy['name'] = name;
     copy['model'] = model;
-    final effort =
-        _cm(
-          () => rust_cm.modelRouteEffortPlan(
-            effort: copy['reasoning_effort']?.toString() ?? '',
-            present: copy['reasoning_effort'] != null,
-          ),
-        ) ??
-        copy['reasoning_effort']?.toString().trim().toLowerCase();
+    final normalizedEffort = effortRaw?.trim().toLowerCase();
+    final effortAction = _cm(
+      () => rust_cm.modelRouteEffortPlan(
+        present: copy['reasoning_effort'] != null,
+        normalizedEmpty:
+            copy['reasoning_effort'] != null &&
+            (normalizedEffort?.isEmpty ?? true),
+      ),
+    );
+    final effort = effortAction == 0
+        ? null
+        : effortAction == 1
+        ? normalizedEffort
+        : normalizedEffort;
     if (effort == null || effort.isEmpty) {
       copy.remove('reasoning_effort');
     } else if (routeCode == 2 ||
@@ -948,25 +1002,29 @@ Map<String, dynamic> editActiveMixture(
         1);
   }
 
+  final aggregatorComplete = complete(aggregator);
+  final anyReferenceIncomplete = references.any((slot) => !complete(slot));
   final mixtureCode =
       _cm(
         () => rust_cm.modelMixtureCode(
-          policy: policy,
+          policyCode: policy == 'loud'
+              ? 0
+              : policy == 'silent'
+              ? 1
+              : -1,
           presetsIsMap: presets is Map,
           activeNonempty: active.isNotEmpty,
           activePresetIsMap: presets is Map && presets[active] is Map,
-          aggregatorComplete: complete(aggregator),
+          aggregatorComplete: aggregatorComplete,
           referencesEmpty: references.isEmpty,
-          anyReferenceIncomplete: references.any((slot) => !complete(slot)),
+          anyReferenceIncomplete: anyReferenceIncomplete,
         ),
       ) ??
       (policy != 'loud' && policy != 'silent'
           ? 1
           : presets is! Map || active.isEmpty || presets[active] is! Map
           ? 2
-          : !complete(aggregator) ||
-                references.isEmpty ||
-                references.any((slot) => !complete(slot))
+          : !aggregatorComplete || references.isEmpty || anyReferenceIncomplete
           ? 3
           : 0);
   if (mixtureCode == 1) {
@@ -1109,7 +1167,11 @@ String billingPortalUrl(Map<String, dynamic>? state) {
 }
 
 bool planChangeCanCommit(String? effect) =>
-    ((_cm(() => rust_cm.modelPlanCommitCode(effect: effect ?? '')) ??
+    ((_cm(
+          () => rust_cm.modelPlanCommitCode(
+            effectIsScheduled: effect == 'scheduled',
+          ),
+        ) ??
         (effect == 'scheduled' ? 1 : 0)) ==
     1);
 
@@ -1191,16 +1253,26 @@ bool chargeSendIsAmbiguous(Object error) {
 /// `settled` and `failed` are terminal. `unknown` must not start a second
 /// charge. `pending` keeps polling.
 String classifyChargeStatus(Map<String, dynamic> status) {
+  final error = (status['error'] ?? '').toString();
+  final statusText = status['status']?.toString() ?? '';
   final code =
       _cm(
         () => rust_cm.modelChargeStatusCode(
           okFalse: status['ok'] == false,
-          error: (status['error'] ?? '').toString(),
-          status: status['status']?.toString() ?? '',
+          errorCode: _ambiguousChargeErrors.contains(error)
+              ? 0
+              : _retryChargeErrors.contains(error)
+              ? 1
+              : 2,
+          statusCode: statusText == 'settled'
+              ? 0
+              : statusText == 'failed'
+              ? 1
+              : 2,
         ),
       ) ??
       -1;
-  if (code >= 0) {
+  if (code >= 0 && code <= 3) {
     return switch (code) {
       0 => 'unknown',
       3 => 'settled',
@@ -1209,7 +1281,6 @@ String classifyChargeStatus(Map<String, dynamic> status) {
     };
   }
   if (status['ok'] == false) {
-    final error = (status['error'] ?? '').toString();
     if (_ambiguousChargeErrors.contains(error)) return 'unknown';
     if (_retryChargeErrors.contains(error)) return 'pending';
     return 'failed';
@@ -1231,13 +1302,15 @@ Duration chargeStatusWait(Map<String, dynamic> status) {
       _cm(
         () => rust_cm.modelChargeWaitPlan(
           okFalse: status['ok'] == false,
-          error: (status['error'] ?? '').toString(),
+          errorIsRetry: _retryChargeErrors.contains(
+            (status['error'] ?? '').toString(),
+          ),
           seconds: seconds ?? 0,
           secondsOk: seconds != null,
         ),
       ) ??
       -1;
-  if (plan >= 0) return Duration(milliseconds: plan);
+  if (plan >= 0 && plan <= 30000) return Duration(milliseconds: plan);
   if (status['ok'] == false &&
       _retryChargeErrors.contains((status['error'] ?? '').toString())) {
     final milliseconds = ((seconds ?? 5) * 1000).round();

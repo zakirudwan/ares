@@ -1,6 +1,8 @@
 //! Client-certificate service + model admin decisions. Dart keeps files,
 //! parsers, SecurityContext, objects, secrets and originals as fallback.
-//! Certificate/key/password material never crosses; only flags/lengths/codes.
+//! No String crosses this module at all: certificate/key/password
+//! material, ids, names, paths and error/status text stay in Dart;
+//! only flags/indexes/lengths/codes cross.
 
 fn b(v: bool) -> i32 {
     i32::from(v)
@@ -89,16 +91,14 @@ pub fn cert_looks_pkcs12_code(len: i32, first: i32, second: i32) -> i32 {
     b(len > 2 && first == 0x30 && second == 0x82)
 }
 
-/// PEM header block valid: Dart splits lines (one trailing empty segment
-/// from a final newline dropped) and flags each `Name:` line by regex;
-/// header text never crosses. Empty vec declines (Dart always sends at
-/// least one line). 1 every line valid, 0 otherwise.
+/// PEM header block valid: Dart regex is authoritative; header text
+/// never crosses. Empty header cannot match the `+` regex.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cert_pem_header_code(line_valid: Vec<bool>) -> i32 {
-    if line_valid.is_empty() {
+pub fn cert_pem_header_code(header_empty: bool, header_valid: bool) -> i32 {
+    if header_empty && header_valid {
         return -1;
     }
-    b(line_valid.iter().all(|v| *v))
+    b(header_valid)
 }
 
 /// Earliest PEM block index plan: index into indices of the smallest
@@ -216,6 +216,19 @@ pub fn cert_is_within_code(equal: bool, under_parent: bool) -> i32 {
     b(equal || under_parent)
 }
 
+/// Normalized path strip count: Dart counts trailing separators;
+/// path never crosses. Strip keeps at least one char.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cert_normalize_path_plan(path_len: i32, trailing_sep_count: i32) -> i32 {
+    if path_len < 0 || trailing_sep_count < 0 || trailing_sep_count > path_len {
+        return -1;
+    }
+    if path_len <= 1 {
+        return 0;
+    }
+    trailing_sep_count.min(path_len - 1)
+}
+
 /// Encrypted marker: PKCS8 label or traditional Proc-Type header flag.
 #[flutter_rust_bridge::frb(sync)]
 pub fn cert_encrypted_marker_code(has_label: bool, has_proc_type: bool) -> i32 {
@@ -247,11 +260,14 @@ mod tests {
         assert_eq!(cert_identity_route_code(false, false, true, true), 4);
         assert_eq!(cert_looks_pkcs12_code(3, 0x30, 0x82), 1);
         assert_eq!(cert_looks_pkcs12_code(2, 0x30, 0x82), 0);
-        assert_eq!(cert_pem_header_code(vec![true]), 1);
-        assert_eq!(cert_pem_header_code(vec![true, true]), 1);
-        assert_eq!(cert_pem_header_code(vec![false]), 0);
-        assert_eq!(cert_pem_header_code(vec![true, false]), 0);
-        assert_eq!(cert_pem_header_code(vec![]), -1);
+        assert_eq!(cert_pem_header_code(false, true), 1);
+        assert_eq!(cert_pem_header_code(false, false), 0);
+        assert_eq!(cert_pem_header_code(true, false), 0);
+        assert_eq!(cert_pem_header_code(true, true), -1);
+        assert_eq!(cert_normalize_path_plan(3, 3), 2);
+        assert_eq!(cert_normalize_path_plan(1, 1), 0);
+        assert_eq!(cert_normalize_path_plan(0, 0), 0);
+        assert_eq!(cert_normalize_path_plan(2, 3), -1);
         assert_eq!(cert_earliest_block_plan(vec![-1, 40, 12, 12]), 2);
         assert_eq!(cert_earliest_block_plan(vec![-1, -1]), -1);
         assert_eq!(cert_pem_pair_reject_code(false, true, true), 1);
@@ -276,58 +292,45 @@ mod tests {
     }
 }
 
-const EFFORT_LEVELS: [&str; 8] = [
-    "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
-];
-
-fn effort_index(value: &str) -> i32 {
-    EFFORT_LEVELS
-        .iter()
-        .position(|level| *level == value)
-        .map(|i| i as i32)
-        .unwrap_or(-1)
-}
-
-fn ascii_trim(value: &str) -> &str {
-    value.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r'))
-}
-
-/// Effort clamp plan: empty vec decline non-ASCII, [0] null,
-/// [1, picked index, wire index] clamp.
+/// Effort clamp: Dart trims/lowercases and indexes levels; effort
+/// text never crosses. 1 clamp, 0 none, -1 decline impossible flags.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_effort_clamp_plan(effort: String, wire: String) -> Vec<i32> {
-    if !effort.is_ascii() || !wire.is_ascii() {
-        return Vec::new();
+pub fn model_effort_clamp_plan(
+    picked_index: i32,
+    sent_index: i32,
+    sent_empty: bool,
+    equal: bool,
+) -> i32 {
+    if !(-1..=7).contains(&picked_index)
+        || !(-1..=7).contains(&sent_index)
+        || (sent_empty && sent_index >= 0)
+        || (equal && picked_index != sent_index)
+        || (!equal && picked_index >= 0 && picked_index == sent_index)
+    {
+        return -1;
     }
-    let picked = ascii_trim(&effort).to_ascii_lowercase();
-    let sent = ascii_trim(&wire).to_ascii_lowercase();
-    if sent.is_empty() || sent == picked {
-        return vec![0];
+    if sent_empty || equal || picked_index < 0 || sent_index < 0 {
+        return 0;
     }
-    let picked_index = effort_index(&picked);
-    let sent_index = effort_index(&sent);
-    if picked_index < 0 || sent_index < 0 {
-        return vec![0];
-    }
-    vec![1, picked_index, sent_index]
+    1
 }
 
 /// Preset save: 1 chooseProvider, 2 knownEffort, 0 ok, -1 decline.
-/// Effort exact match, no trim or lower.
+/// Dart flags trimmed-empty and exact effort-known; text never crosses.
 #[flutter_rust_bridge::frb(sync)]
 pub fn model_preset_save_code(
-    provider: String,
-    model: String,
+    provider_trim_empty: bool,
+    model_trim_empty: bool,
     effort_present: bool,
-    effort: String,
+    effort_known: bool,
 ) -> i32 {
-    if !provider.is_ascii() || !model.is_ascii() {
+    if !effort_present && effort_known {
         return -1;
     }
-    if ascii_trim(&provider).is_empty() || ascii_trim(&model).is_empty() {
+    if provider_trim_empty || model_trim_empty {
         return 1;
     }
-    if effort_present && effort_index(&effort) < 0 {
+    if effort_present && !effort_known {
         return 2;
     }
     0
@@ -337,16 +340,6 @@ pub fn model_preset_save_code(
 #[flutter_rust_bridge::frb(sync)]
 pub fn model_preset_merge_code(new_present: bool) -> i32 {
     b(new_present)
-}
-
-/// Env key shape: Dart flags length / first char A-Z / rest A-Z0-9_;
-/// the key name never crosses. Impossible flag combos decline.
-#[flutter_rust_bridge::frb(sync)]
-pub fn model_env_key_code(length: i32, first_upper: bool, rest_valid: bool) -> i32 {
-    if length < 0 || (length == 0 && (first_upper || !rest_valid)) {
-        return -1;
-    }
-    b((1..=128).contains(&length) && first_upper && rest_valid)
 }
 
 /// Key var: password flag or suffix API key, token, key. Dart computes
@@ -421,6 +414,9 @@ pub fn model_saved_code(is_set: Vec<bool>) -> i32 {
 /// set (lowercase exact); names never cross. Decode error rejects.
 #[flutter_rust_bridge::frb(sync)]
 pub fn model_query_credential_code(name_matches: Vec<bool>, decode_error: bool) -> i32 {
+    if decode_error && !name_matches.is_empty() {
+        return -1;
+    }
     b(decode_error || name_matches.iter().any(|v| *v))
 }
 
@@ -432,8 +428,10 @@ pub fn model_query_credential_code(name_matches: Vec<bool>, decode_error: bool) 
 #[flutter_rust_bridge::frb(sync)]
 #[allow(clippy::too_many_arguments)]
 pub fn model_endpoint_validate_code(
+    name_trim_empty: bool,
     name_trimmed_len: i32,
     name_has_crlf: bool,
+    model_trim_empty: bool,
     model_trimmed_len: i32,
     api_mode_known: bool,
     id_present: bool,
@@ -453,9 +451,21 @@ pub fn model_endpoint_validate_code(
         || model_trimmed_len < 0
         || key_trimmed_len < 0
         || !(0..=2).contains(&scheme)
-        || (name_trimmed_len == 0 && name_has_crlf)
+        || name_trim_empty != (name_trimmed_len == 0)
+        || model_trim_empty != (model_trimmed_len == 0)
+        || (name_trim_empty && name_has_crlf)
         || (!id_present && id_valid)
-        || (!key_present && (key_trimmed_len > 0 || key_has_lf))
+        || (scheme != 0 && !has_scheme)
+        || (!uri_ok
+            && (has_scheme
+                || scheme != 0
+                || !host_empty
+                || loopback
+                || userinfo_present
+                || query_credential))
+        || (loopback && host_empty)
+        || (!key_present && (key_trimmed_len != 0 || key_has_lf))
+        || (key_trimmed_len == 0 && key_has_lf)
     {
         return -1;
     }
@@ -486,12 +496,6 @@ pub fn model_endpoint_validate_code(
     0
 }
 
-fn id_shape(id: &str, max: usize) -> bool {
-    !id.is_empty()
-        && id.len() <= max
-        && id.bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b':' | b'-'))
-}
 
 /// Request body include plan: include id, include key.
 #[flutter_rust_bridge::frb(sync)]
@@ -499,24 +503,14 @@ pub fn model_endpoint_body_plan(id_present: bool, key_trimmed_len: i32) -> Vec<b
     vec![id_present, key_trimmed_len > 0]
 }
 
-/// Api mode whitelist code: Dart equality flags; 0 empty, 1 chat,
-/// 2 codex, 3 anthropic, -1 other, -2 decline impossible (two flags).
+/// Api mode whitelist code: Dart indexes known modes; mode text never
+/// crosses. -1 unknown, -2 decline impossible.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_api_mode_code(
-    is_empty: bool,
-    is_chat: bool,
-    is_codex: bool,
-    is_anthropic: bool,
-) -> i32 {
-    let flags = [is_empty, is_chat, is_codex, is_anthropic];
-    let hits = flags.iter().filter(|v| **v).count();
-    if hits > 1 {
+pub fn model_api_mode_code(value_is_string: bool, api_mode_index: i32) -> i32 {
+    if !(-1..=3).contains(&api_mode_index) || (!value_is_string && api_mode_index != -1) {
         return -2;
     }
-    if hits == 0 {
-        return -1;
-    }
-    flags.iter().position(|v| *v).unwrap() as i32
+    api_mode_index
 }
 
 /// Named endpoint row keep flags.
@@ -549,7 +543,15 @@ pub fn model_endpoint_test_plan(
 
 /// Provider account row: Dart flags id shape; id never crosses.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_account_row_code(is_map: bool, id_valid: bool, name_string: bool) -> i32 {
+pub fn model_account_row_code(
+    is_map: bool,
+    id_is_string: bool,
+    id_valid: bool,
+    name_string: bool,
+) -> i32 {
+    if !id_is_string && id_valid {
+        return -1;
+    }
     b(is_map && id_valid && name_string)
 }
 
@@ -559,123 +561,112 @@ pub fn model_logged_in_code(status_is_map: bool, logged_in_true: bool) -> i32 {
     b(status_is_map && logged_in_true)
 }
 
-/// Bounded int from string, Dart tryParse ASCII parity.
-/// Returns vec empty decline non-ASCII, [0] null, [1, value] kept.
+/// Bounded int: Dart tryParse is authoritative; text never crosses.
+/// [1, value] kept, [0] null, [-1] decline impossible flags.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_bounded_int_plan(text: String, max: i32) -> Vec<i32> {
-    if !text.is_ascii() {
-        return Vec::new();
+pub fn model_bounded_int_plan(parsed_present: bool, parsed_value: i64, max: i32) -> Vec<i32> {
+    if max < 1 || (!parsed_present && parsed_value != 0) {
+        return vec![-1];
     }
-    match parse_dart_int(&text) {
-        Some(value) if value >= 1 && value <= i64::from(max) => vec![1, value as i32],
-        _ => vec![0],
+    if parsed_present && parsed_value >= 1 && parsed_value <= i64::from(max) {
+        return vec![1, parsed_value as i32];
     }
+    vec![0]
 }
 
-fn parse_dart_int(text: &str) -> Option<i64> {
-    let trimmed = ascii_trim(text);
-    if trimmed.is_empty() {
-        return None;
-    }
-    let (sign, rest) = match trimmed.as_bytes()[0] {
-        b'+' => (1i64, &trimmed[1..]),
-        b'-' => (-1i64, &trimmed[1..]),
-        _ => (1i64, trimmed),
-    };
-    if rest.is_empty() {
-        return None;
-    }
-    let value = if let Some(hex) = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) {
-        if hex.is_empty() || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
-            return None;
-        }
-        i64::from_str_radix(hex, 16).ok()?
-    } else {
-        if !rest.bytes().all(|c| c.is_ascii_digit()) {
-            return None;
-        }
-        rest.parse::<i64>().ok()?
-    };
-    sign.checked_mul(value)
-}
-
-/// Delegation effort code: level index or -1, -2 decline non-ASCII.
+/// Delegation effort: Dart indexes trimmed/lowered effort; text never
+/// crosses. -1 absent/unknown, -2 decline impossible.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_delegation_effort_code(effort: String, present: bool) -> i32 {
-    if !present {
-        return -1;
-    }
-    if !effort.is_ascii() {
+pub fn model_delegation_effort_code(present: bool, effort_index: i32) -> i32 {
+    if !(-1..=7).contains(&effort_index) || (!present && effort_index != -1) {
         return -2;
     }
-    effort_index(&ascii_trim(&effort).to_ascii_lowercase())
+    effort_index
 }
 
-/// Limits patch: 1 limitsRequired, 2 knownEffort, 0 ok.
+/// Limits patch: 1 limitsRequired, 2 knownEffort, 0 ok, -1 decline.
 #[flutter_rust_bridge::frb(sync)]
 pub fn model_limits_patch_code(
     iterations_present: bool,
     children_present: bool,
     timeout_present: bool,
     effort_present: bool,
-    effort: String,
+    effort_known: bool,
 ) -> i32 {
+    if !effort_present && effort_known {
+        return -1;
+    }
     if !iterations_present || !children_present || !timeout_present {
         return 1;
     }
-    if effort_present && effort_index(&effort) < 0 {
+    if effort_present && !effort_known {
         return 2;
     }
     0
 }
 
 /// Route row: 1 routeRequired, 2 knownEffort, 0 ok, -1 decline.
-/// Duplicate and default checks stay with Dart set over trimmed names
-/// returned by model_route_name_plan.
+/// Dart flags trimmed name shape / model empty / effort state; route
+/// name, model and effort text never cross. Duplicate check stays Dart
+/// between code 1 and code 2 throws.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_route_row_code(name: String, model: String, effort: String, effort_present: bool) -> i32 {
-    if !name.is_ascii() || !model.is_ascii() || !effort.is_ascii() {
+pub fn model_route_row_code(
+    name_valid: bool,
+    model_trim_empty: bool,
+    effort_present: bool,
+    effort_trim_empty: bool,
+    effort_known: bool,
+) -> i32 {
+    if (!effort_present && (effort_trim_empty || effort_known))
+        || (effort_trim_empty && effort_known)
+    {
         return -1;
     }
-    let name = ascii_trim(&name);
-    let model = ascii_trim(&model);
-    if !id_shape(name, 64) || model.is_empty() {
+    if !name_valid || model_trim_empty {
         return 1;
     }
-    if effort_present {
-        let effort = ascii_trim(&effort).to_ascii_lowercase();
-        if !effort.is_empty() && effort_index(&effort) < 0 {
-            return 2;
-        }
+    if effort_present && !effort_trim_empty && !effort_known {
+        return 2;
     }
     0
 }
 
-/// Trimmed route name plan, None decline non-ASCII.
+/// Trimmed route start index plan: Dart trims and counts leading trim;
+/// text never crosses. Returns the substring start index.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_route_trim_plan(value: String) -> Option<String> {
-    if !value.is_ascii() {
-        return None;
+pub fn model_route_trim_plan(
+    raw_len: i32,
+    trimmed_len: i32,
+    leading_trim_count: i32,
+) -> i32 {
+    if raw_len < 0
+        || trimmed_len < 0
+        || leading_trim_count < 0
+        || trimmed_len > raw_len
+        || (trimmed_len > 0 && leading_trim_count > raw_len - trimmed_len)
+        || (trimmed_len == 0 && raw_len > 0 && leading_trim_count != raw_len)
+    {
+        return -1;
     }
-    Some(ascii_trim(&value).to_string())
+    leading_trim_count
 }
 
-/// Route effort action: 0 remove, 1 set normalized, -1 decline.
+/// Route effort action: 0 remove, 1 set normalized (Dart holds the
+/// string), -1 decline impossible flags.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_route_effort_plan(effort: String, present: bool) -> Option<String> {
-    if !present {
-        return Some(String::new());
+pub fn model_route_effort_plan(present: bool, normalized_empty: bool) -> i32 {
+    if !present && normalized_empty {
+        return -1;
     }
-    if !effort.is_ascii() {
-        return None;
-    }
-    Some(ascii_trim(&effort).to_ascii_lowercase())
+    b(present && !normalized_empty)
 }
 
-/// Mixture gate: 1 policy, 2 missing, 3 slots, 0 ok.
+/// Mixture gate: 1 policy, 2 missing, 3 slots, 0 ok, -1 decline.
+/// Dart codes policy loud=0 silent=1 other=-1; text never crosses.
 #[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
 pub fn model_mixture_code(
-    policy: String,
+    policy_code: i32,
     presets_is_map: bool,
     active_nonempty: bool,
     active_preset_is_map: bool,
@@ -683,7 +674,12 @@ pub fn model_mixture_code(
     references_empty: bool,
     any_reference_incomplete: bool,
 ) -> i32 {
-    if policy != "loud" && policy != "silent" {
+    if !(-1..=1).contains(&policy_code)
+        || (references_empty && any_reference_incomplete)
+    {
+        return -1;
+    }
+    if policy_code < 0 {
         return 1;
     }
     if !presets_is_map || !active_nonempty || !active_preset_is_map {
@@ -745,10 +741,10 @@ pub fn model_portal_code(
     b(uri_ok && has_scheme && scheme_https && !host_empty && !userinfo_present && !query_credential)
 }
 
-/// Plan commit effect exact.
+/// Plan commit: Dart flags effect == scheduled; text never crosses.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_plan_commit_code(effect: String) -> i32 {
-    b(effect == "scheduled")
+pub fn model_plan_commit_code(effect_is_scheduled: bool) -> i32 {
+    b(effect_is_scheduled)
 }
 
 /// Plans change in app flags.
@@ -757,44 +753,42 @@ pub fn model_plans_change_code(can_change: bool, context_team: bool) -> i32 {
     b(can_change && !context_team)
 }
 
-/// Charge status: 0 unknown, 1 pending, 2 failed, 3 settled.
+/// Charge status: 0 unknown, 1 pending, 2 failed, 3 settled,
+/// -1 decline out-of-range codes. Dart codes error ambiguous=0
+/// retry=1 other=2 and status settled=0 failed=1 other=2; error and
+/// status text never cross.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_charge_status_code(ok_false: bool, error: String, status: String) -> i32 {
-    if ok_false {
-        if matches!(
-            error.as_str(),
-            "insufficient_scope" | "remote_spending_revoked" | "session_revoked"
-        ) {
-            return 0;
-        }
-        if is_retry_error(&error) {
-            return 1;
-        }
-        return 2;
+pub fn model_charge_status_code(ok_false: bool, error_code: i32, status_code: i32) -> i32 {
+    if !(0..=2).contains(&error_code) || !(0..=2).contains(&status_code) {
+        return -1;
     }
-    match status.as_str() {
-        "settled" => 3,
-        "failed" => 2,
+    if ok_false {
+        return match error_code {
+            0 => 0,
+            1 => 1,
+            _ => 2,
+        };
+    }
+    match status_code {
+        0 => 3,
+        1 => 2,
         _ => 1,
     }
 }
 
-fn is_retry_error(error: &str) -> bool {
-    matches!(
-        error,
-        "endpoint_unavailable"
-            | "internal_error"
-            | "network_error"
-            | "rate_limited"
-            | "stripe_unavailable"
-            | "temporarily_unavailable"
-    )
-}
-
-/// Charge wait ms plan: -1 decline non-finite or huge.
+/// Charge wait ms plan: -1 decline impossible flags, non-finite or huge
+/// seconds on the retry path. Error text never crosses.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_charge_wait_plan(ok_false: bool, error: String, seconds: f64, seconds_ok: bool) -> i32 {
-    if !(ok_false && is_retry_error(&error)) {
+pub fn model_charge_wait_plan(
+    ok_false: bool,
+    error_is_retry: bool,
+    seconds: f64,
+    seconds_ok: bool,
+) -> i32 {
+    if !seconds_ok && seconds != 0.0 {
+        return -1;
+    }
+    if !(ok_false && error_is_retry) {
         return 2000;
     }
     let seconds = if seconds_ok { seconds } else { 5.0 };
@@ -835,13 +829,12 @@ mod model_tests {
 
     #[test]
     fn model_decisions() {
-        assert_eq!(model_effort_clamp_plan(" High ".into(), "low".into()), vec![1, 4, 2]);
-        assert_eq!(model_effort_clamp_plan("high".into(), "".into()), vec![0]);
-        assert!(model_effort_clamp_plan("é".into(), "low".into()).is_empty());
-        assert_eq!(model_preset_save_code("p".into(), "m".into(), true, " HIGH".into()), 2);
-        assert_eq!(model_env_key_code(14, true, true), 1);
-        assert_eq!(model_env_key_code(6, false, false), 0);
-        assert_eq!(model_env_key_code(0, true, true), -1);
+        assert_eq!(model_effort_clamp_plan(4, 2, false, false), 1);
+        assert_eq!(model_effort_clamp_plan(4, -1, true, false), 0);
+        assert_eq!(model_effort_clamp_plan(4, 4, false, false), -1);
+        assert_eq!(model_preset_save_code(false, false, true, false), 2);
+        assert_eq!(model_preset_save_code(true, false, true, false), 1);
+        assert_eq!(model_preset_save_code(false, false, false, true), -1);
         assert_eq!(model_is_key_var_code(false, true, false, true), 1);
         assert_eq!(model_is_key_var_code(false, true, false, false), -1);
         assert_eq!(model_is_key_var_code(false, false, true, true), -1);
@@ -850,34 +843,53 @@ mod model_tests {
         assert_eq!(model_primary_plan(vec![false, true, true, false, false, true]), vec![1]);
         assert_eq!(model_query_credential_code(vec![false, true], false), 1);
         assert_eq!(model_query_credential_code(vec![], true), 1);
-        assert_eq!(model_bounded_int_plan(" 0x10 ".into(), 10000), vec![1, 16]);
-        assert_eq!(model_bounded_int_plan("0".into(), 10000), vec![0]);
-        assert_eq!(model_charge_status_code(true, "rate_limited".into(), "".into()), 1);
-        assert_eq!(model_charge_wait_plan(true, "rate_limited".into(), 2.5, true), 2500);
-        assert_eq!(model_charge_wait_plan(false, "".into(), 0.0, false), 2000);
+        assert_eq!(model_bounded_int_plan(true, 16, 10000), vec![1, 16]);
+        assert_eq!(model_bounded_int_plan(true, 0, 10000), vec![0]);
+        assert_eq!(model_bounded_int_plan(false, 5, 10000), vec![-1]);
+        assert_eq!(model_delegation_effort_code(true, 4), 4);
+        assert_eq!(model_delegation_effort_code(false, 4), -2);
+        assert_eq!(model_limits_patch_code(false, true, true, true, false), 1);
+        assert_eq!(model_limits_patch_code(true, true, true, true, false), 2);
+        assert_eq!(model_charge_status_code(true, 1, 2), 1);
+        assert_eq!(model_charge_status_code(true, 0, 0), 0);
+        assert_eq!(model_charge_status_code(false, 2, 0), 3);
+        assert_eq!(model_charge_status_code(false, 3, 0), -1);
+        assert_eq!(model_charge_wait_plan(true, true, 2.5, true), 2500);
+        assert_eq!(model_charge_wait_plan(false, false, 0.0, false), 2000);
+        assert_eq!(model_charge_wait_plan(true, true, 0.0, false), 5000);
+        assert_eq!(model_charge_wait_plan(true, true, 1.0, false), -1);
     }
 
     #[test]
     fn model_endpoint() {
         assert_eq!(
             model_endpoint_validate_code(
-                1, false, 1, true, false, false,
+                false, 1, false, false, 1, true, false, false,
                 true, true, 1, false, false, false, false, false, 0, false,
             ),
             0
         );
         assert_eq!(
             model_endpoint_validate_code(
-                1, false, 1, true, false, false,
+                false, 1, false, false, 1, true, false, false,
                 true, true, 2, false, false, false, false, false, 0, false,
             ),
             5
         );
-        assert_eq!(model_route_row_code("r1".into(), "m".into(), " HIGH ".into(), true), 0);
-        assert_eq!(model_mixture_code("loud".into(), true, true, true, true, false, false), 0);
-        assert_eq!(model_api_mode_code(true, false, false, false), 0);
-        assert_eq!(model_api_mode_code(false, false, false, false), -1);
-        assert_eq!(model_api_mode_code(true, true, false, false), -2);
-        assert_eq!(model_account_row_code(true, true, true), 1);
+        assert_eq!(model_route_row_code(true, false, true, false, true), 0);
+        assert_eq!(model_route_row_code(false, false, true, false, false), 1);
+        assert_eq!(model_route_trim_plan(5, 1, 2), 2);
+        assert_eq!(model_route_trim_plan(3, 0, 2), -1);
+        assert_eq!(model_route_effort_plan(true, false), 1);
+        assert_eq!(model_route_effort_plan(false, true), -1);
+        assert_eq!(model_mixture_code(0, true, true, true, true, false, false), 0);
+        assert_eq!(model_mixture_code(-1, true, true, true, true, false, false), 1);
+        assert_eq!(model_mixture_code(0, true, true, true, true, true, true), -1);
+        assert_eq!(model_plan_commit_code(true), 1);
+        assert_eq!(model_api_mode_code(true, 0), 0);
+        assert_eq!(model_api_mode_code(true, -1), -1);
+        assert_eq!(model_api_mode_code(false, 0), -2);
+        assert_eq!(model_account_row_code(true, true, true, true), 1);
+        assert_eq!(model_account_row_code(true, false, true, true), -1);
     }
 }

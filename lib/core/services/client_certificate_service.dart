@@ -500,18 +500,17 @@ class ClientCertificateService implements ClientCertificateFileStore {
   /// Header lines above a PEM block are all `Name: value`. Dart flags
   /// each line; header text never crosses to Rust.
   static bool _pemHeaderValid(String headerText) {
-    final lines = headerText.split('\n');
-    if (lines.length > 1 && lines.last.isEmpty) lines.removeLast();
+    final valid = RegExp(
+      r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$',
+    ).hasMatch(headerText);
     final code = _cm(
       () => rust_cm.certPemHeaderCode(
-        lineValid: [
-          for (final line in lines)
-            RegExp(r'^[A-Za-z0-9-]+:').hasMatch(line),
-        ],
+        headerEmpty: headerText.isEmpty,
+        headerValid: valid,
       ),
     );
     if (code != null && code >= 0 && code <= 1) return code == 1;
-    return RegExp(r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$').hasMatch(headerText);
+    return valid;
   }
 
   /// Returns the private-key PEM including any traditional-OpenSSL headers
@@ -963,8 +962,25 @@ class ClientCertificateService implements ClientCertificateFileStore {
   }
 
   static String _normalize(String path) {
+    final sep = Platform.pathSeparator;
+    var trailing = 0;
+    while (trailing < path.length && path[path.length - 1 - trailing] == sep) {
+      trailing++;
+    }
+    final strip = _cm(
+      () => rust_cm.certNormalizePathPlan(
+        pathLen: path.length,
+        trailingSepCount: trailing,
+      ),
+    );
+    if (strip != null &&
+        strip >= 0 &&
+        strip <= trailing &&
+        (path.length <= 1 ? strip == 0 : strip < path.length)) {
+      return path.substring(0, path.length - strip);
+    }
     var value = path;
-    while (value.length > 1 && value.endsWith(Platform.pathSeparator)) {
+    while (value.length > 1 && value.endsWith(sep)) {
       value = value.substring(0, value.length - 1);
     }
     return value;

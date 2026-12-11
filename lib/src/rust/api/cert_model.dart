@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `ascii_trim`, `b`, `effort_index`, `id_shape`, `is_retry_error`, `parse_dart_int`
+// These functions are ignored because they are not marked as `pub`: `b`
 
 /// Lease run gate: 1 throw closed.
 int certLeaseRunThrowCode({required bool closed}) =>
@@ -81,12 +81,13 @@ int certLooksPkcs12Code({
   second: second,
 );
 
-/// PEM header block valid: Dart splits lines (one trailing empty segment
-/// from a final newline dropped) and flags each `Name:` line by regex;
-/// header text never crosses. Empty vec declines (Dart always sends at
-/// least one line). 1 every line valid, 0 otherwise.
-int certPemHeaderCode({required List<bool> lineValid}) => RustLib.instance.api
-    .crateApiCertModelCertPemHeaderCode(lineValid: lineValid);
+/// PEM header block valid: Dart regex is authoritative; header text
+/// never crosses. Empty header cannot match the `+` regex.
+int certPemHeaderCode({required bool headerEmpty, required bool headerValid}) =>
+    RustLib.instance.api.crateApiCertModelCertPemHeaderCode(
+      headerEmpty: headerEmpty,
+      headerValid: headerValid,
+    );
 
 /// Earliest PEM block index plan: index into indices of the smallest
 /// non-negative value, ties keep the first label; -1 none.
@@ -183,6 +184,16 @@ int certIsWithinCode({required bool equal, required bool underParent}) =>
       underParent: underParent,
     );
 
+/// Normalized path strip count: Dart counts trailing separators;
+/// path never crosses. Strip keeps at least one char.
+int certNormalizePathPlan({
+  required int pathLen,
+  required int trailingSepCount,
+}) => RustLib.instance.api.crateApiCertModelCertNormalizePathPlan(
+  pathLen: pathLen,
+  trailingSepCount: trailingSepCount,
+);
+
 /// Encrypted marker: PKCS8 label or traditional Proc-Type header flag.
 int certEncryptedMarkerCode({
   required bool hasLabel,
@@ -200,45 +211,37 @@ int certLabelCode({required bool trimmedEmpty}) => RustLib.instance.api
 int certCnCode({required bool cnPresent}) =>
     RustLib.instance.api.crateApiCertModelCertCnCode(cnPresent: cnPresent);
 
-/// Effort clamp plan: empty vec decline non-ASCII, [0] null,
-/// [1, picked index, wire index] clamp.
-Int32List modelEffortClampPlan({
-  required String effort,
-  required String wire,
+/// Effort clamp: Dart trims/lowercases and indexes levels; effort
+/// text never crosses. 1 clamp, 0 none, -1 decline impossible flags.
+int modelEffortClampPlan({
+  required int pickedIndex,
+  required int sentIndex,
+  required bool sentEmpty,
+  required bool equal,
 }) => RustLib.instance.api.crateApiCertModelModelEffortClampPlan(
-  effort: effort,
-  wire: wire,
+  pickedIndex: pickedIndex,
+  sentIndex: sentIndex,
+  sentEmpty: sentEmpty,
+  equal: equal,
 );
 
 /// Preset save: 1 chooseProvider, 2 knownEffort, 0 ok, -1 decline.
-/// Effort exact match, no trim or lower.
+/// Dart flags trimmed-empty and exact effort-known; text never crosses.
 int modelPresetSaveCode({
-  required String provider,
-  required String model,
+  required bool providerTrimEmpty,
+  required bool modelTrimEmpty,
   required bool effortPresent,
-  required String effort,
+  required bool effortKnown,
 }) => RustLib.instance.api.crateApiCertModelModelPresetSaveCode(
-  provider: provider,
-  model: model,
+  providerTrimEmpty: providerTrimEmpty,
+  modelTrimEmpty: modelTrimEmpty,
   effortPresent: effortPresent,
-  effort: effort,
+  effortKnown: effortKnown,
 );
 
 /// Preset merge source: 1 new value, 0 previous value.
 int modelPresetMergeCode({required bool newPresent}) => RustLib.instance.api
     .crateApiCertModelModelPresetMergeCode(newPresent: newPresent);
-
-/// Env key shape: Dart flags length / first char A-Z / rest A-Z0-9_;
-/// the key name never crosses. Impossible flag combos decline.
-int modelEnvKeyCode({
-  required int length,
-  required bool firstUpper,
-  required bool restValid,
-}) => RustLib.instance.api.crateApiCertModelModelEnvKeyCode(
-  length: length,
-  firstUpper: firstUpper,
-  restValid: restValid,
-);
 
 /// Key var: password flag or suffix API key, token, key. Dart computes
 /// the suffix flags; the key name never crosses. `_API_KEY` implies
@@ -297,8 +300,10 @@ int modelQueryCredentialCode({
 /// api mode, id, URL and key never cross.
 /// scheme: 0 other, 1 https, 2 http.
 int modelEndpointValidateCode({
+  required bool nameTrimEmpty,
   required int nameTrimmedLen,
   required bool nameHasCrlf,
+  required bool modelTrimEmpty,
   required int modelTrimmedLen,
   required bool apiModeKnown,
   required bool idPresent,
@@ -314,8 +319,10 @@ int modelEndpointValidateCode({
   required int keyTrimmedLen,
   required bool keyHasLf,
 }) => RustLib.instance.api.crateApiCertModelModelEndpointValidateCode(
+  nameTrimEmpty: nameTrimEmpty,
   nameTrimmedLen: nameTrimmedLen,
   nameHasCrlf: nameHasCrlf,
+  modelTrimEmpty: modelTrimEmpty,
   modelTrimmedLen: modelTrimmedLen,
   apiModeKnown: apiModeKnown,
   idPresent: idPresent,
@@ -341,18 +348,14 @@ List<bool> modelEndpointBodyPlan({
   keyTrimmedLen: keyTrimmedLen,
 );
 
-/// Api mode whitelist code: Dart equality flags; 0 empty, 1 chat,
-/// 2 codex, 3 anthropic, -1 other, -2 decline impossible (two flags).
+/// Api mode whitelist code: Dart indexes known modes; mode text never
+/// crosses. -1 unknown, -2 decline impossible.
 int modelApiModeCode({
-  required bool isEmpty,
-  required bool isChat,
-  required bool isCodex,
-  required bool isAnthropic,
+  required bool valueIsString,
+  required int apiModeIndex,
 }) => RustLib.instance.api.crateApiCertModelModelApiModeCode(
-  isEmpty: isEmpty,
-  isChat: isChat,
-  isCodex: isCodex,
-  isAnthropic: isAnthropic,
+  valueIsString: valueIsString,
+  apiModeIndex: apiModeIndex,
 );
 
 /// Named endpoint row keep flags.
@@ -388,10 +391,12 @@ List<bool> modelEndpointTestPlan({
 /// Provider account row: Dart flags id shape; id never crosses.
 int modelAccountRowCode({
   required bool isMap,
+  required bool idIsString,
   required bool idValid,
   required bool nameString,
 }) => RustLib.instance.api.crateApiCertModelModelAccountRowCode(
   isMap: isMap,
+  idIsString: idIsString,
   idValid: idValid,
   nameString: nameString,
 );
@@ -405,67 +410,87 @@ int modelLoggedInCode({
   loggedInTrue: loggedInTrue,
 );
 
-/// Bounded int from string, Dart tryParse ASCII parity.
-/// Returns vec empty decline non-ASCII, [0] null, [1, value] kept.
-Int32List modelBoundedIntPlan({required String text, required int max}) =>
-    RustLib.instance.api.crateApiCertModelModelBoundedIntPlan(
-      text: text,
-      max: max,
-    );
-
-/// Delegation effort code: level index or -1, -2 decline non-ASCII.
-int modelDelegationEffortCode({
-  required String effort,
-  required bool present,
-}) => RustLib.instance.api.crateApiCertModelModelDelegationEffortCode(
-  effort: effort,
-  present: present,
+/// Bounded int: Dart tryParse is authoritative; text never crosses.
+/// [1, value] kept, [0] null, [-1] decline impossible flags.
+Int32List modelBoundedIntPlan({
+  required bool parsedPresent,
+  required PlatformInt64 parsedValue,
+  required int max,
+}) => RustLib.instance.api.crateApiCertModelModelBoundedIntPlan(
+  parsedPresent: parsedPresent,
+  parsedValue: parsedValue,
+  max: max,
 );
 
-/// Limits patch: 1 limitsRequired, 2 knownEffort, 0 ok.
+/// Delegation effort: Dart indexes trimmed/lowered effort; text never
+/// crosses. -1 absent/unknown, -2 decline impossible.
+int modelDelegationEffortCode({
+  required bool present,
+  required int effortIndex,
+}) => RustLib.instance.api.crateApiCertModelModelDelegationEffortCode(
+  present: present,
+  effortIndex: effortIndex,
+);
+
+/// Limits patch: 1 limitsRequired, 2 knownEffort, 0 ok, -1 decline.
 int modelLimitsPatchCode({
   required bool iterationsPresent,
   required bool childrenPresent,
   required bool timeoutPresent,
   required bool effortPresent,
-  required String effort,
+  required bool effortKnown,
 }) => RustLib.instance.api.crateApiCertModelModelLimitsPatchCode(
   iterationsPresent: iterationsPresent,
   childrenPresent: childrenPresent,
   timeoutPresent: timeoutPresent,
   effortPresent: effortPresent,
-  effort: effort,
+  effortKnown: effortKnown,
 );
 
 /// Route row: 1 routeRequired, 2 knownEffort, 0 ok, -1 decline.
-/// Duplicate and default checks stay with Dart set over trimmed names
-/// returned by model_route_name_plan.
+/// Dart flags trimmed name shape / model empty / effort state; route
+/// name, model and effort text never cross. Duplicate check stays Dart
+/// between code 1 and code 2 throws.
 int modelRouteRowCode({
-  required String name,
-  required String model,
-  required String effort,
+  required bool nameValid,
+  required bool modelTrimEmpty,
   required bool effortPresent,
+  required bool effortTrimEmpty,
+  required bool effortKnown,
 }) => RustLib.instance.api.crateApiCertModelModelRouteRowCode(
-  name: name,
-  model: model,
-  effort: effort,
+  nameValid: nameValid,
+  modelTrimEmpty: modelTrimEmpty,
   effortPresent: effortPresent,
+  effortTrimEmpty: effortTrimEmpty,
+  effortKnown: effortKnown,
 );
 
-/// Trimmed route name plan, None decline non-ASCII.
-String? modelRouteTrimPlan({required String value}) =>
-    RustLib.instance.api.crateApiCertModelModelRouteTrimPlan(value: value);
+/// Trimmed route start index plan: Dart trims and counts leading trim;
+/// text never crosses. Returns the substring start index.
+int modelRouteTrimPlan({
+  required int rawLen,
+  required int trimmedLen,
+  required int leadingTrimCount,
+}) => RustLib.instance.api.crateApiCertModelModelRouteTrimPlan(
+  rawLen: rawLen,
+  trimmedLen: trimmedLen,
+  leadingTrimCount: leadingTrimCount,
+);
 
-/// Route effort action: 0 remove, 1 set normalized, -1 decline.
-String? modelRouteEffortPlan({required String effort, required bool present}) =>
-    RustLib.instance.api.crateApiCertModelModelRouteEffortPlan(
-      effort: effort,
-      present: present,
-    );
+/// Route effort action: 0 remove, 1 set normalized (Dart holds the
+/// string), -1 decline impossible flags.
+int modelRouteEffortPlan({
+  required bool present,
+  required bool normalizedEmpty,
+}) => RustLib.instance.api.crateApiCertModelModelRouteEffortPlan(
+  present: present,
+  normalizedEmpty: normalizedEmpty,
+);
 
-/// Mixture gate: 1 policy, 2 missing, 3 slots, 0 ok.
+/// Mixture gate: 1 policy, 2 missing, 3 slots, 0 ok, -1 decline.
+/// Dart codes policy loud=0 silent=1 other=-1; text never crosses.
 int modelMixtureCode({
-  required String policy,
+  required int policyCode,
   required bool presetsIsMap,
   required bool activeNonempty,
   required bool activePresetIsMap,
@@ -473,7 +498,7 @@ int modelMixtureCode({
   required bool referencesEmpty,
   required bool anyReferenceIncomplete,
 }) => RustLib.instance.api.crateApiCertModelModelMixtureCode(
-  policy: policy,
+  policyCode: policyCode,
   presetsIsMap: presetsIsMap,
   activeNonempty: activeNonempty,
   activePresetIsMap: activePresetIsMap,
@@ -549,9 +574,11 @@ int modelPortalCode({
   queryCredential: queryCredential,
 );
 
-/// Plan commit effect exact.
-int modelPlanCommitCode({required String effect}) =>
-    RustLib.instance.api.crateApiCertModelModelPlanCommitCode(effect: effect);
+/// Plan commit: Dart flags effect == scheduled; text never crosses.
+int modelPlanCommitCode({required bool effectIsScheduled}) => RustLib
+    .instance
+    .api
+    .crateApiCertModelModelPlanCommitCode(effectIsScheduled: effectIsScheduled);
 
 /// Plans change in app flags.
 int modelPlansChangeCode({
@@ -562,26 +589,30 @@ int modelPlansChangeCode({
   contextTeam: contextTeam,
 );
 
-/// Charge status: 0 unknown, 1 pending, 2 failed, 3 settled.
+/// Charge status: 0 unknown, 1 pending, 2 failed, 3 settled,
+/// -1 decline out-of-range codes. Dart codes error ambiguous=0
+/// retry=1 other=2 and status settled=0 failed=1 other=2; error and
+/// status text never cross.
 int modelChargeStatusCode({
   required bool okFalse,
-  required String error,
-  required String status,
+  required int errorCode,
+  required int statusCode,
 }) => RustLib.instance.api.crateApiCertModelModelChargeStatusCode(
   okFalse: okFalse,
-  error: error,
-  status: status,
+  errorCode: errorCode,
+  statusCode: statusCode,
 );
 
-/// Charge wait ms plan: -1 decline non-finite or huge.
+/// Charge wait ms plan: -1 decline impossible flags, non-finite or huge
+/// seconds on the retry path. Error text never crosses.
 int modelChargeWaitPlan({
   required bool okFalse,
-  required String error,
+  required bool errorIsRetry,
   required double seconds,
   required bool secondsOk,
 }) => RustLib.instance.api.crateApiCertModelModelChargeWaitPlan(
   okFalse: okFalse,
-  error: error,
+  errorIsRetry: errorIsRetry,
   seconds: seconds,
   secondsOk: secondsOk,
 );
