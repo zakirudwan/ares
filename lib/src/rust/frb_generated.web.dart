@@ -53,6 +53,7 @@ import 'api/chat_controller.dart';
 import 'api/chat_density_settings_card.dart';
 import 'api/chat_kanban.dart';
 import 'api/chat_pins.dart';
+import 'api/chat_presence.dart';
 import 'api/chat_preview.dart';
 import 'api/chat_scroll.dart';
 import 'api/chat_time.dart';

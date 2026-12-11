@@ -24,8 +24,8 @@ void main() {
         'const ngBrandSilver = [Color(0xFFFFFFFF), Color(0xFFC3C7CE)];',
         'const ngBrandGraphite = [Color(0xFF3A3D44), Color(0xFF7D828C)];',
         'color: Colors.white,',
-        ': Border.all(color: const Color(0x2E0A0A1E), width: 1),',
-        'color: Colors.black.withValues(alpha: 0.07),',
+        '? Border.all(color: const Color(0x2E0A0A1E), width: 1)',
+        'color: Colors.black.withValues(alpha: shadowAlpha),',
       },
       'lib/core/presentation/imported_theme.dart': {
         // The one constructor for an imported VS Code theme's own colours.

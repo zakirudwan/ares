@@ -8,6 +8,26 @@ import '../services/turn_notification_service.dart';
 import '../services/ws_client.dart';
 import 'pane_visibility.dart' show HermesPaneVisibility;
 
+import '../../src/rust/api/chat_presence.dart' as rust_cprs;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _cprsInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteCprs();
+    return f();
+  }
+}
+
+bool _cprsInit = false;
+void _noteCprs() {
+  if (!_cprsInit) {
+    _cprsInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// The socket a chat pane would report on, and the runtime session it shows.
 /// Null while the pane cannot name both without starting a connection or
 /// creating a chat.
@@ -60,7 +80,17 @@ class _ChatPresenceState extends State<ChatPresence> {
   /// On screen: its ticker is live (not an offstage tab or a hidden parallel
   /// pane), its shell destination is selected, and no other route covers it.
   /// The app being in front is checked by the coordinator.
-  bool get _onScreen => mounted && _ticking && _routeCurrent && _paneVisible;
+  bool get _onScreen =>
+      _cprsInt(
+        () => rust_cprs.cprsOnScreenCode(
+          mounted: mounted,
+          ticking: _ticking,
+          routeCurrent: _routeCurrent,
+          paneVisible: _paneVisible,
+        ),
+        () => mounted && _ticking && _routeCurrent && _paneVisible ? 1 : 0,
+      ) ==
+      1;
 
   @override
   void initState() {
@@ -74,14 +104,32 @@ class _ChatPresenceState extends State<ChatPresence> {
     // Each lookup makes this method run again when it changes, so a pushed
     // route or a hidden pane is withdrawn at once, not at the next tick.
     final ticking = TickerMode.valuesOf(context).enabled;
-    final routeCurrent = ModalRoute.isCurrentOf(context) != false;
+    final routeCurrent =
+        _cprsInt(
+          () => rust_cprs.cprsRouteCurrentCode(
+            isCurrentIsFalse: ModalRoute.isCurrentOf(context) == false,
+          ),
+          () => ModalRoute.isCurrentOf(context) != false ? 1 : 0,
+        ) ==
+        1;
     // The Classic shell keeps a visited destination mounted in an
     // IndexedStack with its tickers running, so a chat embedded in the Chats
     // pane is only hidden by this flag when another destination is chosen.
     final paneVisible = HermesPaneVisibility.of(context);
-    if (ticking != _ticking ||
-        routeCurrent != _routeCurrent ||
-        paneVisible != _paneVisible) {
+    if (_cprsInt(
+          () => rust_cprs.cprsVisibilityChangedCode(
+            tickingChanged: ticking != _ticking,
+            routeChanged: routeCurrent != _routeCurrent,
+            paneChanged: paneVisible != _paneVisible,
+          ),
+          () =>
+              ticking != _ticking ||
+                  routeCurrent != _routeCurrent ||
+                  paneVisible != _paneVisible
+              ? 1
+              : 0,
+        ) ==
+        1) {
       _ticking = ticking;
       _routeCurrent = routeCurrent;
       _paneVisible = paneVisible;
@@ -97,7 +145,18 @@ class _ChatPresenceState extends State<ChatPresence> {
   }
 
   void _noteInput() {
-    if (!_coordinator._on || !_onScreen || !_coordinator._foreground) return;
+    if (_cprsInt(
+          () => rust_cprs.cprsNoteInputRoute(
+            on_: _coordinator._on,
+            onScreen: _onScreen,
+            foreground: _coordinator._foreground,
+          ),
+          () =>
+              _coordinator._on && _onScreen && _coordinator._foreground ? 1 : 0,
+        ) ==
+        0) {
+      return;
+    }
     _input = _coordinator._now;
     _coordinator.evaluate();
   }
@@ -136,7 +195,13 @@ class ChatPresenceComposer extends StatelessWidget {
     skipTraversal: true,
     includeSemantics: false,
     onFocusChange: (focused) {
-      if (focused) ChatPresence.noteInput(context);
+      if (_cprsInt(
+            () => rust_cprs.cprsComposerFocusRoute(focused: focused),
+            () => focused ? 1 : 0,
+          ) ==
+          1) {
+        ChatPresence.noteInput(context);
+      }
     },
     child: builder(context, () => ChatPresence.noteInput(context)),
   );
@@ -223,19 +288,48 @@ class ChatPresenceCoordinator with WidgetsBindingObserver {
   /// with input younger than [active]. Evidence only: it does not depend on
   /// the gateway accepting reports.
   bool holds(String cueKey) {
-    if (!_on || !_foreground) return false;
+    if (_cprsInt(
+          () =>
+              rust_cprs.cprsOnForegroundCode(on_: _on, foreground: _foreground),
+          () => _on && _foreground ? 1 : 0,
+        ) ==
+        0) {
+      return false;
+    }
     final now = _now;
     return _panes.any((pane) {
       final input = pane._input;
-      return input != null &&
-          now - input < active &&
-          pane._onScreen &&
-          pane.widget.cueKey?.call() == cueKey;
+      final ageUs = input == null ? 0 : (now - input).inMicroseconds;
+      final fresh = input != null && ageUs < active.inMicroseconds;
+      final cueMatches = fresh && pane._onScreen
+          ? pane.widget.cueKey?.call() == cueKey
+          : false;
+      return _cprsInt(
+            () => rust_cprs.cprsHoldsPaneCode(
+              hasInput: input != null,
+              ageUs: ageUs,
+              activeUs: active.inMicroseconds,
+              onScreen: pane._onScreen,
+              cueMatches: cueMatches,
+            ),
+            () =>
+                input != null &&
+                    now - input < active &&
+                    pane._onScreen &&
+                    cueMatches
+                ? 1
+                : 0,
+          ) ==
+          1;
     });
   }
 
   void _attach(_ChatPresenceState pane) {
-    if (_panes.isEmpty) {
+    if (_cprsInt(
+          () => rust_cprs.cprsAttachCode(paneCountBefore: _panes.length),
+          () => _panes.isEmpty ? 1 : 0,
+        ) ==
+        1) {
       WidgetsBinding.instance.addObserver(this);
       HardwareKeyboard.instance.addHandler(_key);
       notificationPrefs.addListener(_policy);
@@ -247,7 +341,11 @@ class ChatPresenceCoordinator with WidgetsBindingObserver {
   void _detach(_ChatPresenceState pane) {
     _panes.remove(pane);
     evaluate();
-    if (_panes.isEmpty) {
+    if (_cprsInt(
+          () => rust_cprs.cprsDetachCode(paneCountAfter: _panes.length),
+          () => _panes.isEmpty ? 1 : 0,
+        ) ==
+        1) {
       _ticker?.cancel();
       _ticker = null;
       notificationPrefs.removeListener(_policy);
@@ -257,22 +355,33 @@ class ChatPresenceCoordinator with WidgetsBindingObserver {
   }
 
   bool _key(KeyEvent event) {
-    if (event is KeyDownEvent) {
-      for (final pane in List.of(_panes)) {
-        if (pane._focus.hasFocus) pane._noteInput();
+    for (final pane in List.of(_panes)) {
+      if (_cprsInt(
+            () => rust_cprs.cprsKeyRoute(
+              isKeyDown: event is KeyDownEvent,
+              hasFocus: pane._focus.hasFocus,
+            ),
+            () => event is KeyDownEvent && pane._focus.hasFocus ? 1 : 0,
+          ) ==
+          1) {
+        pane._noteInput();
       }
     }
     return false;
   }
 
   void _policy() {
-    if (_on && _panes.isNotEmpty) {
+    final mask = _cprsInt(
+      () => rust_cprs.cprsPolicyMask(on_: _on, paneCount: _panes.length),
+      () => (_on && _panes.isNotEmpty ? 1 : 0) | (!_on ? 2 : 0),
+    );
+    if (mask & 1 != 0) {
       _ticker ??= Timer.periodic(tick, (_) => evaluate());
     } else {
       _ticker?.cancel();
       _ticker = null;
     }
-    if (!_on) {
+    if (mask & 2 != 0) {
       for (final pane in _panes) {
         pane._input = null;
       }
@@ -282,7 +391,13 @@ class ChatPresenceCoordinator with WidgetsBindingObserver {
 
   /// Coalesces evaluations requested while widgets build.
   void _schedule() {
-    if (_scheduled) return;
+    if (_cprsInt(
+          () => rust_cprs.cprsScheduleRoute(alreadyScheduled: _scheduled),
+          () => _scheduled ? 1 : 0,
+        ) ==
+        1) {
+      return;
+    }
     _scheduled = true;
     scheduleMicrotask(() {
       _scheduled = false;
@@ -292,9 +407,20 @@ class ChatPresenceCoordinator with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached) {
+    if (_cprsInt(
+          () => rust_cprs.cprsLifecycleClearCode(
+            paused: state == AppLifecycleState.paused,
+            hidden: state == AppLifecycleState.hidden,
+            detached: state == AppLifecycleState.detached,
+          ),
+          () =>
+              state == AppLifecycleState.paused ||
+                  state == AppLifecycleState.hidden ||
+                  state == AppLifecycleState.detached
+              ? 1
+              : 0,
+        ) ==
+        1) {
       // Input from before the app left the screen is no evidence after it.
       for (final pane in _panes) {
         pane._input = null;
@@ -308,22 +434,64 @@ class ChatPresenceCoordinator with WidgetsBindingObserver {
   void evaluate() {
     final now = _now;
     // A dropped socket holds nothing; a reconnected one starts empty.
-    _told.removeWhere((socket, _) => !socket.acceptsWindowActivity);
+    _told.removeWhere(
+      (socket, _) =>
+          _cprsInt(
+            () => rust_cprs.cprsToldPruneCode(
+              acceptsWindowActivity: socket.acceptsWindowActivity,
+            ),
+            () => !socket.acceptsWindowActivity ? 1 : 0,
+          ) ==
+          1,
+    );
     final views = <WsClient, (String, Duration)>{};
-    if (_on && _foreground) {
+    if (_cprsInt(
+          () =>
+              rust_cprs.cprsOnForegroundCode(on_: _on, foreground: _foreground),
+          () => _on && _foreground ? 1 : 0,
+        ) ==
+        1) {
       for (final pane in _panes) {
         final input = pane._input;
         if (input == null || !pane._onScreen) continue;
         final target = pane.widget.target();
-        if (target == null || !target.$1.acceptsWindowActivity) continue;
-        final best = views[target.$1];
-        if (best == null || input > best.$2) {
+        if (_cprsInt(
+              () => rust_cprs.cprsViewPaneRoute(
+                hasInput: true,
+                onScreen: true,
+                hasTarget: target != null,
+                accepts: target?.$1.acceptsWindowActivity ?? false,
+              ),
+              () => target != null && target.$1.acceptsWindowActivity ? 1 : 0,
+            ) ==
+            0) {
+          continue;
+        }
+        final best = views[target!.$1];
+        if (_cprsInt(
+              () => rust_cprs.cprsBestViewCode(
+                hasBest: best != null,
+                inputUs: input.inMicroseconds,
+                bestUs: best?.$2.inMicroseconds ?? 0,
+              ),
+              () => best == null || input > best.$2 ? 1 : 0,
+            ) ==
+            1) {
           views[target.$1] = (target.$2, input);
         }
       }
     }
     for (final socket in List.of(_told.keys)) {
-      if (!views.containsKey(socket) && _told[socket]!.session != null) {
+      if (_cprsInt(
+            () => rust_cprs.cprsWithdrawMissingCode(
+              inViews: views.containsKey(socket),
+              hasToldSession: _told[socket]!.session != null,
+            ),
+            () => !views.containsKey(socket) && _told[socket]!.session != null
+                ? 1
+                : 0,
+          ) ==
+          1) {
         _withdraw(socket, now);
       }
     }
@@ -331,23 +499,60 @@ class ChatPresenceCoordinator with WidgetsBindingObserver {
         in views.entries) {
       final last = _told[socket];
       final canAlert =
-          notificationKindEnabled(HermesNotificationKind.turnDone) &&
-          TurnNotificationService.shared.permissionGranted;
-      if (now - input < active) {
-        // The input the socket last heard about. Once it is [active] old the
-        // gateway counts the user as gone, so fresh input is news at once
-        // (Desktop's `!wasActive`), not at the next refresh.
-        final heard = last?.input;
-        if (last == null ||
-            last.session != session ||
-            last.canAlert != canAlert ||
-            heard == null ||
-            now - heard >= active ||
-            now - last.at >= refresh) {
-          _claim(socket, session, input, canAlert, now);
-        }
-      } else if (last?.session != null &&
-          (last!.session != session || (last.canAlert && !canAlert))) {
+          _cprsInt(
+            () => rust_cprs.cprsCanAlertCode(
+              kindEnabled: notificationKindEnabled(
+                HermesNotificationKind.turnDone,
+              ),
+              permissionGranted:
+                  TurnNotificationService.shared.permissionGranted,
+            ),
+            () =>
+                notificationKindEnabled(HermesNotificationKind.turnDone) &&
+                    TurnNotificationService.shared.permissionGranted
+                ? 1
+                : 0,
+          ) ==
+          1;
+      // The input the socket last heard about. Once it is [active] old the
+      // gateway counts the user as gone, so fresh input is news at once
+      // (Desktop's `!wasActive`), not at the next refresh.
+      final heard = last?.input;
+      final viewCode = _cprsInt(
+        () => rust_cprs.cprsEvaluateViewCode(
+          ageUs: (now - input).inMicroseconds,
+          activeUs: active.inMicroseconds,
+          noLast: last == null,
+          sessionChanged: last != null && last.session != session,
+          canAlertChanged: last != null && last.canAlert != canAlert,
+          heardNull: heard == null,
+          heardAgeUs: heard == null ? 0 : (now - heard).inMicroseconds,
+          lastAgeUs: last == null ? 0 : (now - last.at).inMicroseconds,
+          refreshUs: refresh.inMicroseconds,
+          hasLastSession: last?.session != null,
+          lastCanAlert: last?.canAlert ?? false,
+          canAlert: canAlert,
+        ),
+        () {
+          if (now - input < active) {
+            return last == null ||
+                    last.session != session ||
+                    last.canAlert != canAlert ||
+                    heard == null ||
+                    now - heard >= active ||
+                    now - last.at >= refresh
+                ? 1
+                : 0;
+          }
+          return last?.session != null &&
+                  (last!.session != session || (last.canAlert && !canAlert))
+              ? 2
+              : 0;
+        },
+      );
+      if (viewCode == 1) {
+        _claim(socket, session, input, canAlert, now);
+      } else if (viewCode == 2) {
         // Stale evidence claims nothing new, but a claim that stopped being
         // true is corrected.
         _withdraw(socket, now);
@@ -372,7 +577,10 @@ class ChatPresenceCoordinator with WidgetsBindingObserver {
     _send(socket, statement, {
       'sessions': [session],
       'basis': 'page',
-      'idle_seconds': (now - input).inSeconds,
+      'idle_seconds': _cprsInt(
+        () => rust_cprs.cprsIdleSeconds(ageUs: (now - input).inMicroseconds),
+        () => (now - input).inSeconds,
+      ),
       'can_alert': canAlert,
     });
   }
@@ -382,9 +590,14 @@ class ChatPresenceCoordinator with WidgetsBindingObserver {
     _send(socket, _Statement(at: now, session: null, input: input), {
       'sessions': <String>[],
       'basis': 'page',
-      'idle_seconds': input == null
-          ? active.inSeconds
-          : (now - input).inSeconds,
+      'idle_seconds': _cprsInt(
+        () => rust_cprs.cprsWithdrawIdleSeconds(
+          hasInput: input != null,
+          ageUs: input == null ? 0 : (now - input).inMicroseconds,
+          activeSeconds: active.inSeconds,
+        ),
+        () => input == null ? active.inSeconds : (now - input).inSeconds,
+      ),
     });
   }
 
@@ -401,7 +614,15 @@ class ChatPresenceCoordinator with WidgetsBindingObserver {
         .then(
           (_) {},
           onError: (Object _) {
-            if (identical(_told[socket], statement)) _told.remove(socket);
+            if (_cprsInt(
+                  () => rust_cprs.cprsSendErrorForgetCode(
+                    isIdenticalStatement: identical(_told[socket], statement),
+                  ),
+                  () => identical(_told[socket], statement) ? 1 : 0,
+                ) ==
+                1) {
+              _told.remove(socket);
+            }
           },
         );
   }
