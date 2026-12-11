@@ -131,6 +131,7 @@ pub mod kanban_board_screen;
 pub mod kanban_dock;
 pub mod kanban_bots;
 pub mod kanban_transport;
+pub mod keep_awake_settings_card;
 pub mod keepalive_route;
 pub mod keyboard_room;
 pub mod lan_terminal;

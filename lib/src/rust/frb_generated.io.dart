@@ -145,6 +145,7 @@ import 'api/kanban_board_screen.dart';
 import 'api/kanban_bots.dart';
 import 'api/kanban_dock.dart';
 import 'api/kanban_transport.dart';
+import 'api/keep_awake_settings_card.dart';
 import 'api/keepalive_route.dart';
 import 'api/keyboard_room.dart';
 import 'api/keyboard_shortcuts_settings_card.dart';
