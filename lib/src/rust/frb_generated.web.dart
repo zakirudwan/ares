@@ -295,6 +295,7 @@ import 'api/speaker_connector.dart';
 import 'api/speech.dart';
 import 'api/speech_live.dart';
 import 'api/sse.dart';
+import 'api/tailnet_connection_card.dart';
 import 'api/tap_paste.dart';
 import 'api/terminal_page.dart';
 import 'api/text_size_settings_card.dart';

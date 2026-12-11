@@ -5,6 +5,31 @@ import '../services/connection_manager.dart';
 import '../services/tailnet_native.dart';
 import '../services/tailnet_runtime.dart';
 import '../services/tailnet_settings.dart';
+import '../../src/rust/api/tailnet_connection_card.dart' as rust_tcc;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustTccInitStarted = false;
+
+void _noteRustTccFailure() {
+  if (!_rustTccInitStarted) {
+    _rustTccInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+/// Rust decision code, or the identical Dart fallback (computed
+/// from the same guarded locals) when the native library is
+/// unavailable or Rust declines with a negative code. Only
+/// flags cross; the auth key never leaves Dart.
+int _tccCode(int Function() call, int Function() fallback) {
+  try {
+    final code = call();
+    return code < 0 ? fallback() : code;
+  } catch (_) {
+    _noteRustTccFailure();
+    return fallback();
+  }
+}
 
 /// User-facing, per-connection embedded-node controls. Enabling persists the
 /// opt-in and attempts real native registration; an error never becomes a
@@ -74,10 +99,31 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
 
   TailnetNodeStatus _currentStatus() {
     final service = _runtime.service;
-    if (!_runtime.nativeSupportPresent || service == null) {
+    final nativePresent = _runtime.nativeSupportPresent;
+    final activeMatches =
+        nativePresent &&
+        service != null &&
+        service.activeConnectionId == _connection.id;
+    int statusFallback() =>
+        !nativePresent || service == null ? 0 : (activeMatches ? 1 : 2);
+    final statusCode = _tccCode(
+      () => rust_tcc
+          .tccCurrentStatusCode(
+            nativePresent: nativePresent,
+            hasService: service != null,
+            activeMatches: activeMatches,
+          )
+          .toInt(),
+      statusFallback,
+    );
+    final status = switch (statusCode) {
+      0 || 1 || 2 => statusCode,
+      _ => statusFallback(),
+    };
+    if (status == 0) {
       return const TailnetNodeStatus(state: 'unavailable');
     }
-    if (service.activeConnectionId == _connection.id) return service.status;
+    if (status == 1) return service!.status;
     return const TailnetNodeStatus(state: 'stopped');
   }
 
@@ -90,7 +136,23 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
       );
 
   Future<void> _setEnabled(bool enabled) async {
-    if (_busy || (enabled && !_runtime.nativeSupportPresent)) return;
+    final nativePresent = !_busy && enabled && _runtime.nativeSupportPresent;
+    int guardFallback() => (_busy || (enabled && !nativePresent)) ? 1 : 0;
+    final guardCode = _tccCode(
+      () => rust_tcc
+          .tccSetEnabledGuardCode(
+            busy: _busy,
+            enabled: enabled,
+            nativePresent: nativePresent,
+          )
+          .toInt(),
+      guardFallback,
+    );
+    final guard = switch (guardCode) {
+      0 || 1 => guardCode,
+      _ => guardFallback(),
+    };
+    if (guard == 1) return;
     late final TailnetConnectionSettings settings;
     try {
       settings = _settings(enabled);
@@ -114,35 +176,63 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
       );
       changed = updated;
       TailnetNodeStatus status = const TailnetNodeStatus(state: 'stopped');
-      if (enabled) {
-        status = await _runtime.start(updated);
-        if (status.isRunning) {
-          // Clear the registration key through the same serialized manager as
-          // other configuration writes. The node service never writes an older
-          // snapshot over a disable/re-enable or replacement auth key.
-          updated = await widget.connectionManager.updateTailnetConfiguration(
-            updated.id,
-            settings,
-            clearAuthKey: true,
-          );
-          changed = updated;
-        } else {
-          updated = widget.connectionManager.getConnections().singleWhere(
-            (connection) => connection.id == updated.id,
-          );
-          changed = updated;
-        }
+      if (enabled) status = await _runtime.start(updated);
+      final startRunning = enabled && status.isRunning;
+      int startFallback() => !enabled ? 0 : (startRunning ? 1 : 2);
+      final startCode = _tccCode(
+        () => rust_tcc
+            .tccStartResultCode(enabled: enabled, isRunning: startRunning)
+            .toInt(),
+        startFallback,
+      );
+      final start = switch (startCode) {
+        0 || 1 || 2 => startCode,
+        _ => startFallback(),
+      };
+      if (start == 1) {
+        // Clear the registration key through the same serialized manager as
+        // other configuration writes. The node service never writes an older
+        // snapshot over a disable/re-enable or replacement auth key.
+        updated = await widget.connectionManager.updateTailnetConfiguration(
+          updated.id,
+          settings,
+          clearAuthKey: true,
+        );
+        changed = updated;
+      } else if (start == 2) {
+        updated = widget.connectionManager.getConnections().singleWhere(
+          (connection) => connection.id == updated.id,
+        );
+        changed = updated;
       }
       final stored = await widget.connectionManager.readTailnetSettings(
         updated.id,
       );
+      final mountedNow = mounted;
+      final completionRunning = mountedNow && status.isRunning;
+      int completionFallback() => !mountedNow ? 0 : (completionRunning ? 1 : 2);
+      final completionCode = _tccCode(
+        () => rust_tcc
+            .tccCompletionCode(
+              mounted: mountedNow,
+              isRunning: completionRunning,
+              notifyWhenNotRunning: true,
+            )
+            .toInt(),
+        completionFallback,
+      );
+      final completion = switch (completionCode) {
+        0 || 1 || 2 || 3 => completionCode,
+        _ => completionFallback(),
+      };
+      if (completion == 0) return;
       if (!mounted) return;
       setState(() {
         _connection = updated;
         _stored = stored;
         _status = status;
         _busy = false;
-        if (status.isRunning) _authKey.clear();
+        if (completion == 1) _authKey.clear();
       });
       widget.onConnectionChanged?.call(updated);
     } on StateError catch (error) {
@@ -202,15 +292,33 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
         );
         stored = await widget.connectionManager.readTailnetSettings(updated.id);
       }
+      final mountedNow = mounted;
+      final completionRunning = mountedNow && status.isRunning;
+      int completionFallback() => !mountedNow ? 0 : (completionRunning ? 1 : 3);
+      final completionCode = _tccCode(
+        () => rust_tcc
+            .tccCompletionCode(
+              mounted: mountedNow,
+              isRunning: completionRunning,
+              notifyWhenNotRunning: false,
+            )
+            .toInt(),
+        completionFallback,
+      );
+      final completion = switch (completionCode) {
+        0 || 1 || 2 || 3 => completionCode,
+        _ => completionFallback(),
+      };
+      if (completion == 0) return;
       if (!mounted) return;
       setState(() {
         _connection = updated;
         _status = status;
         _stored = stored;
         _busy = false;
-        if (status.isRunning) _authKey.clear();
+        if (completion == 1) _authKey.clear();
       });
-      if (status.isRunning) widget.onConnectionChanged?.call(updated);
+      if (completion == 1) widget.onConnectionChanged?.call(updated);
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -242,7 +350,25 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
         ],
       ),
     );
-    if (confirmed != true || !mounted || _busy) return;
+    final confirmedTrue = confirmed == true;
+    final mountedNow = confirmedTrue && mounted;
+    final busyNow = mountedNow && _busy;
+    int forgetFallback() => (!confirmedTrue || !mountedNow || busyNow) ? 1 : 0;
+    final forgetCode = _tccCode(
+      () => rust_tcc
+          .tccForgetGuardCode(
+            confirmedTrue: confirmedTrue,
+            mounted: mountedNow,
+            busy: busyNow,
+          )
+          .toInt(),
+      forgetFallback,
+    );
+    final forget = switch (forgetCode) {
+      0 || 1 => forgetCode,
+      _ => forgetFallback(),
+    };
+    if (forget == 1) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -295,6 +421,74 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
       ...status.tailscaleIps,
       if (status.lastError != null) status.lastError!,
     ].join(' · ');
+    int toggleFallback() =>
+        (unsupported != null || _busy || (!supported && !enabled)) ? 0 : 1;
+    final toggleCode = _tccCode(
+      () => rust_tcc
+          .tccToggleCode(
+            hasUnsupportedReason: unsupported != null,
+            busy: _busy,
+            supported: supported,
+            enabled: enabled,
+          )
+          .toInt(),
+      toggleFallback,
+    );
+    final toggle = switch (toggleCode) {
+      0 || 1 => toggleCode,
+      _ => toggleFallback(),
+    };
+    int fieldsFallback() => (supported && !enabled && !_busy) ? 1 : 0;
+    final fieldsCode = _tccCode(
+      () => rust_tcc
+          .tccFieldsEditableCode(
+            supported: supported,
+            enabled: enabled,
+            busy: _busy,
+          )
+          .toInt(),
+      fieldsFallback,
+    );
+    final fields = switch (fieldsCode) {
+      0 || 1 => fieldsCode,
+      _ => fieldsFallback(),
+    };
+    final retryRunning = enabled && status.isRunning;
+    int retryFallback() =>
+        (!enabled || retryRunning) ? 0 : (supported && !_busy ? 2 : 1);
+    final retryCode = _tccCode(
+      () => rust_tcc
+          .tccRetryBuildCode(
+            enabled: enabled,
+            isRunning: retryRunning,
+            supported: supported,
+            busy: _busy,
+          )
+          .toInt(),
+      retryFallback,
+    );
+    final retry = switch (retryCode) {
+      0 || 1 || 2 => retryCode,
+      _ => retryFallback(),
+    };
+    final forgetHasAuthKey = !enabled && _stored.hasAuthKey;
+    int forgetBuildFallback() =>
+        (!enabled && !forgetHasAuthKey) ? 0 : (supported && !_busy ? 2 : 1);
+    final forgetBuildCode = _tccCode(
+      () => rust_tcc
+          .tccForgetBuildCode(
+            enabled: enabled,
+            hasAuthKey: forgetHasAuthKey,
+            supported: supported,
+            busy: _busy,
+          )
+          .toInt(),
+      forgetBuildFallback,
+    );
+    final forgetBuild = switch (forgetBuildCode) {
+      0 || 1 || 2 => forgetBuildCode,
+      _ => forgetBuildFallback(),
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -330,14 +524,12 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
             contentPadding: EdgeInsets.zero,
             value: enabled,
             title: Text(l10n.tailnet_enable),
-            onChanged: unsupported != null || _busy || (!supported && !enabled)
-                ? null
-                : _setEnabled,
+            onChanged: toggle == 1 ? _setEnabled : null,
           ),
           TextField(
             key: const Key('tailnet_auth_key_field'),
             controller: _authKey,
-            enabled: supported && !enabled && !_busy,
+            enabled: fields == 1,
             obscureText: true,
             autocorrect: false,
             decoration: InputDecoration(
@@ -351,7 +543,7 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
           TextField(
             key: const Key('tailnet_control_url_field'),
             controller: _controlUrl,
-            enabled: supported && !enabled && !_busy,
+            enabled: fields == 1,
             autocorrect: false,
             keyboardType: TextInputType.url,
             decoration: InputDecoration(
@@ -363,7 +555,7 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
           TextField(
             key: const Key('tailnet_hostname_field'),
             controller: _hostname,
-            enabled: supported && !enabled && !_busy,
+            enabled: fields == 1,
             autocorrect: false,
             decoration: InputDecoration(labelText: l10n.tailnet_hostname),
           ),
@@ -373,7 +565,7 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
             value: _ephemeral,
             title: Text(l10n.tailnet_ephemeral),
             subtitle: Text(l10n.tailnet_ephemeral_hint),
-            onChanged: supported && !enabled && !_busy
+            onChanged: fields == 1
                 ? (value) => setState(() => _ephemeral = value)
                 : null,
           ),
@@ -382,10 +574,10 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
             '${l10n.tailnet_status}: $statusText',
             key: const Key('tailnet_status_text'),
           ),
-          if (enabled && !status.isRunning)
+          if (retry != 0)
             TextButton.icon(
               key: const Key('tailnet_retry_button'),
-              onPressed: supported && !_busy ? _retry : null,
+              onPressed: retry == 2 ? _retry : null,
               icon: const Icon(Icons.refresh),
               label: Text(l10n.tailnet_retry),
             ),
@@ -400,12 +592,12 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
             ),
           const SizedBox(height: 8),
           Text(l10n.tailnet_acl_guidance, style: const TextStyle(fontSize: 12)),
-          if (enabled || _stored.hasAuthKey)
+          if (forgetBuild != 0)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 key: const Key('tailnet_forget_button'),
-                onPressed: supported && !_busy ? _confirmForget : null,
+                onPressed: forgetBuild == 2 ? _confirmForget : null,
                 icon: const Icon(Icons.delete_outline),
                 label: Text(l10n.tailnet_forget),
               ),

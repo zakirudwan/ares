@@ -271,6 +271,7 @@ pub mod speech_live;
 pub mod sse;
 pub mod tap_paste;
 pub mod toast_ledger;
+pub mod tailnet_connection_card;
 pub mod toast_tailnet_node;
 pub mod transcript;
 pub mod transcript_export;
