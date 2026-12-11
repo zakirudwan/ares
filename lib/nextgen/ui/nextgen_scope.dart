@@ -8,6 +8,26 @@ import '../../core/services/local_runtime_platform.dart';
 import '../../core/widgets/server_profile_sheet.dart';
 import '../data/nextgen_gateway.dart';
 
+import '../../src/rust/api/nextgen_scope.dart' as rust_ngsc;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _ngscInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteNgsc();
+    return f();
+  }
+}
+
+bool _ngscInit = false;
+void _noteNgsc() {
+  if (!_ngscInit) {
+    _ngscInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 class NgScope extends InheritedWidget {
   const NgScope({
     super.key,
@@ -71,6 +91,29 @@ class NgScope extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(NgScope oldWidget) =>
-      oldWidget.gateway != gateway || oldWidget.connections != connections;
+  bool updateShouldNotify(NgScope oldWidget) {
+    // Short-circuit order gateway -> connections, as the || did: when the
+    // gateway changed, connections equality is not evaluated. No other
+    // field (connManager, callbacks, localRuntime) ever notifies.
+    final gatewayChanged = oldWidget.gateway != gateway;
+    if (gatewayChanged) {
+      return _ngscInt(
+            () => rust_ngsc.ngscUpdateShouldNotifyCode(
+              gatewayChanged: true,
+              connectionsChanged: false,
+            ),
+            () => 1,
+          ) ==
+          1;
+    }
+    final connectionsChanged = oldWidget.connections != connections;
+    return _ngscInt(
+          () => rust_ngsc.ngscUpdateShouldNotifyCode(
+            gatewayChanged: false,
+            connectionsChanged: connectionsChanged,
+          ),
+          () => connectionsChanged ? 1 : 0,
+        ) ==
+        1;
+  }
 }

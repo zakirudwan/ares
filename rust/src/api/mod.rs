@@ -161,6 +161,7 @@ pub mod models_page;
 pub mod new_chat;
 pub mod nextgen_gateway;
 pub mod nextgen_home;
+pub mod nextgen_scope;
 pub mod nextgen_widgets;
 pub mod normal_gateway;
 pub mod notification_tailnet;
