@@ -420,21 +420,12 @@ class CanonicalWire {
   // [owner, model payload] -> the owner's one-time token for a guarded model.
   final _modelConfirmations = <String, ({String token, bool sent})>{};
 
-  static String _owner(Object? sessionId, Object? profile) {
-    try {
-      final key = rust_canonical.canonicalOwnerKey(
-        sessionIdJson: jsonEncode(sessionId),
-        profileJson: jsonEncode(profile),
-      );
-      if (key != null) return key;
-    } catch (_) {
-      _noteRustCanonicalFailure();
-    }
-    return jsonEncode([
-      profile is String && profile.isNotEmpty ? profile : 'default',
-      sessionId,
-    ]);
-  }
+  // Key formatting stays Dart: jsonEncode of the pair is the whole job, so
+  // profile/session text never crosses to Rust.
+  static String _owner(Object? sessionId, Object? profile) => jsonEncode([
+    profile is String && profile.isNotEmpty ? profile : 'default',
+    sessionId,
+  ]);
 
   /// The revision the next edit of [sessionId] must present, when known.
   int? revisionFor(String sessionId, {Object? profile}) =>
@@ -699,21 +690,11 @@ class CanonicalWire {
     }
   }
 
-  String _confirmationKey(String owner, Map<String, dynamic> payload) {
-    try {
-      final key = rust_canonical.canonicalConfirmationKey(
-        owner: owner,
-        payloadJson: jsonEncode(payload),
-      );
-      if (key != null) return key;
-    } catch (_) {
-      _noteRustCanonicalFailure();
-    }
-    return jsonEncode([
-      owner,
-      _sorted({...payload}..remove('confirm')),
-    ]);
-  }
+  String _confirmationKey(String owner, Map<String, dynamic> payload) =>
+      jsonEncode([
+        owner,
+        _sorted({...payload}..remove('confirm')),
+      ]);
 
   static Map<String, dynamic> _sorted(Map<String, dynamic> map) => {
     for (final key in map.keys.toList()..sort()) key: map[key],
@@ -734,17 +715,7 @@ class CanonicalWire {
       );
     }
     final owner = _owner(sessionId, profile);
-    String? rustKey;
-    try {
-      rustKey = rust_canonical.canonicalMutationKey(
-        owner: owner,
-        operation: operation,
-        payloadJson: jsonEncode(payload),
-      );
-    } catch (_) {
-      _noteRustCanonicalFailure();
-    }
-    final key = rustKey ?? jsonEncode([owner, operation, _sorted(payload)]);
+    final key = jsonEncode([owner, operation, _sorted(payload)]);
     final revision = _revisions[owner];
     final generation = withGeneration ? generationFor(sessionId) : null;
     // Rust decides prune/retained/fence; Dart applies it to its maps and
@@ -1304,26 +1275,8 @@ class CanonicalWire {
     );
   }
 
+  // Settling stays Dart: the held confirmation tokens never cross to Rust.
   void _settleConfirmation(Map<String, dynamic> wire) {
-    try {
-      final key = rust_canonical.canonicalSettleConfirmationKey(
-        wireJson: jsonEncode(wire),
-        tokensJson: jsonEncode({
-          for (final entry in _modelConfirmations.entries)
-            entry.key: entry.value.token,
-        }),
-      );
-      if (key != null) {
-        if (key.isNotEmpty) _modelConfirmations.remove(key);
-        return;
-      }
-    } catch (_) {
-      _noteRustCanonicalFailure();
-    }
-    _settleConfirmationDart(wire);
-  }
-
-  void _settleConfirmationDart(Map<String, dynamic> wire) {
     final payload = wire['payload'];
     if (wire['operation'] != 'model' ||
         payload is! Map ||
@@ -1589,7 +1542,7 @@ class CanonicalWire {
     );
     if (route == 0) {
       _receiptSideEffects(request, result);
-      return _adaptShape(request, result) ?? _receiptShapeDart(request, result);
+      return _receiptShapeDart(request, result);
     }
     if (route == 1) {
       final prompts = _adoptSnapshotPrompts(result);
@@ -1616,33 +1569,9 @@ class CanonicalWire {
     }
     if (route == 2) {
       // The one question of a projected prompt is now answered.
-      return _adaptShape(request, result) ??
-          {...result, 'status': 'ok', 'remaining': const <String>[]};
+      return {...result, 'status': 'ok', 'remaining': const <String>[]};
     }
     return result;
-  }
-
-  /// The Rust shape transform, or null when it does not apply or the native
-  /// library is unavailable (the Dart shapes below then answer).
-  Map<String, dynamic>? _adaptShape(
-    CanonicalRequest request,
-    Map<String, dynamic> value,
-  ) {
-    try {
-      final shaped = rust_canonical.canonicalAdaptShape(
-        sourceMethod: request.sourceMethod,
-        method: request.method,
-        operation: request.operation,
-        valueJson: jsonEncode(value),
-        wireSessionIdJson: jsonEncode(request.params['session_id']),
-      );
-      if (shaped != null) {
-        return Map<String, dynamic>.from(jsonDecode(shaped) as Map);
-      }
-    } catch (_) {
-      _noteRustCanonicalFailure();
-    }
-    return null;
   }
 
   /// Receipt bookkeeping that stays Dart: forget the retained edit, settle

@@ -1,6 +1,7 @@
-//! Pure pieces of `lib/core/services/canonical_wire.dart`, ported unchanged:
-//! the model-confirmation and retained-mutation keys, the retryable-fence
-//! predicate, and the result/receipt *shape* transform.
+//! Pure pieces of `lib/core/services/canonical_wire.dart`, ported unchanged.
+//! Key formatting (owner/confirmation/mutation/settle) and the receipt
+//! shape transform stay Dart: they are jsonEncode/map formatting with no
+//! decision worth a crossing, and tokens never cross.
 //!
 //! Everything stateful stays Dart: revisions, prompts, retained mutations,
 //! confirmation tokens, and the `_receipt` side effects (forget / settle /
@@ -30,60 +31,6 @@ fn dart_number_safe(value: &Value) -> bool {
     }
 }
 
-/// Dart `_sorted`: top-level keys sorted by UTF-16 code unit (Dart
-/// `String.compareTo`), nested maps keep their order.
-fn sorted_top_level(payload: &Map<String, Value>) -> Map<String, Value> {
-    let mut keys: Vec<&String> = payload.keys().collect();
-    keys.sort_by(|a, b| {
-        a.encode_utf16()
-            .collect::<Vec<u16>>()
-            .cmp(&b.encode_utf16().collect::<Vec<u16>>())
-    });
-    let mut out = Map::new();
-    for key in keys {
-        out.insert(key.clone(), payload[key].clone());
-    }
-    out
-}
-
-fn parse_payload(payload_json: &str) -> Option<Map<String, Value>> {
-    let value: Value = serde_json::from_str(payload_json).ok()?;
-    let map = value.as_object()?.clone();
-    if !dart_number_safe(&Value::Object(map.clone())) {
-        return None;
-    }
-    Some(map)
-}
-
-/// Dart `_confirmationKey`: `jsonEncode([owner, _sorted(payload - confirm)])`.
-#[flutter_rust_bridge::frb(sync)]
-pub fn canonical_confirmation_key(owner: String, payload_json: String) -> Option<String> {
-    let mut payload = parse_payload(&payload_json)?;
-    payload.shift_remove("confirm");
-    let key = Value::Array(vec![
-        Value::String(owner),
-        Value::Object(sorted_top_level(&payload)),
-    ]);
-    serde_json::to_string(&key).ok()
-}
-
-/// Dart `_mutation` retained key:
-/// `jsonEncode([owner, operation, _sorted(payload)])`.
-#[flutter_rust_bridge::frb(sync)]
-pub fn canonical_mutation_key(
-    owner: String,
-    operation: String,
-    payload_json: String,
-) -> Option<String> {
-    let payload = parse_payload(&payload_json)?;
-    let key = Value::Array(vec![
-        Value::String(owner),
-        Value::String(operation),
-        Value::Object(sorted_top_level(&payload)),
-    ]);
-    serde_json::to_string(&key).ok()
-}
-
 /// Dart `retryableFence` decision, flag-only: operation/data/revision/reason
 /// equality stays Dart (guarded in Dart short-circuit order); only flags
 /// cross. -1 decline (impossible guarded combination), 0 no, 1 retryable.
@@ -102,71 +49,6 @@ pub fn cn_retryable_fence_code(
     }
     i32::from(op_is_value_pick && data_is_map && revision_is_int && reason_matches)
 }
-
-/// The pure shape half of Dart `adaptResult`/`_receipt`: given the request's
-/// source method, wire method, operation, the owner's result map, and the
-/// wire `session_id` (JSON-encoded), returns the legacy-shaped result JSON,
-/// or `None` when no shape applies (reads, session resume/create snapshot
-/// prompts) or the input does not parse. Revision bookkeeping and receipt
-/// side effects stay Dart and run before this is consulted.
-#[flutter_rust_bridge::frb(sync)]
-pub fn canonical_adapt_shape(
-    source_method: String,
-    method: String,
-    operation: Option<String>,
-    value_json: String,
-    wire_session_id_json: String,
-) -> Option<String> {
-    let value: Value = serde_json::from_str(&value_json).ok()?;
-    let mut result = value.as_object()?.clone();
-    match operation.as_deref() {
-        Some(op) => {
-            if op == "model"
-                && result.get("status").and_then(Value::as_str) == Some("confirmation_required")
-                && result.get("confirm").is_some_and(Value::is_string)
-            {
-                result.insert("confirm_required".into(), Value::Bool(true));
-            } else if op == "branch" {
-                let branched = result
-                    .get("branched_session_id")
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                let parent: Value =
-                    serde_json::from_str(&wire_session_id_json).unwrap_or(Value::Null);
-                let copied = result
-                    .get("copied_messages")
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                result.insert("session_id".into(), branched.clone());
-                result.insert("stored_session_id".into(), branched);
-                result.insert("parent_session_id".into(), parent);
-                result.insert("message_count".into(), copied);
-            } else if op == "model"
-                && result.get("status").and_then(Value::as_str) == Some("deferred")
-            {
-                result.insert("ok".into(), Value::Bool(true));
-                result.insert("deferred".into(), Value::Bool(true));
-            } else if op == "reasoning" {
-                let effort = result.get("effort").cloned().unwrap_or(Value::Null);
-                result.insert("ok".into(), Value::Bool(true));
-                result.insert("value".into(), effort);
-            } else {
-                result.insert("ok".into(), Value::Bool(true));
-            }
-            serde_json::to_string(&Value::Object(result)).ok()
-        }
-        None => {
-            if source_method == "clarify.lock" && method == "clarify.respond" {
-                result.insert("status".into(), Value::String("ok".into()));
-                result.insert("remaining".into(), Value::Array(vec![]));
-                serde_json::to_string(&Value::Object(result)).ok()
-            } else {
-                None
-            }
-        }
-    }
-}
-
 
 /// Dart `canonicalConfigAvailable` decision, flag-only: key/scope set
 /// membership stays Dart (guarded); only flags cross. -1 decline, 0
@@ -286,19 +168,6 @@ pub fn canonical_prompt_request_params(
     serde_json::to_string(&Value::Object(out)).ok()
 }
 
-
-/// Dart `CanonicalWire._owner`: jsonEncode([profile-or-default, sessionId]).
-/// Inputs are Dart jsonEncode of each value.
-#[flutter_rust_bridge::frb(sync)]
-pub fn canonical_owner_key(session_id_json: String, profile_json: String) -> Option<String> {
-    let session: Value = serde_json::from_str(&session_id_json).ok()?;
-    let profile: Value = serde_json::from_str(&profile_json).ok()?;
-    let profile = match profile.as_str() {
-        Some(p) if !p.is_empty() => Value::String(p.into()),
-        _ => Value::String("default".into()),
-    };
-    serde_json::to_string(&Value::Array(vec![profile, session])).ok()
-}
 
 /// Dart `CanonicalWireRefusal.fromData` decision, flag-only: reason/kind
 /// equality and method/subject text stay Dart. kind_index is guarded
@@ -913,79 +782,9 @@ pub fn canonical_forget_keys(mutations_json: String, wire_json: String) -> Optio
     Some(Value::Array(out).to_string())
 }
 
-/// Dart `_settleConfirmation` map-state plan: the confirmation key to
-/// remove, empty string for no removal, None = Dart fallback.
-/// `tokens_json` maps confirmation key to its held token.
-#[flutter_rust_bridge::frb(sync)]
-pub fn canonical_settle_confirmation_key(wire_json: String, tokens_json: String) -> Option<String> {
-    let wire: Value = serde_json::from_str(&wire_json).ok()?;
-    let tokens: Value = serde_json::from_str(&tokens_json).ok()?;
-    if wire.get("operation").and_then(Value::as_str) != Some("model") {
-        return Some(String::new());
-    }
-    let payload = wire.get("payload")?.as_object()?;
-    let confirm = payload.get("confirm")?.as_str()?;
-    let owner = canonical_owner_key(
-        wire.get("session_id").cloned().unwrap_or(Value::Null).to_string(),
-        wire.get("profile").cloned().unwrap_or(Value::Null).to_string(),
-    )?;
-    let key = canonical_confirmation_key(owner, Value::Object(payload.clone()).to_string())?;
-    if tokens.get(&key).and_then(Value::as_str) == Some(confirm) {
-        Some(key)
-    } else {
-        Some(String::new())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn confirmation_key_sorts_top_level_and_drops_confirm() {
-        // Dart: jsonEncode(['owner', {'a': 1, 'b': {'z': 1, 'y': 2}}])
-        let key = canonical_confirmation_key(
-            "owner".into(),
-            r#"{"b":{"z":1,"y":2},"confirm":"tok","a":1}"#.into(),
-        );
-        assert_eq!(
-            key.as_deref(),
-            Some(r#"["owner",{"a":1,"b":{"z":1,"y":2}}]"#)
-        );
-    }
-
-    #[test]
-    fn confirmation_key_keeps_integer_double_form() {
-        let key = canonical_confirmation_key("o".into(), r#"{"temperature":1.0}"#.into());
-        assert_eq!(key.as_deref(), Some(r#"["o",{"temperature":1.0}]"#));
-    }
-
-    #[test]
-    fn confirmation_key_refuses_non_integer_double() {
-        // Dart would print 0.1; formatting parity is not claimed, Dart falls back.
-        assert_eq!(
-            canonical_confirmation_key("o".into(), r#"{"temperature":0.1}"#.into()),
-            None
-        );
-        assert_eq!(
-            canonical_confirmation_key("o".into(), "not json".into()),
-            None
-        );
-        assert_eq!(canonical_confirmation_key("o".into(), "[1]".into()), None);
-    }
-
-    #[test]
-    fn mutation_key_includes_operation() {
-        let key = canonical_mutation_key(
-            "owner".into(),
-            "rename".into(),
-            r#"{"title":"x","confirm":"kept"}"#.into(),
-        );
-        assert_eq!(
-            key.as_deref(),
-            Some(r#"["owner","rename",{"confirm":"kept","title":"x"}]"#)
-        );
-    }
 
     #[test]
     fn retryable_fence_matches_dart() {
@@ -999,79 +798,6 @@ mod tests {
         assert_eq!(cn_retryable_fence_code(true, true, false, true), -1);
     }
 
-    #[test]
-    fn adapt_shape_receipts() {
-        let shape = |op: &str, value: &str| {
-            canonical_adapt_shape(
-                "config.set".into(),
-                "session.mutate".into(),
-                Some(op.into()),
-                value.into(),
-                r#""s1""#.into(),
-            )
-        };
-        assert_eq!(
-            shape("rename", r#"{"revision":3}"#).as_deref(),
-            Some(r#"{"revision":3,"ok":true}"#)
-        );
-        assert_eq!(
-            shape(
-                "model",
-                r#"{"status":"confirmation_required","confirm":"tok"}"#
-            )
-            .as_deref(),
-            Some(r#"{"status":"confirmation_required","confirm":"tok","confirm_required":true}"#)
-        );
-        // Confirmation without a string token is a plain ok receipt in Dart.
-        assert_eq!(
-            shape("model", r#"{"status":"confirmation_required"}"#).as_deref(),
-            Some(r#"{"status":"confirmation_required","ok":true}"#)
-        );
-        assert_eq!(
-            shape("model", r#"{"status":"deferred"}"#).as_deref(),
-            Some(r#"{"status":"deferred","ok":true,"deferred":true}"#)
-        );
-        assert_eq!(
-            shape("reasoning", r#"{"effort":"high"}"#).as_deref(),
-            Some(r#"{"effort":"high","ok":true,"value":"high"}"#)
-        );
-        assert_eq!(
-            shape(
-                "branch",
-                r#"{"branched_session_id":"s2","copied_messages":4}"#
-            )
-            .as_deref(),
-            Some(
-                r#"{"branched_session_id":"s2","copied_messages":4,"session_id":"s2","stored_session_id":"s2","parent_session_id":"s1","message_count":4}"#
-            )
-        );
-    }
-
-    #[test]
-    fn adapt_shape_clarify_and_none() {
-        assert_eq!(
-            canonical_adapt_shape(
-                "clarify.lock".into(),
-                "clarify.respond".into(),
-                None,
-                r#"{"status":"answered"}"#.into(),
-                "null".into(),
-            )
-            .as_deref(),
-            Some(r#"{"status":"ok","remaining":[]}"#)
-        );
-        // Reads and snapshot methods have no pure shape; Dart handles them.
-        assert_eq!(
-            canonical_adapt_shape(
-                "session.resume".into(),
-                "session.resume".into(),
-                None,
-                r#"{"session_id":"s1"}"#.into(),
-                "null".into(),
-            ),
-            None
-        );
-    }
     #[test]
     fn config_available_matches_dart_sets() {
         assert_eq!(cn_config_code(true, false, false), 1);
@@ -1120,9 +846,7 @@ mod tests {
         );
     }
     #[test]
-    fn owner_refusal_create_match_dart() {
-        assert_eq!(canonical_owner_key(r#""s1""#.into(), "null".into()).as_deref(), Some(r#"["default","s1"]"#));
-        assert_eq!(canonical_owner_key("null".into(), r#""prof""#.into()).as_deref(), Some(r#"["prof",null]"#));
+    fn refusal_create_match_dart() {
         assert_eq!(cn_refusal_code(true, 0), 1);
         assert_eq!(cn_refusal_code(true, 6), 7);
         assert_eq!(cn_refusal_code(true, -1), 0);
@@ -1232,7 +956,7 @@ mod tests {
     }
 
     #[test]
-    fn forget_and_settle_map_plans_match_dart() {
+    fn forget_map_plan_matches_dart() {
         assert_eq!(
             canonical_forget_keys(
                 r#"{"a":{"request_id":"r1"},"b":{"request_id":"r2"},"c":{}}"#.into(),
@@ -1244,14 +968,6 @@ mod tests {
             canonical_forget_keys(r#"{"c":{}}"#.into(), "{}".into()).as_deref(),
             Some(r#"["c"]"#)
         );
-        let wire = r#"{"operation":"model","session_id":"s1","payload":{"model":"m","confirm":"tok"}}"#;
-        let key = canonical_confirmation_key(
-            canonical_owner_key(r#""s1""#.into(), "null".into()).unwrap(),
-            r#"{"model":"m","confirm":"tok"}"#.into(),
-        ).unwrap();
-        let tokens = serde_json::json!({key.clone(): "tok"}).to_string();
-        assert_eq!(canonical_settle_confirmation_key(wire.into(), tokens).as_deref(), Some(key.as_str()));
-        assert_eq!(canonical_settle_confirmation_key(r#"{"operation":"rename"}"#.into(), "{}".into()).as_deref(), Some(""));
     }
 
     #[test]

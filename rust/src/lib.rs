@@ -31,20 +31,6 @@ pub fn bench_rank_slash(input: String) -> String {
     api::slash::rank_local_slash_suggestions(input)
 }
 
-pub fn bench_canonical_confirmation_key(owner: String, payload: String) -> Option<String> {
-    api::canonical::canonical_confirmation_key(owner, payload)
-}
-
-pub fn bench_canonical_adapt_shape(value: String) -> Option<String> {
-    api::canonical::canonical_adapt_shape(
-        "config.set".into(),
-        "session.mutate".into(),
-        Some("branch".into()),
-        value,
-        "\"s1\"".into(),
-    )
-}
-
 pub fn bench_gateway_bounded_event_outcome() -> i32 {
     api::gateway_bounded::gateway_bounded_event_outcome(50, 2, 1, 81, false, false, 100, 100, 20)
 }

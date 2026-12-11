@@ -6,28 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `dart_number_safe`, `parse_payload`, `sorted_top_level`, `stamp_sender`
-
-/// Dart `_confirmationKey`: `jsonEncode([owner, _sorted(payload - confirm)])`.
-String? canonicalConfirmationKey({
-  required String owner,
-  required String payloadJson,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalConfirmationKey(
-  owner: owner,
-  payloadJson: payloadJson,
-);
-
-/// Dart `_mutation` retained key:
-/// `jsonEncode([owner, operation, _sorted(payload)])`.
-String? canonicalMutationKey({
-  required String owner,
-  required String operation,
-  required String payloadJson,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalMutationKey(
-  owner: owner,
-  operation: operation,
-  payloadJson: payloadJson,
-);
+// These functions are ignored because they are not marked as `pub`: `dart_number_safe`, `stamp_sender`
 
 /// Dart `retryableFence` decision, flag-only: operation/data/revision/reason
 /// equality stays Dart (guarded in Dart short-circuit order); only flags
@@ -42,26 +21,6 @@ int cnRetryableFenceCode({
   dataIsMap: dataIsMap,
   revisionIsInt: revisionIsInt,
   reasonMatches: reasonMatches,
-);
-
-/// The pure shape half of Dart `adaptResult`/`_receipt`: given the request's
-/// source method, wire method, operation, the owner's result map, and the
-/// wire `session_id` (JSON-encoded), returns the legacy-shaped result JSON,
-/// or `None` when no shape applies (reads, session resume/create snapshot
-/// prompts) or the input does not parse. Revision bookkeeping and receipt
-/// side effects stay Dart and run before this is consulted.
-String? canonicalAdaptShape({
-  required String sourceMethod,
-  required String method,
-  String? operation,
-  required String valueJson,
-  required String wireSessionIdJson,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalAdaptShape(
-  sourceMethod: sourceMethod,
-  method: method,
-  operation: operation,
-  valueJson: valueJson,
-  wireSessionIdJson: wireSessionIdJson,
 );
 
 /// Dart `canonicalConfigAvailable` decision, flag-only: key/scope set
@@ -112,16 +71,6 @@ String? canonicalPromptRequestParams({
   kind: kind,
   sessionId: sessionId,
   promptJson: promptJson,
-);
-
-/// Dart `CanonicalWire._owner`: jsonEncode([profile-or-default, sessionId]).
-/// Inputs are Dart jsonEncode of each value.
-String? canonicalOwnerKey({
-  required String sessionIdJson,
-  required String profileJson,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalOwnerKey(
-  sessionIdJson: sessionIdJson,
-  profileJson: profileJson,
 );
 
 /// Dart `CanonicalWireRefusal.fromData` decision, flag-only: reason/kind
@@ -285,15 +234,4 @@ String? canonicalForgetKeys({
 }) => RustLib.instance.api.crateApiCanonicalCanonicalForgetKeys(
   mutationsJson: mutationsJson,
   wireJson: wireJson,
-);
-
-/// Dart `_settleConfirmation` map-state plan: the confirmation key to
-/// remove, empty string for no removal, None = Dart fallback.
-/// `tokens_json` maps confirmation key to its held token.
-String? canonicalSettleConfirmationKey({
-  required String wireJson,
-  required String tokensJson,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalSettleConfirmationKey(
-  wireJson: wireJson,
-  tokensJson: tokensJson,
 );
