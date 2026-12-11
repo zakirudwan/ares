@@ -153,21 +153,24 @@ class CanonicalWireRefusal implements Exception {
   static CanonicalWireRefusal? fromData(Object? data) {
     if (data is Map) {
       try {
-        final parsed = rust_canonical.canonicalRefusalFromData(
-          dataJson: jsonEncode(data),
+        // Flag-only: reason/kind equality and method/subject text stay Dart.
+        final reasonMatches = data['reason'] == canonicalRefusalReason;
+        final kindIndex = reasonMatches
+            ? CanonicalRefusalKind.values.indexWhere(
+                (value) => value.name == data['kind'],
+              )
+            : -1;
+        final code = rust_canonical.cnRefusalCode(
+          reasonMatches: reasonMatches,
+          kindIndex: kindIndex,
         );
-        if (parsed != null) {
-          final map = Map<String, dynamic>.from(jsonDecode(parsed) as Map);
-          final kind = CanonicalRefusalKind.values
-              .where((value) => value.name == map['kind'])
-              .firstOrNull;
-          if (kind != null) {
-            return CanonicalWireRefusal(
-              kind,
-              map['method'] as String,
-              subject: map['subject'] as String,
-            );
-          }
+        if (code == 0) return null;
+        if (code >= 1 && code <= CanonicalRefusalKind.values.length) {
+          return CanonicalWireRefusal(
+            CanonicalRefusalKind.values[code - 1],
+            data['method']?.toString() ?? '',
+            subject: data['subject']?.toString() ?? '',
+          );
         }
       } catch (_) {
         _noteRustCanonicalFailure();
@@ -278,7 +281,13 @@ const _canonicalSources = <String>{
 /// socket; a control for one that cannot is hidden or disabled there.
 bool canonicalConfigAvailable(String key, {String? scope}) {
   try {
-    return rust_canonical.canonicalConfigAvailable(key: key, scope: scope);
+    // Flag-only: key/scope set membership stays Dart, guarded in order.
+    final code = rust_canonical.cnConfigCode(
+      keyInSet: canonicalConfigKeys.contains(key),
+      hasScope: scope != null,
+      keyScoped: scope != null && canonicalScopedConfigKeys.contains(key),
+    );
+    if (code == 0 || code == 1) return code == 1;
   } catch (_) {
     _noteRustCanonicalFailure();
   }
@@ -292,9 +301,39 @@ bool canonicalConfigAvailable(String key, {String? scope}) {
 /// no canonical field.
 Map<String, dynamic>? canonicalModelPick(Object? value) {
   try {
-    final picked = rust_canonical.canonicalModelPick(value: value?.toString());
-    if (picked != null) {
-      return Map<String, dynamic>.from(jsonDecode(picked) as Map);
+    // Flag-only: trim/split/equality and model/provider text stay Dart,
+    // flags guarded in the Dart original's short-circuit order.
+    final tokens = (value?.toString() ?? '').trim().split(RegExp(r'\s+'));
+    final firstEmpty = tokens.first.isEmpty;
+    final firstStartsDash = !firstEmpty && tokens.first.startsWith('-');
+    var flags = tokens.sublist(1);
+    final lastIsSession =
+        !firstEmpty &&
+        !firstStartsDash &&
+        flags.isNotEmpty &&
+        flags.last == '--session';
+    if (lastIsSession) flags = flags.sublist(0, flags.length - 1);
+    final flag0IsProvider =
+        !firstEmpty &&
+        !firstStartsDash &&
+        flags.length == 2 &&
+        flags[0] == '--provider';
+    final code = rust_canonical.cnModelPickCode(
+      tokenCount: tokens.length,
+      firstEmpty: firstEmpty,
+      firstStartsDash: firstStartsDash,
+      lastIsSession: lastIsSession,
+      flagCount: flags.length,
+      flag0IsProvider: flag0IsProvider,
+      providerEmpty: flag0IsProvider && flags[1].isEmpty,
+      providerStartsDash: flag0IsProvider && flags[1].startsWith('-'),
+    );
+    if (code == 0) return null;
+    if (code == 1 && tokens.length == (lastIsSession ? 2 : 1)) {
+      return {'model': tokens.first};
+    }
+    if (code == 2 && tokens.length == (lastIsSession ? 4 : 3)) {
+      return {'model': tokens.first, 'provider': tokens[2]};
     }
   } catch (_) {
     _noteRustCanonicalFailure();
@@ -1373,10 +1412,24 @@ class CanonicalWire {
   bool retryableFence(CanonicalRequest request, Object? error) {
     if (error is! Map) return false;
     try {
-      return rust_canonical.canonicalRetryableFence(
-        operation: request.operation,
-        errorJson: jsonEncode(error),
+      // Flag-only: operation/data/revision/reason equality stays Dart,
+      // guarded in the Dart original's short-circuit order.
+      final opIsValuePick = const {
+        'model',
+        'reasoning',
+      }.contains(request.operation);
+      final data = opIsValuePick ? error['data'] : null;
+      final revisionIsInt = data is Map && data['revision'] is int;
+      final code = rust_canonical.cnRetryableFenceCode(
+        opIsValuePick: opIsValuePick,
+        dataIsMap: data is Map,
+        revisionIsInt: revisionIsInt,
+        reasonMatches:
+            revisionIsInt &&
+            (data['reason'] == 'revision_conflict' ||
+                data['reason'] == 'stale_generation'),
       );
+      if (code == 0 || code == 1) return code == 1;
     } catch (_) {
       _noteRustCanonicalFailure();
     }

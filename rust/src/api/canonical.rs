@@ -84,32 +84,23 @@ pub fn canonical_mutation_key(
     serde_json::to_string(&key).ok()
 }
 
-/// Dart `retryableFence` with a flat error map: only a value pick
-/// (`model`/`reasoning`) refused on a named fence may be sent once more.
-/// `error_json` is Dart's `jsonEncode(error)`; a non-map error, non-map
-/// `data`, non-integer `revision`, or any other reason is not retryable.
+/// Dart `retryableFence` decision, flag-only: operation/data/revision/reason
+/// equality stays Dart (guarded in Dart short-circuit order); only flags
+/// cross. -1 decline (impossible guarded combination), 0 no, 1 retryable.
 #[flutter_rust_bridge::frb(sync)]
-pub fn canonical_retryable_fence(operation: Option<String>, error_json: String) -> bool {
-    if !matches!(operation.as_deref(), Some("model") | Some("reasoning")) {
-        return false;
+pub fn cn_retryable_fence_code(
+    op_is_value_pick: bool,
+    data_is_map: bool,
+    revision_is_int: bool,
+    reason_matches: bool,
+) -> i32 {
+    if (!op_is_value_pick && data_is_map)
+        || (!data_is_map && revision_is_int)
+        || (!revision_is_int && reason_matches)
+    {
+        return -1;
     }
-    let Ok(error) = serde_json::from_str::<Value>(&error_json) else {
-        return false;
-    };
-    let Some(data) = error.get("data").and_then(Value::as_object) else {
-        return false;
-    };
-    // Dart `data['revision'] is int`: JSON `1.0` decodes to a double there,
-    // and an integer past i64 decodes to a double too.
-    let revision_is_int = data
-        .get("revision")
-        .and_then(Value::as_number)
-        .is_some_and(|n| n.is_i64());
-    revision_is_int
-        && matches!(
-            data.get("reason").and_then(Value::as_str),
-            Some("revision_conflict") | Some("stale_generation")
-        )
+    i32::from(op_is_value_pick && data_is_map && revision_is_int && reason_matches)
 }
 
 /// The pure shape half of Dart `adaptResult`/`_receipt`: given the request's
@@ -177,53 +168,55 @@ pub fn canonical_adapt_shape(
 }
 
 
-/// Dart `canonicalConfigAvailable`: owner-served `config.set` keys, with
-/// `scope` only on reasoning/yolo. Sets copied verbatim from Dart.
+/// Dart `canonicalConfigAvailable` decision, flag-only: key/scope set
+/// membership stays Dart (guarded); only flags cross. -1 decline, 0
+/// unavailable, 1 available. Any scope value (even empty) counts as scoped.
 #[flutter_rust_bridge::frb(sync)]
-pub fn canonical_config_available(key: String, scope: Option<String>) -> bool {
-    const KEYS: &[&str] = &[
-        "busy", "verbose", "yolo", "model", "reasoning", "fast", "daybreak",
-        "personality", "approvals.mode", "voice.voice_chat_mode",
-        "display.message_reactions", "display.in_app_tips",
-        "display.in_app_tours",
-    ];
-    KEYS.contains(&key.as_str())
-        && (scope.is_none() || matches!(key.as_str(), "reasoning" | "yolo"))
+pub fn cn_config_code(key_in_set: bool, has_scope: bool, key_scoped: bool) -> i32 {
+    if (!has_scope && key_scoped) || (key_scoped && !key_in_set) {
+        return -1;
+    }
+    i32::from(key_in_set && (!has_scope || key_scoped))
 }
 
-/// Dart `canonicalModelPick`: model name plus optional `--provider id` and
-/// trailing `--session`. Returns the payload JSON, or `None` for no canonical
-/// form (Dart fallback then answers the same null). Non-ASCII input returns
-/// `None`: Dart trim/`\s` whitespace semantics stay Dart's there.
+/// Dart `canonicalModelPick` decision, flag-only: trim/split/equality and
+/// the model/provider text stay Dart; only counts/flags cross (guarded in
+/// Dart short-circuit order). -1 decline, 0 null, 1 model only,
+/// 2 model+provider. `--session` is stripped once by Dart before flag_count.
 #[flutter_rust_bridge::frb(sync)]
-pub fn canonical_model_pick(value: Option<String>) -> Option<String> {
-    let value = value.unwrap_or_default();
-    if !value.is_ascii() {
-        return None;
+#[allow(clippy::too_many_arguments)]
+pub fn cn_model_pick_code(
+    token_count: i64,
+    first_empty: bool,
+    first_starts_dash: bool,
+    last_is_session: bool,
+    flag_count: i64,
+    flag0_is_provider: bool,
+    provider_empty: bool,
+    provider_starts_dash: bool,
+) -> i32 {
+    let expected_flags = token_count - 1 - i64::from(last_is_session);
+    if token_count < 1
+        || (first_empty && token_count > 1)
+        || (first_empty && (first_starts_dash || last_is_session))
+        || (last_is_session && token_count < 2)
+        || flag_count != expected_flags
+        || (flag_count != 2 && (flag0_is_provider || provider_empty || provider_starts_dash))
+        || (!flag0_is_provider && (provider_empty || provider_starts_dash))
+        || provider_empty
+    {
+        return -1;
     }
-    let tokens: Vec<&str> = value
-        .trim_matches(|c: char| c.is_ascii_whitespace())
-        .split(|c: char| c.is_ascii_whitespace())
-        .filter(|t| !t.is_empty())
-        .collect();
-    let model = *tokens.first()?;
-    if model.starts_with('-') {
-        return None;
+    if first_empty || first_starts_dash {
+        return 0;
     }
-    let mut flags = &tokens[1..];
-    if flags.last() == Some(&"--session") {
-        flags = &flags[..flags.len() - 1];
+    if flag_count == 0 {
+        return 1;
     }
-    let mut out = Map::new();
-    out.insert("model".into(), Value::String(model.into()));
-    if flags.is_empty() {
-        return serde_json::to_string(&Value::Object(out)).ok();
+    if flag_count == 2 && flag0_is_provider && !provider_starts_dash {
+        return 2;
     }
-    if flags.len() != 2 || flags[0] != "--provider" || flags[1].starts_with('-') {
-        return None;
-    }
-    out.insert("provider".into(), Value::String(flags[1].into()));
-    serde_json::to_string(&Value::Object(out)).ok()
+    0
 }
 
 /// Dart `CanonicalWire.promptRequestParams`: legacy-shaped server-request
@@ -307,34 +300,20 @@ pub fn canonical_owner_key(session_id_json: String, profile_json: String) -> Opt
     serde_json::to_string(&Value::Array(vec![profile, session])).ok()
 }
 
-/// Dart `CanonicalWireRefusal.fromData` parse: returns
-/// {"kind","method","subject"} JSON or None when not a refusal.
+/// Dart `CanonicalWireRefusal.fromData` decision, flag-only: reason/kind
+/// equality and method/subject text stay Dart. kind_index is guarded
+/// (-1 sentinel when reason differs; -1 also means unknown kind).
+/// -1 decline, 0 not a refusal, 1..=7 = kind_index+1.
 #[flutter_rust_bridge::frb(sync)]
-pub fn canonical_refusal_from_data(data_json: String) -> Option<String> {
-    let data: Value = serde_json::from_str(&data_json).ok()?;
-    let data = data.as_object()?;
-    if data.get("reason").and_then(Value::as_str) != Some("canonical_unavailable") {
-        return None;
+pub fn cn_refusal_code(reason_matches: bool, kind_index: i32) -> i32 {
+    if (!reason_matches && kind_index != -1) || !(-1..=6).contains(&kind_index) {
+        return -1;
     }
-    let kind = data.get("kind").and_then(Value::as_str)?;
-    if !matches!(
-        kind,
-        "setting" | "method" | "sessionOptions" | "promptStale"
-            | "revisionUnavailable" | "generationUnavailable" | "messageNotSaved"
-    ) {
-        return None;
+    if reason_matches && kind_index >= 0 {
+        kind_index + 1
+    } else {
+        0
     }
-    // Non-string method/subject: Dart toString() formatting stays Dart's.
-    let text = |v: Option<&Value>| match v {
-        None | Some(Value::Null) => Some(String::new()),
-        Some(Value::String(s)) => Some(s.clone()),
-        Some(_) => None,
-    };
-    let mut out = Map::new();
-    out.insert("kind".into(), Value::String(kind.into()));
-    out.insert("method".into(), Value::String(text(data.get("method"))?));
-    out.insert("subject".into(), Value::String(text(data.get("subject"))?));
-    serde_json::to_string(&Value::Object(out)).ok()
 }
 
 /// Dart `CanonicalWire._create` transform. Returns {"ok": params} or
@@ -1010,36 +989,14 @@ mod tests {
 
     #[test]
     fn retryable_fence_matches_dart() {
-        let err = r#"{"code":4001,"data":{"reason":"revision_conflict","revision":7}}"#;
-        assert!(canonical_retryable_fence(Some("model".into()), err.into()));
-        assert!(canonical_retryable_fence(
-            Some("reasoning".into()),
-            r#"{"data":{"reason":"stale_generation","revision":0}}"#.into()
-        ));
-        // Other operations never retry.
-        assert!(!canonical_retryable_fence(
-            Some("branch".into()),
-            err.into()
-        ));
-        assert!(!canonical_retryable_fence(None, err.into()));
-        // Double revision is not a Dart int.
-        assert!(!canonical_retryable_fence(
-            Some("model".into()),
-            r#"{"data":{"reason":"revision_conflict","revision":7.0}}"#.into()
-        ));
-        // Other reasons / shapes are not retryable.
-        assert!(!canonical_retryable_fence(
-            Some("model".into()),
-            r#"{"data":{"reason":"invalid_params","revision":7}}"#.into()
-        ));
-        assert!(!canonical_retryable_fence(
-            Some("model".into()),
-            "[]".into()
-        ));
-        assert!(!canonical_retryable_fence(
-            Some("model".into()),
-            r#"{"data":"x"}"#.into()
-        ));
+        assert_eq!(cn_retryable_fence_code(true, true, true, true), 1);
+        assert_eq!(cn_retryable_fence_code(false, false, false, false), 0);
+        assert_eq!(cn_retryable_fence_code(true, true, false, false), 0);
+        assert_eq!(cn_retryable_fence_code(true, false, false, false), 0);
+        // Guarded flags true behind a failed guard decline.
+        assert_eq!(cn_retryable_fence_code(false, true, false, false), -1);
+        assert_eq!(cn_retryable_fence_code(true, false, true, false), -1);
+        assert_eq!(cn_retryable_fence_code(true, true, false, true), -1);
     }
 
     #[test]
@@ -1117,27 +1074,31 @@ mod tests {
     }
     #[test]
     fn config_available_matches_dart_sets() {
-        assert!(canonical_config_available("model".into(), None));
-        assert!(canonical_config_available("reasoning".into(), Some("global".into())));
-        assert!(canonical_config_available("yolo".into(), Some("global".into())));
-        assert!(!canonical_config_available("model".into(), Some("global".into())));
-        assert!(!canonical_config_available("wake_word.capture".into(), None));
-        assert!(canonical_config_available("voice.voice_chat_mode".into(), None));
+        assert_eq!(cn_config_code(true, false, false), 1);
+        assert_eq!(cn_config_code(true, true, true), 1);
+        assert_eq!(cn_config_code(true, true, false), 0);
+        assert_eq!(cn_config_code(false, false, false), 0);
+        assert_eq!(cn_config_code(true, false, true), -1);
+        assert_eq!(cn_config_code(false, true, true), -1);
     }
 
     #[test]
     fn model_pick_matches_dart() {
-        assert_eq!(canonical_model_pick(Some("gpt-x".into())).as_deref(), Some(r#"{"model":"gpt-x"}"#));
-        assert_eq!(
-            canonical_model_pick(Some(" gpt-x --provider openai --session ".into())).as_deref(),
-            Some(r#"{"model":"gpt-x","provider":"openai"}"#)
-        );
-        assert_eq!(canonical_model_pick(Some("gpt-x --session".into())).as_deref(), Some(r#"{"model":"gpt-x"}"#));
-        assert_eq!(canonical_model_pick(Some("-x".into())), None);
-        assert_eq!(canonical_model_pick(Some("gpt-x --bogus".into())), None);
-        assert_eq!(canonical_model_pick(Some("gpt-x --provider -y".into())), None);
-        assert_eq!(canonical_model_pick(None), None);
-        assert_eq!(canonical_model_pick(Some("gpt-\u{e9}".into())), None);
+        // model only; model+provider+session; model+session.
+        assert_eq!(cn_model_pick_code(1, false, false, false, 0, false, false, false), 1);
+        assert_eq!(cn_model_pick_code(4, false, false, true, 2, true, false, false), 2);
+        assert_eq!(cn_model_pick_code(2, false, false, true, 0, false, false, false), 1);
+        assert_eq!(cn_model_pick_code(1, false, true, false, 0, false, false, false), 0);
+        assert_eq!(cn_model_pick_code(2, false, false, false, 1, false, false, false), 0);
+        assert_eq!(cn_model_pick_code(3, false, false, false, 2, true, false, true), 0);
+        assert_eq!(cn_model_pick_code(1, true, false, false, 0, false, false, false), 0);
+        // Declines: impossible guarded combinations.
+        assert_eq!(cn_model_pick_code(0, false, false, false, -1, false, false, false), -1);
+        assert_eq!(cn_model_pick_code(2, true, false, false, 1, false, false, false), -1);
+        assert_eq!(cn_model_pick_code(1, false, false, true, -1, false, false, false), -1);
+        assert_eq!(cn_model_pick_code(3, false, false, false, 1, false, false, false), -1);
+        assert_eq!(cn_model_pick_code(2, false, false, false, 1, true, false, false), -1);
+        assert_eq!(cn_model_pick_code(3, false, false, false, 2, true, true, false), -1);
     }
 
     #[test]
@@ -1162,11 +1123,12 @@ mod tests {
     fn owner_refusal_create_match_dart() {
         assert_eq!(canonical_owner_key(r#""s1""#.into(), "null".into()).as_deref(), Some(r#"["default","s1"]"#));
         assert_eq!(canonical_owner_key("null".into(), r#""prof""#.into()).as_deref(), Some(r#"["prof",null]"#));
-        assert_eq!(
-            canonical_refusal_from_data(r#"{"reason":"canonical_unavailable","kind":"setting","method":"config.set","subject":"x"}"#.into()).as_deref(),
-            Some(r#"{"kind":"setting","method":"config.set","subject":"x"}"#)
-        );
-        assert_eq!(canonical_refusal_from_data(r#"{"reason":"other"}"#.into()), None);
+        assert_eq!(cn_refusal_code(true, 0), 1);
+        assert_eq!(cn_refusal_code(true, 6), 7);
+        assert_eq!(cn_refusal_code(true, -1), 0);
+        assert_eq!(cn_refusal_code(false, -1), 0);
+        assert_eq!(cn_refusal_code(false, 0), -1);
+        assert_eq!(cn_refusal_code(true, 7), -1);
         assert_eq!(
             canonical_create_params(r#"{"source":"desktop","reasoning_effort":"high","fast":true,"cwd_explicit":"yes"}"#.into()).as_deref(),
             Some(r#"{"ok":{"source":"gui","reasoning":"high","service_tier":"priority"}}"#)

@@ -29,15 +29,20 @@ String? canonicalMutationKey({
   payloadJson: payloadJson,
 );
 
-/// Dart `retryableFence` with a flat error map: only a value pick
-/// (`model`/`reasoning`) refused on a named fence may be sent once more.
-/// `error_json` is Dart's `jsonEncode(error)`; a non-map error, non-map
-/// `data`, non-integer `revision`, or any other reason is not retryable.
-bool canonicalRetryableFence({String? operation, required String errorJson}) =>
-    RustLib.instance.api.crateApiCanonicalCanonicalRetryableFence(
-      operation: operation,
-      errorJson: errorJson,
-    );
+/// Dart `retryableFence` decision, flag-only: operation/data/revision/reason
+/// equality stays Dart (guarded in Dart short-circuit order); only flags
+/// cross. -1 decline (impossible guarded combination), 0 no, 1 retryable.
+int cnRetryableFenceCode({
+  required bool opIsValuePick,
+  required bool dataIsMap,
+  required bool revisionIsInt,
+  required bool reasonMatches,
+}) => RustLib.instance.api.crateApiCanonicalCnRetryableFenceCode(
+  opIsValuePick: opIsValuePick,
+  dataIsMap: dataIsMap,
+  revisionIsInt: revisionIsInt,
+  reasonMatches: reasonMatches,
+);
 
 /// The pure shape half of Dart `adaptResult`/`_receipt`: given the request's
 /// source method, wire method, operation, the owner's result map, and the
@@ -59,19 +64,42 @@ String? canonicalAdaptShape({
   wireSessionIdJson: wireSessionIdJson,
 );
 
-/// Dart `canonicalConfigAvailable`: owner-served `config.set` keys, with
-/// `scope` only on reasoning/yolo. Sets copied verbatim from Dart.
-bool canonicalConfigAvailable({required String key, String? scope}) => RustLib
-    .instance
-    .api
-    .crateApiCanonicalCanonicalConfigAvailable(key: key, scope: scope);
+/// Dart `canonicalConfigAvailable` decision, flag-only: key/scope set
+/// membership stays Dart (guarded); only flags cross. -1 decline, 0
+/// unavailable, 1 available. Any scope value (even empty) counts as scoped.
+int cnConfigCode({
+  required bool keyInSet,
+  required bool hasScope,
+  required bool keyScoped,
+}) => RustLib.instance.api.crateApiCanonicalCnConfigCode(
+  keyInSet: keyInSet,
+  hasScope: hasScope,
+  keyScoped: keyScoped,
+);
 
-/// Dart `canonicalModelPick`: model name plus optional `--provider id` and
-/// trailing `--session`. Returns the payload JSON, or `None` for no canonical
-/// form (Dart fallback then answers the same null). Non-ASCII input returns
-/// `None`: Dart trim/`\s` whitespace semantics stay Dart's there.
-String? canonicalModelPick({String? value}) =>
-    RustLib.instance.api.crateApiCanonicalCanonicalModelPick(value: value);
+/// Dart `canonicalModelPick` decision, flag-only: trim/split/equality and
+/// the model/provider text stay Dart; only counts/flags cross (guarded in
+/// Dart short-circuit order). -1 decline, 0 null, 1 model only,
+/// 2 model+provider. `--session` is stripped once by Dart before flag_count.
+int cnModelPickCode({
+  required PlatformInt64 tokenCount,
+  required bool firstEmpty,
+  required bool firstStartsDash,
+  required bool lastIsSession,
+  required PlatformInt64 flagCount,
+  required bool flag0IsProvider,
+  required bool providerEmpty,
+  required bool providerStartsDash,
+}) => RustLib.instance.api.crateApiCanonicalCnModelPickCode(
+  tokenCount: tokenCount,
+  firstEmpty: firstEmpty,
+  firstStartsDash: firstStartsDash,
+  lastIsSession: lastIsSession,
+  flagCount: flagCount,
+  flag0IsProvider: flag0IsProvider,
+  providerEmpty: providerEmpty,
+  providerStartsDash: providerStartsDash,
+);
 
 /// Dart `CanonicalWire.promptRequestParams`: legacy-shaped server-request
 /// params for a canonical approval/clarify prompt. Values pass through as
@@ -96,12 +124,15 @@ String? canonicalOwnerKey({
   profileJson: profileJson,
 );
 
-/// Dart `CanonicalWireRefusal.fromData` parse: returns
-/// {"kind","method","subject"} JSON or None when not a refusal.
-String? canonicalRefusalFromData({required String dataJson}) => RustLib
-    .instance
-    .api
-    .crateApiCanonicalCanonicalRefusalFromData(dataJson: dataJson);
+/// Dart `CanonicalWireRefusal.fromData` decision, flag-only: reason/kind
+/// equality and method/subject text stay Dart. kind_index is guarded
+/// (-1 sentinel when reason differs; -1 also means unknown kind).
+/// -1 decline, 0 not a refusal, 1..=7 = kind_index+1.
+int cnRefusalCode({required bool reasonMatches, required int kindIndex}) =>
+    RustLib.instance.api.crateApiCanonicalCnRefusalCode(
+      reasonMatches: reasonMatches,
+      kindIndex: kindIndex,
+    );
 
 /// Dart `CanonicalWire._create` transform. Returns {"ok": params} or
 /// {"unsupported": [keys]} (Dart then throws the refusal itself).
