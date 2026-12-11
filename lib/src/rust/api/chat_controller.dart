@@ -635,3 +635,35 @@ PlatformInt64 ccSendGateCode({
   composerTrimEqual: composerTrimEqual,
   shownNonempty: shownNonempty,
 );
+
+/// Send-failure mask: bit0 detach queued uploads and reset queued
+/// images, bit1 remove attachments (recover in composer), bit2
+/// failure text onto the item, bit3 failure text onto the error
+/// field (hidden send, no item). Same-owner code: -1 closure not
+/// yet assigned or not evaluated, 0 false, 1 true. -1 decline.
+PlatformInt64 ccSendCatchMask({
+  required bool itemPresent,
+  required bool mayHaveSubmitted,
+  required PlatformInt64 sameOwnerCode,
+  required bool recoverInComposer,
+}) => RustLib.instance.api.crateApiChatControllerCcSendCatchMask(
+  itemPresent: itemPresent,
+  mayHaveSubmitted: mayHaveSubmitted,
+  sameOwnerCode: sameOwnerCode,
+  recoverInComposer: recoverInComposer,
+);
+
+/// Send-receipt mask: bit0 item text becomes the trimmed prompt
+/// (queued without sent text), bit1 remove attachments. Flags
+/// behind a missing item are guarded false by Dart. -1 decline.
+PlatformInt64 ccSendReceiptMask({
+  required bool itemPresent,
+  required bool statusQueued,
+  required bool sentTextPresent,
+  required bool attachmentsNonempty,
+}) => RustLib.instance.api.crateApiChatControllerCcSendReceiptMask(
+  itemPresent: itemPresent,
+  statusQueued: statusQueued,
+  sentTextPresent: sentTextPresent,
+  attachmentsNonempty: attachmentsNonempty,
+);

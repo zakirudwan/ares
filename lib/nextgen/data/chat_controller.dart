@@ -45,6 +45,7 @@ import 'slash_exec.dart';
 import 'phone_tool_requests.dart';
 import '../../src/rust/api/session.dart' as rust_session;
 import '../../src/rust/api/chat_controller.dart' as rust_cc;
+import '../../src/rust/api/ws.dart' as rust_ws;
 import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
 
@@ -3540,21 +3541,64 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       // A canonical receipt names the execution its admission started.
       _adoptExecutionGeneration(result['execution_generation']);
       final status = result['status']?.toString();
-      if (item != null && status == 'queued' && item.sentText == null) {
-        item.text = trimmed;
+      final receiptMask = _ccCode(
+        () {
+          final code = rust_cc.ccSendReceiptMask(
+            itemPresent: item != null,
+            statusQueued: status == 'queued',
+            sentTextPresent: item != null && item.sentText != null,
+            attachmentsNonempty: item != null && item.attachments.isNotEmpty,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        },
+        () =>
+            (item != null && status == 'queued' && item.sentText == null
+                ? 1
+                : 0) |
+            (item != null && item.attachments.isNotEmpty ? 2 : 0),
+      );
+      if (receiptMask & 1 != 0) {
+        item!.text = trimmed;
       }
       _changed();
-      if (item != null && item.attachments.isNotEmpty) {
-        unawaited(attachmentService.removeAll(item.attachments));
+      if (receiptMask & 2 != 0) {
+        unawaited(attachmentService.removeAll(item!.attachments));
       }
       return true;
     } catch (e) {
+      final catchMask = _ccCode(
+        () {
+          final code = rust_cc.ccSendCatchMask(
+            itemPresent: item != null,
+            mayHaveSubmitted: mayHaveSubmitted,
+            sameOwnerCode: item == null || mayHaveSubmitted
+                ? -1
+                : sameUploadOwner == null
+                ? -1
+                : sameUploadOwner()
+                ? 1
+                : 0,
+            recoverInComposer: item != null && item.recoverInComposer,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        },
+        () =>
+            (item != null &&
+                    !mayHaveSubmitted &&
+                    sameUploadOwner?.call() == true
+                ? 1
+                : 0) |
+            (item != null && item.recoverInComposer ? 2 : 0) |
+            (item != null ? 4 : 8),
+      );
       if (item != null) {
-        if (!mayHaveSubmitted && sameUploadOwner?.call() == true) {
+        if (catchMask & 1 != 0) {
           await _detach(queued);
           _resetQueuedImages(item.attachments);
         }
-        if (item.recoverInComposer) {
+        if (catchMask & 2 != 0) {
           await attachmentService.removeAll(item.attachments);
         }
         item.pending = false;
@@ -4078,18 +4122,34 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       // admission (4000, handler never runs). The user already confirmed, so
       // retry once without only that field — mirror of Desktop's
       // runRewindSubmit (rewind.ts).
-      if (isRejectedDeepTruncatePayload(
+      final deepRejected = isRejectedDeepTruncatePayload(
         code: e.code,
         message: e.message,
         sentParams: sent,
-      )) {
+      );
+      final retryCode = _ccCode(
+        () {
+          final code = rust_ws.wsSubmitRetryCode(
+            deepRejected: deepRejected,
+            submissionRejected: !deepRejected && isRejectedSubmissionIdError(e),
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        },
+        () => deepRejected
+            ? 1
+            : isRejectedSubmissionIdError(e)
+            ? 2
+            : 0,
+      );
+      if (retryCode == 1) {
         return gateway.call(
           'prompt.submit',
           stripRejectedDeepTruncate(sent),
           timeout: const Duration(seconds: 60),
         );
       }
-      if (!isRejectedSubmissionIdError(e)) rethrow;
+      if (retryCode != 2) rethrow;
       if (attempt != null) await attempt.beforeLegacy();
       checkOwner();
       return gateway.call(

@@ -3055,18 +3055,82 @@ class NormalGatewayChatOwner {
   }
 
   void requestRecovery() {
-    if (_redirect != null) return _root.requestRecovery();
-    if (!snapshot.hasActiveTurn || (!wireEmitted && _terminalReceipt == null)) {
+    final redirect = _redirect != null;
+    final active = !redirect && snapshot.hasActiveTurn;
+    final gate = _ngCode(
+      () {
+        final code = rust_ng.ngRecoveryGateCode(
+          redirectPresent: redirect,
+          active: active,
+          wireEmitted: !redirect && wireEmitted,
+          terminalReceiptPresent: !redirect && _terminalReceipt != null,
+          settling: !redirect && _settling,
+          canRecover:
+              active && (wireEmitted || _terminalReceipt != null) && !_settling
+              ? _session._canRecover
+              : false,
+        );
+        if (code < 0) throw StateError('decline');
+        return code;
+      },
+      () => _redirect != null
+          ? 0
+          : !snapshot.hasActiveTurn ||
+                (!wireEmitted && _terminalReceipt == null)
+          ? 1
+          : _settling || !_session._canRecover
+          ? 2
+          : 3,
+    );
+    if (gate == 0) return _root.requestRecovery();
+    if (gate == 1) {
       // Nothing left to recover: the turn is over (or never reached the
       // wire), so it holds no reconcile either.
       SystemSleepGate.instance.releaseReconcile(this);
       return;
     }
-    if (_settling || !_session._canRecover) return;
+    if (gate == 2) return;
     _retryTimer?.cancel();
     _retryTimer = null;
     _recoveryQueued = true;
     if (!_recovering) unawaited(_recover());
+  }
+
+  /// Recovery guard plan (Rust `ng_recover_guard_code`): 0 proceed,
+  /// 1 return quietly, 2 queue a fresh recovery. Stage 0 is after
+  /// resume, stage 1 after the history read.
+  int _recoverGuard(int stage, int generation, bool submissionWasPending) {
+    final current = _current(generation);
+    final active = snapshot.hasActiveTurn;
+    final settling = _settling;
+    final terminal = _terminalReceipt != null;
+    return _ngCode(
+      () {
+        final code = rust_ng.ngRecoverGuardCode(
+          stage: stage,
+          current: current,
+          active: active,
+          settling: settling,
+          terminalReceiptPresent: terminal,
+          canRecover: current && active && !settling && !terminal
+              ? _session._canRecover
+              : false,
+          submissionWasPending: stage == 0 && submissionWasPending,
+          submissionPending: stage == 0 && _submissionPending,
+        );
+        if (code < 0) throw StateError('decline');
+        return code;
+      },
+      () => !current || !active || settling
+          ? 1
+          : terminal
+          ? 2
+          : !_session._canRecover
+          ? 1
+          : stage == 0 && (submissionWasPending || _submissionPending)
+          ? 1
+          : 0,
+    );
   }
 
   Future<void> _recover() async {
@@ -3116,18 +3180,16 @@ class NormalGatewayChatOwner {
             ));
       _reconcileParkedAttention(parkedAttention, resumed.openRequests);
       observed = true;
-      if (!_current(generation) || !snapshot.hasActiveTurn || _settling) return;
-      if (_terminalReceipt != null) {
+      final guard0 = _recoverGuard(0, generation, submissionWasPending);
+      if (guard0 != 0) {
         // An owned terminal received during this read outranks the older
         // recovery observation, including after a rejected tombstone write.
-        _recoveryQueued = true;
+        if (guard0 == 2) _recoveryQueued = true;
         return;
       }
-      if (!_session._canRecover) return;
       // The submit completion queues a fresh recovery. Never inspect retained
       // errors, idle status or history from a pre-wait observation, even if its
       // response is delivered after this submission's wait has finished.
-      if (submissionWasPending || _submissionPending) return;
       final status = (resumed.inflight?['status'] ?? resumed.status)
           ?.toString()
           .toLowerCase();
@@ -3179,17 +3241,15 @@ class NormalGatewayChatOwner {
         return;
       }
       final fresh = await _readLatestHistory(stored);
-      if (!_current(generation) || !snapshot.hasActiveTurn || _settling) return;
-      if (_terminalReceipt != null) {
-        _recoveryQueued = true;
+      final guard1 = _recoverGuard(1, generation, false);
+      if (guard1 != 0) {
+        if (guard1 == 2) _recoveryQueued = true;
         return;
       }
-      if (!_session._canRecover) return;
       if (!_acceptHistory(fresh)) return;
       // Idle alone proves only that work ended: stock may retain partial prose
       // after interruption. An outcome needs an explicit terminal status or an
       // owned successful completion receipt from this turn's wire.
-      if (running) phase = NormalGatewayTurnPhase.running;
       final completed = const {
         'completed',
         'complete',
@@ -3199,19 +3259,53 @@ class NormalGatewayChatOwner {
       // receipt settles through the same durable fresh-response-row authority
       // the resumed-completed path already uses.
       final settledByReceipt = completed || _ownedSuccessfulCompletion;
-      if (inactive && !running && _additionalRestoredMarkers.isNotEmpty) {
+      final outcome = _ngCode(
+        () {
+          final code = rust_ng.ngRecoverOutcomeMask(
+            running: running,
+            inactive: inactive,
+            completedStatus: completed,
+            ownedCompletion: _ownedSuccessfulCompletion,
+            markersNonempty: _additionalRestoredMarkers.isNotEmpty,
+            floorPresent: _floor != null,
+            hasResponseRow:
+                !(inactive &&
+                    !running &&
+                    _additionalRestoredMarkers.isNotEmpty) &&
+                settledByReceipt &&
+                !running &&
+                _floor != null &&
+                fresh.rows.any((row) => _responseRow(row, _floor!)),
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        },
+        () =>
+            (running ? 1 : 0) |
+            (inactive && !running && _additionalRestoredMarkers.isNotEmpty
+                ? 2
+                : settledByReceipt &&
+                      !running &&
+                      _floor != null &&
+                      fresh.rows.any((row) => _responseRow(row, _floor!))
+                ? 4
+                : inactive &&
+                      !running &&
+                      (!settledByReceipt ||
+                          (_ownedSuccessfulCompletion &&
+                              !completed &&
+                              _floor == null))
+                ? 8
+                : 0),
+      );
+      if (outcome & 1 != 0) phase = NormalGatewayTurnPhase.running;
+      if (outcome & 2 != 0) {
         // Authoritative idle releases all restored uncertainties, but cannot
         // assign one recovered turn's successful outcome to every receipt.
         await _settle(null, null, generation: generation);
-      } else if (settledByReceipt &&
-          !running &&
-          _floor != null &&
-          fresh.rows.any((row) => _responseRow(row, _floor!))) {
+      } else if (outcome & 4 != 0) {
         await _settle(true, null, generation: generation);
-      } else if (inactive &&
-          !running &&
-          (!settledByReceipt ||
-              (_ownedSuccessfulCompletion && !completed && _floor == null))) {
+      } else if (outcome & 8 != 0) {
         // Release admission without resubmitting or inventing success/failure.
         // No row/count heuristic is needed to know the server is now idle.
         // An owned receipt without the durable response-row floor cannot
@@ -3227,27 +3321,69 @@ class NormalGatewayChatOwner {
       // A failed resume/history read is unknown, never an empty completion.
     } finally {
       _recovering = false;
-      if (observed && !SystemSleepGate.instance.value) {
+      // Guarded locals: a retired owner never reads the snapshot or
+      // the recover gate, exactly like the original branches.
+      final finallyRedirect = _redirect != null;
+      final finallyActive = !finallyRedirect && snapshot.hasActiveTurn;
+      final finallyWire = !finallyRedirect && wireEmitted;
+      final finallyTerminal = !finallyRedirect && _terminalReceipt != null;
+      final finallySettling = !finallyRedirect && _settling;
+      final finallyMask = _ngCode(
+        () {
+          final code = rust_ng.ngRecoverFinallyMask(
+            redirectPresent: finallyRedirect,
+            closed: _session._closed,
+            queued: _recoveryQueued,
+            canRecover:
+                !finallyRedirect &&
+                    ((!_session._closed && _recoveryQueued) ||
+                        (finallyActive &&
+                            (finallyWire || finallyTerminal) &&
+                            !finallySettling))
+                ? _session._canRecover
+                : false,
+            active: finallyActive,
+            wireEmitted: finallyWire,
+            terminalReceiptPresent: finallyTerminal,
+            settling: finallySettling,
+            observed: observed,
+            sleepGateValue: SystemSleepGate.instance.value,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        },
+        () =>
+            (observed && !SystemSleepGate.instance.value ? 8 : 0) |
+            (_redirect != null
+                ? 1
+                : !_session._closed && _recoveryQueued && _session._canRecover
+                ? 2
+                : snapshot.hasActiveTurn &&
+                      (wireEmitted || _terminalReceipt != null) &&
+                      !_settling &&
+                      _session._canRecover
+                ? 4
+                : 0),
+      );
+      if (finallyMask & 8 != 0) {
         SystemSleepGate.instance.releaseReconcile(this);
       }
-
       // Old flight A must hand off to a queued generation B, even when A was
       // invalidated by terminal settlement while its read was held.
-      if (_redirect != null) {
+      if (finallyMask & 1 != 0) {
         // A retired owner's held read cannot start another recovery timer or
         // mutate the shared winner after it unwinds.
         _recoveryQueued = false;
-      } else if (!_session._closed && _recoveryQueued && _session._canRecover) {
+      } else if (finallyMask & 2 != 0) {
         requestRecovery();
-      } else if (snapshot.hasActiveTurn &&
-          (wireEmitted || _terminalReceipt != null) &&
-          !_settling &&
-          _session._canRecover) {
-        final shift = (_retry++).clamp(0, 6);
-        _retryTimer = Timer(
-          Duration(milliseconds: (500 * (1 << shift)).clamp(500, 30000)),
-          requestRecovery,
-        );
+      } else if (finallyMask & 4 != 0) {
+        final retryBefore = _retry++;
+        final delayMs = _ngCode(() {
+          final code = rust_ng.ngRecoverRetryDelayMs(retryCount: retryBefore);
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, () => (500 * (1 << retryBefore.clamp(0, 6))).clamp(500, 30000));
+        _retryTimer = Timer(Duration(milliseconds: delayMs), requestRecovery);
       }
     }
   }

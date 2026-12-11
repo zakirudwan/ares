@@ -300,3 +300,106 @@ PlatformInt64 ngChildMergeMask({
   incomingAnchorLess: incomingAnchorLess,
   anchorsEqual: anchorsEqual,
 );
+
+/// Recovery request gate: 0 delegate to root, 1 release reconcile,
+/// 2 return quietly (settling or cannot recover), 3 queue recovery.
+/// Flags behind the redirect/inactive branches are guarded false by
+/// Dart, mirroring the original short-circuits.
+PlatformInt64 ngRecoveryGateCode({
+  required bool redirectPresent,
+  required bool active,
+  required bool wireEmitted,
+  required bool terminalReceiptPresent,
+  required bool settling,
+  required bool canRecover,
+}) => RustLib.instance.api.crateApiNormalGatewayNgRecoveryGateCode(
+  redirectPresent: redirectPresent,
+  active: active,
+  wireEmitted: wireEmitted,
+  terminalReceiptPresent: terminalReceiptPresent,
+  settling: settling,
+  canRecover: canRecover,
+);
+
+/// Recovery guard after an awaited read. Stage 0 is after resume,
+/// stage 1 after the history read (submission flags ignored there,
+/// exactly as the original does not check them). 0 proceed,
+/// 1 return quietly, 2 queue a fresh recovery (an owned terminal
+/// arrived during the read and outranks it), -1 decline.
+PlatformInt64 ngRecoverGuardCode({
+  required PlatformInt64 stage,
+  required bool current,
+  required bool active,
+  required bool settling,
+  required bool terminalReceiptPresent,
+  required bool canRecover,
+  required bool submissionWasPending,
+  required bool submissionPending,
+}) => RustLib.instance.api.crateApiNormalGatewayNgRecoverGuardCode(
+  stage: stage,
+  current: current,
+  active: active,
+  settling: settling,
+  terminalReceiptPresent: terminalReceiptPresent,
+  canRecover: canRecover,
+  submissionWasPending: submissionWasPending,
+  submissionPending: submissionPending,
+);
+
+/// Recovery outcome after the history read: bit0 phase running,
+/// bit1 settle null (restored markers released unattributed),
+/// bit2 settle true (receipt plus fresh response row), bit3 settle
+/// null (idle release without inventing an outcome). Running and
+/// inactive may both hold; every settle branch requires not
+/// running, and markers win over the receipt. -1 decline.
+PlatformInt64 ngRecoverOutcomeMask({
+  required bool running,
+  required bool inactive,
+  required bool completedStatus,
+  required bool ownedCompletion,
+  required bool markersNonempty,
+  required bool floorPresent,
+  required bool hasResponseRow,
+}) => RustLib.instance.api.crateApiNormalGatewayNgRecoverOutcomeMask(
+  running: running,
+  inactive: inactive,
+  completedStatus: completedStatus,
+  ownedCompletion: ownedCompletion,
+  markersNonempty: markersNonempty,
+  floorPresent: floorPresent,
+  hasResponseRow: hasResponseRow,
+);
+
+/// Recovery finally mask: bit0 clear queued (retired owner),
+/// bit1 request recovery now, bit2 schedule the retry timer,
+/// bit3 release reconcile. The release bit is independent.
+PlatformInt64 ngRecoverFinallyMask({
+  required bool redirectPresent,
+  required bool closed,
+  required bool queued,
+  required bool canRecover,
+  required bool active,
+  required bool wireEmitted,
+  required bool terminalReceiptPresent,
+  required bool settling,
+  required bool observed,
+  required bool sleepGateValue,
+}) => RustLib.instance.api.crateApiNormalGatewayNgRecoverFinallyMask(
+  redirectPresent: redirectPresent,
+  closed: closed,
+  queued: queued,
+  canRecover: canRecover,
+  active: active,
+  wireEmitted: wireEmitted,
+  terminalReceiptPresent: terminalReceiptPresent,
+  settling: settling,
+  observed: observed,
+  sleepGateValue: sleepGateValue,
+);
+
+/// Recovery retry delay in milliseconds for the pre-increment
+/// retry count; -1 decline on a negative count.
+PlatformInt64 ngRecoverRetryDelayMs({required PlatformInt64 retryCount}) =>
+    RustLib.instance.api.crateApiNormalGatewayNgRecoverRetryDelayMs(
+      retryCount: retryCount,
+    );

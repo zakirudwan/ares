@@ -246,3 +246,16 @@ PlatformInt64 wsSubmitReceiptMask({
   voiceStopped: voiceStopped,
   acceptedStatus: acceptedStatus,
 );
+
+/// Prompt-submit retry branch: 1 retry without the rejected
+/// deep-truncate field (submission id and onSent kept), 2 legacy
+/// retry without submission_id (admission revalidated by Dart),
+/// 0 throw the original error. Both flags true is impossible from
+/// a guarded caller and declines.
+PlatformInt64 wsSubmitRetryCode({
+  required bool deepRejected,
+  required bool submissionRejected,
+}) => RustLib.instance.api.crateApiWsWsSubmitRetryCode(
+  deepRejected: deepRejected,
+  submissionRejected: submissionRejected,
+);

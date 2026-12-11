@@ -2121,11 +2121,28 @@ class WsClient {
           ...baseParams,
           'submission_id': effectiveSubmissionId,
         };
-        if (isRejectedDeepTruncatePayload(
+        final deepRejected = isRejectedDeepTruncatePayload(
           code: rpcError.code,
           message: rpcError.message,
           sentParams: sent,
-        )) {
+        );
+        final retryCode = _wsCode(
+          () {
+            final code = rust_ws.wsSubmitRetryCode(
+              deepRejected: deepRejected,
+              submissionRejected:
+                  !deepRejected && isRejectedSubmissionIdError(rpcError),
+            );
+            if (code < 0) throw StateError('decline');
+            return code;
+          },
+          () => deepRejected
+              ? 1
+              : isRejectedSubmissionIdError(rpcError)
+              ? 2
+              : 0,
+        );
+        if (retryCode == 1) {
           response = await send(
             'prompt.submit',
             stripRejectedDeepTruncate(sent),
@@ -2139,7 +2156,7 @@ class WsClient {
               fallbackMessage: 'Unknown error',
             );
           }
-        } else if (isRejectedSubmissionIdError(rpcError)) {
+        } else if (retryCode == 2) {
           if (beforeLegacy != null) await beforeLegacy();
           // The refusal crossed an async boundary: re-validate admission and
           // socket ownership before the compatibility retry writes again, so

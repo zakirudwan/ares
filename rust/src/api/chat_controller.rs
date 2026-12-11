@@ -666,6 +666,59 @@ pub fn cc_send_gate_code(
     }
 }
 
+/// Send-failure mask: bit0 detach queued uploads and reset queued
+/// images, bit1 remove attachments (recover in composer), bit2
+/// failure text onto the item, bit3 failure text onto the error
+/// field (hidden send, no item). Same-owner code: -1 closure not
+/// yet assigned or not evaluated, 0 false, 1 true. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_send_catch_mask(
+    item_present: bool,
+    may_have_submitted: bool,
+    same_owner_code: i64,
+    recover_in_composer: bool,
+) -> i64 {
+    if !(-1..=1).contains(&same_owner_code) || (recover_in_composer && !item_present) {
+        return -1;
+    }
+    let mut mask = 0;
+    if item_present && !may_have_submitted && same_owner_code == 1 {
+        mask |= 1;
+    }
+    if item_present && recover_in_composer {
+        mask |= 2;
+    }
+    if item_present {
+        mask |= 4;
+    } else {
+        mask |= 8;
+    }
+    mask
+}
+
+/// Send-receipt mask: bit0 item text becomes the trimmed prompt
+/// (queued without sent text), bit1 remove attachments. Flags
+/// behind a missing item are guarded false by Dart. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_send_receipt_mask(
+    item_present: bool,
+    status_queued: bool,
+    sent_text_present: bool,
+    attachments_nonempty: bool,
+) -> i64 {
+    if !item_present && (sent_text_present || attachments_nonempty) {
+        return -1;
+    }
+    let mut mask = 0;
+    if item_present && status_queued && !sent_text_present {
+        mask |= 1;
+    }
+    if item_present && attachments_nonempty {
+        mask |= 2;
+    }
+    mask
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -836,5 +889,17 @@ mod tests {
         assert_eq!(cc_send_gate_code(false, false, false, true, false, false, true, false, false), 4);
         assert_eq!(cc_send_gate_code(false, false, false, true, false, false, false, true, false), 0);
         assert_eq!(cc_send_gate_code(false, false, false, true, false, false, false, false, false), -1);
+        assert_eq!(cc_send_catch_mask(true, false, 1, true), 1 | 2 | 4);
+        assert_eq!(cc_send_catch_mask(true, true, 1, false), 4);
+        assert_eq!(cc_send_catch_mask(true, false, -1, false), 4);
+        assert_eq!(cc_send_catch_mask(true, false, 0, true), 2 | 4);
+        assert_eq!(cc_send_catch_mask(false, true, -1, false), 8);
+        assert_eq!(cc_send_catch_mask(false, false, -1, true), -1);
+        assert_eq!(cc_send_catch_mask(true, false, 2, false), -1);
+        assert_eq!(cc_send_receipt_mask(true, true, false, true), 1 | 2);
+        assert_eq!(cc_send_receipt_mask(true, true, true, false), 0);
+        assert_eq!(cc_send_receipt_mask(true, false, false, true), 2);
+        assert_eq!(cc_send_receipt_mask(false, true, false, false), 0);
+        assert_eq!(cc_send_receipt_mask(false, false, true, false), -1);
     }
 }

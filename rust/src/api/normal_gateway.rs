@@ -337,6 +337,144 @@ pub fn ng_child_merge_mask(
     mask
 }
 
+/// Recovery request gate: 0 delegate to root, 1 release reconcile,
+/// 2 return quietly (settling or cannot recover), 3 queue recovery.
+/// Flags behind the redirect/inactive branches are guarded false by
+/// Dart, mirroring the original short-circuits.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_recovery_gate_code(
+    redirect_present: bool,
+    active: bool,
+    wire_emitted: bool,
+    terminal_receipt_present: bool,
+    settling: bool,
+    can_recover: bool,
+) -> i64 {
+    if redirect_present {
+        0
+    } else if !active || (!wire_emitted && !terminal_receipt_present) {
+        1
+    } else if settling || !can_recover {
+        2
+    } else {
+        3
+    }
+}
+
+/// Recovery guard after an awaited read. Stage 0 is after resume,
+/// stage 1 after the history read (submission flags ignored there,
+/// exactly as the original does not check them). 0 proceed,
+/// 1 return quietly, 2 queue a fresh recovery (an owned terminal
+/// arrived during the read and outranks it), -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_recover_guard_code(
+    stage: i64,
+    current: bool,
+    active: bool,
+    settling: bool,
+    terminal_receipt_present: bool,
+    can_recover: bool,
+    submission_was_pending: bool,
+    submission_pending: bool,
+) -> i64 {
+    if !(0..=1).contains(&stage) {
+        return -1;
+    }
+    if !current || !active || settling {
+        1
+    } else if terminal_receipt_present {
+        2
+    } else if !can_recover {
+        1
+    } else if stage == 0 && (submission_was_pending || submission_pending) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Recovery outcome after the history read: bit0 phase running,
+/// bit1 settle null (restored markers released unattributed),
+/// bit2 settle true (receipt plus fresh response row), bit3 settle
+/// null (idle release without inventing an outcome). Running and
+/// inactive may both hold; every settle branch requires not
+/// running, and markers win over the receipt. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_recover_outcome_mask(
+    running: bool,
+    inactive: bool,
+    completed_status: bool,
+    owned_completion: bool,
+    markers_nonempty: bool,
+    floor_present: bool,
+    has_response_row: bool,
+) -> i64 {
+    if (completed_status && !inactive) || (has_response_row && !floor_present) {
+        return -1;
+    }
+    let settled_by_receipt = completed_status || owned_completion;
+    let mut mask = 0;
+    if running {
+        mask |= 1;
+    }
+    if inactive && !running && markers_nonempty {
+        mask |= 2;
+    } else if settled_by_receipt && !running && floor_present && has_response_row {
+        mask |= 4;
+    } else if inactive
+        && !running
+        && (!settled_by_receipt || (owned_completion && !completed_status && !floor_present))
+    {
+        mask |= 8;
+    }
+    mask
+}
+
+/// Recovery finally mask: bit0 clear queued (retired owner),
+/// bit1 request recovery now, bit2 schedule the retry timer,
+/// bit3 release reconcile. The release bit is independent.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_recover_finally_mask(
+    redirect_present: bool,
+    closed: bool,
+    queued: bool,
+    can_recover: bool,
+    active: bool,
+    wire_emitted: bool,
+    terminal_receipt_present: bool,
+    settling: bool,
+    observed: bool,
+    sleep_gate_value: bool,
+) -> i64 {
+    let mut mask = 0;
+    if observed && !sleep_gate_value {
+        mask |= 8;
+    }
+    if redirect_present {
+        mask |= 1;
+    } else if !closed && queued && can_recover {
+        mask |= 2;
+    } else if active && (wire_emitted || terminal_receipt_present) && !settling && can_recover {
+        mask |= 4;
+    }
+    mask
+}
+
+/// Recovery retry delay in milliseconds for the pre-increment
+/// retry count; -1 decline on a negative count.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ng_recover_retry_delay_ms(retry_count: i64) -> i64 {
+    if retry_count < 0 {
+        return -1;
+    }
+    let shift = retry_count.clamp(0, 6);
+    (500 * (1i64 << shift)).clamp(500, 30000)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,5 +556,41 @@ mod tests {
         assert_eq!(ng_child_merge_mask(true, false, true, false, false, false), 2);
         assert_eq!(ng_child_merge_mask(true, true, true, false, true, false), -1);
         assert_eq!(ng_child_merge_mask(false, false, false, false, false, false), -1);
+    }
+    #[test]
+    fn recovery_plans() {
+        assert_eq!(ng_recovery_gate_code(true, false, false, false, false, false), 0);
+        assert_eq!(ng_recovery_gate_code(false, false, true, false, false, true), 1);
+        assert_eq!(ng_recovery_gate_code(false, true, false, false, false, true), 1);
+        assert_eq!(ng_recovery_gate_code(false, true, false, true, true, true), 2);
+        assert_eq!(ng_recovery_gate_code(false, true, true, false, false, false), 2);
+        assert_eq!(ng_recovery_gate_code(false, true, true, false, false, true), 3);
+        assert_eq!(ng_recover_guard_code(0, true, true, false, false, true, false, false), 0);
+        assert_eq!(ng_recover_guard_code(0, false, true, false, true, true, false, false), 1);
+        assert_eq!(ng_recover_guard_code(0, true, true, false, true, false, false, false), 2);
+        assert_eq!(ng_recover_guard_code(0, true, true, false, false, false, false, false), 1);
+        assert_eq!(ng_recover_guard_code(0, true, true, false, false, true, true, false), 1);
+        assert_eq!(ng_recover_guard_code(1, true, true, false, false, true, true, true), 0);
+        assert_eq!(ng_recover_guard_code(2, true, true, false, false, true, false, false), -1);
+        // running and inactive together: phase only, never settle.
+        assert_eq!(ng_recover_outcome_mask(true, true, false, false, true, true, true), 1);
+        // markers win over receipt.
+        assert_eq!(ng_recover_outcome_mask(false, true, true, false, true, true, true), 2);
+        assert_eq!(ng_recover_outcome_mask(false, true, true, false, false, true, true), 4);
+        assert_eq!(ng_recover_outcome_mask(false, true, false, true, false, true, true), 4);
+        // completed with unknown floor stays retained; owned receipt releases null.
+        assert_eq!(ng_recover_outcome_mask(false, true, true, false, false, false, false), 0);
+        assert_eq!(ng_recover_outcome_mask(false, true, false, true, false, false, false), 8);
+        assert_eq!(ng_recover_outcome_mask(false, true, false, false, false, false, false), 8);
+        assert_eq!(ng_recover_outcome_mask(false, false, true, false, false, false, false), -1);
+        assert_eq!(ng_recover_outcome_mask(false, true, false, false, false, false, true), -1);
+        assert_eq!(ng_recover_finally_mask(true, false, true, true, true, true, false, false, true, false), 1 | 8);
+        assert_eq!(ng_recover_finally_mask(false, false, true, true, true, true, false, false, false, false), 2);
+        assert_eq!(ng_recover_finally_mask(false, false, false, true, true, false, true, false, true, true), 4);
+        assert_eq!(ng_recover_finally_mask(false, true, true, false, false, false, false, false, false, false), 0);
+        assert_eq!(ng_recover_retry_delay_ms(0), 500);
+        assert_eq!(ng_recover_retry_delay_ms(3), 4000);
+        assert_eq!(ng_recover_retry_delay_ms(99), 30000);
+        assert_eq!(ng_recover_retry_delay_ms(-1), -1);
     }
 }

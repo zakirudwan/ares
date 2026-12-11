@@ -325,6 +325,21 @@ pub fn ws_submit_receipt_mask(
     mask
 }
 
+/// Prompt-submit retry branch: 1 retry without the rejected
+/// deep-truncate field (submission id and onSent kept), 2 legacy
+/// retry without submission_id (admission revalidated by Dart),
+/// 0 throw the original error. Both flags true is impossible from
+/// a guarded caller and declines.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ws_submit_retry_code(deep_rejected: bool, submission_rejected: bool) -> i64 {
+    match (deep_rejected, submission_rejected) {
+        (true, false) => 1,
+        (false, true) => 2,
+        (false, false) => 0,
+        (true, true) => -1,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -404,5 +419,9 @@ mod tests {
         assert_eq!(ws_submit_receipt_mask(true, false, true), 1);
         assert_eq!(ws_submit_receipt_mask(true, false, false), 0);
         assert_eq!(ws_submit_receipt_mask(false, true, false), -1);
+        assert_eq!(ws_submit_retry_code(true, false), 1);
+        assert_eq!(ws_submit_retry_code(false, true), 2);
+        assert_eq!(ws_submit_retry_code(false, false), 0);
+        assert_eq!(ws_submit_retry_code(true, true), -1);
     }
 }
