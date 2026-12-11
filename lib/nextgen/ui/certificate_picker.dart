@@ -16,6 +16,26 @@ import '../theme/nextgen_theme.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
 
+import '../../src/rust/api/certificate_picker.dart' as rust_ngcp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _ngcpInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteNgcp();
+    return f();
+  }
+}
+
+bool _ngcpInit = false;
+void _noteNgcp() {
+  if (!_ngcpInit) {
+    _ngcpInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 class NgCertificateController extends ChangeNotifier {
   NgCertificateController({
     ClientCertificateConfig? initial,
@@ -61,11 +81,29 @@ class NgCertificateController extends ChangeNotifier {
   }
 
   Future<List<int>?> _read(PlatformFile file) async {
-    if (file.size > _maxBytes) return null;
+    // Size gate first, before the path is touched; exactly _maxBytes is
+    // allowed (strict >). A null path returns file.bytes unchecked (it may
+    // itself be null, reported upstream as "too large"); the path length
+    // is checked once, then readAsBytes runs without a re-check.
+    final fileSize = file.size;
+    if (_ngcpInt(
+          () => rust_ngcp.ngcpSizeGateCode(size: fileSize, maxBytes: _maxBytes),
+          () => fileSize > _maxBytes ? 0 : 1,
+        ) ==
+        0) {
+      return null;
+    }
     final path = file.path;
     if (path == null) return file.bytes;
     final f = File(path);
-    if (await f.length() > _maxBytes) return null;
+    final length = await f.length();
+    if (_ngcpInt(
+          () => rust_ngcp.ngcpSizeGateCode(size: length, maxBytes: _maxBytes),
+          () => length > _maxBytes ? 0 : 1,
+        ) ==
+        0) {
+      return null;
+    }
     return f.readAsBytes();
   }
 
@@ -87,7 +125,20 @@ class NgCertificateController extends ChangeNotifier {
           break;
         }
         await _import(bytes, file.name);
-        if (config != null && waitingFor == null) break;
+        // Snapshot after the await: only a complete identity breaks the
+        // loop; a fresh error or password prompt does not.
+        final hasConfig = config != null;
+        final isWaiting = waitingFor != null;
+        if (_ngcpInt(
+              () => rust_ngcp.ngcpPickBreakCode(
+                hasConfig: hasConfig,
+                isWaiting: isWaiting,
+              ),
+              () => (hasConfig && !isWaiting) ? 1 : 0,
+            ) ==
+            1) {
+          break;
+        }
       }
     } catch (e) {
       error = ngL.ng_the_certificate_couldn_t_be_imported(e);
@@ -100,13 +151,30 @@ class NgCertificateController extends ChangeNotifier {
   Future<void> retryWithPassword() async {
     final bytes = _pendingBytes;
     final name = _pendingName;
-    if (bytes == null || name == null || password.text.isEmpty || busy) {
+    // No trim: a spaces-only password is passed through, as before.
+    final hasPendingBytes = bytes != null;
+    final hasPendingName = name != null;
+    final passwordIsEmpty = password.text.isEmpty;
+    final isBusy = busy;
+    if (_ngcpInt(
+          () => rust_ngcp.ngcpRetryGateCode(
+            hasPendingBytes: hasPendingBytes,
+            hasPendingName: hasPendingName,
+            passwordIsEmpty: passwordIsEmpty,
+            busy: isBusy,
+          ),
+          () =>
+              (hasPendingBytes && hasPendingName && !passwordIsEmpty && !isBusy)
+              ? 1
+              : 0,
+        ) ==
+        0) {
       return;
     }
     busy = true;
     _changed();
     try {
-      await _import(bytes, name);
+      await _import(bytes!, name!);
     } finally {
       busy = false;
       _changed();
@@ -127,11 +195,23 @@ class NgCertificateController extends ChangeNotifier {
       );
       if (imported == null) {
         final text = String.fromCharCodes(bytes);
-        if (text.contains('-----BEGIN CERTIFICATE-----')) {
+        // Certificate marker wins; the key check short-circuits behind it.
+        // Markers stay Dart, only the flags cross.
+        final hasCertMarker = text.contains('-----BEGIN CERTIFICATE-----');
+        final hasKeyMarker =
+            !hasCertMarker && text.contains('PRIVATE KEY-----');
+        final nullCode = _ngcpInt(
+          () => rust_ngcp.ngcpImportNullCode(
+            hasCertMarker: hasCertMarker,
+            hasKeyMarker: hasKeyMarker,
+          ),
+          () => hasCertMarker ? 1 : (hasKeyMarker ? 2 : 0),
+        );
+        if (nullCode == 1) {
           _certBytes = bytes;
           _certName = name;
           waitingFor = ngL.ng_now_pick_its_private_key;
-        } else if (text.contains('PRIVATE KEY-----')) {
+        } else if (nullCode == 2) {
           _keyBytes = bytes;
           waitingFor = ngL.ng_now_pick_its_certificate;
         } else {
@@ -161,9 +241,22 @@ class NgCertificateController extends ChangeNotifier {
   Future<void> _replace(ClientCertificateConfig? next) async {
     final previous = config;
     config = next;
-    if (next != null) _lease.retainIdentity(next);
-    if (previous != null && previous != _initial) {
-      _lease.releaseIdentity(previous);
+    // config is assigned before retain/release; retain next comes before
+    // releasing previous, and the initial identity is never released here.
+    final hasNext = next != null;
+    final hasPrevious = previous != null;
+    final previousIsInitial = previous == _initial;
+    final replaceCode = _ngcpInt(
+      () => rust_ngcp.ngcpReplaceCode(
+        hasNext: hasNext,
+        hasPrevious: hasPrevious,
+        previousIsInitial: previousIsInitial,
+      ),
+      () => (hasNext ? 1 : 0) | ((hasPrevious && !previousIsInitial) ? 2 : 0),
+    );
+    if (replaceCode & 1 != 0) _lease.retainIdentity(next!);
+    if (replaceCode & 2 != 0) {
+      _lease.releaseIdentity(previous!);
       unawaited(_service.discard(previous));
     }
   }
@@ -192,8 +285,21 @@ class NgCertificateController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     final current = config;
-    if (!_committed && current != null && current != _initial) {
-      unawaited(_service.discard(current));
+    // _committed is a permanent latch: an identity staged after a commit
+    // is not discarded here either.
+    final committed = _committed;
+    final hasConfig = current != null;
+    final configIsInitial = current == _initial;
+    if (_ngcpInt(
+          () => rust_ngcp.ngcpDisposeDiscardCode(
+            committed: committed,
+            hasConfig: hasConfig,
+            configIsInitial: configIsInitial,
+          ),
+          () => (!committed && hasConfig && !configIsInitial) ? 1 : 0,
+        ) ==
+        1) {
+      unawaited(_service.discard(current!));
     }
     unawaited(_lease.close());
     password.dispose();
@@ -219,6 +325,13 @@ class NgCertificateCard extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final config = controller.config;
+        // Busy wins over having a config for the pick label.
+        final isBusy = controller.busy;
+        final hasConfig = config != null;
+        final pickLabelCode = _ngcpInt(
+          () => rust_ngcp.ngcpPickLabelCode(busy: isBusy, hasConfig: hasConfig),
+          () => isBusy ? 2 : (hasConfig ? 1 : 0),
+        );
         return NgCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -282,9 +395,9 @@ class NgCertificateCard extends StatelessWidget {
                   ),
                 ),
               NgSecondaryButton(
-                label: controller.busy
+                label: pickLabelCode == 2
                     ? ngL.ng_importing
-                    : config == null
+                    : pickLabelCode == 0
                     ? ngL.ng_pick_certificate
                     : ngL.ng_pick_a_different_certificate,
                 icon: Icons.badge_outlined,
