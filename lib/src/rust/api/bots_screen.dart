@@ -194,3 +194,267 @@ int bsRoomDriverPlan({
   blocked: blocked,
   working: working,
 );
+
+/// Dart gate `SearchApply`: 1 when the original condition holds, else 0.
+int bs2SearchApply({required bool changed, required bool mounted}) => RustLib
+    .instance
+    .api
+    .crateApiBotsScreenBs2SearchApply(changed: changed, mounted: mounted);
+
+/// Dart gate `OwnerRouteChanged`: 1 when the original condition holds, else 0.
+int bs2OwnerRouteChanged({required bool ownerSame, required bool routeSame}) =>
+    RustLib.instance.api.crateApiBotsScreenBs2OwnerRouteChanged(
+      ownerSame: ownerSame,
+      routeSame: routeSame,
+    );
+
+/// Dart gate `ExistingCurrent`: 1 when the original condition holds, else 0.
+int bs2ExistingCurrent({
+  required bool existingPresent,
+  required bool isCurrent,
+}) => RustLib.instance.api.crateApiBotsScreenBs2ExistingCurrent(
+  existingPresent: existingPresent,
+  isCurrent: isCurrent,
+);
+
+/// Dart gate `AvatarSkip`: 1 when the original condition holds, else 0.
+int bs2AvatarSkip({required bool hasAvatar, required bool cached}) => RustLib
+    .instance
+    .api
+    .crateApiBotsScreenBs2AvatarSkip(hasAvatar: hasAvatar, cached: cached);
+
+/// Dart gate `AvatarStaleDrop`: 1 when the original condition holds, else 0.
+int bs2AvatarStaleDrop({required bool owns, required bool targetSame}) =>
+    RustLib.instance.api.crateApiBotsScreenBs2AvatarStaleDrop(
+      owns: owns,
+      targetSame: targetSame,
+    );
+
+/// Dart gate `AvatarUnsupportedStop`: 1 when the original condition holds, else 0.
+int bs2AvatarUnsupportedStop({required bool owns, required bool unsupported}) =>
+    RustLib.instance.api.crateApiBotsScreenBs2AvatarUnsupportedStop(
+      owns: owns,
+      unsupported: unsupported,
+    );
+
+/// Dart gate `TargetOwnsGate`: 1 when the original condition holds, else 0.
+int bs2TargetOwnsGate({required bool targetPresent, required bool owns}) =>
+    RustLib.instance.api.crateApiBotsScreenBs2TargetOwnsGate(
+      targetPresent: targetPresent,
+      owns: owns,
+    );
+
+/// Dart gate `SectionBackfillSkip`: 1 when the original condition holds, else 0.
+int bs2SectionBackfillSkip({
+  required bool idPresent,
+  required bool known,
+  required bool sectionNamePresent,
+  required bool backfillAdded,
+}) => RustLib.instance.api.crateApiBotsScreenBs2SectionBackfillSkip(
+  idPresent: idPresent,
+  known: known,
+  sectionNamePresent: sectionNamePresent,
+  backfillAdded: backfillAdded,
+);
+
+/// Dart gate `FileBotsSectionGone`: 1 when the original condition holds, else 0.
+int bs2FileBotsSectionGone({
+  required bool sectionPresent,
+  required bool sectionKnown,
+}) => RustLib.instance.api.crateApiBotsScreenBs2FileBotsSectionGone(
+  sectionPresent: sectionPresent,
+  sectionKnown: sectionKnown,
+);
+
+/// Dart gate `FileBotsAlreadyFiled`: 1 when the original condition holds, else 0.
+int bs2FileBotsAlreadyFiled({
+  required bool sectionIdSame,
+  required bool sectionNameSame,
+}) => RustLib.instance.api.crateApiBotsScreenBs2FileBotsAlreadyFiled(
+  sectionIdSame: sectionIdSame,
+  sectionNameSame: sectionNameSame,
+);
+
+/// Dart gate `SectionScopeDrop`: 1 when the original condition holds, else 0.
+int bs2SectionScopeDrop({required bool owns, required bool scopeSame}) =>
+    RustLib.instance.api.crateApiBotsScreenBs2SectionScopeDrop(
+      owns: owns,
+      scopeSame: scopeSame,
+    );
+
+/// Dart gate `ScreenTargetBotGate`: 1 when the original condition holds, else 0.
+int bs2ScreenTargetBotGate({
+  required bool targetPresent,
+  required bool botPresent,
+}) => RustLib.instance.api.crateApiBotsScreenBs2ScreenTargetBotGate(
+  targetPresent: targetPresent,
+  botPresent: botPresent,
+);
+
+/// Dart gate `InstallStartGate`: 1 when the original condition holds, else 0.
+int bs2InstallStartGate({
+  required bool targetPresent,
+  required bool botPresent,
+  required bool installRunning,
+}) => RustLib.instance.api.crateApiBotsScreenBs2InstallStartGate(
+  targetPresent: targetPresent,
+  botPresent: botPresent,
+  installRunning: installRunning,
+);
+
+/// Dart gate `InstallLinesTrim`: 1 when the original condition holds, else 0.
+int bs2InstallLinesTrim({
+  required PlatformInt64 lineCount,
+  required PlatformInt64 keep,
+}) => RustLib.instance.api.crateApiBotsScreenBs2InstallLinesTrim(
+  lineCount: lineCount,
+  keep: keep,
+);
+
+/// Dart gate `StopScreenGate`: 1 when the original condition holds, else 0.
+int bs2StopScreenGate({
+  required bool targetPresent,
+  required bool profilePresent,
+  required bool sessionPresent,
+}) => RustLib.instance.api.crateApiBotsScreenBs2StopScreenGate(
+  targetPresent: targetPresent,
+  profilePresent: profilePresent,
+  sessionPresent: sessionPresent,
+);
+
+/// Dart gate `TakeoverConfirmDrop`: 1 when the original condition holds, else 0.
+int bs2TakeoverConfirmDrop({
+  required bool confirmed,
+  required bool mounted,
+  required bool profileSame,
+}) => RustLib.instance.api.crateApiBotsScreenBs2TakeoverConfirmDrop(
+  confirmed: confirmed,
+  mounted: mounted,
+  profileSame: profileSame,
+);
+
+/// Dart gate `ReleaseConfirmDrop`: 1 when the original condition holds, else 0.
+int bs2ReleaseConfirmDrop({
+  required bool confirmed,
+  required bool mounted,
+  required bool profileSame,
+}) => RustLib.instance.api.crateApiBotsScreenBs2ReleaseConfirmDrop(
+  confirmed: confirmed,
+  mounted: mounted,
+  profileSame: profileSame,
+);
+
+/// Dart gate `ChatOpenDrop`: 1 when the original condition holds, else 0.
+int bs2ChatOpenDrop({required bool mounted, required bool owns}) => RustLib
+    .instance
+    .api
+    .crateApiBotsScreenBs2ChatOpenDrop(mounted: mounted, owns: owns);
+
+/// Dart gate `BlockRowsGate`: 1 when the original condition holds, else 0.
+int bs2BlockRowsGate({
+  required PlatformInt64 rowCount,
+  required bool idPresent,
+}) => RustLib.instance.api.crateApiBotsScreenBs2BlockRowsGate(
+  rowCount: rowCount,
+  idPresent: idPresent,
+);
+
+/// Dart gate `BlockExpandedGate`: 1 when the original condition holds, else 0.
+int bs2BlockExpandedGate({required bool searching, required bool collapsed}) =>
+    RustLib.instance.api.crateApiBotsScreenBs2BlockExpandedGate(
+      searching: searching,
+      collapsed: collapsed,
+    );
+
+/// Dart gate `ScreenProfilePickDrop`: 1 when the original condition holds, else 0.
+int bs2ScreenProfilePickDrop({
+  required bool pickedPresent,
+  required bool sameProfile,
+}) => RustLib.instance.api.crateApiBotsScreenBs2ScreenProfilePickDrop(
+  pickedPresent: pickedPresent,
+  sameProfile: sameProfile,
+);
+
+/// Dart gate `DisplayEmptyGate`: 1 when the original condition holds, else 0.
+int bs2DisplayEmptyGate({
+  required bool statusPresent,
+  required bool screenBusy,
+}) => RustLib.instance.api.crateApiBotsScreenBs2DisplayEmptyGate(
+  statusPresent: statusPresent,
+  screenBusy: screenBusy,
+);
+
+/// Dart gate `InstallOfferGate`: 1 when the original condition holds, else 0.
+int bs2InstallOfferGate({
+  required bool unsupported,
+  required bool installed,
+  required PlatformInt64 missingCount,
+}) => RustLib.instance.api.crateApiBotsScreenBs2InstallOfferGate(
+  unsupported: unsupported,
+  installed: installed,
+  missingCount: missingCount,
+);
+
+/// Dart gate `ScreenStartGate`: 1 when the original condition holds, else 0.
+int bs2ScreenStartGate({
+  required bool unsupported,
+  required bool installed,
+  required bool running,
+}) => RustLib.instance.api.crateApiBotsScreenBs2ScreenStartGate(
+  unsupported: unsupported,
+  installed: installed,
+  running: running,
+);
+
+/// Dart gate `ScreenStopGate`: 1 when the original condition holds, else 0.
+int bs2ScreenStopGate({
+  required bool unsupported,
+  required bool installed,
+  required bool running,
+}) => RustLib.instance.api.crateApiBotsScreenBs2ScreenStopGate(
+  unsupported: unsupported,
+  installed: installed,
+  running: running,
+);
+
+/// Dart gate `TakeoverOfferGate`: 1 when the original condition holds, else 0.
+int bs2TakeoverOfferGate({
+  required bool unsupported,
+  required bool running,
+  required bool humanHeld,
+  required bool sessionPresent,
+}) => RustLib.instance.api.crateApiBotsScreenBs2TakeoverOfferGate(
+  unsupported: unsupported,
+  running: running,
+  humanHeld: humanHeld,
+  sessionPresent: sessionPresent,
+);
+
+/// Dart gate `MissingGate`: 1 when the original condition holds, else 0.
+int bs2MissingGate({
+  required PlatformInt64 missingCount,
+  required bool unsupported,
+}) => RustLib.instance.api.crateApiBotsScreenBs2MissingGate(
+  missingCount: missingCount,
+  unsupported: unsupported,
+);
+
+/// Dart gate `RoutinesProfilePickDrop`: 1 when the original condition holds, else 0.
+int bs2RoutinesProfilePickDrop({
+  required bool pickedPresent,
+  required bool sameProfile,
+}) => RustLib.instance.api.crateApiBotsScreenBs2RoutinesProfilePickDrop(
+  pickedPresent: pickedPresent,
+  sameProfile: sameProfile,
+);
+
+/// Dart gate `RoutineActionDrop`: 1 when the original condition holds, else 0.
+int bs2RoutineActionDrop({
+  required PlatformInt64 routinePlan,
+  required bool targetPresent,
+  required bool profilePresent,
+}) => RustLib.instance.api.crateApiBotsScreenBs2RoutineActionDrop(
+  routinePlan: routinePlan,
+  targetPresent: targetPresent,
+  profilePresent: profilePresent,
+);

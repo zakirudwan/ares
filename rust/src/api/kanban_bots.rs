@@ -914,3 +914,276 @@ mod tests_rk2 {
     }
 }
 
+// ---- rb2 batch (331): flag/code/count only, decline -1 via Dart validation ----
+/// Dart gate `RosterNameInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_roster_name_invalid(is_string: bool, nonempty: bool) -> i32 {
+    if !is_string || !nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `SlugFits`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_slug_fits(slug_length: i64, limit: i64) -> i32 {
+    if slug_length <= limit {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ProfilesListInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_profiles_list_invalid(is_list: bool, count: i64) -> i32 {
+    if count < 0 {
+        return -1;
+    }
+    if !is_list {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ProfileRowInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_profile_row_invalid(is_map: bool, is_list: bool) -> i32 {
+    if is_map && is_list {
+        return -1;
+    }
+    if !is_map {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `RoutineNameInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_routine_name_invalid(is_string: bool, nonempty: bool) -> i32 {
+    if !is_string || !nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `RoutineProfileInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_routine_profile_invalid(is_string: bool, nonempty: bool) -> i32 {
+    if !is_string || !nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `RawStringGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_raw_string_gate(is_string: bool, nonempty: bool) -> i32 {
+    if is_string && nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ProtocolVersionInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_protocol_version_invalid(is_int: bool, is_num: bool) -> i32 {
+    if is_int && !is_num {
+        return -1;
+    }
+    if !is_int {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `RoomIdInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_room_id_invalid(is_string: bool, nonempty: bool) -> i32 {
+    if !is_string || !nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `RoomInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_room_invalid(is_map: bool, is_list: bool) -> i32 {
+    if is_map && is_list {
+        return -1;
+    }
+    if !is_map {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `EventsListInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_events_list_invalid(is_list: bool, count: i64) -> i32 {
+    if count < 0 {
+        return -1;
+    }
+    if !is_list {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `MimeImageGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_mime_image_gate(is_image: bool, mime_nonempty: bool) -> i32 {
+    if is_image && !mime_nonempty {
+        return -1;
+    }
+    if !is_image {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `SessionsListInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_sessions_list_invalid(is_list: bool, count: i64) -> i32 {
+    if count < 0 {
+        return -1;
+    }
+    if !is_list {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `JobsListInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_jobs_list_invalid(is_list: bool, count: i64) -> i32 {
+    if count < 0 {
+        return -1;
+    }
+    if !is_list {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `LegacyJobKeep`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_legacy_job_keep(legacy_delegated: bool, enabled: bool) -> i32 {
+    if legacy_delegated && enabled {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `PausedIdsGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_paused_ids_gate(paused_count: i64, raw_present: bool) -> i32 {
+    if paused_count < 0 || !raw_present {
+        return -1;
+    }
+    if paused_count == 0 {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `RoomsListInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_rooms_list_invalid(is_list: bool, count: i64) -> i32 {
+    if count < 0 {
+        return -1;
+    }
+    if !is_list {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `LeaseInvalid`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_lease_invalid(is_map: bool, is_list: bool) -> i32 {
+    if is_map && is_list {
+        return -1;
+    }
+    if !is_map {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `JobIdGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_job_id_gate(is_string: bool, nonempty: bool) -> i32 {
+    if is_string && nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ProfileKeyDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb2_profile_key_drop(key_present: bool, key_same: bool) -> i32 {
+    if key_present && !key_same {
+        1
+    } else {
+        0
+    }
+}
+#[cfg(test)]
+mod rb2_batch_tests {
+    use super::*;
+    #[test]
+    fn rb2_gates_match_dart_truth_tables() {
+        assert_eq!(rb2_roster_name_invalid(false, false), 1);
+        assert_eq!(rb2_roster_name_invalid(false, true), 1);
+        assert_eq!(rb2_roster_name_invalid(true, false), 1);
+        assert_eq!(rb2_roster_name_invalid(true, true), 0);
+        assert_eq!(rb2_profile_row_invalid(false, false), 1);
+        assert_eq!(rb2_profile_row_invalid(false, true), 1);
+        assert_eq!(rb2_profile_row_invalid(true, false), 0);
+        assert_eq!(rb2_profile_row_invalid(true, true), -1);
+        assert_eq!(rb2_routine_name_invalid(false, false), 1);
+        assert_eq!(rb2_routine_name_invalid(false, true), 1);
+        assert_eq!(rb2_routine_name_invalid(true, false), 1);
+        assert_eq!(rb2_routine_name_invalid(true, true), 0);
+        assert_eq!(rb2_routine_profile_invalid(false, false), 1);
+        assert_eq!(rb2_routine_profile_invalid(false, true), 1);
+        assert_eq!(rb2_routine_profile_invalid(true, false), 1);
+        assert_eq!(rb2_routine_profile_invalid(true, true), 0);
+        assert_eq!(rb2_raw_string_gate(false, false), 0);
+        assert_eq!(rb2_raw_string_gate(false, true), 0);
+        assert_eq!(rb2_raw_string_gate(true, false), 0);
+        assert_eq!(rb2_raw_string_gate(true, true), 1);
+        assert_eq!(rb2_protocol_version_invalid(false, false), 1);
+        assert_eq!(rb2_protocol_version_invalid(false, true), 1);
+        assert_eq!(rb2_protocol_version_invalid(true, false), -1);
+        assert_eq!(rb2_protocol_version_invalid(true, true), 0);
+        assert_eq!(rb2_room_id_invalid(false, false), 1);
+        assert_eq!(rb2_room_id_invalid(false, true), 1);
+        assert_eq!(rb2_room_id_invalid(true, false), 1);
+        assert_eq!(rb2_room_id_invalid(true, true), 0);
+        assert_eq!(rb2_room_invalid(false, false), 1);
+        assert_eq!(rb2_room_invalid(false, true), 1);
+        assert_eq!(rb2_room_invalid(true, false), 0);
+        assert_eq!(rb2_room_invalid(true, true), -1);
+        assert_eq!(rb2_mime_image_gate(false, false), 1);
+        assert_eq!(rb2_mime_image_gate(false, true), 1);
+        assert_eq!(rb2_mime_image_gate(true, false), -1);
+        assert_eq!(rb2_mime_image_gate(true, true), 0);
+        assert_eq!(rb2_legacy_job_keep(false, false), 0);
+        assert_eq!(rb2_legacy_job_keep(false, true), 0);
+        assert_eq!(rb2_legacy_job_keep(true, false), 0);
+        assert_eq!(rb2_legacy_job_keep(true, true), 1);
+        assert_eq!(rb2_lease_invalid(false, false), 1);
+        assert_eq!(rb2_lease_invalid(false, true), 1);
+        assert_eq!(rb2_lease_invalid(true, false), 0);
+        assert_eq!(rb2_lease_invalid(true, true), -1);
+        assert_eq!(rb2_job_id_gate(false, false), 0);
+        assert_eq!(rb2_job_id_gate(false, true), 0);
+        assert_eq!(rb2_job_id_gate(true, false), 0);
+        assert_eq!(rb2_job_id_gate(true, true), 1);
+        assert_eq!(rb2_profile_key_drop(false, false), 0);
+        assert_eq!(rb2_profile_key_drop(false, true), 0);
+        assert_eq!(rb2_profile_key_drop(true, false), 1);
+        assert_eq!(rb2_profile_key_drop(true, true), 0);
+    }
+}

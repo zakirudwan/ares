@@ -313,3 +313,340 @@ mod tests {
         assert_eq!(kb_detail_body_plan(false, false), 2);
     }
 }
+
+// ---- kb2 batch (331): flag/code/count only, decline -1 via Dart validation ----
+/// Dart gate `SearchApply`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_search_apply(changed: bool, mounted: bool) -> i32 {
+    if changed && mounted {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `OwnerRouteChanged`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_owner_route_changed(owner_same: bool, route_same: bool) -> i32 {
+    if !owner_same || !route_same {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ExistingCurrent`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_existing_current(existing_present: bool, is_current: bool) -> i32 {
+    if existing_present && is_current {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `SilentLoading`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_silent_loading(silent: bool, mounted: bool) -> i32 {
+    if !silent && mounted {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `RebindEvents`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_rebind_events(rebind_events: bool, live_polling: bool) -> i32 {
+    if rebind_events && live_polling {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `EventsSubscribeGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_events_subscribe_gate(sub_present: bool, mounted: bool, target_current: bool) -> i32 {
+    if !sub_present && mounted && target_current {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `EventsClosedGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_events_closed_gate(sub_present: bool, closed: bool) -> i32 {
+    if !sub_present || closed {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `FreshEventKeep`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_fresh_event_keep(id_present: bool, id: i64, seen: i64) -> i32 {
+    if !id_present || id > seen {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `CursorAdvanceEvent`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_cursor_advance_event(id_present: bool, id: i64, cursor: i64) -> i32 {
+    if id_present && id > cursor {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `CursorAdvanceFrame`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_cursor_advance_frame(frame_cursor: i64, cursor: i64) -> i32 {
+    if frame_cursor > cursor {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `FreshEmptyAfterCursor`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_fresh_empty_after_cursor(fresh_count: i64, cursor: i64, seen: i64) -> i32 {
+    if fresh_count < 0 || cursor < seen {
+        return -1;
+    }
+    if fresh_count == 0 {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `SelectionClearsMode`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_selection_clears_mode(selected_count: i64, selection_mode: bool) -> i32 {
+    if selected_count < 0 {
+        return -1;
+    }
+    let _ = selection_mode;
+    if selected_count == 0 {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `BulkDeleteFailedKept`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_bulk_delete_failed_kept(failed_count: i64, total_count: i64) -> i32 {
+    if failed_count < 0 || total_count < failed_count {
+        return -1;
+    }
+    if failed_count == 0 {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `BulkApplyFailedKept`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_bulk_apply_failed_kept(failed_count: i64, total_count: i64) -> i32 {
+    if failed_count < 0 || total_count < failed_count {
+        return -1;
+    }
+    if failed_count == 0 {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `EpochToastGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_epoch_toast_gate(epoch: i64, board_epoch: i64) -> i32 {
+    if epoch == board_epoch {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `CreatedWarningGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_created_warning_gate(warning_present: bool, warning_nonempty: bool) -> i32 {
+    if warning_present && warning_nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `FocusBoardGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_focus_board_gate(wanted_present: bool, slug_same: bool) -> i32 {
+    if wanted_present && !slug_same {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `SelectionTapGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_selection_tap_gate(selection_mode: bool, selected_count: i64) -> i32 {
+    if selection_mode || selected_count > 0 {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ModelOverrideGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_model_override_gate(override_present: bool, override_nonempty: bool) -> i32 {
+    if override_present && override_nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `CreateBoardConfirm`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_create_board_confirm(ok: bool, path_trim_nonempty: bool, mounted: bool) -> i32 {
+    if ok && path_trim_nonempty && mounted {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `EstimateDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_estimate_drop(title_empty: bool, submitting: bool) -> i32 {
+    if title_empty || submitting {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `BlockReasonGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_block_reason_gate(reason_present: bool, reason_nonempty: bool) -> i32 {
+    if reason_present && reason_nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ResultGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_result_gate(result_present: bool, result_nonempty: bool) -> i32 {
+    if result_present && result_nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `RunErrorGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_run_error_gate(error_present: bool, error_nonempty: bool) -> i32 {
+    if error_present && error_nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `CommentSubmitGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_comment_submit_gate(text_empty: bool, requeue_after: bool) -> i32 {
+    let _ = requeue_after;
+    if text_empty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `AttachFileGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn kb2_attach_file_gate(file_present: bool, bytes_present: bool, mounted: bool) -> i32 {
+    if !file_present || !bytes_present || !mounted {
+        1
+    } else {
+        0
+    }
+}
+#[cfg(test)]
+mod kb2_batch_tests {
+    use super::*;
+    #[test]
+    fn kb2_gates_match_dart_truth_tables() {
+        assert_eq!(kb2_search_apply(false, false), 0);
+        assert_eq!(kb2_search_apply(false, true), 0);
+        assert_eq!(kb2_search_apply(true, false), 0);
+        assert_eq!(kb2_search_apply(true, true), 1);
+        assert_eq!(kb2_owner_route_changed(false, false), 1);
+        assert_eq!(kb2_owner_route_changed(false, true), 1);
+        assert_eq!(kb2_owner_route_changed(true, false), 1);
+        assert_eq!(kb2_owner_route_changed(true, true), 0);
+        assert_eq!(kb2_existing_current(false, false), 0);
+        assert_eq!(kb2_existing_current(false, true), 0);
+        assert_eq!(kb2_existing_current(true, false), 0);
+        assert_eq!(kb2_existing_current(true, true), 1);
+        assert_eq!(kb2_silent_loading(false, false), 0);
+        assert_eq!(kb2_silent_loading(false, true), 1);
+        assert_eq!(kb2_silent_loading(true, false), 0);
+        assert_eq!(kb2_silent_loading(true, true), 0);
+        assert_eq!(kb2_rebind_events(false, false), 0);
+        assert_eq!(kb2_rebind_events(false, true), 0);
+        assert_eq!(kb2_rebind_events(true, false), 0);
+        assert_eq!(kb2_rebind_events(true, true), 1);
+        assert_eq!(kb2_events_subscribe_gate(false, false, false), 0);
+        assert_eq!(kb2_events_subscribe_gate(false, false, true), 0);
+        assert_eq!(kb2_events_subscribe_gate(false, true, false), 0);
+        assert_eq!(kb2_events_subscribe_gate(false, true, true), 1);
+        assert_eq!(kb2_events_subscribe_gate(true, false, false), 0);
+        assert_eq!(kb2_events_subscribe_gate(true, false, true), 0);
+        assert_eq!(kb2_events_subscribe_gate(true, true, false), 0);
+        assert_eq!(kb2_events_subscribe_gate(true, true, true), 0);
+        assert_eq!(kb2_events_closed_gate(false, false), 1);
+        assert_eq!(kb2_events_closed_gate(false, true), 1);
+        assert_eq!(kb2_events_closed_gate(true, false), 0);
+        assert_eq!(kb2_events_closed_gate(true, true), 1);
+        assert_eq!(kb2_created_warning_gate(false, false), 0);
+        assert_eq!(kb2_created_warning_gate(false, true), 0);
+        assert_eq!(kb2_created_warning_gate(true, false), 0);
+        assert_eq!(kb2_created_warning_gate(true, true), 1);
+        assert_eq!(kb2_focus_board_gate(false, false), 0);
+        assert_eq!(kb2_focus_board_gate(false, true), 0);
+        assert_eq!(kb2_focus_board_gate(true, false), 1);
+        assert_eq!(kb2_focus_board_gate(true, true), 0);
+        assert_eq!(kb2_model_override_gate(false, false), 0);
+        assert_eq!(kb2_model_override_gate(false, true), 0);
+        assert_eq!(kb2_model_override_gate(true, false), 0);
+        assert_eq!(kb2_model_override_gate(true, true), 1);
+        assert_eq!(kb2_create_board_confirm(false, false, false), 0);
+        assert_eq!(kb2_create_board_confirm(false, false, true), 0);
+        assert_eq!(kb2_create_board_confirm(false, true, false), 0);
+        assert_eq!(kb2_create_board_confirm(false, true, true), 0);
+        assert_eq!(kb2_create_board_confirm(true, false, false), 0);
+        assert_eq!(kb2_create_board_confirm(true, false, true), 0);
+        assert_eq!(kb2_create_board_confirm(true, true, false), 0);
+        assert_eq!(kb2_create_board_confirm(true, true, true), 1);
+        assert_eq!(kb2_estimate_drop(false, false), 0);
+        assert_eq!(kb2_estimate_drop(false, true), 1);
+        assert_eq!(kb2_estimate_drop(true, false), 1);
+        assert_eq!(kb2_estimate_drop(true, true), 1);
+        assert_eq!(kb2_block_reason_gate(false, false), 0);
+        assert_eq!(kb2_block_reason_gate(false, true), 0);
+        assert_eq!(kb2_block_reason_gate(true, false), 0);
+        assert_eq!(kb2_block_reason_gate(true, true), 1);
+        assert_eq!(kb2_result_gate(false, false), 0);
+        assert_eq!(kb2_result_gate(false, true), 0);
+        assert_eq!(kb2_result_gate(true, false), 0);
+        assert_eq!(kb2_result_gate(true, true), 1);
+        assert_eq!(kb2_run_error_gate(false, false), 0);
+        assert_eq!(kb2_run_error_gate(false, true), 0);
+        assert_eq!(kb2_run_error_gate(true, false), 0);
+        assert_eq!(kb2_run_error_gate(true, true), 1);
+        assert_eq!(kb2_comment_submit_gate(false, false), 0);
+        assert_eq!(kb2_comment_submit_gate(false, true), 0);
+        assert_eq!(kb2_comment_submit_gate(true, false), 1);
+        assert_eq!(kb2_comment_submit_gate(true, true), 1);
+        assert_eq!(kb2_attach_file_gate(false, false, false), 1);
+        assert_eq!(kb2_attach_file_gate(false, false, true), 1);
+        assert_eq!(kb2_attach_file_gate(false, true, false), 1);
+        assert_eq!(kb2_attach_file_gate(false, true, true), 1);
+        assert_eq!(kb2_attach_file_gate(true, false, false), 1);
+        assert_eq!(kb2_attach_file_gate(true, false, true), 1);
+        assert_eq!(kb2_attach_file_gate(true, true, false), 1);
+        assert_eq!(kb2_attach_file_gate(true, true, true), 0);
+    }
+}

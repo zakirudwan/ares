@@ -577,3 +577,249 @@ int cvLiveFeedPlan({
   replyNonempty: replyNonempty,
   runningToolGuarded: runningToolGuarded,
 );
+
+/// Dart gate `PrefillDrop`: 1 when the original condition holds, else 0.
+int cv2PrefillDrop({required bool mounted, required bool writerSame}) => RustLib
+    .instance
+    .api
+    .crateApiChatViewCv2PrefillDrop(mounted: mounted, writerSame: writerSame);
+
+/// Dart gate `ContinueDraftGate`: 1 when the original condition holds, else 0.
+int cv2ContinueDraftGate({required bool isNew, required bool itemsEmpty}) =>
+    RustLib.instance.api.crateApiChatViewCv2ContinueDraftGate(
+      isNew: isNew,
+      itemsEmpty: itemsEmpty,
+    );
+
+/// Dart gate `PasteCommit`: 1 when the original condition holds, else 0.
+int cv2PasteCommit({
+  required bool pastePresent,
+  required bool hydrating,
+  required bool containsPaste,
+}) => RustLib.instance.api.crateApiChatViewCv2PasteCommit(
+  pastePresent: pastePresent,
+  hydrating: hydrating,
+  containsPaste: containsPaste,
+);
+
+/// Dart gate `VoicePauseClear`: 1 when the original condition holds, else 0.
+int cv2VoicePauseClear({
+  required bool bound,
+  required bool listening,
+  required bool paused,
+  required bool textTrimEmpty,
+}) => RustLib.instance.api.crateApiChatViewCv2VoicePauseClear(
+  bound: bound,
+  listening: listening,
+  paused: paused,
+  textTrimEmpty: textTrimEmpty,
+);
+
+/// Dart gate `DraftEditDrop`: 1 when the original condition holds, else 0.
+int cv2DraftEditDrop({required bool hydrating, required bool ownerCurrent}) =>
+    RustLib.instance.api.crateApiChatViewCv2DraftEditDrop(
+      hydrating: hydrating,
+      ownerCurrent: ownerCurrent,
+    );
+
+/// Dart gate `SharedIntake`: 1 when the original condition holds, else 0.
+int cv2SharedIntake({
+  required bool sharedPresent,
+  required bool filesNonempty,
+}) => RustLib.instance.api.crateApiChatViewCv2SharedIntake(
+  sharedPresent: sharedPresent,
+  filesNonempty: filesNonempty,
+);
+
+/// Dart gate `ScrollReset`: 1 when the original condition holds, else 0.
+int cv2ScrollReset({required bool hasClients, required bool directionIdle}) =>
+    RustLib.instance.api.crateApiChatViewCv2ScrollReset(
+      hasClients: hasClients,
+      directionIdle: directionIdle,
+    );
+
+/// Dart gate `TickerRefresh`: 1 when the original condition holds, else 0.
+int cv2TickerRefresh({required bool running, required bool mounted}) => RustLib
+    .instance
+    .api
+    .crateApiChatViewCv2TickerRefresh(running: running, mounted: mounted);
+
+/// Dart gate `VoiceModeRefresh`: 1 when the original condition holds, else 0.
+int cv2VoiceModeRefresh({
+  required bool controllerPresent,
+  required bool connected,
+}) => RustLib.instance.api.crateApiChatViewCv2VoiceModeRefresh(
+  controllerPresent: controllerPresent,
+  connected: connected,
+);
+
+/// Dart gate `RunningToolPick`: 1 when the original condition holds, else 0.
+int cv2RunningToolPick({
+  required bool running,
+  required bool nameTrimNonempty,
+}) => RustLib.instance.api.crateApiChatViewCv2RunningToolPick(
+  running: running,
+  nameTrimNonempty: nameTrimNonempty,
+);
+
+/// Dart gate `LiveStopGate`: 1 when the original condition holds, else 0.
+int cv2LiveStopGate({required bool enginePresent, required bool engaged}) =>
+    RustLib.instance.api.crateApiChatViewCv2LiveStopGate(
+      enginePresent: enginePresent,
+      engaged: engaged,
+    );
+
+/// Dart gate `LiveTeardownDrop`: 1 when the original condition holds, else 0.
+int cv2LiveTeardownDrop({
+  required PlatformInt64 teardowns,
+  required PlatformInt64 liveTeardowns,
+  required bool engineSame,
+}) => RustLib.instance.api.crateApiChatViewCv2LiveTeardownDrop(
+  teardowns: teardowns,
+  liveTeardowns: liveTeardowns,
+  engineSame: engineSame,
+);
+
+/// Dart gate `CompanionUnread`: 1 when the original condition holds, else 0.
+int cv2CompanionUnread({required bool leftDuringTurn, required bool running}) =>
+    RustLib.instance.api.crateApiChatViewCv2CompanionUnread(
+      leftDuringTurn: leftDuringTurn,
+      running: running,
+    );
+
+/// Dart gate `ReadAloudStop`: 1 when the original condition holds, else 0.
+int cv2ReadAloudStop({
+  required bool readingPresent,
+  required bool keyPresent,
+}) => RustLib.instance.api.crateApiChatViewCv2ReadAloudStop(
+  readingPresent: readingPresent,
+  keyPresent: keyPresent,
+);
+
+/// Dart gate `SharedToastJoin`: 1 when the original condition holds, else 0.
+int cv2SharedToastJoin({
+  required bool mounted,
+  required PlatformInt64 errorCount,
+}) => RustLib.instance.api.crateApiChatViewCv2SharedToastJoin(
+  mounted: mounted,
+  errorCount: errorCount,
+);
+
+/// Dart gate `AttachChoiceDrop`: 1 when the original condition holds, else 0.
+int cv2AttachChoiceDrop({required bool choicePresent, required bool mounted}) =>
+    RustLib.instance.api.crateApiChatViewCv2AttachChoiceDrop(
+      choicePresent: choicePresent,
+      mounted: mounted,
+    );
+
+/// Dart gate `ImageSlotsRecheck`: 1 when the original condition holds, else 0.
+int cv2ImageSlotsRecheck({
+  required PlatformInt64 slotsLeft,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiChatViewCv2ImageSlotsRecheck(
+  slotsLeft: slotsLeft,
+  mounted: mounted,
+);
+
+/// Dart gate `FileSlotsRecheck`: 1 when the original condition holds, else 0.
+int cv2FileSlotsRecheck({
+  required PlatformInt64 slotsLeft,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiChatViewCv2FileSlotsRecheck(
+  slotsLeft: slotsLeft,
+  mounted: mounted,
+);
+
+/// Dart gate `AttachToastFirst`: 1 when the original condition holds, else 0.
+int cv2AttachToastFirst({
+  required PlatformInt64 errorCount,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiChatViewCv2AttachToastFirst(
+  errorCount: errorCount,
+  mounted: mounted,
+);
+
+/// Dart gate `CommandDraftStale`: 1 when the original condition holds, else 0.
+int cv2CommandDraftStale({
+  required bool mounted,
+  required bool trimEqualsText,
+}) => RustLib.instance.api.crateApiChatViewCv2CommandDraftStale(
+  mounted: mounted,
+  trimEqualsText: trimEqualsText,
+);
+
+/// Dart gate `ProviderSheetGate`: 1 when the original condition holds, else 0.
+int cv2ProviderSheetGate({
+  required bool providerPresent,
+  required bool providerNonempty,
+}) => RustLib.instance.api.crateApiChatViewCv2ProviderSheetGate(
+  providerPresent: providerPresent,
+  providerNonempty: providerNonempty,
+);
+
+/// Dart gate `EditFailedGate`: 1 when the original condition holds, else 0.
+int cv2EditFailedGate({
+  required bool textPresent,
+  required bool trimNonempty,
+}) => RustLib.instance.api.crateApiChatViewCv2EditFailedGate(
+  textPresent: textPresent,
+  trimNonempty: trimNonempty,
+);
+
+/// Dart gate `QueueDraftOwnerSilent`: 1 when the original condition holds, else 0.
+int cv2QueueDraftOwnerSilent({
+  required bool mounted,
+  required bool ownerSame,
+}) => RustLib.instance.api.crateApiChatViewCv2QueueDraftOwnerSilent(
+  mounted: mounted,
+  ownerSame: ownerSame,
+);
+
+/// Dart gate `QueueDraftPrepareDrop`: 1 when the original condition holds, else 0.
+int cv2QueueDraftPrepareDrop({
+  required bool mounted,
+  required bool ownerSame,
+  required PlatformInt64 slotsLeft,
+}) => RustLib.instance.api.crateApiChatViewCv2QueueDraftPrepareDrop(
+  mounted: mounted,
+  ownerSame: ownerSame,
+  slotsLeft: slotsLeft,
+);
+
+/// Dart gate `DropStagedSlots`: 1 when the original condition holds, else 0.
+int cv2DropStagedSlots({
+  required bool staged,
+  required PlatformInt64 slotsLeft,
+}) => RustLib.instance.api.crateApiChatViewCv2DropStagedSlots(
+  staged: staged,
+  slotsLeft: slotsLeft,
+);
+
+/// Dart gate `RetryKeepsTyping`: 1 when the original condition holds, else 0.
+int cv2RetryKeepsTyping({
+  required bool textPresent,
+  required bool inputTrimEmpty,
+  required PlatformInt64 draftCount,
+}) => RustLib.instance.api.crateApiChatViewCv2RetryKeepsTyping(
+  textPresent: textPresent,
+  inputTrimEmpty: inputTrimEmpty,
+  draftCount: draftCount,
+);
+
+/// Dart gate `EditLocalDrop`: 1 when the original condition holds, else 0.
+int cv2EditLocalDrop({required bool textEmpty, required bool equalsTrimmed}) =>
+    RustLib.instance.api.crateApiChatViewCv2EditLocalDrop(
+      textEmpty: textEmpty,
+      equalsTrimmed: equalsTrimmed,
+    );
+
+/// Dart gate `OlderAutoLoad`: 1 when the original condition holds, else 0.
+int cv2OlderAutoLoad({
+  required PlatformInt64 older,
+  required bool hasOlder,
+  required bool loadingOlder,
+}) => RustLib.instance.api.crateApiChatViewCv2OlderAutoLoad(
+  older: older,
+  hasOlder: hasOlder,
+  loadingOlder: loadingOlder,
+);

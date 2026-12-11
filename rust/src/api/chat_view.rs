@@ -1110,3 +1110,361 @@ mod tests {
         }
     }
 }
+
+// ---- cv2 batch (331): flag/code/count only, decline -1 via Dart validation ----
+/// Dart gate `PrefillDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_prefill_drop(mounted: bool, writer_same: bool) -> i32 {
+    if !mounted || !writer_same {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ContinueDraftGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_continue_draft_gate(is_new: bool, items_empty: bool) -> i32 {
+    if !is_new || !items_empty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `PasteCommit`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_paste_commit(paste_present: bool, hydrating: bool, contains_paste: bool) -> i32 {
+    if paste_present && !hydrating && contains_paste {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `VoicePauseClear`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_voice_pause_clear(
+    bound: bool,
+    listening: bool,
+    paused: bool,
+    text_trim_empty: bool,
+) -> i32 {
+    if bound && !listening && paused && text_trim_empty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `DraftEditDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_draft_edit_drop(hydrating: bool, owner_current: bool) -> i32 {
+    if hydrating || !owner_current {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `SharedIntake`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_shared_intake(shared_present: bool, files_nonempty: bool) -> i32 {
+    if shared_present && files_nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ScrollReset`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_scroll_reset(has_clients: bool, direction_idle: bool) -> i32 {
+    if has_clients && !direction_idle {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `TickerRefresh`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_ticker_refresh(running: bool, mounted: bool) -> i32 {
+    if running && mounted {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `VoiceModeRefresh`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_voice_mode_refresh(controller_present: bool, connected: bool) -> i32 {
+    if controller_present || connected {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `RunningToolPick`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_running_tool_pick(running: bool, name_trim_nonempty: bool) -> i32 {
+    if running && name_trim_nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `LiveStopGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_live_stop_gate(engine_present: bool, engaged: bool) -> i32 {
+    if !engine_present || !engaged {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `LiveTeardownDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_live_teardown_drop(teardowns: i64, live_teardowns: i64, engine_same: bool) -> i32 {
+    if teardowns != live_teardowns || !engine_same {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `CompanionUnread`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_companion_unread(left_during_turn: bool, running: bool) -> i32 {
+    if left_during_turn && !running {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ReadAloudStop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_read_aloud_stop(reading_present: bool, key_present: bool) -> i32 {
+    if reading_present && !key_present {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `SharedToastJoin`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_shared_toast_join(mounted: bool, error_count: i64) -> i32 {
+    if mounted && error_count > 0 {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `AttachChoiceDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_attach_choice_drop(choice_present: bool, mounted: bool) -> i32 {
+    if !choice_present || !mounted {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ImageSlotsRecheck`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_image_slots_recheck(slots_left: i64, mounted: bool) -> i32 {
+    if slots_left <= 0 || !mounted {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `FileSlotsRecheck`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_file_slots_recheck(slots_left: i64, mounted: bool) -> i32 {
+    if slots_left <= 0 || !mounted {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `AttachToastFirst`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_attach_toast_first(error_count: i64, mounted: bool) -> i32 {
+    if error_count > 0 && mounted {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `CommandDraftStale`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_command_draft_stale(mounted: bool, trim_equals_text: bool) -> i32 {
+    if !mounted || !trim_equals_text {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ProviderSheetGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_provider_sheet_gate(provider_present: bool, provider_nonempty: bool) -> i32 {
+    if !provider_present || !provider_nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `EditFailedGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_edit_failed_gate(text_present: bool, trim_nonempty: bool) -> i32 {
+    if !text_present || !trim_nonempty {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `QueueDraftOwnerSilent`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_queue_draft_owner_silent(mounted: bool, owner_same: bool) -> i32 {
+    if !mounted || !owner_same {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `QueueDraftPrepareDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_queue_draft_prepare_drop(mounted: bool, owner_same: bool, slots_left: i64) -> i32 {
+    if !mounted || !owner_same || slots_left <= 0 {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `DropStagedSlots`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_drop_staged_slots(staged: bool, slots_left: i64) -> i32 {
+    if !staged && slots_left <= 0 {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `RetryKeepsTyping`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_retry_keeps_typing(text_present: bool, input_trim_empty: bool, draft_count: i64) -> i32 {
+    if text_present && input_trim_empty && draft_count == 0 {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `EditLocalDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_edit_local_drop(text_empty: bool, equals_trimmed: bool) -> i32 {
+    if text_empty || equals_trimmed {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `OlderAutoLoad`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv2_older_auto_load(older: i64, has_older: bool, loading_older: bool) -> i32 {
+    if older == 1 && has_older && !loading_older {
+        1
+    } else {
+        0
+    }
+}
+#[cfg(test)]
+mod cv2_batch_tests {
+    use super::*;
+    #[test]
+    fn cv2_gates_match_dart_truth_tables() {
+        assert_eq!(cv2_prefill_drop(false, false), 1);
+        assert_eq!(cv2_prefill_drop(false, true), 1);
+        assert_eq!(cv2_prefill_drop(true, false), 1);
+        assert_eq!(cv2_prefill_drop(true, true), 0);
+        assert_eq!(cv2_continue_draft_gate(false, false), 1);
+        assert_eq!(cv2_continue_draft_gate(false, true), 1);
+        assert_eq!(cv2_continue_draft_gate(true, false), 1);
+        assert_eq!(cv2_continue_draft_gate(true, true), 0);
+        assert_eq!(cv2_paste_commit(false, false, false), 0);
+        assert_eq!(cv2_paste_commit(false, false, true), 0);
+        assert_eq!(cv2_paste_commit(false, true, false), 0);
+        assert_eq!(cv2_paste_commit(false, true, true), 0);
+        assert_eq!(cv2_paste_commit(true, false, false), 0);
+        assert_eq!(cv2_paste_commit(true, false, true), 1);
+        assert_eq!(cv2_paste_commit(true, true, false), 0);
+        assert_eq!(cv2_paste_commit(true, true, true), 0);
+        assert_eq!(cv2_voice_pause_clear(false, false, false, false), 0);
+        assert_eq!(cv2_voice_pause_clear(false, false, false, true), 0);
+        assert_eq!(cv2_voice_pause_clear(false, false, true, false), 0);
+        assert_eq!(cv2_voice_pause_clear(false, false, true, true), 0);
+        assert_eq!(cv2_voice_pause_clear(false, true, false, false), 0);
+        assert_eq!(cv2_voice_pause_clear(false, true, false, true), 0);
+        assert_eq!(cv2_voice_pause_clear(false, true, true, false), 0);
+        assert_eq!(cv2_voice_pause_clear(false, true, true, true), 0);
+        assert_eq!(cv2_voice_pause_clear(true, false, false, false), 0);
+        assert_eq!(cv2_voice_pause_clear(true, false, false, true), 0);
+        assert_eq!(cv2_voice_pause_clear(true, false, true, false), 0);
+        assert_eq!(cv2_voice_pause_clear(true, false, true, true), 1);
+        assert_eq!(cv2_voice_pause_clear(true, true, false, false), 0);
+        assert_eq!(cv2_voice_pause_clear(true, true, false, true), 0);
+        assert_eq!(cv2_voice_pause_clear(true, true, true, false), 0);
+        assert_eq!(cv2_voice_pause_clear(true, true, true, true), 0);
+        assert_eq!(cv2_draft_edit_drop(false, false), 1);
+        assert_eq!(cv2_draft_edit_drop(false, true), 0);
+        assert_eq!(cv2_draft_edit_drop(true, false), 1);
+        assert_eq!(cv2_draft_edit_drop(true, true), 1);
+        assert_eq!(cv2_shared_intake(false, false), 0);
+        assert_eq!(cv2_shared_intake(false, true), 0);
+        assert_eq!(cv2_shared_intake(true, false), 0);
+        assert_eq!(cv2_shared_intake(true, true), 1);
+        assert_eq!(cv2_scroll_reset(false, false), 0);
+        assert_eq!(cv2_scroll_reset(false, true), 0);
+        assert_eq!(cv2_scroll_reset(true, false), 1);
+        assert_eq!(cv2_scroll_reset(true, true), 0);
+        assert_eq!(cv2_ticker_refresh(false, false), 0);
+        assert_eq!(cv2_ticker_refresh(false, true), 0);
+        assert_eq!(cv2_ticker_refresh(true, false), 0);
+        assert_eq!(cv2_ticker_refresh(true, true), 1);
+        assert_eq!(cv2_voice_mode_refresh(false, false), 0);
+        assert_eq!(cv2_voice_mode_refresh(false, true), 1);
+        assert_eq!(cv2_voice_mode_refresh(true, false), 1);
+        assert_eq!(cv2_voice_mode_refresh(true, true), 1);
+        assert_eq!(cv2_running_tool_pick(false, false), 0);
+        assert_eq!(cv2_running_tool_pick(false, true), 0);
+        assert_eq!(cv2_running_tool_pick(true, false), 0);
+        assert_eq!(cv2_running_tool_pick(true, true), 1);
+        assert_eq!(cv2_live_stop_gate(false, false), 1);
+        assert_eq!(cv2_live_stop_gate(false, true), 1);
+        assert_eq!(cv2_live_stop_gate(true, false), 1);
+        assert_eq!(cv2_live_stop_gate(true, true), 0);
+        assert_eq!(cv2_companion_unread(false, false), 0);
+        assert_eq!(cv2_companion_unread(false, true), 0);
+        assert_eq!(cv2_companion_unread(true, false), 1);
+        assert_eq!(cv2_companion_unread(true, true), 0);
+        assert_eq!(cv2_read_aloud_stop(false, false), 0);
+        assert_eq!(cv2_read_aloud_stop(false, true), 0);
+        assert_eq!(cv2_read_aloud_stop(true, false), 1);
+        assert_eq!(cv2_read_aloud_stop(true, true), 0);
+        assert_eq!(cv2_attach_choice_drop(false, false), 1);
+        assert_eq!(cv2_attach_choice_drop(false, true), 1);
+        assert_eq!(cv2_attach_choice_drop(true, false), 1);
+        assert_eq!(cv2_attach_choice_drop(true, true), 0);
+        assert_eq!(cv2_command_draft_stale(false, false), 1);
+        assert_eq!(cv2_command_draft_stale(false, true), 1);
+        assert_eq!(cv2_command_draft_stale(true, false), 1);
+        assert_eq!(cv2_command_draft_stale(true, true), 0);
+        assert_eq!(cv2_provider_sheet_gate(false, false), 1);
+        assert_eq!(cv2_provider_sheet_gate(false, true), 1);
+        assert_eq!(cv2_provider_sheet_gate(true, false), 1);
+        assert_eq!(cv2_provider_sheet_gate(true, true), 0);
+        assert_eq!(cv2_edit_failed_gate(false, false), 1);
+        assert_eq!(cv2_edit_failed_gate(false, true), 1);
+        assert_eq!(cv2_edit_failed_gate(true, false), 1);
+        assert_eq!(cv2_edit_failed_gate(true, true), 0);
+        assert_eq!(cv2_queue_draft_owner_silent(false, false), 1);
+        assert_eq!(cv2_queue_draft_owner_silent(false, true), 1);
+        assert_eq!(cv2_queue_draft_owner_silent(true, false), 1);
+        assert_eq!(cv2_queue_draft_owner_silent(true, true), 0);
+        assert_eq!(cv2_edit_local_drop(false, false), 0);
+        assert_eq!(cv2_edit_local_drop(false, true), 1);
+        assert_eq!(cv2_edit_local_drop(true, false), 1);
+        assert_eq!(cv2_edit_local_drop(true, true), 1);
+    }
+}

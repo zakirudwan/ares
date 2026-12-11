@@ -24,6 +24,51 @@ void _noteRustTranscriptFailure() {
   }
 }
 
+bool _cdiNativeFailed = false;
+void _cdiNoteFailure(Object error) {
+  if (_cdiNativeFailed) return;
+  _cdiNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _cdiNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _cdiNativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _cdiPlan(Object Function() call, int Function() fallback, int max) {
+  if (_cdiNativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _cdiNoteFailure(e);
+    return fallback();
+  }
+}
+
+/// Batch keep plan: length validated against the Dart list before use;
+/// decline/mismatch/native failure runs the verbatim Dart fallback lazily.
+List<bool> _cdiKeepPlan(
+  List<bool> Function() call,
+  List<bool> Function() fallback,
+  int expectedLength,
+) {
+  if (_cdiNativeFailed) return fallback();
+  try {
+    final v = call();
+    return v.length == expectedLength ? v : fallback();
+  } catch (e) {
+    _cdiNoteFailure(e);
+    return fallback();
+  }
+}
+
 /// UI provenance only. These sections never enter history, wire payloads or WAL.
 enum ChatDisplaySource { canonical, received, auxiliary }
 
@@ -92,13 +137,31 @@ List<ChatDisplaySection> buildNormalChatDisplaySections({
     ChatDisplaySection(
       source: ChatDisplaySource.auxiliary,
       items: [
-        if (!conversationOnly && subagentActivities.isNotEmpty)
+        if (_cdiPlan(
+              () => rust_transcript.cdiAuxSubagentsGate(
+                conversationOnly: conversationOnly,
+                subagentCount: subagentActivities.length,
+              ),
+              () =>
+                  (!conversationOnly && subagentActivities.isNotEmpty) ? 1 : 0,
+              1,
+            ) ==
+            1)
           List<GatewaySubagentActivity>.unmodifiable(subagentActivities),
         if (!conversationOnly) ...notices,
       ],
     ),
   ])
-    if (section.items.isNotEmpty) section,
+    if (_cdiPlan(
+          () => rust_transcript.cdiSectionKeep(
+            itemCount: section.items.length,
+            conversationOnly: conversationOnly,
+          ),
+          () => (section.items.isNotEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1)
+      section,
 ]);
 
 Map<Object, ReceivedScopeOutcome> _receivedOutcomeAnchors(
@@ -260,7 +323,15 @@ List<dynamic> buildChatDisplayItems({
     );
     storedResults[message] = result;
     final id = message['tool_call_id'] ?? message['toolCallId'];
-    if (id is String && id.isNotEmpty) {
+    if (_cdiPlan(
+          () => rust_transcript.cdiStoredIdGate(
+            isString: id is String,
+            nonempty: id is String && id.isNotEmpty,
+          ),
+          () => (id is String && id.isNotEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1) {
       bool replace;
       try {
         replace = rust_transcript.transcriptStoredResultReplace(
@@ -301,8 +372,28 @@ List<dynamic> buildChatDisplayItems({
     String? prompt;
     for (final row in messages) {
       final scope = scopeFor(row);
-      if (row['role'] == 'user') pendingTools = [];
-      if (row['role'] == 'tool') pendingTools.add(scope);
+      if (_cdiPlan(
+            () => rust_transcript.cdiQuietUserGate(
+              isUser: row['role'] == 'user',
+              isTool: row['role'] == 'tool',
+            ),
+            () => (row['role'] == 'user') ? 1 : 0,
+            1,
+          ) ==
+          1) {
+        pendingTools = [];
+      }
+      if (_cdiPlan(
+            () => rust_transcript.cdiQuietToolGate(
+              isTool: row['role'] == 'tool',
+              isUser: row['role'] == 'user',
+            ),
+            () => (row['role'] == 'tool') ? 1 : 0,
+            1,
+          ) ==
+          1) {
+        pendingTools.add(scope);
+      }
       final selected = buildConversationDisplayItems(
         messages: [row],
         timeline: timeline,
@@ -315,7 +406,17 @@ List<dynamic> buildChatDisplayItems({
       } else {
         // A received sibling final cannot lend authority to this scope.
         quietDeliveryScopes.add(scope);
-        if (!received) quietDeliveryScopes.addAll(pendingTools);
+        if (_cdiPlan(
+              () => rust_transcript.cdiQuietReceivedScope(
+                received: received,
+                pendingCount: pendingTools.length,
+              ),
+              () => (!received) ? 1 : 0,
+              1,
+            ) ==
+            1) {
+          quietDeliveryScopes.addAll(pendingTools);
+        }
         pendingTools = [];
       }
       quietRows[scope] = {
@@ -326,7 +427,17 @@ List<dynamic> buildChatDisplayItems({
   }
   var turn = 0;
   for (final message in messages) {
-    if (message['role'] == 'user') turn++;
+    if (_cdiPlan(
+          () => rust_transcript.cdiTurnCountGate(
+            isUser: message['role'] == 'user',
+            turn: turn,
+          ),
+          () => (message['role'] == 'user') ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      turn++;
+    }
     final scope = scopeFor(message);
     scopeTurns[scope] = turn;
     scopeRows[scope] = message;
@@ -368,35 +479,36 @@ List<dynamic> buildChatDisplayItems({
       .where((r) => r.kind == ChatTimelineKind.tool)
       .map((r) => r.activity!)
       .toList();
-  try {
-    final plan = rust_transcript.transcriptLiveToolKeepPlan(
-      queueJson: jsonEncode([
+  final liveKeep = _cdiKeepPlan(
+    () => rust_transcript.cdiLiveToolKeepPlan(
+      identityMatch: [
         for (final a in toolQueue)
-          {'identity': a.identity, 'tool_id': a.toolId},
-      ]),
-      liveJson: jsonEncode([
-        for (final a in liveTools) {'identity': a.identity, 'tool_id': a.toolId},
-      ]),
-    );
-    if (plan == null) throw StateError('keep plan unavailable');
-    final keep = (jsonDecode(plan) as List).cast<int>().toSet();
-    final kept = [
-      for (var i = 0; i < toolQueue.length; i++)
-        if (keep.contains(i)) toolQueue[i],
-    ];
-    toolQueue
-      ..clear()
-      ..addAll(kept);
-  } catch (_) {
-    _noteRustTranscriptFailure();
-    toolQueue.removeWhere(
-      (activity) => liveTools.any(
-        (live) =>
-            live.identity == activity.identity ||
-            live.toolId != null && live.toolId == activity.toolId,
-      ),
-    );
-  }
+          liveTools.any((live) => live.identity == a.identity),
+      ],
+      toolIdMatch: [
+        for (final a in toolQueue)
+          liveTools.any(
+            (live) => live.toolId != null && live.toolId == a.toolId,
+          ),
+      ],
+    ),
+    () => [
+      for (final activity in toolQueue)
+        !liveTools.any(
+          (live) =>
+              live.identity == activity.identity ||
+              live.toolId != null && live.toolId == activity.toolId,
+        ),
+    ],
+    toolQueue.length,
+  );
+  final keptTools = [
+    for (var i = 0; i < toolQueue.length; i++)
+      if (liveKeep[i]) toolQueue[i],
+  ];
+  toolQueue
+    ..clear()
+    ..addAll(keptTools);
   final displayItems = <dynamic>[];
   final currentGroup = <GatewayToolActivity>[];
   final currentAttachments = <ChatAttachmentItem>[];
@@ -424,9 +536,22 @@ List<dynamic> buildChatDisplayItems({
     Object? scope,
     GatewayToolActivity? activity,
   }) {
-    if (activity?.hasFailedDelivery == true ||
-        suppressedDeliveryIds.contains(activity?.toolId) ||
-        storedResultsById[activity?.toolId]?.isFailure == true) {
+    if (_cdiPlan(
+          () => rust_transcript.cdiAddAttachmentsDrop(
+            failedDelivery: activity?.hasFailedDelivery == true,
+            suppressed: suppressedDeliveryIds.contains(activity?.toolId),
+            storedFailure:
+                storedResultsById[activity?.toolId]?.isFailure == true,
+          ),
+          () =>
+              (activity?.hasFailedDelivery == true ||
+                  suppressedDeliveryIds.contains(activity?.toolId) ||
+                  storedResultsById[activity?.toolId]?.isFailure == true)
+              ? 1
+              : 0,
+          1,
+        ) ==
+        1) {
       return;
     }
     for (final ref in refs) {
@@ -444,8 +569,20 @@ List<dynamic> buildChatDisplayItems({
   for (final msg in messages) {
     final rawRole = (msg['role'] as String?) ?? 'assistant';
     final role = rawRole == 'agent' ? 'assistant' : rawRole;
-    if ((role == 'user' || role == 'assistant') &&
-        BackgroundReport.fromMessage(msg) != null) {
+    if (_cdiPlan(
+          () => rust_transcript.cdiReportRowGate(
+            isUser: role == 'user',
+            isAssistant: role == 'assistant',
+            hasReport: BackgroundReport.fromMessage(msg) != null,
+          ),
+          () =>
+              ((role == 'user' || role == 'assistant') &&
+                  BackgroundReport.fromMessage(msg) != null)
+              ? 1
+              : 0,
+          1,
+        ) ==
+        1) {
       // Reports may consist entirely of tool-looking output. Preserve the raw
       // row before the ordinary bubble/tool text filters can discard it.
       flushToolGroup();
@@ -458,22 +595,28 @@ List<dynamic> buildChatDisplayItems({
       role == 'assistant' ? {...msg, 'content': publicDeliveryText(msg)} : msg,
     )) {
       final callId = msg['tool_call_id'] ?? msg['toolCallId'];
-      int match;
-      try {
-        match =
-            rust_transcript.transcriptToolMatchPlan(
-              callIdJson: jsonEncode(callId),
-              queueToolIdsJson: jsonEncode([
-                for (final a in toolQueue) a.toolId,
-              ]),
-            ) ??
-            (throw StateError('match plan unavailable'));
-      } catch (_) {
-        _noteRustTranscriptFailure();
-        match = callId == null || callId == ''
-            ? (toolQueue.isEmpty ? -1 : 0)
-            : toolQueue.indexWhere((activity) => activity.toolId == callId);
-      }
+      // Positional fallback only for a null/empty call id (quirk); a real
+      // id matches by equality in Dart, Rust picks the index (idx + 1, so
+      // 0 = no match and -1 stays the decline sentinel).
+      final matchCode = _cdiPlan(
+        () => rust_transcript.cdiToolMatchPlan(
+          positional: callId == null || callId == '',
+          queueCount: toolQueue.length,
+          toolIdEquals: [
+            for (final a in toolQueue)
+              callId != null && callId != '' && a.toolId == callId,
+          ],
+        ),
+        () =>
+            (callId == null || callId == ''
+                ? (toolQueue.isEmpty ? -1 : 0)
+                : toolQueue.indexWhere(
+                    (activity) => activity.toolId == callId,
+                  )) +
+            1,
+        toolQueue.length,
+      );
+      final match = matchCode - 1;
       final activity = match >= 0 ? toolQueue.removeAt(match) : null;
       if (!isPublicDeliveryMessage(msg)) continue;
       if (activity != null) {
@@ -520,15 +663,43 @@ List<dynamic> buildChatDisplayItems({
       }
       continue;
     }
-    if (role != 'user' && role != 'assistant') continue;
+    if (_cdiPlan(
+          () => rust_transcript.cdiRoleDrop(
+            isUser: role == 'user',
+            isAssistant: role == 'assistant',
+          ),
+          () => (role != 'user' && role != 'assistant') ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      continue;
+    }
     if (!isPublicDeliveryMessage(msg)) continue;
 
     final scope = scopeFor(msg);
-    if (liveScopes.contains(scope) && !anchoredRuns.containsKey(scope)) {
+    if (_cdiPlan(
+          () => rust_transcript.cdiLiveScopeDrop(
+            liveScope: liveScopes.contains(scope),
+            anchored: anchoredRuns.containsKey(scope),
+          ),
+          () => (liveScopes.contains(scope) && !anchoredRuns.containsKey(scope))
+              ? 1
+              : 0,
+          1,
+        ) ==
+        1) {
       continue;
     }
     final runs = anchoredRuns[scope] ?? const <ChatTimelineRun>[];
-    if (role == 'assistant' && liveScopes.contains(scope)) {
+    if (_cdiPlan(
+          () => rust_transcript.cdiAnchoredAssistantGate(
+            isAssistant: role == 'assistant',
+            liveScope: liveScopes.contains(scope),
+          ),
+          () => (role == 'assistant' && liveScopes.contains(scope)) ? 1 : 0,
+          1,
+        ) ==
+        1) {
       // Anchored runs share turn chronology, but each message owns its footer.
       final lastTextRunByScope = <Object, String>{
         for (final run in runs)
@@ -584,10 +755,32 @@ List<dynamic> buildChatDisplayItems({
     );
     final reasoning = msg['_gateway_reasoning']?.toString() ?? '';
     final hasReasoning =
-        role == 'assistant' &&
-        !msg.containsKey('display_content') &&
-        reasoning.trim().isNotEmpty;
-    if (content.isEmpty && !hasReasoning) continue;
+        _cdiPlan(
+          () => rust_transcript.cdiHasReasoningGate(
+            isAssistant: role == 'assistant',
+            hasDisplayContent: msg.containsKey('display_content'),
+            reasoningTrimNonempty: reasoning.trim().isNotEmpty,
+          ),
+          () =>
+              (role == 'assistant' &&
+                  !msg.containsKey('display_content') &&
+                  reasoning.trim().isNotEmpty)
+              ? 1
+              : 0,
+          1,
+        ) ==
+        1;
+    if (_cdiPlan(
+          () => rust_transcript.cdiEmptyRowDrop(
+            contentEmpty: content.isEmpty,
+            hasReasoning: hasReasoning,
+          ),
+          () => (content.isEmpty && !hasReasoning) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      continue;
+    }
 
     flushToolGroup();
 
@@ -651,14 +844,36 @@ List<dynamic> buildChatDisplayItems({
   // hints; never reinterpret hidden physical content or cross saved/received.
   if (conversationOnly) {
     final emittedScopes = <Object>{};
-    final quietItems = <dynamic>[
+    // emittedScopes.add exactly once per item, guarded as HEAD (Map branch
+    // with a quiet row only); the fallback reads the flag, so a native
+    // throw cannot poison it with a re-add.
+    final emittedAddedFlags = <bool>[
       for (final item in displayItems)
+        item is Map<String, dynamic> &&
+            quietRows.containsKey(item['_quiet_projection_scope']) &&
+            emittedScopes.add(item['_quiet_projection_scope']),
+    ];
+    final quietItems = <dynamic>[
+      for (final (index, item) in displayItems.indexed)
         if (item is ChatAttachmentItem &&
             quietDeliveryScopes.contains(item.scope))
           item
         else if (item is Map<String, dynamic>)
-          if (quietRows.containsKey(item['_quiet_projection_scope']) &&
-              emittedScopes.add(item['_quiet_projection_scope']))
+          if (_cdiPlan(
+                () => rust_transcript.cdiQuietEmittedMapGate(
+                  quietRowPresent: quietRows.containsKey(
+                    item['_quiet_projection_scope'],
+                  ),
+                  emittedAdded: emittedAddedFlags[index],
+                ),
+                () =>
+                    (quietRows.containsKey(item['_quiet_projection_scope']) &&
+                        emittedAddedFlags[index])
+                    ? 1
+                    : 0,
+                1,
+              ) ==
+              1)
             quietRows[item['_quiet_projection_scope']]!,
     ];
     displayItems
@@ -685,54 +900,68 @@ List<dynamic> buildChatDisplayItems({
   final deliveredPaths = <String>{};
   final producerRefs = <String, MediaTagRef>{};
   for (final item in displayItems.whereType<ChatAttachmentItem>()) {
-    if (item.ref.suggestedFilename != null) {
+    if (_cdiPlan(
+          () => rust_transcript.cdiProducerRefGate(
+            filenamePresent: item.ref.suggestedFilename != null,
+            isAttachment: true,
+          ),
+          () => (item.ref.suggestedFilename != null) ? 1 : 0,
+          1,
+        ) ==
+        1) {
       producerRefs.putIfAbsent(item.ref.path, () => item.ref);
     }
   }
-  Set<int>? keepIndexes;
-  try {
-    final plan = rust_transcript.transcriptAttachmentKeepPlan(
-      itemsJson: jsonEncode([
+  // Echo suppression before dedup (quirk): an echoed path never enters
+  // deliveredPaths, so seenBefore only counts earlier non-echoed cards.
+  final seenBeforeFlags = () {
+    final seen = <String>{};
+    return [
+      for (final item in displayItems)
+        item is ChatAttachmentItem &&
+            !echoedPaths.contains(item.ref.path) &&
+            !seen.add(item.ref.path),
+    ];
+  }();
+  final attachmentKeep = _cdiKeepPlan(
+    () => rust_transcript.cdiAttachmentKeepPlan(
+      isAttachment: [
+        for (final item in displayItems) item is ChatAttachmentItem,
+      ],
+      echoed: [
         for (final item in displayItems)
-          item is ChatAttachmentItem
-              ? {'kind': 'attachment', 'path': item.ref.path}
-              : {'kind': 'other'},
-      ]),
-      echoedPathsJson: jsonEncode(echoedPaths.toList()),
-    );
-    if (plan != null) {
-      keepIndexes = (jsonDecode(plan) as List).cast<int>().toSet();
-    }
-  } catch (_) {
-    _noteRustTranscriptFailure();
-  }
+          item is ChatAttachmentItem && echoedPaths.contains(item.ref.path),
+      ],
+      seenBefore: seenBeforeFlags,
+    ),
+    () => [
+      for (final item in displayItems)
+        item is! ChatAttachmentItem ||
+            !echoedPaths.contains(item.ref.path) &&
+                deliveredPaths.add(item.ref.path),
+    ],
+    displayItems.length,
+  );
   return [
     for (var i = 0; i < displayItems.length; i++)
-      if (keepIndexes != null
-          ? keepIndexes.contains(i)
-          : displayItems[i] is! ChatAttachmentItem ||
-                !echoedPaths.contains(
-                      (displayItems[i] as ChatAttachmentItem).ref.path,
-                    ) &&
-                    deliveredPaths.add(
-                      (displayItems[i] as ChatAttachmentItem).ref.path,
-                    ))
+      if (attachmentKeep[i])
         if (displayItems[i] case final item)
-        if (item is Map<String, dynamic> &&
-            (item['role'] == 'assistant' || item['role'] == 'agent') &&
-            isPublicDeliveryMessage(item))
-          {
-            ...item,
-            // Presentation metadata only: the original history/wire rows are
-            // untouched. Keep a producer's image hint when its card yields to
-            // an exact public echo within this saved/received source.
-            if (producerRefs.isNotEmpty)
-              '_delivery_refs': Map<String, MediaTagRef>.unmodifiable({
-                for (final path in echoedPaths)
-                  if (producerRefs.containsKey(path)) path: producerRefs[path]!,
-              }),
-          }
-        else
-          item,
+          if (item is Map<String, dynamic> &&
+              (item['role'] == 'assistant' || item['role'] == 'agent') &&
+              isPublicDeliveryMessage(item))
+            {
+              ...item,
+              // Presentation metadata only: the original history/wire rows are
+              // untouched. Keep a producer's image hint when its card yields to
+              // an exact public echo within this saved/received source.
+              if (producerRefs.isNotEmpty)
+                '_delivery_refs': Map<String, MediaTagRef>.unmodifiable({
+                  for (final path in echoedPaths)
+                    if (producerRefs.containsKey(path))
+                      path: producerRefs[path]!,
+                }),
+            }
+          else
+            item,
   ];
 }

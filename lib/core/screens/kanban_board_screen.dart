@@ -44,6 +44,34 @@ void _noteRustKbFailure() {
   }
 }
 
+bool _kb2NativeFailed = false;
+void _kb2NoteFailure(Object error) {
+  if (_kb2NativeFailed) return;
+  _kb2NativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _kb2NativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _kb2NativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _kb2Plan(Object Function() call, int Function() fallback, int max) {
+  if (_kb2NativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _kb2NoteFailure(e);
+    return fallback();
+  }
+}
+
 /// Native Kanban workspace (`F12`): boards, columns, drag/move transitions,
 /// multi-select bulk actions, dependencies, comments, runs, worker logs, and
 /// orchestration/worker profile settings, scoped to [owner] and [route].
@@ -249,7 +277,15 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         : initialBoard;
     _searchController.addListener(() {
       final next = _searchController.text.trim();
-      if (next != _searchQuery && mounted) {
+      if (_kb2Plan(
+            () => rust_kb.kb2SearchApply(
+              changed: next != _searchQuery,
+              mounted: mounted,
+            ),
+            () => (next != _searchQuery && mounted) ? 1 : 0,
+            1,
+          ) ==
+          1) {
         setState(() => _searchQuery = next);
       }
     });
@@ -278,7 +314,19 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
   @override
   void didUpdateWidget(covariant KanbanBoardScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.owner != widget.owner || oldWidget.route != widget.route) {
+    if (_kb2Plan(
+          () => rust_kb.kb2OwnerRouteChanged(
+            ownerSame: oldWidget.owner == widget.owner,
+            routeSame: oldWidget.route == widget.route,
+          ),
+          () =>
+              (oldWidget.owner != widget.owner ||
+                  oldWidget.route != widget.route)
+              ? 1
+              : 0,
+          1,
+        ) ==
+        1) {
       _pane?.close();
       _pane = null;
       _target = null;
@@ -336,7 +384,18 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
 
   Future<WorkspaceTarget> _bound() async {
     final existing = _target;
-    if (existing != null && existing.isCurrent) return existing;
+    if (_kb2Plan(
+              () => rust_kb.kb2ExistingCurrent(
+                existingPresent: existing != null,
+                isCurrent: existing != null && existing.isCurrent,
+              ),
+              () => (existing != null && existing.isCurrent) ? 1 : 0,
+              1,
+            ) ==
+            1 &&
+        existing != null) {
+      return existing;
+    }
     _pane?.close();
     final pane = _pane = widget.owner.pane();
     final bound = await pane.bind(widget.route);
@@ -365,7 +424,12 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
 
   Future<void> _reload({bool rebindEvents = false, bool silent = false}) async {
     final token = _loadToken = Object();
-    if (!silent && mounted) {
+    if (_kb2Plan(
+          () => rust_kb.kb2SilentLoading(silent: silent, mounted: mounted),
+          () => (!silent && mounted) ? 1 : 0,
+          1,
+        ) ==
+        1) {
       setState(() {
         _loading = true;
         _failure = null;
@@ -414,7 +478,17 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
 
       final liveIds = {for (final t in snap.allTasks) t.id};
       _selectedIds.removeWhere((id) => !liveIds.contains(id));
-      if (_selectedIds.isEmpty) _selectionMode = false;
+      if (_kb2Plan(
+            () => rust_kb.kb2SelectionClearsMode(
+              selectedCount: _selectedIds.length,
+              selectionMode: _selectionMode,
+            ),
+            () => (_selectedIds.isEmpty) ? 1 : 0,
+            1,
+          ) ==
+          1) {
+        _selectionMode = false;
+      }
 
       final resolvedSlug = querySlug ?? boardsRes.current;
       _cursorByBoard.putIfAbsent(resolvedSlug, () => snap.latestEventId);
@@ -434,7 +508,15 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       _followToColumn(snap);
       _maybeFocusInitialCard(snap);
 
-      if (rebindEvents && widget.enableLivePolling) {
+      if (_kb2Plan(
+            () => rust_kb.kb2RebindEvents(
+              rebindEvents: rebindEvents,
+              livePolling: widget.enableLivePolling,
+            ),
+            () => (rebindEvents && widget.enableLivePolling) ? 1 : 0,
+            1,
+          ) ==
+          1) {
         _bindRealtime(target, resolvedSlug, snap.latestEventId);
       }
     } on WorkspaceException catch (e) {
@@ -497,7 +579,16 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     final generation = _realtimeGeneration;
     _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (generation != _realtimeGeneration) return;
-      if (_eventsSub == null && mounted && target.isCurrent) {
+      if (_kb2Plan(
+            () => rust_kb.kb2EventsSubscribeGate(
+              subPresent: _eventsSub != null,
+              mounted: mounted,
+              targetCurrent: target.isCurrent,
+            ),
+            () => (_eventsSub == null && mounted && target.isCurrent) ? 1 : 0,
+            1,
+          ) ==
+          1) {
         unawaited(_reload(silent: true));
       }
     });
@@ -545,7 +636,15 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         await sub?.cancel();
         return;
       }
-      if (sub == null || closed) {
+      if (_kb2Plan(
+            () => rust_kb.kb2EventsClosedGate(
+              subPresent: sub != null,
+              closed: closed,
+            ),
+            () => (sub == null || closed) ? 1 : 0,
+            1,
+          ) ==
+          1) {
         _scheduleRedial(target, slug, generation, queryBoard);
         return;
       }
@@ -588,15 +687,57 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     final seen = _cursorByBoard[slug] ?? 0;
     final fresh = [
       for (final event in frame.events)
-        if (event.id == null || event.id! > seen) event,
+        if (_kb2Plan(
+              () => rust_kb.kb2FreshEventKeep(
+                idPresent: event.id != null,
+                id: event.id ?? 0,
+                seen: seen,
+              ),
+              () => (event.id == null || event.id! > seen) ? 1 : 0,
+              1,
+            ) ==
+            1)
+          event,
     ];
     var cursor = seen;
     for (final event in fresh) {
-      if (event.id != null && event.id! > cursor) cursor = event.id!;
+      if (_kb2Plan(
+            () => rust_kb.kb2CursorAdvanceEvent(
+              idPresent: event.id != null,
+              id: event.id ?? 0,
+              cursor: cursor,
+            ),
+            () => (event.id != null && event.id! > cursor) ? 1 : 0,
+            1,
+          ) ==
+          1) {
+        cursor = event.id!;
+      }
     }
-    if (frame.cursor > cursor) cursor = frame.cursor;
+    if (_kb2Plan(
+          () => rust_kb.kb2CursorAdvanceFrame(
+            frameCursor: frame.cursor,
+            cursor: cursor,
+          ),
+          () => (frame.cursor > cursor) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      cursor = frame.cursor;
+    }
     _cursorByBoard[slug] = cursor;
-    if (fresh.isEmpty) return;
+    if (_kb2Plan(
+          () => rust_kb.kb2FreshEmptyAfterCursor(
+            freshCount: fresh.length,
+            cursor: cursor,
+            seen: seen,
+          ),
+          () => (fresh.isEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return;
+    }
     widget.onLiveEvents?.call(slug, List.unmodifiable(fresh));
     _notifyTerminalEvents(fresh);
     _frameReload?.cancel();
@@ -921,7 +1062,17 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       );
       await _reload(silent: true);
     } catch (e) {
-      if (epoch == _boardEpoch) _toast(_describeError(e));
+      if (_kb2Plan(
+            () => rust_kb.kb2EpochToastGate(
+              epoch: epoch,
+              boardEpoch: _boardEpoch,
+            ),
+            () => (epoch == _boardEpoch) ? 1 : 0,
+            1,
+          ) ==
+          1) {
+        _toast(_describeError(e));
+      }
     }
   }
 
@@ -1075,7 +1226,15 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
           ..addAll(failed);
         if (_selectedIds.isEmpty) _selectionMode = false;
       });
-      if (failed.isEmpty) {
+      if (_kb2Plan(
+            () => rust_kb.kb2BulkDeleteFailedKept(
+              failedCount: failed.length,
+              totalCount: ids.length,
+            ),
+            () => (failed.isEmpty) ? 1 : 0,
+            1,
+          ) ==
+          1) {
         _toast(
           context.sharedL10n.ng_board_deleted(
             _kanbanCardCount(context, ids.length),
@@ -1107,7 +1266,15 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         ..addAll(failed.map((f) => f.id));
       if (_selectedIds.isEmpty) _selectionMode = false;
     });
-    if (failed.isEmpty) {
+    if (_kb2Plan(
+          () => rust_kb.kb2BulkApplyFailedKept(
+            failedCount: failed.length,
+            totalCount: results.length,
+          ),
+          () => (failed.isEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1) {
       _toast(okMessage);
     } else {
       _toast(
@@ -1288,7 +1455,18 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
             } catch (_) {}
           }
           if (!mounted || !target.isCurrent) return;
-          if (created.warning != null && created.warning!.isNotEmpty) {
+          if (_kb2Plan(
+                () => rust_kb.kb2CreatedWarningGate(
+                  warningPresent: created.warning != null,
+                  warningNonempty:
+                      created.warning != null && created.warning!.isNotEmpty,
+                ),
+                () => (created.warning != null && created.warning!.isNotEmpty)
+                    ? 1
+                    : 0,
+                1,
+              ) ==
+              1) {
             _toast(created.warning!);
           } else {
             _toast(context.sharedL10n.ng_board_created(created.task.id));
@@ -1353,7 +1531,17 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     final id = _pendingInitialCardId;
     if (id == null) return;
     final wantedBoard = _pendingInitialBoard;
-    if (wantedBoard != null && _effectiveSlug != wantedBoard) return;
+    if (_kb2Plan(
+          () => rust_kb.kb2FocusBoardGate(
+            wantedPresent: wantedBoard != null,
+            slugSame: wantedBoard != null && _effectiveSlug == wantedBoard,
+          ),
+          () => (wantedBoard != null && _effectiveSlug != wantedBoard) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return;
+    }
     final card = snap.allTasks.where((t) => t.id == id).firstOrNull;
     if (card == null) return; // Not loaded yet; next reload retries.
     _pendingInitialCardId = null;
@@ -2032,7 +2220,15 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: () {
-          if (_selectionMode || _selectedIds.isNotEmpty) {
+          if (_kb2Plan(
+                () => rust_kb.kb2SelectionTapGate(
+                  selectionMode: _selectionMode,
+                  selectedCount: _selectedIds.length,
+                ),
+                () => (_selectionMode || _selectedIds.isNotEmpty) ? 1 : 0,
+                1,
+              ) ==
+              1) {
             setState(() {
               if (selected) {
                 _selectedIds.remove(task.id);
@@ -2159,8 +2355,21 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
                         style: Theme.of(context).textTheme.labelSmall,
                       ),
                     ),
-                  if (task.modelOverride != null &&
-                      task.modelOverride!.isNotEmpty)
+                  if (_kb2Plan(
+                        () => rust_kb.kb2ModelOverrideGate(
+                          overridePresent: task.modelOverride != null,
+                          overrideNonempty:
+                              task.modelOverride != null &&
+                              task.modelOverride!.isNotEmpty,
+                        ),
+                        () =>
+                            (task.modelOverride != null &&
+                                task.modelOverride!.isNotEmpty)
+                            ? 1
+                            : 0,
+                        1,
+                      ) ==
+                      1)
                     Chip(
                       visualDensity: VisualDensity.compact,
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -2436,7 +2645,18 @@ class _BoardSwitcherSheetState extends State<_BoardSwitcherSheet> {
           ],
         ),
       );
-      if (ok == true && pathCtrl.text.trim().isNotEmpty && mounted) {
+      if (_kb2Plan(
+            () => rust_kb.kb2CreateBoardConfirm(
+              ok: ok == true,
+              pathTrimNonempty: pathCtrl.text.trim().isNotEmpty,
+              mounted: mounted,
+            ),
+            () => (ok == true && pathCtrl.text.trim().isNotEmpty && mounted)
+                ? 1
+                : 0,
+            1,
+          ) ==
+          1) {
         await widget.onImportBoard(pathCtrl.text.trim());
         if (mounted) Navigator.pop(context);
       }
@@ -2787,7 +3007,17 @@ class _NewTaskDialogState extends State<_NewTaskDialog> {
 
   Future<void> _submit() async {
     final title = _title.text.trim();
-    if (title.isEmpty || _submitting) return;
+    if (_kb2Plan(
+          () => rust_kb.kb2EstimateDrop(
+            titleEmpty: title.isEmpty,
+            submitting: _submitting,
+          ),
+          () => (title.isEmpty || _submitting) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return;
+    }
     setState(() => _submitting = true);
     try {
       final rawSkills = _skills.text
@@ -3650,7 +3880,17 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
 
   Future<void> _postComment({required bool requeueAfter}) async {
     final text = _commentCtrl.text.trim();
-    if (text.isEmpty) return;
+    if (_kb2Plan(
+          () => rust_kb.kb2CommentSubmitGate(
+            textEmpty: text.isEmpty,
+            requeueAfter: requeueAfter,
+          ),
+          () => (text.isEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return;
+    }
     if (requeueAfter && (!await _confirmRequeue() || !mounted)) return;
     try {
       final target = await widget.boundTarget();
@@ -3765,7 +4005,20 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
     try {
       final picked = await FilePicker.pickFiles(withData: true);
       final file = picked?.files.firstOrNull;
-      if (file == null || file.bytes == null || !mounted) return;
+      if (_kb2Plan(
+                () => rust_kb.kb2AttachFileGate(
+                  filePresent: file != null,
+                  bytesPresent: file != null && file.bytes != null,
+                  mounted: mounted,
+                ),
+                () => (file == null || file.bytes == null || !mounted) ? 1 : 0,
+                1,
+              ) ==
+              1 ||
+          file == null ||
+          file.bytes == null) {
+        return;
+      }
       final target = await widget.boundTarget();
       await target.kanbanUploadAttachment(
         taskId: widget.taskId,
@@ -4099,11 +4352,30 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
               ),
           ],
         ),
-        if (task.blockReason != null && task.blockReason!.isNotEmpty) ...[
+        if (_kb2Plan(
+              () => rust_kb.kb2BlockReasonGate(
+                reasonPresent: task.blockReason != null,
+                reasonNonempty:
+                    task.blockReason != null && task.blockReason!.isNotEmpty,
+              ),
+              () => (task.blockReason != null && task.blockReason!.isNotEmpty)
+                  ? 1
+                  : 0,
+              1,
+            ) ==
+            1) ...[
           const SizedBox(height: 12),
           Text(context.sharedL10n.ng_board_blocked_reason(task.blockReason!)),
         ],
-        if (task.result != null && task.result!.isNotEmpty) ...[
+        if (_kb2Plan(
+              () => rust_kb.kb2ResultGate(
+                resultPresent: task.result != null,
+                resultNonempty: task.result != null && task.result!.isNotEmpty,
+              ),
+              () => (task.result != null && task.result!.isNotEmpty) ? 1 : 0,
+              1,
+            ) ==
+            1) ...[
           const SizedBox(height: 8),
           Text(context.sharedL10n.ng_board_result(task.result!)),
         ],
@@ -4266,7 +4538,18 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
                   [
                     if (run.summary != null && run.summary!.isNotEmpty)
                       run.summary!,
-                    if (run.error != null && run.error!.isNotEmpty)
+                    if (_kb2Plan(
+                          () => rust_kb.kb2RunErrorGate(
+                            errorPresent: run.error != null,
+                            errorNonempty:
+                                run.error != null && run.error!.isNotEmpty,
+                          ),
+                          () => (run.error != null && run.error!.isNotEmpty)
+                              ? 1
+                              : 0,
+                          1,
+                        ) ==
+                        1)
                       context.sharedL10n.ng_board_run_error(run.error!),
                   ].join('\n'),
                 ),

@@ -387,7 +387,7 @@ GitReviewFile? _reviewFile(Object? raw) {
       removed >= 0 &&
       status is String &&
       staged is bool;
-  final shown = rowOk ? _gitStatus(status as String) : null;
+  final shown = rowOk ? _gitStatus(status) : null;
   final gate = _rwPlan(
     () => rust_workspace.wgReviewFileGate(
       isMap: true,

@@ -226,3 +226,235 @@ int kbDetailBodyPlan({required bool loading, required bool detailNull}) =>
       loading: loading,
       detailNull: detailNull,
     );
+
+/// Dart gate `SearchApply`: 1 when the original condition holds, else 0.
+int kb2SearchApply({required bool changed, required bool mounted}) =>
+    RustLib.instance.api.crateApiKanbanBoardScreenKb2SearchApply(
+      changed: changed,
+      mounted: mounted,
+    );
+
+/// Dart gate `OwnerRouteChanged`: 1 when the original condition holds, else 0.
+int kb2OwnerRouteChanged({required bool ownerSame, required bool routeSame}) =>
+    RustLib.instance.api.crateApiKanbanBoardScreenKb2OwnerRouteChanged(
+      ownerSame: ownerSame,
+      routeSame: routeSame,
+    );
+
+/// Dart gate `ExistingCurrent`: 1 when the original condition holds, else 0.
+int kb2ExistingCurrent({
+  required bool existingPresent,
+  required bool isCurrent,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2ExistingCurrent(
+  existingPresent: existingPresent,
+  isCurrent: isCurrent,
+);
+
+/// Dart gate `SilentLoading`: 1 when the original condition holds, else 0.
+int kb2SilentLoading({required bool silent, required bool mounted}) =>
+    RustLib.instance.api.crateApiKanbanBoardScreenKb2SilentLoading(
+      silent: silent,
+      mounted: mounted,
+    );
+
+/// Dart gate `RebindEvents`: 1 when the original condition holds, else 0.
+int kb2RebindEvents({required bool rebindEvents, required bool livePolling}) =>
+    RustLib.instance.api.crateApiKanbanBoardScreenKb2RebindEvents(
+      rebindEvents: rebindEvents,
+      livePolling: livePolling,
+    );
+
+/// Dart gate `EventsSubscribeGate`: 1 when the original condition holds, else 0.
+int kb2EventsSubscribeGate({
+  required bool subPresent,
+  required bool mounted,
+  required bool targetCurrent,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2EventsSubscribeGate(
+  subPresent: subPresent,
+  mounted: mounted,
+  targetCurrent: targetCurrent,
+);
+
+/// Dart gate `EventsClosedGate`: 1 when the original condition holds, else 0.
+int kb2EventsClosedGate({required bool subPresent, required bool closed}) =>
+    RustLib.instance.api.crateApiKanbanBoardScreenKb2EventsClosedGate(
+      subPresent: subPresent,
+      closed: closed,
+    );
+
+/// Dart gate `FreshEventKeep`: 1 when the original condition holds, else 0.
+int kb2FreshEventKeep({
+  required bool idPresent,
+  required PlatformInt64 id,
+  required PlatformInt64 seen,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2FreshEventKeep(
+  idPresent: idPresent,
+  id: id,
+  seen: seen,
+);
+
+/// Dart gate `CursorAdvanceEvent`: 1 when the original condition holds, else 0.
+int kb2CursorAdvanceEvent({
+  required bool idPresent,
+  required PlatformInt64 id,
+  required PlatformInt64 cursor,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2CursorAdvanceEvent(
+  idPresent: idPresent,
+  id: id,
+  cursor: cursor,
+);
+
+/// Dart gate `CursorAdvanceFrame`: 1 when the original condition holds, else 0.
+int kb2CursorAdvanceFrame({
+  required PlatformInt64 frameCursor,
+  required PlatformInt64 cursor,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2CursorAdvanceFrame(
+  frameCursor: frameCursor,
+  cursor: cursor,
+);
+
+/// Dart gate `FreshEmptyAfterCursor`: 1 when the original condition holds, else 0.
+int kb2FreshEmptyAfterCursor({
+  required PlatformInt64 freshCount,
+  required PlatformInt64 cursor,
+  required PlatformInt64 seen,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2FreshEmptyAfterCursor(
+  freshCount: freshCount,
+  cursor: cursor,
+  seen: seen,
+);
+
+/// Dart gate `SelectionClearsMode`: 1 when the original condition holds, else 0.
+int kb2SelectionClearsMode({
+  required PlatformInt64 selectedCount,
+  required bool selectionMode,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2SelectionClearsMode(
+  selectedCount: selectedCount,
+  selectionMode: selectionMode,
+);
+
+/// Dart gate `BulkDeleteFailedKept`: 1 when the original condition holds, else 0.
+int kb2BulkDeleteFailedKept({
+  required PlatformInt64 failedCount,
+  required PlatformInt64 totalCount,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2BulkDeleteFailedKept(
+  failedCount: failedCount,
+  totalCount: totalCount,
+);
+
+/// Dart gate `BulkApplyFailedKept`: 1 when the original condition holds, else 0.
+int kb2BulkApplyFailedKept({
+  required PlatformInt64 failedCount,
+  required PlatformInt64 totalCount,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2BulkApplyFailedKept(
+  failedCount: failedCount,
+  totalCount: totalCount,
+);
+
+/// Dart gate `EpochToastGate`: 1 when the original condition holds, else 0.
+int kb2EpochToastGate({
+  required PlatformInt64 epoch,
+  required PlatformInt64 boardEpoch,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2EpochToastGate(
+  epoch: epoch,
+  boardEpoch: boardEpoch,
+);
+
+/// Dart gate `CreatedWarningGate`: 1 when the original condition holds, else 0.
+int kb2CreatedWarningGate({
+  required bool warningPresent,
+  required bool warningNonempty,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2CreatedWarningGate(
+  warningPresent: warningPresent,
+  warningNonempty: warningNonempty,
+);
+
+/// Dart gate `FocusBoardGate`: 1 when the original condition holds, else 0.
+int kb2FocusBoardGate({required bool wantedPresent, required bool slugSame}) =>
+    RustLib.instance.api.crateApiKanbanBoardScreenKb2FocusBoardGate(
+      wantedPresent: wantedPresent,
+      slugSame: slugSame,
+    );
+
+/// Dart gate `SelectionTapGate`: 1 when the original condition holds, else 0.
+int kb2SelectionTapGate({
+  required bool selectionMode,
+  required PlatformInt64 selectedCount,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2SelectionTapGate(
+  selectionMode: selectionMode,
+  selectedCount: selectedCount,
+);
+
+/// Dart gate `ModelOverrideGate`: 1 when the original condition holds, else 0.
+int kb2ModelOverrideGate({
+  required bool overridePresent,
+  required bool overrideNonempty,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2ModelOverrideGate(
+  overridePresent: overridePresent,
+  overrideNonempty: overrideNonempty,
+);
+
+/// Dart gate `CreateBoardConfirm`: 1 when the original condition holds, else 0.
+int kb2CreateBoardConfirm({
+  required bool ok,
+  required bool pathTrimNonempty,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2CreateBoardConfirm(
+  ok: ok,
+  pathTrimNonempty: pathTrimNonempty,
+  mounted: mounted,
+);
+
+/// Dart gate `EstimateDrop`: 1 when the original condition holds, else 0.
+int kb2EstimateDrop({required bool titleEmpty, required bool submitting}) =>
+    RustLib.instance.api.crateApiKanbanBoardScreenKb2EstimateDrop(
+      titleEmpty: titleEmpty,
+      submitting: submitting,
+    );
+
+/// Dart gate `BlockReasonGate`: 1 when the original condition holds, else 0.
+int kb2BlockReasonGate({
+  required bool reasonPresent,
+  required bool reasonNonempty,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2BlockReasonGate(
+  reasonPresent: reasonPresent,
+  reasonNonempty: reasonNonempty,
+);
+
+/// Dart gate `ResultGate`: 1 when the original condition holds, else 0.
+int kb2ResultGate({
+  required bool resultPresent,
+  required bool resultNonempty,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2ResultGate(
+  resultPresent: resultPresent,
+  resultNonempty: resultNonempty,
+);
+
+/// Dart gate `RunErrorGate`: 1 when the original condition holds, else 0.
+int kb2RunErrorGate({
+  required bool errorPresent,
+  required bool errorNonempty,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2RunErrorGate(
+  errorPresent: errorPresent,
+  errorNonempty: errorNonempty,
+);
+
+/// Dart gate `CommentSubmitGate`: 1 when the original condition holds, else 0.
+int kb2CommentSubmitGate({
+  required bool textEmpty,
+  required bool requeueAfter,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2CommentSubmitGate(
+  textEmpty: textEmpty,
+  requeueAfter: requeueAfter,
+);
+
+/// Dart gate `AttachFileGate`: 1 when the original condition holds, else 0.
+int kb2AttachFileGate({
+  required bool filePresent,
+  required bool bytesPresent,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiKanbanBoardScreenKb2AttachFileGate(
+  filePresent: filePresent,
+  bytesPresent: bytesPresent,
+  mounted: mounted,
+);

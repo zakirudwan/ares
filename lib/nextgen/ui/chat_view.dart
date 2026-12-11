@@ -152,6 +152,34 @@ void _noteRustCvFailure() {
   }
 }
 
+bool _cv2NativeFailed = false;
+void _cv2NoteFailure(Object error) {
+  if (_cv2NativeFailed) return;
+  _cv2NativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _cv2NativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _cv2NativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _cv2Plan(Object Function() call, int Function() fallback, int max) {
+  if (_cv2NativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _cv2NoteFailure(e);
+    return fallback();
+  }
+}
+
 class NgChatView extends StatefulWidget {
   const NgChatView({
     super.key,
@@ -358,7 +386,17 @@ class _NgChatViewState extends State<NgChatView>
     } catch (_) {
       draft = null;
     }
-    if (!mounted || !identical(writer, _draftWriter)) return;
+    if (_cv2Plan(
+          () => rust_cv.cv2PrefillDrop(
+            mounted: mounted,
+            writerSame: identical(writer, _draftWriter),
+          ),
+          () => (!mounted || !identical(writer, _draftWriter)) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return;
+    }
     final current = _input.text;
     final base = current.trim().isNotEmpty ? current : (draft ?? '');
     final text = appendComposerPrefill(base, prefill);
@@ -413,7 +451,17 @@ class _NgChatViewState extends State<NgChatView>
     ComposerDraftWriter writer,
     (int, int) revision,
   ) async {
-    if (!chat.isNew || chat.items.isNotEmpty) return;
+    if (_cv2Plan(
+          () => rust_cv.cv2ContinueDraftGate(
+            isNew: chat.isNew,
+            itemsEmpty: chat.items.isEmpty,
+          ),
+          () => (!chat.isNew || chat.items.isNotEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return;
+    }
     final handle = writer.draftHandle..newChat = true;
     final carried = await ComposerDraftStore.newChatDraftFor(handle);
     if (_cvBool(
@@ -460,20 +508,59 @@ class _NgChatViewState extends State<NgChatView>
     _promptRecall.editorChanged();
     final paste = _pendingPaste;
     _pendingPaste = null;
-    if (paste != null && !_hydrating && _input.text.contains(paste.text)) {
+    if (_cv2Plan(
+              () => rust_cv.cv2PasteCommit(
+                pastePresent: paste != null,
+                hydrating: _hydrating,
+                containsPaste:
+                    paste != null && _input.text.contains(paste.text),
+              ),
+              () =>
+                  (paste != null &&
+                      !_hydrating &&
+                      _input.text.contains(paste.text))
+                  ? 1
+                  : 0,
+              1,
+            ) ==
+            1 &&
+        paste != null) {
       // The pasted text is committed now; intake may replace it safely.
       unawaited(_consumePaste(paste));
     }
     final text = _input.text;
-    if (_voiceComposerBound &&
-        !_voiceComposer.listening &&
-        _voiceComposer.paused &&
-        text.trim().isEmpty) {
+    if (_cv2Plan(
+          () => rust_cv.cv2VoicePauseClear(
+            bound: _voiceComposerBound,
+            listening: _voiceComposer.listening,
+            paused: _voiceComposer.paused,
+            textTrimEmpty: text.trim().isEmpty,
+          ),
+          () =>
+              (_voiceComposerBound &&
+                  !_voiceComposer.listening &&
+                  _voiceComposer.paused &&
+                  text.trim().isEmpty)
+              ? 1
+              : 0,
+          1,
+        ) ==
+        1) {
       _voiceComposer.clearPaused();
     }
     if (text == _lastText) return;
     _lastText = text;
-    if (_hydrating || !chat.draftOwnerCurrent) return;
+    if (_cv2Plan(
+          () => rust_cv.cv2DraftEditDrop(
+            hydrating: _hydrating,
+            ownerCurrent: chat.draftOwnerCurrent,
+          ),
+          () => (_hydrating || !chat.draftOwnerCurrent) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return;
+    }
     _draftWriter.draftHandle.newChat = chat.isNew && chat.items.isEmpty;
     _draftWriter.edit(text);
     _checkpoint?.cancel();
@@ -808,7 +895,16 @@ class _NgChatViewState extends State<NgChatView>
     final initial = chat.consumeInitialText();
     if (initial != null) unawaited(_applyLinkPrefill(initial));
     final shared = widget.initialSharedPayload;
-    if (shared != null && shared.files.isNotEmpty) {
+    if (_cv2Plan(
+              () => rust_cv.cv2SharedIntake(
+                sharedPresent: shared != null,
+                filesNonempty: shared != null && shared.files.isNotEmpty,
+              ),
+              () => (shared != null && shared.files.isNotEmpty) ? 1 : 0,
+              1,
+            ) ==
+            1 &&
+        shared != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_receiveSharedFiles(shared));
       });
@@ -859,14 +955,38 @@ class _NgChatViewState extends State<NgChatView>
       }),
     );
     _scroll.addListener(() {
-      if (_scroll.hasClients &&
-          _scroll.position.userScrollDirection != ScrollDirection.idle) {
+      if (_cv2Plan(
+            () => rust_cv.cv2ScrollReset(
+              hasClients: _scroll.hasClients,
+              directionIdle:
+                  _scroll.hasClients &&
+                  _scroll.position.userScrollDirection == ScrollDirection.idle,
+            ),
+            () =>
+                (_scroll.hasClients &&
+                    _scroll.position.userScrollDirection !=
+                        ScrollDirection.idle)
+                ? 1
+                : 0,
+            1,
+          ) ==
+          1) {
         _autoPages = 0;
       }
       _maybeLoadOlder();
     });
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (chat.running && mounted) setState(() {});
+      if (_cv2Plan(
+            () => rust_cv.cv2TickerRefresh(
+              running: chat.running,
+              mounted: mounted,
+            ),
+            () => (chat.running && mounted) ? 1 : 0,
+            1,
+          ) ==
+          1) {
+        setState(() {});
+      }
     });
     _bindLiveEngine();
     // A wake word routed here (a fresh chat, or this profile after a
@@ -961,7 +1081,19 @@ class _NgChatViewState extends State<NgChatView>
     final mode = _voiceMode;
     _boundVoiceMode = mode;
     mode.addListener(_onLiveEngineChanged);
-    if (widget.voiceModeController != null || chat.gateway.state.isConnected) {
+    if (_cv2Plan(
+          () => rust_cv.cv2VoiceModeRefresh(
+            controllerPresent: widget.voiceModeController != null,
+            connected: chat.gateway.state.isConnected,
+          ),
+          () =>
+              (widget.voiceModeController != null ||
+                  chat.gateway.state.isConnected)
+              ? 1
+              : 0,
+          1,
+        ) ==
+        1) {
       unawaited(mode.refresh());
     }
     final transport = mode.transport;
@@ -1060,7 +1192,15 @@ class _NgChatViewState extends State<NgChatView>
       }
       if (chat.running) {
         for (final tool in item.tools.reversed) {
-          if (tool.running && tool.name.trim().isNotEmpty) {
+          if (_cv2Plan(
+                () => rust_cv.cv2RunningToolPick(
+                  running: tool.running,
+                  nameTrimNonempty: tool.name.trim().isNotEmpty,
+                ),
+                () => (tool.running && tool.name.trim().isNotEmpty) ? 1 : 0,
+                1,
+              ) ==
+              1) {
             runningTool = tool.name.trim();
             break;
           }
@@ -1150,7 +1290,18 @@ class _NgChatViewState extends State<NgChatView>
     _liveTeardowns++;
     _stopLiveReplyFeed();
     final engine = _liveEngine;
-    if (engine == null || !engine.engaged) return;
+    if (_cv2Plan(
+              () => rust_cv.cv2LiveStopGate(
+                enginePresent: engine != null,
+                engaged: engine != null && engine.engaged,
+              ),
+              () => (engine == null || !engine.engaged) ? 1 : 0,
+              1,
+            ) ==
+            1 ||
+        engine == null) {
+      return;
+    }
     unawaited(engine.stopNow(reason));
   }
 
@@ -1206,7 +1357,20 @@ class _NgChatViewState extends State<NgChatView>
         if (!mounted) return;
         // Cancelled by a teardown (background, hidden or covered chat), not
         // refused by the host: no fallback, and no other microphone path.
-        if (teardowns != _liveTeardowns || !identical(engine, _liveEngine)) {
+        if (_cv2Plan(
+              () => rust_cv.cv2LiveTeardownDrop(
+                teardowns: teardowns,
+                liveTeardowns: _liveTeardowns,
+                engineSame: identical(engine, _liveEngine),
+              ),
+              () =>
+                  (teardowns != _liveTeardowns ||
+                      !identical(engine, _liveEngine))
+                  ? 1
+                  : 0,
+              1,
+            ) ==
+            1) {
           _syncWakeVoicePause();
           return;
         }
@@ -1399,14 +1563,36 @@ class _NgChatViewState extends State<NgChatView>
     // A link for this already-open chat (main page offers it here).
     final offered = chat.consumeInitialText();
     if (offered != null) unawaited(_applyLinkPrefill(offered));
-    if (_companionLeftDuringTurn && !chat.running) {
+    if (_cv2Plan(
+          () => rust_cv.cv2CompanionUnread(
+            leftDuringTurn: _companionLeftDuringTurn,
+            running: chat.running,
+          ),
+          () => (_companionLeftDuringTurn && !chat.running) ? 1 : 0,
+          1,
+        ) ==
+        1) {
       _companionLeftDuringTurn = false;
       _companionUnread = true;
     }
     // A retry or history reload can remove the reply being read; do not
     // keep speaking a row that no longer has a Stop affordance.
     final reading = _readAloud.readingKey;
-    if (reading != null && !chat.items.any((item) => item.key == reading)) {
+    if (_cv2Plan(
+          () => rust_cv.cv2ReadAloudStop(
+            readingPresent: reading != null,
+            keyPresent:
+                reading != null &&
+                chat.items.any((item) => item.key == reading),
+          ),
+          () =>
+              (reading != null &&
+                  !chat.items.any((item) => item.key == reading))
+              ? 1
+              : 0,
+          1,
+        ) ==
+        1) {
       unawaited(_readAloud.stop());
     }
     _feedNextGenLiveReply();
@@ -1771,7 +1957,18 @@ class _NgChatViewState extends State<NgChatView>
     } finally {
       if (mounted) setState(() => _preparing = false);
     }
-    if (mounted && errors.isNotEmpty) ngToast(context, errors.join('\n'));
+    if (_cv2Plan(
+              () => rust_cv.cv2SharedToastJoin(
+                mounted: mounted,
+                errorCount: errors.length,
+              ),
+              () => (mounted && errors.isNotEmpty) ? 1 : 0,
+              1,
+            ) ==
+            1 &&
+        mounted) {
+      ngToast(context, errors.join('\n'));
+    }
   }
 
   Future<void> _attach() async {
@@ -1831,7 +2028,18 @@ class _NgChatViewState extends State<NgChatView>
         ),
       ),
     );
-    if (choice == null || !mounted) return;
+    if (_cv2Plan(
+              () => rust_cv.cv2AttachChoiceDrop(
+                choicePresent: choice != null,
+                mounted: mounted,
+              ),
+              () => (choice == null || !mounted) ? 1 : 0,
+              1,
+            ) ==
+            1 ||
+        !mounted) {
+      return;
+    }
     if (choice == 'snippets') {
       await showPromptSnippets(context: context, editor: _input);
       return;
@@ -1882,7 +2090,17 @@ class _NgChatViewState extends State<NgChatView>
               ),
             );
             if (error != null) errors.add(error);
-            if (_slotsLeft <= 0 || !mounted) break;
+            if (_cv2Plan(
+                  () => rust_cv.cv2ImageSlotsRecheck(
+                    slotsLeft: _slotsLeft,
+                    mounted: mounted,
+                  ),
+                  () => (_slotsLeft <= 0 || !mounted) ? 1 : 0,
+                  1,
+                ) ==
+                1) {
+              break;
+            }
           }
         case 'files':
           final result = await FilePicker.pickFiles(
@@ -1912,7 +2130,17 @@ class _NgChatViewState extends State<NgChatView>
               ),
             );
             if (error != null) errors.add(error);
-            if (_slotsLeft <= 0 || !mounted) break;
+            if (_cv2Plan(
+                  () => rust_cv.cv2FileSlotsRecheck(
+                    slotsLeft: _slotsLeft,
+                    mounted: mounted,
+                  ),
+                  () => (_slotsLeft <= 0 || !mounted) ? 1 : 0,
+                  1,
+                ) ==
+                1) {
+              break;
+            }
           }
       }
     } catch (e) {
@@ -1920,7 +2148,18 @@ class _NgChatViewState extends State<NgChatView>
     } finally {
       if (mounted) setState(() => _preparing = false);
     }
-    if (errors.isNotEmpty && mounted) ngToast(context, errors.first);
+    if (_cv2Plan(
+              () => rust_cv.cv2AttachToastFirst(
+                errorCount: errors.length,
+                mounted: mounted,
+              ),
+              () => (errors.isNotEmpty && mounted) ? 1 : 0,
+              1,
+            ) ==
+            1 &&
+        mounted) {
+      ngToast(context, errors.first);
+    }
   }
 
   /// Adds a screen capture as an image draft. Never sends.
@@ -2021,7 +2260,18 @@ class _NgChatViewState extends State<NgChatView>
       if (await _runCommand(command, text)) return;
       // Not a command the gateway runs: it goes out as a prompt, exactly as
       // before, provided the draft is still the one that was decided on.
-      if (!mounted || _input.text.trim() != text) return;
+      if (_cv2Plan(
+                () => rust_cv.cv2CommandDraftStale(
+                  mounted: mounted,
+                  trimEqualsText: _input.text.trim() == text,
+                ),
+                () => (!mounted || _input.text.trim() != text) ? 1 : 0,
+                1,
+              ) ==
+              1 ||
+          !mounted) {
+        return;
+      }
     }
     // A message sent while a setup card waits closes the card with
     // {wrote_instead}; the backend ends the card's turn, so the message
@@ -2330,7 +2580,16 @@ class _NgChatViewState extends State<NgChatView>
 
   Future<void> _switchToSuggested(ModelSuggestion suggestion) async {
     final provider = suggestion.provider ?? chat.provider;
-    if (provider == null || provider.isEmpty) {
+    if (_cv2Plan(
+              () => rust_cv.cv2ProviderSheetGate(
+                providerPresent: provider != null,
+                providerNonempty: provider != null && provider.isNotEmpty,
+              ),
+              () => (provider == null || provider.isEmpty) ? 1 : 0,
+              1,
+            ) ==
+            1 ||
+        provider == null) {
       await showNgModelSheet(context, chat);
       return;
     }
@@ -2379,7 +2638,18 @@ class _NgChatViewState extends State<NgChatView>
   void _editFailedPrompt() {
     final last = chat.items.whereType<NgUserItem>().lastOrNull;
     final text = last?.sentText ?? last?.text;
-    if (text == null || text.trim().isEmpty) return;
+    if (_cv2Plan(
+              () => rust_cv.cv2EditFailedGate(
+                textPresent: text != null,
+                trimNonempty: text != null && text.trim().isNotEmpty,
+              ),
+              () => (text == null || text.trim().isEmpty) ? 1 : 0,
+              1,
+            ) ==
+            1 ||
+        text == null) {
+      return;
+    }
     _setComposer(text);
   }
 
@@ -2773,7 +3043,17 @@ class _NgChatViewState extends State<NgChatView>
     VoidCallback? onStaged,
     String? unreadable,
   }) => _intake.run(() async {
-    if (!mounted || !identical(owner, chat)) return '';
+    if (_cv2Plan(
+          () => rust_cv.cv2QueueDraftOwnerSilent(
+            mounted: mounted,
+            ownerSame: identical(owner, chat),
+          ),
+          () => (!mounted || !identical(owner, chat)) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return '';
+    }
     if (_slotsLeft <= 0) {
       return ngL.ng_you_can_attach_up_to_files(maxRemoteAttachmentDrafts);
     }
@@ -2785,7 +3065,17 @@ class _NgChatViewState extends State<NgChatView>
     } catch (error) {
       return unreadable ?? ngL.ng_couldn_t_prepare_that_file(error);
     }
-    if (!mounted || !identical(owner, chat) || _slotsLeft <= 0) {
+    if (_cv2Plan(
+          () => rust_cv.cv2QueueDraftPrepareDrop(
+            mounted: mounted,
+            ownerSame: identical(owner, chat),
+            slotsLeft: _slotsLeft,
+          ),
+          () =>
+              (!mounted || !identical(owner, chat) || _slotsLeft <= 0) ? 1 : 0,
+          1,
+        ) ==
+        1) {
       await owner.attachmentService.removeAll([draft]);
       return mounted && identical(owner, chat)
           ? ngL.ng_you_can_attach_up_to_files(maxRemoteAttachmentDrafts)
@@ -2815,7 +3105,17 @@ class _NgChatViewState extends State<NgChatView>
         file,
         () => _stageLocal(kind, file.path, owner: intakeOwner),
       );
-      if (!staged && _slotsLeft <= 0) return;
+      if (_cv2Plan(
+            () => rust_cv.cv2DropStagedSlots(
+              staged: staged,
+              slotsLeft: _slotsLeft,
+            ),
+            () => (!staged && _slotsLeft <= 0) ? 1 : 0,
+            1,
+          ) ==
+          1) {
+        return;
+      }
     }
   }
 
@@ -3897,7 +4197,22 @@ class _NgChatViewState extends State<NgChatView>
     if (result != NgRetryResult.notFound) return;
     ngToast(context, context.sharedL10n.composer_retry_not_found);
     final text = last?.sentText ?? last?.text;
-    if (text != null && _input.text.trim().isEmpty && _drafts.isEmpty) {
+    if (_cv2Plan(
+              () => rust_cv.cv2RetryKeepsTyping(
+                textPresent: text != null,
+                inputTrimEmpty: _input.text.trim().isEmpty,
+                draftCount: _drafts.length,
+              ),
+              () =>
+                  (text != null &&
+                      _input.text.trim().isEmpty &&
+                      _drafts.isEmpty)
+                  ? 1
+                  : 0,
+              1,
+            ) ==
+            1 &&
+        text != null) {
       _setComposer(text);
     }
   }
@@ -3924,7 +4239,17 @@ class _NgChatViewState extends State<NgChatView>
     );
     if (!mounted || edited == null) return;
     final text = edited.trim();
-    if (text.isEmpty || text == item.text.trim()) return;
+    if (_cv2Plan(
+          () => rust_cv.cv2EditLocalDrop(
+            textEmpty: text.isEmpty,
+            equalsTrimmed: text == item.text.trim(),
+          ),
+          () => (text.isEmpty || text == item.text.trim()) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return;
+    }
     final target = await _rewindTarget(owner, item);
     if (target == null || !mounted) return;
     if (target.laterTurns &&
@@ -4117,7 +4442,16 @@ class _NgChatViewState extends State<NgChatView>
       for (var i = 0; i < items.length; i++)
         ValueKey(items[i].key): items.length - 1 - i + lead,
     };
-    if (older == 1 && chat.hasOlder && !chat.loadingOlder) {
+    if (_cv2Plan(
+          () => rust_cv.cv2OlderAutoLoad(
+            older: older,
+            hasOlder: chat.hasOlder,
+            loadingOlder: chat.loadingOlder,
+          ),
+          () => (older == 1 && chat.hasOlder && !chat.loadingOlder) ? 1 : 0,
+          1,
+        ) ==
+        1) {
       // A short first page may not fill the screen to scroll.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _maybeLoadOlder(auto: true);

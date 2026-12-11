@@ -152,7 +152,17 @@ final class BotRosterProfile {
 
   factory BotRosterProfile.fromJson(Map raw) {
     final name = raw['name'];
-    if (name is! String || name.isEmpty) _fail(WorkspaceFailure.invalid);
+    if (_rwPlan(
+          () => rust_kb.rb2RosterNameInvalid(
+            isString: name is String,
+            nonempty: name is String && name.isNotEmpty,
+          ),
+          () => (name is! String || name.isEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      _fail(WorkspaceFailure.invalid);
+    }
     final path = raw['path'];
     final canonical = raw['canonical_session'];
     final lastSession = raw['last_session'];
@@ -362,7 +372,14 @@ String _botProfileSlugDart(String value) {
       .toLowerCase()
       .replaceAll(RegExp(r'[^a-z0-9_-]+'), '-')
       .replaceAll(RegExp(r'^-+|-+$'), '');
-  if (slug.length <= 64) return slug;
+  if (_rwPlan(
+        () => rust_kb.rb2SlugFits(slugLength: slug.length, limit: 64),
+        () => (slug.length <= 64) ? 1 : 0,
+        1,
+      ) ==
+      1) {
+    return slug;
+  }
   final cut = slug.substring(0, 64);
   final boundary = slug[64] == '-' ? 64 : cut.lastIndexOf('-');
   return (boundary > 0 ? cut.substring(0, boundary) : cut).replaceAll(
@@ -561,11 +578,31 @@ final class BotRoster {
 
   factory BotRoster.fromJson(Map raw) {
     final rawProfiles = raw['profiles'];
-    if (rawProfiles is! List) _fail(WorkspaceFailure.invalid);
+    if (_rwPlan(
+          () => rust_kb.rb2ProfilesListInvalid(
+            isList: rawProfiles is List,
+            count: rawProfiles is List ? rawProfiles.length : 0,
+          ),
+          () => (rawProfiles is! List) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      _fail(WorkspaceFailure.invalid);
+    }
     return BotRoster(
       profiles: List.unmodifiable(
         rawProfiles.map((item) {
-          if (item is! Map) _fail(WorkspaceFailure.invalid);
+          if (_rwPlan(
+                () => rust_kb.rb2ProfileRowInvalid(
+                  isMap: item is Map,
+                  isList: item is List,
+                ),
+                () => (item is! Map) ? 1 : 0,
+                1,
+              ) ==
+              1) {
+            _fail(WorkspaceFailure.invalid);
+          }
           return BotRosterProfile.fromJson(item);
         }),
       ),
@@ -657,7 +694,17 @@ final class RoutineJob {
 
   factory RoutineJob.fromJson(Map raw) {
     final name = raw['name'];
-    if (name is! String || name.isEmpty) _fail(WorkspaceFailure.invalid);
+    if (_rwPlan(
+          () => rust_kb.rb2RoutineNameInvalid(
+            isString: name is String,
+            nonempty: name is String && name.isNotEmpty,
+          ),
+          () => (name is! String || name.isEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      _fail(WorkspaceFailure.invalid);
+    }
     final jobId = raw['job_id'] ?? raw['id'] ?? raw['name'];
     final repeatRaw = raw['repeat'];
     final String? repeat;
@@ -725,7 +772,17 @@ final class RoomMember {
 
   factory RoomMember.fromJson(Map raw) {
     final profile = raw['profile'];
-    if (profile is! String || profile.isEmpty) _fail(WorkspaceFailure.invalid);
+    if (_rwPlan(
+          () => rust_kb.rb2RoutineProfileInvalid(
+            isString: profile is String,
+            nonempty: profile is String && profile.isNotEmpty,
+          ),
+          () => (profile is! String || profile.isEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      _fail(WorkspaceFailure.invalid);
+    }
     final memberId = raw['member_id'] ?? profile;
     return RoomMember(
       memberId: memberId is String && memberId.isNotEmpty ? memberId : profile,
@@ -739,7 +796,15 @@ final class RoomMember {
   /// A bare profile name (an older room) is that profile's local target.
   static Map<String, dynamic>? _memberTarget(Object? raw) {
     if (raw is Map) return Map<String, dynamic>.from(raw);
-    if (raw is String && raw.isNotEmpty) {
+    if (_rwPlan(
+          () => rust_kb.rb2RawStringGate(
+            isString: raw is String,
+            nonempty: raw is String && raw.isNotEmpty,
+          ),
+          () => (raw is String && raw.isNotEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1) {
       return {'kind': 'local', 'profile': raw};
     }
     return null;
@@ -772,7 +837,17 @@ final class RoomCapabilities {
   bool supports(String method) => methods.contains(method);
 
   factory RoomCapabilities.fromJson(Map raw) {
-    if (raw['protocol_version'] is! int) _fail(WorkspaceFailure.invalid);
+    if (_rwPlan(
+          () => rust_kb.rb2ProtocolVersionInvalid(
+            isInt: raw['protocol_version'] is int,
+            isNum: raw['protocol_version'] is num,
+          ),
+          () => (raw['protocol_version'] is! int) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      _fail(WorkspaceFailure.invalid);
+    }
     return RoomCapabilities(
       protocolVersion: raw['protocol_version'] as int,
       driver: raw['driver'] == true,
@@ -831,7 +906,17 @@ final class RoomSummary {
 
   factory RoomSummary.fromJson(Map raw) {
     final roomId = raw['room_id'];
-    if (roomId is! String || roomId.isEmpty) _fail(WorkspaceFailure.invalid);
+    if (_rwPlan(
+          () => rust_kb.rb2RoomIdInvalid(
+            isString: roomId is String,
+            nonempty: roomId is String && roomId.isNotEmpty,
+          ),
+          () => (roomId is! String || roomId.isEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      _fail(WorkspaceFailure.invalid);
+    }
     return RoomSummary(
       roomId: roomId,
       name: raw['name'] as String? ?? roomId,
@@ -923,7 +1008,15 @@ final class RoomReadResult {
 
   factory RoomReadResult.fromJson(Map raw) {
     final room = raw['room'];
-    if (room is! Map) _fail(WorkspaceFailure.invalid);
+    if (_rwPlan(
+          () =>
+              rust_kb.rb2RoomInvalid(isMap: room is Map, isList: room is List),
+          () => (room is! Map) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      _fail(WorkspaceFailure.invalid);
+    }
     return RoomReadResult(
       room: RoomSummary.fromJson(room),
       driverStatus: raw['driver_status'] is Map
@@ -1005,7 +1098,17 @@ final class RoomLog {
 
   factory RoomLog.fromJson(Map raw) {
     final events = raw['events'];
-    if (events is! List) _fail(WorkspaceFailure.invalid);
+    if (_rwPlan(
+          () => rust_kb.rb2EventsListInvalid(
+            isList: events is List,
+            count: events is List ? events.length : 0,
+          ),
+          () => (events is! List) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      _fail(WorkspaceFailure.invalid);
+    }
     return RoomLog(
       events: List.unmodifiable(
         events.whereType<Map>().map(RoomLogEvent.fromJson).toList(),
@@ -1211,7 +1314,17 @@ final class DisplayThumbnail {
     }
     try {
       final data = UriData.parse(dataUrl);
-      if (!data.mimeType.startsWith('image/')) return null;
+      if (_rwPlan(
+            () => rust_kb.rb2MimeImageGate(
+              isImage: data.mimeType.startsWith('image/'),
+              mimeNonempty: data.mimeType.isNotEmpty,
+            ),
+            () => (!data.mimeType.startsWith('image/')) ? 1 : 0,
+            1,
+          ) ==
+          1) {
+        return null;
+      }
       final bytes = data.contentAsBytes();
       final bytesGate = _kbCode(
         () =>
@@ -1550,7 +1663,17 @@ extension WorkspaceBots on WorkspaceTarget {
       'include_hidden': true,
     });
     final sessions = raw['sessions'];
-    if (sessions is! List) _fail(WorkspaceFailure.invalid);
+    if (_rwPlan(
+          () => rust_kb.rb2SessionsListInvalid(
+            isList: sessions is List,
+            count: sessions is List ? sessions.length : 0,
+          ),
+          () => (sessions is! List) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      _fail(WorkspaceFailure.invalid);
+    }
     for (final row in sessions) {
       if (row is! Map) continue;
       final title = row['title'];
@@ -1663,7 +1786,17 @@ extension WorkspaceBots on WorkspaceTarget {
     });
     final jobs = raw['jobs'];
     final scoped = raw['scoped'] as String?;
-    if (jobs is! List) _fail(WorkspaceFailure.invalid);
+    if (_rwPlan(
+          () => rust_kb.rb2JobsListInvalid(
+            isList: jobs is List,
+            count: jobs is List ? jobs.length : 0,
+          ),
+          () => (jobs is! List) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      _fail(WorkspaceFailure.invalid);
+    }
     final List<RoutineJob> parsed = <RoutineJob>[
       for (final item in jobs)
         if (item is Map) RoutineJob.fromJson(item),
@@ -1679,7 +1812,15 @@ extension WorkspaceBots on WorkspaceTarget {
     final pausedIds = <String>{};
     await Future.wait([
       for (final job in raw.jobs)
-        if (job.isLegacyDelegated && job.enabled)
+        if (_rwPlan(
+              () => rust_kb.rb2LegacyJobKeep(
+                legacyDelegated: job.isLegacyDelegated,
+                enabled: job.enabled,
+              ),
+              () => (job.isLegacyDelegated && job.enabled) ? 1 : 0,
+              1,
+            ) ==
+            1)
           () async {
             try {
               await _rpcBot(profile, 'cron.manage', {
@@ -1692,7 +1833,17 @@ extension WorkspaceBots on WorkspaceTarget {
             }
           }(),
     ]);
-    if (pausedIds.isEmpty) return raw;
+    if (_rwPlan(
+          () => rust_kb.rb2PausedIdsGate(
+            pausedCount: pausedIds.length,
+            rawPresent: true,
+          ),
+          () => (pausedIds.isEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return raw;
+    }
     final List<RoutineJob> jobs = [
       for (final job in raw.jobs)
         if (pausedIds.contains(job.jobId))
@@ -1777,7 +1928,15 @@ extension WorkspaceBots on WorkspaceTarget {
       );
     }
     final jobId = raw['job_id'] ?? raw['id'];
-    if (jobId is String && jobId.isNotEmpty) {
+    if (_rwPlan(
+          () => rust_kb.rb2JobIdGate(
+            isString: jobId is String,
+            nonempty: jobId is String && jobId.isNotEmpty,
+          ),
+          () => (jobId is String && jobId.isNotEmpty) ? 1 : 0,
+          1,
+        ) ==
+        1) {
       return RoutineJob(
         jobId: jobId,
         name: '[bot:$bot] $title',
@@ -1828,7 +1987,17 @@ extension WorkspaceBots on WorkspaceTarget {
       'offset': offset,
     });
     final rooms = raw['rooms'];
-    if (rooms is! List) _fail(WorkspaceFailure.invalid);
+    if (_rwPlan(
+          () => rust_kb.rb2RoomsListInvalid(
+            isList: rooms is List,
+            count: rooms is List ? rooms.length : 0,
+          ),
+          () => (rooms is! List) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      _fail(WorkspaceFailure.invalid);
+    }
     return List.unmodifiable(rooms.whereType<Map>().map(RoomSummary.fromJson));
   }
 
@@ -2032,7 +2201,17 @@ extension WorkspaceBots on WorkspaceTarget {
       );
       return;
     }
-    if (profileKey != null && key != profileKey) return;
+    if (_rwPlan(
+          () => rust_kb.rb2ProfileKeyDrop(
+            keyPresent: profileKey != null,
+            keySame: profileKey != null && key == profileKey,
+          ),
+          () => (profileKey != null && key != profileKey) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return;
+    }
     if (event.type == 'display.install.log') {
       final line = event.data['line'];
       if (line is String) onLog(line);
@@ -2079,7 +2258,17 @@ extension WorkspaceBots on WorkspaceTarget {
       'reason': ?reason,
     });
     final lease = raw['lease'];
-    if (lease is! Map) _fail(WorkspaceFailure.invalid);
+    if (_rwPlan(
+          () => rust_kb.rb2LeaseInvalid(
+            isMap: lease is Map,
+            isList: lease is List,
+          ),
+          () => (lease is! Map) ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      _fail(WorkspaceFailure.invalid);
+    }
     return DisplayLease.fromJson(lease);
   }
 

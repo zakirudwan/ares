@@ -6,27 +6,6 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-/// Dart tool-result queue match: a missing/empty call id takes the first
-/// queued activity, otherwise the first with that tool id. -1 = no match.
-int? transcriptToolMatchPlan({
-  required String callIdJson,
-  required String queueToolIdsJson,
-}) => RustLib.instance.api.crateApiTranscriptTranscriptToolMatchPlan(
-  callIdJson: callIdJson,
-  queueToolIdsJson: queueToolIdsJson,
-);
-
-/// Dart live-tool queue removal: indexes to keep. A queued activity is
-/// removed when a live tool shares its identity, or both share a non-null
-/// tool id. Rows are identity/tool_id pairs for queue and live lists.
-String? transcriptLiveToolKeepPlan({
-  required String queueJson,
-  required String liveJson,
-}) => RustLib.instance.api.crateApiTranscriptTranscriptLiveToolKeepPlan(
-  queueJson: queueJson,
-  liveJson: liveJson,
-);
-
 /// Dart trailing unmatched-tool card decision: only legacy snapshots
 /// without receipt ownership get it.
 bool transcriptTrailingCard({
@@ -37,20 +16,179 @@ bool transcriptTrailingCard({
   timelineScopesEmpty: timelineScopesEmpty,
 );
 
-/// Dart final attachment echo dedupe: indexes to keep. Attachment items
-/// whose path was echoed in assistant prose drop; duplicate attachment
-/// paths keep only the first. Rows: kind (attachment/other), path.
-String? transcriptAttachmentKeepPlan({
-  required String itemsJson,
-  required String echoedPathsJson,
-}) => RustLib.instance.api.crateApiTranscriptTranscriptAttachmentKeepPlan(
-  itemsJson: itemsJson,
-  echoedPathsJson: echoedPathsJson,
-);
-
 /// Dart stored-result-by-id retention: a later result replaces the stored
 /// one unless the stored one is a failure.
 bool transcriptStoredResultReplace({bool? storedIsFailure}) =>
     RustLib.instance.api.crateApiTranscriptTranscriptStoredResultReplace(
       storedIsFailure: storedIsFailure,
     );
+
+/// Dart gate `AuxSubagentsGate`: 1 when the original condition holds, else 0.
+int cdiAuxSubagentsGate({
+  required bool conversationOnly,
+  required PlatformInt64 subagentCount,
+}) => RustLib.instance.api.crateApiTranscriptCdiAuxSubagentsGate(
+  conversationOnly: conversationOnly,
+  subagentCount: subagentCount,
+);
+
+/// Dart gate `SectionKeep`: 1 when the original condition holds, else 0.
+int cdiSectionKeep({
+  required PlatformInt64 itemCount,
+  required bool conversationOnly,
+}) => RustLib.instance.api.crateApiTranscriptCdiSectionKeep(
+  itemCount: itemCount,
+  conversationOnly: conversationOnly,
+);
+
+/// Dart gate `StoredIdGate`: 1 when the original condition holds, else 0.
+int cdiStoredIdGate({required bool isString, required bool nonempty}) => RustLib
+    .instance
+    .api
+    .crateApiTranscriptCdiStoredIdGate(isString: isString, nonempty: nonempty);
+
+/// Dart gate `QuietUserGate`: 1 when the original condition holds, else 0.
+int cdiQuietUserGate({required bool isUser, required bool isTool}) => RustLib
+    .instance
+    .api
+    .crateApiTranscriptCdiQuietUserGate(isUser: isUser, isTool: isTool);
+
+/// Dart gate `QuietToolGate`: 1 when the original condition holds, else 0.
+int cdiQuietToolGate({required bool isTool, required bool isUser}) => RustLib
+    .instance
+    .api
+    .crateApiTranscriptCdiQuietToolGate(isTool: isTool, isUser: isUser);
+
+/// Dart gate `QuietReceivedScope`: 1 when the original condition holds, else 0.
+int cdiQuietReceivedScope({
+  required bool received,
+  required PlatformInt64 pendingCount,
+}) => RustLib.instance.api.crateApiTranscriptCdiQuietReceivedScope(
+  received: received,
+  pendingCount: pendingCount,
+);
+
+/// Dart gate `TurnCountGate`: 1 when the original condition holds, else 0.
+int cdiTurnCountGate({required bool isUser, required PlatformInt64 turn}) =>
+    RustLib.instance.api.crateApiTranscriptCdiTurnCountGate(
+      isUser: isUser,
+      turn: turn,
+    );
+
+/// Dart gate `AddAttachmentsDrop`: 1 when the original condition holds, else 0.
+int cdiAddAttachmentsDrop({
+  required bool failedDelivery,
+  required bool suppressed,
+  required bool storedFailure,
+}) => RustLib.instance.api.crateApiTranscriptCdiAddAttachmentsDrop(
+  failedDelivery: failedDelivery,
+  suppressed: suppressed,
+  storedFailure: storedFailure,
+);
+
+/// Dart gate `ReportRowGate`: 1 when the original condition holds, else 0.
+int cdiReportRowGate({
+  required bool isUser,
+  required bool isAssistant,
+  required bool hasReport,
+}) => RustLib.instance.api.crateApiTranscriptCdiReportRowGate(
+  isUser: isUser,
+  isAssistant: isAssistant,
+  hasReport: hasReport,
+);
+
+/// Dart gate `RoleDrop`: 1 when the original condition holds, else 0.
+int cdiRoleDrop({required bool isUser, required bool isAssistant}) => RustLib
+    .instance
+    .api
+    .crateApiTranscriptCdiRoleDrop(isUser: isUser, isAssistant: isAssistant);
+
+/// Dart gate `LiveScopeDrop`: 1 when the original condition holds, else 0.
+int cdiLiveScopeDrop({required bool liveScope, required bool anchored}) =>
+    RustLib.instance.api.crateApiTranscriptCdiLiveScopeDrop(
+      liveScope: liveScope,
+      anchored: anchored,
+    );
+
+/// Dart gate `AnchoredAssistantGate`: 1 when the original condition holds, else 0.
+int cdiAnchoredAssistantGate({
+  required bool isAssistant,
+  required bool liveScope,
+}) => RustLib.instance.api.crateApiTranscriptCdiAnchoredAssistantGate(
+  isAssistant: isAssistant,
+  liveScope: liveScope,
+);
+
+/// Dart gate `HasReasoningGate`: 1 when the original condition holds, else 0.
+int cdiHasReasoningGate({
+  required bool isAssistant,
+  required bool hasDisplayContent,
+  required bool reasoningTrimNonempty,
+}) => RustLib.instance.api.crateApiTranscriptCdiHasReasoningGate(
+  isAssistant: isAssistant,
+  hasDisplayContent: hasDisplayContent,
+  reasoningTrimNonempty: reasoningTrimNonempty,
+);
+
+/// Dart gate `EmptyRowDrop`: 1 when the original condition holds, else 0.
+int cdiEmptyRowDrop({required bool contentEmpty, required bool hasReasoning}) =>
+    RustLib.instance.api.crateApiTranscriptCdiEmptyRowDrop(
+      contentEmpty: contentEmpty,
+      hasReasoning: hasReasoning,
+    );
+
+/// Dart gate `ProducerRefGate`: 1 when the original condition holds, else 0.
+int cdiProducerRefGate({
+  required bool filenamePresent,
+  required bool isAttachment,
+}) => RustLib.instance.api.crateApiTranscriptCdiProducerRefGate(
+  filenamePresent: filenamePresent,
+  isAttachment: isAttachment,
+);
+
+/// Dart gate `QuietEmittedMapGate`: 1 when the original condition holds, else 0.
+int cdiQuietEmittedMapGate({
+  required bool quietRowPresent,
+  required bool emittedAdded,
+}) => RustLib.instance.api.crateApiTranscriptCdiQuietEmittedMapGate(
+  quietRowPresent: quietRowPresent,
+  emittedAdded: emittedAdded,
+);
+
+/// Batch-index tool match: positional (null/empty call id in Dart) takes
+/// the first queued activity; otherwise first equality flag wins.
+/// Returns idx + 1 (0 = no match); -1 declines on length mismatch.
+int cdiToolMatchPlan({
+  required bool positional,
+  required PlatformInt64 queueCount,
+  required List<bool> toolIdEquals,
+}) => RustLib.instance.api.crateApiTranscriptCdiToolMatchPlan(
+  positional: positional,
+  queueCount: queueCount,
+  toolIdEquals: toolIdEquals,
+);
+
+/// Batch live-tool keep: drop queued rows matching a live identity or a
+/// non-null live tool id (equality computed in Dart). Length mismatch
+/// declines as [-1] encoded in the bool vec via Dart length validation:
+/// here a mismatched pair returns an empty vec, which Dart rejects.
+List<bool> cdiLiveToolKeepPlan({
+  required List<bool> identityMatch,
+  required List<bool> toolIdMatch,
+}) => RustLib.instance.api.crateApiTranscriptCdiLiveToolKeepPlan(
+  identityMatch: identityMatch,
+  toolIdMatch: toolIdMatch,
+);
+
+/// Batch attachment keep: non-attachments keep; attachments keep only
+/// when not echoed and not seen before (echo-before-dedup in Dart).
+/// Length mismatch returns empty, which Dart length validation rejects.
+List<bool> cdiAttachmentKeepPlan({
+  required List<bool> isAttachment,
+  required List<bool> echoed,
+  required List<bool> seenBefore,
+}) => RustLib.instance.api.crateApiTranscriptCdiAttachmentKeepPlan(
+  isAttachment: isAttachment,
+  echoed: echoed,
+  seenBefore: seenBefore,
+);

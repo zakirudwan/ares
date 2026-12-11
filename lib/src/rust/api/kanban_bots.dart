@@ -596,3 +596,151 @@ PlatformInt64 rk2ArchiveResult({required bool resultIsMap}) => RustLib
     .instance
     .api
     .crateApiKanbanBotsRk2ArchiveResult(resultIsMap: resultIsMap);
+
+/// Dart gate `RosterNameInvalid`: 1 when the original condition holds, else 0.
+int rb2RosterNameInvalid({required bool isString, required bool nonempty}) =>
+    RustLib.instance.api.crateApiKanbanBotsRb2RosterNameInvalid(
+      isString: isString,
+      nonempty: nonempty,
+    );
+
+/// Dart gate `SlugFits`: 1 when the original condition holds, else 0.
+int rb2SlugFits({
+  required PlatformInt64 slugLength,
+  required PlatformInt64 limit,
+}) => RustLib.instance.api.crateApiKanbanBotsRb2SlugFits(
+  slugLength: slugLength,
+  limit: limit,
+);
+
+/// Dart gate `ProfilesListInvalid`: 1 when the original condition holds, else 0.
+int rb2ProfilesListInvalid({
+  required bool isList,
+  required PlatformInt64 count,
+}) => RustLib.instance.api.crateApiKanbanBotsRb2ProfilesListInvalid(
+  isList: isList,
+  count: count,
+);
+
+/// Dart gate `ProfileRowInvalid`: 1 when the original condition holds, else 0.
+int rb2ProfileRowInvalid({required bool isMap, required bool isList}) => RustLib
+    .instance
+    .api
+    .crateApiKanbanBotsRb2ProfileRowInvalid(isMap: isMap, isList: isList);
+
+/// Dart gate `RoutineNameInvalid`: 1 when the original condition holds, else 0.
+int rb2RoutineNameInvalid({required bool isString, required bool nonempty}) =>
+    RustLib.instance.api.crateApiKanbanBotsRb2RoutineNameInvalid(
+      isString: isString,
+      nonempty: nonempty,
+    );
+
+/// Dart gate `RoutineProfileInvalid`: 1 when the original condition holds, else 0.
+int rb2RoutineProfileInvalid({
+  required bool isString,
+  required bool nonempty,
+}) => RustLib.instance.api.crateApiKanbanBotsRb2RoutineProfileInvalid(
+  isString: isString,
+  nonempty: nonempty,
+);
+
+/// Dart gate `RawStringGate`: 1 when the original condition holds, else 0.
+int rb2RawStringGate({required bool isString, required bool nonempty}) =>
+    RustLib.instance.api.crateApiKanbanBotsRb2RawStringGate(
+      isString: isString,
+      nonempty: nonempty,
+    );
+
+/// Dart gate `ProtocolVersionInvalid`: 1 when the original condition holds, else 0.
+int rb2ProtocolVersionInvalid({required bool isInt, required bool isNum}) =>
+    RustLib.instance.api.crateApiKanbanBotsRb2ProtocolVersionInvalid(
+      isInt: isInt,
+      isNum: isNum,
+    );
+
+/// Dart gate `RoomIdInvalid`: 1 when the original condition holds, else 0.
+int rb2RoomIdInvalid({required bool isString, required bool nonempty}) =>
+    RustLib.instance.api.crateApiKanbanBotsRb2RoomIdInvalid(
+      isString: isString,
+      nonempty: nonempty,
+    );
+
+/// Dart gate `RoomInvalid`: 1 when the original condition holds, else 0.
+int rb2RoomInvalid({required bool isMap, required bool isList}) => RustLib
+    .instance
+    .api
+    .crateApiKanbanBotsRb2RoomInvalid(isMap: isMap, isList: isList);
+
+/// Dart gate `EventsListInvalid`: 1 when the original condition holds, else 0.
+int rb2EventsListInvalid({
+  required bool isList,
+  required PlatformInt64 count,
+}) => RustLib.instance.api.crateApiKanbanBotsRb2EventsListInvalid(
+  isList: isList,
+  count: count,
+);
+
+/// Dart gate `MimeImageGate`: 1 when the original condition holds, else 0.
+int rb2MimeImageGate({required bool isImage, required bool mimeNonempty}) =>
+    RustLib.instance.api.crateApiKanbanBotsRb2MimeImageGate(
+      isImage: isImage,
+      mimeNonempty: mimeNonempty,
+    );
+
+/// Dart gate `SessionsListInvalid`: 1 when the original condition holds, else 0.
+int rb2SessionsListInvalid({
+  required bool isList,
+  required PlatformInt64 count,
+}) => RustLib.instance.api.crateApiKanbanBotsRb2SessionsListInvalid(
+  isList: isList,
+  count: count,
+);
+
+/// Dart gate `JobsListInvalid`: 1 when the original condition holds, else 0.
+int rb2JobsListInvalid({required bool isList, required PlatformInt64 count}) =>
+    RustLib.instance.api.crateApiKanbanBotsRb2JobsListInvalid(
+      isList: isList,
+      count: count,
+    );
+
+/// Dart gate `LegacyJobKeep`: 1 when the original condition holds, else 0.
+int rb2LegacyJobKeep({required bool legacyDelegated, required bool enabled}) =>
+    RustLib.instance.api.crateApiKanbanBotsRb2LegacyJobKeep(
+      legacyDelegated: legacyDelegated,
+      enabled: enabled,
+    );
+
+/// Dart gate `PausedIdsGate`: 1 when the original condition holds, else 0.
+int rb2PausedIdsGate({
+  required PlatformInt64 pausedCount,
+  required bool rawPresent,
+}) => RustLib.instance.api.crateApiKanbanBotsRb2PausedIdsGate(
+  pausedCount: pausedCount,
+  rawPresent: rawPresent,
+);
+
+/// Dart gate `RoomsListInvalid`: 1 when the original condition holds, else 0.
+int rb2RoomsListInvalid({required bool isList, required PlatformInt64 count}) =>
+    RustLib.instance.api.crateApiKanbanBotsRb2RoomsListInvalid(
+      isList: isList,
+      count: count,
+    );
+
+/// Dart gate `LeaseInvalid`: 1 when the original condition holds, else 0.
+int rb2LeaseInvalid({required bool isMap, required bool isList}) => RustLib
+    .instance
+    .api
+    .crateApiKanbanBotsRb2LeaseInvalid(isMap: isMap, isList: isList);
+
+/// Dart gate `JobIdGate`: 1 when the original condition holds, else 0.
+int rb2JobIdGate({required bool isString, required bool nonempty}) => RustLib
+    .instance
+    .api
+    .crateApiKanbanBotsRb2JobIdGate(isString: isString, nonempty: nonempty);
+
+/// Dart gate `ProfileKeyDrop`: 1 when the original condition holds, else 0.
+int rb2ProfileKeyDrop({required bool keyPresent, required bool keySame}) =>
+    RustLib.instance.api.crateApiKanbanBotsRb2ProfileKeyDrop(
+      keyPresent: keyPresent,
+      keySame: keySame,
+    );

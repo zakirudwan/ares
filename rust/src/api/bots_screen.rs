@@ -243,3 +243,439 @@ mod tests {
         assert_eq!(bs_room_driver_plan(true, false, true, true), 4);
     }
 }
+
+// ---- bs2 batch (331): flag/code/count only, decline -1 via Dart validation ----
+/// Dart gate `SearchApply`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_search_apply(changed: bool, mounted: bool) -> i32 {
+    if changed && mounted {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `OwnerRouteChanged`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_owner_route_changed(owner_same: bool, route_same: bool) -> i32 {
+    if !owner_same || !route_same {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ExistingCurrent`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_existing_current(existing_present: bool, is_current: bool) -> i32 {
+    if existing_present && is_current {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `AvatarSkip`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_avatar_skip(has_avatar: bool, cached: bool) -> i32 {
+    if !has_avatar || cached {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `AvatarStaleDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_avatar_stale_drop(owns: bool, target_same: bool) -> i32 {
+    if !owns || !target_same {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `AvatarUnsupportedStop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_avatar_unsupported_stop(owns: bool, unsupported: bool) -> i32 {
+    if !owns || unsupported {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `TargetOwnsGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_target_owns_gate(target_present: bool, owns: bool) -> i32 {
+    if !target_present || !owns {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `SectionBackfillSkip`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_section_backfill_skip(
+    id_present: bool,
+    known: bool,
+    section_name_present: bool,
+    backfill_added: bool,
+) -> i32 {
+    if !id_present || !known || section_name_present || !backfill_added {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `FileBotsSectionGone`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_file_bots_section_gone(section_present: bool, section_known: bool) -> i32 {
+    if section_present && !section_known {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `FileBotsAlreadyFiled`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_file_bots_already_filed(section_id_same: bool, section_name_same: bool) -> i32 {
+    if section_id_same && section_name_same {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `SectionScopeDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_section_scope_drop(owns: bool, scope_same: bool) -> i32 {
+    if !owns || !scope_same {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ScreenTargetBotGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_screen_target_bot_gate(target_present: bool, bot_present: bool) -> i32 {
+    if !target_present || !bot_present {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `InstallStartGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_install_start_gate(
+    target_present: bool,
+    bot_present: bool,
+    install_running: bool,
+) -> i32 {
+    if !target_present || !bot_present || install_running {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `InstallLinesTrim`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_install_lines_trim(line_count: i64, keep: i64) -> i32 {
+    if line_count > keep {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `StopScreenGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_stop_screen_gate(
+    target_present: bool,
+    profile_present: bool,
+    session_present: bool,
+) -> i32 {
+    if !target_present || !profile_present || session_present {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `TakeoverConfirmDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_takeover_confirm_drop(confirmed: bool, mounted: bool, profile_same: bool) -> i32 {
+    if !confirmed || !mounted || !profile_same {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ReleaseConfirmDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_release_confirm_drop(confirmed: bool, mounted: bool, profile_same: bool) -> i32 {
+    if !confirmed || !mounted || !profile_same {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ChatOpenDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_chat_open_drop(mounted: bool, owns: bool) -> i32 {
+    if !mounted || !owns {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `BlockRowsGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_block_rows_gate(row_count: i64, id_present: bool) -> i32 {
+    if row_count > 0 || id_present {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `BlockExpandedGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_block_expanded_gate(searching: bool, collapsed: bool) -> i32 {
+    if searching || !collapsed {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ScreenProfilePickDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_screen_profile_pick_drop(picked_present: bool, same_profile: bool) -> i32 {
+    if !picked_present || same_profile {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `DisplayEmptyGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_display_empty_gate(status_present: bool, screen_busy: bool) -> i32 {
+    if !status_present && !screen_busy {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `InstallOfferGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_install_offer_gate(unsupported: bool, installed: bool, missing_count: i64) -> i32 {
+    if !unsupported && !installed && missing_count == 0 {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ScreenStartGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_screen_start_gate(unsupported: bool, installed: bool, running: bool) -> i32 {
+    if !unsupported && installed && !running {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `ScreenStopGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_screen_stop_gate(unsupported: bool, installed: bool, running: bool) -> i32 {
+    if !unsupported && installed && running {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `TakeoverOfferGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_takeover_offer_gate(
+    unsupported: bool,
+    running: bool,
+    human_held: bool,
+    session_present: bool,
+) -> i32 {
+    if !unsupported && running && human_held && !session_present {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `MissingGate`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_missing_gate(missing_count: i64, unsupported: bool) -> i32 {
+    if missing_count > 0 && !unsupported {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `RoutinesProfilePickDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_routines_profile_pick_drop(picked_present: bool, same_profile: bool) -> i32 {
+    if !picked_present || same_profile {
+        1
+    } else {
+        0
+    }
+}
+/// Dart gate `RoutineActionDrop`: 1 when the original condition holds, else 0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn bs2_routine_action_drop(
+    routine_plan: i64,
+    target_present: bool,
+    profile_present: bool,
+) -> i32 {
+    if routine_plan == 0 || !target_present || !profile_present {
+        1
+    } else {
+        0
+    }
+}
+#[cfg(test)]
+mod bs2_batch_tests {
+    use super::*;
+    #[test]
+    fn bs2_gates_match_dart_truth_tables() {
+        assert_eq!(bs2_search_apply(false, false), 0);
+        assert_eq!(bs2_search_apply(false, true), 0);
+        assert_eq!(bs2_search_apply(true, false), 0);
+        assert_eq!(bs2_search_apply(true, true), 1);
+        assert_eq!(bs2_owner_route_changed(false, false), 1);
+        assert_eq!(bs2_owner_route_changed(false, true), 1);
+        assert_eq!(bs2_owner_route_changed(true, false), 1);
+        assert_eq!(bs2_owner_route_changed(true, true), 0);
+        assert_eq!(bs2_existing_current(false, false), 0);
+        assert_eq!(bs2_existing_current(false, true), 0);
+        assert_eq!(bs2_existing_current(true, false), 0);
+        assert_eq!(bs2_existing_current(true, true), 1);
+        assert_eq!(bs2_avatar_skip(false, false), 1);
+        assert_eq!(bs2_avatar_skip(false, true), 1);
+        assert_eq!(bs2_avatar_skip(true, false), 0);
+        assert_eq!(bs2_avatar_skip(true, true), 1);
+        assert_eq!(bs2_avatar_stale_drop(false, false), 1);
+        assert_eq!(bs2_avatar_stale_drop(false, true), 1);
+        assert_eq!(bs2_avatar_stale_drop(true, false), 1);
+        assert_eq!(bs2_avatar_stale_drop(true, true), 0);
+        assert_eq!(bs2_avatar_unsupported_stop(false, false), 1);
+        assert_eq!(bs2_avatar_unsupported_stop(false, true), 1);
+        assert_eq!(bs2_avatar_unsupported_stop(true, false), 0);
+        assert_eq!(bs2_avatar_unsupported_stop(true, true), 1);
+        assert_eq!(bs2_target_owns_gate(false, false), 1);
+        assert_eq!(bs2_target_owns_gate(false, true), 1);
+        assert_eq!(bs2_target_owns_gate(true, false), 1);
+        assert_eq!(bs2_target_owns_gate(true, true), 0);
+        assert_eq!(bs2_section_backfill_skip(false, false, false, false), 1);
+        assert_eq!(bs2_section_backfill_skip(false, false, false, true), 1);
+        assert_eq!(bs2_section_backfill_skip(false, false, true, false), 1);
+        assert_eq!(bs2_section_backfill_skip(false, false, true, true), 1);
+        assert_eq!(bs2_section_backfill_skip(false, true, false, false), 1);
+        assert_eq!(bs2_section_backfill_skip(false, true, false, true), 1);
+        assert_eq!(bs2_section_backfill_skip(false, true, true, false), 1);
+        assert_eq!(bs2_section_backfill_skip(false, true, true, true), 1);
+        assert_eq!(bs2_section_backfill_skip(true, false, false, false), 1);
+        assert_eq!(bs2_section_backfill_skip(true, false, false, true), 1);
+        assert_eq!(bs2_section_backfill_skip(true, false, true, false), 1);
+        assert_eq!(bs2_section_backfill_skip(true, false, true, true), 1);
+        assert_eq!(bs2_section_backfill_skip(true, true, false, false), 1);
+        assert_eq!(bs2_section_backfill_skip(true, true, false, true), 0);
+        assert_eq!(bs2_section_backfill_skip(true, true, true, false), 1);
+        assert_eq!(bs2_section_backfill_skip(true, true, true, true), 1);
+        assert_eq!(bs2_file_bots_section_gone(false, false), 0);
+        assert_eq!(bs2_file_bots_section_gone(false, true), 0);
+        assert_eq!(bs2_file_bots_section_gone(true, false), 1);
+        assert_eq!(bs2_file_bots_section_gone(true, true), 0);
+        assert_eq!(bs2_file_bots_already_filed(false, false), 0);
+        assert_eq!(bs2_file_bots_already_filed(false, true), 0);
+        assert_eq!(bs2_file_bots_already_filed(true, false), 0);
+        assert_eq!(bs2_file_bots_already_filed(true, true), 1);
+        assert_eq!(bs2_section_scope_drop(false, false), 1);
+        assert_eq!(bs2_section_scope_drop(false, true), 1);
+        assert_eq!(bs2_section_scope_drop(true, false), 1);
+        assert_eq!(bs2_section_scope_drop(true, true), 0);
+        assert_eq!(bs2_screen_target_bot_gate(false, false), 1);
+        assert_eq!(bs2_screen_target_bot_gate(false, true), 1);
+        assert_eq!(bs2_screen_target_bot_gate(true, false), 1);
+        assert_eq!(bs2_screen_target_bot_gate(true, true), 0);
+        assert_eq!(bs2_install_start_gate(false, false, false), 1);
+        assert_eq!(bs2_install_start_gate(false, false, true), 1);
+        assert_eq!(bs2_install_start_gate(false, true, false), 1);
+        assert_eq!(bs2_install_start_gate(false, true, true), 1);
+        assert_eq!(bs2_install_start_gate(true, false, false), 1);
+        assert_eq!(bs2_install_start_gate(true, false, true), 1);
+        assert_eq!(bs2_install_start_gate(true, true, false), 0);
+        assert_eq!(bs2_install_start_gate(true, true, true), 1);
+        assert_eq!(bs2_stop_screen_gate(false, false, false), 1);
+        assert_eq!(bs2_stop_screen_gate(false, false, true), 1);
+        assert_eq!(bs2_stop_screen_gate(false, true, false), 1);
+        assert_eq!(bs2_stop_screen_gate(false, true, true), 1);
+        assert_eq!(bs2_stop_screen_gate(true, false, false), 1);
+        assert_eq!(bs2_stop_screen_gate(true, false, true), 1);
+        assert_eq!(bs2_stop_screen_gate(true, true, false), 0);
+        assert_eq!(bs2_stop_screen_gate(true, true, true), 1);
+        assert_eq!(bs2_takeover_confirm_drop(false, false, false), 1);
+        assert_eq!(bs2_takeover_confirm_drop(false, false, true), 1);
+        assert_eq!(bs2_takeover_confirm_drop(false, true, false), 1);
+        assert_eq!(bs2_takeover_confirm_drop(false, true, true), 1);
+        assert_eq!(bs2_takeover_confirm_drop(true, false, false), 1);
+        assert_eq!(bs2_takeover_confirm_drop(true, false, true), 1);
+        assert_eq!(bs2_takeover_confirm_drop(true, true, false), 1);
+        assert_eq!(bs2_takeover_confirm_drop(true, true, true), 0);
+        assert_eq!(bs2_release_confirm_drop(false, false, false), 1);
+        assert_eq!(bs2_release_confirm_drop(false, false, true), 1);
+        assert_eq!(bs2_release_confirm_drop(false, true, false), 1);
+        assert_eq!(bs2_release_confirm_drop(false, true, true), 1);
+        assert_eq!(bs2_release_confirm_drop(true, false, false), 1);
+        assert_eq!(bs2_release_confirm_drop(true, false, true), 1);
+        assert_eq!(bs2_release_confirm_drop(true, true, false), 1);
+        assert_eq!(bs2_release_confirm_drop(true, true, true), 0);
+        assert_eq!(bs2_chat_open_drop(false, false), 1);
+        assert_eq!(bs2_chat_open_drop(false, true), 1);
+        assert_eq!(bs2_chat_open_drop(true, false), 1);
+        assert_eq!(bs2_chat_open_drop(true, true), 0);
+        assert_eq!(bs2_block_expanded_gate(false, false), 1);
+        assert_eq!(bs2_block_expanded_gate(false, true), 0);
+        assert_eq!(bs2_block_expanded_gate(true, false), 1);
+        assert_eq!(bs2_block_expanded_gate(true, true), 1);
+        assert_eq!(bs2_screen_profile_pick_drop(false, false), 1);
+        assert_eq!(bs2_screen_profile_pick_drop(false, true), 1);
+        assert_eq!(bs2_screen_profile_pick_drop(true, false), 0);
+        assert_eq!(bs2_screen_profile_pick_drop(true, true), 1);
+        assert_eq!(bs2_display_empty_gate(false, false), 1);
+        assert_eq!(bs2_display_empty_gate(false, true), 0);
+        assert_eq!(bs2_display_empty_gate(true, false), 0);
+        assert_eq!(bs2_display_empty_gate(true, true), 0);
+        assert_eq!(bs2_screen_start_gate(false, false, false), 0);
+        assert_eq!(bs2_screen_start_gate(false, false, true), 0);
+        assert_eq!(bs2_screen_start_gate(false, true, false), 1);
+        assert_eq!(bs2_screen_start_gate(false, true, true), 0);
+        assert_eq!(bs2_screen_start_gate(true, false, false), 0);
+        assert_eq!(bs2_screen_start_gate(true, false, true), 0);
+        assert_eq!(bs2_screen_start_gate(true, true, false), 0);
+        assert_eq!(bs2_screen_start_gate(true, true, true), 0);
+        assert_eq!(bs2_screen_stop_gate(false, false, false), 0);
+        assert_eq!(bs2_screen_stop_gate(false, false, true), 0);
+        assert_eq!(bs2_screen_stop_gate(false, true, false), 0);
+        assert_eq!(bs2_screen_stop_gate(false, true, true), 1);
+        assert_eq!(bs2_screen_stop_gate(true, false, false), 0);
+        assert_eq!(bs2_screen_stop_gate(true, false, true), 0);
+        assert_eq!(bs2_screen_stop_gate(true, true, false), 0);
+        assert_eq!(bs2_screen_stop_gate(true, true, true), 0);
+        assert_eq!(bs2_takeover_offer_gate(false, false, false, false), 0);
+        assert_eq!(bs2_takeover_offer_gate(false, false, false, true), 0);
+        assert_eq!(bs2_takeover_offer_gate(false, false, true, false), 0);
+        assert_eq!(bs2_takeover_offer_gate(false, false, true, true), 0);
+        assert_eq!(bs2_takeover_offer_gate(false, true, false, false), 0);
+        assert_eq!(bs2_takeover_offer_gate(false, true, false, true), 0);
+        assert_eq!(bs2_takeover_offer_gate(false, true, true, false), 1);
+        assert_eq!(bs2_takeover_offer_gate(false, true, true, true), 0);
+        assert_eq!(bs2_takeover_offer_gate(true, false, false, false), 0);
+        assert_eq!(bs2_takeover_offer_gate(true, false, false, true), 0);
+        assert_eq!(bs2_takeover_offer_gate(true, false, true, false), 0);
+        assert_eq!(bs2_takeover_offer_gate(true, false, true, true), 0);
+        assert_eq!(bs2_takeover_offer_gate(true, true, false, false), 0);
+        assert_eq!(bs2_takeover_offer_gate(true, true, false, true), 0);
+        assert_eq!(bs2_takeover_offer_gate(true, true, true, false), 0);
+        assert_eq!(bs2_takeover_offer_gate(true, true, true, true), 0);
+        assert_eq!(bs2_routines_profile_pick_drop(false, false), 1);
+        assert_eq!(bs2_routines_profile_pick_drop(false, true), 1);
+        assert_eq!(bs2_routines_profile_pick_drop(true, false), 0);
+        assert_eq!(bs2_routines_profile_pick_drop(true, true), 1);
+    }
+}
