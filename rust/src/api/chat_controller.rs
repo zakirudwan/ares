@@ -559,6 +559,113 @@ pub fn cc_replay_frame_code(
 }
 
 
+
+/// Message-complete mask: bit0 replace text, bit1 adopt usage,
+/// bit2 last failed, bit3 last interrupted, bit4 live cue,
+/// -1 decline. Outcome code is 0 other, 1 error, 2 interrupted.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_message_complete_mask(
+    text_present: bool,
+    reply_empty: bool,
+    reply_gap: bool,
+    text_trim_nonempty: bool,
+    usage_present: bool,
+    outcome_code: i64,
+    live: bool,
+) -> i64 {
+    if !(0..=2).contains(&outcome_code) {
+        return -1;
+    }
+    let mut mask = 0;
+    if text_present && (reply_empty || (reply_gap && text_trim_nonempty)) { mask |= 1; }
+    if usage_present { mask |= 2; }
+    if outcome_code == 1 { mask |= 4; }
+    if outcome_code == 2 { mask |= 8; }
+    if live && outcome_code == 0 { mask |= 16; }
+    mask
+}
+
+/// Tool-complete mask: bit0 early return (no id), bit1 create tool,
+/// bit2 failed, bit3 adopt duration, bit4 adopt summary, -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_tool_complete_mask(
+    id_present: bool,
+    tool_found: bool,
+    result_is_map: bool,
+    success_false: bool,
+    error_present: bool,
+    duration_is_num: bool,
+    summary_present: bool,
+) -> i64 {
+    if !result_is_map && (success_false || error_present) {
+        return -1;
+    }
+    if !id_present {
+        return 1;
+    }
+    let mut mask = 0;
+    if !tool_found { mask |= 2; }
+    if result_is_map && (success_false || error_present) { mask |= 4; }
+    if duration_is_num { mask |= 8; }
+    if summary_present { mask |= 16; }
+    mask
+}
+
+/// Session-updated plan: 0 info branch, 1 model confirmation,
+/// 2 confirmation with token stored, 3 model refused, -1 decline.
+/// Status code is 0 other, 1 confirmation_required, 2 refused.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_session_updated_code(
+    operation_model: bool,
+    status_code: i64,
+    token_present: bool,
+    target_model_present: bool,
+) -> i64 {
+    if !(0..=2).contains(&status_code) {
+        return -1;
+    }
+    if !operation_model {
+        return 0;
+    }
+    match status_code {
+        1 => if token_present && target_model_present { 2 } else { 1 },
+        2 => 3,
+        _ => 0,
+    }
+}
+
+/// Send gate plan: 0 proceed, 1 fleet with prompt params, 2 empty,
+/// 3 hidden refused, 4 composer mismatch, -1 decline. The existing
+/// fleet-refused check still runs in Dart between codes 1 and 2.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn cc_send_gate_code(
+    fleet_present: bool,
+    prompt_params_nonempty: bool,
+    trimmed_empty: bool,
+    attachments_empty: bool,
+    hidden: bool,
+    running: bool,
+    composer_present: bool,
+    composer_trim_equal: bool,
+    shown_nonempty: bool,
+) -> i64 {
+    if !composer_present && !composer_trim_equal {
+        return -1;
+    }
+    if fleet_present && prompt_params_nonempty {
+        1
+    } else if trimmed_empty && attachments_empty {
+        2
+    } else if hidden && (running || !attachments_empty || composer_present || fleet_present) {
+        3
+    } else if composer_present && (!composer_trim_equal || shown_nonempty) {
+        4
+    } else {
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -706,5 +813,28 @@ mod tests {
         assert!(!cc_canonical_replay_header_rejected(
             true, true, true, true, true, 5, 5
         ));
+    }
+
+    #[test]
+    fn turn_lifecycle_plans() {
+        assert_eq!(cc_message_complete_mask(true, true, false, false, true, 0, true), 1 | 2 | 16);
+        assert_eq!(cc_message_complete_mask(true, false, true, true, false, 1, true), 1 | 4);
+        assert_eq!(cc_message_complete_mask(true, false, true, false, false, 2, true), 8);
+        assert_eq!(cc_message_complete_mask(false, true, true, true, false, 3, true), -1);
+        assert_eq!(cc_tool_complete_mask(false, false, false, false, false, false, false), 1);
+        assert_eq!(cc_tool_complete_mask(true, false, true, true, false, true, true), 2 | 4 | 8 | 16);
+        assert_eq!(cc_tool_complete_mask(true, true, false, false, false, false, false), 0);
+        assert_eq!(cc_tool_complete_mask(true, true, false, true, false, false, false), -1);
+        assert_eq!(cc_session_updated_code(false, 1, true, true), 0);
+        assert_eq!(cc_session_updated_code(true, 1, false, true), 1);
+        assert_eq!(cc_session_updated_code(true, 1, true, true), 2);
+        assert_eq!(cc_session_updated_code(true, 2, false, false), 3);
+        assert_eq!(cc_session_updated_code(true, 3, false, false), -1);
+        assert_eq!(cc_send_gate_code(true, true, true, true, false, false, false, true, false), 1);
+        assert_eq!(cc_send_gate_code(false, false, true, true, false, false, false, true, false), 2);
+        assert_eq!(cc_send_gate_code(false, false, false, true, true, true, false, true, false), 3);
+        assert_eq!(cc_send_gate_code(false, false, false, true, false, false, true, false, false), 4);
+        assert_eq!(cc_send_gate_code(false, false, false, true, false, false, false, true, false), 0);
+        assert_eq!(cc_send_gate_code(false, false, false, true, false, false, false, false, false), -1);
     }
 }

@@ -223,6 +223,120 @@ pub fn ng_restore_code(has_marker: bool, same_key: bool) -> i64 {
     }
 }
 
+
+/// Recover prefetch plan before the history read: 0 read history,
+/// 1 settle false, 2 settle null (restored markers cannot be
+/// attributed), -1 decline. Running code is -1 false, 0 null, 1 true;
+/// status code 1 is the running set.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ng_recover_prefetch_code(
+    running_code: i64,
+    status_code: i64,
+    failure_present: bool,
+    markers_empty: bool,
+) -> i64 {
+    if !(-1..=1).contains(&running_code) || !(0..=3).contains(&status_code) {
+        return -1;
+    }
+    let running = running_code == 1 || status_code == 1;
+    if running || !failure_present {
+        0
+    } else if markers_empty {
+        1
+    } else {
+        2
+    }
+}
+
+/// Submit finish plan: 1 enter reconciling and request recovery.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ng_submit_finish_code(current: bool, active: bool, settling: bool) -> i64 {
+    i64::from(current && active && !settling)
+}
+
+/// Submit catch plan: 0 throw handoff, 1 return, 2 reconciling with
+/// error text, 3 reconciling without (stream terminal is not
+/// attributed), 4 settle false and rethrow. Handoff wins over all;
+/// an emitted wire never settles false from the catch.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ng_submit_catch_code(
+    handoff_present: bool,
+    current: bool,
+    active: bool,
+    settling: bool,
+    wire_emitted: bool,
+    stream_terminal_error: bool,
+) -> i64 {
+    if handoff_present {
+        0
+    } else if !current || !active || settling {
+        1
+    } else if wire_emitted {
+        if stream_terminal_error { 3 } else { 2 }
+    } else {
+        4
+    }
+}
+
+/// Settled-presentation budget mask: bit per exceeded budget
+/// (rows 256, tools 512, then caller caps), 0 within budget,
+/// -1 decline on a negative count.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_bound_settled_mask(
+    rows: i64,
+    tools: i64,
+    runs: i64,
+    text_units: i64,
+    evicted: i64,
+    max_runs: i64,
+    max_text: i64,
+    max_evicted: i64,
+) -> i64 {
+    let counts = [rows, tools, runs, text_units, evicted, max_runs, max_text, max_evicted];
+    if counts.iter().any(|count| *count < 0) {
+        return -1;
+    }
+    let mut mask = 0;
+    if rows > 256 { mask |= 1; }
+    if tools > 512 { mask |= 2; }
+    if runs > max_runs { mask |= 4; }
+    if text_units > max_text { mask |= 8; }
+    if evicted > max_evicted { mask |= 16; }
+    mask
+}
+
+/// Observed-child merge mask: bit0 merge incoming into previous,
+/// bit1 merge previous into incoming, bit2 observation is incoming,
+/// bit3 anchor is incoming, bit4 first child is incoming (a tie is
+/// won by incoming). -1 decline on impossible flag combinations.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ng_child_merge_mask(
+    has_previous: bool,
+    incoming_newer: bool,
+    prev_anchor_present: bool,
+    incoming_anchor_present: bool,
+    incoming_anchor_less: bool,
+    anchors_equal: bool,
+) -> i64 {
+    if (incoming_anchor_less && !incoming_anchor_present)
+        || (incoming_anchor_less && anchors_equal)
+        || (anchors_equal && !(prev_anchor_present && incoming_anchor_present))
+        || (!has_previous && !incoming_newer)
+    {
+        return -1;
+    }
+    let mut mask = 0;
+    if has_previous && incoming_newer { mask |= 1; }
+    if has_previous && !incoming_newer { mask |= 2; }
+    if incoming_newer { mask |= 4; }
+    let anchor_incoming =
+        !prev_anchor_present || (incoming_anchor_present && incoming_anchor_less);
+    if anchor_incoming { mask |= 8; }
+    if anchor_incoming || anchors_equal { mask |= 16; }
+    mask
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,5 +392,31 @@ mod tests {
         assert!(!ng_lifecycle_revalidate(true, false, true));
         assert!(ng_retry_retirements(true, false, 1));
         assert!(!ng_retry_retirements(true, false, 0));
+    }
+
+    #[test]
+    fn turn_lifecycle_plans() {
+        assert_eq!(ng_recover_prefetch_code(1, 0, true, true), 0);
+        assert_eq!(ng_recover_prefetch_code(0, 1, true, true), 0);
+        assert_eq!(ng_recover_prefetch_code(-1, 2, true, true), 1);
+        assert_eq!(ng_recover_prefetch_code(-1, 3, true, false), 2);
+        assert_eq!(ng_recover_prefetch_code(-1, 2, false, true), 0);
+        assert_eq!(ng_recover_prefetch_code(2, 0, true, true), -1);
+        assert_eq!(ng_submit_finish_code(true, true, false), 1);
+        assert_eq!(ng_submit_finish_code(true, true, true), 0);
+        assert_eq!(ng_submit_catch_code(true, false, false, true, false, false), 0);
+        assert_eq!(ng_submit_catch_code(false, false, true, false, true, false), 1);
+        assert_eq!(ng_submit_catch_code(false, true, true, false, true, false), 2);
+        assert_eq!(ng_submit_catch_code(false, true, true, false, true, true), 3);
+        assert_eq!(ng_submit_catch_code(false, true, true, false, false, false), 4);
+        assert_eq!(ng_bound_settled_mask(256, 512, 1, 1, 1, 1, 1, 1), 0);
+        assert_eq!(ng_bound_settled_mask(257, 513, 2, 2, 2, 1, 1, 1), 31);
+        assert_eq!(ng_bound_settled_mask(-1, 0, 0, 0, 0, 1, 1, 1), -1);
+        assert_eq!(ng_child_merge_mask(false, true, false, false, false, false), 4 | 8 | 16);
+        assert_eq!(ng_child_merge_mask(true, true, true, true, true, false), 1 | 4 | 8 | 16);
+        assert_eq!(ng_child_merge_mask(true, false, true, true, false, true), 2 | 16);
+        assert_eq!(ng_child_merge_mask(true, false, true, false, false, false), 2);
+        assert_eq!(ng_child_merge_mask(true, true, true, false, true, false), -1);
+        assert_eq!(ng_child_merge_mask(false, false, false, false, false, false), -1);
     }
 }

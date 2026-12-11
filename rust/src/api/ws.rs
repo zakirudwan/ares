@@ -274,6 +274,57 @@ pub fn ws_model_value_shape(provider_empty: bool, provider_is_custom: bool) -> i
     }
 }
 
+
+/// Envelope id validity (session/turn/message): 1 valid, 0 invalid,
+/// -1 decline. Length is Dart UTF-16 code units; trim equality and
+/// the control scan stay in Dart so Unicode trim semantics hold.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ws_envelope_id_code(
+    is_string: bool,
+    length: i64,
+    trim_equal: bool,
+    has_control: bool,
+) -> i64 {
+    if length < 0 || (!is_string && (length != 0 || trim_equal || has_control)) {
+        return -1;
+    }
+    i64::from(is_string && length > 0 && length <= 256 && trim_equal && !has_control)
+}
+
+/// Prompt-submit admission plan: 0 proceed, 1 connection closed,
+/// 2 admission revoked, -1 decline. May-send is -1 false, 0 null,
+/// 1 true; the before-send await stays in Dart before each call.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ws_submit_admission_code(connected: bool, channel_same: bool, may_send_code: i64) -> i64 {
+    if !(-1..=1).contains(&may_send_code) {
+        return -1;
+    }
+    if !connected || !channel_same {
+        1
+    } else if may_send_code == -1 {
+        2
+    } else {
+        0
+    }
+}
+
+/// Prompt-submit receipt mask: bit0 call onAccepted, bit1 return
+/// early (voice stopped only), -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ws_submit_receipt_mask(
+    result_is_map: bool,
+    voice_stopped: bool,
+    accepted_status: bool,
+) -> i64 {
+    if !result_is_map && (voice_stopped || accepted_status) {
+        return -1;
+    }
+    let mut mask = 0;
+    if result_is_map && (voice_stopped || accepted_status) { mask |= 1; }
+    if result_is_map && voice_stopped { mask |= 2; }
+    mask
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +384,25 @@ mod tests {
         assert_eq!(ws_control_generation(true, false), 1);
         assert_eq!(ws_reasoning_pick(8), -1);
         assert_eq!(ws_model_value_shape(false, true), 0);
+    }
+
+    #[test]
+    fn submit_plans() {
+        assert_eq!(ws_envelope_id_code(true, 3, true, false), 1);
+        assert_eq!(ws_envelope_id_code(true, 0, true, false), 0);
+        assert_eq!(ws_envelope_id_code(true, 257, true, false), 0);
+        assert_eq!(ws_envelope_id_code(true, 3, false, false), 0);
+        assert_eq!(ws_envelope_id_code(true, 3, true, true), 0);
+        assert_eq!(ws_envelope_id_code(false, 0, false, false), 0);
+        assert_eq!(ws_envelope_id_code(false, 3, false, false), -1);
+        assert_eq!(ws_submit_admission_code(true, true, 0), 0);
+        assert_eq!(ws_submit_admission_code(false, true, 1), 1);
+        assert_eq!(ws_submit_admission_code(true, false, 1), 1);
+        assert_eq!(ws_submit_admission_code(true, true, -1), 2);
+        assert_eq!(ws_submit_admission_code(true, true, 2), -1);
+        assert_eq!(ws_submit_receipt_mask(true, true, false), 3);
+        assert_eq!(ws_submit_receipt_mask(true, false, true), 1);
+        assert_eq!(ws_submit_receipt_mask(true, false, false), 0);
+        assert_eq!(ws_submit_receipt_mask(false, true, false), -1);
     }
 }

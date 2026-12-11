@@ -2425,27 +2425,54 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         if (name != null) thinkingFrame = ngL.ng_preparing(name);
       case 'tool.complete':
         final id = s('tool_id');
-        if (id == null) return;
         NgTool? tool;
-        for (final item in items.reversed) {
-          if (item is NgAssistantItem) {
-            for (final t in item.tools) {
-              if (t.id == id) tool = t;
+        if (id != null) {
+          for (final item in items.reversed) {
+            if (item is NgAssistantItem) {
+              for (final t in item.tools) {
+                if (t.id == id) tool = t;
+              }
+              if (tool != null) break;
             }
-            if (tool != null) break;
           }
         }
+        final result = p['result'];
+        final d = p['duration_s'];
+        final toolMask = _ccCode(
+          () {
+            final code = rust_cc.ccToolCompleteMask(
+              idPresent: id != null,
+              toolFound: tool != null,
+              resultIsMap: result is Map,
+              successFalse: result is Map && result['success'] == false,
+              errorPresent: result is Map && result['error'] != null,
+              durationIsNum: d is num,
+              summaryPresent: s('summary') != null,
+            );
+            if (code < 0) throw StateError('decline');
+            return code;
+          },
+          () => id == null
+              ? 1
+              : (tool == null ? 2 : 0) |
+                    (result is Map &&
+                            (result['success'] == false ||
+                                result['error'] != null)
+                        ? 4
+                        : 0) |
+                    (d is num ? 8 : 0) |
+                    (s('summary') != null ? 16 : 0),
+        );
+        if (toolMask & 1 != 0) return;
         tool ??= () {
-          final t = NgTool(id: id, name: s('name') ?? 'tool');
+          final t = NgTool(id: id!, name: s('name') ?? 'tool');
           _openReply().tools.add(t);
           return t;
         }();
         tool.running = false;
         tool.finishedAt = DateTime.now();
-        tool.summary = s('summary') ?? tool.summary;
-        final d = p['duration_s'];
-        tool.durationSeconds = d is num ? d.toDouble() : tool.durationSeconds;
-        final result = p['result'];
+        if (toolMask & 16 != 0) tool.summary = s('summary');
+        if (toolMask & 8 != 0) tool.durationSeconds = (d as num).toDouble();
         tool.output = ngCapStored(
           ngBoundedToolJson(
                 s('result_text'),
@@ -2453,9 +2480,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
               ) ??
               (result is String ? result : tool.output),
         );
-        tool.failed =
-            result is Map &&
-            (result['success'] == false || result['error'] != null);
+        tool.failed = toolMask & 4 != 0;
         kanban.observeToolCall(
           name: s('name') ?? tool.name,
           args: p['args'] ?? tool.input,
@@ -2486,8 +2511,42 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         }
       case 'session.updated':
         _adoptRevision(p['revision']);
-        if (p['operation'] == 'model' &&
-            p['status'] == 'confirmation_required') {
+        final updatedCode = _ccCode(
+          () {
+            final code = rust_cc.ccSessionUpdatedCode(
+              operationModel: p['operation'] == 'model',
+              statusCode: p['status'] == 'confirmation_required'
+                  ? 1
+                  : p['status'] == 'refused'
+                  ? 2
+                  : 0,
+              tokenPresent:
+                  p['confirm']?.toString() != null &&
+                  p['confirm']!.toString().isNotEmpty,
+              targetModelPresent:
+                  p['payload'] is Map &&
+                  (p['payload'] as Map)['model']?.toString() != null &&
+                  (p['payload'] as Map)['model']!.toString().isNotEmpty,
+            );
+            if (code < 0) throw StateError('decline');
+            return code;
+          },
+          () => p['operation'] != 'model'
+              ? 0
+              : p['status'] == 'confirmation_required'
+              ? ((p['confirm']?.toString().isNotEmpty ?? false) &&
+                        p['payload'] is Map &&
+                        ((p['payload'] as Map)['model']
+                                ?.toString()
+                                .isNotEmpty ??
+                            false)
+                    ? 2
+                    : 1)
+              : p['status'] == 'refused'
+              ? 3
+              : 0,
+        );
+        if (updatedCode == 1 || updatedCode == 2) {
           final committedModel = _nonEmptyString(p['committed_model']);
           if (committedModel != null) model = committedModel;
           final committedProvider = _nonEmptyString(p['committed_provider']);
@@ -2504,15 +2563,12 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           final targetProvider = payload is Map
               ? payload['provider']?.toString() ?? ''
               : '';
-          if (token != null &&
-              token.isNotEmpty &&
-              targetModel != null &&
-              targetModel.isNotEmpty) {
+          if (updatedCode == 2) {
             _modelConfirmationKey = '$targetProvider/$targetModel';
             _modelConfirmationToken = token;
             _modelConfirmationSent = false;
           }
-        } else if (p['operation'] == 'model' && p['status'] == 'refused') {
+        } else if (updatedCode == 3) {
           final committedModel = _nonEmptyString(p['model']);
           if (committedModel != null) model = committedModel;
           final committedProvider = _nonEmptyString(p['provider']);
@@ -2546,23 +2602,49 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         final live = running;
         final reply = _openReply();
         final text = s('text');
-        if (text != null &&
-            (reply.text.isEmpty || _replyGap && text.trim().isNotEmpty)) {
-          reply.text = text;
-        }
         final u = NgUsage.parse(p['usage']);
-        if (u != null) {
-          reply.inputTokens = u.input;
+        final outcome = s('status');
+        final completeMask = _ccCode(
+          () {
+            final code = rust_cc.ccMessageCompleteMask(
+              textPresent: text != null,
+              replyEmpty: reply.text.isEmpty,
+              replyGap: _replyGap,
+              textTrimNonempty: text != null && text.trim().isNotEmpty,
+              usagePresent: u != null,
+              outcomeCode: outcome == 'error'
+                  ? 1
+                  : outcome == 'interrupted'
+                  ? 2
+                  : 0,
+              live: live,
+            );
+            if (code < 0) throw StateError('decline');
+            return code;
+          },
+          () =>
+              (text != null &&
+                      (reply.text.isEmpty ||
+                          _replyGap && text.trim().isNotEmpty)
+                  ? 1
+                  : 0) |
+              (u != null ? 2 : 0) |
+              (outcome == 'error' ? 4 : 0) |
+              (outcome == 'interrupted' ? 8 : 0) |
+              (live && outcome != 'error' && outcome != 'interrupted' ? 16 : 0),
+        );
+        if (completeMask & 1 != 0) reply.text = text!;
+        if (completeMask & 2 != 0) {
+          reply.inputTokens = u!.input;
           reply.outputTokens = u.output;
         }
         reply.time = DateTime.now();
-        final outcome = s('status');
-        lastTurnFailed = outcome == 'error';
-        lastTurnInterrupted = outcome == 'interrupted';
+        lastTurnFailed = completeMask & 4 != 0;
+        lastTurnInterrupted = completeMask & 8 != 0;
         _finishTurn(failed: lastTurnFailed);
         // The in-app cue for a live reply that finished here (Desktop plays
         // it on message.complete); a stopped or failed turn has none.
-        if (live && !lastTurnFailed && !lastTurnInterrupted) {
+        if (completeMask & 16 != 0) {
           CompletionCuePlayer.instance.turnFinished(
             '${gateway.connection.id}|${storedId ?? runtimeId}',
           );
@@ -3271,7 +3353,40 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     Map<String, Object> promptParams = const {},
   }) async {
     final trimmed = text.trim();
-    if (fleetTarget != null && promptParams.isNotEmpty) return false;
+    final shown = display?.trim() ?? '';
+    final sendGate = _ccCode(
+      () {
+        final code = rust_cc.ccSendGateCode(
+          fleetPresent: fleetTarget != null,
+          promptParamsNonempty: promptParams.isNotEmpty,
+          trimmedEmpty: trimmed.isEmpty,
+          attachmentsEmpty: attachments.isEmpty,
+          hidden: hidden,
+          running: running,
+          composerPresent: composerImageText != null,
+          composerTrimEqual:
+              composerImageText == null || composerImageText.trim() == trimmed,
+          shownNonempty: shown.isNotEmpty,
+        );
+        if (code < 0) throw StateError('decline');
+        return code;
+      },
+      () => fleetTarget != null && promptParams.isNotEmpty
+          ? 1
+          : trimmed.isEmpty && attachments.isEmpty
+          ? 2
+          : hidden &&
+                (running ||
+                    attachments.isNotEmpty ||
+                    composerImageText != null ||
+                    fleetTarget != null)
+          ? 3
+          : composerImageText != null &&
+                (composerImageText.trim() != trimmed || shown.isNotEmpty)
+          ? 4
+          : 0,
+    );
+    if (sendGate == 1) return false;
     // A fleet send is text only, on the exact bound route and runtime.
     if (_ccBool(
       () => rust_cc.ccFleetSendRefused(
@@ -3299,21 +3414,9 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     )) {
       return false;
     }
-    if (trimmed.isEmpty && attachments.isEmpty) return false;
     // A hidden widget intent is plain text on this chat's own runtime, and
     // only starts a turn: it never steers or queues behind a running one.
-    if (hidden &&
-        (running ||
-            attachments.isNotEmpty ||
-            composerImageText != null ||
-            fleetTarget != null)) {
-      return false;
-    }
-    final shown = display?.trim() ?? '';
-    if (composerImageText != null &&
-        (composerImageText.trim() != trimmed || shown.isNotEmpty)) {
-      return false;
-    }
+    if (sendGate != 0) return false;
     final effectiveSubmissionId = submissionId ?? const Uuid().v4();
     final NgUserItem? item = hidden
         ? null

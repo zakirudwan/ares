@@ -1296,6 +1296,36 @@ class WsClient {
     channel?.sink.close();
   }
 
+  static String? _envelopeId(Object? value) {
+    final valid = _wsCode(
+      () {
+        final code = rust_ws.wsEnvelopeIdCode(
+          isString: value is String,
+          length: value is String ? value.length : 0,
+          trimEqual: value is String && value.trim() == value,
+          hasControl:
+              value is String &&
+              value.codeUnits.any(
+                (unit) => unit < 32 || unit >= 127 && unit <= 159,
+              ),
+        );
+        if (code < 0) throw StateError('decline');
+        return code;
+      },
+      () =>
+          value is String &&
+              value.isNotEmpty &&
+              value.length <= 256 &&
+              value.trim() == value &&
+              !value.codeUnits.any(
+                (unit) => unit < 32 || unit >= 127 && unit <= 159,
+              )
+          ? 1
+          : 0,
+    );
+    return valid == 1 ? value as String : null;
+  }
+
   /// Dispatch a server-pushed event to registered listeners.
   static StreamEvent? parseGatewayEvent(Map<String, dynamic> params) {
     final rawType = params['type'];
@@ -1304,46 +1334,14 @@ class WsClient {
     final data = payload is Map<String, dynamic>
         ? Map<String, dynamic>.from(payload)
         : <String, dynamic>{};
-    final sessionCandidates = <Object?>[params['session_id'], params['sid']];
-    String? sessionId;
-    for (final candidate in sessionCandidates) {
-      if (candidate is String &&
-          candidate.isNotEmpty &&
-          candidate.length <= 256 &&
-          candidate.trim() == candidate &&
-          !candidate.codeUnits.any(
-            (unit) => unit < 32 || unit >= 127 && unit <= 159,
-          )) {
-        sessionId = candidate;
-        break;
-      }
-    }
+    final sessionId =
+        _envelopeId(params['session_id']) ?? _envelopeId(params['sid']);
     if (sessionId != null && sessionId.isNotEmpty) {
       data['session_id'] = sessionId;
     }
-    final rawTurnId = params['turn_id'];
     final rawSeq = params['seq'];
-    final rawMessageId = params['message_id'];
-    final turnId =
-        rawTurnId is String &&
-            rawTurnId.isNotEmpty &&
-            rawTurnId.length <= 256 &&
-            rawTurnId.trim() == rawTurnId &&
-            !rawTurnId.codeUnits.any(
-              (unit) => unit < 32 || unit >= 127 && unit <= 159,
-            )
-        ? rawTurnId
-        : null;
-    final messageId =
-        rawMessageId is String &&
-            rawMessageId.isNotEmpty &&
-            rawMessageId.length <= 256 &&
-            rawMessageId.trim() == rawMessageId &&
-            !rawMessageId.codeUnits.any(
-              (unit) => unit < 32 || unit >= 127 && unit <= 159,
-            )
-        ? rawMessageId
-        : null;
+    final turnId = _envelopeId(params['turn_id']);
+    final messageId = _envelopeId(params['message_id']);
     return StreamEvent(
       type: rawType,
       data: data,
@@ -1991,6 +1989,23 @@ class WsClient {
   /// Sends `prompt.submit`, then waits for the gateway's terminal turn event.
   /// The RPC acknowledgement only confirms that the turn was accepted; it is
   /// not the end of streamed model output.
+  int _submitAdmissionCode(WebSocketChannel? source, bool Function()? maySend) {
+    // Preserve the original short-circuit: maySend is not evaluated
+    // when the socket is already gone.
+    final connected = _connected;
+    final channelSame = identical(source, _channel);
+    final may = connected && channelSame ? maySend?.call() : null;
+    return _wsCode(() {
+      final code = rust_ws.wsSubmitAdmissionCode(
+        connected: connected,
+        channelSame: channelSame,
+        maySendCode: may == null ? 0 : (may ? 1 : -1),
+      );
+      if (code < 0) throw StateError('decline');
+      return code;
+    }, () => !connected || !channelSame ? 1 : (may == false ? 2 : 0));
+  }
+
   Future<void> submitPrompt(
     String message, {
     required String sessionId,
@@ -2012,14 +2027,15 @@ class WsClient {
     }
     // The read-only configuration lookup is an async boundary, not admission
     // authority. Never lend its result to a replacement socket or stale owner.
-    if (!_connected || !identical(source, _channel)) {
+    final admission = _submitAdmissionCode(source, maySend);
+    if (admission == 1) {
       throw JsonRpcError(
         'prompt.submit',
         'Desktop gateway connection closed',
         reason: 'connection_closed',
       );
     }
-    if (maySend?.call() == false) {
+    if (admission == 2) {
       throw StateError('Prompt admission is no longer owned.');
     }
     final completion = Completer<void>();
@@ -2131,14 +2147,15 @@ class WsClient {
           if (beforeSend != null && !await beforeSend()) {
             throw StateError('Notification admission revoked');
           }
-          if (!_connected || !identical(source, _channel)) {
+          final retryAdmission = _submitAdmissionCode(source, maySend);
+          if (retryAdmission == 1) {
             throw JsonRpcError(
               'prompt.submit',
               'Desktop gateway connection closed',
               reason: 'connection_closed',
             );
           }
-          if (maySend?.call() == false) {
+          if (retryAdmission == 2) {
             throw StateError('Prompt admission is no longer owned.');
           }
           response = await send('prompt.submit', baseParams);
@@ -2162,24 +2179,48 @@ class WsClient {
         // A canonical receipt names the execution its admission started.
         _noteExecutionGeneration(sessionId, result['execution_generation']);
       }
-      if (result is Map &&
-          (result['voice_stopped'] == true ||
-              const {
-                'streaming',
-                'queued',
-                'steered',
-                'interrupted',
-                // The canonical admission receipt: the turn was admitted
-                // and its execution started (`AdmissionStatus.status`).
-                'started',
-              }.contains(result['status']))) {
+      final receiptMask = _wsCode(
+        () {
+          final code = rust_ws.wsSubmitReceiptMask(
+            resultIsMap: result is Map,
+            voiceStopped: result is Map && result['voice_stopped'] == true,
+            acceptedStatus:
+                result is Map &&
+                const {
+                  'streaming',
+                  'queued',
+                  'steered',
+                  'interrupted',
+                  // The canonical admission receipt: the turn was admitted
+                  // and its execution started (`AdmissionStatus.status`).
+                  'started',
+                }.contains(result['status']),
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        },
+        () =>
+            (result is Map &&
+                    (result['voice_stopped'] == true ||
+                        const {
+                          'streaming',
+                          'queued',
+                          'steered',
+                          'interrupted',
+                          'started',
+                        }.contains(result['status']))
+                ? 1
+                : 0) |
+            (result is Map && result['voice_stopped'] == true ? 2 : 0),
+      );
+      if (receiptMask & 1 != 0) {
         try {
           onAccepted?.call();
         } catch (_) {
           /* View callbacks never change a receipt. */
         }
       }
-      if (result is Map && result['voice_stopped'] == true) return;
+      if (receiptMask & 2 != 0) return;
       await terminalFuture;
     } finally {
       timer.cancel();

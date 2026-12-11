@@ -554,3 +554,84 @@ PlatformInt64 ccReplayFrameCode({
   seq: seq,
   cursor: cursor,
 );
+
+/// Message-complete mask: bit0 replace text, bit1 adopt usage,
+/// bit2 last failed, bit3 last interrupted, bit4 live cue,
+/// -1 decline. Outcome code is 0 other, 1 error, 2 interrupted.
+PlatformInt64 ccMessageCompleteMask({
+  required bool textPresent,
+  required bool replyEmpty,
+  required bool replyGap,
+  required bool textTrimNonempty,
+  required bool usagePresent,
+  required PlatformInt64 outcomeCode,
+  required bool live,
+}) => RustLib.instance.api.crateApiChatControllerCcMessageCompleteMask(
+  textPresent: textPresent,
+  replyEmpty: replyEmpty,
+  replyGap: replyGap,
+  textTrimNonempty: textTrimNonempty,
+  usagePresent: usagePresent,
+  outcomeCode: outcomeCode,
+  live: live,
+);
+
+/// Tool-complete mask: bit0 early return (no id), bit1 create tool,
+/// bit2 failed, bit3 adopt duration, bit4 adopt summary, -1 decline.
+PlatformInt64 ccToolCompleteMask({
+  required bool idPresent,
+  required bool toolFound,
+  required bool resultIsMap,
+  required bool successFalse,
+  required bool errorPresent,
+  required bool durationIsNum,
+  required bool summaryPresent,
+}) => RustLib.instance.api.crateApiChatControllerCcToolCompleteMask(
+  idPresent: idPresent,
+  toolFound: toolFound,
+  resultIsMap: resultIsMap,
+  successFalse: successFalse,
+  errorPresent: errorPresent,
+  durationIsNum: durationIsNum,
+  summaryPresent: summaryPresent,
+);
+
+/// Session-updated plan: 0 info branch, 1 model confirmation,
+/// 2 confirmation with token stored, 3 model refused, -1 decline.
+/// Status code is 0 other, 1 confirmation_required, 2 refused.
+PlatformInt64 ccSessionUpdatedCode({
+  required bool operationModel,
+  required PlatformInt64 statusCode,
+  required bool tokenPresent,
+  required bool targetModelPresent,
+}) => RustLib.instance.api.crateApiChatControllerCcSessionUpdatedCode(
+  operationModel: operationModel,
+  statusCode: statusCode,
+  tokenPresent: tokenPresent,
+  targetModelPresent: targetModelPresent,
+);
+
+/// Send gate plan: 0 proceed, 1 fleet with prompt params, 2 empty,
+/// 3 hidden refused, 4 composer mismatch, -1 decline. The existing
+/// fleet-refused check still runs in Dart between codes 1 and 2.
+PlatformInt64 ccSendGateCode({
+  required bool fleetPresent,
+  required bool promptParamsNonempty,
+  required bool trimmedEmpty,
+  required bool attachmentsEmpty,
+  required bool hidden,
+  required bool running,
+  required bool composerPresent,
+  required bool composerTrimEqual,
+  required bool shownNonempty,
+}) => RustLib.instance.api.crateApiChatControllerCcSendGateCode(
+  fleetPresent: fleetPresent,
+  promptParamsNonempty: promptParamsNonempty,
+  trimmedEmpty: trimmedEmpty,
+  attachmentsEmpty: attachmentsEmpty,
+  hidden: hidden,
+  running: running,
+  composerPresent: composerPresent,
+  composerTrimEqual: composerTrimEqual,
+  shownNonempty: shownNonempty,
+);

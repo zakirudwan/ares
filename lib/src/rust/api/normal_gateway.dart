@@ -210,3 +210,93 @@ PlatformInt64 ngRestoreCode({required bool hasMarker, required bool sameKey}) =>
       hasMarker: hasMarker,
       sameKey: sameKey,
     );
+
+/// Recover prefetch plan before the history read: 0 read history,
+/// 1 settle false, 2 settle null (restored markers cannot be
+/// attributed), -1 decline. Running code is -1 false, 0 null, 1 true;
+/// status code 1 is the running set.
+PlatformInt64 ngRecoverPrefetchCode({
+  required PlatformInt64 runningCode,
+  required PlatformInt64 statusCode,
+  required bool failurePresent,
+  required bool markersEmpty,
+}) => RustLib.instance.api.crateApiNormalGatewayNgRecoverPrefetchCode(
+  runningCode: runningCode,
+  statusCode: statusCode,
+  failurePresent: failurePresent,
+  markersEmpty: markersEmpty,
+);
+
+/// Submit finish plan: 1 enter reconciling and request recovery.
+PlatformInt64 ngSubmitFinishCode({
+  required bool current,
+  required bool active,
+  required bool settling,
+}) => RustLib.instance.api.crateApiNormalGatewayNgSubmitFinishCode(
+  current: current,
+  active: active,
+  settling: settling,
+);
+
+/// Submit catch plan: 0 throw handoff, 1 return, 2 reconciling with
+/// error text, 3 reconciling without (stream terminal is not
+/// attributed), 4 settle false and rethrow. Handoff wins over all;
+/// an emitted wire never settles false from the catch.
+PlatformInt64 ngSubmitCatchCode({
+  required bool handoffPresent,
+  required bool current,
+  required bool active,
+  required bool settling,
+  required bool wireEmitted,
+  required bool streamTerminalError,
+}) => RustLib.instance.api.crateApiNormalGatewayNgSubmitCatchCode(
+  handoffPresent: handoffPresent,
+  current: current,
+  active: active,
+  settling: settling,
+  wireEmitted: wireEmitted,
+  streamTerminalError: streamTerminalError,
+);
+
+/// Settled-presentation budget mask: bit per exceeded budget
+/// (rows 256, tools 512, then caller caps), 0 within budget,
+/// -1 decline on a negative count.
+PlatformInt64 ngBoundSettledMask({
+  required PlatformInt64 rows,
+  required PlatformInt64 tools,
+  required PlatformInt64 runs,
+  required PlatformInt64 textUnits,
+  required PlatformInt64 evicted,
+  required PlatformInt64 maxRuns,
+  required PlatformInt64 maxText,
+  required PlatformInt64 maxEvicted,
+}) => RustLib.instance.api.crateApiNormalGatewayNgBoundSettledMask(
+  rows: rows,
+  tools: tools,
+  runs: runs,
+  textUnits: textUnits,
+  evicted: evicted,
+  maxRuns: maxRuns,
+  maxText: maxText,
+  maxEvicted: maxEvicted,
+);
+
+/// Observed-child merge mask: bit0 merge incoming into previous,
+/// bit1 merge previous into incoming, bit2 observation is incoming,
+/// bit3 anchor is incoming, bit4 first child is incoming (a tie is
+/// won by incoming). -1 decline on impossible flag combinations.
+PlatformInt64 ngChildMergeMask({
+  required bool hasPrevious,
+  required bool incomingNewer,
+  required bool prevAnchorPresent,
+  required bool incomingAnchorPresent,
+  required bool incomingAnchorLess,
+  required bool anchorsEqual,
+}) => RustLib.instance.api.crateApiNormalGatewayNgChildMergeMask(
+  hasPrevious: hasPrevious,
+  incomingNewer: incomingNewer,
+  prevAnchorPresent: prevAnchorPresent,
+  incomingAnchorPresent: incomingAnchorPresent,
+  incomingAnchorLess: incomingAnchorLess,
+  anchorsEqual: anchorsEqual,
+);

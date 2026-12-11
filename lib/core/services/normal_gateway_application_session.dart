@@ -1709,23 +1709,38 @@ class NormalGatewayChatOwner {
       final tools =
           _tools.length +
           _settledPresentation.fold<int>(0, (sum, p) => sum + p.tools.length);
-      if (rows <= 256 &&
-          tools <= 512 &&
-          timelines.fold<int>(0, (sum, t) => sum + t.runs.length) <=
-              ChatTimeline.maxRuns &&
-          timelines.fold<int>(
-                0,
-                (sum, t) =>
-                    sum + t.runs.fold<int>(0, (sum, r) => sum + r.text.length),
-              ) <=
-              ChatTimeline.maxTextCodeUnits &&
-          timelines.fold<int>(
-                0,
-                (sum, t) => sum + t.retainedToolIdentityCount,
-              ) <=
-              ChatTimeline.maxEvictedTools) {
-        break;
-      }
+      final runs = timelines.fold<int>(0, (sum, t) => sum + t.runs.length);
+      final textUnits = timelines.fold<int>(
+        0,
+        (sum, t) => sum + t.runs.fold<int>(0, (sum, r) => sum + r.text.length),
+      );
+      final evicted = timelines.fold<int>(
+        0,
+        (sum, t) => sum + t.retainedToolIdentityCount,
+      );
+      final boundMask = _ngCode(
+        () {
+          final code = rust_ng.ngBoundSettledMask(
+            rows: rows,
+            tools: tools,
+            runs: runs,
+            textUnits: textUnits,
+            evicted: evicted,
+            maxRuns: ChatTimeline.maxRuns,
+            maxText: ChatTimeline.maxTextCodeUnits,
+            maxEvicted: ChatTimeline.maxEvictedTools,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        },
+        () =>
+            (rows > 256 ? 1 : 0) |
+            (tools > 512 ? 2 : 0) |
+            (runs > ChatTimeline.maxRuns ? 4 : 0) |
+            (textUnits > ChatTimeline.maxTextCodeUnits ? 8 : 0) |
+            (evicted > ChatTimeline.maxEvictedTools ? 16 : 0),
+      );
+      if (boundMask == 0) break;
       _settledPresentation.removeAt(0);
     }
     // Metadata shares retained anchors' lifetime, not an independent journal.
@@ -1837,24 +1852,57 @@ class NormalGatewayChatOwner {
     final previous = index < 0 ? null : _observedSubagents.removeAt(index);
     final incomingAnchor =
         anchor ?? (update.childSessionId == null ? null : received);
-    final firstAnchor =
-        previous?.anchor == null ||
-            incomingAnchor != null && incomingAnchor < previous!.anchor!
-        ? incomingAnchor
-        : previous!.anchor;
-    final firstChild = firstAnchor == incomingAnchor
-        ? update.childSessionId
-        : previous!.activity.childSessionId;
     final incomingIsNewer =
         previous == null || received >= previous.observation;
+    final mergeMask = _ngCode(
+      () {
+        final code = rust_ng.ngChildMergeMask(
+          hasPrevious: previous != null,
+          incomingNewer: incomingIsNewer,
+          prevAnchorPresent: previous?.anchor != null,
+          incomingAnchorPresent: incomingAnchor != null,
+          incomingAnchorLess:
+              incomingAnchor != null &&
+              previous?.anchor != null &&
+              incomingAnchor < previous!.anchor!,
+          anchorsEqual:
+              previous?.anchor != null &&
+              incomingAnchor != null &&
+              previous!.anchor == incomingAnchor,
+        );
+        if (code < 0) throw StateError('decline');
+        return code;
+      },
+      () {
+        final anchorIncoming =
+            previous?.anchor == null ||
+            (incomingAnchor != null &&
+                previous?.anchor != null &&
+                incomingAnchor < previous!.anchor!);
+        return (previous != null && incomingIsNewer ? 1 : 0) |
+            (previous != null && !incomingIsNewer ? 2 : 0) |
+            (incomingIsNewer ? 4 : 0) |
+            (anchorIncoming ? 8 : 0) |
+            (anchorIncoming ||
+                    (previous?.anchor != null &&
+                        incomingAnchor != null &&
+                        previous!.anchor == incomingAnchor)
+                ? 16
+                : 0);
+      },
+    );
+    final firstAnchor = mergeMask & 8 != 0 ? incomingAnchor : previous!.anchor;
+    final firstChild = mergeMask & 16 != 0
+        ? update.childSessionId
+        : previous!.activity.childSessionId;
     final merged = previous == null
         ? update
-        : incomingIsNewer
+        : mergeMask & 1 != 0
         ? previous.activity.merge(update, firstChildSessionId: firstChild)
         : update.merge(previous.activity, firstChildSessionId: firstChild);
     _observedSubagents.add((
       activity: merged,
-      observation: incomingIsNewer ? received : previous.observation,
+      observation: mergeMask & 4 != 0 ? received : previous!.observation,
       anchor: firstAnchor,
     ));
     // Bound by recent observation, not which alias happened to win admission.
@@ -2349,20 +2397,52 @@ class NormalGatewayChatOwner {
         },
       );
       if (_current(generation)) _submissionPending = false;
-      if (!_current(generation) || !snapshot.hasActiveTurn || _settling) return;
+      final finishCode = _ngCode(
+        () => rust_ng.ngSubmitFinishCode(
+          current: _current(generation),
+          active: snapshot.hasActiveTurn,
+          settling: _settling,
+        ),
+        () => _current(generation) && snapshot.hasActiveTurn && !_settling
+            ? 1
+            : 0,
+      );
+      if (finishCode != 1) return;
       // A completed RPC future is NOT terminal evidence (including test seams).
       phase = NormalGatewayTurnPhase.reconciling;
       _notify();
       requestRecovery();
     } catch (error) {
-      if (_handoffRejection != null) throw _handoffRejection!;
+      final catchCode = _ngCode(
+        () {
+          final code = rust_ng.ngSubmitCatchCode(
+            handoffPresent: _handoffRejection != null,
+            current: _current(generation),
+            active: snapshot.hasActiveTurn,
+            settling: _settling,
+            wireEmitted: wireEmitted,
+            streamTerminalError:
+                error is JsonRpcError && error.reason == 'stream_terminal',
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        },
+        () => _handoffRejection != null
+            ? 0
+            : (!_current(generation) || !snapshot.hasActiveTurn || _settling)
+            ? 1
+            : wireEmitted
+            ? (error is JsonRpcError && error.reason == 'stream_terminal'
+                  ? 3
+                  : 2)
+            : 4,
+      );
+      if (catchCode == 0) throw _handoffRejection!;
       if (_current(generation)) _submissionPending = false;
-      if (!_current(generation) || !snapshot.hasActiveTurn || _settling) return;
-      if (wireEmitted) {
+      if (catchCode == 1) return;
+      if (catchCode == 2 || catchCode == 3) {
         phase = NormalGatewayTurnPhase.reconciling;
-        if (error is! JsonRpcError || error.reason != 'stream_terminal') {
-          _error = error.toString();
-        }
+        if (catchCode == 2) _error = error.toString();
         _notify();
         requestRecovery();
         return;
@@ -3061,10 +3141,39 @@ class NormalGatewayChatOwner {
         ...?resumed.inflight,
         'status': resumed.inflight?['status'] ?? resumed.status,
       });
-      if (!running && failure != null) {
+      final prefetchCode = _ngCode(
+        () {
+          final code = rust_ng.ngRecoverPrefetchCode(
+            runningCode: resumed.running == null
+                ? 0
+                : (resumed.running! ? 1 : -1),
+            statusCode:
+                const {
+                  'running',
+                  'queued',
+                  'pending',
+                  'streaming',
+                }.contains(status)
+                ? 1
+                : status == 'idle'
+                ? 2
+                : const {'completed', 'complete', 'done'}.contains(status)
+                ? 3
+                : 0,
+            failurePresent: failure != null,
+            markersEmpty: _additionalRestoredMarkers.isEmpty,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        },
+        () => running || failure == null
+            ? 0
+            : (_additionalRestoredMarkers.isEmpty ? 1 : 2),
+      );
+      if (prefetchCode != 0) {
         await _settle(
-          _additionalRestoredMarkers.isEmpty ? false : null,
-          _additionalRestoredMarkers.isEmpty ? failure : null,
+          prefetchCode == 1 ? false : null,
+          prefetchCode == 1 ? failure : null,
           generation: generation,
         );
         return;

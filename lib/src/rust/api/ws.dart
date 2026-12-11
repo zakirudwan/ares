@@ -206,3 +206,43 @@ int wsModelValueShape({
   providerEmpty: providerEmpty,
   providerIsCustom: providerIsCustom,
 );
+
+/// Envelope id validity (session/turn/message): 1 valid, 0 invalid,
+/// -1 decline. Length is Dart UTF-16 code units; trim equality and
+/// the control scan stay in Dart so Unicode trim semantics hold.
+PlatformInt64 wsEnvelopeIdCode({
+  required bool isString,
+  required PlatformInt64 length,
+  required bool trimEqual,
+  required bool hasControl,
+}) => RustLib.instance.api.crateApiWsWsEnvelopeIdCode(
+  isString: isString,
+  length: length,
+  trimEqual: trimEqual,
+  hasControl: hasControl,
+);
+
+/// Prompt-submit admission plan: 0 proceed, 1 connection closed,
+/// 2 admission revoked, -1 decline. May-send is -1 false, 0 null,
+/// 1 true; the before-send await stays in Dart before each call.
+PlatformInt64 wsSubmitAdmissionCode({
+  required bool connected,
+  required bool channelSame,
+  required PlatformInt64 maySendCode,
+}) => RustLib.instance.api.crateApiWsWsSubmitAdmissionCode(
+  connected: connected,
+  channelSame: channelSame,
+  maySendCode: maySendCode,
+);
+
+/// Prompt-submit receipt mask: bit0 call onAccepted, bit1 return
+/// early (voice stopped only), -1 decline.
+PlatformInt64 wsSubmitReceiptMask({
+  required bool resultIsMap,
+  required bool voiceStopped,
+  required bool acceptedStatus,
+}) => RustLib.instance.api.crateApiWsWsSubmitReceiptMask(
+  resultIsMap: resultIsMap,
+  voiceStopped: voiceStopped,
+  acceptedStatus: acceptedStatus,
+);
