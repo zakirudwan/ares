@@ -15,6 +15,26 @@ import '../../core/widgets/projects_pane.dart';
 import '../data/nextgen_gateway.dart';
 import 'nextgen_scope.dart';
 
+import '../../src/rust/api/projects_page.dart' as rust_ngpp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _ngppInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteNgpp();
+    return f();
+  }
+}
+
+bool _ngppInit = false;
+void _noteNgpp() {
+  if (!_ngppInit) {
+    _ngppInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 class NgProjectsPage extends StatelessWidget {
   const NgProjectsPage({
     super.key,
@@ -64,8 +84,22 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
   late final ProjectsRepository _repository;
   late final ProjectFolderDiscovery _folderDiscovery;
 
+  // mounted short-circuits: the scope lookup must not run unmounted, so
+  // gatewayIdentical is computed inside the closures, never eagerly.
   bool get _isCurrent =>
-      mounted && identical(NgScope.of(context).gateway, widget.gateway);
+      mounted &&
+      _ngppInt(
+            () => rust_ngpp.ngppCurrentCode(
+              mounted: mounted,
+              gatewayIdentical: identical(
+                NgScope.of(context).gateway,
+                widget.gateway,
+              ),
+            ),
+            () =>
+                identical(NgScope.of(context).gateway, widget.gateway) ? 1 : 0,
+          ) ==
+          1;
 
   @override
   void initState() {
@@ -76,7 +110,13 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
   }
 
   void _openSession(Session session) {
-    if (!_isCurrent) return;
+    if (_ngppInt(
+          () => rust_ngpp.ngppOpenSessionCode(current: _isCurrent),
+          () => _isCurrent ? 1 : 0,
+        ) ==
+        0) {
+      return;
+    }
     // The normal main-page owner retains its cached controllers, notifications
     // and stored-id routing. Do not mount a second chat under the browser.
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -84,14 +124,34 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
   }
 
   Future<void> _newChat(HermesProject project) async {
-    if (!_isCurrent || widget.onNewProjectChat == null) return;
-    if (project.workingDirectory?.trim().isNotEmpty != true) {
+    if (_ngppInt(
+          () => rust_ngpp.ngppNewChatGateCode(
+            current: _isCurrent,
+            hasNewProjectChat: widget.onNewProjectChat != null,
+          ),
+          () => _isCurrent && widget.onNewProjectChat != null ? 1 : 0,
+        ) ==
+        0) {
+      return;
+    }
+    if (_ngppInt(
+          () => rust_ngpp.ngppNewChatFolderCode(
+            hasWorkingDir: project.workingDirectory?.trim().isNotEmpty == true,
+          ),
+          () => project.workingDirectory?.trim().isNotEmpty == true ? 1 : 0,
+        ) ==
+        0) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             context.l10n.this_project_has_no_folder_to_open_the_chat_in,
           ),
-          duration: const Duration(seconds: 6),
+          duration: Duration(
+            seconds: _ngppInt(
+              () => rust_ngpp.ngppNoFolderSnackbarSeconds(),
+              () => 6,
+            ),
+          ),
         ),
       );
       return;
@@ -101,34 +161,54 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
   }
 
   Future<void> _openProject(String projectId) async {
-    if (!_isCurrent) return;
+    if (_ngppInt(
+          () => rust_ngpp.ngppOpenProjectGateCode(current: _isCurrent),
+          () => _isCurrent ? 1 : 0,
+        ) ==
+        0) {
+      return;
+    }
     final project = _repository.current.projects
         .where((project) => project.id == projectId)
         .firstOrNull;
-    if (project == null) return;
+    if (_ngppInt(
+          () => rust_ngpp.ngppProjectFoundCode(projectPresent: project != null),
+          () => project != null ? 1 : 0,
+        ) ==
+        0) {
+      return;
+    }
+    // Guard code above guarantees non-null; Rust code loses Dart promotion.
+    final found = project!;
     await _navigator.currentState!.push<void>(
       MaterialPageRoute(
-        builder: (_) => ProjectDetailScreen(
-          workspace: widget.gateway.workspace,
-          onNewLaneChat: widget.onNewProjectChat == null
-              ? null
-              : (path) => _newChat(project.inLane(path)),
-          projectId: project.id,
-          projectName: project.name,
-          createFilesClient: widget.gateway.createFilesClient,
-          loadSessions: ({required refresh}) =>
-              _repository.projectSessions(project.id, refresh: refresh),
-          onOpenSession: _openSession,
-          onNewChat: widget.onNewProjectChat == null
-              ? null
-              : () => _newChat(project),
-          projects: _repository.current.projects,
-          onMoveSession: (session, destination) =>
-              _repository.moveSessionToProject(session.id, destination),
-          onRenameProject: (name) => _repository.rename(project.id, name),
-          onArchiveProject: () => _repository.archive(project.id),
-          onDeleteProject: () => _repository.delete(project.id),
-        ),
+        builder: (_) {
+          final callbacksCode = _ngppInt(
+            () => rust_ngpp.ngppDetailCallbacksCode(
+              hasNewProjectChat: widget.onNewProjectChat != null,
+            ),
+            () => widget.onNewProjectChat != null ? 1 : 0,
+          );
+          return ProjectDetailScreen(
+            workspace: widget.gateway.workspace,
+            onNewLaneChat: callbacksCode == 0
+                ? null
+                : (path) => _newChat(found.inLane(path)),
+            projectId: found.id,
+            projectName: found.name,
+            createFilesClient: widget.gateway.createFilesClient,
+            loadSessions: ({required refresh}) =>
+                _repository.projectSessions(found.id, refresh: refresh),
+            onOpenSession: _openSession,
+            onNewChat: callbacksCode == 0 ? null : () => _newChat(found),
+            projects: _repository.current.projects,
+            onMoveSession: (session, destination) =>
+                _repository.moveSessionToProject(session.id, destination),
+            onRenameProject: (name) => _repository.rename(found.id, name),
+            onArchiveProject: () => _repository.archive(found.id),
+            onDeleteProject: () => _repository.delete(found.id),
+          );
+        },
       ),
     );
     // ProjectsPane refreshes the overview after this future completes, just
@@ -137,7 +217,17 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
 
   @override
   Widget build(BuildContext context) => NavigatorPopHandler(
-    onPopWithResult: (_) => _navigator.currentState?.maybePop(),
+    onPopWithResult: (_) {
+      if (_ngppInt(
+            () => rust_ngpp.ngppPopCode(
+              hasNavigatorState: _navigator.currentState != null,
+            ),
+            () => _navigator.currentState != null ? 1 : 0,
+          ) ==
+          1) {
+        _navigator.currentState?.maybePop();
+      }
+    },
     child: Navigator(
       key: _navigator,
       onGenerateInitialRoutes: (_, _) => [
