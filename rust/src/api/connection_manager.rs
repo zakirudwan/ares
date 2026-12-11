@@ -8,14 +8,6 @@ fn b(v: bool) -> i32 {
     i32::from(v)
 }
 
-fn ascii_trimmed(s: &str) -> Option<&str> {
-    if s.is_ascii() {
-        Some(s.trim_matches(|c: char| c.is_ascii_whitespace()))
-    } else {
-        None
-    }
-}
-
 /// Credential bundle empty: 1 nothing to store. Presence flags only.
 #[flutter_rust_bridge::frb(sync)]
 pub fn cm_credentials_empty_code(
@@ -64,16 +56,15 @@ pub fn cm_trimmed_secret_present_code(has_value: bool, trimmed_empty: bool) -> i
     b(has_value && !trimmed_empty)
 }
 
-/// Optional non-secret trimmed value: 1 present, 0 null/blank,
-/// -1 decline non-ASCII (Dart trim semantics) to Dart.
+/// Optional non-secret trimmed value: 1 present, 0 null/blank.
+/// Dart computes trim (Unicode whitespace) and sends flags only;
+/// the value itself never crosses.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_optional_trimmed_code(value: Option<String>) -> i32 {
-    match value {
-        None => 0,
-        Some(v) => match ascii_trimmed(&v) {
-            Some(t) => b(!t.is_empty()),
-            None => -1,
-        },
+pub fn cm_optional_trimmed_code(has_value: bool, trimmed_empty: bool) -> i32 {
+    if !has_value && !trimmed_empty {
+        -1
+    } else {
+        b(has_value && !trimmed_empty)
     }
 }
 
@@ -236,19 +227,15 @@ pub fn cm_local_port_invalid_code(port: i32) -> i32 {
 }
 
 /// Local device label route: 0 supplied label, 1 existing label,
-/// 2 default label, -1 decline non-ASCII trim to Dart.
+/// 2 default label. Dart computes trim and sends flags only.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_local_label_code(label: String, has_existing: bool) -> i32 {
-    match ascii_trimmed(&label) {
-        Some(t) if !t.is_empty() => 0,
-        Some(_) => {
-            if has_existing {
-                1
-            } else {
-                2
-            }
-        }
-        None => -1,
+pub fn cm_local_label_code(trimmed_empty: bool, has_existing: bool) -> i32 {
+    if !trimmed_empty {
+        0
+    } else if has_existing {
+        1
+    } else {
+        2
     }
 }
 
@@ -439,13 +426,11 @@ pub fn cm_rename_saved_invalid_code(
     b(!saved_is_map || !id_matches || !title_is_string || title_trimmed_empty)
 }
 
-/// Blank non-secret value: 1 blank after trim, -1 decline non-ASCII.
+/// Blank non-secret value: 1 blank after trim. Dart computes trim
+/// and sends the flag only; the value itself never crosses.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_blank_code(value: String) -> i32 {
-    match ascii_trimmed(&value) {
-        Some(t) => b(t.is_empty()),
-        None => -1,
-    }
+pub fn cm_blank_code(trimmed_empty: bool) -> i32 {
+    b(trimmed_empty)
 }
 
 /// Archive unpin in same request: 1 include pinned false.
@@ -1192,17 +1177,20 @@ mod tests {
             cm_decode_type_invalid_code(true, false, false, false, false, false, false, false),
             1
         );
-        assert_eq!(cm_optional_trimmed_code(Some(" x ".into())), 1);
-        assert_eq!(cm_optional_trimmed_code(Some("  ".into())), 0);
-        assert_eq!(cm_optional_trimmed_code(Some("é".into())), -1);
+        assert_eq!(cm_optional_trimmed_code(true, false), 1);
+        assert_eq!(cm_optional_trimmed_code(true, true), 0);
+        assert_eq!(cm_optional_trimmed_code(false, true), 0);
+        assert_eq!(cm_optional_trimmed_code(false, false), -1);
         assert_eq!(cm_tailnet_enable_code(true, false, false), 2);
         assert_eq!(cm_resolved_token_route_code(true, false, false, true), 2);
         assert_eq!(cm_resolved_token_route_code(false, true, false, true), 1);
-        assert_eq!(cm_local_label_code("  ".into(), true), 1);
-        assert_eq!(cm_local_label_code("é".into(), true), -1);
+        assert_eq!(cm_local_label_code(true, true), 1);
+        assert_eq!(cm_local_label_code(false, true), 0);
+        assert_eq!(cm_local_label_code(true, false), 2);
+        assert_eq!(cm_local_label_code(false, false), 0);
         assert_eq!(cm_reset_row_code(true, true, true, true), 3);
-        assert_eq!(cm_blank_code(" \t".into()), 1);
-        assert_eq!(cm_blank_code("é".into()), -1);
+        assert_eq!(cm_blank_code(true), 1);
+        assert_eq!(cm_blank_code(false), 0);
     }
 
     #[test]

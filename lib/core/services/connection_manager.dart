@@ -56,12 +56,19 @@ T? _cm<T>(T Function() f) {
   }
 }
 
-/// Non-secret optional trimmed value: Rust decides presence, declining
-/// non-ASCII trim semantics back to the original Dart expression.
+/// Non-secret optional trimmed value: Dart computes trim (Unicode
+/// whitespace, incl. non-ASCII) and sends flags only; Rust decides
+/// presence. Fallback is the original Dart expression.
 String? _optionalTrimmed(String? value) {
-  final code = _cm(() => rust_cm.cmOptionalTrimmedCode(value: value));
-  if (code == null || code < 0) {
-    return value == null || value.isEmpty ? null : value;
+  final trimmedEmpty = value == null || value.trim().isEmpty;
+  final code = _cm(
+    () => rust_cm.cmOptionalTrimmedCode(
+      hasValue: value != null,
+      trimmedEmpty: trimmedEmpty,
+    ),
+  );
+  if (code == null || code < 0 || code > 1) {
+    return trimmedEmpty ? null : value;
   }
   return code == 1 ? value : null;
 }
@@ -1097,11 +1104,13 @@ class ConnectionManager {
       final existing = existingIndex >= 0 ? current[existingIndex] : null;
       final localLabelCode = _cm(
         () => rust_cm.cmLocalLabelCode(
-          label: label,
+          trimmedEmpty: label.trim().isEmpty,
           hasExisting: existing != null,
         ),
       );
-      final cleanLabel = switch ((localLabelCode == null || localLabelCode < 0)
+      final cleanLabel = switch ((localLabelCode == null ||
+              localLabelCode < 0 ||
+              localLabelCode > 2)
           ? (label.trim().isNotEmpty
                 ? 0
                 : existing != null
@@ -2418,8 +2427,10 @@ class ApiClient {
     required String title,
   }) async {
     final trimmed = title.trim();
-    final titleBlankCode = _cm(() => rust_cm.cmBlankCode(value: title));
-    if ((titleBlankCode == null || titleBlankCode < 0)
+    final titleBlankCode = _cm(
+      () => rust_cm.cmBlankCode(trimmedEmpty: trimmed.isEmpty),
+    );
+    if ((titleBlankCode == null || titleBlankCode < 0 || titleBlankCode > 1)
         ? trimmed.isEmpty
         : titleBlankCode == 1) {
       throw ArgumentError.value(title, 'title', 'must not be blank');
@@ -2483,8 +2494,12 @@ class ApiClient {
     required bool archived,
     bool clearPin = false,
   }) async {
-    final archiveBlankCode = _cm(() => rust_cm.cmBlankCode(value: sessionId));
-    if ((archiveBlankCode == null || archiveBlankCode < 0)
+    final archiveBlankCode = _cm(
+      () => rust_cm.cmBlankCode(trimmedEmpty: sessionId.trim().isEmpty),
+    );
+    if ((archiveBlankCode == null ||
+            archiveBlankCode < 0 ||
+            archiveBlankCode > 1)
         ? sessionId.trim().isEmpty
         : archiveBlankCode == 1) {
       throw ArgumentError.value(sessionId, 'sessionId', 'must not be blank');
@@ -2581,8 +2596,10 @@ class ApiClient {
     required String sessionId,
     required bool pinned,
   }) async {
-    final pinBlankCode = _cm(() => rust_cm.cmBlankCode(value: sessionId));
-    if ((pinBlankCode == null || pinBlankCode < 0)
+    final pinBlankCode = _cm(
+      () => rust_cm.cmBlankCode(trimmedEmpty: sessionId.trim().isEmpty),
+    );
+    if ((pinBlankCode == null || pinBlankCode < 0 || pinBlankCode > 1)
         ? sessionId.trim().isEmpty
         : pinBlankCode == 1) {
       throw ArgumentError.value(sessionId, 'sessionId', 'must not be blank');

@@ -4291,7 +4291,7 @@ abstract class RustLibApi extends BaseApi {
     required bool staleMatches,
   });
 
-  int crateApiConnectionManagerCmBlankCode({required String value});
+  int crateApiConnectionManagerCmBlankCode({required bool trimmedEmpty});
 
   int crateApiConnectionManagerCmBoundPushCode({
     required bool boundIsString,
@@ -4496,7 +4496,7 @@ abstract class RustLibApi extends BaseApi {
   });
 
   int crateApiConnectionManagerCmLocalLabelCode({
-    required String label,
+    required bool trimmedEmpty,
     required bool hasExisting,
   });
 
@@ -4562,7 +4562,10 @@ abstract class RustLibApi extends BaseApi {
     required bool hasDeploymentToken,
   });
 
-  int crateApiConnectionManagerCmOptionalTrimmedCode({String? value});
+  int crateApiConnectionManagerCmOptionalTrimmedCode({
+    required bool hasValue,
+    required bool trimmedEmpty,
+  });
 
   int crateApiConnectionManagerCmOwnsStreamCode({
     required bool cancelled,
@@ -50910,12 +50913,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  int crateApiConnectionManagerCmBlankCode({required String value}) {
+  int crateApiConnectionManagerCmBlankCode({required bool trimmedEmpty}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(value, serializer);
+          sse_encode_bool(trimmedEmpty, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -50927,14 +50930,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiConnectionManagerCmBlankCodeConstMeta,
-        argValues: [value],
+        argValues: [trimmedEmpty],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiConnectionManagerCmBlankCodeConstMeta =>
-      const TaskConstMeta(debugName: "cm_blank_code", argNames: ["value"]);
+      const TaskConstMeta(
+        debugName: "cm_blank_code",
+        argNames: ["trimmedEmpty"],
+      );
 
   @override
   int crateApiConnectionManagerCmBoundPushCode({
@@ -52355,14 +52361,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   int crateApiConnectionManagerCmLocalLabelCode({
-    required String label,
+    required bool trimmedEmpty,
     required bool hasExisting,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(label, serializer);
+          sse_encode_bool(trimmedEmpty, serializer);
           sse_encode_bool(hasExisting, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
@@ -52375,7 +52381,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiConnectionManagerCmLocalLabelCodeConstMeta,
-        argValues: [label, hasExisting],
+        argValues: [trimmedEmpty, hasExisting],
         apiImpl: this,
       ),
     );
@@ -52384,7 +52390,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiConnectionManagerCmLocalLabelCodeConstMeta =>
       const TaskConstMeta(
         debugName: "cm_local_label_code",
-        argNames: ["label", "hasExisting"],
+        argNames: ["trimmedEmpty", "hasExisting"],
       );
 
   @override
@@ -52848,12 +52854,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  int crateApiConnectionManagerCmOptionalTrimmedCode({String? value}) {
+  int crateApiConnectionManagerCmOptionalTrimmedCode({
+    required bool hasValue,
+    required bool trimmedEmpty,
+  }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_opt_String(value, serializer);
+          sse_encode_bool(hasValue, serializer);
+          sse_encode_bool(trimmedEmpty, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -52865,7 +52875,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiConnectionManagerCmOptionalTrimmedCodeConstMeta,
-        argValues: [value],
+        argValues: [hasValue, trimmedEmpty],
         apiImpl: this,
       ),
     );
@@ -52874,7 +52884,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiConnectionManagerCmOptionalTrimmedCodeConstMeta =>
       const TaskConstMeta(
         debugName: "cm_optional_trimmed_code",
-        argNames: ["value"],
+        argNames: ["hasValue", "trimmedEmpty"],
       );
 
   @override

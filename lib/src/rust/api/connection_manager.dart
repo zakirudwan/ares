@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `ascii_trimmed`, `b`, `segment_invalid`
+// These functions are ignored because they are not marked as `pub`: `b`, `segment_invalid`
 
 /// Credential bundle empty: 1 nothing to store. Presence flags only.
 int cmCredentialsEmptyCode({
@@ -61,10 +61,16 @@ int cmTrimmedSecretPresentCode({
   trimmedEmpty: trimmedEmpty,
 );
 
-/// Optional non-secret trimmed value: 1 present, 0 null/blank,
-/// -1 decline non-ASCII (Dart trim semantics) to Dart.
-int cmOptionalTrimmedCode({String? value}) => RustLib.instance.api
-    .crateApiConnectionManagerCmOptionalTrimmedCode(value: value);
+/// Optional non-secret trimmed value: 1 present, 0 null/blank.
+/// Dart computes trim (Unicode whitespace) and sends flags only;
+/// the value itself never crosses.
+int cmOptionalTrimmedCode({
+  required bool hasValue,
+  required bool trimmedEmpty,
+}) => RustLib.instance.api.crateApiConnectionManagerCmOptionalTrimmedCode(
+  hasValue: hasValue,
+  trimmedEmpty: trimmedEmpty,
+);
 
 /// Legacy plaintext credential fields present: 1 migrate under mutation.
 int cmLegacyFieldsCode({
@@ -195,10 +201,10 @@ int cmLocalPortInvalidCode({required int port}) => RustLib.instance.api
     .crateApiConnectionManagerCmLocalPortInvalidCode(port: port);
 
 /// Local device label route: 0 supplied label, 1 existing label,
-/// 2 default label, -1 decline non-ASCII trim to Dart.
-int cmLocalLabelCode({required String label, required bool hasExisting}) =>
+/// 2 default label. Dart computes trim and sends flags only.
+int cmLocalLabelCode({required bool trimmedEmpty, required bool hasExisting}) =>
     RustLib.instance.api.crateApiConnectionManagerCmLocalLabelCode(
-      label: label,
+      trimmedEmpty: trimmedEmpty,
       hasExisting: hasExisting,
     );
 
@@ -381,9 +387,10 @@ int cmRenameSavedInvalidCode({
   titleTrimmedEmpty: titleTrimmedEmpty,
 );
 
-/// Blank non-secret value: 1 blank after trim, -1 decline non-ASCII.
-int cmBlankCode({required String value}) =>
-    RustLib.instance.api.crateApiConnectionManagerCmBlankCode(value: value);
+/// Blank non-secret value: 1 blank after trim. Dart computes trim
+/// and sends the flag only; the value itself never crosses.
+int cmBlankCode({required bool trimmedEmpty}) => RustLib.instance.api
+    .crateApiConnectionManagerCmBlankCode(trimmedEmpty: trimmedEmpty);
 
 /// Archive unpin in same request: 1 include pinned false.
 int cmArchiveUnpinCode({required bool archived, required bool clearPin}) =>
