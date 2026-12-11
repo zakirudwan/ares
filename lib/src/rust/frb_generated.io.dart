@@ -116,6 +116,7 @@ import 'api/gateway_wake_controls.dart';
 import 'api/generated_media.dart';
 import 'api/git_review.dart';
 import 'api/gpt_live.dart';
+import 'api/hands_free_voice_controls.dart';
 import 'api/held_tree.dart';
 import 'api/hermes_components.dart';
 import 'api/hermes_sign_in.dart';

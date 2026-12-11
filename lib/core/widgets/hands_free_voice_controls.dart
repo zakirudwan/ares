@@ -3,6 +3,26 @@ import 'package:flutter/material.dart';
 import '../controllers/hands_free_conversation_controller.dart';
 import '../l10n/l10n.dart';
 
+import '../../src/rust/api/hands_free_voice_controls.dart' as rust_hfvc;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _hfvcInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteHfvc();
+    return f();
+  }
+}
+
+bool _hfvcInit = false;
+void _noteHfvc() {
+  if (!_hfvcInit) {
+    _hfvcInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 class HandsFreeVoiceControls extends StatelessWidget {
   const HandsFreeVoiceControls({
     super.key,
@@ -18,33 +38,59 @@ class HandsFreeVoiceControls extends StatelessWidget {
   final Duration followupTimeout;
   final ValueChanged<int> onFollowupChanged;
 
-  String _status(BuildContext context) => switch (controller.state) {
-    HandsFreeState.idle =>
-      controller.permissionSetupComplete
-          ? context.l10n.hands_free_setup_complete
-          : context.l10n.hands_free_title,
-    HandsFreeState.listening =>
-      controller.ready
-          ? context.l10n.hands_free_listening
-          : context.l10n.hands_free_preparing,
-    HandsFreeState.recording =>
-      controller.ready
-          ? context.l10n.hands_free_recording
-          : context.l10n.hands_free_preparing,
-    HandsFreeState.waiting => context.l10n.hands_free_waiting,
-    HandsFreeState.speaking => context.l10n.hands_free_speaking,
-    HandsFreeState.followup =>
-      controller.ready
-          ? context.l10n.hands_free_followup(followupTimeout.inSeconds)
-          : context.l10n.hands_free_preparing,
-    HandsFreeState.error => context.l10n.hands_free_error,
-  };
+  String _status(BuildContext context) {
+    final code = _hfvcInt(
+      () => rust_hfvc.hfvcStatusCode(
+        stateIndex: controller.state.index,
+        ready: controller.ready,
+        setupComplete: controller.permissionSetupComplete,
+      ),
+      () => switch (controller.state) {
+        HandsFreeState.idle => controller.permissionSetupComplete ? 0 : 1,
+        HandsFreeState.listening => controller.ready ? 2 : 3,
+        HandsFreeState.recording => controller.ready ? 4 : 3,
+        HandsFreeState.waiting => 5,
+        HandsFreeState.speaking => 6,
+        HandsFreeState.followup => controller.ready ? 7 : 3,
+        HandsFreeState.error => 8,
+      },
+    );
+    return switch (code) {
+      0 => context.l10n.hands_free_setup_complete,
+      1 => context.l10n.hands_free_title,
+      2 => context.l10n.hands_free_listening,
+      4 => context.l10n.hands_free_recording,
+      5 => context.l10n.hands_free_waiting,
+      6 => context.l10n.hands_free_speaking,
+      7 => context.l10n.hands_free_followup(followupTimeout.inSeconds),
+      8 => context.l10n.hands_free_error,
+      _ => context.l10n.hands_free_preparing,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    final active =
-        controller.active || controller.state == HandsFreeState.error;
+    final activeCode = _hfvcInt(
+      () => rust_hfvc.hfvcActiveCode(
+        active: controller.active,
+        stateIndex: controller.state.index,
+      ),
+      () => (controller.active || controller.state == HandsFreeState.error)
+          ? 1
+          : 0,
+    );
+    final active = activeCode == 1;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      padding: EdgeInsets.symmetric(
+        horizontal: _hfvcInt(
+          () => rust_hfvc.hfvcLayoutCode(kind: 0),
+          () => 4,
+        ).toDouble(),
+        vertical: _hfvcInt(
+          () => rust_hfvc.hfvcLayoutCode(kind: 0),
+          () => 4,
+        ).toDouble(),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -66,7 +112,16 @@ class HandsFreeVoiceControls extends StatelessWidget {
               else
                 TextButton(
                   key: const Key('hands-free-start'),
-                  onPressed: controller.starting ? null : onStart,
+                  onPressed:
+                      _hfvcInt(
+                            () => rust_hfvc.hfvcStartEnabledCode(
+                              starting: controller.starting,
+                            ),
+                            () => controller.starting ? 0 : 1,
+                          ) ==
+                          1
+                      ? onStart
+                      : null,
                   child: Text(context.l10n.hands_free_start),
                 ),
               IconButton(
@@ -77,22 +132,41 @@ class HandsFreeVoiceControls extends StatelessWidget {
               ),
             ],
           ),
-          if (controller.preview.isNotEmpty)
+          if (_hfvcInt(
+                () => rust_hfvc.hfvcPreviewCode(
+                  previewIsNotEmpty: controller.preview.isNotEmpty,
+                ),
+                () => controller.preview.isNotEmpty ? 1 : 0,
+              ) ==
+              1)
             Semantics(
               liveRegion: true,
               child: Text(
                 context.l10n.hands_free_preview(controller.preview),
                 key: const Key('hands-free-preview'),
-                maxLines: 2,
+                maxLines: _hfvcInt(
+                  () => rust_hfvc.hfvcLayoutCode(kind: 2),
+                  () => 2,
+                ),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-          if (!active)
+          if (_hfvcInt(
+                () => rust_hfvc.hfvcDisclosureCode(activeCode: activeCode),
+                () => active ? 0 : 1,
+              ) ==
+              1)
             Text(
               context.l10n.hands_free_short_disclosure,
               style: Theme.of(context).textTheme.bodySmall,
             ),
-          if (controller.state == HandsFreeState.error)
+          if (_hfvcInt(
+                () => rust_hfvc.hfvcErrorActionCode(
+                  stateIndex: controller.state.index,
+                ),
+                () => controller.state == HandsFreeState.error ? 1 : 0,
+              ) ==
+              1)
             Text(
               context.l10n.hands_free_error_action,
               style: Theme.of(context).textTheme.bodySmall,
@@ -108,7 +182,15 @@ class HandsFreeVoiceControls extends StatelessWidget {
       followupTimeout: followupTimeout,
       confirmStart: false,
     );
-    if (selected != null) onFollowupChanged(selected);
+    if (_hfvcInt(
+          () => rust_hfvc.hfvcSettingsSelectedCode(
+            selectedIsNull: selected == null,
+          ),
+          () => selected == null ? 0 : 1,
+        ) ==
+        1) {
+      onFollowupChanged(selected!);
+    }
   }
 }
 
@@ -131,29 +213,69 @@ Future<int?> showHandsFreeSetup(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(context.l10n.hands_free_disclosure),
-              const SizedBox(height: 12),
+              SizedBox(
+                height: _hfvcInt(
+                  () => rust_hfvc.hfvcLayoutCode(kind: 1),
+                  () => 12,
+                ).toDouble(),
+              ),
               Text(context.l10n.hands_free_ready_cue),
-              const SizedBox(height: 12),
+              SizedBox(
+                height: _hfvcInt(
+                  () => rust_hfvc.hfvcLayoutCode(kind: 1),
+                  () => 12,
+                ).toDouble(),
+              ),
               Text(context.l10n.hands_free_timing_limit),
-              const SizedBox(height: 12),
+              SizedBox(
+                height: _hfvcInt(
+                  () => rust_hfvc.hfvcLayoutCode(kind: 1),
+                  () => 12,
+                ).toDouble(),
+              ),
               Text(
-                seconds == 0
+                _hfvcInt(
+                          () =>
+                              rust_hfvc.hfvcFollowupLabelCode(seconds: seconds),
+                          () => seconds == 0 ? 0 : 1,
+                        ) ==
+                        0
                     ? context.l10n.hands_free_followup_off
                     : context.l10n.hands_free_followup(seconds),
               ),
               Slider(
                 value: seconds.toDouble(),
-                min: 0,
-                max: 30,
-                divisions: 30,
+                min: _hfvcInt(
+                  () => rust_hfvc.hfvcSliderCode(kind: 0),
+                  () => 0,
+                ).toDouble(),
+                max: _hfvcInt(
+                  () => rust_hfvc.hfvcSliderCode(kind: 1),
+                  () => 30,
+                ).toDouble(),
+                divisions: _hfvcInt(
+                  () => rust_hfvc.hfvcSliderCode(kind: 2),
+                  () => 30,
+                ),
                 label: context.l10n.hands_free_followup(seconds),
-                onChanged: (value) => setState(() => seconds = value.round()),
+                onChanged: (value) => setState(
+                  () => seconds = _hfvcInt(
+                    () =>
+                        rust_hfvc.hfvcSecondsCode(roundedValue: value.round()),
+                    () => value.round(),
+                  ),
+                ),
               ),
             ],
           ),
         ),
         actions: [
-          if (confirmStart)
+          if (_hfvcInt(
+                () =>
+                    rust_hfvc.hfvcConfirmLabelCode(confirmStart: confirmStart),
+                () => confirmStart ? 0 : 1,
+              ) ==
+              0)
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: Text(context.l10n.cancel),
@@ -162,7 +284,15 @@ Future<int?> showHandsFreeSetup(
             key: const Key('hands-free-confirm-start'),
             onPressed: () => Navigator.pop(context, seconds),
             child: Text(
-              confirmStart ? context.l10n.hands_free_start : context.l10n.save,
+              _hfvcInt(
+                        () => rust_hfvc.hfvcConfirmLabelCode(
+                          confirmStart: confirmStart,
+                        ),
+                        () => confirmStart ? 0 : 1,
+                      ) ==
+                      0
+                  ? context.l10n.hands_free_start
+                  : context.l10n.save,
             ),
           ),
         ],

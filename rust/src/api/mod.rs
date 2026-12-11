@@ -104,6 +104,7 @@ pub mod git_review;
 pub mod gpt_live;
 pub mod gateway_wake_controls;
 pub mod memory_graph;
+pub mod hands_free_voice_controls;
 pub mod held_tree;
 pub mod hermes_components;
 pub mod hermes_sign_in;
