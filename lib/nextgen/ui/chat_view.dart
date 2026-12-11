@@ -1027,7 +1027,26 @@ class _NgChatViewState extends State<NgChatView>
   void _feedNextGenLiveReply() {
     final engine = _liveEngine;
     final delegationId = _liveDelegationId;
-    if (engine == null || !engine.active || delegationId == null) return;
+    final guardPlan = _cvCode(
+      () {
+        final c = rust_cv.cvLiveFeedPlan(
+          enginePresent: engine != null,
+          engineActiveGuarded: engine != null && engine.active,
+          delegationPresent: delegationId != null,
+          running: chat.running,
+          replyNonempty: false,
+          runningToolGuarded: false,
+        );
+        if (c < 0 || c > 5) throw StateError('decline');
+        return c;
+      },
+      () => engine == null || !engine.active || delegationId == null
+          ? 0
+          : chat.running
+          ? 3
+          : 5,
+    );
+    if (guardPlan == 0) return;
 
     final start = _livePriorItemCount.clamp(0, chat.items.length);
     final parts = <String>[];
@@ -1050,23 +1069,49 @@ class _NgChatViewState extends State<NgChatView>
     }
     final turnReply = parts.where((p) => p.isNotEmpty).join('\n\n');
 
-    if (chat.running) {
+    final feedPlan = _cvCode(
+      () {
+        final c = rust_cv.cvLiveFeedPlan(
+          enginePresent: engine != null,
+          engineActiveGuarded: engine != null && engine.active,
+          delegationPresent: delegationId != null,
+          running: chat.running,
+          replyNonempty: turnReply.isNotEmpty,
+          runningToolGuarded: chat.running && runningTool != null,
+        );
+        if (c < 0 || c > 5) throw StateError('decline');
+        return c;
+      },
+      () => engine == null || !engine.active || delegationId == null
+          ? 0
+          : chat.running
+          ? (runningTool != null
+                ? 1
+                : turnReply.isNotEmpty
+                ? 2
+                : 3)
+          : turnReply.isNotEmpty
+          ? 4
+          : 5,
+    );
+    if (feedPlan == 0) return;
+    if (feedPlan == 1 || feedPlan == 2 || feedPlan == 3) {
       _liveTurnObserved = true;
-      if (runningTool != null) {
-        engine.think(
-          context.sharedL10n.release_chat_live_working(runningTool),
+      if (feedPlan == 1) {
+        engine!.think(
+          context.sharedL10n.release_chat_live_working(runningTool!),
           delegationId: delegationId,
         );
       }
       if (turnReply.isNotEmpty) {
-        engine.speak(turnReply, delegationId: delegationId);
+        engine!.speak(turnReply, delegationId: delegationId);
       }
       return;
     }
 
-    if (turnReply.isNotEmpty) {
+    if (feedPlan == 4) {
       _liveTurnObserved = true;
-      engine.speak(turnReply, delegationId: delegationId, flush: true);
+      engine!.speak(turnReply, delegationId: delegationId, flush: true);
       _stopLiveReplyFeed();
       engine.settle();
       return;
@@ -1080,21 +1125,21 @@ class _NgChatViewState extends State<NgChatView>
       () => rust_cv.cvLiveReplySettlePlan(
         turnObserved: _liveTurnObserved,
         graceExpired: graceExpired,
-        spokenCursor: engine.spokenCursor,
+        spokenCursor: engine!.spokenCursor,
       ),
       () => _liveTurnObserved || graceExpired
-          ? (engine.spokenCursor == 0 ? 2 : 1)
+          ? (engine!.spokenCursor == 0 ? 2 : 1)
           : 0,
     );
     if (settlePlan != 0) {
       if (settlePlan == 2) {
-        engine.think(
+        engine!.think(
           context.sharedL10n.release_chat_live_finished_without_spoken_result,
           delegationId: delegationId,
         );
       }
       _stopLiveReplyFeed();
-      engine.settle();
+      engine!.settle();
     }
   }
 
@@ -1982,15 +2027,35 @@ class _NgChatViewState extends State<NgChatView>
     // {wrote_instead}; the backend ends the card's turn, so the message
     // waits for that turn to end and runs as the next one, never a steer
     // (Desktop's yieldParkedCardsToMessage).
-    if (chat.yieldSetupBeatToMessage() &&
-        chat.running &&
-        _drafts.isEmpty &&
-        text.isNotEmpty) {
+    final yielded = chat.yieldSetupBeatToMessage();
+    final sendTailPlan = _cvCode(
+      () {
+        final c = rust_cv.cvSendTailPlan(
+          yieldBeat: yielded,
+          running: chat.running,
+          draftsEmpty: _drafts.isEmpty,
+          draftsNonempty: _drafts.isNotEmpty,
+          textEmpty: text.isEmpty,
+        );
+        if (c < 0 || c > 4) throw StateError('decline');
+        return c;
+      },
+      () => yielded && chat.running && _drafts.isEmpty && text.isNotEmpty
+          ? 0
+          : _drafts.isNotEmpty && !chat.running
+          ? 1
+          : text.isEmpty
+          ? 2
+          : chat.running
+          ? 3
+          : 4,
+    );
+    if (sendTailPlan == 0) {
       _input.clear();
       chat.enqueue(text);
       return;
     }
-    if (_drafts.isNotEmpty && !chat.running) {
+    if (sendTailPlan == 1) {
       // The whole draft against the limits, as Classic checks it before an
       // upload: a refused draft keeps its text and files.
       try {
@@ -2011,8 +2076,8 @@ class _NgChatViewState extends State<NgChatView>
       await chat.send(text, attachments: drafts, composerImageText: raw);
       return;
     }
-    if (text.isEmpty) return;
-    if (chat.running) {
+    if (sendTailPlan == 2) return;
+    if (sendTailPlan == 3) {
       final source = chat;
       final writer = _draftWriter, revision = writer.revision;
       final stored = source.storedId;
@@ -2039,12 +2104,32 @@ class _NgChatViewState extends State<NgChatView>
         return;
       }
       if (!mounted) return;
-      if (choice == 'queue' && source.gateway.sessionAuthority) {
-        if (stored == null || _drafts.isNotEmpty) {
-          ngToast(context, l10n.ng_release_chat_gateway_queue_requirements);
-          return;
-        }
-        _openGatewayQueue(source, stored);
+      final busyPlan = _cvCode(
+        () {
+          final c = rust_cv.cvBusyDispatchPlan(
+            choice: switch (choice) {
+              'steer' => 0,
+              'queue' => 1,
+              'stop' => 2,
+              _ => 3,
+            },
+            authority: source.gateway.sessionAuthority,
+            storedPresent: stored != null,
+            draftsNonempty: _drafts.isNotEmpty,
+          );
+          if (c < 0 || c > 2) throw StateError('decline');
+          return c;
+        },
+        () => choice == 'queue' && source.gateway.sessionAuthority
+            ? (stored == null || _drafts.isNotEmpty ? 0 : 1)
+            : 2,
+      );
+      if (busyPlan == 0) {
+        ngToast(context, l10n.ng_release_chat_gateway_queue_requirements);
+        return;
+      }
+      if (busyPlan == 1) {
+        _openGatewayQueue(source, stored!);
         return;
       }
       _input.clear();
@@ -2076,21 +2161,52 @@ class _NgChatViewState extends State<NgChatView>
     _input.clear();
     final writer = _draftWriter, cleared = writer.revision;
     final result = await owner.runDedicated(command);
-    if (!mounted || !identical(owner, widget.chat)) return true;
-    if (result == null) {
+    final resultPlan = _cvCode(
+      () {
+        final c = rust_cv.cvDedicatedResultPlan(
+          mounted: mounted,
+          ownerIdentical: identical(owner, widget.chat),
+          resultPresent: result != null,
+          writerSameGuarded: result == null && writer == _draftWriter,
+          revisionSameGuarded:
+              result == null &&
+              writer == _draftWriter &&
+              writer.revision == cleared,
+          inputEmpty: _input.text.isEmpty,
+          handoffPresentGuarded:
+              result != null && result.handoffSession != null,
+        );
+        if (c < 0 || c > 4) throw StateError('decline');
+        return c;
+      },
+      () => !mounted || !identical(owner, widget.chat)
+          ? 0
+          : result == null
+          ? (writer == _draftWriter &&
+                    writer.revision == cleared &&
+                    _input.text.isEmpty
+                ? 1
+                : 2)
+          : result.handoffSession != null
+          ? 3
+          : 4,
+    );
+    if (resultPlan == 0) return true;
+    if (resultPlan == 1) {
       // No dedicated method on this gateway: the ordinary path runs it,
       // provided nobody typed meanwhile.
-      if (writer == _draftWriter &&
-          writer.revision == cleared &&
-          _input.text.isEmpty) {
-        _setComposer(text);
-        return false;
-      }
-      return true;
+      _setComposer(text);
+      return false;
     }
-    final session = result.handoffSession;
-    if (session != null) {
-      unawaited(_watchHandoff(owner, result.card, session, command.arg.trim()));
+    if (resultPlan == 3) {
+      unawaited(
+        _watchHandoff(
+          owner,
+          result!.card,
+          result.handoffSession!,
+          command.arg.trim(),
+        ),
+      );
     }
     return true;
   }
@@ -2112,13 +2228,36 @@ class _NgChatViewState extends State<NgChatView>
           ResumeCandidate(id: row.id, title: row.title, preview: row.preview),
       ],
     );
-    if (!mounted) return;
     final open = widget.onResume;
-    if (picked != null && open != null) {
-      open(picked.id, picked.title);
+    final resumePlan = _cvCode(
+      () {
+        final c = rust_cv.cvResumeResultPlan(
+          mounted: mounted,
+          picked: picked != null,
+          hasOnResume: open != null,
+          writerSame: writer == _draftWriter,
+          revisionSameGuarded:
+              writer == _draftWriter && writer.revision == cleared,
+          inputEmpty: _input.text.isEmpty,
+        );
+        if (c < 0 || c > 3) throw StateError('decline');
+        return c;
+      },
+      () => !mounted
+          ? 0
+          : picked != null && open != null
+          ? 1
+          : picked != null
+          ? 2
+          : 3,
+    );
+    if (resumePlan == 0) return;
+    if (!mounted) return;
+    if (resumePlan == 1) {
+      open!(picked!.id, picked.title);
       return;
     }
-    if (picked != null) {
+    if (resumePlan == 2) {
       chat.showCommandNotice(context.sharedL10n.composer_resume_unavailable);
     }
     // Cancelled (or nowhere to open it): the typed command comes back,

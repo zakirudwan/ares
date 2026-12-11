@@ -522,6 +522,91 @@ pub fn gateway_turn_definitely_rejected(is_json_rpc: bool, ambiguous: bool) -> b
     is_json_rpc && !ambiguous
 }
 
+/// Registry listener gate: 0 argument error (identity wins), 1 closed,
+/// 2 register. Identity is checked before the closed flag, as in Dart.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gt_registry_listener_gate(identity_ok: bool, closed: bool) -> i32 {
+    if !identity_ok {
+        0
+    } else if closed {
+        1
+    } else {
+        2
+    }
+}
+
+/// Registry open-error plan: 0 poisoned (stay registered, rethrow),
+/// 1 remove then close swallowing its error, 2 close swallowing its
+/// error without removing (a replacement owns the slot).
+#[flutter_rust_bridge::frb(sync)]
+pub fn gt_registry_open_error_plan(poisoned: bool, identical: bool) -> i32 {
+    if poisoned {
+        0
+    } else if identical {
+        1
+    } else {
+        2
+    }
+}
+
+/// Registry close-all plan, called at entry and again after the loop:
+/// 0 already closed (return the tail), 1 throw the first error,
+/// 2 proceed/finish. At entry Dart passes (closed, 0, false); code 2
+/// runs the synchronous listener clear before the serialized close.
+/// After the loop Dart passes the captured not-closed flag with the
+/// error count; the first error wins. Declines impossible counts.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gt_registry_close_all_plan(
+    closed_already: bool,
+    error_count: i32,
+    has_first_error: bool,
+) -> i32 {
+    if error_count < 0 || (has_first_error && error_count == 0) {
+        -1
+    } else if closed_already {
+        0
+    } else if has_first_error {
+        1
+    } else {
+        2
+    }
+}
+
+/// Settle/discard cleanup mask: bit0 remove the turn-id mapping.
+/// `mapping_matches_guarded` is computed in Dart only when a turn id is
+/// present; the guarded flag without a turn declines. Each caller keeps
+/// its own removal order around this bit.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gt_settle_cleanup_mask(turn_present: bool, mapping_matches_guarded: bool) -> i32 {
+    if mapping_matches_guarded && !turn_present {
+        -1
+    } else if mapping_matches_guarded {
+        1
+    } else {
+        0
+    }
+}
+
+/// Release-all mask: bit0 notify activity after invalidating staged
+/// attachments, when any state was retained before the clear.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gt_release_all_mask(states_nonempty: bool) -> i32 {
+    i32::from(states_nonempty)
+}
+
+/// Persist-and-notify plan: 0 no durable binding (poison + throw before
+/// persisting), 1 persist, notify observer, settle; 2 persist, settle.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gt_persist_notify_plan(durable_present: bool, observer_present: bool) -> i32 {
+    if !durable_present {
+        0
+    } else if observer_present {
+        1
+    } else {
+        2
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -599,5 +684,47 @@ mod tests {
         assert_eq!(gateway_turn_result_action(true, true, false), 1);
         assert_eq!(gateway_turn_operational_action(true, true), 1);
         assert!(gateway_turn_definitely_rejected(true, false));
+    }
+
+    #[test]
+    fn registry_and_cleanup_plans_brute_force() {
+        for bits in 0..4u32 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            // Dart: if (!identity) argerr; else if (closed) closed; else ok.
+            let want = if !b(0) { 0 } else if b(1) { 1 } else { 2 };
+            assert_eq!(gt_registry_listener_gate(b(0), b(1)), want);
+            // Dart: if (poisoned) rethrow; else if (identical) remove; close.
+            let want = if b(0) { 0 } else if b(1) { 1 } else { 2 };
+            assert_eq!(gt_registry_open_error_plan(b(0), b(1)), want);
+            // Dart: mapping removed only when turnId != null && matches.
+            let want = if b(1) && !b(0) {
+                -1
+            } else if b(0) && b(1) {
+                1
+            } else {
+                0
+            };
+            assert_eq!(gt_settle_cleanup_mask(b(0), b(1)), want);
+            assert_eq!(gt_release_all_mask(b(0)), i32::from(b(0)));
+            // Dart: durable null throws; else persist, observer?, settle.
+            let want = if !b(0) { 0 } else if b(1) { 1 } else { 2 };
+            assert_eq!(gt_persist_notify_plan(b(0), b(1)), want);
+        }
+        for bits in 0..4u32 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            for errors in [-2, -1, 0, 1, 2, 256, i32::MAX] {
+                // Dart: already closed returns tail; else first error throws.
+                let want = if errors < 0 || (b(1) && errors == 0) {
+                    -1
+                } else if b(0) {
+                    0
+                } else if b(1) {
+                    1
+                } else {
+                    2
+                };
+                assert_eq!(gt_registry_close_all_plan(b(0), errors, b(1)), want);
+            }
+        }
     }
 }

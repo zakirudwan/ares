@@ -759,24 +759,45 @@ class ConnectionManager {
             await _saveAll(next);
           } catch (_) {
             var restored = true;
-            for (final id in attemptedIds.toList().reversed) {
-              try {
-                await _writeAndVerifyEncodedCredentials(
-                  id,
-                  previousCredentials[id],
-                );
-              } catch (_) {
-                restored = false;
+            final rollbackMask =
+                _cm(() {
+                  final c = rust_cm.cmImportRollbackMask(
+                    attemptedCount: attemptedIds.length,
+                    tailnetCount: previousTailnet.length,
+                    metadataAttempted: metadataAttempted,
+                    prevMetadataPresent: previousMetadata != null,
+                  );
+                  if (c < 0 || c > 7) throw StateError('decline');
+                  return c;
+                }) ??
+                ((attemptedIds.isNotEmpty ? 1 : 0) |
+                    (previousTailnet.isNotEmpty ? 2 : 0) |
+                    (metadataAttempted ? 4 : 0));
+            if (rollbackMask & 1 != 0) {
+              for (final id in attemptedIds.toList().reversed) {
+                try {
+                  await _writeAndVerifyEncodedCredentials(
+                    id,
+                    previousCredentials[id],
+                  );
+                } catch (_) {
+                  restored = false;
+                }
               }
             }
-            for (final id in previousTailnet.keys.toList().reversed) {
-              try {
-                await _tailnetSettings.restoreSnapshot(id, previousTailnet[id]);
-              } catch (_) {
-                restored = false;
+            if (rollbackMask & 2 != 0) {
+              for (final id in previousTailnet.keys.toList().reversed) {
+                try {
+                  await _tailnetSettings.restoreSnapshot(
+                    id,
+                    previousTailnet[id],
+                  );
+                } catch (_) {
+                  restored = false;
+                }
               }
             }
-            if (metadataAttempted) {
+            if (rollbackMask & 4 != 0) {
               try {
                 final saved = previousMetadata == null
                     ? await prefs.remove(_key)
@@ -6260,17 +6281,33 @@ class DashboardClient {
     required String task,
     required String provider,
     required String model,
-  }) => apiPost(
-    'model/set',
-    body: {
-      'scope': 'auxiliary',
-      'task': task,
-      'provider': provider,
-      'model': model,
-      'confirm_expensive_model': false,
-      'profile': ?_gatewayProfile,
-    },
-  );
+  }) {
+    final profile = _gatewayProfile;
+    final mask =
+        _cm(() {
+          final c = rust_cm.cmModelAssignMask(
+            scope: 0,
+            confirm: false,
+            setReasoning: false,
+            reasoningPresent: false,
+            profilePresent: profile != null,
+          );
+          if (c < 0 || c > 7) throw StateError('decline');
+          return c;
+        }) ??
+        (1 | (profile != null ? 4 : 0));
+    return apiPost(
+      'model/set',
+      body: {
+        'scope': 'auxiliary',
+        'task': task,
+        'provider': provider,
+        'model': model,
+        if (mask & 1 != 0) 'confirm_expensive_model': false,
+        if (mask & 4 != 0) 'profile': profile,
+      },
+    );
+  }
 
   /// [setAuxiliaryModel] for the Models page. [confirmExpensive] is only for
   /// a choice the user has just agreed to against the gateway's own warning.
@@ -6283,18 +6320,34 @@ class DashboardClient {
     bool confirmExpensive = false,
     bool setReasoningEffort = false,
     String? reasoningEffort,
-  }) => apiPost(
-    'model/set',
-    body: {
-      'scope': 'auxiliary',
-      'task': task,
-      'provider': provider,
-      'model': model,
-      'confirm_expensive_model': confirmExpensive,
-      if (setReasoningEffort) 'reasoning_effort': reasoningEffort,
-      'profile': ?_gatewayProfile,
-    },
-  );
+  }) {
+    final profile = _gatewayProfile;
+    final mask =
+        _cm(() {
+          final c = rust_cm.cmModelAssignMask(
+            scope: 1,
+            confirm: confirmExpensive,
+            setReasoning: setReasoningEffort,
+            reasoningPresent: reasoningEffort != null,
+            profilePresent: profile != null,
+          );
+          if (c < 0 || c > 7) throw StateError('decline');
+          return c;
+        }) ??
+        (1 | (setReasoningEffort ? 2 : 0) | (profile != null ? 4 : 0));
+    return apiPost(
+      'model/set',
+      body: {
+        'scope': 'auxiliary',
+        'task': task,
+        'provider': provider,
+        'model': model,
+        if (mask & 1 != 0) 'confirm_expensive_model': confirmExpensive,
+        if (mask & 2 != 0) 'reasoning_effort': reasoningEffort,
+        if (mask & 4 != 0) 'profile': profile,
+      },
+    );
+  }
 
   /// [setModel] for the profile's default model, from the Models page.
   /// [confirmExpensive] is only for a choice the user has just agreed to
@@ -6303,16 +6356,32 @@ class DashboardClient {
     String provider,
     String model, {
     bool confirmExpensive = false,
-  }) => apiPost(
-    'model/set',
-    body: {
-      'scope': 'main',
-      'provider': provider,
-      'model': model,
-      if (confirmExpensive) 'confirm_expensive_model': true,
-      'profile': ?_gatewayProfile,
-    },
-  );
+  }) {
+    final profile = _gatewayProfile;
+    final mask =
+        _cm(() {
+          final c = rust_cm.cmModelAssignMask(
+            scope: 2,
+            confirm: confirmExpensive,
+            setReasoning: false,
+            reasoningPresent: false,
+            profilePresent: profile != null,
+          );
+          if (c < 0 || c > 7) throw StateError('decline');
+          return c;
+        }) ??
+        ((confirmExpensive ? 1 : 0) | (profile != null ? 4 : 0));
+    return apiPost(
+      'model/set',
+      body: {
+        'scope': 'main',
+        'provider': provider,
+        'model': model,
+        if (mask & 1 != 0) 'confirm_expensive_model': true,
+        if (mask & 4 != 0) 'profile': profile,
+      },
+    );
+  }
 
   /// Custom endpoint status for the main assignment, without retaining URLs or
   /// credential previews. Canonical standard URLs are not endpoint overrides.
@@ -6326,12 +6395,40 @@ class DashboardClient {
     );
     final current = data['current'];
     final endpoints = data['endpoints'];
-    if (current is! Map ||
-        current['provider'] is! String ||
-        current['model'] is! String ||
-        current['base_url'] is! String ||
-        endpoints is! List ||
-        endpoints.any((row) => row is! Map || row['is_current'] is! bool)) {
+    final routeValid =
+        _cm(() {
+          final prior =
+              current is Map &&
+              current['provider'] is String &&
+              current['model'] is String &&
+              current['base_url'] is String &&
+              endpoints is List;
+          final c = rust_cm.cmMainRouteValid(
+            currentMap: current is Map,
+            providerStrGuarded: current is Map && current['provider'] is String,
+            modelStrGuarded: current is Map && current['model'] is String,
+            baseUrlStrGuarded: current is Map && current['base_url'] is String,
+            endpointsList: endpoints is List,
+            anyInvalidGuarded:
+                prior &&
+                endpoints.any(
+                  (row) => row is! Map || row['is_current'] is! bool,
+                ),
+          );
+          if (c < 0 || c > 1) throw StateError('decline');
+          return c;
+        }) ??
+        ((current is! Map ||
+                current['provider'] is! String ||
+                current['model'] is! String ||
+                current['base_url'] is! String ||
+                endpoints is! List ||
+                endpoints.any(
+                  (row) => row is! Map || row['is_current'] is! bool,
+                ))
+            ? 0
+            : 1);
+    if (routeValid == 0) {
       throw const FormatException('Invalid main model routing metadata');
     }
     return (
@@ -6361,12 +6458,40 @@ class DashboardClient {
     );
     final current = data['current'];
     final endpoints = data['endpoints'];
-    if (current is! Map ||
-        current['provider'] is! String ||
-        current['model'] is! String ||
-        current['base_url'] is! String ||
-        endpoints is! List ||
-        endpoints.any((row) => row is! Map || row['is_current'] is! bool)) {
+    final routeValid =
+        _cm(() {
+          final prior =
+              current is Map &&
+              current['provider'] is String &&
+              current['model'] is String &&
+              current['base_url'] is String &&
+              endpoints is List;
+          final c = rust_cm.cmMainRouteValid(
+            currentMap: current is Map,
+            providerStrGuarded: current is Map && current['provider'] is String,
+            modelStrGuarded: current is Map && current['model'] is String,
+            baseUrlStrGuarded: current is Map && current['base_url'] is String,
+            endpointsList: endpoints is List,
+            anyInvalidGuarded:
+                prior &&
+                endpoints.any(
+                  (row) => row is! Map || row['is_current'] is! bool,
+                ),
+          );
+          if (c < 0 || c > 1) throw StateError('decline');
+          return c;
+        }) ??
+        ((current is! Map ||
+                current['provider'] is! String ||
+                current['model'] is! String ||
+                current['base_url'] is! String ||
+                endpoints is! List ||
+                endpoints.any(
+                  (row) => row is! Map || row['is_current'] is! bool,
+                ))
+            ? 0
+            : 1);
+    if (routeValid == 0) {
       throw const FormatException('Invalid main model routing metadata');
     }
     final provider = current['provider'] as String;

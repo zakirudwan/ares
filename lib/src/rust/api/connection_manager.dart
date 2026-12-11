@@ -1231,3 +1231,58 @@ int cmCredentialEntryCode({
   hasCached: hasCached,
   hasInFlight: hasInFlight,
 );
+
+/// Import rollback mask: bit0 restore attempted credentials in reverse
+/// order, bit1 restore every tailnet snapshot in reverse order, bit2
+/// restore metadata (remove vs replace stays in Dart, keyed by
+/// `prev_metadata_present`). Negative counts decline; order is fixed.
+int cmImportRollbackMask({
+  required int attemptedCount,
+  required int tailnetCount,
+  required bool metadataAttempted,
+  required bool prevMetadataPresent,
+}) => RustLib.instance.api.crateApiConnectionManagerCmImportRollbackMask(
+  attemptedCount: attemptedCount,
+  tailnetCount: tailnetCount,
+  metadataAttempted: metadataAttempted,
+  prevMetadataPresent: prevMetadataPresent,
+);
+
+/// Model-assign body mask. Scopes: 0 auxiliary set, 1 auxiliary assign,
+/// 2 main assign; outside 0..=2 declines. Bit0 include the confirm flag
+/// (auxiliary always, main only when true), bit1 include reasoning
+/// effort (auxiliary assign only, even when the level is null), bit2
+/// include the profile.
+int cmModelAssignMask({
+  required int scope,
+  required bool confirm,
+  required bool setReasoning,
+  required bool reasoningPresent,
+  required bool profilePresent,
+}) => RustLib.instance.api.crateApiConnectionManagerCmModelAssignMask(
+  scope: scope,
+  confirm: confirm,
+  setReasoning: setReasoning,
+  reasoningPresent: reasoningPresent,
+  profilePresent: profilePresent,
+);
+
+/// Main-model route metadata validity: 0 throw, 1 continue. String
+/// flags are guarded by the current map in Dart, and the any-invalid
+/// scan runs only after every earlier check passes; guarded flags
+/// without their parent decline.
+int cmMainRouteValid({
+  required bool currentMap,
+  required bool providerStrGuarded,
+  required bool modelStrGuarded,
+  required bool baseUrlStrGuarded,
+  required bool endpointsList,
+  required bool anyInvalidGuarded,
+}) => RustLib.instance.api.crateApiConnectionManagerCmMainRouteValid(
+  currentMap: currentMap,
+  providerStrGuarded: providerStrGuarded,
+  modelStrGuarded: modelStrGuarded,
+  baseUrlStrGuarded: baseUrlStrGuarded,
+  endpointsList: endpointsList,
+  anyInvalidGuarded: anyInvalidGuarded,
+);

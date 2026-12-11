@@ -301,7 +301,16 @@ class NextGenGateway extends ChangeNotifier {
       final sid = entry.value.sessionId;
       if (sid != null) _dropped[entry.key] = sid;
     }
-    while (_dropped.length > _maxDropped) {
+    final evict = _ngwCode(
+      () {
+        final c = rust_ngw.ngwDroppedEvict(count: _dropped.length);
+        if (c < 0 || c > _dropped.length) throw StateError('decline');
+        return c;
+      },
+      () =>
+          _dropped.length - _maxDropped > 0 ? _dropped.length - _maxDropped : 0,
+    );
+    for (var i = 0; i < evict; i++) {
       _dropped.remove(_dropped.keys.first);
     }
   }
@@ -344,9 +353,28 @@ class NextGenGateway extends ChangeNotifier {
   final Set<String> postedReplySessionIds = {};
 
   bool rememberNotifiedRequest(String id) {
-    if (!notifiedRequestIds.add(id)) return false;
-    while (notifiedRequestIds.length > maxNotifiedRequestIds) {
-      notifiedRequestIds.remove(notifiedRequestIds.first);
+    final already = notifiedRequestIds.contains(id);
+    if (!already) notifiedRequestIds.add(id);
+    final code = _ngwCode(
+      () {
+        final c = rust_ngw.ngwNotifiedCode(
+          already: already,
+          countAfter: notifiedRequestIds.length,
+        );
+        if (c < 0 || c > 2) throw StateError('decline');
+        return c;
+      },
+      () => already
+          ? 0
+          : notifiedRequestIds.length > maxNotifiedRequestIds
+          ? 2
+          : 1,
+    );
+    if (code == 0) return false;
+    if (code == 2) {
+      while (notifiedRequestIds.length > maxNotifiedRequestIds) {
+        notifiedRequestIds.remove(notifiedRequestIds.first);
+      }
     }
     return true;
   }
@@ -420,9 +448,18 @@ class NextGenGateway extends ChangeNotifier {
   void resolveRequest(String id) {
     final open = openRequests.remove(id) != null;
     final dropped = _dropped.remove(id) != null;
-    if (!open && !dropped) return;
-    if (!_withdrawn.isClosed) _withdrawn.add(id);
-    if (open && !_disposed) {
+    final mask = _ngwCode(() {
+      final c = rust_ngw.ngwResolveMask(
+        open: open,
+        dropped: dropped,
+        disposed: _disposed,
+      );
+      if (c < 0 || c > 3) throw StateError('decline');
+      return c;
+    }, () => !open && !dropped ? 0 : (open && !_disposed ? 3 : 1));
+    if (mask == 0) return;
+    if (mask & 1 != 0 && !_withdrawn.isClosed) _withdrawn.add(id);
+    if (mask & 2 != 0) {
       notifyListeners();
       noteChatActivityChanged();
     }
@@ -448,9 +485,21 @@ class NextGenGateway extends ChangeNotifier {
   }
 
   bool _belongsTo(String? sid, Set<String> sessionIds) {
-    if (sid == null) return false;
-    return sessionIds.contains(sid) ||
-        sessionIds.contains(_storedByRuntime[sid]);
+    final runtimeIn = sid != null && sessionIds.contains(sid);
+    return _ngwBool(
+      () => rust_ngw.ngwBelongs(
+        hasSid: sid != null,
+        runtimeIn: runtimeIn,
+        storedIn:
+            sid != null &&
+            !runtimeIn &&
+            sessionIds.contains(_storedByRuntime[sid]),
+      ),
+      () =>
+          sid != null &&
+          (sessionIds.contains(sid) ||
+              sessionIds.contains(_storedByRuntime[sid])),
+    );
   }
 
   /// Applies the server's authoritative `open_requests` for one session (a
@@ -471,20 +520,38 @@ class NextGenGateway extends ChangeNotifier {
     required Set<String> known,
     bool listsPrompts = true,
   }) {
-    if (open is! List) return;
+    final list = open is List ? open : null;
+    final code = _ngwCode(() {
+      final c = rust_ngw.ngwReconcileCode(
+        isList: list != null,
+        nonEmpty: list != null && list.isNotEmpty,
+      );
+      if (c < 0 || c > 2) throw StateError('decline');
+      return c;
+    }, () => open is! List ? 0 : (open.isNotEmpty ? 2 : 1));
+    if (code == 0) return;
     final socket = this.socket;
     _dropUnlisted(open, {
       for (final id in known)
         if (listsPrompts || socket == null || !socket.holdsCanonicalPrompt(id))
           id,
     });
-    if (open.isNotEmpty) socket?.deliverOpenRequests(open);
+    if (code == 2) socket?.deliverOpenRequests(list!);
   }
 
   void _dropUnlisted(Object? open, Set<String> known) {
-    if (open is! List) return;
+    final list = open is List ? open : null;
+    final code = _ngwCode(() {
+      final c = rust_ngw.ngwReconcileCode(
+        isList: list != null,
+        nonEmpty: list != null && list.isNotEmpty,
+      );
+      if (c < 0 || c > 2) throw StateError('decline');
+      return c;
+    }, () => open is! List ? 0 : (open.isNotEmpty ? 2 : 1));
+    if (code == 0) return;
     final listed = {
-      for (final raw in open)
+      for (final raw in list!)
         if (raw is Map && raw['id'] is String) raw['id'] as String,
     };
     for (final id in known) {
@@ -536,11 +603,20 @@ class NextGenGateway extends ChangeNotifier {
         if (_disposed) return;
         final open = reply['open_requests'];
         _dropUnlisted(open, known);
-        if (open is List) {
+        final list = open is List ? open : null;
+        final code = _ngwCode(() {
+          final c = rust_ngw.ngwReconcileCode(
+            isList: list != null,
+            nonEmpty: list != null && list.isNotEmpty,
+          );
+          if (c < 0 || c > 2) throw StateError('decline');
+          return c;
+        }, () => open is! List ? 0 : (open.isNotEmpty ? 2 : 1));
+        if (code != 0) {
           // A dropped socket's request the server still waits on is
           // answerable again on this one.
           final restore = [
-            for (final raw in open)
+            for (final raw in list!)
               if (raw is Map && _dropped.containsKey(raw['id'])) raw,
           ];
           if (restore.isNotEmpty) socket?.deliverOpenRequests(restore);
@@ -566,14 +642,53 @@ class NextGenGateway extends ChangeNotifier {
   /// gateway, activity in a session parked on a request (the agent carried
   /// on: someone answered elsewhere) re-reads that session's open requests.
   void _onSocketEvent(StreamEvent event) {
-    if (event.type == 'request.cancel') {
-      final id =
-          (event.data['id'] ??
-                  event.data['request_id'] ??
-                  event.data['prompt_id'])
-              ?.toString();
+    final route = _ngwCode(
+      () {
+        final c = rust_ngw.ngwSocketEventRoute(
+          typeCode: switch (event.type) {
+            'request.cancel' => 0,
+            'clarify.request' => 1,
+            _ => 2,
+          },
+        );
+        if (c < 0 || c > 2) throw StateError('decline');
+        return c;
+      },
+      () => event.type == 'request.cancel'
+          ? 0
+          : event.type == 'clarify.request'
+          ? 1
+          : 2,
+    );
+    if (route == 0) {
+      // Cancel id chain: id, request_id, prompt_id, no trim; the first
+      // non-null field wins even when its text is empty.
+      final index = _ngwCode(
+        () {
+          final c = rust_ngw.ngwIdPrecedence(
+            first: event.data['id'] != null,
+            second: event.data['request_id'] != null,
+            third: event.data['prompt_id'] != null,
+          );
+          if (c < -1 || c > 2) throw StateError('decline');
+          return c;
+        },
+        () => event.data['id'] != null
+            ? 0
+            : event.data['request_id'] != null
+            ? 1
+            : event.data['prompt_id'] != null
+            ? 2
+            : -1,
+      );
+      final id = switch (index) {
+        0 => event.data['id']!.toString(),
+        1 => event.data['request_id']!.toString(),
+        2 => event.data['prompt_id']!.toString(),
+        _ => null,
+      };
       if (id != null && id.isNotEmpty) resolveRequest(id);
-    } else if (event.type == 'clarify.request') {
+    } else if (route == 1) {
       // A session-authority gateway publishes one `clarify.request` event per
       // question (prompt_id, execution_generation, question, choices,
       // multi_select) when the submitter didn't declare `clarify_batch`.
@@ -590,16 +705,50 @@ class NextGenGateway extends ChangeNotifier {
   /// Builds and delivers a [NgServerRequest] for a canonical `clarify.request`
   /// event; false when the event carries no usable identity.
   bool _surfaceCanonicalClarify(StreamEvent event) {
-    if (_disposed) return false;
     final p = event.data;
-    final id =
-        p['prompt_id']?.toString().trim() ??
-        p['request_id']?.toString().trim() ??
-        p['id']?.toString().trim() ??
-        '';
-    if (id.isEmpty) return false;
-    if (openRequests.containsKey(id) || _dropped.containsKey(id)) return false;
-    if (_events.isClosed) return false;
+    // Clarify id chain: prompt_id, request_id, id, trimmed; the first
+    // non-null field wins even when it trims to empty.
+    final index = _ngwCode(
+      () {
+        final c = rust_ngw.ngwIdPrecedence(
+          first: p['prompt_id'] != null,
+          second: p['request_id'] != null,
+          third: p['id'] != null,
+        );
+        if (c < -1 || c > 2) throw StateError('decline');
+        return c;
+      },
+      () => p['prompt_id'] != null
+          ? 0
+          : p['request_id'] != null
+          ? 1
+          : p['id'] != null
+          ? 2
+          : -1,
+    );
+    final id = switch (index) {
+      0 => p['prompt_id']!.toString().trim(),
+      1 => p['request_id']!.toString().trim(),
+      2 => p['id']!.toString().trim(),
+      _ => '',
+    };
+    if (!_ngwBool(
+      () => rust_ngw.ngwClarifySurface(
+        disposed: _disposed,
+        idEmpty: id.isEmpty,
+        open: openRequests.containsKey(id),
+        dropped: _dropped.containsKey(id),
+        eventsClosed: _events.isClosed,
+      ),
+      () =>
+          !_disposed &&
+          id.isNotEmpty &&
+          !openRequests.containsKey(id) &&
+          !_dropped.containsKey(id) &&
+          !_events.isClosed,
+    )) {
+      return false;
+    }
     final request = GatewayServerRequest.synthetic(
       id: id,
       method: 'clarify',
@@ -629,13 +778,31 @@ class NextGenGateway extends ChangeNotifier {
   }
 
   void _scheduleActivityProbe(String? sessionId) {
-    if (sessionId == null || _disposed || sessionAuthority) return;
-    if (_activityProbes.containsKey(sessionId)) return;
-    if (!openRequests.values.any((r) => r.sessionId == sessionId) &&
-        !_dropped.containsValue(sessionId)) {
+    if (!_ngwBool(
+      () => rust_ngw.ngwProbeSchedule(
+        hasSession: sessionId != null,
+        disposed: _disposed,
+        authority: sessionAuthority,
+        probing: sessionId != null && _activityProbes.containsKey(sessionId),
+        relevant:
+            sessionId != null &&
+            !_disposed &&
+            !sessionAuthority &&
+            !_activityProbes.containsKey(sessionId) &&
+            (openRequests.values.any((r) => r.sessionId == sessionId) ||
+                _dropped.containsValue(sessionId)),
+      ),
+      () =>
+          sessionId != null &&
+          !_disposed &&
+          !sessionAuthority &&
+          !_activityProbes.containsKey(sessionId) &&
+          (openRequests.values.any((r) => r.sessionId == sessionId) ||
+              _dropped.containsValue(sessionId)),
+    )) {
       return;
     }
-    _activityProbes[sessionId] = Timer(const Duration(seconds: 1), () {
+    _activityProbes[sessionId!] = Timer(const Duration(seconds: 1), () {
       _activityProbes.remove(sessionId);
       unawaited(revalidateOpenRequests(sessions: {sessionId}));
     });
@@ -825,7 +992,10 @@ class NextGenGateway extends ChangeNotifier {
   }
 
   Future<void> _loop() async {
-    while (_running && !_disposed) {
+    while (_ngwBool(
+      () => rust_ngw.ngwLoopContinue(running: _running, disposed: _disposed),
+      () => _running && !_disposed,
+    )) {
       _attempt++;
       _set(NgConnectionState(NgConnectionPhase.connecting, attempt: _attempt));
       WsClient? client;
@@ -860,7 +1030,13 @@ class NextGenGateway extends ChangeNotifier {
           }
           if (ticket == null) return;
         }
-        if (!_running || _disposed) return;
+        if (!_ngwBool(
+          () =>
+              rust_ngw.ngwLoopContinue(running: _running, disposed: _disposed),
+          () => _running && !_disposed,
+        )) {
+          return;
+        }
         client = !useSubprotocolTicket
             ? WsClient(
                 dashboard.baseUrl,
@@ -885,7 +1061,11 @@ class NextGenGateway extends ChangeNotifier {
         };
         await client.connect();
         final ready = await client.waitForGatewayReady();
-        if (!_running || _disposed) {
+        if (!_ngwBool(
+          () =>
+              rust_ngw.ngwLoopContinue(running: _running, disposed: _disposed),
+          () => _running && !_disposed,
+        )) {
           client.close();
           return;
         }
@@ -901,7 +1081,13 @@ class NextGenGateway extends ChangeNotifier {
         }
         await closed.future;
         _forgetSocket();
-        if (!_running || _disposed) return;
+        if (!_ngwBool(
+          () =>
+              rust_ngw.ngwLoopContinue(running: _running, disposed: _disposed),
+          () => _running && !_disposed,
+        )) {
+          return;
+        }
         final heldMs = _connectedAt == null
             ? 0
             : DateTime.now().difference(_connectedAt!).inMilliseconds;
@@ -916,12 +1102,24 @@ class NextGenGateway extends ChangeNotifier {
         await _backoffWait(ngL.ng_connection_lost);
       } on _Retry catch (e) {
         client?.close();
-        if (!_running || _disposed) return;
+        if (!_ngwBool(
+          () =>
+              rust_ngw.ngwLoopContinue(running: _running, disposed: _disposed),
+          () => _running && !_disposed,
+        )) {
+          return;
+        }
         await _backoffWait(e.message);
       } catch (e) {
         client?.close();
         _ws = null;
-        if (!_running || _disposed) return;
+        if (!_ngwBool(
+          () =>
+              rust_ngw.ngwLoopContinue(running: _running, disposed: _disposed),
+          () => _running && !_disposed,
+        )) {
+          return;
+        }
         final message = e.toString();
         final status = RegExp(
           r"(?:status code:? |HTTP |')(\d{3})",
@@ -978,11 +1176,21 @@ class NextGenGateway extends ChangeNotifier {
     final clean = message
         .replaceFirst('Exception: ', '')
         .replaceFirst(RegExp(r'^JsonRpcError\([^)]*\): '), '');
-    return clean.length > 160 ? '${clean.substring(0, 160)}…' : clean;
+    return _ngwBool(
+          () => rust_ngw.ngwShortTruncate(length: clean.length),
+          () => clean.length > 160,
+        )
+        ? '${clean.substring(0, 160)}…'
+        : clean;
   }
 
   Future<void> _backoffWait(String reason) async {
-    if (!_running || _disposed) return;
+    if (!_ngwBool(
+      () => rust_ngw.ngwLoopContinue(running: _running, disposed: _disposed),
+      () => _running && !_disposed,
+    )) {
+      return;
+    }
     final seconds = _ngwCode(
       () => rust_ngw.ngwBackoffSeconds(attempt: _attempt),
       () => _backoff[(_attempt - 1).clamp(0, _backoff.length - 1)],
@@ -1051,8 +1259,12 @@ class NextGenGateway extends ChangeNotifier {
       final current = _ws;
       if (current != null && current.isConnected && !done.isCompleted) {
         done.complete(current);
-      } else if ((_state.phase == NgConnectionPhase.sessionExpired ||
-              _state.phase == NgConnectionPhase.failed) &&
+      } else if (_ngwBool(
+            () => rust_ngw.ngwPhaseTerminal(phaseCode: _state.phase.index),
+            () =>
+                _state.phase == NgConnectionPhase.sessionExpired ||
+                _state.phase == NgConnectionPhase.failed,
+          ) &&
           !done.isCompleted) {
         done.completeError(StateError(_state.reason ?? _state.label));
       }
@@ -1076,7 +1288,25 @@ class NextGenGateway extends ChangeNotifier {
   /// client cannot answer its method.
   @visibleForTesting
   bool acceptServerRequest(GatewayServerRequest request) {
-    if (!answerableMethods.contains(request.method)) return false;
+    if (!_ngwBool(
+      () => rust_ngw.ngwAnswerable(
+        methodCode: switch (request.method) {
+          'approval' => 0,
+          'setup_beat' => 1,
+          'clarify' => 2,
+          'sudo' => 3,
+          'secret' => 4,
+          'vault.unlock_prompt' => 5,
+          'vault.code' => 6,
+          'vault.save_login' => 7,
+          'client.tool' => 8,
+          _ => -1,
+        },
+      ),
+      () => answerableMethods.contains(request.method),
+    )) {
+      return false;
+    }
     final wrapped = NgServerRequest(request);
     _dropped.remove(request.id); // still open: redelivered on this socket
     openRequests[request.id] = wrapped;

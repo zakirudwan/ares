@@ -1427,6 +1427,79 @@ pub fn cm_credential_entry_code(has_cached: bool, has_in_flight: bool) -> i32 {
     }
 }
 
+/// Import rollback mask: bit0 restore attempted credentials in reverse
+/// order, bit1 restore every tailnet snapshot in reverse order, bit2
+/// restore metadata (remove vs replace stays in Dart, keyed by
+/// `prev_metadata_present`). Negative counts decline; order is fixed.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_import_rollback_mask(
+    attempted_count: i32,
+    tailnet_count: i32,
+    metadata_attempted: bool,
+    prev_metadata_present: bool,
+) -> i32 {
+    let _ = prev_metadata_present;
+    if attempted_count < 0 || tailnet_count < 0 {
+        -1
+    } else {
+        i32::from(attempted_count > 0)
+            | (i32::from(tailnet_count > 0) << 1)
+            | (i32::from(metadata_attempted) << 2)
+    }
+}
+
+/// Model-assign body mask. Scopes: 0 auxiliary set, 1 auxiliary assign,
+/// 2 main assign; outside 0..=2 declines. Bit0 include the confirm flag
+/// (auxiliary always, main only when true), bit1 include reasoning
+/// effort (auxiliary assign only, even when the level is null), bit2
+/// include the profile.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_model_assign_mask(
+    scope: i32,
+    confirm: bool,
+    set_reasoning: bool,
+    reasoning_present: bool,
+    profile_present: bool,
+) -> i32 {
+    let _ = reasoning_present;
+    if !(0..=2).contains(&scope) {
+        -1
+    } else {
+        i32::from(scope != 2 || confirm)
+            | (i32::from(scope == 1 && set_reasoning) << 1)
+            | (i32::from(profile_present) << 2)
+    }
+}
+
+/// Main-model route metadata validity: 0 throw, 1 continue. String
+/// flags are guarded by the current map in Dart, and the any-invalid
+/// scan runs only after every earlier check passes; guarded flags
+/// without their parent decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_main_route_valid(
+    current_map: bool,
+    provider_str_guarded: bool,
+    model_str_guarded: bool,
+    base_url_str_guarded: bool,
+    endpoints_list: bool,
+    any_invalid_guarded: bool,
+) -> i32 {
+    let prior = current_map
+        && provider_str_guarded
+        && model_str_guarded
+        && base_url_str_guarded
+        && endpoints_list;
+    if ((provider_str_guarded || model_str_guarded || base_url_str_guarded) && !current_map)
+        || (any_invalid_guarded && !prior)
+    {
+        -1
+    } else if prior && !any_invalid_guarded {
+        1
+    } else {
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1592,5 +1665,62 @@ mod tests {
         assert_eq!(cm_push_finish_code(true, 0), 0);
         assert_eq!(cm_push_finish_code(false, 2), 0);
         assert_eq!(cm_push_finish_code(true, -1), -1);
+    }
+
+    #[test]
+    fn import_model_route_plans_brute_force() {
+        for bits in 0..4u32 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            for attempted in [-2, -1, 0, 1, 2, 256, i32::MAX] {
+                for tailnet in [-1, 0, 1, 64, i32::MAX] {
+                    // Dart: attempted reversed, tailnet all, metadata last.
+                    let want = if attempted < 0 || tailnet < 0 {
+                        -1
+                    } else {
+                        i32::from(attempted > 0)
+                            | (i32::from(tailnet > 0) << 1)
+                            | (i32::from(b(0)) << 2)
+                    };
+                    assert_eq!(
+                        cm_import_rollback_mask(attempted, tailnet, b(0), b(1)),
+                        want
+                    );
+                }
+            }
+        }
+        for scope in -2..=4 {
+            for bits in 0..16u32 {
+                let b = |i: u32| bits & (1 << i) != 0;
+                // Dart bodies: aux confirm always, main only true;
+                // reasoning only on aux assign; profile when present.
+                let want = if !(0..=2).contains(&scope) {
+                    -1
+                } else {
+                    i32::from(scope != 2 || b(0))
+                        | (i32::from(scope == 1 && b(1)) << 1)
+                        | (i32::from(b(3)) << 2)
+                };
+                assert_eq!(
+                    cm_model_assign_mask(scope, b(0), b(1), b(2), b(3)),
+                    want
+                );
+            }
+        }
+        for bits in 0..64u32 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            let prior = b(0) && b(1) && b(2) && b(3) && b(4);
+            // Dart: throw unless every type check passes and no row invalid.
+            let want = if ((b(1) || b(2) || b(3)) && !b(0)) || (b(5) && !prior) {
+                -1
+            } else if prior && !b(5) {
+                1
+            } else {
+                0
+            };
+            assert_eq!(
+                cm_main_route_valid(b(0), b(1), b(2), b(3), b(4), b(5)),
+                want
+            );
+        }
     }
 }

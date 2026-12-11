@@ -639,6 +639,144 @@ pub fn cv_wake_take_plan(
     }
 }
 
+/// Send-tail plan after the command path: 0 setup-beat yield (clear +
+/// enqueue), 1 attachment send, 2 empty text return, 3 busy choice,
+/// 4 ordinary send. Dart calls `yieldSetupBeatToMessage()` unconditionally
+/// first and passes its result; empty+nonempty drafts decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv_send_tail_plan(
+    yield_beat: bool,
+    running: bool,
+    drafts_empty: bool,
+    drafts_nonempty: bool,
+    text_empty: bool,
+) -> i32 {
+    if drafts_empty && drafts_nonempty {
+        -1
+    } else if yield_beat && running && drafts_empty && !text_empty {
+        0
+    } else if drafts_nonempty && !running {
+        1
+    } else if text_empty {
+        2
+    } else if running {
+        3
+    } else {
+        4
+    }
+}
+
+/// Busy dispatch plan. Choice codes from Dart: 0 steer, 1 queue, 2 stop,
+/// 3 other; outside 0..=3 declines. 0 queue toast + return (session
+/// authority without a stored id, or with drafts), 1 open the gateway
+/// queue, 2 clear the composer and dispatch the choice in Dart.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv_busy_dispatch_plan(
+    choice: i32,
+    authority: bool,
+    stored_present: bool,
+    drafts_nonempty: bool,
+) -> i32 {
+    if !(0..=3).contains(&choice) {
+        -1
+    } else if choice == 1 && authority && (!stored_present || drafts_nonempty) {
+        0
+    } else if choice == 1 && authority {
+        1
+    } else {
+        2
+    }
+}
+
+/// Dedicated-command result plan: 0 unmounted or owner changed (handled),
+/// 1 restore the typed command (not handled), 2 handled without restore,
+/// 3 watch the handoff, 4 handled. Writer/revision flags are guarded by
+/// the null result in Dart; a handoff without a result declines.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv_dedicated_result_plan(
+    mounted: bool,
+    owner_identical: bool,
+    result_present: bool,
+    writer_same_guarded: bool,
+    revision_same_guarded: bool,
+    input_empty: bool,
+    handoff_present_guarded: bool,
+) -> i32 {
+    if handoff_present_guarded && !result_present {
+        -1
+    } else if !mounted || !owner_identical {
+        0
+    } else if !result_present {
+        if writer_same_guarded && revision_same_guarded && input_empty {
+            1
+        } else {
+            2
+        }
+    } else if handoff_present_guarded {
+        3
+    } else {
+        4
+    }
+}
+
+/// Resume-picker result plan: 0 unmounted, 1 open the picked session,
+/// 2 notice then the restore check, 3 the restore check only. The
+/// restore check itself (writer/revision/input) stays verbatim in Dart;
+/// a guarded revision flag without the same writer declines.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv_resume_result_plan(
+    mounted: bool,
+    picked: bool,
+    has_on_resume: bool,
+    writer_same: bool,
+    revision_same_guarded: bool,
+    input_empty: bool,
+) -> i32 {
+    let _ = input_empty;
+    if revision_same_guarded && !writer_same {
+        -1
+    } else if !mounted {
+        0
+    } else if picked && has_on_resume {
+        1
+    } else if picked {
+        2
+    } else {
+        3
+    }
+}
+
+/// Live-reply feed plan: 0 return (no engine, inactive, or no
+/// delegation), 1 running think (+ speak when a reply is present),
+/// 2 running speak, 3 running observed only, 4 speak flush + stop +
+/// settle, 5 the existing settle decision. Guarded flags without their
+/// parent decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv_live_feed_plan(
+    engine_present: bool,
+    engine_active_guarded: bool,
+    delegation_present: bool,
+    running: bool,
+    reply_nonempty: bool,
+    running_tool_guarded: bool,
+) -> i32 {
+    if (engine_active_guarded && !engine_present) || (running_tool_guarded && !running) {
+        -1
+    } else if !engine_present || !engine_active_guarded || !delegation_present {
+        0
+    } else if running && running_tool_guarded {
+        1
+    } else if running && reply_nonempty {
+        2
+    } else if running {
+        3
+    } else if reply_nonempty {
+        4
+    } else {
+        5
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -876,6 +1014,99 @@ mod tests {
                 1
             };
             assert_eq!(cv_wake_route_plan(scope, matched, barrier), want);
+        }
+    }
+
+    #[test]
+    fn send_busy_dedicated_resume_live_plans_brute_force() {
+        for bits in 0..32u32 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            // Dart order: yield, attachment, empty, busy, ordinary.
+            let want = if b(2) && b(3) {
+                -1
+            } else if b(0) && b(1) && b(2) && !b(4) {
+                0
+            } else if b(3) && !b(1) {
+                1
+            } else if b(4) {
+                2
+            } else if b(1) {
+                3
+            } else {
+                4
+            };
+            assert_eq!(cv_send_tail_plan(b(0), b(1), b(2), b(3), b(4)), want);
+        }
+        for choice in -2..=5 {
+            for bits in 0..8u32 {
+                let b = |i: u32| bits & (1 << i) != 0;
+                // Dart: queue+authority toast/open, else clear+dispatch.
+                let want = if !(0..=3).contains(&choice) {
+                    -1
+                } else if choice == 1 && b(0) && (!b(1) || b(2)) {
+                    0
+                } else if choice == 1 && b(0) {
+                    1
+                } else {
+                    2
+                };
+                assert_eq!(cv_busy_dispatch_plan(choice, b(0), b(1), b(2)), want);
+            }
+        }
+        for bits in 0..128u32 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            // Dart: stale owner, null-result restore check, handoff watch.
+            let want = if b(6) && !b(2) {
+                -1
+            } else if !b(0) || !b(1) {
+                0
+            } else if !b(2) {
+                if b(3) && b(4) && b(5) { 1 } else { 2 }
+            } else if b(6) {
+                3
+            } else {
+                4
+            };
+            assert_eq!(
+                cv_dedicated_result_plan(b(0), b(1), b(2), b(3), b(4), b(5), b(6)),
+                want
+            );
+        }
+        for bits in 0..64u32 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            // Dart: unmounted, open picked, notice+restore-check, restore.
+            let want = if b(4) && !b(3) {
+                -1
+            } else if !b(0) {
+                0
+            } else if b(1) && b(2) {
+                1
+            } else if b(1) {
+                2
+            } else {
+                3
+            };
+            assert_eq!(
+                cv_resume_result_plan(b(0), b(1), b(2), b(3), b(4), b(5)),
+                want
+            );
+            // Dart: guard return, running think/speak/observed, flush, settle.
+            let want = if (b(1) && !b(0)) || (b(5) && !b(3)) {
+                -1
+            } else if !b(0) || !b(1) || !b(2) {
+                0
+            } else if b(3) && b(5) {
+                1
+            } else if b(3) && b(4) {
+                2
+            } else if b(3) {
+                3
+            } else if b(4) {
+                4
+            } else {
+                5
+            };
+            assert_eq!(cv_live_feed_plan(b(0), b(1), b(2), b(3), b(4), b(5)), want);
         }
     }
 }

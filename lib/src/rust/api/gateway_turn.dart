@@ -486,3 +486,65 @@ bool gatewayTurnDefinitelyRejected({
   isJsonRpc: isJsonRpc,
   ambiguous: ambiguous,
 );
+
+/// Registry listener gate: 0 argument error (identity wins), 1 closed,
+/// 2 register. Identity is checked before the closed flag, as in Dart.
+int gtRegistryListenerGate({required bool identityOk, required bool closed}) =>
+    RustLib.instance.api.crateApiGatewayTurnGtRegistryListenerGate(
+      identityOk: identityOk,
+      closed: closed,
+    );
+
+/// Registry open-error plan: 0 poisoned (stay registered, rethrow),
+/// 1 remove then close swallowing its error, 2 close swallowing its
+/// error without removing (a replacement owns the slot).
+int gtRegistryOpenErrorPlan({
+  required bool poisoned,
+  required bool identical,
+}) => RustLib.instance.api.crateApiGatewayTurnGtRegistryOpenErrorPlan(
+  poisoned: poisoned,
+  identical: identical,
+);
+
+/// Registry close-all plan, called at entry and again after the loop:
+/// 0 already closed (return the tail), 1 throw the first error,
+/// 2 proceed/finish. At entry Dart passes (closed, 0, false); code 2
+/// runs the synchronous listener clear before the serialized close.
+/// After the loop Dart passes the captured not-closed flag with the
+/// error count; the first error wins. Declines impossible counts.
+int gtRegistryCloseAllPlan({
+  required bool closedAlready,
+  required int errorCount,
+  required bool hasFirstError,
+}) => RustLib.instance.api.crateApiGatewayTurnGtRegistryCloseAllPlan(
+  closedAlready: closedAlready,
+  errorCount: errorCount,
+  hasFirstError: hasFirstError,
+);
+
+/// Settle/discard cleanup mask: bit0 remove the turn-id mapping.
+/// `mapping_matches_guarded` is computed in Dart only when a turn id is
+/// present; the guarded flag without a turn declines. Each caller keeps
+/// its own removal order around this bit.
+int gtSettleCleanupMask({
+  required bool turnPresent,
+  required bool mappingMatchesGuarded,
+}) => RustLib.instance.api.crateApiGatewayTurnGtSettleCleanupMask(
+  turnPresent: turnPresent,
+  mappingMatchesGuarded: mappingMatchesGuarded,
+);
+
+/// Release-all mask: bit0 notify activity after invalidating staged
+/// attachments, when any state was retained before the clear.
+int gtReleaseAllMask({required bool statesNonempty}) => RustLib.instance.api
+    .crateApiGatewayTurnGtReleaseAllMask(statesNonempty: statesNonempty);
+
+/// Persist-and-notify plan: 0 no durable binding (poison + throw before
+/// persisting), 1 persist, notify observer, settle; 2 persist, settle.
+int gtPersistNotifyPlan({
+  required bool durablePresent,
+  required bool observerPresent,
+}) => RustLib.instance.api.crateApiGatewayTurnGtPersistNotifyPlan(
+  durablePresent: durablePresent,
+  observerPresent: observerPresent,
+);

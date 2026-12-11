@@ -480,3 +480,100 @@ int cvWakeTakePlan({
   isNew: isNew,
   hasOnNewChat: hasOnNewChat,
 );
+
+/// Send-tail plan after the command path: 0 setup-beat yield (clear +
+/// enqueue), 1 attachment send, 2 empty text return, 3 busy choice,
+/// 4 ordinary send. Dart calls `yieldSetupBeatToMessage()` unconditionally
+/// first and passes its result; empty+nonempty drafts decline.
+int cvSendTailPlan({
+  required bool yieldBeat,
+  required bool running,
+  required bool draftsEmpty,
+  required bool draftsNonempty,
+  required bool textEmpty,
+}) => RustLib.instance.api.crateApiChatViewCvSendTailPlan(
+  yieldBeat: yieldBeat,
+  running: running,
+  draftsEmpty: draftsEmpty,
+  draftsNonempty: draftsNonempty,
+  textEmpty: textEmpty,
+);
+
+/// Busy dispatch plan. Choice codes from Dart: 0 steer, 1 queue, 2 stop,
+/// 3 other; outside 0..=3 declines. 0 queue toast + return (session
+/// authority without a stored id, or with drafts), 1 open the gateway
+/// queue, 2 clear the composer and dispatch the choice in Dart.
+int cvBusyDispatchPlan({
+  required int choice,
+  required bool authority,
+  required bool storedPresent,
+  required bool draftsNonempty,
+}) => RustLib.instance.api.crateApiChatViewCvBusyDispatchPlan(
+  choice: choice,
+  authority: authority,
+  storedPresent: storedPresent,
+  draftsNonempty: draftsNonempty,
+);
+
+/// Dedicated-command result plan: 0 unmounted or owner changed (handled),
+/// 1 restore the typed command (not handled), 2 handled without restore,
+/// 3 watch the handoff, 4 handled. Writer/revision flags are guarded by
+/// the null result in Dart; a handoff without a result declines.
+int cvDedicatedResultPlan({
+  required bool mounted,
+  required bool ownerIdentical,
+  required bool resultPresent,
+  required bool writerSameGuarded,
+  required bool revisionSameGuarded,
+  required bool inputEmpty,
+  required bool handoffPresentGuarded,
+}) => RustLib.instance.api.crateApiChatViewCvDedicatedResultPlan(
+  mounted: mounted,
+  ownerIdentical: ownerIdentical,
+  resultPresent: resultPresent,
+  writerSameGuarded: writerSameGuarded,
+  revisionSameGuarded: revisionSameGuarded,
+  inputEmpty: inputEmpty,
+  handoffPresentGuarded: handoffPresentGuarded,
+);
+
+/// Resume-picker result plan: 0 unmounted, 1 open the picked session,
+/// 2 notice then the restore check, 3 the restore check only. The
+/// restore check itself (writer/revision/input) stays verbatim in Dart;
+/// a guarded revision flag without the same writer declines.
+int cvResumeResultPlan({
+  required bool mounted,
+  required bool picked,
+  required bool hasOnResume,
+  required bool writerSame,
+  required bool revisionSameGuarded,
+  required bool inputEmpty,
+}) => RustLib.instance.api.crateApiChatViewCvResumeResultPlan(
+  mounted: mounted,
+  picked: picked,
+  hasOnResume: hasOnResume,
+  writerSame: writerSame,
+  revisionSameGuarded: revisionSameGuarded,
+  inputEmpty: inputEmpty,
+);
+
+/// Live-reply feed plan: 0 return (no engine, inactive, or no
+/// delegation), 1 running think (+ speak when a reply is present),
+/// 2 running speak, 3 running observed only, 4 speak flush + stop +
+/// settle, 5 the existing settle decision. Guarded flags without their
+/// parent decline.
+int cvLiveFeedPlan({
+  required bool enginePresent,
+  required bool engineActiveGuarded,
+  required bool delegationPresent,
+  required bool running,
+  required bool replyNonempty,
+  required bool runningToolGuarded,
+}) => RustLib.instance.api.crateApiChatViewCvLiveFeedPlan(
+  enginePresent: enginePresent,
+  engineActiveGuarded: engineActiveGuarded,
+  delegationPresent: delegationPresent,
+  running: running,
+  replyNonempty: replyNonempty,
+  runningToolGuarded: runningToolGuarded,
+);

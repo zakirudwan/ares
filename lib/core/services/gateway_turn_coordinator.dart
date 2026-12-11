@@ -51,6 +51,17 @@ int _gatewayTurnCode(int Function() call, int fallback) {
   }
 }
 
+/// Lazy-fallback variant for plans whose Dart original short-circuits:
+/// the fallback runs only when Rust declines or fails, never eagerly.
+int _gatewayTurnCodeLazy(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _noteRustGatewayBoundedFailure();
+    return fallback();
+  }
+}
+
 bool _gatewayTurnCanReconcile(bool sameClient, bool connected) =>
     _gatewayTurnBool(
       () => rust_turn.gatewayTurnCanReconcileSameClient(
@@ -237,14 +248,22 @@ class GatewayTurnCoordinatorRegistry {
     String localSessionId,
     GatewayTurnSettledCallback listener,
   ) {
-    if (!_boundedIdentity(localSessionId)) {
+    final gate = _gatewayTurnCodeLazy(() {
+      final c = rust_turn.gtRegistryListenerGate(
+        identityOk: _boundedIdentity(localSessionId),
+        closed: _closed,
+      );
+      if (c < 0 || c > 2) throw StateError('decline');
+      return c;
+    }, () => !_boundedIdentity(localSessionId) ? 0 : (_closed ? 1 : 2));
+    if (gate == 0) {
       throw ArgumentError.value(
         localSessionId,
         'localSessionId',
         'Invalid local session identity.',
       );
     }
-    if (_closed) {
+    if (gate == 1) {
       throw const GatewayTurnCoordinatorException(
         GatewayTurnCoordinatorFailure.closed,
       );
@@ -317,14 +336,22 @@ class GatewayTurnCoordinatorRegistry {
     String localSessionId,
     GatewayTurnSessionBoundCallback listener,
   ) {
-    if (!_boundedIdentity(localSessionId)) {
+    final gate = _gatewayTurnCodeLazy(() {
+      final c = rust_turn.gtRegistryListenerGate(
+        identityOk: _boundedIdentity(localSessionId),
+        closed: _closed,
+      );
+      if (c < 0 || c > 2) throw StateError('decline');
+      return c;
+    }, () => !_boundedIdentity(localSessionId) ? 0 : (_closed ? 1 : 2));
+    if (gate == 0) {
       throw ArgumentError.value(
         localSessionId,
         'localSessionId',
         'Invalid local session identity.',
       );
     }
-    if (_closed) {
+    if (gate == 1) {
       throw const GatewayTurnCoordinatorException(
         GatewayTurnCoordinatorFailure.closed,
       );
@@ -416,10 +443,25 @@ class GatewayTurnCoordinatorRegistry {
       // A fail-closed state that could not be sealed durably is an absorbing
       // same-process stop. Keep this exact coordinator registered until an
       // explicit registry close resets its lifecycle.
-      if (coordinator._isPoisoned) {
+      final openErrorPlan = _gatewayTurnCodeLazy(
+        () {
+          final c = rust_turn.gtRegistryOpenErrorPlan(
+            poisoned: coordinator._isPoisoned,
+            identical: identical(_coordinators[localSessionId], coordinator),
+          );
+          if (c < 0 || c > 2) throw StateError('decline');
+          return c;
+        },
+        () => coordinator._isPoisoned
+            ? 0
+            : identical(_coordinators[localSessionId], coordinator)
+            ? 1
+            : 2,
+      );
+      if (openErrorPlan == 0) {
         Error.throwWithStackTrace(firstError, firstStack);
       }
-      if (identical(_coordinators[localSessionId], coordinator)) {
+      if (openErrorPlan == 1) {
         _coordinators.remove(localSessionId);
       }
       try {
@@ -522,7 +564,16 @@ class GatewayTurnCoordinatorRegistry {
   }
 
   Future<void> closeAll() {
-    if (_closed) return _tail;
+    final entryPlan = _gatewayTurnCodeLazy(() {
+      final c = rust_turn.gtRegistryCloseAllPlan(
+        closedAlready: _closed,
+        errorCount: 0,
+        hasFirstError: false,
+      );
+      if (c < 0 || c > 2) throw StateError('decline');
+      return c;
+    }, () => _closed ? 0 : 2);
+    if (entryPlan == 0) return _tail;
     _closed = true;
     _generation += 1;
     _turnSettledListeners.clear();
@@ -532,17 +583,28 @@ class GatewayTurnCoordinatorRegistry {
       final coordinators = _coordinators.values.toList(growable: false);
       Object? firstError;
       StackTrace? firstStack;
+      var errorCount = 0;
       for (final coordinator in coordinators) {
         try {
           await coordinator.close();
         } catch (error, stack) {
+          errorCount++;
           firstError ??= error;
           firstStack ??= stack;
         }
       }
       _coordinators.clear();
-      if (firstError != null) {
-        Error.throwWithStackTrace(firstError, firstStack!);
+      final closePlan = _gatewayTurnCodeLazy(() {
+        final c = rust_turn.gtRegistryCloseAllPlan(
+          closedAlready: false,
+          errorCount: errorCount,
+          hasFirstError: firstError != null,
+        );
+        if (c < 0 || c > 2) throw StateError('decline');
+        return c;
+      }, () => firstError != null ? 1 : 2);
+      if (closePlan == 1) {
+        Error.throwWithStackTrace(firstError!, firstStack!);
       }
     });
   }
@@ -2141,17 +2203,48 @@ class GatewayTurnCoordinator {
 
   Future<void> _persistAndNotify(GatewayTurnRecoveryState state) async {
     final durable = _durableBinding;
-    if (durable == null) {
+    // Two-phase plan: phase 1 gates only on the durable binding, before
+    // persisting. Observer presence must not be captured here — the
+    // original looked the observer up after the persist await, so an
+    // observer registered while persisting still gets notified (and one
+    // removed while persisting does not).
+    final gate = _gatewayTurnCodeLazy(
+      () {
+        final c = rust_turn.gtPersistNotifyPlan(
+          durablePresent: durable != null,
+          observerPresent: false,
+        );
+        if (c < 0 || c > 2) throw StateError('decline');
+        return c;
+      },
+      () => durable == null ? 0 : 2,
+    );
+    if (gate == 0) {
       _poisonIfUnpersistedFailure(state);
       throw const GatewayTurnCoordinatorException(
         GatewayTurnCoordinatorFailure.invalidBinding,
       );
     }
-    await _persistDurableState(durable, state);
-    try {
-      _observers[state.clientTurnId]?.call(state);
-    } catch (_) {
-      // Durable state is authoritative; observer code cannot fail the turn.
+    await _persistDurableState(durable!, state);
+    // Phase 2: re-evaluate observer presence after the await, in both the
+    // Rust call and the lazy Dart fallback (never eagerly before persist).
+    final plan = _gatewayTurnCodeLazy(
+      () {
+        final c = rust_turn.gtPersistNotifyPlan(
+          durablePresent: true,
+          observerPresent: _observers[state.clientTurnId] != null,
+        );
+        if (c < 1 || c > 2) throw StateError('decline');
+        return c;
+      },
+      () => _observers[state.clientTurnId] != null ? 1 : 2,
+    );
+    if (plan == 1) {
+      try {
+        _observers[state.clientTurnId]?.call(state);
+      } catch (_) {
+        // Durable state is authoritative; observer code cannot fail the turn.
+      }
     }
     _settleIfDone(state);
   }
@@ -2239,7 +2332,22 @@ class GatewayTurnCoordinator {
   void _settleState(GatewayTurnRecoveryState state) {
     _states.remove(state.clientTurnId);
     final turnId = state.turnId;
-    if (turnId != null && _clientTurnByTurnId[turnId] == state.clientTurnId) {
+    final cleanupMask = _gatewayTurnCodeLazy(
+      () {
+        final c = rust_turn.gtSettleCleanupMask(
+          turnPresent: turnId != null,
+          mappingMatchesGuarded:
+              turnId != null &&
+              _clientTurnByTurnId[turnId] == state.clientTurnId,
+        );
+        if (c < 0 || c > 1) throw StateError('decline');
+        return c;
+      },
+      () => turnId != null && _clientTurnByTurnId[turnId] == state.clientTurnId
+          ? 1
+          : 0,
+    );
+    if (cleanupMask & 1 != 0) {
       _clientTurnByTurnId.remove(turnId);
     }
     _observers.remove(state.clientTurnId);
@@ -2279,21 +2387,40 @@ class GatewayTurnCoordinator {
     _observers.remove(state.clientTurnId);
     _durableTimestampFloors.remove(state.clientTurnId);
     final turnId = state.turnId;
-    if (turnId != null && _clientTurnByTurnId[turnId] == state.clientTurnId) {
+    final cleanupMask = _gatewayTurnCodeLazy(
+      () {
+        final c = rust_turn.gtSettleCleanupMask(
+          turnPresent: turnId != null,
+          mappingMatchesGuarded:
+              turnId != null &&
+              _clientTurnByTurnId[turnId] == state.clientTurnId,
+        );
+        if (c < 0 || c > 1) throw StateError('decline');
+        return c;
+      },
+      () => turnId != null && _clientTurnByTurnId[turnId] == state.clientTurnId
+          ? 1
+          : 0,
+    );
+    if (cleanupMask & 1 != 0) {
       _clientTurnByTurnId.remove(turnId);
     }
     _notifyTurnActivity();
   }
 
   void _releaseAllMemory() {
-    final wasActive = _states.isNotEmpty;
+    final releaseMask = _gatewayTurnCodeLazy(() {
+      final c = rust_turn.gtReleaseAllMask(statesNonempty: _states.isNotEmpty);
+      if (c < 0 || c > 1) throw StateError('decline');
+      return c;
+    }, () => _states.isNotEmpty ? 1 : 0);
     _states.clear();
     _clientTurnByTurnId.clear();
     _observers.clear();
     _settledTombstones.clear();
     _durableTimestampFloors.clear();
     _invalidateStagedAttachments();
-    if (wasActive) _notifyTurnActivity();
+    if (releaseMask & 1 != 0) _notifyTurnActivity();
   }
 
   GatewayTurnRecoveryState? get _processPoisonedFailure =>
