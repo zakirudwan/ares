@@ -2,8 +2,38 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../src/rust/api/cron_model_picker.dart' as rust_cmp;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../services/connection_manager.dart';
+
+bool _rustCmpInitStarted = false;
+
+void _noteRustCmpFailure() {
+  if (!_rustCmpInitStarted) {
+    _rustCmpInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+/// Rust decision code, or the identical Dart fallback when the native
+/// library is unavailable or Rust declines with a negative code.
+int _cmpCode(int Function() call, int Function() fallback) {
+  try {
+    final code = call();
+    return code < 0 ? fallback() : code;
+  } catch (_) {
+    _noteRustCmpFailure();
+    return fallback();
+  }
+}
+
+int _cmpStateCode(ConnectionState state) => switch (state) {
+  ConnectionState.none => 0,
+  ConnectionState.waiting => 1,
+  ConnectionState.active => 2,
+  ConnectionState.done => 3,
+};
 
 /// A per-job pin, never a mutation of the profile's model configuration.
 /// Keep the original route even when it is absent from discovery (custom routes,
@@ -53,29 +83,79 @@ class _CronModelPickerState extends State<CronModelPicker> {
         defaultValue: context.l10n.cron_model_default,
       };
       final providers = snapshot.data?['providers'];
-      if (providers is List) {
-        for (final provider in providers.whereType<Map>()) {
+      if (_cmpCode(
+            () => rust_cmp
+                .cmpProvidersCode(providersIsList: providers is List)
+                .toInt(),
+            () => providers is List ? 1 : 0,
+          ) ==
+          1) {
+        for (final provider in (providers! as List).whereType<Map>()) {
           final slug = provider['slug'] ?? provider['id'];
           final models = provider['models'];
-          if (slug is! String || slug.isEmpty || models is! List) continue;
-          for (final entry in models) {
-            final model = entry is String
+          if (_cmpCode(
+                () => rust_cmp
+                    .cmpProviderRowCode(
+                      slugIsString: slug is String,
+                      slugEmpty: slug is String && slug.isEmpty,
+                      modelsIsList: models is List,
+                    )
+                    .toInt(),
+                () => (slug is String && slug.isNotEmpty && models is List)
+                    ? 1
+                    : 0,
+              ) ==
+              0) {
+            continue;
+          }
+          for (final entry in models! as List) {
+            final entryCode = _cmpCode(
+              () => rust_cmp
+                  .cmpModelEntryCode(
+                    entryIsString: entry is String,
+                    entryIsMap: entry is Map,
+                  )
+                  .toInt(),
+              () => entry is String ? 0 : (entry is Map ? 1 : 2),
+            );
+            final model = entryCode == 0
                 ? entry
-                : (entry is Map ? entry['id'] : null);
-            if (model is! String || model.isEmpty) continue;
+                : (entryCode == 1 ? (entry as Map)['id'] : null);
+            if (_cmpCode(
+                  () => rust_cmp
+                      .cmpModelRowCode(
+                        modelIsString: model is String,
+                        modelEmpty: model is String && model.isEmpty,
+                      )
+                      .toInt(),
+                  () => (model is String && model.isNotEmpty) ? 1 : 0,
+                ) ==
+                0) {
+              continue;
+            }
             choices[jsonEncode([slug, model, ''])] = '$model · $slug';
           }
         }
       }
       // Endpoint-only pins are not default, and a discovered pair without an
       // endpoint is a distinct choice from the same pair with a custom URL.
+      final labelCode = _cmpCode(
+        () => rust_cmp
+            .cmpSelectedLabelCode(
+              modelEmpty: widget.model.isEmpty,
+              providerEmpty: widget.provider.isEmpty,
+              baseUrlEmpty: widget.baseUrl.isEmpty,
+            )
+            .toInt(),
+        () =>
+            ((widget.model.isNotEmpty || widget.provider.isNotEmpty) ? 1 : 0) |
+            (widget.baseUrl.isNotEmpty ? 2 : 0),
+      );
       choices.putIfAbsent(
         selected,
         () => [
-          if (widget.model.isNotEmpty || widget.provider.isNotEmpty)
-            '${widget.model} · ${widget.provider}',
-          if (widget.baseUrl.isNotEmpty)
-            '${context.l10n.base_url}: ${widget.baseUrl}',
+          if (labelCode & 1 != 0) '${widget.model} · ${widget.provider}',
+          if (labelCode & 2 != 0) '${context.l10n.base_url}: ${widget.baseUrl}',
         ].join(' · '),
       );
       return Column(
@@ -93,11 +173,29 @@ class _CronModelPickerState extends State<CronModelPicker> {
                   child: Text(choice.value, overflow: TextOverflow.ellipsis),
                 ),
             ],
-            onChanged: !widget.enabled
+            onChanged:
+                _cmpCode(
+                      () => rust_cmp
+                          .cmpDropdownEnabledCode(enabled: widget.enabled)
+                          .toInt(),
+                      () => widget.enabled ? 1 : 0,
+                    ) ==
+                    0
                 ? null
                 : (value) {
-                    if (value == null || value == selected) return;
-                    final route = (jsonDecode(value) as List).cast<String>();
+                    if (_cmpCode(
+                          () => rust_cmp
+                              .cmpChangeCode(
+                                valueNull: value == null,
+                                valueEqualsSelected: value == selected,
+                              )
+                              .toInt(),
+                          () => (value == null || value == selected) ? 0 : 1,
+                        ) ==
+                        0) {
+                      return;
+                    }
+                    final route = (jsonDecode(value!) as List).cast<String>();
                     widget.onChanged(route[1], route[0]);
                   },
           ),
@@ -106,9 +204,22 @@ class _CronModelPickerState extends State<CronModelPicker> {
             context.l10n.cron_model_notice,
             style: Theme.of(context).textTheme.bodySmall,
           ),
-          if (snapshot.connectionState != ConnectionState.done)
+          if (_cmpCode(
+                () => rust_cmp
+                    .cmpProgressCode(
+                      stateCode: _cmpStateCode(snapshot.connectionState),
+                    )
+                    .toInt(),
+                () => snapshot.connectionState != ConnectionState.done ? 1 : 0,
+              ) ==
+              1)
             const LinearProgressIndicator(),
-          if (snapshot.hasError) ...[
+          if (_cmpCode(
+                () =>
+                    rust_cmp.cmpErrorCode(hasError: snapshot.hasError).toInt(),
+                () => snapshot.hasError ? 1 : 0,
+              ) ==
+              1) ...[
             Text(
               context.l10n.could_not_load_models_for_this_profile(
                 snapshot.error!,

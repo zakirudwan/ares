@@ -69,6 +69,7 @@ pub mod connection_manager;
 pub mod connection_model;
 pub mod context_status;
 pub mod conversation_wake;
+pub mod cron_model_picker;
 pub mod cron_prompt;
 pub mod cron_schedule;
 pub mod cron_screen;

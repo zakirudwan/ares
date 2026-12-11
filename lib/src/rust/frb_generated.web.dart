@@ -81,6 +81,7 @@ import 'api/connection_manager.dart';
 import 'api/connection_model.dart';
 import 'api/context_status.dart';
 import 'api/conversation_wake.dart';
+import 'api/cron_model_picker.dart';
 import 'api/cron_prompt.dart';
 import 'api/cron_schedule.dart';
 import 'api/cron_screen.dart';
