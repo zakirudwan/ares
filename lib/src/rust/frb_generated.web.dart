@@ -116,6 +116,7 @@ import 'api/generated_media.dart';
 import 'api/git_review.dart';
 import 'api/gpt_live.dart';
 import 'api/held_tree.dart';
+import 'api/hermes_components.dart';
 import 'api/hermes_sign_in.dart';
 import 'api/history.dart';
 import 'api/history_presentation.dart';
