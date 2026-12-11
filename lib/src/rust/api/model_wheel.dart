@@ -224,3 +224,92 @@ PlatformInt64 mwPainterFillCode({
 /// Painter opacity fading with distance, floored at 0.25.
 double mwPainterOpacity({required double relativeAbs}) => RustLib.instance.api
     .crateApiModelWheelMwPainterOpacity(relativeAbs: relativeAbs);
+
+/// Outer wheel radius capped at 150. NaN propagates like Dart math.min.
+double mwOuterRadius({required double stageWidth}) => RustLib.instance.api
+    .crateApiModelWheelMwOuterRadius(stageWidth: stageWidth);
+
+/// Icon orbit radius per mode; expression order preserved from Dart.
+double mwIconRadius({required bool modelsMode, required double outer}) =>
+    RustLib.instance.api.crateApiModelWheelMwIconRadius(
+      modelsMode: modelsMode,
+      outer: outer,
+    );
+
+/// Drag-end snap when slow; exactly 0.2 does not snap.
+bool mwDragSnap({required double velocityAbs}) =>
+    RustLib.instance.api.crateApiModelWheelMwDragSnap(velocityAbs: velocityAbs);
+
+/// Pop mask: bit0 can_pop, bit1 back to providers.
+PlatformInt64 mwPopCode({required bool modelsMode, required bool didPop}) =>
+    RustLib.instance.api.crateApiModelWheelMwPopCode(
+      modelsMode: modelsMode,
+      didPop: didPop,
+    );
+
+/// Prepend family name when absent; contains flag is guarded in Dart.
+bool mwFamilyPrepend({
+  required bool hasFamily,
+  required bool containsFamilyGuarded,
+}) => RustLib.instance.api.crateApiModelWheelMwFamilyPrepend(
+  hasFamily: hasFamily,
+  containsFamilyGuarded: containsFamilyGuarded,
+);
+
+/// Label split index, or -1 when no split.
+PlatformInt64 mwLabelSplitCode({
+  required PlatformInt64 tokenCount,
+  required PlatformInt64 firstVersionIndex,
+}) => RustLib.instance.api.crateApiModelWheelMwLabelSplitCode(
+  tokenCount: tokenCount,
+  firstVersionIndex: firstVersionIndex,
+);
+
+/// Painter item visible at exactly the visible range.
+bool mwPainterVisible({
+  required double relativeAbs,
+  required double visibleRange,
+}) => RustLib.instance.api.crateApiModelWheelMwPainterVisible(
+  relativeAbs: relativeAbs,
+  visibleRange: visibleRange,
+);
+
+/// Inner arc ratio with or without labels.
+double mwInnerRatio({required bool hasLabels}) =>
+    RustLib.instance.api.crateApiModelWheelMwInnerRatio(hasLabels: hasLabels);
+
+/// Rainbow painter repaint when any field differs (equality in Dart).
+bool mwRainbowRepaint({
+  required bool positionDiff,
+  required bool focusDiff,
+  required bool committedDiff,
+  required bool visibleRangeDiff,
+  required bool stepDiff,
+  required bool labelsDiff,
+  required bool textColorDiff,
+  required bool mutedTextColorDiff,
+  required bool colorsDiff,
+}) => RustLib.instance.api.crateApiModelWheelMwRainbowRepaint(
+  positionDiff: positionDiff,
+  focusDiff: focusDiff,
+  committedDiff: committedDiff,
+  visibleRangeDiff: visibleRangeDiff,
+  stepDiff: stepDiff,
+  labelsDiff: labelsDiff,
+  textColorDiff: textColorDiff,
+  mutedTextColorDiff: mutedTextColorDiff,
+  colorsDiff: colorsDiff,
+);
+
+/// Space slider painter repaint when any field differs.
+bool mwSpaceRepaint({
+  required bool ratioDiff,
+  required bool trackDiff,
+  required bool thumbDiff,
+  required bool colorsDiff,
+}) => RustLib.instance.api.crateApiModelWheelMwSpaceRepaint(
+  ratioDiff: ratioDiff,
+  trackDiff: trackDiff,
+  thumbDiff: thumbDiff,
+  colorsDiff: colorsDiff,
+);

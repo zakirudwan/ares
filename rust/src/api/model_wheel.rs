@@ -249,6 +249,103 @@ pub fn mw_painter_opacity(relative_abs: f64) -> f64 {
     (1.0 - relative_abs * 0.25).max(0.25)
 }
 
+
+/// Outer wheel radius capped at 150. NaN propagates like Dart math.min.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_outer_radius(stage_width: f64) -> f64 {
+    if stage_width.is_nan() {
+        f64::NAN
+    } else {
+        (stage_width * 0.39).min(150.0)
+    }
+}
+
+/// Icon orbit radius per mode; expression order preserved from Dart.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_icon_radius(models_mode: bool, outer: f64) -> f64 {
+    if models_mode {
+        outer * (1.0 + 0.58) / 2.0
+    } else {
+        outer * 0.835
+    }
+}
+
+/// Drag-end snap when slow; exactly 0.2 does not snap.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_drag_snap(velocity_abs: f64) -> bool {
+    velocity_abs < 0.2
+}
+
+/// Pop mask: bit0 can_pop, bit1 back to providers.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_pop_code(models_mode: bool, did_pop: bool) -> i64 {
+    (if models_mode { 0 } else { 1 }) | (if !did_pop && models_mode { 2 } else { 0 })
+}
+
+/// Prepend family name when absent; contains flag is guarded in Dart.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_family_prepend(has_family: bool, contains_family_guarded: bool) -> bool {
+    has_family && !contains_family_guarded
+}
+
+/// Label split index, or -1 when no split.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_label_split_code(token_count: i64, first_version_index: i64) -> i64 {
+    if token_count < 2 || first_version_index < 1 {
+        -1
+    } else {
+        first_version_index
+    }
+}
+
+/// Painter item visible at exactly the visible range.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_painter_visible(relative_abs: f64, visible_range: f64) -> bool {
+    relative_abs <= visible_range
+}
+
+/// Inner arc ratio with or without labels.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_inner_ratio(has_labels: bool) -> f64 {
+    if has_labels { 0.58 } else { 0.67 }
+}
+
+/// Rainbow painter repaint when any field differs (equality in Dart).
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn mw_rainbow_repaint(
+    position_diff: bool,
+    focus_diff: bool,
+    committed_diff: bool,
+    visible_range_diff: bool,
+    step_diff: bool,
+    labels_diff: bool,
+    text_color_diff: bool,
+    muted_text_color_diff: bool,
+    colors_diff: bool,
+) -> bool {
+    position_diff
+        || focus_diff
+        || committed_diff
+        || visible_range_diff
+        || step_diff
+        || labels_diff
+        || text_color_diff
+        || muted_text_color_diff
+        || colors_diff
+}
+
+/// Space slider painter repaint when any field differs.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_space_repaint(
+    ratio_diff: bool,
+    track_diff: bool,
+    thumb_diff: bool,
+    colors_diff: bool,
+) -> bool {
+    ratio_diff || track_diff || thumb_diff || colors_diff
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,5 +432,43 @@ mod tests {
         assert_eq!(mw_painter_fill_code(false, false), 2);
         assert_eq!(mw_painter_opacity(0.0), 1.0);
         assert_eq!(mw_painter_opacity(10.0), 0.25);
+    }
+
+    #[test]
+    fn wheel_leftovers() {
+        assert_eq!(mw_outer_radius(1000.0), 150.0);
+        assert_eq!(mw_outer_radius(100.0), 39.0);
+        assert!(mw_outer_radius(f64::NAN).is_nan());
+        assert_eq!(mw_icon_radius(true, 100.0), 100.0 * (1.0 + 0.58) / 2.0);
+        assert_eq!(mw_icon_radius(false, 100.0), 83.5);
+        assert!(mw_drag_snap(0.19));
+        assert!(!mw_drag_snap(0.2));
+        assert_eq!(mw_pop_code(false, true), 1);
+        assert_eq!(mw_pop_code(true, true), 0);
+        assert_eq!(mw_pop_code(true, false), 2);
+        assert_eq!(mw_pop_code(false, false), 1);
+        assert!(mw_family_prepend(true, false));
+        assert!(!mw_family_prepend(true, true));
+        assert!(!mw_family_prepend(false, false));
+        assert_eq!(mw_label_split_code(1, 1), -1);
+        assert_eq!(mw_label_split_code(3, 0), -1);
+        assert_eq!(mw_label_split_code(3, -1), -1);
+        assert_eq!(mw_label_split_code(3, 2), 2);
+        assert!(mw_painter_visible(2.65, 2.65));
+        assert!(!mw_painter_visible(2.66, 2.65));
+        assert_eq!(mw_inner_ratio(true), 0.58);
+        assert_eq!(mw_inner_ratio(false), 0.67);
+        for i in 0..9 {
+            let mut f = [false; 9];
+            f[i] = true;
+            assert!(mw_rainbow_repaint(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8]));
+        }
+        assert!(!mw_rainbow_repaint(false, false, false, false, false, false, false, false, false));
+        for i in 0..4 {
+            let mut f = [false; 4];
+            f[i] = true;
+            assert!(mw_space_repaint(f[0], f[1], f[2], f[3]));
+        }
+        assert!(!mw_space_repaint(false, false, false, false));
     }
 }

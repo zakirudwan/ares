@@ -280,7 +280,10 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
       return;
     }
     final cx = _stageSize.width / 2;
-    final outer = math.min(150.0, _stageSize.width * 0.39);
+    final outer = _mwDouble(
+      () => rust_mw.mwOuterRadius(stageWidth: _stageSize.width),
+      () => math.min(150.0, _stageSize.width * 0.39),
+    );
     final inner = outer * 0.67;
     final dx = point.dx - cx;
     final dy = point.dy - 180;
@@ -359,8 +362,17 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
         entry.value,
       );
     }
-    if (family.isNotEmpty &&
-        !value.toLowerCase().contains(family.toLowerCase())) {
+    if (_mwBool(
+      () => rust_mw.mwFamilyPrepend(
+        hasFamily: family.isNotEmpty,
+        containsFamilyGuarded:
+            family.isNotEmpty &&
+            value.toLowerCase().contains(family.toLowerCase()),
+      ),
+      () =>
+          family.isNotEmpty &&
+          !value.toLowerCase().contains(family.toLowerCase()),
+    )) {
       value = '$family $value';
     }
     final split = value.indexOf(' ', value.length ~/ 3);
@@ -467,19 +479,40 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
         builder: (context, constraints) {
           _stageSize = Size(constraints.maxWidth, _stageHeight);
           final cx = _stageSize.width / 2;
-          final outer = math.min(150.0, _stageSize.width * 0.39);
-          final iconRadius = _mode == _WheelMode.models
-              ? outer * (1 + 0.58) / 2
-              : outer * 0.835;
+          final outer = _mwDouble(
+            () => rust_mw.mwOuterRadius(stageWidth: _stageSize.width),
+            () => math.min(150.0, _stageSize.width * 0.39),
+          );
+          final iconRadius = _mwDouble(
+            () => rust_mw.mwIconRadius(
+              modelsMode: _mode == _WheelMode.models,
+              outer: outer,
+            ),
+            () => _mode == _WheelMode.models
+                ? outer * (1 + 0.58) / 2
+                : outer * 0.835,
+          );
           final children = <Widget>[];
           for (var i = 0; i < _count; i++) {
-            var relative = i - _position;
-            while (relative > _count / 2) {
-              relative -= _count;
-            }
-            while (relative < -_count / 2) {
-              relative += _count;
-            }
+            // _count is captured per item; _mode/_providers cannot change
+            // during this synchronous build.
+            final relative = _mwDouble(
+              () => rust_mw.mwWrappedDelta(
+                index: i,
+                position: _position,
+                count: _count,
+              ),
+              () {
+                var delta = i - _position;
+                while (delta > _count / 2) {
+                  delta -= _count;
+                }
+                while (delta < -_count / 2) {
+                  delta += _count;
+                }
+                return delta;
+              },
+            );
             if (!_mwBool(
               () => rust_mw.mwItemVisible(
                 modelsMode: _mode == _WheelMode.models,
@@ -589,7 +622,10 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
               // Fast swipes in either direction fling the wheel. Leaving the
               // picker is the system Back gesture / chevron, not a swipe.
               _velocity = -primaryVelocity / 62;
-              if (_velocity.abs() < 0.2) {
+              if (_mwBool(
+                () => rust_mw.mwDragSnap(velocityAbs: _velocity.abs()),
+                () => _velocity.abs() < 0.2,
+              )) {
                 _target = _position.round().toDouble();
               }
               _startTicker();
@@ -714,9 +750,27 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: _mode != _WheelMode.models,
+      canPop:
+          _mwCode(
+                () => rust_mw.mwPopCode(
+                  modelsMode: _mode == _WheelMode.models,
+                  didPop: true,
+                ),
+                () => _mode != _WheelMode.models ? 1 : 0,
+              ) &
+              1 !=
+          0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _mode == _WheelMode.models) _backSwipe();
+        final code = _mwCode(
+          () => rust_mw.mwPopCode(
+            modelsMode: _mode == _WheelMode.models,
+            didPop: didPop,
+          ),
+          () =>
+              (_mode != _WheelMode.models ? 1 : 0) |
+              (!didPop && _mode == _WheelMode.models ? 2 : 0),
+        );
+        if (code & 2 != 0) _backSwipe();
       },
       child: _buildContent(context),
     );
@@ -935,19 +989,37 @@ class _RainbowPainter extends CustomPainter {
   final Color mutedTextColor;
   double get _step => step;
   bool get _labelled => labels.isNotEmpty;
-  double get innerRatio => _labelled ? 0.58 : 0.67;
+  double get innerRatio => _mwDouble(
+    () => rust_mw.mwInnerRatio(hasLabels: _labelled),
+    () => _labelled ? 0.58 : 0.67,
+  );
 
   @override
   void paint(Canvas canvas, Size size) {
     for (var i = 0; i < count; i++) {
-      var relative = i - position;
-      while (relative > count / 2) {
-        relative -= count;
+      final relative = _mwDouble(
+        () =>
+            rust_mw.mwWrappedDelta(index: i, position: position, count: count),
+        () {
+          var delta = i - position;
+          while (delta > count / 2) {
+            delta -= count;
+          }
+          while (delta < -count / 2) {
+            delta += count;
+          }
+          return delta;
+        },
+      );
+      if (!_mwBool(
+        () => rust_mw.mwPainterVisible(
+          relativeAbs: relative.abs(),
+          visibleRange: visibleRange,
+        ),
+        () => relative.abs() <= visibleRange,
+      )) {
+        continue;
       }
-      while (relative < -count / 2) {
-        relative += count;
-      }
-      if (relative.abs() > visibleRange) continue;
       final mid = -math.pi / 2 + relative * _step;
       final start = mid - _step * 0.45;
       final end = mid + _step * 0.45;
@@ -1078,15 +1150,21 @@ class _RainbowPainter extends CustomPainter {
 
   (String, String) _splitLabel(String label) {
     final tokens = label.trim().split(RegExp(r'\s+'));
-    if (tokens.length < 2) return (label, '');
     final versionRe = RegExp(r'^v?\d+(\.\d+)*[a-z]*$', caseSensitive: false);
-    var split = -1;
+    var firstVersion = -1;
     for (var i = 1; i < tokens.length; i++) {
       if (versionRe.hasMatch(tokens[i])) {
-        split = i;
+        firstVersion = i;
         break;
       }
     }
+    final split = _mwCode(
+      () => rust_mw.mwLabelSplitCode(
+        tokenCount: tokens.length,
+        firstVersionIndex: firstVersion,
+      ),
+      () => tokens.length < 2 || firstVersion < 1 ? -1 : firstVersion,
+    );
     if (split < 0) return (label, '');
     return (
       tokens.sublist(0, split).join(' '),
@@ -1095,16 +1173,29 @@ class _RainbowPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RainbowPainter old) =>
-      old.position != position ||
-      old.focus != focus ||
-      old.committed != committed ||
-      old.visibleRange != visibleRange ||
-      old.step != step ||
-      old.labels != labels ||
-      old.textColor != textColor ||
-      old.mutedTextColor != mutedTextColor ||
-      old.colors != colors;
+  bool shouldRepaint(_RainbowPainter old) => _mwBool(
+    () => rust_mw.mwRainbowRepaint(
+      positionDiff: old.position != position,
+      focusDiff: old.focus != focus,
+      committedDiff: old.committed != committed,
+      visibleRangeDiff: old.visibleRange != visibleRange,
+      stepDiff: old.step != step,
+      labelsDiff: old.labels != labels,
+      textColorDiff: old.textColor != textColor,
+      mutedTextColorDiff: old.mutedTextColor != mutedTextColor,
+      colorsDiff: old.colors != colors,
+    ),
+    () =>
+        old.position != position ||
+        old.focus != focus ||
+        old.committed != committed ||
+        old.visibleRange != visibleRange ||
+        old.step != step ||
+        old.labels != labels ||
+        old.textColor != textColor ||
+        old.mutedTextColor != mutedTextColor ||
+        old.colors != colors,
+  );
 }
 
 /// Off→Ultra effort slider with a continuously moving nebula and starfield.
@@ -1168,7 +1259,10 @@ class _NgSpaceThinkingSliderState extends State<_NgSpaceThinkingSlider>
   void _commit() {
     final efforts = ngEfforts;
     final index = _levelIndex(_ratio, efforts.length);
-    _ratio = index / (efforts.length - 1);
+    _ratio = _mwDouble(
+      () => rust_mw.mwEffortRatio(index: index, count: efforts.length),
+      () => index / (efforts.length - 1),
+    );
     setState(() {});
     unawaited(widget.chat.setReasoning(efforts[index].$1));
   }
@@ -1503,9 +1597,17 @@ class _SpaceSliderPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SpaceSliderPainter old) =>
-      old.ratio != ratio ||
-      old.track != track ||
-      old.thumb != thumb ||
-      old.colors != colors;
+  bool shouldRepaint(_SpaceSliderPainter old) => _mwBool(
+    () => rust_mw.mwSpaceRepaint(
+      ratioDiff: old.ratio != ratio,
+      trackDiff: old.track != track,
+      thumbDiff: old.thumb != thumb,
+      colorsDiff: old.colors != colors,
+    ),
+    () =>
+        old.ratio != ratio ||
+        old.track != track ||
+        old.thumb != thumb ||
+        old.colors != colors,
+  );
 }
