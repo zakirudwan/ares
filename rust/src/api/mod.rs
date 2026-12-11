@@ -113,6 +113,7 @@ pub mod host_operations_screen;
 pub mod hotkey_tray;
 pub mod image;
 pub mod image_format;
+pub mod image_recovery_capability_notice;
 pub mod imported_theme;
 pub mod insight_session;
 pub mod intake_pending;

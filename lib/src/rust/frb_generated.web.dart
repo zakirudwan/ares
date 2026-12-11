@@ -127,6 +127,7 @@ import 'api/host_operations_screen.dart';
 import 'api/hotkey_tray.dart';
 import 'api/image.dart';
 import 'api/image_format.dart';
+import 'api/image_recovery_capability_notice.dart';
 import 'api/imported_theme.dart';
 import 'api/insight_session.dart';
 import 'api/insights_page.dart';
