@@ -157,6 +157,7 @@ pub mod model_picker;
 pub mod model_picker_settings;
 pub mod model_search;
 pub mod model_settings;
+pub mod model_sheet;
 pub mod model_wheel;
 pub mod models_page;
 pub mod new_chat;

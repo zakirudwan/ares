@@ -181,6 +181,7 @@ import 'api/model_picker.dart';
 import 'api/model_picker_settings.dart';
 import 'api/model_search.dart';
 import 'api/model_settings.dart';
+import 'api/model_sheet.dart';
 import 'api/model_wheel.dart';
 import 'api/models_page.dart';
 import 'api/more_page.dart';

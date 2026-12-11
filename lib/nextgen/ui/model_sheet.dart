@@ -21,6 +21,7 @@ import 'nextgen_scope.dart';
 import 'provider_logos.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
+import '../../src/rust/api/model_sheet.dart' as rust_msh;
 import '../../src/rust/api/model_wheel.dart' as rust_mw;
 import '../../src/rust/frb_generated.dart' show RustLib;
 
@@ -74,17 +75,48 @@ List<(String, String)> get ngEfforts => [
   ('ultra', ngL.ng_ultra),
 ];
 
-String ngEffortLabel(String? wire) =>
-    ngEfforts.where((e) => e.$1 == wire).firstOrNull?.$2 ?? ngL.ng_default;
+String ngEffortLabel(String? wire) {
+  final entry = ngEfforts.where((e) => e.$1 == wire).firstOrNull;
+  final code = _mwCode(
+    () => rust_msh.mshEffortLabelCode(found: entry != null),
+    () => entry != null ? 1 : 0,
+  );
+  return code == 1 ? entry!.$2 : ngL.ng_default;
+}
 
 /// `Ultra→Max` when the gateway stamps a different wire effort, otherwise the
 /// picked level. Nothing is inferred when the wire value is still unknown.
 String ngRouteEffortLabel(String? effort, String? wire) {
   final clamp = reasoningEffortClamp(effort, wire);
-  if (clamp == null) return ngEffortLabel(effort);
-  final picked = ngEfforts.where((e) => e.$1 == clamp.picked).firstOrNull?.$2;
-  final sent = ngEfforts.where((e) => e.$1 == clamp.wire).firstOrNull?.$2;
-  return '${picked ?? clamp.picked}→${sent ?? clamp.wire}';
+  final picked = clamp == null
+      ? null
+      : ngEfforts.where((e) => e.$1 == clamp.picked).firstOrNull?.$2;
+  final sent = clamp == null
+      ? null
+      : ngEfforts.where((e) => e.$1 == clamp.wire).firstOrNull?.$2;
+  final code = _mwCode(
+    () => rust_msh.mshRouteLabelCode(
+      clampPresent: clamp != null,
+      pickedFound: picked != null,
+      sentFound: sent != null,
+    ),
+    () => clamp == null
+        ? 0
+        : picked != null && sent != null
+        ? 1
+        : picked != null
+        ? 2
+        : sent != null
+        ? 3
+        : 4,
+  );
+  return switch (code) {
+    1 => '$picked→$sent',
+    2 => '$picked→${clamp!.wire}',
+    3 => '${clamp!.picked}→$sent',
+    4 => '${clamp!.picked}→${clamp.wire}',
+    _ => ngEffortLabel(effort),
+  };
 }
 
 class NgModelChoice {
@@ -107,26 +139,108 @@ List<NgProviderModels> parseModelOptions(Map<String, dynamic> data) {
   final seen = <String>{};
   for (final row in (data['providers'] as List? ?? const [])) {
     if (row is! Map) continue;
-    final slug = row['slug']?.toString() ?? row['id']?.toString();
-    if (slug == null || slug.isEmpty || !seen.add(slug)) continue;
+    final slugRaw = row['slug'];
+    final idRaw = slugRaw == null ? row['id'] : null;
+    final slugSource = _mwCode(
+      () => rust_msh.mshParseSlugSourceCode(
+        slugPresent: slugRaw != null,
+        idPresent: idRaw != null,
+      ),
+      () => slugRaw != null
+          ? 1
+          : idRaw != null
+          ? 2
+          : 0,
+    );
+    final slug = slugSource == 1
+        ? slugRaw.toString()
+        : slugSource == 2
+        ? idRaw.toString()
+        : null;
+    final slugSeen = slug != null && slug.isNotEmpty
+        ? seen.contains(slug)
+        : false;
+    final rowCode = _mwCode(
+      () => rust_msh.mshParseRowCode(
+        isMap: true,
+        slugPresent: slug != null,
+        slugEmpty: slug?.isEmpty ?? false,
+        slugSeen: slugSeen,
+      ),
+      () => slug != null && slug.isNotEmpty && !slugSeen ? 1 : 0,
+    );
+    if (rowCode == 0) continue;
+    seen.add(slug!);
     final unavailable = {
       for (final m in (row['unavailable_models'] as List? ?? const [])) '$m',
     };
     final models = <String>[];
     for (final m in (row['models'] as List? ?? const [])) {
-      final id = m is Map ? (m['id'] ?? m['name'])?.toString() : m?.toString();
-      if (id == null || id.isEmpty || unavailable.contains(id)) continue;
-      if (!models.contains(id)) models.add(id);
+      final modelIdRaw = m is Map ? m['id'] : null;
+      final modelNameRaw = m is Map && modelIdRaw == null ? m['name'] : null;
+      final idSource = _mwCode(
+        () => rust_msh.mshParseModelIdSourceCode(
+          isMap: m is Map,
+          selfPresent: m != null,
+          idPresent: modelIdRaw != null,
+          namePresent: modelNameRaw != null,
+        ),
+        () => m is Map
+            ? modelIdRaw != null
+                  ? 1
+                  : modelNameRaw != null
+                  ? 2
+                  : 0
+            : m != null
+            ? 3
+            : 0,
+      );
+      final id = switch (idSource) {
+        1 => modelIdRaw.toString(),
+        2 => modelNameRaw.toString(),
+        3 => m.toString(),
+        _ => null,
+      };
+      final unavailableContains = id != null && id.isNotEmpty
+          ? unavailable.contains(id)
+          : false;
+      final alreadyInModels =
+          id != null && id.isNotEmpty && !unavailableContains
+          ? models.contains(id)
+          : false;
+      final modelCode = _mwCode(
+        () => rust_msh.mshParseModelCode(
+          idPresent: id != null,
+          idEmpty: id?.isEmpty ?? false,
+          unavailableContains: unavailableContains,
+          alreadyInModels: alreadyInModels,
+        ),
+        () =>
+            id != null &&
+                id.isNotEmpty &&
+                !unavailableContains &&
+                !alreadyInModels
+            ? 1
+            : 0,
+      );
+      if (modelCode == 1) models.add(id!);
     }
-    if (models.isEmpty) continue;
-    final name = row['name']?.toString();
-    out.add(
-      NgProviderModels(
-        slug,
-        name == null || name.isEmpty ? slug : name,
-        models,
+    final nameRaw = models.isEmpty ? null : row['name'];
+    final name = nameRaw?.toString();
+    final providerCode = _mwCode(
+      () => rust_msh.mshParseProviderCode(
+        modelsEmpty: models.isEmpty,
+        namePresent: name != null,
+        nameEmpty: name?.isEmpty ?? false,
       ),
+      () => models.isEmpty
+          ? 0
+          : name != null && name.isNotEmpty
+          ? 2
+          : 1,
     );
+    if (providerCode == 0) continue;
+    out.add(NgProviderModels(slug, providerCode == 2 ? name! : slug, models));
   }
   return out;
 }
@@ -169,9 +283,16 @@ Future<NgModelPickerData> _loadNgModelPickerData(BuildContext context) async {
     ],
     automaticallyConfigured: configuredSlugs,
     visibility: visibility,
-    pinned: pinnedProvider == null || pinnedModel == null
-        ? null
-        : (provider: pinnedProvider, model: pinnedModel),
+    pinned:
+        _mwBool(
+          () => rust_msh.mshPinnedPresent(
+            providerPresent: pinnedProvider != null,
+            modelPresent: pinnedModel != null,
+          ),
+          () => pinnedProvider != null && pinnedModel != null,
+        )
+        ? (provider: pinnedProvider!, model: pinnedModel!)
+        : null,
   );
   final byProvider = <String, List<String>>{};
   for (final pair in result.visible) {
@@ -180,8 +301,13 @@ Future<NgModelPickerData> _loadNgModelPickerData(BuildContext context) async {
   return (
     providers: [
       for (final p in providers)
-        if (byProvider[p.slug] case final models?)
-          NgProviderModels(p.slug, p.name, models),
+        if (_mwBool(
+          () => rust_msh.mshVisibleProviderShown(
+            hasVisibleModels: byProvider[p.slug] != null,
+          ),
+          () => byProvider[p.slug] != null,
+        ))
+          NgProviderModels(p.slug, p.name, byProvider[p.slug]!),
     ],
     hiddenByUser: result.hiddenByUser,
   );
@@ -221,7 +347,15 @@ Future<void> _pickNgModelChoice(
           ],
         ),
       );
-      if (confirmed != true || !context.mounted) return;
+      final confirmCode = _mwCode(
+        () => rust_msh.mshPickConfirmCode(
+          isNeedsConfirmation: true,
+          confirmedTrue: confirmed == true,
+          mounted: context.mounted,
+        ),
+        () => confirmed != true || !context.mounted ? 1 : 2,
+      );
+      if (confirmCode == 1) return;
       result = await chat.setModel(
         provider: choice.provider,
         model: choice.model,
@@ -229,20 +363,36 @@ Future<void> _pickNgModelChoice(
       );
       if (!context.mounted) return;
     }
-    switch (result) {
-      case NgModelSwitchDone():
-        await NextGenPreferences.pushRecentModel(prefs, choice.key);
-        if (context.mounted) Navigator.pop(context);
-      case NgModelSwitchDeferred():
-        await NextGenPreferences.pushRecentModel(prefs, choice.key);
-        if (context.mounted) {
-          ngToast(context, ngL.ng_model_switches_next_turn(choice.model));
-          Navigator.pop(context);
-        }
-      case NgModelSwitchNeedsConfirmation(:final message):
-        ngToast(context, message);
-      case NgModelSwitchFailed(:final message):
-        ngToast(context, message);
+    final kind = switch (result) {
+      NgModelSwitchDone() => 0,
+      NgModelSwitchDeferred() => 1,
+      NgModelSwitchNeedsConfirmation() => 2,
+      NgModelSwitchFailed() => 3,
+    };
+    final outcome = _mwCode(
+      () => rust_msh.mshPickOutcomeCode(kind: kind),
+      () => kind == 0
+          ? 0
+          : kind == 1
+          ? 1
+          : 2,
+    );
+    if (outcome == 0) {
+      await NextGenPreferences.pushRecentModel(prefs, choice.key);
+      if (context.mounted) Navigator.pop(context);
+    } else if (outcome == 1) {
+      await NextGenPreferences.pushRecentModel(prefs, choice.key);
+      if (context.mounted) {
+        ngToast(context, ngL.ng_model_switches_next_turn(choice.model));
+        Navigator.pop(context);
+      }
+    } else {
+      final message = switch (result) {
+        NgModelSwitchNeedsConfirmation(:final message) => message,
+        NgModelSwitchFailed(:final message) => message,
+        _ => '',
+      };
+      ngToast(context, message);
     }
   } catch (e) {
     if (context.mounted) ngToast(context, ngL.ng_couldn_t_switch_model(e));
@@ -252,8 +402,16 @@ Future<void> _pickNgModelChoice(
 /// navigator's bottom sheet.
 Future<void> showNgModelSheet(BuildContext context, NgChatController chat) {
   final scope = NgScope.of(context);
+  final wheelPref = scope.prefs.getBool(NextGenPreferences.wheelModelPickerKey);
   final wheel =
-      scope.prefs.getBool(NextGenPreferences.wheelModelPickerKey) ?? true;
+      _mwCode(
+        () => rust_msh.mshSheetKindCode(
+          prefPresent: wheelPref != null,
+          prefValue: wheelPref ?? false,
+        ),
+        () => wheelPref == null || wheelPref ? 1 : 0,
+      ) ==
+      1;
   return showNgSheet<void>(
     context,
     builder: (_) => NgScope(
@@ -279,10 +437,33 @@ Widget? ngModelCapabilityBadge(
   NgModelCapabilities? capabilities,
 ) {
   final caps = capabilities;
-  if (caps == null) return null;
-  final cap = caps.forModel(choice.provider, choice.model);
+  final cap = caps?.forModel(choice.provider, choice.model);
+  final toolsCode = cap == null
+      ? 0
+      : switch (cap.tools) {
+          NgToolAvailability.unknown => 0,
+          NgToolAvailability.none => 1,
+          NgToolAvailability.available => 2,
+        };
+  final badgeCode = _mwCode(
+    () => rust_msh.mshBadgeCode(
+      capsPresent: caps != null,
+      onDevice: cap?.onDevice ?? false,
+      toolsCode: toolsCode,
+    ),
+    () => caps == null
+        ? 0
+        : cap!.onDevice
+        ? 1
+        : toolsCode == 2
+        ? 2
+        : toolsCode == 1
+        ? 3
+        : 0,
+  );
+  if (badgeCode == 0) return null;
   final key = ValueKey('ng-model-badge-${choice.key}');
-  if (cap.onDevice) {
+  if (badgeCode == 1) {
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: NgPill(
@@ -293,24 +474,16 @@ Widget? ngModelCapabilityBadge(
       ),
     );
   }
-  final String text;
-  switch (cap.tools) {
-    case NgToolAvailability.available:
-      text = ngL.ng_model_badge_tools(ngToolsetList(cap.toolsetLabels));
-    case NgToolAvailability.none:
-      text = ngL.ng_model_badge_no_tools;
-    case NgToolAvailability.unknown:
-      return null;
-  }
+  final text = badgeCode == 2
+      ? ngL.ng_model_badge_tools(ngToolsetList(cap!.toolsetLabels))
+      : ngL.ng_model_badge_no_tools;
   return Align(
     alignment: AlignmentDirectional.centerStart,
     child: NgPill(
       text,
       key: key,
       icon: Icons.build_outlined,
-      tone: cap.tools == NgToolAvailability.available
-          ? NgTone.accent
-          : NgTone.neutral,
+      tone: badgeCode == 2 ? NgTone.accent : NgTone.neutral,
     ),
   );
 }
@@ -368,7 +541,12 @@ class _ModelSheetState extends State<_ModelSheet> {
   }
 
   Future<void> _pick(NgModelChoice choice) async {
-    if (_switching) return;
+    if (!_mwBool(
+      () => rust_msh.mshPickAllowed(switching: _switching),
+      () => !_switching,
+    )) {
+      return;
+    }
     setState(() => _switching = true);
     try {
       await _pickNgModelChoice(context, widget.chat, choice);
@@ -380,7 +558,15 @@ class _ModelSheetState extends State<_ModelSheet> {
   Future<void> _toggleStar(String key) async {
     final prefs = NgScope.of(context).prefs;
     final starred = [...NextGenPreferences.starredModels(prefs)];
-    starred.contains(key) ? starred.remove(key) : starred.insert(0, key);
+    final toggleCode = _mwCode(
+      () => rust_msh.mshStarToggleCode(contains: starred.contains(key)),
+      () => starred.contains(key) ? 0 : 1,
+    );
+    if (toggleCode == 0) {
+      starred.remove(key);
+    } else {
+      starred.insert(0, key);
+    }
     await NextGenPreferences.setStarredModels(prefs, starred);
     if (mounted) setState(() {});
   }
@@ -414,7 +600,14 @@ class _ModelSheetState extends State<_ModelSheet> {
     }
     final visibleProviders = [
       for (final p in shownProviders ?? const <NgProviderModels>[])
-        if (_providerFilter == null || p.slug == _providerFilter) p,
+        if (_mwBool(
+          () => rust_msh.mshProviderFilterShown(
+            filterPresent: _providerFilter != null,
+            slugEq: p.slug == _providerFilter,
+          ),
+          () => _providerFilter == null || p.slug == _providerFilter,
+        ))
+          p,
     ];
     final all = <String, NgModelChoice>{
       for (final p in visibleProviders)
@@ -424,16 +617,43 @@ class _ModelSheetState extends State<_ModelSheet> {
     final starred = NextGenPreferences.starredModels(prefs);
     final recent = NextGenPreferences.recentModels(prefs);
     final q = _query.toLowerCase();
-    bool matches(NgModelChoice m) =>
-        q.isEmpty ||
-        m.model.toLowerCase().contains(q) ||
-        m.providerName.toLowerCase().contains(q) ||
-        m.provider.toLowerCase().contains(q);
+    bool matches(NgModelChoice m) {
+      final modelContains = q.isEmpty
+          ? false
+          : m.model.toLowerCase().contains(q);
+      final providerNameContains = q.isEmpty || modelContains
+          ? false
+          : m.providerName.toLowerCase().contains(q);
+      final providerContains =
+          q.isEmpty || modelContains || providerNameContains
+          ? false
+          : m.provider.toLowerCase().contains(q);
+      return _mwBool(
+        () => rust_msh.mshMatch(
+          qEmpty: q.isEmpty,
+          modelContains: modelContains,
+          providerNameContains: providerNameContains,
+          providerContains: providerContains,
+        ),
+        () =>
+            q.isEmpty ||
+            modelContains ||
+            providerNameContains ||
+            providerContains,
+      );
+    }
 
     Widget modelTile(NgModelChoice m) {
-      final current =
-          m.model == chat.model &&
-          (chat.provider == null || chat.provider == m.provider);
+      final current = _mwBool(
+        () => rust_msh.mshCurrent(
+          modelEq: m.model == chat.model,
+          providerPresent: chat.provider != null,
+          providerEq: chat.provider == m.provider,
+        ),
+        () =>
+            m.model == chat.model &&
+            (chat.provider == null || chat.provider == m.provider),
+      );
       final isStarred = starred.contains(m.key);
       return ListTile(
         dense: true,
@@ -469,10 +689,40 @@ class _ModelSheetState extends State<_ModelSheet> {
           ),
           onPressed: () => _toggleStar(m.key),
         ),
-        onTap: _switching ? null : () => _pick(m),
+        onTap:
+            _mwBool(
+              () => rust_msh.mshPickAllowed(switching: _switching),
+              () => !_switching,
+            )
+            ? () => _pick(m)
+            : null,
       );
     }
 
+    final bodyCode = _mwCode(
+      () => rust_msh.mshBodyCode(
+        errorPresent: _error != null,
+        providersPresent: shownProviders != null,
+        providersEmpty: shownProviders?.isEmpty ?? false,
+        hiddenByUser: shownProviders != null && shownProviders.isEmpty
+            ? hiddenByUser
+            : false,
+      ),
+      () => _error != null
+          ? 0
+          : shownProviders == null
+          ? 1
+          : shownProviders.isEmpty
+          ? hiddenByUser
+                ? 2
+                : 3
+          : 4,
+    );
+    final anyStarredInAll = q.isEmpty ? starred.any(all.containsKey) : false;
+    final anyRecentUnstarredInAll = q.isEmpty
+        ? recent.any((k) => all.containsKey(k) && !starred.contains(k))
+        : false;
+    final anyMatch = all.values.any(matches);
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.8,
@@ -509,7 +759,12 @@ class _ModelSheetState extends State<_ModelSheet> {
               },
             ),
           ),
-          if (NgScope.of(context).connection.isLocalDevice)
+          if (_mwBool(
+            () => rust_msh.mshCloudRowShown(
+              isLocalDevice: NgScope.of(context).connection.isLocalDevice,
+            ),
+            () => NgScope.of(context).connection.isLocalDevice,
+          ))
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: NgRow(
@@ -548,7 +803,12 @@ class _ModelSheetState extends State<_ModelSheet> {
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
                       label: Text(label),
-                      selected: chat.reasoningEffort == wire,
+                      selected: _mwBool(
+                        () => rust_msh.mshEffortChipSelected(
+                          eq: chat.reasoningEffort == wire,
+                        ),
+                        () => chat.reasoningEffort == wire,
+                      ),
                       showCheckmark: false,
                       shape: const StadiumBorder(),
                       onSelected: (_) async {
@@ -578,7 +838,13 @@ class _ModelSheetState extends State<_ModelSheet> {
               ),
             ),
           ),
-          if (shownProviders != null && shownProviders.length > 1)
+          if (_mwBool(
+            () => rust_msh.mshProviderChipsShown(
+              providersPresent: shownProviders != null,
+              providerCount: shownProviders?.length ?? 0,
+            ),
+            () => shownProviders != null && shownProviders.length > 1,
+          ))
             SizedBox(
               height: 44,
               child: ListView(
@@ -590,32 +856,46 @@ class _ModelSheetState extends State<_ModelSheet> {
                     child: ChoiceChip(
                       key: const ValueKey('ng-model-provider-all'),
                       label: Text(ngL.ng_all),
-                      selected: _providerFilter == null,
+                      selected: _mwBool(
+                        () => rust_msh.mshFilterAllSelected(
+                          filterPresent: _providerFilter != null,
+                        ),
+                        () => _providerFilter == null,
+                      ),
                       showCheckmark: false,
                       shape: const StadiumBorder(),
                       onSelected: (_) => setState(() => _providerFilter = null),
                     ),
                   ),
-                  for (final p in shownProviders)
+                  for (final p in shownProviders!)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: ChoiceChip(
                         key: ValueKey('ng-model-provider-${p.slug}'),
                         label: Text(p.name),
-                        selected: _providerFilter == p.slug,
+                        selected: _mwBool(
+                          () => rust_msh.mshFilterChipSelected(
+                            eq: _providerFilter == p.slug,
+                          ),
+                          () => _providerFilter == p.slug,
+                        ),
                         showCheckmark: false,
                         shape: const StadiumBorder(),
                         onSelected: (_) => setState(() {
-                          _providerFilter = _providerFilter == p.slug
-                              ? null
-                              : p.slug;
+                          final toggle = _mwCode(
+                            () => rust_msh.mshFilterToggleCode(
+                              currentEq: _providerFilter == p.slug,
+                            ),
+                            () => _providerFilter == p.slug ? 0 : 1,
+                          );
+                          _providerFilter = toggle == 0 ? null : p.slug;
                         }),
                       ),
                     ),
                 ],
               ),
             ),
-          if (_error != null)
+          if (bodyCode == 0)
             Padding(
               padding: const EdgeInsets.all(20),
               child: Text(
@@ -623,16 +903,16 @@ class _ModelSheetState extends State<_ModelSheet> {
                 style: NgType.bodySmall.copyWith(color: c.danger),
               ),
             )
-          else if (shownProviders == null)
+          else if (bodyCode == 1)
             const Padding(
               padding: EdgeInsets.all(32),
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (shownProviders.isEmpty)
+          else if (bodyCode == 2 || bodyCode == 3)
             Padding(
               padding: const EdgeInsets.all(20),
               child: Text(
-                hiddenByUser
+                bodyCode == 2
                     ? ngL.model_picker_all_hidden
                     : ngL.ng_no_providers_are_set_up_on,
                 style: NgType.bodySmall.copyWith(color: c.text3),
@@ -640,7 +920,13 @@ class _ModelSheetState extends State<_ModelSheet> {
             )
           else ...[
             if (q.isEmpty) ...[
-              if (starred.any(all.containsKey)) ...[
+              if (_mwBool(
+                () => rust_msh.mshStarredSectionShown(
+                  qEmpty: q.isEmpty,
+                  anyStarredInAll: anyStarredInAll,
+                ),
+                () => q.isEmpty && anyStarredInAll,
+              )) ...[
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16),
                   child: NgSectionLabel(ngL.ng_starred),
@@ -648,19 +934,32 @@ class _ModelSheetState extends State<_ModelSheet> {
                 for (final k in starred)
                   if (all[k] != null) modelTile(all[k]!),
               ],
-              if (recent.any(
-                (k) => all.containsKey(k) && !starred.contains(k),
+              if (_mwBool(
+                () => rust_msh.mshRecentSectionShown(
+                  qEmpty: q.isEmpty,
+                  anyRecentUnstarredInAll: anyRecentUnstarredInAll,
+                ),
+                () => q.isEmpty && anyRecentUnstarredInAll,
               )) ...[
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16),
                   child: NgSectionLabel(ngL.ng_recent),
                 ),
                 for (final k in recent)
-                  if (all[k] != null && !starred.contains(k))
+                  if (_mwBool(
+                    () => rust_msh.mshRecentTileShown(
+                      inAll: all[k] != null,
+                      isStarred: starred.contains(k),
+                    ),
+                    () => all[k] != null && !starred.contains(k),
+                  ))
                     modelTile(all[k]!),
               ],
             ],
-            if (!all.values.any(matches))
+            if (_mwBool(
+              () => rust_msh.mshNoMatchShown(anyMatch: anyMatch),
+              () => !anyMatch,
+            ))
               Padding(
                 padding: const EdgeInsets.all(20),
                 child: Text(
