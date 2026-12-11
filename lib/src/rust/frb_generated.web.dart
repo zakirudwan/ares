@@ -106,6 +106,7 @@ import 'api/gateway_activity.dart';
 import 'api/gateway_activity_card.dart';
 import 'api/gateway_approval_dialog.dart';
 import 'api/gateway_bounded.dart';
+import 'api/gateway_clarify_dialog.dart';
 import 'api/gateway_errors.dart';
 import 'api/gateway_headers.dart';
 import 'api/gateway_insight_card.dart';

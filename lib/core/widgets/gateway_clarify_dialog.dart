@@ -4,6 +4,26 @@ import '../models/gateway_clarify.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 
+import '../../src/rust/api/gateway_clarify_dialog.dart' as rust_gcd;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _gcdInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteGcd();
+    return f();
+  }
+}
+
+bool _gcdInit = false;
+void _noteGcd() {
+  if (!_gcdInit) {
+    _gcdInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 typedef ClarifyResponder = Future<void> Function(String answer);
 
 /// Whether the card may still close the route it was opened in.
@@ -49,11 +69,23 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
 
   String get _answer {
     final custom = _otherController.text.trim();
-    if (!widget.request.multiSelect) {
-      if (custom.isNotEmpty) return custom;
-      final selectedIndex = _selectedIndex;
-      return selectedIndex == null ? '' : widget.request.choices[selectedIndex];
-    }
+    final route = _gcdInt(
+      () => rust_gcd.gcdAnswerRoute(
+        multi: widget.request.multiSelect,
+        customNonempty: custom.isNotEmpty,
+        hasSelected: _selectedIndex != null,
+      ),
+      () => widget.request.multiSelect
+          ? 3
+          : custom.isNotEmpty
+          ? 0
+          : _selectedIndex != null
+          ? 1
+          : 2,
+    );
+    if (route == 0) return custom;
+    if (route == 1) return widget.request.choices[_selectedIndex!];
+    if (route == 2) return '';
 
     final ordered = _selectedIndices.toList()..sort();
     final parts = [
@@ -64,11 +96,34 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
   }
 
   void _selectChoice(int index) {
-    if (_submitting) return;
+    if (_gcdInt(
+          () => rust_gcd.gcdSelectRoute(
+            submitting: _submitting,
+            multi: widget.request.multiSelect,
+            addSucceeded: true,
+          ),
+          () => _submitting
+              ? 0
+              : widget.request.multiSelect
+              ? 2
+              : 3,
+        ) ==
+        0) {
+      return;
+    }
     setState(() {
       _error = null;
       if (widget.request.multiSelect) {
-        if (!_selectedIndices.add(index)) {
+        final added = _selectedIndices.add(index);
+        if (_gcdInt(
+              () => rust_gcd.gcdSelectRoute(
+                submitting: false,
+                multi: true,
+                addSucceeded: added,
+              ),
+              () => added ? 2 : 1,
+            ) ==
+            1) {
           _selectedIndices.remove(index);
         }
       } else {
@@ -79,7 +134,13 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
   }
 
   Future<void> _respond(String answer) async {
-    if (_submitting) return;
+    if (_gcdInt(
+          () => rust_gcd.gcdRespondRoute(submitting: _submitting),
+          () => _submitting ? 0 : 1,
+        ) ==
+        0) {
+      return;
+    }
     setState(() {
       _submitting = true;
       _error = null;
@@ -90,10 +151,23 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
       // the cancellation closes this card's route, and the screen may already
       // have opened the next question's card. Popping then would close a route
       // this card no longer owns.
-      if (mounted && (widget.canCloseRoute?.call() ?? true)) {
+      final canClose = mounted ? (widget.canCloseRoute?.call() ?? true) : false;
+      if (mounted &&
+          _gcdInt(
+                () => rust_gcd.gcdCloseRoute(
+                  mounted: mounted,
+                  canClose: canClose,
+                ),
+                () => mounted && canClose ? 1 : 0,
+              ) ==
+              1) {
         final route = ModalRoute.of<bool>(context)!;
         final navigator = Navigator.of(context);
-        if (route.isCurrent) {
+        if (_gcdInt(
+              () => rust_gcd.gcdPopRoute(isCurrent: route.isCurrent),
+              () => route.isCurrent ? 1 : 2,
+            ) ==
+            1) {
           navigator.pop(true);
         } else {
           // An approval can open above clarify while clarify.lock is pending.
@@ -102,7 +176,13 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
         }
       }
     } catch (_) {
-      if (!mounted) return;
+      if (_gcdInt(
+            () => rust_gcd.gcdErrorRoute(mounted: mounted),
+            () => mounted ? 1 : 0,
+          ) ==
+          0) {
+        return;
+      }
       setState(() {
         _submitting = false;
         _error =
@@ -121,7 +201,16 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
       icon: const Icon(Icons.help_outline_rounded),
       title: Text(context.l10n.hermes_needs_your_input),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 620),
+        constraints: BoxConstraints(
+          maxWidth: _gcdInt(
+            () => rust_gcd.gcdContentMaxWidthCount(),
+            () => 560,
+          ).toDouble(),
+          maxHeight: _gcdInt(
+            () => rust_gcd.gcdContentMaxHeightCount(),
+            () => 620,
+          ).toDouble(),
+        ),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -135,7 +224,13 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
               if (request.hasChoices) ...[
                 const SizedBox(height: 12),
                 Text(
-                  request.multiSelect
+                  _gcdInt(
+                            () => rust_gcd.gcdHintCode(
+                              multi: request.multiSelect,
+                            ),
+                            () => request.multiSelect ? 1 : 0,
+                          ) ==
+                          1
                       ? context.l10n.select_one_or_more_options_then_continue
                       : context.l10n.select_one_option_or_enter_another_answer,
                   style: theme.textTheme.bodySmall,
@@ -143,59 +238,131 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
                 const SizedBox(height: 6),
                 for (var index = 0; index < request.choices.length; index++)
                   Semantics(
-                    selected: request.multiSelect
-                        ? _selectedIndices.contains(index)
-                        : _selectedIndex == index,
+                    selected:
+                        _gcdInt(
+                          () => rust_gcd.gcdSelectedCode(
+                            multi: request.multiSelect,
+                            inSet: _selectedIndices.contains(index),
+                            isSelectedIndex: _selectedIndex == index,
+                          ),
+                          () =>
+                              (request.multiSelect
+                                  ? _selectedIndices.contains(index)
+                                  : _selectedIndex == index)
+                              ? 1
+                              : 0,
+                        ) ==
+                        1,
                     button: true,
                     child: ListTile(
                       key: Key('clarify-choice-$index'),
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        request.multiSelect
-                            ? (_selectedIndices.contains(index)
-                                  ? Icons.check_box_rounded
-                                  : Icons.check_box_outline_blank_rounded)
-                            : (_selectedIndex == index
-                                  ? Icons.radio_button_checked_rounded
-                                  : Icons.radio_button_off_rounded),
-                      ),
+                      leading: Icon(switch (_gcdInt(
+                        () => rust_gcd.gcdIconCode(
+                          multi: request.multiSelect,
+                          selected: request.multiSelect
+                              ? _selectedIndices.contains(index)
+                              : _selectedIndex == index,
+                        ),
+                        () => request.multiSelect
+                            ? (_selectedIndices.contains(index) ? 0 : 1)
+                            : (_selectedIndex == index ? 2 : 3),
+                      )) {
+                        0 => Icons.check_box_rounded,
+                        1 => Icons.check_box_outline_blank_rounded,
+                        2 => Icons.radio_button_checked_rounded,
+                        _ => Icons.radio_button_off_rounded,
+                      }),
                       title: Text(request.choices[index]),
-                      enabled: !_submitting,
+                      enabled:
+                          _gcdInt(
+                            () => rust_gcd.gcdEnabledCode(
+                              submitting: _submitting,
+                            ),
+                            () => _submitting ? 0 : 1,
+                          ) ==
+                          1,
                       onTap: () => _selectChoice(index),
                     ),
                   ),
               ],
-              SizedBox(height: request.hasChoices ? 8 : 16),
+              SizedBox(
+                height: _gcdInt(
+                  () => rust_gcd.gcdGapCount(hasChoices: request.hasChoices),
+                  () => request.hasChoices ? 8 : 16,
+                ).toDouble(),
+              ),
               TextField(
                 key: const Key('clarify-other-field'),
                 controller: _otherController,
-                autofocus: !request.hasChoices,
-                enabled: !_submitting,
+                autofocus:
+                    _gcdInt(
+                      () => rust_gcd.gcdAutofocusCode(
+                        hasChoices: request.hasChoices,
+                      ),
+                      () => request.hasChoices ? 0 : 1,
+                    ) ==
+                    1,
+                enabled:
+                    _gcdInt(
+                      () => rust_gcd.gcdEnabledCode(submitting: _submitting),
+                      () => _submitting ? 0 : 1,
+                    ) ==
+                    1,
                 minLines: 1,
                 maxLines: 4,
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
                   border: const OutlineInputBorder(),
-                  labelText: request.hasChoices
+                  labelText:
+                      _gcdInt(
+                            () => rust_gcd.gcdLabelCode(
+                              hasChoices: request.hasChoices,
+                            ),
+                            () => request.hasChoices ? 1 : 0,
+                          ) ==
+                          1
                       ? context.l10n.other_answer
                       : context.l10n.your_answer,
                 ),
                 onChanged: (value) {
                   setState(() {
                     _error = null;
-                    if (!request.multiSelect && value.trim().isNotEmpty) {
+                    if (_gcdInt(
+                          () => rust_gcd.gcdOtherChangedRoute(
+                            multi: request.multiSelect,
+                            valueNonempty: value.trim().isNotEmpty,
+                          ),
+                          () => !request.multiSelect && value.trim().isNotEmpty
+                              ? 1
+                              : 0,
+                        ) ==
+                        1) {
                       _selectedIndex = null;
                     }
                   });
                 },
                 onSubmitted: (_) {
                   final currentAnswer = _answer;
-                  if (currentAnswer.isNotEmpty) _respond(currentAnswer);
+                  if (_gcdInt(
+                        () => rust_gcd.gcdSubmitRoute(
+                          answerNonempty: currentAnswer.isNotEmpty,
+                        ),
+                        () => currentAnswer.isNotEmpty ? 1 : 0,
+                      ) ==
+                      1) {
+                    _respond(currentAnswer);
+                  }
                 },
               ),
-              if (_error != null) ...[
+              if (_gcdInt(
+                    () =>
+                        rust_gcd.gcdErrorVisibleCode(hasError: _error != null),
+                    () => _error != null ? 1 : 0,
+                  ) ==
+                  1) ...[
                 const SizedBox(height: 12),
                 Text(
                   _error!,
@@ -212,15 +379,36 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
       actions: [
         TextButton(
           key: const Key('clarify-skip'),
-          onPressed: _submitting ? null : () => _respond(''),
+          onPressed:
+              _gcdInt(
+                    () => rust_gcd.gcdEnabledCode(submitting: _submitting),
+                    () => _submitting ? 0 : 1,
+                  ) ==
+                  1
+              ? () => _respond('')
+              : null,
           child: Text(context.l10n.skip),
         ),
         FilledButton(
           key: const Key('clarify-continue'),
-          onPressed: _submitting || answer.isEmpty
-              ? null
-              : () => _respond(answer),
-          child: _submitting
+          onPressed:
+              _gcdInt(
+                    () => rust_gcd.gcdContinueEnabledCode(
+                      submitting: _submitting,
+                      answerEmpty: answer.isEmpty,
+                    ),
+                    () => _submitting || answer.isEmpty ? 0 : 1,
+                  ) ==
+                  1
+              ? () => _respond(answer)
+              : null,
+          child:
+              _gcdInt(
+                    () =>
+                        rust_gcd.gcdContinueChildCode(submitting: _submitting),
+                    () => _submitting ? 1 : 0,
+                  ) ==
+                  1
               ? const SizedBox.square(
                   dimension: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),

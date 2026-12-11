@@ -275,6 +275,7 @@ pub mod server_profile_sheet;
 pub mod workspace_profiles_screen;
 pub mod failure_recovery_card;
 pub mod gateway_approval_dialog;
+pub mod gateway_clarify_dialog;
 pub mod gateway_insight_card;
 pub mod space_migration_preview;
 pub mod theme_palette_picker;
