@@ -31,6 +31,7 @@ import 'api/bool_prefs.dart';
 import 'api/bot_profile.dart';
 import 'api/bot_sections.dart';
 import 'api/bots_screen.dart';
+import 'api/brand.dart';
 import 'api/bundle_registry.dart';
 import 'api/ca_pdf.dart';
 import 'api/canonical.dart';

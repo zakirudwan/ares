@@ -23,6 +23,7 @@ pub mod barge_echo;
 pub mod bool_prefs;
 pub mod bot_profile;
 pub mod bot_sections;
+pub mod brand;
 pub mod bots_screen;
 pub mod bundle_registry;
 pub mod ca_pdf;
