@@ -273,3 +273,4 @@ pub mod gateway_approval_dialog;
 pub mod gateway_insight_card;
 pub mod space_migration_preview;
 pub mod theme_palette_picker;
+pub mod text_size_settings_card;

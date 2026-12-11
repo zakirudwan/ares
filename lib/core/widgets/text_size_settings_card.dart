@@ -4,24 +4,58 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/text_size_preference.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
+import '../../src/rust/api/text_size_settings_card.dart' as rust_tss;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _tssInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteTss();
+    return f();
+  }
+}
+
+bool _tssInit = false;
+void _noteTss() {
+  if (!_tssInit) {
+    _tssInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 String _sizeLabel(AppLocalizations l10n, TextSizePreference preference) {
-  return switch (preference) {
-    TextSizePreference.system => l10n.system,
-    TextSizePreference.small => l10n.text_size_small,
-    TextSizePreference.standard => l10n.text_size_default,
-    TextSizePreference.large => l10n.text_size_large,
-    TextSizePreference.extraLarge => l10n.text_size_extra_large,
+  return switch (_tssInt(
+    () => rust_tss.tssLabelCode(preferenceIndex: preference.index),
+    () => preference.index,
+  )) {
+    1 => l10n.text_size_small,
+    2 => l10n.text_size_default,
+    3 => l10n.text_size_large,
+    4 => l10n.text_size_extra_large,
+    _ => l10n.system,
   };
 }
 
 String _sizeDescription(AppLocalizations l10n, TextSizePreference preference) {
-  return preference.followsSystemExactly
+  return _tssInt(
+            () => rust_tss.tssDescriptionRoute(
+              followsSystem: preference.followsSystemExactly,
+            ),
+            () => preference.followsSystemExactly ? 0 : 1,
+          ) ==
+          0
       ? l10n.text_size_use_system_description
       : l10n.text_size_percent_description(
-          (preference.multiplier * 100).round(),
+          _tssInt(
+            () => rust_tss.tssPercentCount(
+              multiplierMilli: (preference.multiplier * 1000).round(),
+            ),
+            () => (preference.multiplier * 100).round(),
+          ),
         );
 }
+
 /// App-wide text-size control. It stores only the selected display preference;
 /// connection, profile, and credential data never enter this namespace.
 class TextSizeSettingsCard extends StatefulWidget {
@@ -50,15 +84,34 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
   }
 
   Future<void> _select(TextSizePreference preference) async {
-    if (preference == _preference) {
+    if (_tssInt(
+          () => rust_tss.tssSelectSameRoute(
+            selectedEqCurrent: preference == _preference,
+          ),
+          () => preference == _preference ? 1 : 0,
+        ) ==
+        1) {
       Navigator.of(context).pop();
       return;
     }
     await _store.save(preference);
-    if (!mounted) return;
+    if (_tssInt(
+          () => rust_tss.tssSelectAfterSaveRoute(mounted: mounted),
+          () => mounted ? 1 : 0,
+        ) !=
+        1) {
+      return;
+    }
     setState(() => _preference = preference);
     widget.onChanged(preference);
-    if (mounted) Navigator.of(context).pop();
+    if (mounted &&
+        _tssInt(
+              () => rust_tss.tssSelectPopRoute(mounted: mounted),
+              () => mounted ? 1 : 0,
+            ) ==
+            1) {
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _showPicker() {
@@ -68,7 +121,15 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
       builder: (sheetContext) => SafeArea(
         child: SingleChildScrollView(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              _tssInt(
+                () => rust_tss.tssSheetPaddingBottomCode(),
+                () => 16,
+              ).toDouble(),
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -77,15 +138,33 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
                   context.l10n.text_size,
                   style: Theme.of(sheetContext).textTheme.titleLarge,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  context.l10n.explicit_choices_adjust_android_accessibility_text_size_system_leaves_it,
+                SizedBox(
+                  height: _tssInt(
+                    () => rust_tss.tssSheetSpacingCode(),
+                    () => 8,
+                  ).toDouble(),
                 ),
-                const SizedBox(height: 8),
+                Text(
+                  context
+                      .l10n
+                      .explicit_choices_adjust_android_accessibility_text_size_system_leaves_it,
+                ),
+                SizedBox(
+                  height: _tssInt(
+                    () => rust_tss.tssSheetSpacingCode(),
+                    () => 8,
+                  ).toDouble(),
+                ),
                 RadioGroup<TextSizePreference>(
                   groupValue: _preference,
                   onChanged: (value) {
-                    if (value != null) _select(value);
+                    if (_tssInt(
+                          () => rust_tss.tssRadioRoute(hasValue: value != null),
+                          () => value != null ? 1 : 0,
+                        ) ==
+                        1) {
+                      _select(value!);
+                    }
                   },
                   child: Column(
                     children: [
@@ -118,7 +197,8 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
             label: context.l10n.text_size_2(
               _sizeLabel(context.l10n, _preference),
             ),
-            button: true,
+            button:
+                _tssInt(() => rust_tss.tssSemanticsButtonCode(), () => 1) == 1,
             child: ExcludeSemantics(
               child: ListTile(
                 leading: const Icon(Icons.format_size),
@@ -134,23 +214,60 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
               ),
             ),
           ),
-          const Divider(height: 1),
+          Divider(
+            height: _tssInt(
+              () => rust_tss.tssDividerHeightCode(),
+              () => 1,
+            ).toDouble(),
+          ),
           Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              _tssInt(
+                () => rust_tss.tssPreviewPaddingTopCode(),
+                () => 12,
+              ).toDouble(),
+              16,
+              _tssInt(
+                () => rust_tss.tssPreviewPaddingBottomCode(),
+                () => 4,
+              ).toDouble(),
+            ),
             child: Semantics(
               label: context.l10n.text_size_preview,
               child: ExcludeSemantics(
                 child: Text(
                   context.l10n.preview_label,
-                  style: TextStyle(fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    fontWeight:
+                        FontWeight.values[_tssInt(
+                                  () => rust_tss.tssPreviewWeightCode(),
+                                  () => 600,
+                                ) ~/
+                                100 -
+                            1],
+                  ),
                 ),
               ),
             ),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              _tssInt(
+                () => rust_tss.tssBodyPaddingTopCode(),
+                () => 0,
+              ).toDouble(),
+              16,
+              _tssInt(
+                () => rust_tss.tssBodyPaddingBottomCode(),
+                () => 16,
+              ).toDouble(),
+            ),
             child: Text(
-              context.l10n.hermes_keeps_android_accessibility_text_scaling_active,
+              context
+                  .l10n
+                  .hermes_keeps_android_accessibility_text_scaling_active,
             ),
           ),
         ],

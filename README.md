@@ -293,6 +293,14 @@ rows and offers Retry rather than claiming the archive is empty.
 
 ### Gateway transport compatibility
 
+Hermes Agent v1.0.1 is the current stable brain release tracked by Hermes
+Prime (Ares stable v5.2.4 is tracked in parallel). The v1.0.0-to-v1.0.1 wire
+surface was audited for socket/ws tickets, webhooks, slash commands, profiles,
+chat/session resume, and API headers; no mandatory client change was found, and
+additive fields such as profile `unfinished_deletes` are ignored safely.
+Compatibility against a live v1.0.1 server still requires end-to-end testing
+before it is claimed proven.
+
 Stock Hermes Agent releases do not advertise the experimental
 `capabilities.turn_recovery` v2 contract in `gateway.ready`. The app uses the
 stock Desktop Gateway transport for those connections. Its app-owned session

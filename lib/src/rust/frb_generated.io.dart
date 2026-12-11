@@ -256,6 +256,7 @@ import 'api/speech_live.dart';
 import 'api/sse.dart';
 import 'api/tap_paste.dart';
 import 'api/terminal_page.dart';
+import 'api/text_size_settings_card.dart';
 import 'api/theme_palette_picker.dart';
 import 'api/toast_ledger.dart';
 import 'api/toast_tailnet_node.dart';
