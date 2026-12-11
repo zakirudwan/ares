@@ -1016,7 +1016,7 @@ class _RainbowPainter extends CustomPainter {
           relativeAbs: relative.abs(),
           visibleRange: visibleRange,
         ),
-        () => relative.abs() <= visibleRange,
+        () => !(relative.abs() > visibleRange),
       )) {
         continue;
       }
@@ -1247,7 +1247,12 @@ class _NgSpaceThinkingSliderState extends State<_NgSpaceThinkingSlider>
     super.dispose();
   }
 
-  void _change(double ratio) => setState(() => _ratio = ratio.clamp(0, 1));
+  void _change(double ratio) => setState(
+    () => _ratio = _mwDouble(
+      () => rust_mw.mwRatioClamp(ratio: ratio),
+      () => ratio.clamp(0, 1),
+    ),
+  );
 
   /// The level the thumb is nearest to. Always a valid index: a mid-drag
   /// ratio just short of an end rounds to that end, not past it.
@@ -1426,7 +1431,10 @@ class _SpaceSliderPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final w = math.max(size.width, 1.0);
+    final w = _mwDouble(
+      () => rust_mw.mwSpaceExtent(width: size.width),
+      () => math.max(size.width, 1.0),
+    );
     final t = phase.value; // 0..1 looping every 10 s
     final rect = Offset(0, _top) & Size(size.width, _h);
     final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(99));
@@ -1437,19 +1445,42 @@ class _SpaceSliderPainter extends CustomPainter {
     canvas.clipRRect(rrect);
     final dim = Paint()..color = colors.text.withValues(alpha: 0.18);
     for (var i = 0; i < 18; i++) {
-      final x = ((_hash(i, 1) + t) % 1.0) * w;
-      final y = _top + 2 + _hash(i, 2) * (_h - 4);
+      final dimSeed = _hash(i, 1);
+      final x = _mwDouble(
+        () => rust_mw.mwSpaceWrapX(seed: dimSeed, t: t, speed: 1, width: w),
+        () => ((dimSeed + t) % 1.0) * w,
+      );
+      final dimHash = _hash(i, 2);
+      final y = _mwDouble(
+        () => rust_mw.mwSpaceStarY(hash: dimHash, top: _top, height: _h),
+        () => _top + 2 + dimHash * (_h - 4),
+      );
       canvas.drawCircle(Offset(x, y), 0.6, dim);
     }
     canvas.restore();
 
     final active = Rect.fromLTWH(0, _top, size.width * ratio, _h);
-    if (active.width > 0.5) {
+    if (_mwCode(
+              () => rust_mw.mwSpacePaintMask(
+                activeWidth: active.width,
+                x: 0,
+                trail: 0,
+                streak: 0,
+                twinkle: 0,
+                ratio: 0,
+              ),
+              () => active.width > 0.5 ? 1 : 0,
+            ) &
+            1 !=
+        0) {
       canvas.save();
       canvas.clipRRect(
         RRect.fromRectAndRadius(active, const Radius.circular(99)),
       );
-      final aw = math.max(active.width, 1.0);
+      final aw = _mwDouble(
+        () => rust_mw.mwSpaceExtent(width: active.width),
+        () => math.max(active.width, 1.0),
+      );
 
       // Base gradient sweep.
       // Mirror-tiled gradient translated by exactly one mirrored period
@@ -1476,7 +1507,16 @@ class _SpaceSliderPainter extends CustomPainter {
 
       // Two drifting nebula blobs for depth.
       for (var n = 0; n < 2; n++) {
-        final nx = ((_hash(n, 7) + t * (n == 0 ? 1 : -1)) % 1.0) * aw;
+        final nebulaSeed = _hash(n, 7);
+        final nx = _mwDouble(
+          () => rust_mw.mwSpaceWrapX(
+            seed: nebulaSeed,
+            t: t,
+            speed: n == 0 ? 1 : -1,
+            width: aw,
+          ),
+          () => ((nebulaSeed + t * (n == 0 ? 1 : -1)) % 1.0) * aw,
+        );
         final ny = _top + _h * (n == 0 ? 0.35 : 0.7);
         canvas.drawCircle(
           Offset(nx, ny),
@@ -1503,17 +1543,64 @@ class _SpaceSliderPainter extends CustomPainter {
       for (final layer in layers) {
         for (var i = 0; i < layer.count; i++) {
           final seed = _hash(i, salt);
-          final x = ((seed + t * layer.speed) % 1.0) * w;
-          if (x > active.width + 12) continue;
-          final y = _top + 2 + _hash(i, salt + 1) * (_h - 4);
+          final x = _mwDouble(
+            () => rust_mw.mwSpaceWrapX(
+              seed: seed,
+              t: t,
+              speed: layer.speed,
+              width: w,
+            ),
+            () => ((seed + t * layer.speed) % 1.0) * w,
+          );
+          if (_mwCode(
+                    () => rust_mw.mwSpacePaintMask(
+                      activeWidth: active.width,
+                      x: x,
+                      trail: 0,
+                      streak: 0,
+                      twinkle: 0,
+                      ratio: 0,
+                    ),
+                    () => x > active.width + 12 ? 2 : 0,
+                  ) &
+                  2 !=
+              0) {
+            continue;
+          }
+          final yHash = _hash(i, salt + 1);
+          final y = _mwDouble(
+            () => rust_mw.mwSpaceStarY(hash: yHash, top: _top, height: _h),
+            () => _top + 2 + yHash * (_h - 4),
+          );
           // Twinkle: each star has its own flash phase; near layer flashes
           // harder so some stars visibly pop.
-          final tw = 0.5 + 0.5 * math.sin((t * 2 * math.pi * 3) + seed * 40);
-          final a = (layer.alpha * (0.55 + 0.45 * tw)).clamp(0.0, 1.0);
+          final tw = _mwDouble(
+            () => rust_mw.mwSpaceTwinkle(t: t, seed: seed),
+            () => 0.5 + 0.5 * math.sin((t * 2 * math.pi * 3) + seed * 40),
+          );
+          final a = _mwDouble(
+            () =>
+                rust_mw.mwSpaceStarAlpha(layerAlpha: layer.alpha, twinkle: tw),
+            () => (layer.alpha * (0.55 + 0.45 * tw)).clamp(0.0, 1.0),
+          );
           final star = Paint()..color = colors.text.withValues(alpha: a);
           final r = layer.radius * (0.8 + 0.4 * tw);
           final trail = layer.streak * (6 + 26 * ratio) * (0.4 + 0.6 * tw);
-          if (trail > 1) {
+          if (_mwCode(
+                    () => rust_mw.mwSpacePaintMask(
+                      activeWidth: active.width,
+                      x: x,
+                      trail: trail,
+                      streak: layer.streak,
+                      twinkle: tw,
+                      ratio: ratio,
+                    ),
+                    () =>
+                        (trail > 1 ? 4 : 0) |
+                        (layer.streak == 1.0 && tw > 0.92 ? 8 : 0),
+                  ) &
+                  4 !=
+              0) {
             canvas.drawLine(
               Offset(x - trail, y),
               Offset(x, y),
@@ -1529,7 +1616,19 @@ class _SpaceSliderPainter extends CustomPainter {
           }
           canvas.drawCircle(Offset(x, y), r, star);
           // Occasional bright flash halo on the near layer.
-          if (layer.streak == 1.0 && tw > 0.92) {
+          if (_mwCode(
+                    () => rust_mw.mwSpacePaintMask(
+                      activeWidth: active.width,
+                      x: x,
+                      trail: trail,
+                      streak: layer.streak,
+                      twinkle: tw,
+                      ratio: ratio,
+                    ),
+                    () => layer.streak == 1.0 && tw > 0.92 ? 8 : 0,
+                  ) &
+                  8 !=
+              0) {
             canvas.drawCircle(
               Offset(x, y),
               r * 3.2,
@@ -1544,7 +1643,19 @@ class _SpaceSliderPainter extends CustomPainter {
 
       // Comet: sweeps left→right once per loop, offset so it's not always
       // at the same place as the gradient seam; visible above ~Medium.
-      if (ratio > 0.3) {
+      if (_mwCode(
+                () => rust_mw.mwSpacePaintMask(
+                  activeWidth: active.width,
+                  x: 0,
+                  trail: 0,
+                  streak: 0,
+                  twinkle: 0,
+                  ratio: ratio,
+                ),
+                () => ratio > 0.3 ? 16 : 0,
+              ) &
+              16 !=
+          0) {
         final cp = (t + 0.2) % 1.0;
         final cx = cp * (aw + 40) - 20;
         final cy = _top + _h * (0.3 + 0.4 * math.sin(cp * 2 * math.pi));

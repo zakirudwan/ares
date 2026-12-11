@@ -301,7 +301,7 @@ pub fn mw_label_split_code(token_count: i64, first_version_index: i64) -> i64 {
 /// Painter item visible at exactly the visible range.
 #[flutter_rust_bridge::frb(sync)]
 pub fn mw_painter_visible(relative_abs: f64, visible_range: f64) -> bool {
-    relative_abs <= visible_range
+    !(relative_abs > visible_range)
 }
 
 /// Inner arc ratio with or without labels.
@@ -344,6 +344,93 @@ pub fn mw_space_repaint(
     colors_diff: bool,
 ) -> bool {
     ratio_diff || track_diff || thumb_diff || colors_diff
+}
+
+/// Space slider ratio clamped to the track. Dart `double.clamp` maps NaN
+/// to the upper bound (verified: NaN.clamp(0, 1) == 1), Rust clamp would
+/// return NaN, so NaN is guarded explicitly.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_ratio_clamp(ratio: f64) -> f64 {
+    if ratio.is_nan() {
+        1.0
+    } else {
+        ratio.clamp(0.0, 1.0)
+    }
+}
+
+/// Space painter extent: Dart `math.max(width, 1.0)` propagates NaN,
+/// Rust `f64::max` ignores it, so NaN is guarded explicitly.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_space_extent(width: f64) -> f64 {
+    if width.is_nan() {
+        f64::NAN
+    } else {
+        width.max(1.0)
+    }
+}
+
+/// Wrapped star x. Dart `%` is Euclidean (sign of divisor); nebula speed
+/// -1 makes the sum routinely negative, so `rem_euclid`, not `%`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_space_wrap_x(seed: f64, t: f64, speed: f64, width: f64) -> f64 {
+    (seed + t * speed).rem_euclid(1.0) * width
+}
+
+/// Star y inside the track; top/height sent from Dart so the track
+/// constants keep a single source there.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_space_star_y(hash: f64, top: f64, height: f64) -> f64 {
+    top + 2.0 + hash * (height - 4.0)
+}
+
+/// Twinkle phase. Sin may differ from Dart libm by ~1 ulp; visual
+/// tolerance only, not bit-identical (same class as mw_velocity_decay).
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_space_twinkle(t: f64, seed: f64) -> f64 {
+    0.5 + 0.5 * ((t * 2.0 * std::f64::consts::PI * 3.0) + seed * 40.0).sin()
+}
+
+/// Star alpha; the clamp never binds for layer alphas <= 0.95 but is
+/// preserved as-is. NaN maps to 1.0 like Dart clamp.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_space_star_alpha(layer_alpha: f64, twinkle: f64) -> f64 {
+    let a = layer_alpha * (0.55 + 0.45 * twinkle);
+    if a.is_nan() {
+        1.0
+    } else {
+        a.clamp(0.0, 1.0)
+    }
+}
+
+/// Space painter decision mask: bit0 active visible, bit1 star culled,
+/// bit2 trail drawn, bit3 halo, bit4 comet visible. All boundaries
+/// strict as in the original; streak equality is exact.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mw_space_paint_mask(
+    active_width: f64,
+    x: f64,
+    trail: f64,
+    streak: f64,
+    twinkle: f64,
+    ratio: f64,
+) -> i64 {
+    let mut mask = 0i64;
+    if active_width > 0.5 {
+        mask |= 1;
+    }
+    if x > active_width + 12.0 {
+        mask |= 2;
+    }
+    if trail > 1.0 {
+        mask |= 4;
+    }
+    if streak == 1.0 && twinkle > 0.92 {
+        mask |= 8;
+    }
+    if ratio > 0.3 {
+        mask |= 16;
+    }
+    mask
 }
 
 #[cfg(test)]
@@ -470,5 +557,45 @@ mod tests {
             assert!(mw_space_repaint(f[0], f[1], f[2], f[3]));
         }
         assert!(!mw_space_repaint(false, false, false, false));
+    }
+
+    #[test]
+    fn space_slider() {
+        assert_eq!(mw_ratio_clamp(-0.5), 0.0);
+        assert_eq!(mw_ratio_clamp(0.5), 0.5);
+        assert_eq!(mw_ratio_clamp(1.5), 1.0);
+        assert_eq!(mw_ratio_clamp(f64::INFINITY), 1.0);
+        assert_eq!(mw_ratio_clamp(f64::NEG_INFINITY), 0.0);
+        // Dart NaN.clamp(0, 1) == 1 (verified with the Dart SDK).
+        assert_eq!(mw_ratio_clamp(f64::NAN), 1.0);
+        assert_eq!(mw_space_extent(0.0), 1.0);
+        assert_eq!(mw_space_extent(0.5), 1.0);
+        assert_eq!(mw_space_extent(10.0), 10.0);
+        assert!(mw_space_extent(f64::NAN).is_nan());
+        // Nebula negative wrap: (0.1 - 0.5) Euclidean mod 1 = 0.6.
+        assert!((mw_space_wrap_x(0.1, 0.5, -1.0, 100.0) - 60.0).abs() < 1e-9);
+        assert_eq!(mw_space_wrap_x(0.25, 0.0, 4.0, 100.0), 25.0);
+        // Loop seam: whole laps return the star to its start.
+        assert_eq!(
+            mw_space_wrap_x(0.25, 0.0, 4.0, 100.0),
+            mw_space_wrap_x(0.25, 1.0, 4.0, 100.0)
+        );
+        assert_eq!(mw_space_star_y(0.0, 6.0, 24.0), 8.0);
+        assert_eq!(mw_space_star_y(1.0, 6.0, 24.0), 28.0);
+        assert_eq!(mw_space_twinkle(0.0, 0.0), 0.5);
+        assert_eq!(mw_space_star_alpha(0.95, 1.0), 0.95);
+        assert_eq!(mw_space_star_alpha(0.45, 0.0), 0.45 * 0.55);
+        assert_eq!(mw_space_star_alpha(f64::NAN, 0.5), 1.0);
+        // Mask bits and strict boundaries.
+        assert_eq!(mw_space_paint_mask(0.5, 0.0, 0.0, 0.0, 0.0, 0.3), 0);
+        assert_eq!(mw_space_paint_mask(0.6, 0.0, 0.0, 0.0, 0.0, 0.31), 1 | 16);
+        assert_eq!(mw_space_paint_mask(100.0, 112.0, 1.0, 1.0, 0.92, 0.0), 1);
+        assert_eq!(
+            mw_space_paint_mask(100.0, 112.1, 1.1, 1.0, 0.93, 0.0),
+            1 | 2 | 4 | 8
+        );
+        assert_eq!(mw_space_paint_mask(100.0, 0.0, 2.0, 0.5, 0.99, 0.0), 1 | 4);
+        // NaN painter-visible strict equivalence with !(abs > range).
+        assert!(mw_painter_visible(f64::NAN, 2.65));
     }
 }

@@ -313,3 +313,74 @@ bool mwSpaceRepaint({
   thumbDiff: thumbDiff,
   colorsDiff: colorsDiff,
 );
+
+/// Space slider ratio clamped to the track. Dart `double.clamp` maps NaN
+/// to the upper bound (verified: NaN.clamp(0, 1) == 1), Rust clamp would
+/// return NaN, so NaN is guarded explicitly.
+double mwRatioClamp({required double ratio}) =>
+    RustLib.instance.api.crateApiModelWheelMwRatioClamp(ratio: ratio);
+
+/// Space painter extent: Dart `math.max(width, 1.0)` propagates NaN,
+/// Rust `f64::max` ignores it, so NaN is guarded explicitly.
+double mwSpaceExtent({required double width}) =>
+    RustLib.instance.api.crateApiModelWheelMwSpaceExtent(width: width);
+
+/// Wrapped star x. Dart `%` is Euclidean (sign of divisor); nebula speed
+/// -1 makes the sum routinely negative, so `rem_euclid`, not `%`.
+double mwSpaceWrapX({
+  required double seed,
+  required double t,
+  required double speed,
+  required double width,
+}) => RustLib.instance.api.crateApiModelWheelMwSpaceWrapX(
+  seed: seed,
+  t: t,
+  speed: speed,
+  width: width,
+);
+
+/// Star y inside the track; top/height sent from Dart so the track
+/// constants keep a single source there.
+double mwSpaceStarY({
+  required double hash,
+  required double top,
+  required double height,
+}) => RustLib.instance.api.crateApiModelWheelMwSpaceStarY(
+  hash: hash,
+  top: top,
+  height: height,
+);
+
+/// Twinkle phase. Sin may differ from Dart libm by ~1 ulp; visual
+/// tolerance only, not bit-identical (same class as mw_velocity_decay).
+double mwSpaceTwinkle({required double t, required double seed}) =>
+    RustLib.instance.api.crateApiModelWheelMwSpaceTwinkle(t: t, seed: seed);
+
+/// Star alpha; the clamp never binds for layer alphas <= 0.95 but is
+/// preserved as-is. NaN maps to 1.0 like Dart clamp.
+double mwSpaceStarAlpha({
+  required double layerAlpha,
+  required double twinkle,
+}) => RustLib.instance.api.crateApiModelWheelMwSpaceStarAlpha(
+  layerAlpha: layerAlpha,
+  twinkle: twinkle,
+);
+
+/// Space painter decision mask: bit0 active visible, bit1 star culled,
+/// bit2 trail drawn, bit3 halo, bit4 comet visible. All boundaries
+/// strict as in the original; streak equality is exact.
+PlatformInt64 mwSpacePaintMask({
+  required double activeWidth,
+  required double x,
+  required double trail,
+  required double streak,
+  required double twinkle,
+  required double ratio,
+}) => RustLib.instance.api.crateApiModelWheelMwSpacePaintMask(
+  activeWidth: activeWidth,
+  x: x,
+  trail: trail,
+  streak: streak,
+  twinkle: twinkle,
+  ratio: ratio,
+);
