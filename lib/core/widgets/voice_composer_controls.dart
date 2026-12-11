@@ -4,6 +4,26 @@ import '../controllers/voice_composer_controller.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 
+import '../../src/rust/api/voice_composer_controls.dart' as rust_vcc;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _vccInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteVcc();
+    return f();
+  }
+}
+
+bool _vccInit = false;
+void _noteVcc() {
+  if (!_vccInit) {
+    _vccInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 class VoiceComposerIndicator extends StatelessWidget {
   static const indicatorKey = Key('voice-listening-indicator');
   static const stopKey = Key('voice-stop');
@@ -40,9 +60,23 @@ class VoiceComposerIndicator extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
+            final compactCode = _vccInt(
+              () => rust_vcc.vccCompactCode(
+                widthBelow420: constraints.maxWidth < 420,
+                scaleAbove14: MediaQuery.textScalerOf(context).scale(1) > 1.4,
+              ),
+              () =>
+                  constraints.maxWidth < 420 ||
+                      MediaQuery.textScalerOf(context).scale(1) > 1.4
+                  ? 1
+                  : 0,
+            );
             final compact =
-                constraints.maxWidth < 420 ||
-                MediaQuery.textScalerOf(context).scale(1) > 1.4;
+                _vccInt(
+                  () => rust_vcc.vccLayoutCode(compact: compactCode == 1),
+                  () => compactCode,
+                ) ==
+                1;
             final status = Row(
               mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
               children: [
@@ -112,8 +146,14 @@ class VoiceComposerIndicator extends StatelessWidget {
   }
 
   static String _formatElapsed(Duration elapsed) {
-    final minutes = elapsed.inMinutes.toString().padLeft(2, '0');
-    final seconds = (elapsed.inSeconds % 60).toString().padLeft(2, '0');
+    final minutes = _vccInt(
+      () => rust_vcc.vccElapsedMinutesCount(totalSeconds: elapsed.inSeconds),
+      () => elapsed.inMinutes,
+    ).toString().padLeft(2, '0');
+    final seconds = _vccInt(
+      () => rust_vcc.vccElapsedSecondsCount(totalSeconds: elapsed.inSeconds),
+      () => elapsed.inSeconds % 60,
+    ).toString().padLeft(2, '0');
     return '$minutes:$seconds';
   }
 }
@@ -138,6 +178,10 @@ class VoiceComposerPausedIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.sharedL10n;
     final scheme = Theme.of(context).colorScheme;
+    final continueCode = _vccInt(
+      () => rust_vcc.vccPausedContinueCode(enabled: enabled),
+      () => enabled ? 1 : 0,
+    );
     return Semantics(
       container: true,
       liveRegion: true,
@@ -156,14 +200,14 @@ class VoiceComposerPausedIndicator extends StatelessWidget {
               child: Semantics(
                 label: l10n.dictation_paused_tap_to_continue,
                 button: true,
-                enabled: enabled,
+                enabled: continueCode == 1,
                 excludeSemantics: true,
                 child: Material(
                   type: MaterialType.transparency,
                   child: InkWell(
                     key: continueKey,
                     borderRadius: BorderRadius.circular(8),
-                    onTap: enabled ? onContinue : null,
+                    onTap: continueCode == 1 ? onContinue : null,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 44),
                       child: Padding(
@@ -228,14 +272,18 @@ class VoiceComposerStartButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final startCode = _vccInt(
+      () => rust_vcc.vccStartCode(enabled: enabled),
+      () => enabled ? 1 : 0,
+    );
     return Semantics(
       label: context.l10n.start_voice_input,
       button: true,
-      enabled: enabled,
+      enabled: startCode == 1,
       excludeSemantics: true,
       child: IconButton.filledTonal(
         icon: const Icon(Icons.mic),
-        onPressed: enabled ? onPressed : null,
+        onPressed: startCode == 1 ? onPressed : null,
         tooltip: context.l10n.speak_to_hermes,
         constraints: const BoxConstraints.tightFor(width: 48, height: 48),
       ),
