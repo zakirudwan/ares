@@ -1,15 +1,3 @@
-import '../../src/rust/api/fallback_entry.dart' as rust_fallback;
-import '../../src/rust/frb_generated.dart' show RustLib;
-
-bool _rustFallbackInitStarted = false;
-
-void _noteRustFallbackFailure() {
-  if (!_rustFallbackInitStarted) {
-    _rustFallbackInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// Only fallback fields from raw Dashboard config. Never retain the full config,
 /// stringify this object, or surface parser/server errors: entries may hold keys.
 class FallbackConfig {
@@ -85,29 +73,12 @@ class FallbackEntry {
   factory FallbackEntry.blank() => FallbackEntry({'provider': '', 'model': ''});
   String get provider => _data['provider'] as String;
   String get model => _data['model'] as String;
-  List<int>? get _plan {
-    try {
-      final plan = rust_fallback.fallbackEntryPlan(
-        provider: provider,
-        model: model,
-        keys: _data.keys.toList(),
-      );
-      return plan.length == 2 ? plan : null;
-    } catch (_) {
-      _noteRustFallbackFailure();
-      return null;
-    }
-  }
-
-  bool get complete =>
-      _plan?[0] == 1 ||
-      (_plan == null && provider.trim().isNotEmpty && model.trim().isNotEmpty);
+  bool get complete => provider.trim().isNotEmpty && model.trim().isNotEmpty;
 
   // Unknown fields can acquire routing semantics on newer hosts. Conservatively
   // lock their pair too, rather than reusing credentials/endpoints on a new route.
   bool get hasMetadata =>
-      _plan?[1] == 1 ||
-      (_plan == null && _data.keys.any((k) => k != 'provider' && k != 'model'));
+      _data.keys.any((k) => k != 'provider' && k != 'model');
   FallbackEntry select(String provider, String model) =>
       FallbackEntry({..._data, 'provider': provider, 'model': model});
   Map<String, dynamic> toJson() => _data;

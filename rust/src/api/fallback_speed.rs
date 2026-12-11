@@ -1,10 +1,6 @@
 //! Fallback-model editor and generation-speed label decisions. Dart keeps
 //! widgets, clients, objects and originals as fallback.
 
-fn trim_ascii(s: &str) -> &str {
-    s.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'))
-}
-
 /// Widget update: 0 nothing, 1 reset and reload (client identity or
 /// authority changed), 2 reload (refresh changed while not saving).
 #[flutter_rust_bridge::frb(sync)]
@@ -38,54 +34,6 @@ pub fn fallback_editable_code(
 #[flutter_rust_bridge::frb(sync)]
 pub fn fallback_current_code(mounted: bool, generation: i32, current: i32) -> i32 {
     i32::from(mounted && generation == current)
-}
-
-/// Discovery provider keep gate. The excluded slugs and empty slug are
-/// decided here; Dart reports the raw value shapes as booleans.
-#[flutter_rust_bridge::frb(sync)]
-pub fn fallback_provider_keep_code(
-    slug: String,
-    slug_is_string: bool,
-    raw_is_list: bool,
-    user_defined: bool,
-    api_url_blocks: bool,
-    base_url_blocks: bool,
-) -> i32 {
-    i32::from(
-        slug_is_string
-            && !slug.is_empty()
-            && raw_is_list
-            && !matches!(slug.as_str(), "auto" | "custom" | "local")
-            && !user_defined
-            && !api_url_blocks
-            && !base_url_blocks,
-    )
-}
-
-/// Model ids kept in first-seen order: present strings whose trim is
-/// non-empty, deduplicated. A leading "-1" declines ragged input or a
-/// non-ASCII edge (Dart Unicode trim stays exact); Dart also declines a
-/// sole kept "-1" to the original.
-#[flutter_rust_bridge::frb(sync)]
-pub fn fallback_model_ids_plan(ids: Vec<String>, present: Vec<bool>) -> Vec<String> {
-    if ids.len() != present.len() {
-        return vec!["-1".to_string()];
-    }
-    for (id, is_present) in ids.iter().zip(&present) {
-        if *is_present
-            && (id.chars().next().is_some_and(|c| !c.is_ascii())
-                || id.chars().last().is_some_and(|c| !c.is_ascii()))
-        {
-            return vec!["-1".to_string()];
-        }
-    }
-    let mut kept: Vec<String> = Vec::new();
-    for (id, is_present) in ids.into_iter().zip(present) {
-        if is_present && !trim_ascii(&id).is_empty() && !kept.contains(&id) {
-            kept.push(id);
-        }
-    }
-    kept
 }
 
 /// Save action gate: editable, options settled, no incomplete row.
@@ -199,39 +147,6 @@ mod tests {
         assert_eq!(fallback_editable_code(true, true, false, true), 0);
         assert_eq!(fallback_current_code(true, 3, 3), 1);
         assert_eq!(fallback_current_code(false, 3, 3), 0);
-        assert_eq!(
-            fallback_provider_keep_code("openai".into(), true, true, false, false, false),
-            1
-        );
-        for slug in ["", "auto", "custom", "local"] {
-            assert_eq!(
-                fallback_provider_keep_code(slug.into(), true, true, false, false, false),
-                0
-            );
-        }
-        assert_eq!(
-            fallback_provider_keep_code("x".into(), true, true, true, false, false),
-            0
-        );
-        assert_eq!(
-            fallback_provider_keep_code("x".into(), true, true, false, true, false),
-            0
-        );
-        assert_eq!(
-            fallback_model_ids_plan(
-                vec![" a ".into(), "".into(), "a".into(), " a ".into(), "b".into()],
-                vec![true, true, true, true, false]
-            ),
-            vec![" a ".to_string(), "a".to_string()]
-        );
-        assert_eq!(
-            fallback_model_ids_plan(vec!["é".into()], vec![true]),
-            vec!["-1".to_string()]
-        );
-        assert_eq!(
-            fallback_model_ids_plan(vec!["a".into()], vec![]),
-            vec!["-1".to_string()]
-        );
         assert_eq!(fallback_save_code(true, false, false), 1);
         assert_eq!(fallback_save_code(true, false, true), 0);
         assert_eq!(fallback_save_button_code(true, false, true), 1);

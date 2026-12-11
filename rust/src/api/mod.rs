@@ -92,7 +92,7 @@ pub mod draft_pet;
 pub mod embeds;
 pub mod emoji;
 pub mod failure_rewind;
-pub mod fallback_entry;
+pub mod fallback_models;
 pub mod fallback_speed;
 pub mod files_screen;
 pub mod fleet_screen;

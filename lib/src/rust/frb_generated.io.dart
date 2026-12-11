@@ -102,7 +102,7 @@ import 'api/embeds.dart';
 import 'api/emoji.dart';
 import 'api/failure_recovery_card.dart';
 import 'api/failure_rewind.dart';
-import 'api/fallback_entry.dart';
+import 'api/fallback_models.dart';
 import 'api/fallback_speed.dart';
 import 'api/files_screen.dart';
 import 'api/fleet_screen.dart';

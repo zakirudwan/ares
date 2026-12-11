@@ -6,8 +6,6 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `trim_ascii`
-
 /// Widget update: 0 nothing, 1 reset and reload (client identity or
 /// authority changed), 2 reload (refresh changed while not saving).
 int fallbackUpdateCode({
@@ -44,36 +42,6 @@ int fallbackCurrentCode({
   mounted: mounted,
   generation: generation,
   current: current,
-);
-
-/// Discovery provider keep gate. The excluded slugs and empty slug are
-/// decided here; Dart reports the raw value shapes as booleans.
-int fallbackProviderKeepCode({
-  required String slug,
-  required bool slugIsString,
-  required bool rawIsList,
-  required bool userDefined,
-  required bool apiUrlBlocks,
-  required bool baseUrlBlocks,
-}) => RustLib.instance.api.crateApiFallbackSpeedFallbackProviderKeepCode(
-  slug: slug,
-  slugIsString: slugIsString,
-  rawIsList: rawIsList,
-  userDefined: userDefined,
-  apiUrlBlocks: apiUrlBlocks,
-  baseUrlBlocks: baseUrlBlocks,
-);
-
-/// Model ids kept in first-seen order: present strings whose trim is
-/// non-empty, deduplicated. A leading "-1" declines ragged input or a
-/// non-ASCII edge (Dart Unicode trim stays exact); Dart also declines a
-/// sole kept "-1" to the original.
-List<String> fallbackModelIdsPlan({
-  required List<String> ids,
-  required List<bool> present,
-}) => RustLib.instance.api.crateApiFallbackSpeedFallbackModelIdsPlan(
-  ids: ids,
-  present: present,
 );
 
 /// Save action gate: editable, options settled, no incomplete row.
