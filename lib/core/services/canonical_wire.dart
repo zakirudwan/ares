@@ -568,29 +568,35 @@ class CanonicalWire {
     Object? envelopeGeneration,
   ) {
     try {
-      final plan = rust_canonical.canonicalPromptEventPlan(
-        eventType: type,
-        sessionId: sessionId,
-        payloadJson: jsonEncode(payload),
-        envelopeGenerationJson: jsonEncode(envelopeGeneration),
+      // Flag-only: type equality and id/generation/payload stay Dart,
+      // guarded in the Dart original's short-circuit order.
+      final kindCode = type == 'approval.request'
+          ? 1
+          : type == 'clarify.request'
+          ? 2
+          : 0;
+      final hasSession = kindCode != 0 && sessionId != null;
+      final idIsString = hasSession && payload['prompt_id'] is String;
+      final generation = envelopeGeneration ?? payload['execution_generation'];
+      final code = rust_canonical.cnPromptEventCode(
+        kindCode: kindCode,
+        hasSession: hasSession,
+        idIsString: idIsString,
+        generationIsInt: idIsString && generation is int,
       );
-      if (plan != null) {
-        if (plan == 'null') return null;
-        final row = Map<String, dynamic>.from(jsonDecode(plan) as Map);
-        _prompts[row['id'] as String] = _Prompt(
-          row['kind'] as String,
-          sessionId!,
-          row['generation'] as int,
-          payload,
-        );
+      if (code == 0) return null;
+      if ((code == 1 || code == 2) &&
+          code == kindCode &&
+          sessionId != null &&
+          payload['prompt_id'] is String &&
+          generation is int) {
+        final id = payload['prompt_id'] as String;
+        final kind = code == 1 ? 'approval' : 'clarify';
+        _prompts[id] = _Prompt(kind, sessionId, generation, payload);
         return (
-          id: row['id'] as String,
-          method: row['kind'] as String,
-          params: promptRequestParams(
-            row['kind'] as String,
-            sessionId,
-            payload,
-          ),
+          id: id,
+          method: kind,
+          params: promptRequestParams(kind, sessionId, payload),
         );
       }
     } catch (_) {
@@ -612,17 +618,7 @@ class CanonicalWire {
   /// A settled prompt's id, when [type] is `approval.settled` /
   /// `clarify.settled` for one this socket holds.
   String? settlePromptEvent(String type, Map<String, dynamic> payload) {
-    try {
-      final id = rust_canonical.canonicalSettlePromptId(
-        eventType: type,
-        payloadJson: jsonEncode(payload),
-      );
-      if (id != null) {
-        return id.isNotEmpty && _prompts.remove(id) != null ? id : null;
-      }
-    } catch (_) {
-      _noteRustCanonicalFailure();
-    }
+    // Dart pure: endsWith + is String + map remove, no decision crosses.
     if (!type.endsWith('.settled')) return null;
     final id = payload['prompt_id'];
     return id is String && _prompts.remove(id) != null ? id : null;
@@ -634,30 +630,58 @@ class CanonicalWire {
   void noteEvent(String type, String? sessionId, Map<String, dynamic> payload) {
     if (sessionId != null) {
       try {
+        // Flag-only: equality and the confirmation token/payload stay
+        // Dart, guarded in the Dart original's short-circuit order; only
+        // flags and revision counts cross.
         final owner = _owner(sessionId, null);
-        final plan = rust_canonical.canonicalNoteEventPlan(
-          eventType: type,
-          sessionId: sessionId,
-          payloadJson: jsonEncode(payload),
-          currentRevision: _revisions[owner],
+        final revisionValue = payload['revision'];
+        final revisionIsInt = revisionValue is int;
+        final eventCode = !revisionIsInt
+            ? 0
+            : type == 'session.info'
+            ? 1
+            : type == 'session.updated'
+            ? 2
+            : 0;
+        final sameSession =
+            eventCode == 2 && (payload['session_id'] ?? sessionId) == sessionId;
+        final current = eventCode == 2 && sameSession
+            ? _revisions[owner]
+            : null;
+        final confirmOpModel =
+            eventCode == 2 && payload['operation'] == 'model';
+        final confirmStatus =
+            confirmOpModel && payload['status'] == 'confirmation_required';
+        final confirmIsString =
+            confirmStatus && payload['confirm'] is String;
+        final confirmPayloadIsMap =
+            confirmIsString && payload['payload'] is Map;
+        final code = rust_canonical.cnNoteEventCode(
+          hasSession: true,
+          revisionIsInt: revisionIsInt,
+          eventCode: eventCode,
+          sameSession: sameSession,
+          hasCurrent: current != null,
+          currentRevision: current ?? 0,
+          revision: revisionIsInt ? revisionValue : 0,
+          confirmOpModel: confirmOpModel,
+          confirmStatus: confirmStatus,
+          confirmIsString: confirmIsString,
+          confirmPayloadIsMap: confirmPayloadIsMap,
         );
-        if (plan != null) {
-          final row = Map<String, dynamic>.from(jsonDecode(plan) as Map);
-          final revision = row['revision'];
-          if (revision is int) {
+        if (const {0, 1, 3, 4, 7}.contains(code) &&
+            (code & 1 == 0 || revisionIsInt) &&
+            (code & 4 == 0 || confirmPayloadIsMap)) {
+          if (code & 1 != 0) {
+            final revision = revisionValue as int;
             _revisions[owner] = revision;
-            if (row['retire'] == true) _retireSuperseded(owner, revision);
+            if (code & 2 != 0) _retireSuperseded(owner, revision);
           }
-          final confirmationPayload = row['confirmation_payload'];
-          final confirmationToken = row['confirmation_token'];
-          if (confirmationPayload is Map && confirmationToken is String) {
+          if (code & 4 != 0) {
             _modelConfirmations[_confirmationKey(
               owner,
-              Map<String, dynamic>.from(confirmationPayload),
-            )] = (
-              token: confirmationToken,
-              sent: false,
-            );
+              Map<String, dynamic>.from(payload['payload'] as Map),
+            )] = (token: payload['confirm'] as String, sent: false);
           }
           return;
         }
@@ -1332,18 +1356,29 @@ class CanonicalWire {
       request.params['profile'],
     );
     try {
-      final plan = rust_canonical.canonicalFailurePlan(
-        operation: request.operation,
-        errorJson: jsonEncode(error),
-        currentRevision: _revisions[owner],
+      // Flag-only: operation/reason text and the error payload stay
+      // Dart, guarded in the Dart original's short-circuit order.
+      final hasOperation = request.operation != null;
+      final data = hasOperation ? error['data'] : null;
+      final reasonIsString = data is Map && data['reason'] is String;
+      final revisionValue = reasonIsString ? data['revision'] : null;
+      final revisionIsInt = revisionValue is int;
+      final current = revisionIsInt ? _revisions[owner] : null;
+      final code = rust_canonical.cnFailureCode(
+        hasOperation: hasOperation,
+        reasonIsString: reasonIsString,
+        revisionIsInt: revisionIsInt,
+        hasCurrent: current != null,
+        currentRevision: current ?? 0,
+        revision: revisionIsInt ? revisionValue : 0,
       );
-      if (plan != null) {
-        final row = Map<String, dynamic>.from(jsonDecode(plan) as Map);
-        if (row['apply'] != true) return;
+      if (code == 0 && !reasonIsString) return;
+      if ((code == 1 || code == 2) &&
+          reasonIsString &&
+          (code == 1 || revisionIsInt)) {
         _settleConfirmation(request.params);
         _forget(request.params);
-        final revision = row['revision'];
-        if (revision is int) _revisions[owner] = revision;
+        if (code == 2) _revisions[owner] = revisionValue as int;
         return;
       }
     } catch (_) {

@@ -269,47 +269,52 @@ pub fn canonical_retire_superseded_keys(
     Some(Value::Array(out).to_string())
 }
 
-/// Dart `noteEvent` plan (CanonicalWireCore shadow slice): which revision
-/// to store, whether to retire superseded mutations, and any model
-/// confirmation to retain. Dart applies the plan to its maps; None means
-/// Dart runs the original. Output JSON keys: revision, retire,
-/// confirmation_payload, confirmation_token.
+/// Dart `noteEvent` decision, flag-only: event/session/operation/status
+/// equality and the confirmation token/payload stay Dart (guarded in Dart
+/// short-circuit order); only flags and revision counts cross. Bitmask:
+/// bit0 store revision, bit1 retire superseded, bit2 retain confirmation.
+/// -1 decline (impossible guarded combination); valid codes {0,1,3,4,7}.
 #[flutter_rust_bridge::frb(sync)]
-pub fn canonical_note_event_plan(
-    event_type: String,
-    session_id: Option<String>,
-    payload_json: String,
-    current_revision: Option<i32>,
-) -> Option<String> {
-    let payload: Value = serde_json::from_str(&payload_json).ok()?;
-    let payload = payload.as_object()?;
-    let mut out = Map::new();
-    out.insert("revision".into(), Value::Null);
-    out.insert("retire".into(), Value::Bool(false));
-    out.insert("confirmation_payload".into(), Value::Null);
-    out.insert("confirmation_token".into(), Value::Null);
-    let (Some(session_id), Some(revision)) = (session_id, payload.get("revision").and_then(Value::as_i64)) else {
-        return Some(Value::Object(out).to_string());
-    };
-    if event_type == "session.info" {
-        out.insert("revision".into(), Value::from(revision));
-    } else if event_type == "session.updated" {
-        let announced = payload.get("session_id").filter(|v| !v.is_null());
-        let same = announced.is_none_or(|v| v.as_str() == Some(session_id.as_str()));
-        if same && revision > i64::from(current_revision.unwrap_or(-1)) {
-            out.insert("revision".into(), Value::from(revision));
-            out.insert("retire".into(), Value::Bool(true));
-        }
-        if payload.get("operation").and_then(Value::as_str) == Some("model")
-            && payload.get("status").and_then(Value::as_str) == Some("confirmation_required")
-            && payload.get("confirm").and_then(Value::as_str).is_some()
-            && payload.get("payload").is_some_and(Value::is_object)
-        {
-            out.insert("confirmation_payload".into(), payload["payload"].clone());
-            out.insert("confirmation_token".into(), payload["confirm"].clone());
-        }
+#[allow(clippy::too_many_arguments)]
+pub fn cn_note_event_code(
+    has_session: bool,
+    revision_is_int: bool,
+    event_code: i32,
+    same_session: bool,
+    has_current: bool,
+    current_revision: i64,
+    revision: i64,
+    confirm_op_model: bool,
+    confirm_status: bool,
+    confirm_is_string: bool,
+    confirm_payload_is_map: bool,
+) -> i32 {
+    if !(0..=2).contains(&event_code)
+        || (revision_is_int && !has_session)
+        || (event_code != 0 && !(has_session && revision_is_int))
+        || (same_session && event_code != 2)
+        || (has_current && !(event_code == 2 && same_session))
+        || (!has_current && current_revision != 0)
+        || (!revision_is_int && revision != 0)
+        || (confirm_op_model && event_code != 2)
+        || (confirm_status && !confirm_op_model)
+        || (confirm_is_string && !confirm_status)
+        || (confirm_payload_is_map && !confirm_is_string)
+    {
+        return -1;
     }
-    Some(Value::Object(out).to_string())
+    if event_code == 1 {
+        return 1;
+    }
+    if event_code != 2 {
+        return 0;
+    }
+    let current = if has_current { current_revision } else { -1 };
+    let mut code = if same_session && revision > current { 3 } else { 0 };
+    if confirm_payload_is_map {
+        code |= 4;
+    }
+    code
 }
 
 /// Dart `_adoptSnapshotPrompts` validity plan: the prompts to record, as a
@@ -348,57 +353,29 @@ pub fn canonical_snapshot_prompts_plan(value_json: String) -> Option<String> {
     Some(Value::Array(out).to_string())
 }
 
-/// Dart `adoptPromptEvent` validity plan: JSON id/kind/generation, or the
-/// string null when the event is not a canonical prompt.
+/// Dart `adoptPromptEvent` decision, flag-only: type equality and the
+/// prompt id/generation/payload stay Dart (guarded). -1 decline,
+/// 0 not a canonical prompt, 1 approval, 2 clarify.
 #[flutter_rust_bridge::frb(sync)]
-pub fn canonical_prompt_event_plan(
-    event_type: String,
-    session_id: Option<String>,
-    payload_json: String,
-    envelope_generation_json: String,
-) -> Option<String> {
-    let kind = match event_type.as_str() {
-        "approval.request" => "approval",
-        "clarify.request" => "clarify",
-        _ => return Some("null".into()),
-    };
-    let payload: Value = serde_json::from_str(&payload_json).ok()?;
-    let envelope: Value = serde_json::from_str(&envelope_generation_json).ok()?;
-    let generation = if envelope.is_null() {
-        payload.get("execution_generation").and_then(Value::as_i64)
+pub fn cn_prompt_event_code(
+    kind_code: i32,
+    has_session: bool,
+    id_is_string: bool,
+    generation_is_int: bool,
+) -> i32 {
+    if !(0..=2).contains(&kind_code)
+        || (kind_code == 0 && (has_session || id_is_string || generation_is_int))
+        || (!has_session && (id_is_string || generation_is_int))
+        || (!id_is_string && generation_is_int)
+    {
+        return -1;
+    }
+    if has_session && id_is_string && generation_is_int {
+        kind_code
     } else {
-        envelope.as_i64()
-    };
-    let id = payload.get("prompt_id").and_then(Value::as_str);
-    match (session_id, id, generation) {
-        (Some(_), Some(id), Some(generation)) => {
-            let mut row = Map::new();
-            row.insert("id".into(), Value::String(id.into()));
-            row.insert("kind".into(), Value::String(kind.into()));
-            row.insert("generation".into(), Value::from(generation));
-            Some(Value::Object(row).to_string())
-        }
-        _ => Some("null".into()),
+        0
     }
 }
-
-/// Dart `settlePromptEvent` id plan: the prompt id to remove, empty when
-/// the event settles nothing. Dart checks it actually holds the prompt.
-#[flutter_rust_bridge::frb(sync)]
-pub fn canonical_settle_prompt_id(event_type: String, payload_json: String) -> Option<String> {
-    if !event_type.ends_with(".settled") {
-        return Some(String::new());
-    }
-    let payload: Value = serde_json::from_str(&payload_json).ok()?;
-    Some(
-        payload
-            .get("prompt_id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string(),
-    )
-}
-
 
 /// Dart `_mutation` state plan (CanonicalWireCore slice): which retained
 /// mutations to prune (another control of the same owner), and whether the
@@ -508,35 +485,35 @@ pub fn canonical_prompt_response_plan(
     Some(Value::Object(out).to_string())
 }
 
-/// Dart `noteFailure` plan: whether the typed refusal settles the retained
-/// edit, and the revision to store (null keeps the current one). A missing
-/// operation or a transport error (no string reason) applies nothing.
+/// Dart `noteFailure` decision, flag-only: operation/reason text and the
+/// error payload stay Dart (guarded); only flags and revision counts
+/// cross. -1 decline, 0 noop, 1 apply, 2 apply + store revision.
 #[flutter_rust_bridge::frb(sync)]
-pub fn canonical_failure_plan(
-    operation: Option<String>,
-    error_json: String,
-    current_revision: Option<i32>,
-) -> Option<String> {
-    let error: Value = serde_json::from_str(&error_json).ok()?;
-    let mut out = Map::new();
-    out.insert("apply".into(), Value::Bool(false));
-    out.insert("revision".into(), Value::Null);
-    if operation.is_none() {
-        return Some(Value::Object(out).to_string());
+pub fn cn_failure_code(
+    has_operation: bool,
+    reason_is_string: bool,
+    revision_is_int: bool,
+    has_current: bool,
+    current_revision: i64,
+    revision: i64,
+) -> i32 {
+    if (reason_is_string && !has_operation)
+        || (revision_is_int && !reason_is_string)
+        || (has_current && !revision_is_int)
+        || (!has_current && current_revision != 0)
+        || (!revision_is_int && revision != 0)
+    {
+        return -1;
     }
-    let Some(data) = error.get("data").and_then(Value::as_object) else {
-        return Some(Value::Object(out).to_string());
-    };
-    if data.get("reason").and_then(Value::as_str).is_none() {
-        return Some(Value::Object(out).to_string());
+    if !reason_is_string {
+        return 0;
     }
-    out.insert("apply".into(), Value::Bool(true));
-    if let Some(revision) = data.get("revision").and_then(Value::as_i64) {
-        if revision > i64::from(current_revision.unwrap_or(-1)) {
-            out.insert("revision".into(), Value::from(revision));
-        }
+    let current = if has_current { current_revision } else { -1 };
+    if revision_is_int && revision > current {
+        2
+    } else {
+        1
     }
-    Some(Value::Object(out).to_string())
 }
 
 /// Dart `_botDelivery`: closed key set, author keyed by sender connection,
@@ -872,52 +849,40 @@ mod tests {
         assert_eq!(canonical_retire_superseded_keys("[]".into(), "o1".into(), 3), None);
     }
     #[test]
-    fn note_event_and_prompt_plans_match_dart() {
-        let plan = canonical_note_event_plan(
-            "session.updated".into(), Some("s1".into()),
-            r#"{"revision":5,"operation":"model","status":"confirmation_required","confirm":"tok","payload":{"model":"m"}}"#.into(),
-            Some(3),
-        ).unwrap();
-        assert_eq!(plan, r#"{"revision":5,"retire":true,"confirmation_payload":{"model":"m"},"confirmation_token":"tok"}"#);
-        // Backwards revision: no store, no retire.
-        let plan = canonical_note_event_plan(
-            "session.updated".into(), Some("s1".into()),
-            r#"{"revision":2}"#.into(), Some(3),
-        ).unwrap();
-        assert!(plan.contains(r#""revision":null"#));
-        // session.info always stores; missing revision is a noop.
-        let plan = canonical_note_event_plan(
-            "session.info".into(), Some("s1".into()), r#"{"revision":1}"#.into(), Some(9),
-        ).unwrap();
-        assert!(plan.contains(r#""revision":1"#));
-        let plan = canonical_note_event_plan(
-            "session.updated".into(), None, r#"{"revision":5}"#.into(), None,
-        ).unwrap();
-        assert!(plan.contains(r#""revision":null"#));
+    fn note_event_and_prompt_codes_match_dart() {
+        assert_eq!(cn_note_event_code(true, true, 2, true, true, 3, 5, true, true, true, true), 7);
+        assert_eq!(cn_note_event_code(true, true, 2, true, true, 3, 2, true, true, true, true), 4);
+        assert_eq!(cn_note_event_code(true, true, 2, false, false, 0, 5, true, true, true, true), 4);
+        assert_eq!(cn_note_event_code(true, true, 1, false, false, 0, 1, false, false, false, false), 1);
+        assert_eq!(cn_note_event_code(false, false, 0, false, false, 0, 0, false, false, false, false), 0);
+        assert_eq!(cn_note_event_code(true, false, 0, false, false, 0, 0, false, false, false, false), 0);
+        assert_eq!(cn_note_event_code(true, true, 0, false, false, 0, 5, false, false, false, false), 0);
+        assert_eq!(cn_note_event_code(true, true, 2, true, false, 0, 0, false, false, false, false), 3);
+        assert_eq!(cn_note_event_code(true, true, 2, true, false, 0, -1, false, false, false, false), 0);
+        assert_eq!(cn_note_event_code(true, true, 3, false, false, 0, 5, false, false, false, false), -1);
+        assert_eq!(cn_note_event_code(false, true, 0, false, false, 0, 5, false, false, false, false), -1);
+        assert_eq!(cn_note_event_code(true, false, 2, false, false, 0, 0, false, false, false, false), -1);
+        assert_eq!(cn_note_event_code(true, true, 1, true, false, 0, 5, false, false, false, false), -1);
+        assert_eq!(cn_note_event_code(true, true, 2, false, true, 3, 5, false, false, false, false), -1);
+        assert_eq!(cn_note_event_code(true, true, 2, true, false, 3, 5, false, false, false, false), -1);
+        assert_eq!(cn_note_event_code(true, true, 2, true, true, 3, 5, false, true, false, false), -1);
+        assert_eq!(cn_note_event_code(true, true, 2, true, true, 3, 5, true, true, false, true), -1);
         let rows = canonical_snapshot_prompts_plan(
             r#"{"session_id":"s1","execution_generation":7,"prompts":[{"kind":"approval","prompt_id":"p1"},{"kind":"other","prompt_id":"p2"},{"kind":"clarify","prompt_id":"p3","execution_generation":8},{"kind":"clarify"}]}"#.into(),
         ).unwrap();
         assert!(rows.contains(r#""id":"p1","kind":"approval","generation":7"#));
         assert!(rows.contains(r#""id":"p3","kind":"clarify","generation":8"#));
         assert!(!rows.contains("p2"));
-        assert_eq!(
-            canonical_prompt_event_plan("approval.request".into(), Some("s1".into()),
-                r#"{"prompt_id":"p1","execution_generation":4}"#.into(), "null".into()).as_deref(),
-            Some(r#"{"id":"p1","kind":"approval","generation":4}"#)
-        );
-        assert_eq!(
-            canonical_prompt_event_plan("approval.request".into(), None,
-                r#"{"prompt_id":"p1","execution_generation":4}"#.into(), "null".into()).as_deref(),
-            Some("null")
-        );
-        assert_eq!(
-            canonical_settle_prompt_id("clarify.settled".into(), r#"{"prompt_id":"p9"}"#.into()).as_deref(),
-            Some("p9")
-        );
-        assert_eq!(
-            canonical_settle_prompt_id("clarify.request".into(), r#"{"prompt_id":"p9"}"#.into()).as_deref(),
-            Some("")
-        );
+        assert_eq!(cn_prompt_event_code(1, true, true, true), 1);
+        assert_eq!(cn_prompt_event_code(2, true, true, true), 2);
+        assert_eq!(cn_prompt_event_code(0, false, false, false), 0);
+        assert_eq!(cn_prompt_event_code(1, false, false, false), 0);
+        assert_eq!(cn_prompt_event_code(1, true, false, false), 0);
+        assert_eq!(cn_prompt_event_code(1, true, true, false), 0);
+        assert_eq!(cn_prompt_event_code(3, true, true, true), -1);
+        assert_eq!(cn_prompt_event_code(0, true, false, false), -1);
+        assert_eq!(cn_prompt_event_code(1, false, true, false), -1);
+        assert_eq!(cn_prompt_event_code(1, true, false, true), -1);
     }
 
     #[test]
@@ -940,12 +905,16 @@ mod tests {
         assert_eq!(canonical_prompt_response_plan(prompts.into(), true, r#""p1""#.into(), "null".into(), "{}".into()).as_deref(), Some(r#"{"id":null}"#));
         assert_eq!(canonical_prompt_response_plan(prompts.into(), true, r#""nope""#.into(), "null".into(), gens.into()).as_deref(), Some(r#"{"id":null}"#));
 
-        let plan = canonical_failure_plan(Some("model".into()), r#"{"data":{"reason":"revision_conflict","revision":9}}"#.into(), Some(3)).unwrap();
-        assert_eq!(plan, r#"{"apply":true,"revision":9}"#);
-        let plan = canonical_failure_plan(Some("model".into()), r#"{"data":{}}"#.into(), Some(3)).unwrap();
-        assert_eq!(plan, r#"{"apply":false,"revision":null}"#);
-        let plan = canonical_failure_plan(None, r#"{"data":{"reason":"x","revision":9}}"#.into(), None).unwrap();
-        assert_eq!(plan, r#"{"apply":false,"revision":null}"#);
+        assert_eq!(cn_failure_code(true, true, true, true, 3, 9), 2);
+        assert_eq!(cn_failure_code(true, true, false, false, 0, 0), 1);
+        assert_eq!(cn_failure_code(false, false, false, false, 0, 0), 0);
+        assert_eq!(cn_failure_code(true, true, true, true, 3, 3), 1);
+        assert_eq!(cn_failure_code(true, true, true, false, 0, 0), 2);
+        assert_eq!(cn_failure_code(true, true, true, false, 0, -1), 1);
+        assert_eq!(cn_failure_code(false, true, false, false, 0, 0), -1);
+        assert_eq!(cn_failure_code(true, false, true, false, 0, 9), -1);
+        assert_eq!(cn_failure_code(true, true, false, true, 3, 0), -1);
+        assert_eq!(cn_failure_code(true, true, true, false, 3, 9), -1);
 
         let shaped = canonical_bot_delivery(r#"{"message":"hi","from_profile":"prof","from_handle":"@bot1","from_connection":"conn1"}"#.into()).unwrap();
         assert_eq!(shaped, r#"{"message":"hi","author":{"id":"bot:conn1/prof","name":"bot1","is_bot":true}}"#);

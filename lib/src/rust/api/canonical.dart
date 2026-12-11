@@ -103,21 +103,35 @@ String? canonicalRetireSupersededKeys({
   revision: revision,
 );
 
-/// Dart `noteEvent` plan (CanonicalWireCore shadow slice): which revision
-/// to store, whether to retire superseded mutations, and any model
-/// confirmation to retain. Dart applies the plan to its maps; None means
-/// Dart runs the original. Output JSON keys: revision, retire,
-/// confirmation_payload, confirmation_token.
-String? canonicalNoteEventPlan({
-  required String eventType,
-  String? sessionId,
-  required String payloadJson,
-  int? currentRevision,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalNoteEventPlan(
-  eventType: eventType,
-  sessionId: sessionId,
-  payloadJson: payloadJson,
+/// Dart `noteEvent` decision, flag-only: event/session/operation/status
+/// equality and the confirmation token/payload stay Dart (guarded in Dart
+/// short-circuit order); only flags and revision counts cross. Bitmask:
+/// bit0 store revision, bit1 retire superseded, bit2 retain confirmation.
+/// -1 decline (impossible guarded combination); valid codes {0,1,3,4,7}.
+int cnNoteEventCode({
+  required bool hasSession,
+  required bool revisionIsInt,
+  required int eventCode,
+  required bool sameSession,
+  required bool hasCurrent,
+  required PlatformInt64 currentRevision,
+  required PlatformInt64 revision,
+  required bool confirmOpModel,
+  required bool confirmStatus,
+  required bool confirmIsString,
+  required bool confirmPayloadIsMap,
+}) => RustLib.instance.api.crateApiCanonicalCnNoteEventCode(
+  hasSession: hasSession,
+  revisionIsInt: revisionIsInt,
+  eventCode: eventCode,
+  sameSession: sameSession,
+  hasCurrent: hasCurrent,
   currentRevision: currentRevision,
+  revision: revision,
+  confirmOpModel: confirmOpModel,
+  confirmStatus: confirmStatus,
+  confirmIsString: confirmIsString,
+  confirmPayloadIsMap: confirmPayloadIsMap,
 );
 
 /// Dart `_adoptSnapshotPrompts` validity plan: the prompts to record, as a
@@ -127,28 +141,19 @@ String? canonicalSnapshotPromptsPlan({required String valueJson}) => RustLib
     .api
     .crateApiCanonicalCanonicalSnapshotPromptsPlan(valueJson: valueJson);
 
-/// Dart `adoptPromptEvent` validity plan: JSON id/kind/generation, or the
-/// string null when the event is not a canonical prompt.
-String? canonicalPromptEventPlan({
-  required String eventType,
-  String? sessionId,
-  required String payloadJson,
-  required String envelopeGenerationJson,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalPromptEventPlan(
-  eventType: eventType,
-  sessionId: sessionId,
-  payloadJson: payloadJson,
-  envelopeGenerationJson: envelopeGenerationJson,
-);
-
-/// Dart `settlePromptEvent` id plan: the prompt id to remove, empty when
-/// the event settles nothing. Dart checks it actually holds the prompt.
-String? canonicalSettlePromptId({
-  required String eventType,
-  required String payloadJson,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalSettlePromptId(
-  eventType: eventType,
-  payloadJson: payloadJson,
+/// Dart `adoptPromptEvent` decision, flag-only: type equality and the
+/// prompt id/generation/payload stay Dart (guarded). -1 decline,
+/// 0 not a canonical prompt, 1 approval, 2 clarify.
+int cnPromptEventCode({
+  required int kindCode,
+  required bool hasSession,
+  required bool idIsString,
+  required bool generationIsInt,
+}) => RustLib.instance.api.crateApiCanonicalCnPromptEventCode(
+  kindCode: kindCode,
+  hasSession: hasSession,
+  idIsString: idIsString,
+  generationIsInt: generationIsInt,
 );
 
 /// Dart `_mutation` state plan (CanonicalWireCore slice): which retained
@@ -190,17 +195,23 @@ String? canonicalPromptResponsePlan({
   generationsJson: generationsJson,
 );
 
-/// Dart `noteFailure` plan: whether the typed refusal settles the retained
-/// edit, and the revision to store (null keeps the current one). A missing
-/// operation or a transport error (no string reason) applies nothing.
-String? canonicalFailurePlan({
-  String? operation,
-  required String errorJson,
-  int? currentRevision,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalFailurePlan(
-  operation: operation,
-  errorJson: errorJson,
+/// Dart `noteFailure` decision, flag-only: operation/reason text and the
+/// error payload stay Dart (guarded); only flags and revision counts
+/// cross. -1 decline, 0 noop, 1 apply, 2 apply + store revision.
+int cnFailureCode({
+  required bool hasOperation,
+  required bool reasonIsString,
+  required bool revisionIsInt,
+  required bool hasCurrent,
+  required PlatformInt64 currentRevision,
+  required PlatformInt64 revision,
+}) => RustLib.instance.api.crateApiCanonicalCnFailureCode(
+  hasOperation: hasOperation,
+  reasonIsString: reasonIsString,
+  revisionIsInt: revisionIsInt,
+  hasCurrent: hasCurrent,
   currentRevision: currentRevision,
+  revision: revision,
 );
 
 /// Dart `_botDelivery`: closed key set, author keyed by sender connection,
