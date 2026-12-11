@@ -259,3 +259,299 @@ PlatformInt64 wsSubmitRetryCode({
   deepRejected: deepRejected,
   submissionRejected: submissionRejected,
 );
+
+/// Phase 0 server-request respond/fail entry: mask bit0 call inner,
+/// bit1 settle+return true. Phase 1 deliver entry: mask bit0 prompt
+/// respond kind, bit1 preview path, bit2 handlers/listener path.
+PlatformInt64 ws2DeliverEntry({
+  required PlatformInt64 phase,
+  required bool settled,
+  required bool innerOk,
+  required bool isPrompt,
+  required bool isPreview,
+}) => RustLib.instance.api.crateApiWsWs2DeliverEntry(
+  phase: phase,
+  settled: settled,
+  innerOk: innerOk,
+  isPrompt: isPrompt,
+  isPreview: isPreview,
+);
+
+/// 0 respond answer, 1 fail -32601 (no preview), 2 fail -32603.
+PlatformInt64 ws2PreviewOutcome({
+  required bool threw,
+  required bool hasAnswer,
+}) => RustLib.instance.api.crateApiWsWs2PreviewOutcome(
+  threw: threw,
+  hasAnswer: hasAnswer,
+);
+
+/// 0 handler took it, 1 fail -32601 return false, 2 return true,
+/// 3 fail -32603 return false. Listener flags guarded.
+PlatformInt64 ws2DeliverFallback({
+  required bool handlerTook,
+  required bool listenerPresent,
+  required bool listenerTook,
+  required bool listenerThrew,
+}) => RustLib.instance.api.crateApiWsWs2DeliverFallback(
+  handlerTook: handlerTook,
+  listenerPresent: listenerPresent,
+  listenerTook: listenerTook,
+  listenerThrew: listenerThrew,
+);
+
+/// Canonical answer pick. Approval: 0 deny (empty/non-string
+/// choice), 1 choice. Clarify: 0 empty answer, 1 result answer,
+/// 2 answers[id], 3 first answers value. Guarded flags.
+PlatformInt64 ws2CanonicalAnswer({
+  required bool isApproval,
+  required bool choiceOk,
+  required bool hasAnswer,
+  required bool answersIsMap,
+  required bool answersHasId,
+  required bool answersEmpty,
+}) => RustLib.instance.api.crateApiWsWs2CanonicalAnswer(
+  isApproval: isApproval,
+  choiceOk: choiceOk,
+  hasAnswer: hasAnswer,
+  answersIsMap: answersIsMap,
+  answersHasId: answersHasId,
+  answersEmpty: answersEmpty,
+);
+
+/// Mask bit0 deliver row, bit1 params map present. Guarded flags.
+PlatformInt64 ws2OpenRequestRow({
+  required bool isMap,
+  required bool idIsString,
+  required bool methodIsString,
+  required bool paramsIsMap,
+}) => RustLib.instance.api.crateApiWsWs2OpenRequestRow(
+  isMap: isMap,
+  idIsString: idIsString,
+  methodIsString: methodIsString,
+  paramsIsMap: paramsIsMap,
+);
+
+/// 0 dispatch to listeners, 1 prompt delivered (return), 2 settled
+/// (dispatch + cancel), 3 prompt failed then settled check applies
+/// is folded into 0/2 by the settled flag. Guarded flags.
+PlatformInt64 ws2DispatchEvent({
+  required bool sessionAuthority,
+  required bool hasListener,
+  required bool promptPresent,
+  required bool deliverOk,
+  required bool settledPresent,
+}) => RustLib.instance.api.crateApiWsWs2DispatchEvent(
+  sessionAuthority: sessionAuthority,
+  hasListener: hasListener,
+  promptPresent: promptPresent,
+  deliverOk: deliverOk,
+  settledPresent: settledPresent,
+);
+
+/// 0 not a prompt event, 1 held already (true, no deliver),
+/// 2 deliver replayed prompt, 3 settled cancel. Guarded flags.
+PlatformInt64 ws2ReplayPrompt({
+  required bool sessionAuthority,
+  required bool hasListener,
+  required bool isPromptType,
+  required bool holdsPrompt,
+  required bool promptPresent,
+  required bool settledPresent,
+}) => RustLib.instance.api.crateApiWsWs2ReplayPrompt(
+  sessionAuthority: sessionAuthority,
+  hasListener: hasListener,
+  isPromptType: isPromptType,
+  holdsPrompt: holdsPrompt,
+  promptPresent: promptPresent,
+  settledPresent: settledPresent,
+);
+
+/// 0 no session listeners, 1 dispatch to session listeners.
+PlatformInt64 ws2ListenersGate({
+  required bool sessionPresent,
+  required bool sessionEmpty,
+  required bool listenersPresent,
+}) => RustLib.instance.api.crateApiWsWs2ListenersGate(
+  sessionPresent: sessionPresent,
+  sessionEmpty: sessionEmpty,
+  listenersPresent: listenersPresent,
+);
+
+/// Mask bit0 proceed with close, bit1 complete ready error,
+/// bit2 notify onConnectionClosed/Changed. Dart increments the
+/// generation itself before any callback, whatever the mask.
+PlatformInt64 ws2ClosedMask({
+  required bool generationCurrent,
+  required bool wasConnected,
+  required bool readyIncomplete,
+}) => RustLib.instance.api.crateApiWsWs2ClosedMask(
+  generationCurrent: generationCurrent,
+  wasConnected: wasConnected,
+  readyIncomplete: readyIncomplete,
+);
+
+/// Mask bit0 note binding, bit1 stored id in ids, bit2 expected id
+/// in ids. Guarded flags.
+PlatformInt64 ws2BindingEntry({
+  required bool resultIsMap,
+  required bool runtimeOk,
+  required bool storedIsString,
+  required bool expectedIsString,
+}) => RustLib.instance.api.crateApiWsWs2BindingEntry(
+  resultIsMap: resultIsMap,
+  runtimeOk: runtimeOk,
+  storedIsString: storedIsString,
+  expectedIsString: expectedIsString,
+);
+
+/// 0 binding ok, 1 remove stored/expected and return. Guarded
+/// mismatch/type flags in HEAD order; stored gate checked first
+/// by the caller (stored_ok false returns before this plan).
+PlatformInt64 ws2BindingMismatch({
+  required bool infoIdMismatch,
+  required bool profileMismatch,
+  required bool expectedMismatch,
+  required bool profileBadType,
+  required bool cwdBadType,
+  required bool backendBadType,
+}) => RustLib.instance.api.crateApiWsWs2BindingMismatch(
+  infoIdMismatch: infoIdMismatch,
+  profileMismatch: profileMismatch,
+  expectedMismatch: expectedMismatch,
+  profileBadType: profileBadType,
+  cwdBadType: cwdBadType,
+  backendBadType: backendBadType,
+);
+
+/// 0 keep old binding, 1 replace binding.
+PlatformInt64 ws2BindingReplace({
+  required bool hasOld,
+  required bool runtimeDiff,
+  required bool profileDiff,
+  required bool cwdDiff,
+  required bool backendDiff,
+}) => RustLib.instance.api.crateApiWsWs2BindingReplace(
+  hasOld: hasOld,
+  runtimeDiff: runtimeDiff,
+  profileDiff: profileDiff,
+  cwdDiff: cwdDiff,
+  backendDiff: backendDiff,
+);
+
+/// One receipt id step: mask bit0 ordered stays, bit1 record
+/// request id. prev -1 (absent) is valid; decline request < 0 or
+/// prev < -1.
+PlatformInt64 ws2ReceiptStep({
+  required PlatformInt64 prevRequest,
+  required PlatformInt64 requestId,
+}) => RustLib.instance.api.crateApiWsWs2ReceiptStep(
+  prevRequest: prevRequest,
+  requestId: requestId,
+);
+
+/// 0 return false (guidance empty / rejected), 1 return true,
+/// 2 throw error, 3 throw invalid ack. Rejected is checked
+/// before the queued shape.
+PlatformInt64 ws2SteerAck({
+  required bool guidanceEmpty,
+  required bool hasError,
+  required bool resultIsMap,
+  required bool statusRejected,
+  required bool statusQueued,
+  required bool textMatches,
+}) => RustLib.instance.api.crateApiWsWs2SteerAck(
+  guidanceEmpty: guidanceEmpty,
+  hasError: hasError,
+  resultIsMap: resultIsMap,
+  statusRejected: statusRejected,
+  statusQueued: statusQueued,
+  textMatches: textMatches,
+);
+
+/// Mask bit0 include question_id, bit1 lock method, bit2 result
+/// map; codes 4 throw requestId, 5 throw lock needs questionId,
+/// 6 throw error. Guarded flags.
+PlatformInt64 ws2ClarifyPlan({
+  required bool requestEmpty,
+  required bool hasQuestionId,
+  required bool lockAnswer,
+  required bool hasError,
+  required bool resultIsMap,
+}) => RustLib.instance.api.crateApiWsWs2ClarifyPlan(
+  requestEmpty: requestEmpty,
+  hasQuestionId: hasQuestionId,
+  lockAnswer: lockAnswer,
+  hasError: hasError,
+  resultIsMap: resultIsMap,
+);
+
+/// 0 ok, 1 throw requestId, 2 throw error.
+PlatformInt64 ws2SensitiveGate({
+  required bool requestEmpty,
+  required bool hasError,
+}) => RustLib.instance.api.crateApiWsWs2SensitiveGate(
+  requestEmpty: requestEmpty,
+  hasError: hasError,
+);
+
+/// 0 ok, 1 throw error, 2 throw no payload, 3 throw no runtime id.
+/// The runtime id cast stays Dart; flags are is-checks first.
+PlatformInt64 ws2ResumeGate({
+  required bool hasError,
+  required bool payloadIsMap,
+  required bool runtimePresent,
+  required bool runtimeEmpty,
+}) => RustLib.instance.api.crateApiWsWs2ResumeGate(
+  hasError: hasError,
+  payloadIsMap: payloadIsMap,
+  runtimePresent: runtimePresent,
+  runtimeEmpty: runtimeEmpty,
+);
+
+/// Mask bit0 include model, bit1 include cwd, bit2 empty history
+/// (message_count int 0 AND messages empty list), bit3 throw.
+PlatformInt64 ws2CreateMask({
+  required bool hasModel,
+  required bool cwdOk,
+  required bool hasError,
+  required bool payloadIsMap,
+  required bool idsOk,
+  required bool countIsIntZero,
+  required bool messagesIsList,
+  required bool messagesEmpty,
+}) => RustLib.instance.api.crateApiWsWs2CreateMask(
+  hasModel: hasModel,
+  cwdOk: cwdOk,
+  hasError: hasError,
+  payloadIsMap: payloadIsMap,
+  idsOk: idsOk,
+  countIsIntZero: countIsIntZero,
+  messagesIsList: messagesIsList,
+  messagesEmpty: messagesEmpty,
+);
+
+/// 0 ok, 1 throw error, 2 throw not attached, 3 throw no ref.
+/// Mask bit2 atlas map present on ok.
+PlatformInt64 ws2AttachGate({
+  required bool hasError,
+  required bool resultOk,
+  required bool refEmpty,
+  required bool atlasIsMap,
+}) => RustLib.instance.api.crateApiWsWs2AttachGate(
+  hasError: hasError,
+  resultOk: resultOk,
+  refEmpty: refEmpty,
+  atlasIsMap: atlasIsMap,
+);
+
+/// 0 ok, 1 throw error, 2 throw confirm required.
+PlatformInt64 ws2ModelConfirm({
+  required bool hasError,
+  required bool payloadIsMap,
+  required bool confirmRequired,
+}) => RustLib.instance.api.crateApiWsWs2ModelConfirm(
+  hasError: hasError,
+  payloadIsMap: payloadIsMap,
+  confirmRequired: confirmRequired,
+);

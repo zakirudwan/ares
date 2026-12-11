@@ -1131,6 +1131,234 @@ pub fn ng_hold_reconcile_code(
     }
 }
 
+// ---- ng2_: normal_gateway_application_session.dart plans ----
+// Flag/code/count only; ids, content and secrets stay Dart.
+macro_rules! plan {
+    ($(#[$m:meta])* $name:ident($($arg:ident: $ty:ty),*) $body:block) => {
+        $(#[$m])*
+        #[flutter_rust_bridge::frb(sync)]
+        #[allow(clippy::too_many_arguments)]
+        pub fn $name($($arg: $ty),*) -> i64 $body
+    };
+}
+plan!(
+    /// Phase 0 entry (0 return, 1 notify), phase 1 listener step
+    /// (0 stop, 1 skip listener, 2 call listener), phase 2 final is
+    /// ng2_notify_final. Guarded flags.
+    ng2_notify_gate(phase: i64, closed: bool, redirected: bool, current: bool, revision_matches: bool, listener_same: bool) {
+        match phase {
+            0 => {
+                if current || revision_matches || listener_same { return -1; }
+                i64::from(!closed && !redirected)
+            }
+            1 => {
+                if closed || redirected { return -1; }
+                if listener_same && !(current && revision_matches) { return -1; }
+                if !(current && revision_matches) { 0 }
+                else if listener_same { 2 } else { 1 }
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// 0 skip onActivityChanged, 1 call it.
+    ng2_notify_final(current: bool, revision_matches: bool) {
+        i64::from(current && revision_matches)
+    }
+);
+plan!(
+    /// Phase 0..=7 (idle..failed), decline outside. Returns activity
+    /// state code: 0 none, 1 submitted, 2 running, 3 needsInput,
+    /// 4 reconciling, 5 unknown, 6 completed, 7 failed. needsInput
+    /// only for an active phase with pending input.
+    ng2_activity_state(phase: i64, pending_input: bool) {
+        if !(0..=7).contains(&phase) { return -1; }
+        let base = match phase { 0 | 1 => 0, 2 => 1, 3 => 2, 4 => 4, 5 => 5, 6 => 6, _ => 7 };
+        if pending_input && matches!(phase, 2..=4) { 3 } else { base }
+    }
+);
+plan!(
+    /// 0 changed, 1 unchanged activity record.
+    ng2_activity_unchanged(has_previous: bool, turn_equal: bool, local_equal: bool, stored_equal: bool, lineage_equal: bool, state_equal: bool) {
+        if (turn_equal || local_equal || stored_equal || lineage_equal || state_equal) && !has_previous { return -1; }
+        i64::from(has_previous && turn_equal && local_equal && stored_equal && lineage_equal && state_equal)
+    }
+);
+plan!(
+    /// Mask bit0 heartbeat due, bit1 return early (unchanged without
+    /// heartbeat), bit2 retry activity on that early return. Negative
+    /// elapsed counts as 0.
+    ng2_activity_heartbeat(unchanged: bool, active: bool, meaningful: bool, elapsed_ms: i64, interval_ms: i64) {
+        if interval_ms < 0 { return -1; }
+        let elapsed = elapsed_ms.max(0);
+        let heartbeat = unchanged && active && meaningful && elapsed >= interval_ms;
+        let early = unchanged && !heartbeat;
+        i64::from(heartbeat) | (i64::from(early) << 1) | (i64::from(early && meaningful) << 2)
+    }
+);
+plan!(
+    /// 0 explicit updatedAt, 1 previous updatedAt, 2 now.
+    ng2_activity_updated_pick(has_explicit: bool, unchanged: bool, heartbeat: bool) {
+        if heartbeat && !unchanged { return -1; }
+        if has_explicit { 0 } else if unchanged && !heartbeat { 1 } else { 2 }
+    }
+);
+plan!(
+    /// 0 delegate to root, 1 return false, 2 throw no steer support,
+    /// 3 proceed. Redirect first, then canSteer/empty, then send null.
+    ng2_steer_entry(redirected: bool, can_steer: bool, guidance_empty: bool, send_null: bool) {
+        if (can_steer || guidance_empty || send_null) && redirected { return -1; }
+        if send_null && (!can_steer || guidance_empty) { return -1; }
+        if redirected { 0 } else if !can_steer || guidance_empty { 1 }
+        else if send_null { 2 } else { 3 }
+    }
+);
+plan!(
+    /// Phase 0 pre-send (0 return false, 1 send), phase 1 accepted
+    /// (0 return false, 1 confirm check), phase 2 confirm (0 throw
+    /// unconfirmed, 1 insert guidance). Guarded flags.
+    ng2_steer_confirm(phase: i64, current: bool, active: bool, accepted: bool, settling: bool, terminal_generation: bool) {
+        match phase {
+            0 => {
+                if accepted || settling || terminal_generation { return -1; }
+                i64::from(current && active)
+            }
+            1 => {
+                if current || active || settling || terminal_generation { return -1; }
+                i64::from(accepted)
+            }
+            2 => {
+                if accepted { return -1; }
+                i64::from(current && active && !settling && !terminal_generation)
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// Insert index for guidance: assistant index, or len when -1.
+    /// Declines index < -1 or >= len, and negative len.
+    ng2_steer_insert(assistant_index: i64, len: i64) {
+        if len < 0 || assistant_index < -1 || assistant_index >= len { return -1; }
+        if assistant_index < 0 { len } else { assistant_index }
+    }
+);
+plan!(
+    /// 0 delegate to root, 1 return false, 2 interrupt via client
+    /// (null client yields false in Dart).
+    ng2_interrupt_gate(redirected: bool, active: bool, wire_emitted: bool, has_client: bool) {
+        if (active || wire_emitted || has_client) && redirected { return -1; }
+        if has_client && !(active && wire_emitted) { return -1; }
+        if redirected { 0 } else if active && wire_emitted { 2 } else { 1 }
+    }
+);
+plan!(
+    /// 0 repost parked, 1 return (not background), 2 return (already
+    /// notified), 3 post, 4 evict oldest then post. The add happens
+    /// in Dart before the cap check; length_after_add is post-add.
+    ng2_attention_entry(parked_present: bool, background: bool, already_notified: bool, length_after_add: i64) {
+        if length_after_add < 0 { return -1; }
+        if (background || already_notified) && parked_present { return -1; }
+        if already_notified && !background { return -1; }
+        if parked_present { 0 }
+        else if !background { 1 }
+        else if already_notified { 2 }
+        else if length_after_add > 256 { 4 } else { 3 }
+    }
+);
+plan!(
+    /// Mask bit0 approval kind (else input), bit1 onlyAlertOnce
+    /// (identity present), bit2 eventId is identity (else requestId).
+    ng2_attention_kind(is_approval: bool, has_identity: bool) {
+        i64::from(is_approval) | (i64::from(has_identity) << 1)
+            | (i64::from(has_identity) << 2)
+    }
+);
+plan!(
+    /// 0 return, else kind code 1 credits, 2 plugin, 3 backgroundDone.
+    /// Notification wins over notice. Guarded flags.
+    ng2_aux_notify_kind(background: bool, is_notification_type: bool, has_notification: bool, credits_prefix: bool, has_notice: bool, notice_background: bool) {
+        if (is_notification_type || has_notification || credits_prefix || has_notice || notice_background) && !background { return -1; }
+        if has_notification && !is_notification_type { return -1; }
+        if credits_prefix && !has_notification { return -1; }
+        if notice_background && !has_notice { return -1; }
+        if !background { 0 }
+        else if has_notification { if credits_prefix { 1 } else { 2 } }
+        else if has_notice { if notice_background { 3 } else { 2 } }
+        else { 0 }
+    }
+);
+plan!(
+    /// Phase 0 entry (0 keep, 1 check pairs), phase 1 pair step
+    /// (0 keep, 1 pair ok), phase 2 tail (0 keep, 1 clean). Rows
+    /// empty or odd keep the scaffolds. Guarded flags.
+    ng2_clean_empty_gate(phase: i64, completed: bool, floor_blocked: bool, has_presentation: bool, rows_len: i64, pair_ok: bool, fresh_ok: bool) {
+        match phase {
+            0 => {
+                if pair_ok || fresh_ok { return -1; }
+                if rows_len < 0 { return -1; }
+                i64::from(completed && !floor_blocked && !has_presentation
+                    && rows_len > 0 && rows_len % 2 == 0)
+            }
+            1 => {
+                if completed || floor_blocked || has_presentation || fresh_ok || rows_len != 0 { return -1; }
+                i64::from(pair_ok)
+            }
+            2 => {
+                if completed || floor_blocked || has_presentation || pair_ok || rows_len != 0 { return -1; }
+                i64::from(fresh_ok)
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// Mask bit0 reject for handoff, bit1 restore draft, bit2 retire
+    /// marker. Guarded flags.
+    ng2_handoff_mask(active: bool, listeners_empty: bool, draft_allowed: bool, has_draft: bool, has_handle: bool, has_marker: bool) {
+        if (listeners_empty || draft_allowed || has_draft || has_handle || has_marker) && !active { return -1; }
+        if has_handle && !(listeners_empty && draft_allowed && has_draft) { return -1; }
+        let restore = active && listeners_empty && draft_allowed && has_draft && has_handle;
+        i64::from(active) | (i64::from(restore) << 1)
+            | (i64::from(active && has_marker) << 2)
+    }
+);
+plan!(
+    /// Phase 0 attached (mask bit0 attached, bit1 superseded, bit2
+    /// current), phase 1 observe entry (0 delegate root, 1 return
+    /// false, 2 accept check). Guarded flags.
+    ng2_history_read(phase: i64, closed: bool, redirected: bool, local_equal: bool, binding_equal: bool, stored_matches: bool, generation_equal: bool, superseded: bool, active: bool) {
+        match phase {
+            0 => {
+                if active { return -1; }
+                let attached = !closed && !redirected && local_equal && binding_equal && stored_matches;
+                i64::from(attached) | (i64::from(superseded) << 1)
+                    | (i64::from(attached && generation_equal && !superseded) << 2)
+            }
+            1 => {
+                if local_equal || binding_equal || stored_matches || generation_equal || superseded { return -1; }
+                if redirected { 0 } else if closed || active { 1 } else { 2 }
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// 0 return, 1 accept+clean+notify. Guarded flags.
+    ng2_refresh_settled_gate(has_stored: bool, current: bool, active: bool, accepted: bool) {
+        if (current || active || accepted) && !has_stored { return -1; }
+        if accepted && !(current && !active) { return -1; }
+        i64::from(has_stored && current && !active && accepted)
+    }
+);
+plan!(
+    /// 0 no received presentation, 1 has received presentation.
+    ng2_has_received_presentation(runs_nonempty: bool, tools_nonempty: bool, subagent_presentation: bool, assistant_content: bool) {
+        i64::from(runs_nonempty || tools_nonempty || subagent_presentation || assistant_content)
+    }
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1516,3 +1744,88 @@ mod tests {
         }
     }
 }
+#[cfg(test)]
+mod tests_ng2 {
+    use super::*;
+    fn b(m: u32, i: u32) -> bool { m >> i & 1 == 1 }
+    #[test]
+    fn ng2_truth_tables() {
+        for phase in -1..9i64 { for pending in [false, true] {
+            let exp = if !(0..=7).contains(&phase) { -1 }
+                else if pending && matches!(phase, 2..=4) { 3 }
+                else { match phase { 0 | 1 => 0, 2 => 1, 3 => 2, 4 => 4, 5 => 5, 6 => 6, _ => 7 } };
+            assert_eq!(ng2_activity_state(phase, pending), exp);
+        } }
+        for m in 0..64u32 {
+            let v: Vec<bool> = (0..6).map(|i| b(m, i)).collect();
+            assert_eq!(ng2_activity_unchanged(v[0], v[1], v[2], v[3], v[4], v[5]),
+                if v[1..].iter().any(|x| *x) && !v[0] { -1 }
+                else { i64::from(v.iter().all(|x| *x)) }, "{m}");
+            assert_eq!(ng2_aux_notify_kind(v[0], v[1], v[2], v[3], v[4], v[5]),
+                if (v[1..].iter().any(|x| *x) && !v[0]) || (v[2] && !v[1])
+                    || (v[3] && !v[2]) || (v[5] && !v[4]) { -1 }
+                else if !v[0] { 0 }
+                else if v[2] { if v[3] { 1 } else { 2 } }
+                else if v[4] { if v[5] { 3 } else { 2 } } else { 0 }, "{m}");
+            assert_eq!(ng2_handoff_mask(v[0], v[1], v[2], v[3], v[4], v[5]),
+                if (v[1..].iter().any(|x| *x) && !v[0])
+                    || (v[4] && !(v[1] && v[2] && v[3])) { -1 }
+                else { i64::from(v[0])
+                    | (i64::from(v[0] && v[1] && v[2] && v[3] && v[4]) << 1)
+                    | (i64::from(v[0] && v[5]) << 2) }, "{m}");
+        }
+        for m in 0..16u32 {
+            let v: Vec<bool> = (0..4).map(|i| b(m, i)).collect();
+            assert_eq!(ng2_steer_entry(v[0], v[1], v[2], v[3]),
+                if ((v[1] || v[2] || v[3]) && v[0]) || (v[3] && (!v[1] || v[2])) { -1 }
+                else if v[0] { 0 } else if !v[1] || v[2] { 1 }
+                else if v[3] { 2 } else { 3 });
+            assert_eq!(ng2_interrupt_gate(v[0], v[1], v[2], v[3]),
+                if ((v[1] || v[2] || v[3]) && v[0]) || (v[3] && !(v[1] && v[2])) { -1 }
+                else if v[0] { 0 } else if v[1] && v[2] { 2 } else { 1 });
+            assert_eq!(ng2_refresh_settled_gate(v[0], v[1], v[2], v[3]),
+                if ((v[1] || v[2] || v[3]) && !v[0]) || (v[3] && !(v[1] && !v[2])) { -1 }
+                else { i64::from(v[0] && v[1] && !v[2] && v[3]) });
+            assert_eq!(ng2_has_received_presentation(v[0], v[1], v[2], v[3]),
+                i64::from(v.iter().any(|x| *x)));
+        }
+        for m in 0..8u32 {
+            let v: Vec<bool> = (0..3).map(|i| b(m, i)).collect();
+            for elapsed in [-5i64, 0, 9, 10, 11] {
+                let hb = v[0] && v[1] && v[2] && elapsed.max(0) >= 10;
+                let early = v[0] && !hb;
+                assert_eq!(ng2_activity_heartbeat(v[0], v[1], v[2], elapsed, 10),
+                    i64::from(hb) | (i64::from(early) << 1) | (i64::from(early && v[2]) << 2));
+            }
+            assert_eq!(ng2_activity_updated_pick(v[0], v[1], v[2]),
+                if v[2] && !v[1] { -1 } else if v[0] { 0 }
+                else if v[1] && !v[2] { 1 } else { 2 });
+            assert_eq!(ng2_notify_final(v[0], v[1]), i64::from(v[0] && v[1]));
+            assert_eq!(ng2_attention_kind(v[0], v[1]),
+                i64::from(v[0]) | (i64::from(v[1]) << 1) | (i64::from(v[1]) << 2));
+        }
+        for idx in -2..5i64 { for len in -1..5i64 {
+            assert_eq!(ng2_steer_insert(idx, len),
+                if len < 0 || idx < -1 || idx >= len { -1 }
+                else if idx < 0 { len } else { idx });
+        } }
+        for m in 0..8u32 { for len in [0i64, 256, 257] {
+            let v: Vec<bool> = (0..3).map(|i| b(m, i)).collect();
+            assert_eq!(ng2_attention_entry(v[0], v[1], v[2], len),
+                if ((v[1] || v[2]) && v[0]) || (v[2] && !v[1]) { -1 }
+                else if v[0] { 0 } else if !v[1] { 1 } else if v[2] { 2 }
+                else if len > 256 { 4 } else { 3 });
+        } }
+        assert_eq!(ng2_notify_gate(0, false, false, false, false, false), 1);
+        assert_eq!(ng2_notify_gate(1, false, false, true, true, false), 1);
+        assert_eq!(ng2_notify_gate(1, false, false, false, true, false), 0);
+        assert_eq!(ng2_steer_confirm(0, true, true, false, false, false), 1);
+        assert_eq!(ng2_steer_confirm(2, true, true, false, true, false), 0);
+        assert_eq!(ng2_clean_empty_gate(0, true, false, false, 3, false, false), 0);
+        assert_eq!(ng2_clean_empty_gate(0, true, false, false, 0, false, false), 0);
+        assert_eq!(ng2_clean_empty_gate(0, true, false, false, 2, false, false), 1);
+        assert_eq!(ng2_history_read(0, false, false, true, true, true, true, false, false), 5);
+        assert_eq!(ng2_history_read(1, false, true, false, false, false, false, false, false), 0);
+    }
+}
+

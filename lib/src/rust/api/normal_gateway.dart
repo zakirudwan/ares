@@ -792,3 +792,278 @@ PlatformInt64 ngHoldReconcileCode({
   terminalReceiptPresent: terminalReceiptPresent,
   settling: settling,
 );
+
+/// Phase 0 entry (0 return, 1 notify), phase 1 listener step
+/// (0 stop, 1 skip listener, 2 call listener), phase 2 final is
+/// ng2_notify_final. Guarded flags.
+PlatformInt64 ng2NotifyGate({
+  required PlatformInt64 phase,
+  required bool closed,
+  required bool redirected,
+  required bool current,
+  required bool revisionMatches,
+  required bool listenerSame,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2NotifyGate(
+  phase: phase,
+  closed: closed,
+  redirected: redirected,
+  current: current,
+  revisionMatches: revisionMatches,
+  listenerSame: listenerSame,
+);
+
+/// 0 skip onActivityChanged, 1 call it.
+PlatformInt64 ng2NotifyFinal({
+  required bool current,
+  required bool revisionMatches,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2NotifyFinal(
+  current: current,
+  revisionMatches: revisionMatches,
+);
+
+/// Phase 0..=7 (idle..failed), decline outside. Returns activity
+/// state code: 0 none, 1 submitted, 2 running, 3 needsInput,
+/// 4 reconciling, 5 unknown, 6 completed, 7 failed. needsInput
+/// only for an active phase with pending input.
+PlatformInt64 ng2ActivityState({
+  required PlatformInt64 phase,
+  required bool pendingInput,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2ActivityState(
+  phase: phase,
+  pendingInput: pendingInput,
+);
+
+/// 0 changed, 1 unchanged activity record.
+PlatformInt64 ng2ActivityUnchanged({
+  required bool hasPrevious,
+  required bool turnEqual,
+  required bool localEqual,
+  required bool storedEqual,
+  required bool lineageEqual,
+  required bool stateEqual,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2ActivityUnchanged(
+  hasPrevious: hasPrevious,
+  turnEqual: turnEqual,
+  localEqual: localEqual,
+  storedEqual: storedEqual,
+  lineageEqual: lineageEqual,
+  stateEqual: stateEqual,
+);
+
+/// Mask bit0 heartbeat due, bit1 return early (unchanged without
+/// heartbeat), bit2 retry activity on that early return. Negative
+/// elapsed counts as 0.
+PlatformInt64 ng2ActivityHeartbeat({
+  required bool unchanged,
+  required bool active,
+  required bool meaningful,
+  required PlatformInt64 elapsedMs,
+  required PlatformInt64 intervalMs,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2ActivityHeartbeat(
+  unchanged: unchanged,
+  active: active,
+  meaningful: meaningful,
+  elapsedMs: elapsedMs,
+  intervalMs: intervalMs,
+);
+
+/// 0 explicit updatedAt, 1 previous updatedAt, 2 now.
+PlatformInt64 ng2ActivityUpdatedPick({
+  required bool hasExplicit,
+  required bool unchanged,
+  required bool heartbeat,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2ActivityUpdatedPick(
+  hasExplicit: hasExplicit,
+  unchanged: unchanged,
+  heartbeat: heartbeat,
+);
+
+/// 0 delegate to root, 1 return false, 2 throw no steer support,
+/// 3 proceed. Redirect first, then canSteer/empty, then send null.
+PlatformInt64 ng2SteerEntry({
+  required bool redirected,
+  required bool canSteer,
+  required bool guidanceEmpty,
+  required bool sendNull,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2SteerEntry(
+  redirected: redirected,
+  canSteer: canSteer,
+  guidanceEmpty: guidanceEmpty,
+  sendNull: sendNull,
+);
+
+/// Phase 0 pre-send (0 return false, 1 send), phase 1 accepted
+/// (0 return false, 1 confirm check), phase 2 confirm (0 throw
+/// unconfirmed, 1 insert guidance). Guarded flags.
+PlatformInt64 ng2SteerConfirm({
+  required PlatformInt64 phase,
+  required bool current,
+  required bool active,
+  required bool accepted,
+  required bool settling,
+  required bool terminalGeneration,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2SteerConfirm(
+  phase: phase,
+  current: current,
+  active: active,
+  accepted: accepted,
+  settling: settling,
+  terminalGeneration: terminalGeneration,
+);
+
+/// Insert index for guidance: assistant index, or len when -1.
+/// Declines index < -1 or >= len, and negative len.
+PlatformInt64 ng2SteerInsert({
+  required PlatformInt64 assistantIndex,
+  required PlatformInt64 len,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2SteerInsert(
+  assistantIndex: assistantIndex,
+  len: len,
+);
+
+/// 0 delegate to root, 1 return false, 2 interrupt via client
+/// (null client yields false in Dart).
+PlatformInt64 ng2InterruptGate({
+  required bool redirected,
+  required bool active,
+  required bool wireEmitted,
+  required bool hasClient,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2InterruptGate(
+  redirected: redirected,
+  active: active,
+  wireEmitted: wireEmitted,
+  hasClient: hasClient,
+);
+
+/// 0 repost parked, 1 return (not background), 2 return (already
+/// notified), 3 post, 4 evict oldest then post. The add happens
+/// in Dart before the cap check; length_after_add is post-add.
+PlatformInt64 ng2AttentionEntry({
+  required bool parkedPresent,
+  required bool background,
+  required bool alreadyNotified,
+  required PlatformInt64 lengthAfterAdd,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2AttentionEntry(
+  parkedPresent: parkedPresent,
+  background: background,
+  alreadyNotified: alreadyNotified,
+  lengthAfterAdd: lengthAfterAdd,
+);
+
+/// Mask bit0 approval kind (else input), bit1 onlyAlertOnce
+/// (identity present), bit2 eventId is identity (else requestId).
+PlatformInt64 ng2AttentionKind({
+  required bool isApproval,
+  required bool hasIdentity,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2AttentionKind(
+  isApproval: isApproval,
+  hasIdentity: hasIdentity,
+);
+
+/// 0 return, else kind code 1 credits, 2 plugin, 3 backgroundDone.
+/// Notification wins over notice. Guarded flags.
+PlatformInt64 ng2AuxNotifyKind({
+  required bool background,
+  required bool isNotificationType,
+  required bool hasNotification,
+  required bool creditsPrefix,
+  required bool hasNotice,
+  required bool noticeBackground,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2AuxNotifyKind(
+  background: background,
+  isNotificationType: isNotificationType,
+  hasNotification: hasNotification,
+  creditsPrefix: creditsPrefix,
+  hasNotice: hasNotice,
+  noticeBackground: noticeBackground,
+);
+
+/// Phase 0 entry (0 keep, 1 check pairs), phase 1 pair step
+/// (0 keep, 1 pair ok), phase 2 tail (0 keep, 1 clean). Rows
+/// empty or odd keep the scaffolds. Guarded flags.
+PlatformInt64 ng2CleanEmptyGate({
+  required PlatformInt64 phase,
+  required bool completed,
+  required bool floorBlocked,
+  required bool hasPresentation,
+  required PlatformInt64 rowsLen,
+  required bool pairOk,
+  required bool freshOk,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2CleanEmptyGate(
+  phase: phase,
+  completed: completed,
+  floorBlocked: floorBlocked,
+  hasPresentation: hasPresentation,
+  rowsLen: rowsLen,
+  pairOk: pairOk,
+  freshOk: freshOk,
+);
+
+/// Mask bit0 reject for handoff, bit1 restore draft, bit2 retire
+/// marker. Guarded flags.
+PlatformInt64 ng2HandoffMask({
+  required bool active,
+  required bool listenersEmpty,
+  required bool draftAllowed,
+  required bool hasDraft,
+  required bool hasHandle,
+  required bool hasMarker,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2HandoffMask(
+  active: active,
+  listenersEmpty: listenersEmpty,
+  draftAllowed: draftAllowed,
+  hasDraft: hasDraft,
+  hasHandle: hasHandle,
+  hasMarker: hasMarker,
+);
+
+/// Phase 0 attached (mask bit0 attached, bit1 superseded, bit2
+/// current), phase 1 observe entry (0 delegate root, 1 return
+/// false, 2 accept check). Guarded flags.
+PlatformInt64 ng2HistoryRead({
+  required PlatformInt64 phase,
+  required bool closed,
+  required bool redirected,
+  required bool localEqual,
+  required bool bindingEqual,
+  required bool storedMatches,
+  required bool generationEqual,
+  required bool superseded,
+  required bool active,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2HistoryRead(
+  phase: phase,
+  closed: closed,
+  redirected: redirected,
+  localEqual: localEqual,
+  bindingEqual: bindingEqual,
+  storedMatches: storedMatches,
+  generationEqual: generationEqual,
+  superseded: superseded,
+  active: active,
+);
+
+/// 0 return, 1 accept+clean+notify. Guarded flags.
+PlatformInt64 ng2RefreshSettledGate({
+  required bool hasStored,
+  required bool current,
+  required bool active,
+  required bool accepted,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2RefreshSettledGate(
+  hasStored: hasStored,
+  current: current,
+  active: active,
+  accepted: accepted,
+);
+
+/// 0 no received presentation, 1 has received presentation.
+PlatformInt64 ng2HasReceivedPresentation({
+  required bool runsNonempty,
+  required bool toolsNonempty,
+  required bool subagentPresentation,
+  required bool assistantContent,
+}) => RustLib.instance.api.crateApiNormalGatewayNg2HasReceivedPresentation(
+  runsNonempty: runsNonempty,
+  toolsNonempty: toolsNonempty,
+  subagentPresentation: subagentPresentation,
+  assistantContent: assistantContent,
+);

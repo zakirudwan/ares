@@ -111,7 +111,18 @@ final class RemoteWorkspaceOwner {
     required this._dashboard,
     required this._connect,
     required this._ownsSocket,
-  }) : profile = profile?.trim().isEmpty == true ? null : profile?.trim(),
+  }) : profile =
+           _rwPlan(
+                 () => rust_workspace.rwOwnerProfilePick(
+                   hasProfile: profile != null,
+                   trimEmpty: profile != null && profile.trim().isEmpty,
+                 ),
+                 () => profile?.trim().isEmpty == true ? 0 : 1,
+                 1,
+               ) ==
+               0
+           ? null
+           : profile?.trim(),
        _account = ConnectionMutationBarrier.capture(connectionId),
        _closed = ConnectionMutationBarrier.isPending(connectionId);
 
@@ -142,14 +153,35 @@ final class RemoteWorkspaceOwner {
   /// Whether this owner's dashboard origin may carry a gateway host terminal.
   /// The same rule [WorkspacePane.bind] and the terminal upgrade enforce.
   bool get canOpenHostTerminal =>
-      expectedBaseUrl == _dashboard.baseUrl &&
-      secureHostTerminalOrigin(_dashboard.baseUrl);
+      _rwPlan(
+        () => rust_workspace.rwCanHostTerminal(
+          baseUrlEqual: expectedBaseUrl == _dashboard.baseUrl,
+          secureOrigin:
+              expectedBaseUrl == _dashboard.baseUrl &&
+              secureHostTerminalOrigin(_dashboard.baseUrl),
+        ),
+        () =>
+            expectedBaseUrl == _dashboard.baseUrl &&
+                secureHostTerminalOrigin(_dashboard.baseUrl)
+            ? 1
+            : 0,
+        1,
+      ) ==
+      1;
 
   /// Closes the owner. Returns null when no retained shell needed closing;
   /// otherwise a future that settles once every close request has finished
   /// or timed out. Keep the dashboard client open until it settles.
   Future<void>? close() {
-    final releases = _closed
+    final closeMask = _rwPlan(
+      () => rust_workspace.rwOwnerCloseMask(
+        closed: _closed,
+        releasesEmpty: _shellReleases.isEmpty,
+      ),
+      () => (_closed ? 0 : 1) | ((_closed || _shellReleases.isEmpty) ? 2 : 0),
+      3,
+    );
+    final releases = closeMask & 1 == 0
         ? const <Future<void> Function()>[]
         : [..._shellReleases];
     _shellReleases.clear();
@@ -167,15 +199,29 @@ final class RemoteWorkspaceOwner {
       }
     }
     WorkspaceKanban._cancelNudge(this);
-    if (pending.isEmpty) return null;
+    if (closeMask & 2 != 0) return null;
     return Future.wait(
       pending,
     ).timeout(const Duration(seconds: 15), onTimeout: () => const []);
   }
 
   void _check() {
-    if (_closed ||
-        !ConnectionMutationBarrier.isCurrent(connectionId, _account)) {
+    final gate = _rwPlan(
+      () => rust_workspace.rwOwnerCheck(
+        closed: _closed,
+        accountCurrent: ConnectionMutationBarrier.isCurrent(
+          connectionId,
+          _account,
+        ),
+      ),
+      () =>
+          _closed ||
+              !ConnectionMutationBarrier.isCurrent(connectionId, _account)
+          ? 1
+          : 0,
+      1,
+    );
+    if (gate == 1) {
       _fail(WorkspaceFailure.stale);
     }
   }
@@ -200,14 +246,35 @@ final class WorkspacePane {
   /// not an exception that leaves the caller busy.
   Future<void> adoptMovedWorkspace(WorkspaceRoute route) {
     void check() {
-      _owner._check();
-      if (_closed) _fail(WorkspaceFailure.stale);
-      if (!identical(route.issuer, _owner._issuer) ||
-          route.connectionId != _owner.connectionId ||
-          route.profile != _owner.profile ||
-          route.storedSessionId == null) {
-        _fail(WorkspaceFailure.mismatch);
-      }
+      final gate = _rwPlan(
+        () => rust_workspace.rwAdoptRouteGate(
+          ownerStale:
+              _owner._closed ||
+              !ConnectionMutationBarrier.isCurrent(
+                _owner.connectionId,
+                _owner._account,
+              ),
+          paneClosed: _closed,
+          mismatch:
+              !identical(route.issuer, _owner._issuer) ||
+              route.connectionId != _owner.connectionId ||
+              route.profile != _owner.profile ||
+              route.storedSessionId == null,
+        ),
+        () {
+          _owner._check();
+          if (_closed) _fail(WorkspaceFailure.stale);
+          return !identical(route.issuer, _owner._issuer) ||
+                  route.connectionId != _owner.connectionId ||
+                  route.profile != _owner.profile ||
+                  route.storedSessionId == null
+              ? 2
+              : 0;
+        },
+        2,
+      );
+      if (gate == 1) _fail(WorkspaceFailure.stale);
+      if (gate == 2) _fail(WorkspaceFailure.mismatch);
     }
 
     return _guard(check, () async {
@@ -222,9 +289,21 @@ final class WorkspacePane {
       final result = reply['result'];
       final info = result is Map ? result['info'] : null;
       final cwd = info is Map ? info['cwd'] : null;
-      if (reply['error'] != null ||
-          cwd is! String ||
-          !isSafeWorkspacePath(cwd)) {
+      final replyGate = _rwPlan(
+        () => rust_workspace.rwAdoptReplyGate(
+          hasError: reply['error'] != null,
+          cwdIsString: cwd is String,
+          cwdSafe: cwd is String && isSafeWorkspacePath(cwd),
+        ),
+        () =>
+            reply['error'] != null ||
+                cwd is! String ||
+                !isSafeWorkspacePath(cwd)
+            ? 1
+            : 0,
+        1,
+      );
+      if (replyGate == 1) {
         _fail(WorkspaceFailure.unavailable);
       }
     });
@@ -248,32 +327,92 @@ final class WorkspacePane {
     }
 
     return _guard(check, () async {
-      if (!identical(route.issuer, _owner._issuer) ||
+      final routeMismatch =
+          !identical(route.issuer, _owner._issuer) ||
           route.connectionId != _owner.connectionId ||
           route.profile != _owner.profile ||
           route.profile != _owner._dashboard.gatewayProfile ||
-          _owner.expectedBaseUrl != _owner._dashboard.baseUrl) {
-        _fail(WorkspaceFailure.mismatch);
-      }
-      if (!secureHostTerminalOrigin(_owner._dashboard.baseUrl)) {
-        _fail(WorkspaceFailure.insecure);
-      }
+          _owner.expectedBaseUrl != _owner._dashboard.baseUrl;
+      final routeGate = _rwPlan(
+        () => rust_workspace.rwBindRouteGate(
+          mismatch: routeMismatch,
+          secureOrigin:
+              !routeMismatch &&
+              secureHostTerminalOrigin(_owner._dashboard.baseUrl),
+        ),
+        () => routeMismatch
+            ? 1
+            : !secureHostTerminalOrigin(_owner._dashboard.baseUrl)
+            ? 2
+            : 0,
+        2,
+      );
+      if (routeGate == 1) _fail(WorkspaceFailure.mismatch);
+      if (routeGate == 2) _fail(WorkspaceFailure.insecure);
       final id = route.storedSessionId;
-      if (id != null &&
-          (id.isEmpty ||
-              id == '.' ||
-              id == '..' ||
-              id.trim() != id ||
-              RegExp(r'[/\\%?#\x00-\x1f\x7f]').hasMatch(id))) {
-        _fail(WorkspaceFailure.invalid);
-      }
-      if (id == null && expectedCwd != null) _fail(WorkspaceFailure.unbound);
+      final idGate = _rwPlan(
+        () => rust_workspace.rwBindIdGate(
+          hasId: id != null,
+          idInvalid:
+              id != null &&
+              (id.isEmpty ||
+                  id == '.' ||
+                  id == '..' ||
+                  id.trim() != id ||
+                  RegExp(r'[/\\%?#\x00-\x1f\x7f]').hasMatch(id)),
+          hasExpectedCwd: expectedCwd != null,
+        ),
+        () =>
+            id != null &&
+                (id.isEmpty ||
+                    id == '.' ||
+                    id == '..' ||
+                    id.trim() != id ||
+                    RegExp(r'[/\\%?#\x00-\x1f\x7f]').hasMatch(id))
+            ? 1
+            : id == null && expectedCwd != null
+            ? 2
+            : 0,
+        2,
+      );
+      if (idGate == 1) _fail(WorkspaceFailure.invalid);
+      if (idGate == 2) _fail(WorkspaceFailure.unbound);
       final ws = pinned = await _owner._connect();
       epoch = ws.socketEpoch;
-      check();
-      if (ws.baseUrl != _owner._dashboard.baseUrl) {
-        _fail(WorkspaceFailure.mismatch);
-      }
+      final socketGate = _rwPlan(
+        () => rust_workspace.rwBindSocketGate(
+          stale:
+              _owner._closed ||
+              !ConnectionMutationBarrier.isCurrent(
+                _owner.connectionId,
+                _owner._account,
+              ) ||
+              _closed ||
+              !identical(selected, _selection) ||
+              (pinned != null &&
+                  (pinned!.socketEpoch != epoch ||
+                      !_owner._ownsSocket(pinned!))),
+          baseUrlEqual:
+              !(_owner._closed ||
+                  !ConnectionMutationBarrier.isCurrent(
+                    _owner.connectionId,
+                    _owner._account,
+                  ) ||
+                  _closed ||
+                  !identical(selected, _selection) ||
+                  (pinned != null &&
+                      (pinned!.socketEpoch != epoch ||
+                          !_owner._ownsSocket(pinned!)))) &&
+              ws.baseUrl == _owner._dashboard.baseUrl,
+        ),
+        () {
+          check();
+          return ws.baseUrl != _owner._dashboard.baseUrl ? 2 : 0;
+        },
+        2,
+      );
+      if (socketGate == 1) _fail(WorkspaceFailure.stale);
+      if (socketGate == 2) _fail(WorkspaceFailure.mismatch);
       final ready = await ws.waitForGatewayReady();
       check();
       Future<_StoredWorkspace> readRow() async {
@@ -288,15 +427,43 @@ final class WorkspacePane {
           if (e.statusCode == 404) _fail(WorkspaceFailure.unbound);
           rethrow;
         }
-        if (raw is! Map ||
-            raw['id'] != id ||
-            raw['profile'] is! String ||
-            (raw['profile'] as String).isEmpty ||
-            (route.profile != null && raw['profile'] != route.profile)) {
-          _fail(WorkspaceFailure.mismatch);
-        }
-        final cwd = raw['cwd'];
-        if (cwd != null && (cwd is! String || !_canonicalPath(cwd))) {
+        final rowGate = _rwPlan(
+          () => rust_workspace.rwReadRowGate(
+            isMap: raw is Map,
+            idMatches: raw is Map && raw['id'] == id,
+            profileIsString: raw is Map && raw['profile'] is String,
+            profileEmpty:
+                raw is Map &&
+                raw['profile'] is String &&
+                (raw['profile'] as String).isEmpty,
+            routeProfileMismatch:
+                raw is Map &&
+                route.profile != null &&
+                raw['profile'] != route.profile,
+            cwdNull: raw is Map && raw['cwd'] == null,
+            cwdOk:
+                raw is Map &&
+                raw['cwd'] != null &&
+                raw['cwd'] is String &&
+                _canonicalPath(raw['cwd'] as String),
+          ),
+          () =>
+              raw is! Map ||
+                  raw['id'] != id ||
+                  raw['profile'] is! String ||
+                  (raw['profile'] as String).isEmpty ||
+                  (route.profile != null && raw['profile'] != route.profile)
+              ? 1
+              : raw['cwd'] != null &&
+                    (raw['cwd'] is! String ||
+                        !_canonicalPath(raw['cwd'] as String))
+              ? 2
+              : 0,
+          2,
+        );
+        if (rowGate == 1) _fail(WorkspaceFailure.mismatch);
+        final cwd = (raw as Map)['cwd'];
+        if (rowGate == 2) {
           _fail(WorkspaceFailure.invalid);
         }
         return (
@@ -354,16 +521,44 @@ final class WorkspaceTarget {
 
   /// Synchronous admission/consumer fence, including socket and live binding.
   void checkCurrent() {
-    _check();
     final id = route.storedSessionId;
-    if (id != null && !identical(_socket.workspaceBinding(id), _binding)) {
-      _fail(WorkspaceFailure.stale);
-    }
-    if (_binding != null &&
-        ((_binding.profile != null && _binding.profile != effectiveProfile) ||
-            (_binding.cwd != null && _binding.cwd != canonicalCwd))) {
-      _fail(WorkspaceFailure.mismatch);
-    }
+    final gate = _rwPlan(
+      () => rust_workspace.rwTargetCurrent(
+        ownerStale:
+            _owner._closed ||
+            !ConnectionMutationBarrier.isCurrent(
+              _owner.connectionId,
+              _owner._account,
+            ),
+        hasId: id != null,
+        bindingIdentical:
+            id != null && identical(_socket.workspaceBinding(id), _binding),
+        hasBinding: _binding != null,
+        profileMismatch:
+            _binding != null &&
+            _binding.profile != null &&
+            _binding.profile != effectiveProfile,
+        cwdMismatch:
+            _binding != null &&
+            _binding.cwd != null &&
+            _binding.cwd != canonicalCwd,
+      ),
+      () {
+        _check();
+        if (id != null && !identical(_socket.workspaceBinding(id), _binding)) {
+          _fail(WorkspaceFailure.stale);
+        }
+        return _binding != null &&
+                ((_binding.profile != null &&
+                        _binding.profile != effectiveProfile) ||
+                    (_binding.cwd != null && _binding.cwd != canonicalCwd))
+            ? 2
+            : 0;
+      },
+      2,
+    );
+    if (gate == 1) _fail(WorkspaceFailure.stale);
+    if (gate == 2) _fail(WorkspaceFailure.mismatch);
   }
 
   /// Observe this exact target becoming stale, including same-owner runtime
@@ -371,7 +566,15 @@ final class WorkspaceTarget {
   void Function() observeInvalidation(void Function() invalidated) {
     var active = true;
     void changed() {
-      if (active && !isCurrent) {
+      final gate = _rwPlan(
+        () => rust_workspace.rwObserveInvalidation(
+          active: active,
+          isCurrent: active && isCurrent,
+        ),
+        () => active && !isCurrent ? 1 : 0,
+        1,
+      );
+      if (gate == 1) {
         active = false;
         invalidated();
       }
@@ -390,8 +593,27 @@ final class WorkspaceTarget {
   /// Refresh the authenticated session owner before an independently confirmed
   /// operation. Not a server-side CAS or authority to mutate anything.
   Future<void> verifySession() => _guard(checkCurrent, () async {
-    if (_row == null) _fail(WorkspaceFailure.unbound);
-    if (await _readRow() != _row) _fail(WorkspaceFailure.mismatch);
+    final rowGate = _rwPlan(
+      () => rust_workspace.rwVerifySession(
+        phase: 0,
+        hasRow: _row != null,
+        rowEqual: false,
+      ),
+      () => _row == null ? 1 : 0,
+      1,
+    );
+    if (rowGate == 1) _fail(WorkspaceFailure.unbound);
+    final read = await _readRow();
+    final compareGate = _rwPlan(
+      () => rust_workspace.rwVerifySession(
+        phase: 1,
+        hasRow: false,
+        rowEqual: read == _row,
+      ),
+      () => read != _row ? 1 : 0,
+      1,
+    );
+    if (compareGate == 1) _fail(WorkspaceFailure.mismatch);
   });
 
   bool get isCurrent {
@@ -434,25 +656,61 @@ final class WorkspaceTarget {
     bool bindProfile = true,
   }) async {
     checkCurrent();
-    if (params.containsKey('profile')) _fail(WorkspaceFailure.mismatch);
+    final preGate = _rwPlan(
+      () => rust_workspace.rwRpcGate(
+        phase: 0,
+        hasProfileKey: params.containsKey('profile'),
+        hasError: false,
+        missingRpc: false,
+        deniedCode: false,
+        resultIsMap: false,
+      ),
+      () => params.containsKey('profile') ? 1 : 0,
+      1,
+    );
+    if (preGate == 1) _fail(WorkspaceFailure.mismatch);
     final response = await _socket.send(method, {
       ...params,
       if (bindProfile) 'profile': ?effectiveProfile,
     }, includeProfile: false);
     checkCurrent();
     final error = response['error'];
-    if (error != null) {
-      if (error is Map && _missingRpcMethod(error)) {
-        _fail(WorkspaceFailure.unsupported);
-      }
-      if (error is Map && const {401, 403}.contains(error['code'])) {
-        _fail(WorkspaceFailure.denied);
-      }
-      _fail(WorkspaceFailure.unavailable);
-    }
+    final errorGate = _rwPlan(
+      () => rust_workspace.rwRpcGate(
+        phase: 1,
+        hasProfileKey: false,
+        hasError: error != null,
+        missingRpc: error is Map && _missingRpcMethod(error),
+        deniedCode: error is Map && const {401, 403}.contains(error['code']),
+        resultIsMap: false,
+      ),
+      () => error == null
+          ? 0
+          : error is Map && _missingRpcMethod(error)
+          ? 1
+          : error is Map && const {401, 403}.contains(error['code'])
+          ? 2
+          : 3,
+      3,
+    );
+    if (errorGate == 1) _fail(WorkspaceFailure.unsupported);
+    if (errorGate == 2) _fail(WorkspaceFailure.denied);
+    if (errorGate == 3) _fail(WorkspaceFailure.unavailable);
     final result = response['result'];
-    if (result is! Map<String, dynamic>) _fail(WorkspaceFailure.invalid);
-    return result;
+    final resultGate = _rwPlan(
+      () => rust_workspace.rwRpcGate(
+        phase: 2,
+        hasProfileKey: false,
+        hasError: false,
+        missingRpc: false,
+        deniedCode: false,
+        resultIsMap: result is Map<String, dynamic>,
+      ),
+      () => result is! Map<String, dynamic> ? 1 : 0,
+      1,
+    );
+    if (resultGate == 1) _fail(WorkspaceFailure.invalid);
+    return result as Map<String, dynamic>;
   }
 
   /// Desktop's `isMissingRpcMethod`: the code decides (`-32601`); a refusal
@@ -460,11 +718,31 @@ final class WorkspaceTarget {
   /// for a method is "not available here", never a failure to report raw.
   static bool _missingRpcMethod(Map<dynamic, dynamic> error) {
     final code = error['code'];
-    if (code == -32601) return true;
-    if (code != null) return false;
-    final message = error['message']?.toString().toLowerCase() ?? '';
-    return message.contains('method not found') ||
-        message.contains('unknown method');
+    final message = code == null
+        ? error['message']?.toString().toLowerCase() ?? ''
+        : '';
+    final gate = _rwPlan(
+      () => rust_workspace.rwMissingRpc(
+        codeIsMissing: code == -32601,
+        codePresent: code != null,
+        messageMethodNotFound:
+            code == null && message.contains('method not found'),
+        messageUnknownMethod:
+            code == null && message.contains('unknown method'),
+      ),
+      () {
+        if (code == -32601) return 1;
+        if (code != null) return 0;
+        final fallbackMessage =
+            error['message']?.toString().toLowerCase() ?? '';
+        return fallbackMessage.contains('method not found') ||
+                fallbackMessage.contains('unknown method')
+            ? 1
+            : 0;
+      },
+      1,
+    );
+    return gate == 1;
   }
 
   Future<T> _withOwner<T>(
@@ -472,15 +750,38 @@ final class WorkspaceTarget {
     bool session = false,
     bool live = false,
   }) => _guard(checkCurrent, () async {
-    if (live && runtimeSessionId == null) _fail(WorkspaceFailure.unbound);
-    if (session || live) await verifySession();
+    final mask = _rwPlan(
+      () => rust_workspace.rwWithOwnerMask(
+        live: live,
+        session: session,
+        runtimeNull: live && runtimeSessionId == null,
+      ),
+      () => live && runtimeSessionId == null
+          ? 2
+          : session || live
+          ? 1
+          : 0,
+      2,
+    );
+    if (mask == 2) _fail(WorkspaceFailure.unbound);
+    if (mask == 1) await verifySession();
     checkCurrent();
     final value = await operation();
-    if (session || live) await verifySession();
+    if (mask == 1) await verifySession();
     return value;
   });
 
   Future<Object?> read(WorkspaceRead operation) {
+    final readMask = _rwPlan(
+      () => rust_workspace.rwReadPlan(op: operation.index),
+      () =>
+          (operation == WorkspaceRead.gitStatus ? 1 : 0) |
+          (operation == WorkspaceRead.pendingApprovals ||
+                  operation == WorkspaceRead.processes
+              ? 2
+              : 0),
+      3,
+    );
     return _withOwner(
       () async {
         Object? value;
@@ -489,10 +790,27 @@ final class WorkspaceTarget {
             final result = await _rpc('profiles.list', {
               'include_sessions': false,
             });
-            if (result['profiles'] is! List ||
-                !(result['profiles'] as List).every(
-                  (r) => r is Map && r['name'] is String,
-                )) {
+            if (_rwPlan(
+                  () => rust_workspace.rwReadResultGate(
+                    op: 0,
+                    a: result['profiles'] is List,
+                    b:
+                        result['profiles'] is List &&
+                        (result['profiles'] as List).every(
+                          (r) => r is Map && r['name'] is String,
+                        ),
+                    c: false,
+                  ),
+                  () =>
+                      result['profiles'] is! List ||
+                          !(result['profiles'] as List).every(
+                            (r) => r is Map && r['name'] is String,
+                          )
+                      ? 1
+                      : 0,
+                  1,
+                ) ==
+                1) {
               _fail(WorkspaceFailure.invalid);
             }
             value = result;
@@ -503,50 +821,150 @@ final class WorkspaceTarget {
               approvals ? 'approval.pending' : 'process.list',
               {'session_id': runtimeSessionId},
             );
-            if (result[approvals ? 'approvals' : 'processes'] is! List) {
+            if (_rwPlan(
+                  () => rust_workspace.rwReadResultGate(
+                    op: operation.index,
+                    a: result[approvals ? 'approvals' : 'processes'] is List,
+                    b: false,
+                    c: false,
+                  ),
+                  () => result[approvals ? 'approvals' : 'processes'] is! List
+                      ? 1
+                      : 0,
+                  1,
+                ) ==
+                1) {
               _fail(WorkspaceFailure.invalid);
             }
             value = result;
           case WorkspaceRead.defaultDirectory:
             final result = await _get(['fs', 'default-cwd']);
-            if (result is! Map ||
-                result['cwd'] is! String ||
-                !_canonicalPath(result['cwd'] as String)) {
+            if (_rwPlan(
+                  () => rust_workspace.rwReadResultGate(
+                    op: 1,
+                    a: result is Map,
+                    b: result is Map && result['cwd'] is String,
+                    c:
+                        result is Map &&
+                        result['cwd'] is String &&
+                        _canonicalPath(result['cwd'] as String),
+                  ),
+                  () =>
+                      result is! Map ||
+                          result['cwd'] is! String ||
+                          !_canonicalPath(result['cwd'] as String)
+                      ? 1
+                      : 0,
+                  1,
+                ) ==
+                1) {
               _fail(WorkspaceFailure.invalid);
             }
             value = result;
           case WorkspaceRead.dashboardPlugins:
             final result = await _get(['dashboard', 'plugins']);
-            if (result is! List ||
-                !result.every((r) => r is Map && r['name'] is String)) {
+            if (_rwPlan(
+                  () => rust_workspace.rwReadResultGate(
+                    op: 5,
+                    a: result is List,
+                    b:
+                        result is List &&
+                        result.every((r) => r is Map && r['name'] is String),
+                    c: false,
+                  ),
+                  () =>
+                      result is! List ||
+                          !result.every((r) => r is Map && r['name'] is String)
+                      ? 1
+                      : 0,
+                  1,
+                ) ==
+                1) {
               _fail(WorkspaceFailure.invalid);
             }
             value = result;
           case WorkspaceRead.terminalBackends:
             final result = await _get(['tools', 'terminal', 'backends']);
-            if (result is! Map ||
-                result['active'] is! String ||
-                result['backends'] is! List) {
+            if (_rwPlan(
+                  () => rust_workspace.rwReadResultGate(
+                    op: 6,
+                    a: result is Map,
+                    b: result is Map && result['active'] is String,
+                    c: result is Map && result['backends'] is List,
+                  ),
+                  () =>
+                      result is! Map ||
+                          result['active'] is! String ||
+                          result['backends'] is! List
+                      ? 1
+                      : 0,
+                  1,
+                ) ==
+                1) {
               _fail(WorkspaceFailure.invalid);
             }
             value = result;
           case WorkspaceRead.gitStatus:
             final cwd = canonicalCwd;
-            if (cwd == null) _fail(WorkspaceFailure.unbound);
-            if (_binding?.backend != null && _binding!.backend != 'local') {
+            if (_rwPlan(
+                  () => rust_workspace.rwReadResultGate(
+                    op: 2,
+                    a: false,
+                    b: false,
+                    c:
+                        cwd == null ||
+                        (_binding?.backend != null &&
+                            _binding!.backend != 'local'),
+                  ),
+                  () =>
+                      cwd == null ||
+                          (_binding?.backend != null &&
+                              _binding!.backend != 'local')
+                      ? 2
+                      : 0,
+                  2,
+                ) ==
+                2) {
               _fail(WorkspaceFailure.unbound);
             }
             // /api/git is a host path, not the executor's SSH/container filesystem.
             final backend = await _get(['tools', 'terminal', 'backends']);
-            if (backend is! Map || backend['active'] != 'local') {
+            if (_rwPlan(
+                  () => rust_workspace.rwReadResultGate(
+                    op: 2,
+                    a: false,
+                    b: false,
+                    c: backend is! Map || backend['active'] != 'local',
+                  ),
+                  () => backend is! Map || backend['active'] != 'local' ? 2 : 0,
+                  2,
+                ) ==
+                2) {
               _fail(WorkspaceFailure.unbound);
             }
             await verifySession();
-            final result = await _get(['git', 'status'], {'path': cwd});
-            if (result != null &&
-                (result is! Map ||
-                    result['files'] is! List ||
-                    result['changed'] is! int)) {
+            final result = await _get(['git', 'status'], {'path': cwd!});
+            if (_rwPlan(
+                  () => rust_workspace.rwReadResultGate(
+                    op: 2,
+                    a: result == null,
+                    b:
+                        result != null &&
+                        result is Map &&
+                        result['files'] is List &&
+                        result['changed'] is int,
+                    c: false,
+                  ),
+                  () =>
+                      result != null &&
+                          (result is! Map ||
+                              result['files'] is! List ||
+                              result['changed'] is! int)
+                      ? 1
+                      : 0,
+                  2,
+                ) ==
+                1) {
               _fail(WorkspaceFailure.invalid);
             }
             value = result;
@@ -561,15 +979,43 @@ final class WorkspaceTarget {
         }
         return value;
       },
-      session: operation == WorkspaceRead.gitStatus,
-      live:
-          operation == WorkspaceRead.pendingApprovals ||
-          operation == WorkspaceRead.processes,
+      session: readMask & 1 != 0,
+      live: readMask & 2 != 0,
     );
   }
 }
 
 bool _rustWorkspaceInitStarted = false;
+
+bool _rwNativeFailed = false;
+void _rwNoteFailure(Object error) {
+  if (_rwNativeFailed) return;
+  _rwNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _rwNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _rwNativeFailed = false;
+      });
+}
+
+/// Shared latch for the remote_workspace library parts (remote_kanban,
+/// workspace_git, remote_workspace). Rust plan code validated to 0..max
+/// before any side effect; decline (-1), out-of-range, or a native
+/// failure runs the verbatim Dart fallback lazily.
+int _rwPlan(Object Function() call, int Function() fallback, int max) {
+  if (_rwNativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _rwNoteFailure(e);
+    return fallback();
+  }
+}
 
 void _rustWorkspaceFallbackInit() {
   if (!_rustWorkspaceInitStarted) {
@@ -730,22 +1176,41 @@ Future<T> _guard<T>(void Function() check, Future<T> Function() run) async {
     return value;
   } catch (error) {
     check(); // Never surface an old owner's error on the replacement route.
-    if (error is WorkspaceException ||
-        error is KanbanActionRefusedException ||
-        error is KanbanBoardNotFoundException) {
-      rethrow;
-    }
-    if (error is DashboardHttpException) {
-      if (const {401, 403}.contains(error.statusCode)) {
-        _fail(WorkspaceFailure.denied);
-      }
-      if (const {404, 405, 501}.contains(error.statusCode)) {
-        _fail(WorkspaceFailure.unsupported);
-      }
-    }
-    if (error is FormatException || error is TypeError) {
-      _fail(WorkspaceFailure.invalid);
-    }
+    final map = _rwPlan(
+      () => rust_workspace.rwGuardMap(
+        isWorkspaceOrKanban:
+            error is WorkspaceException ||
+            error is KanbanActionRefusedException ||
+            error is KanbanBoardNotFoundException,
+        isDashboardHttp: error is DashboardHttpException,
+        deniedStatus:
+            error is DashboardHttpException &&
+            const {401, 403}.contains(error.statusCode),
+        unsupportedStatus:
+            error is DashboardHttpException &&
+            const {404, 405, 501}.contains(error.statusCode),
+        isFormatOrType: error is FormatException || error is TypeError,
+      ),
+      () =>
+          error is WorkspaceException ||
+              error is KanbanActionRefusedException ||
+              error is KanbanBoardNotFoundException
+          ? 0
+          : error is DashboardHttpException &&
+                const {401, 403}.contains(error.statusCode)
+          ? 1
+          : error is DashboardHttpException &&
+                const {404, 405, 501}.contains(error.statusCode)
+          ? 2
+          : error is FormatException || error is TypeError
+          ? 3
+          : 4,
+      4,
+    );
+    if (map == 0) rethrow;
+    if (map == 1) _fail(WorkspaceFailure.denied);
+    if (map == 2) _fail(WorkspaceFailure.unsupported);
+    if (map == 3) _fail(WorkspaceFailure.invalid);
     _fail(WorkspaceFailure.unavailable);
   }
 }

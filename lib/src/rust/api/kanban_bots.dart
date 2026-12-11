@@ -379,3 +379,220 @@ int rbAvatarGateCode({
   hasData: hasData,
   decodeOk: decodeOk,
 );
+
+/// 0 skip counts entry, 1 keep (string key, num value).
+PlatformInt64 rk2CountsEntry({
+  required bool countsIsMap,
+  required bool keyIsString,
+  required bool valueIsNum,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2CountsEntry(
+  countsIsMap: countsIsMap,
+  keyIsString: keyIsString,
+  valueIsNum: valueIsNum,
+);
+
+/// Mask bit0 keep column row, bit1 extra (non-workflow) column,
+/// bit2 tasks list present. Guarded flags.
+PlatformInt64 rk2SnapshotColumnRow({
+  required bool columnsIsList,
+  required bool entryIsMap,
+  required bool nameIsString,
+  required bool isWorkflow,
+  required bool tasksIsList,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2SnapshotColumnRow(
+  columnsIsList: columnsIsList,
+  entryIsMap: entryIsMap,
+  nameIsString: nameIsString,
+  isWorkflow: isWorkflow,
+  tasksIsList: tasksIsList,
+);
+
+/// 0 fail invalid (task not a map), else mask bit0 parents list,
+/// bit1 children list; broken links read as empty, never fail.
+PlatformInt64 rk2DetailGate({
+  required bool taskIsMap,
+  required bool linksIsMap,
+  required bool parentsIsList,
+  required bool childrenIsList,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2DetailGate(
+  taskIsMap: taskIsMap,
+  linksIsMap: linksIsMap,
+  parentsIsList: parentsIsList,
+  childrenIsList: childrenIsList,
+);
+
+/// 0 skip linked task, 1 keep (map with non-empty id).
+PlatformInt64 rk2LinkedKeep({
+  required bool listIsList,
+  required bool itemIsMap,
+  required bool idNonempty,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2LinkedKeep(
+  listIsList: listIsList,
+  itemIsMap: itemIsMap,
+  idNonempty: idNonempty,
+);
+
+/// Detail list kind 0 comments, 1 runs, 2 events, 3 attachments,
+/// 4 diagnostics; decline outside. Mask bit0 list present, bit1
+/// item kept (map). Guarded item flag.
+PlatformInt64 rk2DetailListMask({
+  required PlatformInt64 kind,
+  required bool listIsList,
+  required bool itemIsMap,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2DetailListMask(
+  kind: kind,
+  listIsList: listIsList,
+  itemIsMap: itemIsMap,
+);
+
+/// Record defaults, kind 0 comment, 1 run, 2 event, 3 linked,
+/// 4 attachment, 5 diagnostic, 6 worker log, 7 profile; decline
+/// outside. Flags a/b: primary/secondary field present (non-null
+/// toString source, or string for cast fields). Mask bit0 use
+/// primary default, bit1 use secondary default.
+PlatformInt64 rk2RecordDefaults({
+  required PlatformInt64 kind,
+  required bool aPresent,
+  required bool bPresent,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2RecordDefaults(
+  kind: kind,
+  aPresent: aPresent,
+  bPresent: bPresent,
+);
+
+/// 0 default scope segment, 1 trimmed profile segment.
+PlatformInt64 rk2PrefsScopePick({
+  required bool hasProfile,
+  required bool trimEmpty,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2PrefsScopePick(
+  hasProfile: hasProfile,
+  trimEmpty: trimEmpty,
+);
+
+/// Phase 0 raw gate: 0 empty map, 1 decode. Phase 1 entry gate:
+/// 0 skip, 1 keep (string key, bool value). Phase 2 decode result:
+/// 0 empty map (not a map / threw), 1 entries.
+PlatformInt64 rk2CollapsedParse({
+  required PlatformInt64 phase,
+  required bool rawPresent,
+  required bool rawEmpty,
+  required bool decodedIsMap,
+  required bool keyIsString,
+  required bool valueIsBool,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2CollapsedParse(
+  phase: phase,
+  rawPresent: rawPresent,
+  rawEmpty: rawEmpty,
+  decodedIsMap: decodedIsMap,
+  keyIsString: keyIsString,
+  valueIsBool: valueIsBool,
+);
+
+/// 0 remove lane, 1 set lane collapsed value.
+PlatformInt64 rk2LaneCollapsed({required bool collapsedNull}) => RustLib
+    .instance
+    .api
+    .crateApiKanbanBotsRk2LaneCollapsed(collapsedNull: collapsedNull);
+
+/// 0 fail invalid (boards not a list), 1 boards; per item mask
+/// bit1 keep map item. Phase 0 list gate, phase 1 item gate.
+PlatformInt64 rk2BoardsList({
+  required PlatformInt64 phase,
+  required bool listIsList,
+  required bool itemIsMap,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2BoardsList(
+  phase: phase,
+  listIsList: listIsList,
+  itemIsMap: itemIsMap,
+);
+
+/// Unwrap kind 0 board, 1 task, 2 attachment; decline outside.
+/// 0 use raw map, 1 use nested map.
+PlatformInt64 rk2BoardUnwrap({
+  required PlatformInt64 kind,
+  required bool nestedIsMap,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2BoardUnwrap(
+  kind: kind,
+  nestedIsMap: nestedIsMap,
+);
+
+/// 0 fail invalid, 1 export ok (archive string non-empty).
+PlatformInt64 rk2ExportGate({
+  required bool archiveIsString,
+  required bool archiveEmpty,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2ExportGate(
+  archiveIsString: archiveIsString,
+  archiveEmpty: archiveEmpty,
+);
+
+/// 0 fail invalid, 1 import ok (board string non-empty).
+PlatformInt64 rk2ImportGate({
+  required bool boardIsString,
+  required bool boardEmpty,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2ImportGate(
+  boardIsString: boardIsString,
+  boardEmpty: boardEmpty,
+);
+
+/// Kind 0 profiles (not a list fails), 1 projects (not a list is
+/// empty), 2 bulk results (not a list is empty); decline outside.
+/// 0 fail invalid, 1 empty list, 2 rows.
+PlatformInt64 rk2ListOrEmpty({
+  required PlatformInt64 kind,
+  required bool listIsList,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2ListOrEmpty(
+  kind: kind,
+  listIsList: listIsList,
+);
+
+/// 0 skip bulk result row, 1 keep (map with string id).
+PlatformInt64 rk2BulkResults({
+  required bool resultsIsList,
+  required bool itemIsMap,
+  required bool idIsString,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2BulkResults(
+  resultsIsList: resultsIsList,
+  itemIsMap: itemIsMap,
+  idIsString: idIsString,
+);
+
+/// 0 no dispatch nudge, 1 nudge. Decompose nudges only on ok;
+/// other mutations nudge after success (ok true at the call site).
+PlatformInt64 rk2NudgeGate({required bool isDecompose, required bool ok}) =>
+    RustLib.instance.api.crateApiKanbanBotsRk2NudgeGate(
+      isDecompose: isDecompose,
+      ok: ok,
+    );
+
+/// Phase 0 pre-open (0 return null, 1 open socket), phase 1
+/// socket refused (0 return null). Declines other phases and a
+/// refused socket that was never attempted.
+PlatformInt64 rk2WatchEntry({
+  required PlatformInt64 phase,
+  required bool isCurrent,
+  required bool socketOpened,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2WatchEntry(
+  phase: phase,
+  isCurrent: isCurrent,
+  socketOpened: socketOpened,
+);
+
+/// 0 ignore frame, 1 close socket (not current), 2 deliver frame.
+/// Guarded flags in HEAD order.
+PlatformInt64 rk2WatchFrame({
+  required bool isCurrent,
+  required bool dataIsString,
+  required bool decodedIsMap,
+  required bool gateOk,
+}) => RustLib.instance.api.crateApiKanbanBotsRk2WatchFrame(
+  isCurrent: isCurrent,
+  dataIsString: dataIsString,
+  decodedIsMap: decodedIsMap,
+  gateOk: gateOk,
+);
+
+/// 0 null archive path, 1 read new_path (cast stays Dart).
+PlatformInt64 rk2ArchiveResult({required bool resultIsMap}) => RustLib
+    .instance
+    .api
+    .crateApiKanbanBotsRk2ArchiveResult(resultIsMap: resultIsMap);

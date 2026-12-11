@@ -44,3 +44,550 @@ String draftGitCommitMessage({required String diff, required String avoid}) =>
       diff: diff,
       avoid: avoid,
     );
+
+/// 0 no-op (same sha), else 1 + evict count. Cap 8: remove first,
+/// evict while order length >= cap, then add. Declines impossible
+/// lengths (order never exceeds cap; present implies non-empty).
+PlatformInt64 wgTurnMemoryRemember({
+  required bool sameSha,
+  required bool present,
+  required PlatformInt64 orderLen,
+}) => RustLib.instance.api.crateApiWorkspaceWgTurnMemoryRemember(
+  sameSha: sameSha,
+  present: present,
+  orderLen: orderLen,
+);
+
+/// 0 fail unbound, 1 bound cwd usable. Guarded: safe only with cwd.
+PlatformInt64 wgBoundCwd({required bool hasCwd, required bool cwdSafe}) =>
+    RustLib.instance.api.crateApiWorkspaceWgBoundCwd(
+      hasCwd: hasCwd,
+      cwdSafe: cwdSafe,
+    );
+
+/// 0 fail unbound, 1 host git ok. A null binding backend passes.
+PlatformInt64 wgRequireHost({
+  required bool backendIsMap,
+  required bool activeLocal,
+  required bool bindingBackendNull,
+  required bool bindingBackendLocal,
+}) => RustLib.instance.api.crateApiWorkspaceWgRequireHost(
+  backendIsMap: backendIsMap,
+  activeLocal: activeLocal,
+  bindingBackendNull: bindingBackendNull,
+  bindingBackendLocal: bindingBackendLocal,
+);
+
+/// 0 omit row, 1 keep row, 2 keep then omit (status not shown).
+/// Guarded flags in HEAD order; a bad row never fails the read.
+PlatformInt64 wgReviewFileGate({
+  required bool isMap,
+  required bool pathOk,
+  required bool addedOk,
+  required bool removedOk,
+  required bool statusIsString,
+  required bool stagedIsBool,
+  required bool statusShown,
+}) => RustLib.instance.api.crateApiWorkspaceWgReviewFileGate(
+  isMap: isMap,
+  pathOk: pathOk,
+  addedOk: addedOk,
+  removedOk: removedOk,
+  statusIsString: statusIsString,
+  stagedIsBool: stagedIsBool,
+  statusShown: statusShown,
+);
+
+/// Scope 0 uncommitted, 1 branch, 2 lastTurn; decline outside.
+/// 0 ok, 1 fail invalid. Guarded: base_sha_ok only with a base.
+PlatformInt64 wgScopeBaseGate({
+  required PlatformInt64 scope,
+  required bool hasBase,
+  required bool baseShaOk,
+}) => RustLib.instance.api.crateApiWorkspaceWgScopeBaseGate(
+  scope: scope,
+  hasBase: hasBase,
+  baseShaOk: baseShaOk,
+);
+
+/// 0 ok, 1 fail invalid (list result / reported base).
+PlatformInt64 wgListGate({
+  required bool isMap,
+  required bool filesIsList,
+  required bool reportedNull,
+  required bool reportedOk,
+}) => RustLib.instance.api.crateApiWorkspaceWgListGate(
+  isMap: isMap,
+  filesIsList: filesIsList,
+  reportedNull: reportedNull,
+  reportedOk: reportedOk,
+);
+
+/// Phase 0 pre (file checked before scope/base), 1 result.
+/// 0 ok, 1 fail invalid.
+PlatformInt64 wgDiffGate({
+  required PlatformInt64 phase,
+  required bool fileOk,
+  required PlatformInt64 scope,
+  required bool hasBase,
+  required bool baseShaOk,
+  required bool isMap,
+  required bool diffIsString,
+}) => RustLib.instance.api.crateApiWorkspaceWgDiffGate(
+  phase: phase,
+  fileOk: fileOk,
+  scope: scope,
+  hasBase: hasBase,
+  baseShaOk: baseShaOk,
+  isMap: isMap,
+  diffIsString: diffIsString,
+);
+
+/// 0 ok with pr url, 1 fail invalid, 2 ok without pr (pr null).
+PlatformInt64 wgShipGate({
+  required bool isMap,
+  required bool ghReadyIsBool,
+  required bool prNull,
+  required bool prOk,
+}) => RustLib.instance.api.crateApiWorkspaceWgShipGate(
+  isMap: isMap,
+  ghReadyIsBool: ghReadyIsBool,
+  prNull: prNull,
+  prOk: prOk,
+);
+
+/// 0 ok, 1 fail invalid (worktree/branch/base rows envelope).
+PlatformInt64 wgRowsGate({required bool isMap, required bool rowsIsList}) =>
+    RustLib.instance.api.crateApiWorkspaceWgRowsGate(
+      isMap: isMap,
+      rowsIsList: rowsIsList,
+    );
+
+/// Phase 0 message gate (0 ok, 1 fail invalid), phase 1 staged pick
+/// (0 stage reviewed first, 1 commit directly), phase 2 post-stage
+/// confirm (0 ok, 1 throw changed).
+PlatformInt64 wgCommitReviewedGate({
+  required PlatformInt64 phase,
+  required bool messageOk,
+  required bool anyStaged,
+  required bool omittedPositive,
+  required bool lengthMatches,
+  required bool allStagedListed,
+}) => RustLib.instance.api.crateApiWorkspaceWgCommitReviewedGate(
+  phase: phase,
+  messageOk: messageOk,
+  anyStaged: anyStaged,
+  omittedPositive: omittedPositive,
+  lengthMatches: lengthMatches,
+  allStagedListed: allStagedListed,
+);
+
+/// 0 proceed to re-read, 1 throw incomplete, 2 throw changed (empty),
+/// 3 throw untrackedFolder. Order: omitted, empty, folder.
+PlatformInt64 wgRequireReviewedPre({
+  required bool omittedPositive,
+  required bool filesEmpty,
+  required bool anyFolder,
+}) => RustLib.instance.api.crateApiWorkspaceWgRequireReviewedPre(
+  omittedPositive: omittedPositive,
+  filesEmpty: filesEmpty,
+  anyFolder: anyFolder,
+);
+
+/// 0 match, 1 throw incomplete (now omitted), 2 throw changed.
+PlatformInt64 wgRequireReviewedMatch({
+  required bool nowOmittedPositive,
+  required bool beforeLenMatches,
+  required bool afterLenMatches,
+  required bool lengthsEqual,
+  required bool containsAll,
+}) => RustLib.instance.api.crateApiWorkspaceWgRequireReviewedMatch(
+  nowOmittedPositive: nowOmittedPositive,
+  beforeLenMatches: beforeLenMatches,
+  afterLenMatches: afterLenMatches,
+  lengthsEqual: lengthsEqual,
+  containsAll: containsAll,
+);
+
+/// Phase 0 ship pick: 0 fail denied (ghReady first), 1 return prUrl,
+/// 2 create. Phase 1 result: 0 ok, 1 fail invalid.
+PlatformInt64 wgCreatePrGate({
+  required PlatformInt64 phase,
+  required bool ghReady,
+  required bool hasPrUrl,
+  required bool isMap,
+  required bool urlOk,
+}) => RustLib.instance.api.crateApiWorkspaceWgCreatePrGate(
+  phase: phase,
+  ghReady: ghReady,
+  hasPrUrl: hasPrUrl,
+  isMap: isMap,
+  urlOk: urlOk,
+);
+
+/// 0 ok, 1 fail invalid. Existing branch is exclusive; branch checks
+/// guarded in HEAD order (existing, then name, branch, base).
+PlatformInt64 wgWorktreeAddGate({
+  required bool hasExisting,
+  required bool hasName,
+  required bool hasBranch,
+  required bool hasBase,
+  required bool existingOk,
+  required bool nameOk,
+  required bool branchOk,
+  required bool baseOk,
+}) => RustLib.instance.api.crateApiWorkspaceWgWorktreeAddGate(
+  hasExisting: hasExisting,
+  hasName: hasName,
+  hasBranch: hasBranch,
+  hasBase: hasBase,
+  existingOk: existingOk,
+  nameOk: nameOk,
+  branchOk: branchOk,
+  baseOk: baseOk,
+);
+
+/// 0 ok, 1 fail invalid.
+PlatformInt64 wgWorktreeAddResult({
+  required bool isMap,
+  required bool pathOk,
+  required bool branchOk,
+  required bool rootOk,
+}) => RustLib.instance.api.crateApiWorkspaceWgWorktreeAddResult(
+  isMap: isMap,
+  pathOk: pathOk,
+  branchOk: branchOk,
+  rootOk: rootOk,
+);
+
+/// Phase 0 path gate (0 ok, 1 fail invalid), phase 1 known gate
+/// (0 ok, 1 fail mismatch).
+PlatformInt64 wgWorktreeRemoveGate({
+  required PlatformInt64 phase,
+  required bool pathSafe,
+  required bool equalsCanonical,
+  required bool knownNonMain,
+}) => RustLib.instance.api.crateApiWorkspaceWgWorktreeRemoveGate(
+  phase: phase,
+  pathSafe: pathSafe,
+  equalsCanonical: equalsCanonical,
+  knownNonMain: knownNonMain,
+);
+
+/// Phase 0 branch gate, phase 1 result gate. 0 ok, 1 fail invalid.
+PlatformInt64 wgSwitchGate({
+  required PlatformInt64 phase,
+  required bool branchOk,
+  required bool isMap,
+  required bool branchMatches,
+}) => RustLib.instance.api.crateApiWorkspaceWgSwitchGate(
+  phase: phase,
+  branchOk: branchOk,
+  isMap: isMap,
+  branchMatches: branchMatches,
+);
+
+/// 0 fail invalid (file/message/op), 1 file fields, 2 commit fields,
+/// 3 push (no fields). File/message validation runs before op pick.
+PlatformInt64 wgMutatePlan({
+  required bool hasFile,
+  required bool fileOk,
+  required bool hasMessage,
+  required bool messageOk,
+  required bool isFileOp,
+  required bool isCommit,
+  required bool isPush,
+}) => RustLib.instance.api.crateApiWorkspaceWgMutatePlan(
+  hasFile: hasFile,
+  fileOk: fileOk,
+  hasMessage: hasMessage,
+  messageOk: messageOk,
+  isFileOp: isFileOp,
+  isCommit: isCommit,
+  isPush: isPush,
+);
+
+/// Op kind 0 return raw (create-pr/add/switch), 1 worktree-remove
+/// (removed matches), 2 ok-true ops. 0 ok, 1 fail invalid.
+PlatformInt64 wgPostResult({
+  required PlatformInt64 opKind,
+  required bool isMap,
+  required bool removedMatches,
+  required bool okTrue,
+}) => RustLib.instance.api.crateApiWorkspaceWgPostResult(
+  opKind: opKind,
+  isMap: isMap,
+  removedMatches: removedMatches,
+  okTrue: okTrue,
+);
+
+/// 0 omit row, 1 keep worktree row.
+PlatformInt64 wgWorktreeRow({
+  required bool isMap,
+  required bool pathOk,
+  required bool branchNull,
+  required bool branchOk,
+  required bool flagsAreBool,
+}) => RustLib.instance.api.crateApiWorkspaceWgWorktreeRow(
+  isMap: isMap,
+  pathOk: pathOk,
+  branchNull: branchNull,
+  branchOk: branchOk,
+  flagsAreBool: flagsAreBool,
+);
+
+/// 0 omit row, 1 keep branch row.
+PlatformInt64 wgBranchRow({
+  required bool isMap,
+  required bool nameOk,
+  required bool flagsAreBool,
+  required bool worktreeNull,
+  required bool worktreeOk,
+}) => RustLib.instance.api.crateApiWorkspaceWgBranchRow(
+  isMap: isMap,
+  nameOk: nameOk,
+  flagsAreBool: flagsAreBool,
+  worktreeNull: worktreeNull,
+  worktreeOk: worktreeOk,
+);
+
+/// 0 omit row, 1 keep base-branch row.
+PlatformInt64 wgBaseRow({
+  required bool isMap,
+  required bool nameOk,
+  required bool flagsAreBool,
+}) => RustLib.instance.api.crateApiWorkspaceWgBaseRow(
+  isMap: isMap,
+  nameOk: nameOk,
+  flagsAreBool: flagsAreBool,
+);
+
+/// 0 profile null, 1 trimmed profile. Guarded trim flag.
+PlatformInt64 rwOwnerProfilePick({
+  required bool hasProfile,
+  required bool trimEmpty,
+}) => RustLib.instance.api.crateApiWorkspaceRwOwnerProfilePick(
+  hasProfile: hasProfile,
+  trimEmpty: trimEmpty,
+);
+
+/// 0 cannot, 1 can open host terminal. Guarded secure check.
+PlatformInt64 rwCanHostTerminal({
+  required bool baseUrlEqual,
+  required bool secureOrigin,
+}) => RustLib.instance.api.crateApiWorkspaceRwCanHostTerminal(
+  baseUrlEqual: baseUrlEqual,
+  secureOrigin: secureOrigin,
+);
+
+/// Mask bit0 copy releases (not closed), bit1 return null (no pending).
+/// Dart starts releases before setting _closed, whatever the mask.
+PlatformInt64 rwOwnerCloseMask({
+  required bool closed,
+  required bool releasesEmpty,
+}) => RustLib.instance.api.crateApiWorkspaceRwOwnerCloseMask(
+  closed: closed,
+  releasesEmpty: releasesEmpty,
+);
+
+/// 0 current, 1 fail stale.
+PlatformInt64 rwOwnerCheck({
+  required bool closed,
+  required bool accountCurrent,
+}) => RustLib.instance.api.crateApiWorkspaceRwOwnerCheck(
+  closed: closed,
+  accountCurrent: accountCurrent,
+);
+
+/// 0 ok, 1 fail stale (owner first, then pane), 2 fail mismatch.
+PlatformInt64 rwAdoptRouteGate({
+  required bool ownerStale,
+  required bool paneClosed,
+  required bool mismatch,
+}) => RustLib.instance.api.crateApiWorkspaceRwAdoptRouteGate(
+  ownerStale: ownerStale,
+  paneClosed: paneClosed,
+  mismatch: mismatch,
+);
+
+/// 0 ok, 1 fail unavailable. Guarded cwd checks.
+PlatformInt64 rwAdoptReplyGate({
+  required bool hasError,
+  required bool cwdIsString,
+  required bool cwdSafe,
+}) => RustLib.instance.api.crateApiWorkspaceRwAdoptReplyGate(
+  hasError: hasError,
+  cwdIsString: cwdIsString,
+  cwdSafe: cwdSafe,
+);
+
+/// 0 ok, 1 fail mismatch, 2 fail insecure. Mismatch wins; the secure
+/// flag is guarded behind a passing mismatch check.
+PlatformInt64 rwBindRouteGate({
+  required bool mismatch,
+  required bool secureOrigin,
+}) => RustLib.instance.api.crateApiWorkspaceRwBindRouteGate(
+  mismatch: mismatch,
+  secureOrigin: secureOrigin,
+);
+
+/// 0 ok, 1 fail invalid, 2 fail unbound. Invalid checked first.
+PlatformInt64 rwBindIdGate({
+  required bool hasId,
+  required bool idInvalid,
+  required bool hasExpectedCwd,
+}) => RustLib.instance.api.crateApiWorkspaceRwBindIdGate(
+  hasId: hasId,
+  idInvalid: idInvalid,
+  hasExpectedCwd: hasExpectedCwd,
+);
+
+/// 0 ok, 1 fail stale (check first), 2 fail mismatch (socket base).
+PlatformInt64 rwBindSocketGate({
+  required bool stale,
+  required bool baseUrlEqual,
+}) => RustLib.instance.api.crateApiWorkspaceRwBindSocketGate(
+  stale: stale,
+  baseUrlEqual: baseUrlEqual,
+);
+
+/// 0 ok, 1 fail mismatch, 2 fail invalid (cwd). Guarded flags; the
+/// generation cast stays Dart after this gate.
+PlatformInt64 rwReadRowGate({
+  required bool isMap,
+  required bool idMatches,
+  required bool profileIsString,
+  required bool profileEmpty,
+  required bool routeProfileMismatch,
+  required bool cwdNull,
+  required bool cwdOk,
+}) => RustLib.instance.api.crateApiWorkspaceRwReadRowGate(
+  isMap: isMap,
+  idMatches: idMatches,
+  profileIsString: profileIsString,
+  profileEmpty: profileEmpty,
+  routeProfileMismatch: routeProfileMismatch,
+  cwdNull: cwdNull,
+  cwdOk: cwdOk,
+);
+
+/// 0 current, 1 fail stale, 2 fail mismatch.
+PlatformInt64 rwTargetCurrent({
+  required bool ownerStale,
+  required bool hasId,
+  required bool bindingIdentical,
+  required bool hasBinding,
+  required bool profileMismatch,
+  required bool cwdMismatch,
+}) => RustLib.instance.api.crateApiWorkspaceRwTargetCurrent(
+  ownerStale: ownerStale,
+  hasId: hasId,
+  bindingIdentical: bindingIdentical,
+  hasBinding: hasBinding,
+  profileMismatch: profileMismatch,
+  cwdMismatch: cwdMismatch,
+);
+
+/// 0 keep observing, 1 fire invalidation and deactivate. Guarded:
+/// is_current only evaluated while active.
+PlatformInt64 rwObserveInvalidation({
+  required bool active,
+  required bool isCurrent,
+}) => RustLib.instance.api.crateApiWorkspaceRwObserveInvalidation(
+  active: active,
+  isCurrent: isCurrent,
+);
+
+/// Phase 0 row gate (0 read row, 1 fail unbound), phase 1 compare
+/// (0 ok, 1 fail mismatch).
+PlatformInt64 rwVerifySession({
+  required PlatformInt64 phase,
+  required bool hasRow,
+  required bool rowEqual,
+}) => RustLib.instance.api.crateApiWorkspaceRwVerifySession(
+  phase: phase,
+  hasRow: hasRow,
+  rowEqual: rowEqual,
+);
+
+/// Phase 0 pre-send (0 send, 1 fail mismatch on profile key), phase 1
+/// error reply (0 no error, 1 unsupported, 2 denied, 3 unavailable),
+/// phase 2 result (0 ok, 1 fail invalid).
+PlatformInt64 rwRpcGate({
+  required PlatformInt64 phase,
+  required bool hasProfileKey,
+  required bool hasError,
+  required bool missingRpc,
+  required bool deniedCode,
+  required bool resultIsMap,
+}) => RustLib.instance.api.crateApiWorkspaceRwRpcGate(
+  phase: phase,
+  hasProfileKey: hasProfileKey,
+  hasError: hasError,
+  missingRpc: missingRpc,
+  deniedCode: deniedCode,
+  resultIsMap: resultIsMap,
+);
+
+/// 0 not missing, 1 missing RPC method. A present code decides: only
+/// -32601 is missing, any other code is false even if the message
+/// matches. Message flags guarded behind a null code.
+PlatformInt64 rwMissingRpc({
+  required bool codeIsMissing,
+  required bool codePresent,
+  required bool messageMethodNotFound,
+  required bool messageUnknownMethod,
+}) => RustLib.instance.api.crateApiWorkspaceRwMissingRpc(
+  codeIsMissing: codeIsMissing,
+  codePresent: codePresent,
+  messageMethodNotFound: messageMethodNotFound,
+  messageUnknownMethod: messageUnknownMethod,
+);
+
+/// 0 plain, 1 verify session around operation, 2 fail unbound.
+PlatformInt64 rwWithOwnerMask({
+  required bool live,
+  required bool session,
+  required bool runtimeNull,
+}) => RustLib.instance.api.crateApiWorkspaceRwWithOwnerMask(
+  live: live,
+  session: session,
+  runtimeNull: runtimeNull,
+);
+
+/// WorkspaceRead op 0..=7, decline outside. Mask bit0 session,
+/// bit1 live.
+PlatformInt64 rwReadPlan({required PlatformInt64 op}) =>
+    RustLib.instance.api.crateApiWorkspaceRwReadPlan(op: op);
+
+/// Result validation per WorkspaceRead op 0..=7; 0 ok, 1 fail
+/// invalid (2 fail unbound for gitStatus preconditions). Guarded
+/// generic flags a/b/c follow each op's HEAD checks; gitStatus null
+/// is a valid result. Op 7 (host terminal ticket) is unvalidated.
+PlatformInt64 rwReadResultGate({
+  required PlatformInt64 op,
+  required bool a,
+  required bool b,
+  required bool c,
+}) => RustLib.instance.api.crateApiWorkspaceRwReadResultGate(
+  op: op,
+  a: a,
+  b: b,
+  c: c,
+);
+
+/// Error mapping for _guard: 0 rethrow, 1 denied, 2 unsupported,
+/// 3 invalid, 4 unavailable. Guarded status flags.
+PlatformInt64 rwGuardMap({
+  required bool isWorkspaceOrKanban,
+  required bool isDashboardHttp,
+  required bool deniedStatus,
+  required bool unsupportedStatus,
+  required bool isFormatOrType,
+}) => RustLib.instance.api.crateApiWorkspaceRwGuardMap(
+  isWorkspaceOrKanban: isWorkspaceOrKanban,
+  isDashboardHttp: isDashboardHttp,
+  deniedStatus: deniedStatus,
+  unsupportedStatus: unsupportedStatus,
+  isFormatOrType: isFormatOrType,
+);

@@ -524,6 +524,205 @@ pub fn rb_avatar_gate_code(found: bool, has_data: bool, decode_ok: bool) -> i32 
     i32::from(found && has_data && decode_ok)
 }
 
+// ---- rk2_: remote_kanban.dart (part) stateful plans ----
+// Flag/code/count only; cast throws stay Dart (is-check flags first).
+macro_rules! plan {
+    ($(#[$m:meta])* $name:ident($($arg:ident: $ty:ty),*) $body:block) => {
+        $(#[$m])*
+        #[flutter_rust_bridge::frb(sync)]
+        #[allow(clippy::too_many_arguments)]
+        pub fn $name($($arg: $ty),*) -> i64 $body
+    };
+}
+plan!(
+    /// 0 skip counts entry, 1 keep (string key, num value).
+    rk2_counts_entry(counts_is_map: bool, key_is_string: bool, value_is_num: bool) {
+        if (key_is_string || value_is_num) && !counts_is_map { return -1; }
+        i64::from(counts_is_map && key_is_string && value_is_num)
+    }
+);
+plan!(
+    /// Mask bit0 keep column row, bit1 extra (non-workflow) column,
+    /// bit2 tasks list present. Guarded flags.
+    rk2_snapshot_column_row(columns_is_list: bool, entry_is_map: bool, name_is_string: bool, is_workflow: bool, tasks_is_list: bool) {
+        if (entry_is_map || name_is_string || is_workflow || tasks_is_list) && !columns_is_list { return -1; }
+        if (name_is_string || is_workflow || tasks_is_list) && !entry_is_map { return -1; }
+        if (is_workflow || tasks_is_list) && !name_is_string { return -1; }
+        let keep = columns_is_list && entry_is_map && name_is_string;
+        i64::from(keep) | (i64::from(keep && !is_workflow) << 1) | (i64::from(keep && tasks_is_list) << 2)
+    }
+);
+plan!(
+    /// 0 fail invalid (task not a map), else mask bit0 parents list,
+    /// bit1 children list; broken links read as empty, never fail.
+    rk2_detail_gate(task_is_map: bool, links_is_map: bool, parents_is_list: bool, children_is_list: bool) {
+        if (parents_is_list || children_is_list) && !links_is_map { return -1; }
+        if !task_is_map { return 0; }
+        1 | (i64::from(links_is_map && parents_is_list) << 1)
+            | (i64::from(links_is_map && children_is_list) << 2)
+    }
+);
+plan!(
+    /// 0 skip linked task, 1 keep (map with non-empty id).
+    rk2_linked_keep(list_is_list: bool, item_is_map: bool, id_nonempty: bool) {
+        if (item_is_map || id_nonempty) && !list_is_list { return -1; }
+        if id_nonempty && !item_is_map { return -1; }
+        i64::from(list_is_list && item_is_map && id_nonempty)
+    }
+);
+plan!(
+    /// Detail list kind 0 comments, 1 runs, 2 events, 3 attachments,
+    /// 4 diagnostics; decline outside. Mask bit0 list present, bit1
+    /// item kept (map). Guarded item flag.
+    rk2_detail_list_mask(kind: i64, list_is_list: bool, item_is_map: bool) {
+        if !(0..=4).contains(&kind) { return -1; }
+        if item_is_map && !list_is_list { return -1; }
+        i64::from(list_is_list) | (i64::from(list_is_list && item_is_map) << 1)
+    }
+);
+plan!(
+    /// Record defaults, kind 0 comment, 1 run, 2 event, 3 linked,
+    /// 4 attachment, 5 diagnostic, 6 worker log, 7 profile; decline
+    /// outside. Flags a/b: primary/secondary field present (non-null
+    /// toString source, or string for cast fields). Mask bit0 use
+    /// primary default, bit1 use secondary default.
+    rk2_record_defaults(kind: i64, a_present: bool, b_present: bool) {
+        if !(0..=7).contains(&kind) { return -1; }
+        // Kinds with a single defaulted field never set b.
+        if matches!(kind, 0 | 6) && b_present { return -1; }
+        i64::from(!a_present) | (i64::from(!b_present && !matches!(kind, 0 | 6)) << 1)
+    }
+);
+plan!(
+    /// 0 default scope segment, 1 trimmed profile segment.
+    rk2_prefs_scope_pick(has_profile: bool, trim_empty: bool) {
+        if trim_empty && !has_profile { return -1; }
+        i64::from(has_profile && !trim_empty)
+    }
+);
+plan!(
+    /// Phase 0 raw gate: 0 empty map, 1 decode. Phase 1 entry gate:
+    /// 0 skip, 1 keep (string key, bool value). Phase 2 decode result:
+    /// 0 empty map (not a map / threw), 1 entries.
+    rk2_collapsed_parse(phase: i64, raw_present: bool, raw_empty: bool, decoded_is_map: bool, key_is_string: bool, value_is_bool: bool) {
+        match phase {
+            0 => {
+                if decoded_is_map || key_is_string || value_is_bool { return -1; }
+                if raw_empty && !raw_present { return -1; }
+                i64::from(raw_present && !raw_empty)
+            }
+            1 => {
+                if raw_present || raw_empty || decoded_is_map { return -1; }
+                i64::from(key_is_string && value_is_bool)
+            }
+            2 => {
+                if raw_present || raw_empty || key_is_string || value_is_bool { return -1; }
+                i64::from(decoded_is_map)
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// 0 remove lane, 1 set lane collapsed value.
+    rk2_lane_collapsed(collapsed_null: bool) { i64::from(!collapsed_null) }
+);
+plan!(
+    /// 0 fail invalid (boards not a list), 1 boards; per item mask
+    /// bit1 keep map item. Phase 0 list gate, phase 1 item gate.
+    rk2_boards_list(phase: i64, list_is_list: bool, item_is_map: bool) {
+        match phase {
+            0 => {
+                if item_is_map { return -1; }
+                i64::from(list_is_list)
+            }
+            1 => {
+                if list_is_list { return -1; }
+                i64::from(item_is_map) << 1
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// Unwrap kind 0 board, 1 task, 2 attachment; decline outside.
+    /// 0 use raw map, 1 use nested map.
+    rk2_board_unwrap(kind: i64, nested_is_map: bool) {
+        if !(0..=2).contains(&kind) { return -1; }
+        i64::from(nested_is_map)
+    }
+);
+plan!(
+    /// 0 fail invalid, 1 export ok (archive string non-empty).
+    rk2_export_gate(archive_is_string: bool, archive_empty: bool) {
+        if archive_empty && !archive_is_string { return -1; }
+        i64::from(archive_is_string && !archive_empty)
+    }
+);
+plan!(
+    /// 0 fail invalid, 1 import ok (board string non-empty).
+    rk2_import_gate(board_is_string: bool, board_empty: bool) {
+        if board_empty && !board_is_string { return -1; }
+        i64::from(board_is_string && !board_empty)
+    }
+);
+plan!(
+    /// Kind 0 profiles (not a list fails), 1 projects (not a list is
+    /// empty), 2 bulk results (not a list is empty); decline outside.
+    /// 0 fail invalid, 1 empty list, 2 rows.
+    rk2_list_or_empty(kind: i64, list_is_list: bool) {
+        if !(0..=2).contains(&kind) { return -1; }
+        if list_is_list { 2 } else if kind == 0 { 0 } else { 1 }
+    }
+);
+plan!(
+    /// 0 skip bulk result row, 1 keep (map with string id).
+    rk2_bulk_results(results_is_list: bool, item_is_map: bool, id_is_string: bool) {
+        if (item_is_map || id_is_string) && !results_is_list { return -1; }
+        if id_is_string && !item_is_map { return -1; }
+        i64::from(results_is_list && item_is_map && id_is_string)
+    }
+);
+plan!(
+    /// 0 no dispatch nudge, 1 nudge. Decompose nudges only on ok;
+    /// other mutations nudge after success (ok true at the call site).
+    rk2_nudge_gate(is_decompose: bool, ok: bool) {
+        i64::from(!is_decompose || ok)
+    }
+);
+plan!(
+    /// Phase 0 pre-open (0 return null, 1 open socket), phase 1
+    /// socket refused (0 return null). Declines other phases and a
+    /// refused socket that was never attempted.
+    rk2_watch_entry(phase: i64, is_current: bool, socket_opened: bool) {
+        match phase {
+            0 => {
+                if socket_opened { return -1; }
+                i64::from(is_current)
+            }
+            1 => {
+                if socket_opened { return -1; }
+                0
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// 0 ignore frame, 1 close socket (not current), 2 deliver frame.
+    /// Guarded flags in HEAD order.
+    rk2_watch_frame(is_current: bool, data_is_string: bool, decoded_is_map: bool, gate_ok: bool) {
+        if (data_is_string || decoded_is_map || gate_ok) && !is_current { return -1; }
+        if (decoded_is_map || gate_ok) && !data_is_string { return -1; }
+        if gate_ok && !decoded_is_map { return -1; }
+        if !is_current { 1 } else if data_is_string && decoded_is_map && gate_ok { 2 } else { 0 }
+    }
+);
+plan!(
+    /// 0 null archive path, 1 read new_path (cast stays Dart).
+    rk2_archive_result(result_is_map: bool) { i64::from(result_is_map) }
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -647,3 +846,71 @@ mod tests {
         assert_eq!(rb_avatar_gate_code(true, true, false), 0);
     }
 }
+#[cfg(test)]
+mod tests_rk2 {
+    use super::*;
+    fn b(m: u32, i: u32) -> bool { m >> i & 1 == 1 }
+    #[test]
+    fn rk2_truth_tables() {
+        for m in 0..32u32 {
+            let v: Vec<bool> = (0..5).map(|i| b(m, i)).collect();
+            assert_eq!(rk2_counts_entry(v[0], v[1], v[2]),
+                if (v[1] || v[2]) && !v[0] { -1 } else { i64::from(v[0] && v[1] && v[2]) });
+            let keep = v[0] && v[1] && v[2];
+            assert_eq!(rk2_snapshot_column_row(v[0], v[1], v[2], v[3], v[4]),
+                if ((v[1] || v[2] || v[3] || v[4]) && !v[0])
+                    || ((v[2] || v[3] || v[4]) && !v[1])
+                    || ((v[3] || v[4]) && !v[2]) { -1 }
+                else { i64::from(keep) | (i64::from(keep && !v[3]) << 1) | (i64::from(keep && v[4]) << 2) }, "{m}");
+            assert_eq!(rk2_detail_gate(v[0], v[1], v[2], v[3]),
+                if (v[2] || v[3]) && !v[1] { -1 } else if !v[0] { 0 }
+                else { 1 | (i64::from(v[1] && v[2]) << 1) | (i64::from(v[1] && v[3]) << 2) });
+            assert_eq!(rk2_watch_frame(v[0], v[1], v[2], v[3]),
+                if ((v[1] || v[2] || v[3]) && !v[0]) || ((v[2] || v[3]) && !v[1]) || (v[3] && !v[2]) { -1 }
+                else if !v[0] { 1 } else if v[1] && v[2] && v[3] { 2 } else { 0 });
+        }
+        for m in 0..8u32 {
+            let v: Vec<bool> = (0..3).map(|i| b(m, i)).collect();
+            assert_eq!(rk2_linked_keep(v[0], v[1], v[2]),
+                if ((v[1] || v[2]) && !v[0]) || (v[2] && !v[1]) { -1 }
+                else { i64::from(v[0] && v[1] && v[2]) });
+            assert_eq!(rk2_bulk_results(v[0], v[1], v[2]),
+                if ((v[1] || v[2]) && !v[0]) || (v[2] && !v[1]) { -1 }
+                else { i64::from(v[0] && v[1] && v[2]) });
+        }
+        for kind in -1..9i64 { for m in 0..4u32 {
+            let (a, c) = (b(m, 0), b(m, 1));
+            assert_eq!(rk2_record_defaults(kind, a, c),
+                if !(0..=7).contains(&kind) || (matches!(kind, 0 | 6) && c) { -1 }
+                else { i64::from(!a) | (i64::from(!c && !matches!(kind, 0 | 6)) << 1) });
+            assert_eq!(rk2_detail_list_mask(kind, a, c),
+                if !(0..=4).contains(&kind) || (c && !a) { -1 }
+                else { i64::from(a) | (i64::from(a && c) << 1) });
+            assert_eq!(rk2_board_unwrap(kind, a),
+                if !(0..=2).contains(&kind) { -1 } else { i64::from(a) });
+            assert_eq!(rk2_list_or_empty(kind, a),
+                if !(0..=2).contains(&kind) { -1 } else if a { 2 } else if kind == 0 { 0 } else { 1 });
+        } }
+        for m in 0..4u32 {
+            let (a, c) = (b(m, 0), b(m, 1));
+            assert_eq!(rk2_prefs_scope_pick(a, c), if c && !a { -1 } else { i64::from(a && !c) });
+            assert_eq!(rk2_export_gate(a, c), if c && !a { -1 } else { i64::from(a && !c) });
+            assert_eq!(rk2_import_gate(a, c), if c && !a { -1 } else { i64::from(a && !c) });
+            assert_eq!(rk2_nudge_gate(a, c), i64::from(!a || c));
+            assert_eq!(rk2_watch_entry(0, a, false), i64::from(a));
+            assert_eq!(rk2_watch_entry(1, a, false), 0);
+            assert_eq!(rk2_watch_entry(2, a, c), -1);
+            assert_eq!(rk2_boards_list(0, a, false), i64::from(a));
+            assert_eq!(rk2_boards_list(1, false, a), i64::from(a) << 1);
+        }
+        assert_eq!(rk2_lane_collapsed(true), 0);
+        assert_eq!(rk2_lane_collapsed(false), 1);
+        assert_eq!(rk2_archive_result(true), 1);
+        assert_eq!(rk2_collapsed_parse(0, true, false, false, false, false), 1);
+        assert_eq!(rk2_collapsed_parse(0, false, false, false, false, false), 0);
+        assert_eq!(rk2_collapsed_parse(1, false, false, false, true, true), 1);
+        assert_eq!(rk2_collapsed_parse(2, false, false, false, false, false), 0);
+        assert_eq!(rk2_collapsed_parse(3, false, false, false, false, false), -1);
+    }
+}
+

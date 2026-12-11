@@ -265,6 +265,459 @@ pub fn draft_git_commit_message(diff: String, avoid: String) -> String {
     }
 }
 
+// ---- wg_/rw_: workspace_git.dart + remote_workspace.dart plans ----
+// Flag/code/count only: paths, ids, profiles, branch names, sha and text
+// never cross; Dart computes equality/trim/regex/is-checks guarded in
+// HEAD order. -1 declines to the verbatim Dart fallback.
+macro_rules! plan {
+    ($(#[$m:meta])* $name:ident($($arg:ident: $ty:ty),*) $body:block) => {
+        $(#[$m])*
+        #[flutter_rust_bridge::frb(sync)]
+        #[allow(clippy::too_many_arguments)]
+        pub fn $name($($arg: $ty),*) -> i64 $body
+    };
+}
+plan!(
+    /// 0 no-op (same sha), else 1 + evict count. Cap 8: remove first,
+    /// evict while order length >= cap, then add. Declines impossible
+    /// lengths (order never exceeds cap; present implies non-empty).
+    wg_turn_memory_remember(same_sha: bool, present: bool, order_len: i64) {
+        if !(0..=8).contains(&order_len) { return -1; }
+        if present && order_len == 0 { return -1; }
+        if same_sha { return 0; }
+        let after_remove = order_len - i64::from(present);
+        let evict = if after_remove >= 8 { after_remove - 7 } else { 0 };
+        1 + evict
+    }
+);
+plan!(
+    /// 0 fail unbound, 1 bound cwd usable. Guarded: safe only with cwd.
+    wg_bound_cwd(has_cwd: bool, cwd_safe: bool) {
+        if cwd_safe && !has_cwd { return -1; }
+        i64::from(has_cwd && cwd_safe)
+    }
+);
+plan!(
+    /// 0 fail unbound, 1 host git ok. A null binding backend passes.
+    wg_require_host(backend_is_map: bool, active_local: bool, binding_backend_null: bool, binding_backend_local: bool) {
+        if active_local && !backend_is_map { return -1; }
+        if binding_backend_local && binding_backend_null { return -1; }
+        i64::from(backend_is_map && active_local && (binding_backend_null || binding_backend_local))
+    }
+);
+plan!(
+    /// 0 omit row, 1 keep row, 2 keep then omit (status not shown).
+    /// Guarded flags in HEAD order; a bad row never fails the read.
+    wg_review_file_gate(is_map: bool, path_ok: bool, added_ok: bool, removed_ok: bool, status_is_string: bool, staged_is_bool: bool, status_shown: bool) {
+        let row_ok = is_map && path_ok && added_ok && removed_ok && status_is_string && staged_is_bool;
+        if status_shown && !row_ok { return -1; }
+        if !row_ok { 0 } else if status_shown { 1 } else { 2 }
+    }
+);
+plan!(
+    /// Scope 0 uncommitted, 1 branch, 2 lastTurn; decline outside.
+    /// 0 ok, 1 fail invalid. Guarded: base_sha_ok only with a base.
+    wg_scope_base_gate(scope: i64, has_base: bool, base_sha_ok: bool) {
+        if !(0..=2).contains(&scope) { return -1; }
+        if base_sha_ok && !has_base { return -1; }
+        if scope == 2 { i64::from(!(has_base && base_sha_ok)) } else { i64::from(has_base) }
+    }
+);
+plan!(
+    /// 0 ok, 1 fail invalid (list result / reported base).
+    wg_list_gate(is_map: bool, files_is_list: bool, reported_null: bool, reported_ok: bool) {
+        if files_is_list && !is_map { return -1; }
+        if reported_ok && reported_null { return -1; }
+        i64::from(!(is_map && files_is_list && (reported_null || reported_ok)))
+    }
+);
+plan!(
+    /// Phase 0 pre (file checked before scope/base), 1 result.
+    /// 0 ok, 1 fail invalid.
+    wg_diff_gate(phase: i64, file_ok: bool, scope: i64, has_base: bool, base_sha_ok: bool, is_map: bool, diff_is_string: bool) {
+        if !(0..=1).contains(&phase) { return -1; }
+        if phase == 0 {
+            if is_map || diff_is_string { return -1; }
+            if !(0..=2).contains(&scope) { return -1; }
+            if base_sha_ok && !has_base { return -1; }
+            if !file_ok { return 1; }
+            if scope == 2 { return i64::from(!(has_base && base_sha_ok)); }
+            return i64::from(has_base);
+        }
+        if file_ok || has_base || base_sha_ok || scope != 0 { return -1; }
+        if diff_is_string && !is_map { return -1; }
+        i64::from(!(is_map && diff_is_string))
+    }
+);
+plan!(
+    /// 0 ok with pr url, 1 fail invalid, 2 ok without pr (pr null).
+    wg_ship_gate(is_map: bool, gh_ready_is_bool: bool, pr_null: bool, pr_ok: bool) {
+        if gh_ready_is_bool && !is_map { return -1; }
+        if pr_ok && pr_null { return -1; }
+        if !(is_map && gh_ready_is_bool) { 1 } else if pr_null { 2 } else if pr_ok { 0 } else { 1 }
+    }
+);
+plan!(
+    /// 0 ok, 1 fail invalid (worktree/branch/base rows envelope).
+    wg_rows_gate(is_map: bool, rows_is_list: bool) {
+        if rows_is_list && !is_map { return -1; }
+        i64::from(!(is_map && rows_is_list))
+    }
+);
+plan!(
+    /// Phase 0 message gate (0 ok, 1 fail invalid), phase 1 staged pick
+    /// (0 stage reviewed first, 1 commit directly), phase 2 post-stage
+    /// confirm (0 ok, 1 throw changed).
+    wg_commit_reviewed_gate(phase: i64, message_ok: bool, any_staged: bool, omitted_positive: bool, length_matches: bool, all_staged_listed: bool) {
+        match phase {
+            0 => {
+                if any_staged || omitted_positive || length_matches || all_staged_listed { return -1; }
+                i64::from(!message_ok)
+            }
+            1 => {
+                if message_ok || omitted_positive || length_matches || all_staged_listed { return -1; }
+                i64::from(any_staged)
+            }
+            2 => {
+                if message_ok || any_staged { return -1; }
+                i64::from(omitted_positive || !length_matches || !all_staged_listed)
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// 0 proceed to re-read, 1 throw incomplete, 2 throw changed (empty),
+    /// 3 throw untrackedFolder. Order: omitted, empty, folder.
+    wg_require_reviewed_pre(omitted_positive: bool, files_empty: bool, any_folder: bool) {
+        if omitted_positive { 1 } else if files_empty { 2 } else if any_folder { 3 } else { 0 }
+    }
+);
+plan!(
+    /// 0 match, 1 throw incomplete (now omitted), 2 throw changed.
+    wg_require_reviewed_match(now_omitted_positive: bool, before_len_matches: bool, after_len_matches: bool, lengths_equal: bool, contains_all: bool) {
+        if now_omitted_positive { return 1; }
+        i64::from(!(before_len_matches && after_len_matches && lengths_equal && contains_all)) * 2
+    }
+);
+plan!(
+    /// Phase 0 ship pick: 0 fail denied (ghReady first), 1 return prUrl,
+    /// 2 create. Phase 1 result: 0 ok, 1 fail invalid.
+    wg_create_pr_gate(phase: i64, gh_ready: bool, has_pr_url: bool, is_map: bool, url_ok: bool) {
+        match phase {
+            0 => {
+                if is_map || url_ok { return -1; }
+                if !gh_ready { 0 } else if has_pr_url { 1 } else { 2 }
+            }
+            1 => {
+                if gh_ready || has_pr_url { return -1; }
+                if url_ok && !is_map { return -1; }
+                i64::from(!(is_map && url_ok))
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// 0 ok, 1 fail invalid. Existing branch is exclusive; branch checks
+    /// guarded in HEAD order (existing, then name, branch, base).
+    wg_worktree_add_gate(has_existing: bool, has_name: bool, has_branch: bool, has_base: bool, existing_ok: bool, name_ok: bool, branch_ok: bool, base_ok: bool) {
+        if existing_ok && !has_existing { return -1; }
+        if name_ok && !has_name { return -1; }
+        if branch_ok && !has_branch { return -1; }
+        if base_ok && !has_base { return -1; }
+        if has_existing {
+            return i64::from(has_name || has_branch || has_base || !existing_ok);
+        }
+        i64::from((has_name && !name_ok) || (has_branch && !branch_ok) || (has_base && !base_ok))
+    }
+);
+plan!(
+    /// 0 ok, 1 fail invalid.
+    wg_worktree_add_result(is_map: bool, path_ok: bool, branch_ok: bool, root_ok: bool) {
+        if (path_ok || branch_ok || root_ok) && !is_map { return -1; }
+        i64::from(!(is_map && path_ok && branch_ok && root_ok))
+    }
+);
+plan!(
+    /// Phase 0 path gate (0 ok, 1 fail invalid), phase 1 known gate
+    /// (0 ok, 1 fail mismatch).
+    wg_worktree_remove_gate(phase: i64, path_safe: bool, equals_canonical: bool, known_non_main: bool) {
+        match phase {
+            0 => {
+                if known_non_main { return -1; }
+                i64::from(!path_safe || equals_canonical)
+            }
+            1 => {
+                if path_safe || equals_canonical { return -1; }
+                i64::from(!known_non_main)
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// Phase 0 branch gate, phase 1 result gate. 0 ok, 1 fail invalid.
+    wg_switch_gate(phase: i64, branch_ok: bool, is_map: bool, branch_matches: bool) {
+        match phase {
+            0 => {
+                if is_map || branch_matches { return -1; }
+                i64::from(!branch_ok)
+            }
+            1 => {
+                if branch_ok { return -1; }
+                if branch_matches && !is_map { return -1; }
+                i64::from(!(is_map && branch_matches))
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// 0 fail invalid (file/message/op), 1 file fields, 2 commit fields,
+    /// 3 push (no fields). File/message validation runs before op pick.
+    wg_mutate_plan(has_file: bool, file_ok: bool, has_message: bool, message_ok: bool, is_file_op: bool, is_commit: bool, is_push: bool) {
+        if file_ok && !has_file { return -1; }
+        if message_ok && !has_message { return -1; }
+        let ops = i64::from(is_file_op) + i64::from(is_commit) + i64::from(is_push);
+        if ops > 1 { return -1; }
+        if has_file && !file_ok { return 0; }
+        if has_message && !message_ok { return 0; }
+        if is_file_op { 1 } else if is_commit { 2 } else if is_push { 3 } else { 0 }
+    }
+);
+plan!(
+    /// Op kind 0 return raw (create-pr/add/switch), 1 worktree-remove
+    /// (removed matches), 2 ok-true ops. 0 ok, 1 fail invalid.
+    wg_post_result(op_kind: i64, is_map: bool, removed_matches: bool, ok_true: bool) {
+        if !(0..=2).contains(&op_kind) { return -1; }
+        if removed_matches && !is_map { return -1; }
+        if ok_true && !is_map { return -1; }
+        match op_kind {
+            0 => 0,
+            1 => i64::from(!(is_map && removed_matches)),
+            _ => i64::from(!(is_map && ok_true)),
+        }
+    }
+);
+plan!(
+    /// 0 omit row, 1 keep worktree row.
+    wg_worktree_row(is_map: bool, path_ok: bool, branch_null: bool, branch_ok: bool, flags_are_bool: bool) {
+        if (path_ok || flags_are_bool) && !is_map { return -1; }
+        if branch_ok && branch_null { return -1; }
+        i64::from(is_map && path_ok && (branch_null || branch_ok) && flags_are_bool)
+    }
+);
+plan!(
+    /// 0 omit row, 1 keep branch row.
+    wg_branch_row(is_map: bool, name_ok: bool, flags_are_bool: bool, worktree_null: bool, worktree_ok: bool) {
+        if (name_ok || flags_are_bool) && !is_map { return -1; }
+        if worktree_ok && worktree_null { return -1; }
+        i64::from(is_map && name_ok && flags_are_bool && (worktree_null || worktree_ok))
+    }
+);
+plan!(
+    /// 0 omit row, 1 keep base-branch row.
+    wg_base_row(is_map: bool, name_ok: bool, flags_are_bool: bool) {
+        if (name_ok || flags_are_bool) && !is_map { return -1; }
+        i64::from(is_map && name_ok && flags_are_bool)
+    }
+);
+plan!(
+    /// 0 profile null, 1 trimmed profile. Guarded trim flag.
+    rw_owner_profile_pick(has_profile: bool, trim_empty: bool) {
+        if trim_empty && !has_profile { return -1; }
+        i64::from(has_profile && !trim_empty)
+    }
+);
+plan!(
+    /// 0 cannot, 1 can open host terminal. Guarded secure check.
+    rw_can_host_terminal(base_url_equal: bool, secure_origin: bool) {
+        if secure_origin && !base_url_equal { return -1; }
+        i64::from(base_url_equal && secure_origin)
+    }
+);
+plan!(
+    /// Mask bit0 copy releases (not closed), bit1 return null (no pending).
+    /// Dart starts releases before setting _closed, whatever the mask.
+    rw_owner_close_mask(closed: bool, releases_empty: bool) {
+        i64::from(!closed) | (i64::from(closed || releases_empty) << 1)
+    }
+);
+plan!(
+    /// 0 current, 1 fail stale.
+    rw_owner_check(closed: bool, account_current: bool) {
+        i64::from(closed || !account_current)
+    }
+);
+plan!(
+    /// 0 ok, 1 fail stale (owner first, then pane), 2 fail mismatch.
+    rw_adopt_route_gate(owner_stale: bool, pane_closed: bool, mismatch: bool) {
+        if owner_stale || pane_closed { 1 } else if mismatch { 2 } else { 0 }
+    }
+);
+plan!(
+    /// 0 ok, 1 fail unavailable. Guarded cwd checks.
+    rw_adopt_reply_gate(has_error: bool, cwd_is_string: bool, cwd_safe: bool) {
+        if cwd_safe && !cwd_is_string { return -1; }
+        i64::from(has_error || !cwd_is_string || !cwd_safe)
+    }
+);
+plan!(
+    /// 0 ok, 1 fail mismatch, 2 fail insecure. Mismatch wins; the secure
+    /// flag is guarded behind a passing mismatch check.
+    rw_bind_route_gate(mismatch: bool, secure_origin: bool) {
+        if secure_origin && mismatch { return -1; }
+        if mismatch { 1 } else if !secure_origin { 2 } else { 0 }
+    }
+);
+plan!(
+    /// 0 ok, 1 fail invalid, 2 fail unbound. Invalid checked first.
+    rw_bind_id_gate(has_id: bool, id_invalid: bool, has_expected_cwd: bool) {
+        if id_invalid && !has_id { return -1; }
+        if has_id && id_invalid { 1 } else if !has_id && has_expected_cwd { 2 } else { 0 }
+    }
+);
+plan!(
+    /// 0 ok, 1 fail stale (check first), 2 fail mismatch (socket base).
+    rw_bind_socket_gate(stale: bool, base_url_equal: bool) {
+        if base_url_equal && stale { return -1; }
+        if stale { 1 } else if !base_url_equal { 2 } else { 0 }
+    }
+);
+plan!(
+    /// 0 ok, 1 fail mismatch, 2 fail invalid (cwd). Guarded flags; the
+    /// generation cast stays Dart after this gate.
+    rw_read_row_gate(is_map: bool, id_matches: bool, profile_is_string: bool, profile_empty: bool, route_profile_mismatch: bool, cwd_null: bool, cwd_ok: bool) {
+        if (id_matches || profile_is_string) && !is_map { return -1; }
+        if profile_empty && !profile_is_string { return -1; }
+        if cwd_ok && cwd_null { return -1; }
+        if !(is_map && id_matches && profile_is_string && !profile_empty && !route_profile_mismatch) { 1 }
+        else if cwd_null || cwd_ok { 0 } else { 2 }
+    }
+);
+plan!(
+    /// 0 current, 1 fail stale, 2 fail mismatch.
+    rw_target_current(owner_stale: bool, has_id: bool, binding_identical: bool, has_binding: bool, profile_mismatch: bool, cwd_mismatch: bool) {
+        if binding_identical && !has_id { return -1; }
+        if (profile_mismatch || cwd_mismatch) && !has_binding { return -1; }
+        if owner_stale || (has_id && !binding_identical) { 1 }
+        else if profile_mismatch || cwd_mismatch { 2 } else { 0 }
+    }
+);
+plan!(
+    /// 0 keep observing, 1 fire invalidation and deactivate. Guarded:
+    /// is_current only evaluated while active.
+    rw_observe_invalidation(active: bool, is_current: bool) {
+        if is_current && !active { return -1; }
+        i64::from(active && !is_current)
+    }
+);
+plan!(
+    /// Phase 0 row gate (0 read row, 1 fail unbound), phase 1 compare
+    /// (0 ok, 1 fail mismatch).
+    rw_verify_session(phase: i64, has_row: bool, row_equal: bool) {
+        match phase {
+            0 => {
+                if row_equal { return -1; }
+                i64::from(!has_row)
+            }
+            1 => {
+                if has_row { return -1; }
+                i64::from(!row_equal)
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// Phase 0 pre-send (0 send, 1 fail mismatch on profile key), phase 1
+    /// error reply (0 no error, 1 unsupported, 2 denied, 3 unavailable),
+    /// phase 2 result (0 ok, 1 fail invalid).
+    rw_rpc_gate(phase: i64, has_profile_key: bool, has_error: bool, missing_rpc: bool, denied_code: bool, result_is_map: bool) {
+        match phase {
+            0 => {
+                if has_error || missing_rpc || denied_code || result_is_map { return -1; }
+                i64::from(has_profile_key)
+            }
+            1 => {
+                if has_profile_key || result_is_map { return -1; }
+                if (missing_rpc || denied_code) && !has_error { return -1; }
+                if !has_error { 0 } else if missing_rpc { 1 } else if denied_code { 2 } else { 3 }
+            }
+            2 => {
+                if has_profile_key || has_error || missing_rpc || denied_code { return -1; }
+                i64::from(!result_is_map)
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// 0 not missing, 1 missing RPC method. A present code decides: only
+    /// -32601 is missing, any other code is false even if the message
+    /// matches. Message flags guarded behind a null code.
+    rw_missing_rpc(code_is_missing: bool, code_present: bool, message_method_not_found: bool, message_unknown_method: bool) {
+        if code_is_missing && !code_present { return -1; }
+        if (message_method_not_found || message_unknown_method) && code_present { return -1; }
+        if code_is_missing { 1 } else if code_present { 0 }
+        else { i64::from(message_method_not_found || message_unknown_method) }
+    }
+);
+plan!(
+    /// 0 plain, 1 verify session around operation, 2 fail unbound.
+    rw_with_owner_mask(live: bool, session: bool, runtime_null: bool) {
+        if runtime_null && !live { return -1; }
+        if live && runtime_null { 2 } else if session || live { 1 } else { 0 }
+    }
+);
+plan!(
+    /// WorkspaceRead op 0..=7, decline outside. Mask bit0 session,
+    /// bit1 live.
+    rw_read_plan(op: i64) {
+        if !(0..=7).contains(&op) { return -1; }
+        match op { 2 => 1, 3 | 4 => 2, _ => 0 }
+    }
+);
+plan!(
+    /// Result validation per WorkspaceRead op 0..=7; 0 ok, 1 fail
+    /// invalid (2 fail unbound for gitStatus preconditions). Guarded
+    /// generic flags a/b/c follow each op's HEAD checks; gitStatus null
+    /// is a valid result. Op 7 (host terminal ticket) is unvalidated.
+    rw_read_result_gate(op: i64, a: bool, b: bool, c: bool) {
+        if !(0..=7).contains(&op) { return -1; }
+        match op {
+            // profiles: a list, b every row map+name
+            0 => { if b && !a { return -1; } i64::from(!(a && b)) }
+            // defaultDirectory: a map, b cwd string, c canonical
+            1 => { if b && !a { return -1; } if c && !b { return -1; } i64::from(!(a && b && c)) }
+            // gitStatus: a result null (valid), b map+files+changed ok,
+            // c unbound precondition (no cwd / non-local backend)
+            2 => { if b && a { return -1; } if c { 2 } else { i64::from(!(a || b)) } }
+            // pendingApprovals/processes: a field is list
+            3 | 4 => i64::from(!a),
+            // dashboardPlugins: a list, b every row map+name
+            5 => { if b && !a { return -1; } i64::from(!(a && b)) }
+            // terminalBackends: a map, b active string, c backends list
+            6 => { if (b || c) && !a { return -1; } i64::from(!(a && b && c)) }
+            _ => { if a || b || c { return -1; } 0 }
+        }
+    }
+);
+plan!(
+    /// Error mapping for _guard: 0 rethrow, 1 denied, 2 unsupported,
+    /// 3 invalid, 4 unavailable. Guarded status flags.
+    rw_guard_map(is_workspace_or_kanban: bool, is_dashboard_http: bool, denied_status: bool, unsupported_status: bool, is_format_or_type: bool) {
+        if (denied_status || unsupported_status) && !is_dashboard_http { return -1; }
+        if denied_status && unsupported_status { return -1; }
+        if is_workspace_or_kanban { 0 }
+        else if denied_status { 1 }
+        else if unsupported_status { 2 }
+        else if is_format_or_type { 3 }
+        else { 4 }
+    }
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,3 +846,172 @@ mod tests {
         );
     }
 }
+#[cfg(test)]
+mod tests_wg_rw {
+    use super::*;
+    fn b(m: u32, i: u32) -> bool { m >> i & 1 == 1 }
+    #[test]
+    fn wg_truth_tables() {
+        for same in [false, true] { for present in [false, true] { for len in -1..10i64 {
+            let exp = if !(0..=8).contains(&len) || (present && len == 0) { -1 }
+                else if same { 0 } else { let a = len - i64::from(present); 1 + if a >= 8 { a - 7 } else { 0 } };
+            assert_eq!(wg_turn_memory_remember(same, present, len), exp);
+        } } }
+        for m in 0..128u32 {
+            let v: Vec<bool> = (0..7).map(|i| b(m, i)).collect();
+            let row_ok = v[..6].iter().all(|x| *x);
+            assert_eq!(wg_review_file_gate(v[0], v[1], v[2], v[3], v[4], v[5], v[6]),
+                if v[6] && !row_ok { -1 } else if !row_ok { 0 } else if v[6] { 1 } else { 2 }, "{m}");
+        }
+        for scope in -1..4i64 { for m in 0..4u32 {
+            let (has, ok) = (b(m, 0), b(m, 1));
+            let exp = if !(0..=2).contains(&scope) || (ok && !has) { -1 }
+                else if scope == 2 { i64::from(!(has && ok)) } else { i64::from(has) };
+            assert_eq!(wg_scope_base_gate(scope, has, ok), exp);
+        } }
+        for m in 0..16u32 {
+            let v: Vec<bool> = (0..4).map(|i| b(m, i)).collect();
+            assert_eq!(wg_list_gate(v[0], v[1], v[2], v[3]),
+                if (v[1] && !v[0]) || (v[3] && v[2]) { -1 } else { i64::from(!(v[0] && v[1] && (v[2] || v[3]))) });
+            assert_eq!(wg_ship_gate(v[0], v[1], v[2], v[3]),
+                if (v[1] && !v[0]) || (v[3] && v[2]) { -1 }
+                else if !(v[0] && v[1]) { 1 } else if v[2] { 2 } else if v[3] { 0 } else { 1 });
+            assert_eq!(wg_worktree_add_result(v[0], v[1], v[2], v[3]),
+                if (v[1] || v[2] || v[3]) && !v[0] { -1 } else { i64::from(!(v[0] && v[1] && v[2] && v[3])) });
+        }
+        for m in 0..4u32 {
+            assert_eq!(wg_bound_cwd(b(m, 0), b(m, 1)), if b(m, 1) && !b(m, 0) { -1 } else { i64::from(b(m, 0) && b(m, 1)) });
+            assert_eq!(wg_rows_gate(b(m, 0), b(m, 1)), if b(m, 1) && !b(m, 0) { -1 } else { i64::from(!(b(m, 0) && b(m, 1))) });
+            assert_eq!(wg_base_row(b(m, 0), b(m, 1), b(m, 0)), if b(m, 1) && !b(m, 0) { -1 } else { i64::from(b(m, 0) && b(m, 1)) });
+        }
+        for m in 0..8u32 {
+            let v: Vec<bool> = (0..3).map(|i| b(m, i)).collect();
+            assert_eq!(wg_require_reviewed_pre(v[0], v[1], v[2]),
+                if v[0] { 1 } else if v[1] { 2 } else if v[2] { 3 } else { 0 });
+        }
+        for m in 0..32u32 {
+            let v: Vec<bool> = (0..5).map(|i| b(m, i)).collect();
+            assert_eq!(wg_require_reviewed_match(v[0], v[1], v[2], v[3], v[4]),
+                if v[0] { 1 } else { i64::from(!(v[1] && v[2] && v[3] && v[4])) * 2 });
+            assert_eq!(wg_worktree_row(v[0], v[1], v[2], v[3], v[4]),
+                if ((v[1] || v[4]) && !v[0]) || (v[3] && v[2]) { -1 }
+                else { i64::from(v[0] && v[1] && (v[2] || v[3]) && v[4]) });
+            assert_eq!(wg_branch_row(v[0], v[1], v[2], v[3], v[4]),
+                if ((v[1] || v[2]) && !v[0]) || (v[4] && v[3]) { -1 }
+                else { i64::from(v[0] && v[1] && v[2] && (v[3] || v[4])) });
+        }
+        for m in 0..256u32 {
+            let v: Vec<bool> = (0..8).map(|i| b(m, i)).collect();
+            let impossible = (v[4] && !v[0]) || (v[5] && !v[1]) || (v[6] && !v[2]) || (v[7] && !v[3]);
+            let exp = if impossible { -1 }
+                else if v[0] { i64::from(v[1] || v[2] || v[3] || !v[4]) }
+                else { i64::from((v[1] && !v[5]) || (v[2] && !v[6]) || (v[3] && !v[7])) };
+            assert_eq!(wg_worktree_add_gate(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]), exp, "{m}");
+        }
+        for m in 0..128u32 {
+            let v: Vec<bool> = (0..7).map(|i| b(m, i)).collect();
+            let ops = i64::from(v[4]) + i64::from(v[5]) + i64::from(v[6]);
+            let exp = if (v[1] && !v[0]) || (v[3] && !v[2]) || ops > 1 { -1 }
+                else if (v[0] && !v[1]) || (v[2] && !v[3]) { 0 }
+                else if v[4] { 1 } else if v[5] { 2 } else if v[6] { 3 } else { 0 };
+            assert_eq!(wg_mutate_plan(v[0], v[1], v[2], v[3], v[4], v[5], v[6]), exp, "{m}");
+        }
+        // Phase gates: exhaustive over their flag sets per phase.
+        for phase in -1..4i64 { for m in 0..32u32 {
+            let v: Vec<bool> = (0..5).map(|i| b(m, i)).collect();
+            let _ = wg_commit_reviewed_gate(phase, v[0], v[1], v[2], v[3], v[4]);
+            let _ = wg_create_pr_gate(phase, v[0], v[1], v[2], v[3]);
+            let _ = wg_worktree_remove_gate(phase, v[0], v[1], v[2]);
+            let _ = wg_switch_gate(phase, v[0], v[1], v[2]);
+            let _ = wg_diff_gate(phase, v[0], i64::from(v[1]), v[2], v[3], v[4], v[0]);
+        } }
+        assert_eq!(wg_commit_reviewed_gate(0, false, false, false, false, false), 1);
+        assert_eq!(wg_commit_reviewed_gate(1, false, true, false, false, false), 1);
+        assert_eq!(wg_commit_reviewed_gate(2, false, false, false, true, true), 0);
+        assert_eq!(wg_create_pr_gate(0, false, true, false, false), 0);
+        assert_eq!(wg_create_pr_gate(0, true, true, false, false), 1);
+        assert_eq!(wg_diff_gate(0, false, 2, true, true, false, false), 1);
+        assert_eq!(wg_worktree_remove_gate(1, false, false, false), 1);
+        assert_eq!(wg_switch_gate(1, false, true, false), 1);
+        for kind in -1..4i64 { for m in 0..8u32 {
+            let v: Vec<bool> = (0..3).map(|i| b(m, i)).collect();
+            let exp = if !(0..=2).contains(&kind) || ((v[1] || v[2]) && !v[0]) { -1 }
+                else { match kind { 0 => 0, 1 => i64::from(!(v[0] && v[1])), _ => i64::from(!(v[0] && v[2])) } };
+            assert_eq!(wg_post_result(kind, v[0], v[1], v[2]), exp);
+        } }
+        for m in 0..16u32 {
+            let v: Vec<bool> = (0..4).map(|i| b(m, i)).collect();
+            assert_eq!(wg_require_host(v[0], v[1], v[2], v[3]),
+                if (v[1] && !v[0]) || (v[3] && v[2]) { -1 }
+                else { i64::from(v[0] && v[1] && (v[2] || v[3])) });
+        }
+    }
+    #[test]
+    fn rw_truth_tables() {
+        for m in 0..64u32 {
+            let v: Vec<bool> = (0..6).map(|i| b(m, i)).collect();
+            assert_eq!(rw_target_current(v[0], v[1], v[2], v[3], v[4], v[5]),
+                if (v[2] && !v[1]) || ((v[4] || v[5]) && !v[3]) { -1 }
+                else if v[0] || (v[1] && !v[2]) { 1 }
+                else if v[4] || v[5] { 2 } else { 0 }, "{m}");
+            assert_eq!(rw_rpc_gate(1, false, v[0], v[1], v[2], false),
+                if (v[1] || v[2]) && !v[0] { -1 }
+                else if !v[0] { 0 } else if v[1] { 1 } else if v[2] { 2 } else { 3 });
+        }
+        for m in 0..16u32 {
+            let v: Vec<bool> = (0..4).map(|i| b(m, i)).collect();
+            assert_eq!(rw_missing_rpc(v[0], v[1], v[2], v[3]),
+                if (v[0] && !v[1]) || ((v[2] || v[3]) && v[1]) { -1 }
+                else if v[0] { 1 } else if v[1] { 0 } else { i64::from(v[2] || v[3]) });
+            assert_eq!(rw_guard_map(v[0], v[1], v[2], v[3], v[0]),
+                if ((v[2] || v[3]) && !v[1]) || (v[2] && v[3]) { -1 }
+                else if v[0] { 0 } else if v[2] { 1 } else if v[3] { 2 } else { 4 });
+        }
+        for m in 0..8u32 {
+            let v: Vec<bool> = (0..3).map(|i| b(m, i)).collect();
+            assert_eq!(rw_adopt_route_gate(v[0], v[1], v[2]),
+                if v[0] || v[1] { 1 } else if v[2] { 2 } else { 0 });
+            assert_eq!(rw_adopt_reply_gate(v[0], v[1], v[2]),
+                if v[2] && !v[1] { -1 } else { i64::from(v[0] || !v[1] || !v[2]) });
+            assert_eq!(rw_bind_id_gate(v[0], v[1], v[2]),
+                if v[1] && !v[0] { -1 } else if v[0] && v[1] { 1 }
+                else if !v[0] && v[2] { 2 } else { 0 });
+            assert_eq!(rw_with_owner_mask(v[0], v[1], v[2]),
+                if v[2] && !v[0] { -1 } else if v[0] && v[2] { 2 }
+                else if v[1] || v[0] { 1 } else { 0 });
+        }
+        for m in 0..4u32 {
+            let (a, c) = (b(m, 0), b(m, 1));
+            assert_eq!(rw_owner_profile_pick(a, c), if c && !a { -1 } else { i64::from(a && !c) });
+            assert_eq!(rw_can_host_terminal(a, c), if c && !a { -1 } else { i64::from(a && c) });
+            assert_eq!(rw_owner_close_mask(a, c), i64::from(!a) | (i64::from(a || c) << 1));
+            assert_eq!(rw_owner_check(a, c), i64::from(a || !c));
+            assert_eq!(rw_bind_route_gate(a, c), if c && a { -1 } else if a { 1 } else if !c { 2 } else { 0 });
+            assert_eq!(rw_bind_socket_gate(a, c), if c && a { -1 } else if a { 1 } else if !c { 2 } else { 0 });
+            assert_eq!(rw_observe_invalidation(a, c), if c && !a { -1 } else { i64::from(a && !c) });
+        }
+        for m in 0..128u32 {
+            let v: Vec<bool> = (0..7).map(|i| b(m, i)).collect();
+            let impossible = ((v[1] || v[2]) && !v[0]) || (v[3] && !v[2]) || (v[6] && v[5]);
+            let exp = if impossible { -1 }
+                else if !(v[0] && v[1] && v[2] && !v[3] && !v[4]) { 1 }
+                else if v[5] || v[6] { 0 } else { 2 };
+            assert_eq!(rw_read_row_gate(v[0], v[1], v[2], v[3], v[4], v[5], v[6]), exp, "{m}");
+        }
+        for op in -1..9i64 {
+            assert_eq!(rw_read_plan(op), if !(0..=7).contains(&op) { -1 } else { match op { 2 => 1, 3 | 4 => 2, _ => 0 } });
+            for m in 0..8u32 {
+                let v: Vec<bool> = (0..3).map(|i| b(m, i)).collect();
+                let got = rw_read_result_gate(op, v[0], v[1], v[2]);
+                if !(0..=7).contains(&op) { assert_eq!(got, -1); }
+                else if op == 2 && v[0] && !v[2] { assert_eq!(got, if v[1] { -1 } else { 0 }); }
+                else if op == 7 { assert_eq!(got, if v.iter().any(|x| *x) { -1 } else { 0 }); }
+            }
+        }
+        assert_eq!(rw_verify_session(0, false, false), 1);
+        assert_eq!(rw_verify_session(1, false, false), 1);
+        assert_eq!(rw_rpc_gate(0, true, false, false, false, false), 1);
+        assert_eq!(rw_rpc_gate(2, false, false, false, false, false), 1);
+    }
+}
+

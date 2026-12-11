@@ -1,5 +1,18 @@
 part of 'remote_workspace.dart';
 
+/// Record-default mask from Rust (bit0 primary default, bit1 secondary);
+/// the fallback mask is the verbatim Dart presence logic at the call site.
+int _rk2Defaults(int kind, bool aPresent, bool bPresent, int fallbackMask) =>
+    _rwPlan(
+      () => rust_kb.rk2RecordDefaults(
+        kind: kind,
+        aPresent: aPresent,
+        bPresent: bPresent,
+      ),
+      () => fallbackMask,
+      3,
+    );
+
 const List<String> kanbanWorkflowColumns = <String>[
   'triage',
   'todo',
@@ -105,7 +118,16 @@ class KanbanBoardMeta {
     final counts = <String, int>{
       if (rawCounts is Map)
         for (final entry in rawCounts.entries)
-          if (entry.key is String && entry.value is num)
+          if (_rwPlan(
+                () => rust_kb.rk2CountsEntry(
+                  countsIsMap: true,
+                  keyIsString: entry.key is String,
+                  valueIsNum: entry.value is num,
+                ),
+                () => entry.key is String && entry.value is num ? 1 : 0,
+                1,
+              ) ==
+              1)
             entry.key as String: (entry.value as num).toInt(),
     };
     final rawSlug = raw['slug'] as String?;
@@ -386,17 +408,38 @@ class KanbanBoardSnapshot {
     final wireNames = <String>[];
     if (rawCols is List) {
       for (final entry in rawCols) {
-        if (entry is! Map || entry['name'] is! String) continue;
-        final name = entry['name'] as String;
+        final rowMask = _rwPlan(
+          () => rust_kb.rk2SnapshotColumnRow(
+            columnsIsList: true,
+            entryIsMap: entry is Map,
+            nameIsString: entry is Map && entry['name'] is String,
+            isWorkflow:
+                entry is Map &&
+                entry['name'] is String &&
+                kanbanWorkflowColumns.contains(entry['name']),
+            tasksIsList:
+                entry is Map &&
+                entry['name'] is String &&
+                entry['tasks'] is List,
+          ),
+          () => entry is! Map || entry['name'] is! String
+              ? 0
+              : 1 |
+                    (kanbanWorkflowColumns.contains(entry['name']) ? 0 : 2) |
+                    (entry['tasks'] is List ? 4 : 0),
+          7,
+        );
+        if (rowMask & 1 == 0) continue;
+        final name = (entry as Map)['name'] as String;
         wireNames.add(name);
         final rawTasks = entry['tasks'];
         final tasks = <KanbanTaskCard>[
-          if (rawTasks is List)
-            for (final item in rawTasks)
+          if (rowMask & 4 != 0)
+            for (final item in rawTasks as List)
               if (item is Map) KanbanTaskCard.fromJson(item),
         ];
         byName[name] = List.unmodifiable(tasks);
-        if (!kanbanWorkflowColumns.contains(name)) {
+        if (rowMask & 2 != 0) {
           extraOrder.add(name);
         }
       }
@@ -462,11 +505,19 @@ class KanbanCommentRecord {
   final String body;
   final int createdAt;
 
-  factory KanbanCommentRecord.fromJson(Map raw) => KanbanCommentRecord(
-    author: raw['author']?.toString() ?? 'unknown',
-    body: raw['body']?.toString() ?? '',
-    createdAt: (raw['created_at'] as num?)?.toInt() ?? 0,
-  );
+  factory KanbanCommentRecord.fromJson(Map raw) {
+    final defaults = _rk2Defaults(
+      0,
+      raw['author'] != null,
+      false,
+      raw['author'] == null ? 1 : 0,
+    );
+    return KanbanCommentRecord(
+      author: defaults & 1 != 0 ? 'unknown' : raw['author'].toString(),
+      body: raw['body']?.toString() ?? '',
+      createdAt: (raw['created_at'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 class KanbanRunRecord {
@@ -489,16 +540,24 @@ class KanbanRunRecord {
   final int? startedAt;
   final int? endedAt;
 
-  factory KanbanRunRecord.fromJson(Map raw) => KanbanRunRecord(
-    id: (raw['id'] as num?)?.toInt() ?? 0,
-    profile: raw['profile']?.toString() ?? '',
-    status: raw['status']?.toString() ?? '',
-    outcome: raw['outcome'] as String?,
-    summary: raw['summary'] as String?,
-    error: raw['error'] as String?,
-    startedAt: (raw['started_at'] as num?)?.toInt(),
-    endedAt: (raw['ended_at'] as num?)?.toInt(),
-  );
+  factory KanbanRunRecord.fromJson(Map raw) {
+    final defaults = _rk2Defaults(
+      1,
+      raw['profile'] != null,
+      raw['status'] != null,
+      (raw['profile'] == null ? 1 : 0) | (raw['status'] == null ? 2 : 0),
+    );
+    return KanbanRunRecord(
+      id: (raw['id'] as num?)?.toInt() ?? 0,
+      profile: defaults & 1 != 0 ? '' : raw['profile'].toString(),
+      status: defaults & 2 != 0 ? '' : raw['status'].toString(),
+      outcome: raw['outcome'] as String?,
+      summary: raw['summary'] as String?,
+      error: raw['error'] as String?,
+      startedAt: (raw['started_at'] as num?)?.toInt(),
+      endedAt: (raw['ended_at'] as num?)?.toInt(),
+    );
+  }
 }
 
 class KanbanEventRecord {
@@ -515,13 +574,21 @@ class KanbanEventRecord {
   final Object? payload;
   final int createdAt;
 
-  factory KanbanEventRecord.fromJson(Map raw) => KanbanEventRecord(
-    id: (raw['id'] as num?)?.toInt(),
-    taskId: raw['task_id']?.toString(),
-    kind: raw['kind']?.toString() ?? 'event',
-    payload: raw['payload'],
-    createdAt: (raw['created_at'] as num?)?.toInt() ?? 0,
-  );
+  factory KanbanEventRecord.fromJson(Map raw) {
+    final defaults = _rk2Defaults(
+      2,
+      raw['kind'] != null,
+      raw['task_id'] != null,
+      (raw['kind'] == null ? 1 : 0) | (raw['task_id'] == null ? 2 : 0),
+    );
+    return KanbanEventRecord(
+      id: (raw['id'] as num?)?.toInt(),
+      taskId: defaults & 2 != 0 ? null : raw['task_id'].toString(),
+      kind: defaults & 1 != 0 ? 'event' : raw['kind'].toString(),
+      payload: raw['payload'],
+      createdAt: (raw['created_at'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 class KanbanLinkedTask {
@@ -534,11 +601,21 @@ class KanbanLinkedTask {
   final String title;
   final String status;
 
-  factory KanbanLinkedTask.fromJson(Map raw) => KanbanLinkedTask(
-    id: raw['id']?.toString() ?? '',
-    title: raw['title']?.toString() ?? raw['id']?.toString() ?? '',
-    status: raw['status']?.toString() ?? 'todo',
-  );
+  factory KanbanLinkedTask.fromJson(Map raw) {
+    final defaults = _rk2Defaults(
+      3,
+      raw['title'] != null,
+      raw['status'] != null,
+      (raw['title'] == null ? 1 : 0) | (raw['status'] == null ? 2 : 0),
+    );
+    return KanbanLinkedTask(
+      id: raw['id']?.toString() ?? '',
+      title: defaults & 1 != 0
+          ? raw['id']?.toString() ?? ''
+          : raw['title'].toString(),
+      status: defaults & 2 != 0 ? 'todo' : raw['status'].toString(),
+    );
+  }
 }
 
 class KanbanAttachmentRecord {
@@ -557,14 +634,22 @@ class KanbanAttachmentRecord {
   final String? uploadedBy;
   final String? storedPath;
 
-  factory KanbanAttachmentRecord.fromJson(Map raw) => KanbanAttachmentRecord(
-    id: raw['id']?.toString() ?? '',
-    filename: raw['filename']?.toString() ?? '',
-    size: (raw['size'] as num?)?.toInt() ?? 0,
-    contentType: raw['content_type'] as String?,
-    uploadedBy: raw['uploaded_by'] as String?,
-    storedPath: raw['stored_path'] as String?,
-  );
+  factory KanbanAttachmentRecord.fromJson(Map raw) {
+    final defaults = _rk2Defaults(
+      4,
+      raw['filename'] != null,
+      raw['id'] != null,
+      (raw['filename'] == null ? 1 : 0) | (raw['id'] == null ? 2 : 0),
+    );
+    return KanbanAttachmentRecord(
+      id: defaults & 2 != 0 ? '' : raw['id'].toString(),
+      filename: defaults & 1 != 0 ? '' : raw['filename'].toString(),
+      size: (raw['size'] as num?)?.toInt() ?? 0,
+      contentType: raw['content_type'] as String?,
+      uploadedBy: raw['uploaded_by'] as String?,
+      storedPath: raw['stored_path'] as String?,
+    );
+  }
 }
 
 class KanbanDiagnosticRecord {
@@ -579,12 +664,20 @@ class KanbanDiagnosticRecord {
   final String title;
   final String detail;
 
-  factory KanbanDiagnosticRecord.fromJson(Map raw) => KanbanDiagnosticRecord(
-    kind: raw['kind']?.toString() ?? 'diagnostic',
-    severity: raw['severity']?.toString() ?? 'warning',
-    title: raw['title']?.toString() ?? '',
-    detail: raw['detail']?.toString() ?? '',
-  );
+  factory KanbanDiagnosticRecord.fromJson(Map raw) {
+    final defaults = _rk2Defaults(
+      5,
+      raw['kind'] != null,
+      raw['severity'] != null,
+      (raw['kind'] == null ? 1 : 0) | (raw['severity'] == null ? 2 : 0),
+    );
+    return KanbanDiagnosticRecord(
+      kind: defaults & 1 != 0 ? 'diagnostic' : raw['kind'].toString(),
+      severity: defaults & 2 != 0 ? 'warning' : raw['severity'].toString(),
+      title: raw['title']?.toString() ?? '',
+      detail: raw['detail']?.toString() ?? '',
+    );
+  }
 }
 
 class KanbanTaskDetail {
@@ -614,45 +707,83 @@ class KanbanTaskDetail {
 
   factory KanbanTaskDetail.fromJson(Map raw) {
     final rawTask = raw['task'];
-    if (rawTask is! Map) _fail(WorkspaceFailure.invalid);
     final rawLinks = raw['links'];
+    final detailGate = _rwPlan(
+      () => rust_kb.rk2DetailGate(
+        taskIsMap: rawTask is Map,
+        linksIsMap: rawLinks is Map,
+        parentsIsList: rawLinks is Map && rawLinks['parents'] is List,
+        childrenIsList: rawLinks is Map && rawLinks['children'] is List,
+      ),
+      () => rawTask is! Map
+          ? 0
+          : 1 |
+                (rawLinks is Map && rawLinks['parents'] is List ? 2 : 0) |
+                (rawLinks is Map && rawLinks['children'] is List ? 4 : 0),
+      7,
+    );
+    if (detailGate & 1 == 0) _fail(WorkspaceFailure.invalid);
     final parents = <String>[
-      if (rawLinks is Map && rawLinks['parents'] is List)
-        for (final p in rawLinks['parents'] as List)
+      if (detailGate & 2 != 0)
+        for (final p in (rawLinks as Map)['parents'] as List)
           if (p is String) p,
     ];
     final children = <String>[
-      if (rawLinks is Map && rawLinks['children'] is List)
-        for (final c in rawLinks['children'] as List)
+      if (detailGate & 4 != 0)
+        for (final c in (rawLinks as Map)['children'] as List)
           if (c is String) c,
     ];
     final linked = <String, KanbanLinkedTask>{};
     if (raw['link_tasks'] is List) {
       for (final item in raw['link_tasks'] as List) {
-        if (item is Map) {
-          final parsed = KanbanLinkedTask.fromJson(item);
-          if (parsed.id.isNotEmpty) {
-            linked[parsed.id] = parsed;
-          }
+        final parsed = item is Map ? KanbanLinkedTask.fromJson(item) : null;
+        final keep = _rwPlan(
+          () => rust_kb.rk2LinkedKeep(
+            listIsList: true,
+            itemIsMap: item is Map,
+            idNonempty: parsed != null && parsed.id.isNotEmpty,
+          ),
+          () => item is Map && parsed!.id.isNotEmpty ? 1 : 0,
+          1,
+        );
+        if (keep == 1) {
+          linked[parsed!.id] = parsed;
         }
       }
     }
+    bool detailItem(int kind, Object? list, Object? item) =>
+        _rwPlan(
+              () => rust_kb.rk2DetailListMask(
+                kind: kind,
+                listIsList: list is List,
+                itemIsMap: list is List && item is Map,
+              ),
+              () =>
+                  (list is List ? 1 : 0) |
+                  (list is List && item is Map ? 2 : 0),
+              3,
+            ) &
+            2 !=
+        0;
     return KanbanTaskDetail(
-      task: KanbanTaskCard.fromJson(rawTask),
+      task: KanbanTaskCard.fromJson(rawTask as Map),
       comments: List.unmodifiable([
         if (raw['comments'] is List)
           for (final item in raw['comments'] as List)
-            if (item is Map) KanbanCommentRecord.fromJson(item),
+            if (detailItem(0, raw['comments'], item))
+              KanbanCommentRecord.fromJson(item as Map),
       ]),
       runs: List.unmodifiable([
         if (raw['runs'] is List)
           for (final item in raw['runs'] as List)
-            if (item is Map) KanbanRunRecord.fromJson(item),
+            if (detailItem(1, raw['runs'], item))
+              KanbanRunRecord.fromJson(item as Map),
       ]),
       events: List.unmodifiable([
         if (raw['events'] is List)
           for (final item in raw['events'] as List)
-            if (item is Map) KanbanEventRecord.fromJson(item),
+            if (detailItem(2, raw['events'], item))
+              KanbanEventRecord.fromJson(item as Map),
       ]),
       parents: List.unmodifiable(parents),
       children: List.unmodifiable(children),
@@ -660,12 +791,14 @@ class KanbanTaskDetail {
       attachments: List.unmodifiable([
         if (raw['attachments'] is List)
           for (final item in raw['attachments'] as List)
-            if (item is Map) KanbanAttachmentRecord.fromJson(item),
+            if (detailItem(3, raw['attachments'], item))
+              KanbanAttachmentRecord.fromJson(item as Map),
       ]),
       diagnostics: List.unmodifiable([
         if (raw['diagnostics'] is List)
           for (final item in raw['diagnostics'] as List)
-            if (item is Map) KanbanDiagnosticRecord.fromJson(item),
+            if (detailItem(4, raw['diagnostics'], item))
+              KanbanDiagnosticRecord.fromJson(item as Map),
       ]),
       warnings: List.unmodifiable(_kanbanCleanWarnings(raw['warnings'])),
     );
@@ -707,13 +840,21 @@ class KanbanWorkerLog {
   final String content;
   final bool truncated;
 
-  factory KanbanWorkerLog.fromJson(Map raw) => KanbanWorkerLog(
-    taskId: raw['task_id']?.toString() ?? '',
-    exists: raw['exists'] == true,
-    sizeBytes: (raw['size_bytes'] as num?)?.toInt() ?? 0,
-    content: raw['content']?.toString() ?? '',
-    truncated: raw['truncated'] == true,
-  );
+  factory KanbanWorkerLog.fromJson(Map raw) {
+    final defaults = _rk2Defaults(
+      6,
+      raw['task_id'] != null,
+      false,
+      raw['task_id'] == null ? 1 : 0,
+    );
+    return KanbanWorkerLog(
+      taskId: defaults & 1 != 0 ? '' : raw['task_id'].toString(),
+      exists: raw['exists'] == true,
+      sizeBytes: (raw['size_bytes'] as num?)?.toInt() ?? 0,
+      content: raw['content']?.toString() ?? '',
+      truncated: raw['truncated'] == true,
+    );
+  }
 }
 
 class KanbanProfileEntry {
@@ -734,15 +875,23 @@ class KanbanProfileEntry {
   final bool descriptionAuto;
   final int skillCount;
 
-  factory KanbanProfileEntry.fromJson(Map raw) => KanbanProfileEntry(
-    name: raw['name']?.toString() ?? 'default',
-    isDefault: raw['is_default'] == true,
-    model: raw['model'] as String?,
-    provider: raw['provider'] as String?,
-    description: raw['description']?.toString() ?? '',
-    descriptionAuto: raw['description_auto'] == true,
-    skillCount: (raw['skill_count'] as num?)?.toInt() ?? 0,
-  );
+  factory KanbanProfileEntry.fromJson(Map raw) {
+    final defaults = _rk2Defaults(
+      7,
+      raw['name'] != null,
+      raw['description'] != null,
+      (raw['name'] == null ? 1 : 0) | (raw['description'] == null ? 2 : 0),
+    );
+    return KanbanProfileEntry(
+      name: defaults & 1 != 0 ? 'default' : raw['name'].toString(),
+      isDefault: raw['is_default'] == true,
+      model: raw['model'] as String?,
+      provider: raw['provider'] as String?,
+      description: defaults & 2 != 0 ? '' : raw['description'].toString(),
+      descriptionAuto: raw['description_auto'] == true,
+      skillCount: (raw['skill_count'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 class KanbanProjectEntry {
@@ -940,7 +1089,15 @@ class KanbanEventsFrame {
 /// `$boardSlug`, `$pinnedBoards`, `$lanesByProfile` and `$collapsedLanes`
 /// without mutating the gateway's CLI-shared `current` pointer.
 String _kanbanPrefsScope(String connectionId, String? profile) {
-  return 'kanban.v1.$connectionId.${(profile == null || profile.trim().isEmpty) ? 'default' : profile.trim()}';
+  final pick = _rwPlan(
+    () => rust_kb.rk2PrefsScopePick(
+      hasProfile: profile != null,
+      trimEmpty: profile != null && profile.trim().isEmpty,
+    ),
+    () => profile == null || profile.trim().isEmpty ? 0 : 1,
+    1,
+  );
+  return 'kanban.v1.$connectionId.${pick == 0 ? 'default' : profile!.trim()}';
 }
 
 class KanbanBoardPreferences {
@@ -1018,13 +1175,49 @@ class KanbanBoardPreferences {
 
   Map<String, bool> get collapsedLanes {
     final raw = _prefs.getString('$_scope.collapsedLanes');
-    if (raw == null || raw.isEmpty) return const {};
+    final rawGate = _rwPlan(
+      () => rust_kb.rk2CollapsedParse(
+        phase: 0,
+        rawPresent: raw != null,
+        rawEmpty: raw != null && raw.isEmpty,
+        decodedIsMap: false,
+        keyIsString: false,
+        valueIsBool: false,
+      ),
+      () => raw == null || raw.isEmpty ? 0 : 1,
+      1,
+    );
+    if (rawGate == 0) return const {};
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map) {
+      final decoded = jsonDecode(raw!);
+      final decodedGate = _rwPlan(
+        () => rust_kb.rk2CollapsedParse(
+          phase: 2,
+          rawPresent: false,
+          rawEmpty: false,
+          decodedIsMap: decoded is Map,
+          keyIsString: false,
+          valueIsBool: false,
+        ),
+        () => decoded is Map ? 1 : 0,
+        1,
+      );
+      if (decodedGate == 1) {
         return {
-          for (final e in decoded.entries)
-            if (e.key is String && e.value is bool)
+          for (final e in (decoded as Map).entries)
+            if (_rwPlan(
+                  () => rust_kb.rk2CollapsedParse(
+                    phase: 1,
+                    rawPresent: false,
+                    rawEmpty: false,
+                    decodedIsMap: false,
+                    keyIsString: e.key is String,
+                    valueIsBool: e.value is bool,
+                  ),
+                  () => e.key is String && e.value is bool ? 1 : 0,
+                  1,
+                ) ==
+                1)
               e.key as String: e.value as bool,
         };
       }
@@ -1034,10 +1227,15 @@ class KanbanBoardPreferences {
 
   Future<void> setLaneCollapsed(String lane, bool? collapsed) {
     final next = Map<String, bool>.from(collapsedLanes);
-    if (collapsed == null) {
+    final laneGate = _rwPlan(
+      () => rust_kb.rk2LaneCollapsed(collapsedNull: collapsed == null),
+      () => collapsed == null ? 0 : 1,
+      1,
+    );
+    if (laneGate == 0) {
       next.remove(lane);
     } else {
-      next[lane] = collapsed;
+      next[lane] = collapsed!;
     }
     return _prefs.setString('$_scope.collapsedLanes', jsonEncode(next));
   }
@@ -1082,11 +1280,31 @@ extension WorkspaceKanban on WorkspaceTarget {
       KanbanBoardsRead(includeArchived: includeArchived),
     );
     final list = raw['boards'];
-    if (list is! List) _fail(WorkspaceFailure.invalid);
+    final listGate = _rwPlan(
+      () => rust_kb.rk2BoardsList(
+        phase: 0,
+        listIsList: list is List,
+        itemIsMap: false,
+      ),
+      () => list is! List ? 0 : 1,
+      1,
+    );
+    if (listGate == 0) _fail(WorkspaceFailure.invalid);
     return KanbanBoardsList(
       boards: List.unmodifiable([
-        for (final item in list)
-          if (item is Map) KanbanBoardMeta.fromJson(item),
+        for (final item in list as List)
+          if (_rwPlan(
+                    () => rust_kb.rk2BoardsList(
+                      phase: 1,
+                      listIsList: false,
+                      itemIsMap: item is Map,
+                    ),
+                    () => item is Map ? 2 : 0,
+                    2,
+                  ) &
+                  2 !=
+              0)
+            KanbanBoardMeta.fromJson(item as Map),
       ]),
       current: (raw['current'] as String? ?? 'default').trim(),
     );
@@ -1106,7 +1324,18 @@ extension WorkspaceKanban on WorkspaceTarget {
         defaultWorkdir: defaultWorkdir,
       ),
     );
-    final board = raw['board'] is Map ? raw['board'] as Map : raw;
+    final board =
+        _rwPlan(
+              () => rust_kb.rk2BoardUnwrap(
+                kind: 0,
+                nestedIsMap: raw['board'] is Map,
+              ),
+              () => raw['board'] is Map ? 1 : 0,
+              1,
+            ) ==
+            1
+        ? raw['board'] as Map
+        : raw;
     return KanbanBoardMeta.fromJson(board);
   }
 
@@ -1130,14 +1359,30 @@ extension WorkspaceKanban on WorkspaceTarget {
         projectId: projectId,
       ),
     );
-    final board = raw['board'] is Map ? raw['board'] as Map : raw;
+    final board =
+        _rwPlan(
+              () => rust_kb.rk2BoardUnwrap(
+                kind: 0,
+                nestedIsMap: raw['board'] is Map,
+              ),
+              () => raw['board'] is Map ? 1 : 0,
+              1,
+            ) ==
+            1
+        ? raw['board'] as Map
+        : raw;
     return KanbanBoardMeta.fromJson(board);
   }
 
   Future<String?> kanbanArchiveBoard(String slug) async {
     final raw = await _kanbanMap(KanbanBoardArchive(slug));
     final result = raw['result'];
-    return result is Map ? result['new_path'] as String? : null;
+    final gate = _rwPlan(
+      () => rust_kb.rk2ArchiveResult(resultIsMap: result is Map),
+      () => result is Map ? 1 : 0,
+      1,
+    );
+    return gate == 1 ? (result as Map)['new_path'] as String? : null;
   }
 
   Future<({String board, String archive, int size})> kanbanExportBoard({
@@ -1155,12 +1400,20 @@ extension WorkspaceKanban on WorkspaceTarget {
       ),
     );
     final archive = raw['archive'];
-    if (archive is! String || archive.isEmpty) {
+    final exportGate = _rwPlan(
+      () => rust_kb.rk2ExportGate(
+        archiveIsString: archive is String,
+        archiveEmpty: archive is String && archive.isEmpty,
+      ),
+      () => archive is! String || archive.isEmpty ? 0 : 1,
+      1,
+    );
+    if (exportGate == 0) {
       _fail(WorkspaceFailure.invalid);
     }
     return (
       board: raw['board']?.toString() ?? slug,
-      archive: archive,
+      archive: archive as String,
       size: (raw['size'] as num?)?.toInt() ?? 0,
     );
   }
@@ -1171,11 +1424,19 @@ extension WorkspaceKanban on WorkspaceTarget {
       KanbanBoardImport(archive: archive, slug: slug),
     );
     final board = raw['board'];
-    if (board is! String || board.isEmpty) {
+    final importGate = _rwPlan(
+      () => rust_kb.rk2ImportGate(
+        boardIsString: board is String,
+        boardEmpty: board is String && board.isEmpty,
+      ),
+      () => board is! String || board.isEmpty ? 0 : 1,
+      1,
+    );
+    if (importGate == 0) {
       _fail(WorkspaceFailure.invalid);
     }
     return (
-      board: board,
+      board: board as String,
       name: raw['name']?.toString() ?? board,
       renamed: raw['renamed'] == true,
       warnings: List<String>.unmodifiable(
@@ -1197,9 +1458,14 @@ extension WorkspaceKanban on WorkspaceTarget {
   Future<List<KanbanProfileEntry>> kanbanProfiles() async {
     final raw = await _kanbanMap(const KanbanProfilesRead());
     final list = raw['profiles'];
-    if (list is! List) _fail(WorkspaceFailure.invalid);
+    final listGate = _rwPlan(
+      () => rust_kb.rk2ListOrEmpty(kind: 0, listIsList: list is List),
+      () => list is! List ? 0 : 2,
+      2,
+    );
+    if (listGate == 0) _fail(WorkspaceFailure.invalid);
     return List.unmodifiable([
-      for (final item in list)
+      for (final item in list as List)
         if (item is Map) KanbanProfileEntry.fromJson(item),
     ]);
   }
@@ -1227,9 +1493,14 @@ extension WorkspaceKanban on WorkspaceTarget {
   Future<List<KanbanProjectEntry>> kanbanProjects() async {
     final raw = await _kanbanMap(const KanbanProjectsRead());
     final list = raw['projects'];
-    if (list is! List) return const [];
+    final listGate = _rwPlan(
+      () => rust_kb.rk2ListOrEmpty(kind: 1, listIsList: list is List),
+      () => list is! List ? 1 : 2,
+      2,
+    );
+    if (listGate == 1) return const [];
     return List.unmodifiable([
-      for (final item in list)
+      for (final item in list as List)
         if (item is Map) KanbanProjectEntry.fromJson(item),
     ]);
   }
@@ -1318,7 +1589,18 @@ extension WorkspaceKanban on WorkspaceTarget {
         projectId: projectId,
       ),
     );
-    final taskRaw = raw['task'] is Map ? raw['task'] as Map : raw;
+    final taskRaw =
+        _rwPlan(
+              () => rust_kb.rk2BoardUnwrap(
+                kind: 1,
+                nestedIsMap: raw['task'] is Map,
+              ),
+              () => raw['task'] is Map ? 1 : 0,
+              1,
+            ) ==
+            1
+        ? raw['task'] as Map
+        : raw;
     final created = KanbanTaskCard.fromJson(taskRaw);
     _scheduleKanbanDispatchNudge(board);
     return (task: created, warning: raw['warning'] as String?);
@@ -1360,7 +1642,18 @@ extension WorkspaceKanban on WorkspaceTarget {
         clearReasoningEffort: clearReasoningEffort,
       ),
     );
-    final taskRaw = raw['task'] is Map ? raw['task'] as Map : raw;
+    final taskRaw =
+        _rwPlan(
+              () => rust_kb.rk2BoardUnwrap(
+                kind: 1,
+                nestedIsMap: raw['task'] is Map,
+              ),
+              () => raw['task'] is Map ? 1 : 0,
+              1,
+            ) ==
+            1
+        ? raw['task'] as Map
+        : raw;
     final updated = KanbanTaskCard.fromJson(taskRaw);
     _scheduleKanbanDispatchNudge(board);
     return updated;
@@ -1393,12 +1686,26 @@ extension WorkspaceKanban on WorkspaceTarget {
     );
     _scheduleKanbanDispatchNudge(board);
     final results = raw['results'];
-    if (results is! List) return const [];
+    final listGate = _rwPlan(
+      () => rust_kb.rk2ListOrEmpty(kind: 2, listIsList: results is List),
+      () => results is! List ? 1 : 2,
+      2,
+    );
+    if (listGate == 1) return const [];
     return List.unmodifiable([
-      for (final item in results)
-        if (item is Map && item['id'] is String)
+      for (final item in results as List)
+        if (_rwPlan(
+              () => rust_kb.rk2BulkResults(
+                resultsIsList: true,
+                itemIsMap: item is Map,
+                idIsString: item is Map && item['id'] is String,
+              ),
+              () => item is Map && item['id'] is String ? 1 : 0,
+              1,
+            ) ==
+            1)
           KanbanBulkResult(
-            id: item['id'] as String,
+            id: (item as Map)['id'] as String,
             ok: item['ok'] == true,
             error: item['error'] as String?,
           ),
@@ -1469,7 +1776,12 @@ extension WorkspaceKanban on WorkspaceTarget {
     );
     final outcome = KanbanDecomposeOutcome.fromJson(raw);
     // Nothing changed on a refusal, so there is nothing to dispatch.
-    if (outcome.ok) _scheduleKanbanDispatchNudge(board);
+    final nudgeGate = _rwPlan(
+      () => rust_kb.rk2NudgeGate(isDecompose: true, ok: outcome.ok),
+      () => outcome.ok ? 1 : 0,
+      1,
+    );
+    if (nudgeGate == 1) _scheduleKanbanDispatchNudge(board);
     return outcome;
   }
 
@@ -1510,7 +1822,18 @@ extension WorkspaceKanban on WorkspaceTarget {
       bytes: bytes,
       check: checkCurrent,
     );
-    final att = raw['attachment'] is Map ? raw['attachment'] as Map : raw;
+    final att =
+        _rwPlan(
+              () => rust_kb.rk2BoardUnwrap(
+                kind: 2,
+                nestedIsMap: raw['attachment'] is Map,
+              ),
+              () => raw['attachment'] is Map ? 1 : 0,
+              1,
+            ) ==
+            1
+        ? raw['attachment'] as Map
+        : raw;
     return KanbanAttachmentRecord.fromJson(att);
   });
 
@@ -1528,7 +1851,16 @@ extension WorkspaceKanban on WorkspaceTarget {
     required void Function(KanbanEventsFrame frame) onFrame,
     void Function()? onClosed,
   }) async {
-    if (!isCurrent) return null;
+    final entryGate = _rwPlan(
+      () => rust_kb.rk2WatchEntry(
+        phase: 0,
+        isCurrent: isCurrent,
+        socketOpened: false,
+      ),
+      () => !isCurrent ? 0 : 1,
+      1,
+    );
+    if (entryGate == 0) return null;
     try {
       final socket = await _owner._dashboard.openKanbanEventsSocket(
         board: board,
@@ -1538,8 +1870,21 @@ extension WorkspaceKanban on WorkspaceTarget {
       late StreamSubscription<dynamic> inner;
       inner = socket.listen(
         (data) {
-          if (!isCurrent) {
-            unawaited(socket.close(WebSocketStatus.normalClosure));
+          final current = isCurrent;
+          if (!current) {
+            final frameGate = _rwPlan(
+              () => rust_kb.rk2WatchFrame(
+                isCurrent: false,
+                dataIsString: false,
+                decodedIsMap: false,
+                gateOk: false,
+              ),
+              () => 1,
+              2,
+            );
+            if (frameGate == 1) {
+              unawaited(socket.close(WebSocketStatus.normalClosure));
+            }
             return;
           }
           if (data is! String) return;
@@ -1554,9 +1899,20 @@ extension WorkspaceKanban on WorkspaceTarget {
                 eventsIsList: rawEvents is List,
               ),
             );
-            if (gate != null && gate >= 0
-                ? gate == 0
-                : cursor == null || rawEvents is! List) {
+            final gateOk = gate != null && gate >= 0
+                ? gate != 0
+                : cursor != null && rawEvents is List;
+            final frameGate = _rwPlan(
+              () => rust_kb.rk2WatchFrame(
+                isCurrent: true,
+                dataIsString: true,
+                decodedIsMap: true,
+                gateOk: gateOk,
+              ),
+              () => gateOk ? 2 : 0,
+              2,
+            );
+            if (frameGate != 2) {
               return;
             }
             onFrame(
@@ -1576,6 +1932,16 @@ extension WorkspaceKanban on WorkspaceTarget {
       );
       return _KanbanSocketSubscription(socket, inner);
     } catch (_) {
+      final refusedGate = _rwPlan(
+        () => rust_kb.rk2WatchEntry(
+          phase: 1,
+          isCurrent: isCurrent,
+          socketOpened: false,
+        ),
+        () => 0,
+        1,
+      );
+      if (refusedGate == 0) return null;
       return null;
     }
   }

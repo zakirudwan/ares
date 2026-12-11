@@ -6,7 +6,8 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-/// 0 rect, 1 diamond, 2 round.
+/// 0 rect, 1 diamond, 2 round. HEAD order: rect checked first, so it
+/// wins over diamond; round is the default, bare node included.
 PlatformInt64 rblNodeShape({
   required bool hasRect,
   required bool hasDiamond,

@@ -13,6 +13,34 @@ void _noteRustRecoveryFailure() {
   }
 }
 
+bool _gtrNativeFailed = false;
+void _gtrNoteFailure(Object error) {
+  if (_gtrNativeFailed) return;
+  _gtrNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _gtrNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _gtrNativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _gtrPlan(Object Function() call, int Function() fallback, int max) {
+  if (_gtrNativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _gtrNoteFailure(e);
+    return fallback();
+  }
+}
+
 enum GatewayTurnRecoveryAction { none, reconcile, stopFailClosed }
 
 enum GatewayTurnRecoveryFailure {
@@ -41,9 +69,27 @@ class GatewayTurnTerminalResult {
     required String messageId,
     required String assistantText,
   }) {
-    if (!_validRecoveryReference(messageId) ||
-        assistantText.codeUnits.contains(0) ||
-        utf8.encode(assistantText).length > maxAssistantTextBytes) {
+    final validReference = _validRecoveryReference(messageId);
+    final containsZero = validReference && assistantText.codeUnits.contains(0);
+    final overCap =
+        validReference &&
+        !containsZero &&
+        utf8.encode(assistantText).length > maxAssistantTextBytes;
+    final createGate = _gtrPlan(
+      () => rust_gateway.gtrTerminalCreateGate(
+        validReference: validReference,
+        containsZero: containsZero,
+        overCap: overCap,
+      ),
+      () =>
+          !_validRecoveryReference(messageId) ||
+              assistantText.codeUnits.contains(0) ||
+              utf8.encode(assistantText).length > maxAssistantTextBytes
+          ? 0
+          : 1,
+      1,
+    );
+    if (createGate == 0) {
       throw ArgumentError('Invalid durable terminal result.');
     }
     return GatewayTurnTerminalResult._(
@@ -193,7 +239,16 @@ class GatewayTurnRecoveryState {
       eventsBySeq: const {},
       snapshot: null,
       ackUncertain: ackUncertain,
-      reconcilePending: failure == null && status?.isTerminal != true,
+      reconcilePending:
+          _gtrPlan(
+            () => rust_gateway.gtrRehydratePending(
+              hasFailure: failure != null,
+              statusTerminal: status?.isTerminal == true,
+            ),
+            () => failure == null && status?.isTerminal != true ? 1 : 0,
+            1,
+          ) ==
+          1,
       failure: failure,
     );
   }
@@ -217,7 +272,15 @@ class GatewayTurnRecoveryState {
 
   /// Called only for a newly accepted live socket message, not replay pages.
   GatewayTurnRecoveryState observeLiveMessage(String messageId, DateTime at) {
-    if (failure != null || liveMessageId == messageId) return this;
+    final observe = _gtrPlan(
+      () => rust_gateway.gtrObserveLive(
+        hasFailure: failure != null,
+        sameMessage: liveMessageId == messageId,
+      ),
+      () => failure != null || liveMessageId == messageId ? 0 : 1,
+      1,
+    );
+    if (observe == 0) return this;
     return _copyWith(liveMessageId: messageId, liveReceivedAt: at);
   }
 
@@ -226,11 +289,24 @@ class GatewayTurnRecoveryState {
   bool get isTerminal => status?.isTerminal == true;
 
   GatewayTurnRecoveryAction get requiredAction {
-    if (failure != null) return GatewayTurnRecoveryAction.stopFailClosed;
-    if (ackUncertain || reconcilePending) {
-      return GatewayTurnRecoveryAction.reconcile;
-    }
-    return GatewayTurnRecoveryAction.none;
+    final action = _gtrPlan(
+      () => rust_gateway.gtrRequiredAction(
+        hasFailure: failure != null,
+        ackUncertain: ackUncertain,
+        reconcilePending: reconcilePending,
+      ),
+      () => failure != null
+          ? 2
+          : ackUncertain || reconcilePending
+          ? 1
+          : 0,
+      2,
+    );
+    return switch (action) {
+      2 => GatewayTurnRecoveryAction.stopFailClosed,
+      1 => GatewayTurnRecoveryAction.reconcile,
+      _ => GatewayTurnRecoveryAction.none,
+    };
   }
 
   List<GatewayTurnEvent> get events {
@@ -243,18 +319,42 @@ class GatewayTurnRecoveryState {
       utf8.encode(jsonEncode(event.payload)).length;
 
   GatewayTurnRecoveryState markSubmissionStarted() {
-    if (failure != null || isTerminal) return this;
+    final mark = _gtrPlan(
+      () => rust_gateway.gtrMarkUncertain(
+        hasFailure: failure != null,
+        isTerminal: isTerminal,
+      ),
+      () => failure != null || isTerminal ? 0 : 1,
+      1,
+    );
+    if (mark == 0) return this;
     return _copyWith(ackUncertain: true, reconcilePending: false);
   }
 
   GatewayTurnRecoveryState markDisconnected() {
-    if (failure != null || isTerminal) return this;
+    final mark = _gtrPlan(
+      () => rust_gateway.gtrMarkUncertain(
+        hasFailure: failure != null,
+        isTerminal: isTerminal,
+      ),
+      () => failure != null || isTerminal ? 0 : 1,
+      1,
+    );
+    if (mark == 0) return this;
     return _copyWith(ackUncertain: true, reconcilePending: false);
   }
 
   /// Retains only metadata needed for bounded terminal/failure introspection.
   GatewayTurnRecoveryState releasePayloads() {
-    if (eventsBySeq.isEmpty && snapshot == null) return this;
+    final release = _gtrPlan(
+      () => rust_gateway.gtrReleasePayloads(
+        eventsEmpty: eventsBySeq.isEmpty,
+        snapshotNull: snapshot == null,
+      ),
+      () => eventsBySeq.isEmpty && snapshot == null ? 0 : 1,
+      1,
+    );
+    if (release == 0) return this;
     return _copyWith(eventsBySeq: const {}, clearSnapshot: true);
   }
 
@@ -442,15 +542,42 @@ class GatewayTurnRecoveryState {
       lastSeq: event.seq,
       eventPayloadBytes: eventPayloadBytes + acceptedPayloadBytes,
       terminalEventRecorded:
-          terminalEventRecorded ||
-          event.type == 'turn.status' && eventStatus?.isTerminal == true,
+          _gtrPlan(
+                () => rust_gateway.gtrEventRecordedMask(
+                  alreadyRecorded: terminalEventRecorded,
+                  typeTurnStatus: event.type == 'turn.status',
+                  eventStatusTerminal:
+                      event.type == 'turn.status' &&
+                      eventStatus?.isTerminal == true,
+                ),
+                () =>
+                    terminalEventRecorded ||
+                        event.type == 'turn.status' &&
+                            eventStatus?.isTerminal == true
+                    ? 1
+                    : 0,
+                1,
+              ) &
+              1 !=
+          0,
       terminalResult: nextTerminalResult,
       eventsBySeq: Map<int, GatewayTurnEvent>.unmodifiable(nextEvents),
       ackUncertain: false,
       reconcilePending: false,
     );
-    return next.status == GatewayRecoveryTurnStatus.completed &&
-            next.terminalResult == null
+    final tail = _gtrPlan(
+      () => rust_gateway.gtrEventTail(
+        statusCompleted: next.status == GatewayRecoveryTurnStatus.completed,
+        hasTerminalResult: next.terminalResult != null,
+      ),
+      () =>
+          next.status == GatewayRecoveryTurnStatus.completed &&
+              next.terminalResult == null
+          ? 1
+          : 0,
+      1,
+    );
+    return tail == 1
         ? next._fail(GatewayTurnRecoveryFailure.protocolViolation)
         : next;
   }
@@ -459,25 +586,79 @@ class GatewayTurnRecoveryState {
     GatewayTurnReconcilePage page, {
     Map<int, int>? payloadBytesBySeq,
   }) {
-    if (failure != null) return this;
-    if (turnId != null && turnId != page.turnId) {
+    final entry = _gtrPlan(
+      () => rust_gateway.gtrReconcileEntry(
+        hasFailure: failure != null,
+        turnMismatch:
+            failure == null && turnId != null && turnId != page.turnId,
+        isSnapshot:
+            failure == null &&
+            !(turnId != null && turnId != page.turnId) &&
+            page.mode == GatewayTurnReconcileMode.snapshot,
+      ),
+      () => failure != null
+          ? 0
+          : turnId != null && turnId != page.turnId
+          ? 1
+          : page.mode == GatewayTurnReconcileMode.snapshot
+          ? 2
+          : 3,
+      3,
+    );
+    if (entry == 0) return this;
+    if (entry == 1) {
       return _fail(GatewayTurnRecoveryFailure.turnMismatch);
     }
-    if (page.mode == GatewayTurnReconcileMode.snapshot) {
+    if (entry == 2) {
       final nextSnapshot = page.snapshot;
-      if (nextSnapshot == null ||
-          nextSnapshot.clientTurnId != clientTurnId ||
-          nextSnapshot.lastSeq < lastSeq ||
+      final snapshotNull = nextSnapshot == null;
+      final clientMismatch =
+          !snapshotNull && nextSnapshot.clientTurnId != clientTurnId;
+      final seqRegressed =
+          !snapshotNull && !clientMismatch && nextSnapshot.lastSeq < lastSeq;
+      final transitionBlocked =
+          !snapshotNull &&
+          !clientMismatch &&
+          !seqRegressed &&
           status != null &&
-              !_snapshotTransitionAllowed(status!, nextSnapshot.status)) {
+          !_snapshotTransitionAllowed(status!, nextSnapshot.status);
+      final blocked =
+          snapshotNull || clientMismatch || seqRegressed || transitionBlocked;
+      final terminalResult = blocked
+          ? null
+          : GatewayTurnTerminalResult.tryCreate(
+              messageId: nextSnapshot.assistant.messageId,
+              assistantText: nextSnapshot.assistant.text,
+            );
+      final snapshotGate = _gtrPlan(
+        () => rust_gateway.gtrReconcileSnapshot(
+          snapshotNull: snapshotNull,
+          clientMismatch: clientMismatch,
+          seqRegressed: seqRegressed,
+          transitionBlocked: transitionBlocked,
+          completedNoMaterial:
+              !blocked &&
+              nextSnapshot.status == GatewayRecoveryTurnStatus.completed &&
+              terminalResult == null,
+        ),
+        () =>
+            nextSnapshot == null ||
+                nextSnapshot.clientTurnId != clientTurnId ||
+                nextSnapshot.lastSeq < lastSeq ||
+                status != null &&
+                    !_snapshotTransitionAllowed(status!, nextSnapshot.status)
+            ? 1
+            : nextSnapshot.status == GatewayRecoveryTurnStatus.completed &&
+                  terminalResult == null
+            ? 2
+            : 0,
+        2,
+      );
+      if (snapshotGate == 1) {
         return _fail(GatewayTurnRecoveryFailure.protocolViolation);
       }
-      final terminalResult = GatewayTurnTerminalResult.tryCreate(
-        messageId: nextSnapshot.assistant.messageId,
-        assistantText: nextSnapshot.assistant.text,
-      );
       final next = _copyWith(
-        turnId: nextSnapshot.turnId,
+        turnId: nextSnapshot!.turnId,
         status: nextSnapshot.status,
         lastSeq: nextSnapshot.lastSeq,
         terminalResult: terminalResult,
@@ -486,8 +667,7 @@ class GatewayTurnRecoveryState {
         ackUncertain: false,
         reconcilePending: false,
       );
-      return next.status == GatewayRecoveryTurnStatus.completed &&
-              terminalResult == null
+      return snapshotGate == 2
           ? next._fail(GatewayTurnRecoveryFailure.protocolViolation)
           : next;
     }
@@ -504,36 +684,94 @@ class GatewayTurnRecoveryState {
       );
       if (next.failure != null) return next;
     }
-    if (next.lastSeq != page.nextAfterSeq) {
+    final tailGate = _gtrPlan(
+      () => rust_gateway.gtrReconcilePageTail(
+        hasFailure: next.failure != null,
+        nextSeqMatches:
+            next.failure == null && next.lastSeq == page.nextAfterSeq,
+        hasMore:
+            next.failure == null &&
+            next.lastSeq == page.nextAfterSeq &&
+            page.hasMore,
+        pageSeqMatches:
+            next.failure == null &&
+            next.lastSeq == page.nextAfterSeq &&
+            !page.hasMore &&
+            page.lastSeq == next.lastSeq,
+        transitionBlocked:
+            next.failure == null &&
+            next.lastSeq == page.nextAfterSeq &&
+            !page.hasMore &&
+            page.lastSeq == next.lastSeq &&
+            next.status != null &&
+            !_transitionAllowed(next.status!, page.status),
+        completedNoMaterial:
+            next.failure == null &&
+            next.lastSeq == page.nextAfterSeq &&
+            !page.hasMore &&
+            page.lastSeq == next.lastSeq &&
+            !(next.status != null &&
+                !_transitionAllowed(next.status!, page.status)) &&
+            page.status == GatewayRecoveryTurnStatus.completed &&
+            next.terminalResult == null,
+      ),
+      () => next.failure != null
+          ? 1
+          : next.lastSeq != page.nextAfterSeq
+          ? 2
+          : page.hasMore
+          ? 3
+          : page.lastSeq != next.lastSeq
+          ? 2
+          : next.status != null &&
+                !_transitionAllowed(next.status!, page.status)
+          ? 4
+          : page.status == GatewayRecoveryTurnStatus.completed &&
+                next.terminalResult == null
+          ? 5
+          : 0,
+      5,
+    );
+    if (tailGate == 1) return next;
+    if (tailGate == 2) {
       return next._fail(GatewayTurnRecoveryFailure.protocolViolation);
     }
-    if (page.hasMore) {
+    if (tailGate == 3) {
       return next._copyWith(reconcilePending: true);
     }
-    if (page.lastSeq != next.lastSeq) {
-      return next._fail(GatewayTurnRecoveryFailure.protocolViolation);
-    }
-    if (next.status != null && !_transitionAllowed(next.status!, page.status)) {
+    if (tailGate == 4) {
       return next._fail(GatewayTurnRecoveryFailure.invalidTransition);
     }
     next = next._copyWith(status: page.status, reconcilePending: false);
-    return next.status == GatewayRecoveryTurnStatus.completed &&
-            next.terminalResult == null
+    return tailGate == 5
         ? next._fail(GatewayTurnRecoveryFailure.protocolViolation)
         : next;
   }
 
   GatewayTurnRecoveryState failReconcile(GatewayTurnRecoveryFailure reason) {
-    if (reason != GatewayTurnRecoveryFailure.turnUnknown &&
-        reason != GatewayTurnRecoveryFailure.replayPruned &&
-        reason != GatewayTurnRecoveryFailure.protocolViolation) {
+    final gate = _gtrPlan(
+      () => rust_gateway.gtrFailReconcileGate(reasonCode: reason.index),
+      () =>
+          reason != GatewayTurnRecoveryFailure.turnUnknown &&
+              reason != GatewayTurnRecoveryFailure.replayPruned &&
+              reason != GatewayTurnRecoveryFailure.protocolViolation
+          ? 0
+          : 1,
+      1,
+    );
+    if (gate == 0) {
       throw ArgumentError.value(reason, 'reason', 'invalid reconcile failure');
     }
     return _fail(reason);
   }
 
   GatewayTurnRecoveryState _fail(GatewayTurnRecoveryFailure reason) {
-    if (failure != null) return this;
+    final gate = _gtrPlan(
+      () => rust_gateway.gtrFailGate(hasFailure: failure != null),
+      () => failure != null ? 0 : 1,
+      1,
+    );
+    if (gate == 0) return this;
     return _copyWith(
       failure: reason,
       ackUncertain: false,
@@ -618,11 +856,32 @@ GatewayTurnTerminalResult? _terminalResultFromEvents(
     var previousSegment = -1;
     var segmentsValid = true;
     for (final index in segments) {
-      if (index <= previousSegment ||
-          index >= list.length ||
-          (list[index].type != 'message.delta' &&
-              list[index].type != 'message.complete') ||
-          list[index].payload['text'] is! String) {
+      final segmentOk = _gtrPlan(
+        () => rust_gateway.gtrTerminalSegmentsValid(
+          prevIndex: previousSegment,
+          index: index,
+          len: list.length,
+          typeOk:
+              index > previousSegment &&
+              index < list.length &&
+              (list[index].type == 'message.delta' ||
+                  list[index].type == 'message.complete'),
+          textIsString:
+              index > previousSegment &&
+              index < list.length &&
+              list[index].payload['text'] is String,
+        ),
+        () =>
+            index <= previousSegment ||
+                index >= list.length ||
+                (list[index].type != 'message.delta' &&
+                    list[index].type != 'message.complete') ||
+                list[index].payload['text'] is! String
+            ? 0
+            : 1,
+        1,
+      );
+      if (segmentOk == 0) {
         segmentsValid = false;
         break;
       }
@@ -739,9 +998,19 @@ bool _snapshotTransitionAllowed(
   GatewayRecoveryTurnStatus from,
   GatewayRecoveryTurnStatus to,
 ) {
-  if (from == to) return true;
-  if (from.isTerminal) return false;
-  // A server-selected snapshot may skip replayed intermediate states but can
-  // never regress to accepted or leave a terminal state.
-  return to.isTerminal;
+  final allowed = _gtrPlan(
+    () => rust_gateway.gtrSnapshotTransition(
+      fromCode: _recoveryStatusCode(from),
+      toCode: _recoveryStatusCode(to),
+    ),
+    () {
+      if (from == to) return 1;
+      if (from.isTerminal) return 0;
+      // A server-selected snapshot may skip replayed intermediate states but
+      // can never regress to accepted or leave a terminal state.
+      return to.isTerminal ? 1 : 0;
+    },
+    1,
+  );
+  return allowed == 1;
 }

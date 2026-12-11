@@ -453,3 +453,169 @@ Int32List gatewayTerminalResultPlan({
   textIsString: textIsString,
   messageFirstIndex: messageFirstIndex,
 );
+
+/// 0 throw ArgumentError, 1 create. Guarded: contains_zero only when
+/// the reference is valid, over_cap only when both earlier checks pass.
+PlatformInt64 gtrTerminalCreateGate({
+  required bool validReference,
+  required bool containsZero,
+  required bool overCap,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrTerminalCreateGate(
+  validReference: validReference,
+  containsZero: containsZero,
+  overCap: overCap,
+);
+
+/// 0 keep this, 1 copy with live observation.
+PlatformInt64 gtrObserveLive({
+  required bool hasFailure,
+  required bool sameMessage,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrObserveLive(
+  hasFailure: hasFailure,
+  sameMessage: sameMessage,
+);
+
+/// 0 none, 1 reconcile, 2 stopFailClosed (failure wins).
+PlatformInt64 gtrRequiredAction({
+  required bool hasFailure,
+  required bool ackUncertain,
+  required bool reconcilePending,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrRequiredAction(
+  hasFailure: hasFailure,
+  ackUncertain: ackUncertain,
+  reconcilePending: reconcilePending,
+);
+
+/// 0 keep this, 1 mark ackUncertain (submission started / disconnected).
+PlatformInt64 gtrMarkUncertain({
+  required bool hasFailure,
+  required bool isTerminal,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrMarkUncertain(
+  hasFailure: hasFailure,
+  isTerminal: isTerminal,
+);
+
+/// 0 keep this, 1 release payloads.
+PlatformInt64 gtrReleasePayloads({
+  required bool eventsEmpty,
+  required bool snapshotNull,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrReleasePayloads(
+  eventsEmpty: eventsEmpty,
+  snapshotNull: snapshotNull,
+);
+
+/// 0 keep next, 1 fail protocolViolation (completed, no material).
+PlatformInt64 gtrEventTail({
+  required bool statusCompleted,
+  required bool hasTerminalResult,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrEventTail(
+  statusCompleted: statusCompleted,
+  hasTerminalResult: hasTerminalResult,
+);
+
+/// Mask bit0: terminalEventRecorded after this event.
+PlatformInt64 gtrEventRecordedMask({
+  required bool alreadyRecorded,
+  required bool typeTurnStatus,
+  required bool eventStatusTerminal,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrEventRecordedMask(
+  alreadyRecorded: alreadyRecorded,
+  typeTurnStatus: typeTurnStatus,
+  eventStatusTerminal: eventStatusTerminal,
+);
+
+/// 0 keep this, 1 fail turnMismatch, 2 snapshot page, 3 events page.
+/// Guarded: turn_mismatch only without failure, snapshot only after both.
+PlatformInt64 gtrReconcileEntry({
+  required bool hasFailure,
+  required bool turnMismatch,
+  required bool isSnapshot,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrReconcileEntry(
+  hasFailure: hasFailure,
+  turnMismatch: turnMismatch,
+  isSnapshot: isSnapshot,
+);
+
+/// 0 apply snapshot, 1 fail protocolViolation, 2 apply then fail
+/// protocolViolation (completed without material). Client mismatch is
+/// protocol, never clientTurnMismatch. Guarded flags in HEAD order.
+PlatformInt64 gtrReconcileSnapshot({
+  required bool snapshotNull,
+  required bool clientMismatch,
+  required bool seqRegressed,
+  required bool transitionBlocked,
+  required bool completedNoMaterial,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrReconcileSnapshot(
+  snapshotNull: snapshotNull,
+  clientMismatch: clientMismatch,
+  seqRegressed: seqRegressed,
+  transitionBlocked: transitionBlocked,
+  completedNoMaterial: completedNoMaterial,
+);
+
+/// 0 apply page status, 1 return failed next, 2 fail protocolViolation,
+/// 3 keep reconcilePending (hasMore), 4 fail invalidTransition,
+/// 5 apply then fail protocolViolation. HEAD order: hasMore is decided
+/// before the page lastSeq check. Guarded flags follow that order.
+PlatformInt64 gtrReconcilePageTail({
+  required bool hasFailure,
+  required bool nextSeqMatches,
+  required bool hasMore,
+  required bool pageSeqMatches,
+  required bool transitionBlocked,
+  required bool completedNoMaterial,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrReconcilePageTail(
+  hasFailure: hasFailure,
+  nextSeqMatches: nextSeqMatches,
+  hasMore: hasMore,
+  pageSeqMatches: pageSeqMatches,
+  transitionBlocked: transitionBlocked,
+  completedNoMaterial: completedNoMaterial,
+);
+
+/// Reason codes follow GatewayTurnRecoveryFailure order; 0 throw
+/// ArgumentError, 1 fail with reason. Declines codes outside 0..=7.
+PlatformInt64 gtrFailReconcileGate({required PlatformInt64 reasonCode}) =>
+    RustLib.instance.api.crateApiGatewayBoundedGtrFailReconcileGate(
+      reasonCode: reasonCode,
+    );
+
+/// 0 keep this (already failed), 1 apply failure.
+PlatformInt64 gtrFailGate({required bool hasFailure}) => RustLib.instance.api
+    .crateApiGatewayBoundedGtrFailGate(hasFailure: hasFailure);
+
+/// Status codes 0..=5 (accepted..interrupted), decline outside.
+/// 0 blocked, 1 allowed: equal allowed, terminal-from blocked, else
+/// only a jump to terminal (regression to non-terminal blocked).
+PlatformInt64 gtrSnapshotTransition({
+  required PlatformInt64 fromCode,
+  required PlatformInt64 toCode,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrSnapshotTransition(
+  fromCode: fromCode,
+  toCode: toCode,
+);
+
+/// 0 reconcilePending false, 1 true. Null status counts as pending
+/// (status_terminal false) when there is no failure.
+PlatformInt64 gtrRehydratePending({
+  required bool hasFailure,
+  required bool statusTerminal,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrRehydratePending(
+  hasFailure: hasFailure,
+  statusTerminal: statusTerminal,
+);
+
+/// One segment step: 0 invalid, 1 valid. prev_index -1 is the start.
+PlatformInt64 gtrTerminalSegmentsValid({
+  required PlatformInt64 prevIndex,
+  required PlatformInt64 index,
+  required PlatformInt64 len,
+  required bool typeOk,
+  required bool textIsString,
+}) => RustLib.instance.api.crateApiGatewayBoundedGtrTerminalSegmentsValid(
+  prevIndex: prevIndex,
+  index: index,
+  len: len,
+  typeOk: typeOk,
+  textIsString: textIsString,
+);

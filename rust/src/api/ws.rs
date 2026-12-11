@@ -340,6 +340,245 @@ pub fn ws_submit_retry_code(deep_rejected: bool, submission_rejected: bool) -> i
     }
 }
 
+// ---- ws2_: ws_client.dart stateful plans (flag/code/count only) ----
+macro_rules! plan {
+    ($(#[$m:meta])* $name:ident($($arg:ident: $ty:ty),*) $body:block) => {
+        $(#[$m])*
+        #[flutter_rust_bridge::frb(sync)]
+        #[allow(clippy::too_many_arguments)]
+        pub fn $name($($arg: $ty),*) -> i64 $body
+    };
+}
+plan!(
+    /// Phase 0 server-request respond/fail entry: mask bit0 call inner,
+    /// bit1 settle+return true. Phase 1 deliver entry: mask bit0 prompt
+    /// respond kind, bit1 preview path, bit2 handlers/listener path.
+    ws2_deliver_entry(phase: i64, settled: bool, inner_ok: bool, is_prompt: bool, is_preview: bool) {
+        match phase {
+            0 => {
+                if is_prompt || is_preview { return -1; }
+                if inner_ok && settled { return -1; }
+                i64::from(!settled) | (i64::from(!settled && inner_ok) << 1)
+            }
+            1 => {
+                if settled || inner_ok { return -1; }
+                i64::from(is_prompt) | (i64::from(is_preview) << 1)
+                    | (i64::from(!is_preview) << 2)
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// 0 respond answer, 1 fail -32601 (no preview), 2 fail -32603.
+    ws2_preview_outcome(threw: bool, has_answer: bool) {
+        if has_answer && threw { return -1; }
+        if threw { 2 } else if has_answer { 0 } else { 1 }
+    }
+);
+plan!(
+    /// 0 handler took it, 1 fail -32601 return false, 2 return true,
+    /// 3 fail -32603 return false. Listener flags guarded.
+    ws2_deliver_fallback(handler_took: bool, listener_present: bool, listener_took: bool, listener_threw: bool) {
+        if (listener_took || listener_threw) && !listener_present { return -1; }
+        if listener_took && listener_threw { return -1; }
+        if handler_took { 0 }
+        else if !listener_present { 1 }
+        else if listener_threw { 3 }
+        else if listener_took { 2 } else { 1 }
+    }
+);
+plan!(
+    /// Canonical answer pick. Approval: 0 deny (empty/non-string
+    /// choice), 1 choice. Clarify: 0 empty answer, 1 result answer,
+    /// 2 answers[id], 3 first answers value. Guarded flags.
+    ws2_canonical_answer(is_approval: bool, choice_ok: bool, has_answer: bool, answers_is_map: bool, answers_has_id: bool, answers_empty: bool) {
+        if is_approval {
+            if has_answer || answers_is_map || answers_has_id || answers_empty { return -1; }
+            return i64::from(choice_ok);
+        }
+        if choice_ok { return -1; }
+        if (answers_has_id || answers_empty) && !answers_is_map { return -1; }
+        if answers_has_id && answers_empty { return -1; }
+        if has_answer { 1 }
+        else if answers_is_map && answers_has_id { 2 }
+        else if answers_is_map && !answers_empty { 3 }
+        else { 0 }
+    }
+);
+plan!(
+    /// Mask bit0 deliver row, bit1 params map present. Guarded flags.
+    ws2_open_request_row(is_map: bool, id_is_string: bool, method_is_string: bool, params_is_map: bool) {
+        if (id_is_string || method_is_string || params_is_map) && !is_map { return -1; }
+        if params_is_map && !(id_is_string && method_is_string) { return -1; }
+        let deliver = is_map && id_is_string && method_is_string;
+        i64::from(deliver) | (i64::from(deliver && params_is_map) << 1)
+    }
+);
+plan!(
+    /// 0 dispatch to listeners, 1 prompt delivered (return), 2 settled
+    /// (dispatch + cancel), 3 prompt failed then settled check applies
+    /// is folded into 0/2 by the settled flag. Guarded flags.
+    ws2_dispatch_event(session_authority: bool, has_listener: bool, prompt_present: bool, deliver_ok: bool, settled_present: bool) {
+        if (prompt_present || deliver_ok || settled_present) && !session_authority { return -1; }
+        if prompt_present && !has_listener { return -1; }
+        if deliver_ok && !prompt_present { return -1; }
+        if settled_present && deliver_ok { return -1; }
+        if deliver_ok { 1 } else if settled_present { 2 } else { 0 }
+    }
+);
+plan!(
+    /// 0 not a prompt event, 1 held already (true, no deliver),
+    /// 2 deliver replayed prompt, 3 settled cancel. Guarded flags.
+    ws2_replay_prompt(session_authority: bool, has_listener: bool, is_prompt_type: bool, holds_prompt: bool, prompt_present: bool, settled_present: bool) {
+        if (holds_prompt || prompt_present || settled_present) && !(session_authority && has_listener) { return -1; }
+        if (holds_prompt || prompt_present) && !is_prompt_type { return -1; }
+        if settled_present && is_prompt_type { return -1; }
+        if prompt_present && holds_prompt { return -1; }
+        if !(session_authority && has_listener) { 0 }
+        else if is_prompt_type && holds_prompt { 1 }
+        else if is_prompt_type && prompt_present { 2 }
+        else if !is_prompt_type && settled_present { 3 }
+        else { 0 }
+    }
+);
+plan!(
+    /// 0 no session listeners, 1 dispatch to session listeners.
+    ws2_listeners_gate(session_present: bool, session_empty: bool, listeners_present: bool) {
+        if session_empty && !session_present { return -1; }
+        if listeners_present && !(session_present && !session_empty) { return -1; }
+        i64::from(session_present && !session_empty && listeners_present)
+    }
+);
+plan!(
+    /// Mask bit0 proceed with close, bit1 complete ready error,
+    /// bit2 notify onConnectionClosed/Changed. Dart increments the
+    /// generation itself before any callback, whatever the mask.
+    ws2_closed_mask(generation_current: bool, was_connected: bool, ready_incomplete: bool) {
+        if (was_connected || ready_incomplete) && !generation_current { return -1; }
+        i64::from(generation_current)
+            | (i64::from(generation_current && ready_incomplete) << 1)
+            | (i64::from(generation_current && was_connected) << 2)
+    }
+);
+plan!(
+    /// Mask bit0 note binding, bit1 stored id in ids, bit2 expected id
+    /// in ids. Guarded flags.
+    ws2_binding_entry(result_is_map: bool, runtime_ok: bool, stored_is_string: bool, expected_is_string: bool) {
+        if (runtime_ok || stored_is_string || expected_is_string) && !result_is_map { return -1; }
+        if (stored_is_string || expected_is_string) && !runtime_ok { return -1; }
+        let note = result_is_map && runtime_ok;
+        i64::from(note) | (i64::from(note && stored_is_string) << 1)
+            | (i64::from(note && expected_is_string) << 2)
+    }
+);
+plan!(
+    /// 0 binding ok, 1 remove stored/expected and return. Guarded
+    /// mismatch/type flags in HEAD order; stored gate checked first
+    /// by the caller (stored_ok false returns before this plan).
+    ws2_binding_mismatch(info_id_mismatch: bool, profile_mismatch: bool, expected_mismatch: bool, profile_bad_type: bool, cwd_bad_type: bool, backend_bad_type: bool) {
+        i64::from(info_id_mismatch || profile_mismatch || expected_mismatch
+            || profile_bad_type || cwd_bad_type || backend_bad_type)
+    }
+);
+plan!(
+    /// 0 keep old binding, 1 replace binding.
+    ws2_binding_replace(has_old: bool, runtime_diff: bool, profile_diff: bool, cwd_diff: bool, backend_diff: bool) {
+        if (runtime_diff || profile_diff || cwd_diff || backend_diff) && !has_old { return -1; }
+        i64::from(!has_old || runtime_diff || profile_diff || cwd_diff || backend_diff)
+    }
+);
+plan!(
+    /// One receipt id step: mask bit0 ordered stays, bit1 record
+    /// request id. prev -1 (absent) is valid; decline request < 0 or
+    /// prev < -1.
+    ws2_receipt_step(prev_request: i64, request_id: i64) {
+        if request_id < 0 || prev_request < -1 { return -1; }
+        if prev_request > request_id { 0 } else { 3 }
+    }
+);
+plan!(
+    /// 0 return false (guidance empty / rejected), 1 return true,
+    /// 2 throw error, 3 throw invalid ack. Rejected is checked
+    /// before the queued shape.
+    ws2_steer_ack(guidance_empty: bool, has_error: bool, result_is_map: bool, status_rejected: bool, status_queued: bool, text_matches: bool) {
+        if (result_is_map || status_rejected || status_queued || text_matches) && (guidance_empty || has_error) { return -1; }
+        if (status_rejected || status_queued || text_matches) && !result_is_map { return -1; }
+        if status_rejected && (status_queued || text_matches) { return -1; }
+        if guidance_empty { 0 }
+        else if has_error { 2 }
+        else if status_rejected { 0 }
+        else if result_is_map && status_queued && text_matches { 1 }
+        else { 3 }
+    }
+);
+plan!(
+    /// Mask bit0 include question_id, bit1 lock method, bit2 result
+    /// map; codes 4 throw requestId, 5 throw lock needs questionId,
+    /// 6 throw error. Guarded flags.
+    ws2_clarify_plan(request_empty: bool, has_question_id: bool, lock_answer: bool, has_error: bool, result_is_map: bool) {
+        if (has_question_id || lock_answer || has_error || result_is_map) && request_empty { return -1; }
+        if (has_error || result_is_map) && lock_answer && !has_question_id { return -1; }
+        if result_is_map && has_error { return -1; }
+        if request_empty { return 4; }
+        if lock_answer && !has_question_id { return 5; }
+        if has_error { return 6; }
+        i64::from(has_question_id) | (i64::from(lock_answer) << 1)
+            | (i64::from(result_is_map) << 2)
+    }
+);
+plan!(
+    /// 0 ok, 1 throw requestId, 2 throw error.
+    ws2_sensitive_gate(request_empty: bool, has_error: bool) {
+        if has_error && request_empty { return -1; }
+        if request_empty { 1 } else if has_error { 2 } else { 0 }
+    }
+);
+plan!(
+    /// 0 ok, 1 throw error, 2 throw no payload, 3 throw no runtime id.
+    /// The runtime id cast stays Dart; flags are is-checks first.
+    ws2_resume_gate(has_error: bool, payload_is_map: bool, runtime_present: bool, runtime_empty: bool) {
+        if (payload_is_map || runtime_present || runtime_empty) && has_error { return -1; }
+        if (runtime_present || runtime_empty) && !payload_is_map { return -1; }
+        if runtime_empty && !runtime_present { return -1; }
+        if has_error { 1 } else if !payload_is_map { 2 }
+        else if !runtime_present || runtime_empty { 3 } else { 0 }
+    }
+);
+plan!(
+    /// Mask bit0 include model, bit1 include cwd, bit2 empty history
+    /// (message_count int 0 AND messages empty list), bit3 throw.
+    ws2_create_mask(has_model: bool, cwd_ok: bool, has_error: bool, payload_is_map: bool, ids_ok: bool, count_is_int_zero: bool, messages_is_list: bool, messages_empty: bool) {
+        if (payload_is_map || ids_ok || count_is_int_zero || messages_is_list || messages_empty) && has_error { return -1; }
+        if (ids_ok || count_is_int_zero || messages_is_list || messages_empty) && !payload_is_map { return -1; }
+        if messages_empty && !messages_is_list { return -1; }
+        if (count_is_int_zero || messages_is_list || messages_empty) && !ids_ok { return -1; }
+        let empty_history = count_is_int_zero && messages_is_list && messages_empty;
+        i64::from(has_model) | (i64::from(cwd_ok) << 1)
+            | (i64::from(empty_history) << 2)
+            | (i64::from(has_error || !payload_is_map || !ids_ok) << 3)
+    }
+);
+plan!(
+    /// 0 ok, 1 throw error, 2 throw not attached, 3 throw no ref.
+    /// Mask bit2 atlas map present on ok.
+    ws2_attach_gate(has_error: bool, result_ok: bool, ref_empty: bool, atlas_is_map: bool) {
+        if (result_ok || ref_empty || atlas_is_map) && has_error { return -1; }
+        if (ref_empty || atlas_is_map) && !result_ok { return -1; }
+        if atlas_is_map && ref_empty { return -1; }
+        if has_error { 1 } else if !result_ok { 2 } else if ref_empty { 3 }
+        else { i64::from(atlas_is_map) << 2 }
+    }
+);
+plan!(
+    /// 0 ok, 1 throw error, 2 throw confirm required.
+    ws2_model_confirm(has_error: bool, payload_is_map: bool, confirm_required: bool) {
+        if (payload_is_map || confirm_required) && has_error { return -1; }
+        if confirm_required && !payload_is_map { return -1; }
+        if has_error { 1 } else if payload_is_map && confirm_required { 2 } else { 0 }
+    }
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,3 +664,112 @@ mod tests {
         assert_eq!(ws_submit_retry_code(true, true), -1);
     }
 }
+#[cfg(test)]
+mod tests_ws2 {
+    use super::*;
+    fn b(m: u32, i: u32) -> bool { m >> i & 1 == 1 }
+    #[test]
+    fn ws2_truth_tables() {
+        for m in 0..64u32 {
+            let v: Vec<bool> = (0..6).map(|i| b(m, i)).collect();
+            assert_eq!(ws2_canonical_answer(v[0], v[1], v[2], v[3], v[4], v[5]),
+                if v[0] {
+                    if v[2] || v[3] || v[4] || v[5] { -1 } else { i64::from(v[1]) }
+                } else if v[1] || ((v[4] || v[5]) && !v[3]) || (v[4] && v[5]) { -1 }
+                else if v[2] { 1 } else if v[3] && v[4] { 2 }
+                else if v[3] && !v[5] { 3 } else { 0 }, "{m}");
+            assert_eq!(ws2_steer_ack(v[0], v[1], v[2], v[3], v[4], v[5]),
+                if ((v[2] || v[3] || v[4] || v[5]) && (v[0] || v[1]))
+                    || ((v[3] || v[4] || v[5]) && !v[2])
+                    || (v[3] && (v[4] || v[5])) { -1 }
+                else if v[0] { 0 } else if v[1] { 2 } else if v[3] { 0 }
+                else if v[2] && v[4] && v[5] { 1 } else { 3 }, "{m}");
+        }
+        for m in 0..32u32 {
+            let v: Vec<bool> = (0..5).map(|i| b(m, i)).collect();
+            assert_eq!(ws2_dispatch_event(v[0], v[1], v[2], v[3], v[4]),
+                if ((v[2] || v[3] || v[4]) && !v[0]) || (v[2] && !v[1])
+                    || (v[3] && !v[2]) || (v[4] && v[3]) { -1 }
+                else if v[3] { 1 } else if v[4] { 2 } else { 0 }, "{m}");
+            assert_eq!(ws2_clarify_plan(v[0], v[1], v[2], v[3], v[4]),
+                if ((v[1] || v[2] || v[3] || v[4]) && v[0])
+                    || ((v[3] || v[4]) && v[2] && !v[1]) || (v[4] && v[3]) { -1 }
+                else if v[0] { 4 } else if v[2] && !v[1] { 5 } else if v[3] { 6 }
+                else { i64::from(v[1]) | (i64::from(v[2]) << 1) | (i64::from(v[4]) << 2) }, "{m}");
+            assert_eq!(ws2_binding_replace(v[0], v[1], v[2], v[3], v[4]),
+                if (v[1] || v[2] || v[3] || v[4]) && !v[0] { -1 }
+                else { i64::from(!v[0] || v[1] || v[2] || v[3] || v[4]) });
+        }
+        for m in 0..64u32 {
+            let v: Vec<bool> = (0..6).map(|i| b(m, i)).collect();
+            assert_eq!(ws2_replay_prompt(v[0], v[1], v[2], v[3], v[4], v[5]),
+                if ((v[3] || v[4] || v[5]) && !(v[0] && v[1]))
+                    || ((v[3] || v[4]) && !v[2]) || (v[5] && v[2]) || (v[4] && v[3]) { -1 }
+                else if !(v[0] && v[1]) { 0 }
+                else if v[2] && v[3] { 1 } else if v[2] && v[4] { 2 }
+                else if !v[2] && v[5] { 3 } else { 0 }, "{m}");
+            assert_eq!(ws2_binding_mismatch(v[0], v[1], v[2], v[3], v[4], v[5]),
+                i64::from(v.iter().any(|x| *x)));
+        }
+        for m in 0..16u32 {
+            let v: Vec<bool> = (0..4).map(|i| b(m, i)).collect();
+            assert_eq!(ws2_deliver_fallback(v[0], v[1], v[2], v[3]),
+                if ((v[2] || v[3]) && !v[1]) || (v[2] && v[3]) { -1 }
+                else if v[0] { 0 } else if !v[1] { 1 } else if v[3] { 3 }
+                else if v[2] { 2 } else { 1 });
+            let deliver = v[0] && v[1] && v[2];
+            assert_eq!(ws2_open_request_row(v[0], v[1], v[2], v[3]),
+                if ((v[1] || v[2] || v[3]) && !v[0]) || (v[3] && !(v[1] && v[2])) { -1 }
+                else { i64::from(deliver) | (i64::from(deliver && v[3]) << 1) });
+            assert_eq!(ws2_binding_entry(v[0], v[1], v[2], v[3]),
+                if ((v[1] || v[2] || v[3]) && !v[0]) || ((v[2] || v[3]) && !v[1]) { -1 }
+                else { let n = v[0] && v[1];
+                    i64::from(n) | (i64::from(n && v[2]) << 1) | (i64::from(n && v[3]) << 2) });
+            assert_eq!(ws2_resume_gate(v[0], v[1], v[2], v[3]),
+                if ((v[1] || v[2] || v[3]) && v[0]) || ((v[2] || v[3]) && !v[1]) || (v[3] && !v[2]) { -1 }
+                else if v[0] { 1 } else if !v[1] { 2 } else if !v[2] || v[3] { 3 } else { 0 });
+            assert_eq!(ws2_attach_gate(v[0], v[1], v[2], v[3]),
+                if ((v[1] || v[2] || v[3]) && v[0]) || ((v[2] || v[3]) && !v[1]) || (v[3] && v[2]) { -1 }
+                else if v[0] { 1 } else if !v[1] { 2 } else if v[2] { 3 }
+                else { i64::from(v[3]) << 2 });
+        }
+        for m in 0..8u32 {
+            let v: Vec<bool> = (0..3).map(|i| b(m, i)).collect();
+            assert_eq!(ws2_listeners_gate(v[0], v[1], v[2]),
+                if (v[1] && !v[0]) || (v[2] && !(v[0] && !v[1])) { -1 }
+                else { i64::from(v[0] && !v[1] && v[2]) });
+            assert_eq!(ws2_closed_mask(v[0], v[1], v[2]),
+                if (v[1] || v[2]) && !v[0] { -1 }
+                else { i64::from(v[0]) | (i64::from(v[0] && v[2]) << 1) | (i64::from(v[0] && v[1]) << 2) });
+            assert_eq!(ws2_model_confirm(v[0], v[1], v[2]),
+                if ((v[1] || v[2]) && v[0]) || (v[2] && !v[1]) { -1 }
+                else if v[0] { 1 } else if v[1] && v[2] { 2 } else { 0 });
+        }
+        for m in 0..4u32 {
+            let (a, c) = (b(m, 0), b(m, 1));
+            assert_eq!(ws2_preview_outcome(a, c), if c && a { -1 } else if a { 2 } else if c { 0 } else { 1 });
+            assert_eq!(ws2_sensitive_gate(a, c), if c && a { -1 } else if a { 1 } else if c { 2 } else { 0 });
+            assert_eq!(ws2_deliver_entry(0, a, c, false, false),
+                if c && a { -1 } else { i64::from(!a) | (i64::from(!a && c) << 1) });
+            assert_eq!(ws2_deliver_entry(1, false, false, a, c),
+                i64::from(a) | (i64::from(c) << 1) | (i64::from(!c) << 2));
+        }
+        for prev in -2..4i64 { for req in -1..4i64 {
+            assert_eq!(ws2_receipt_step(prev, req),
+                if req < 0 || prev < -1 { -1 } else if prev > req { 0 } else { 3 });
+        } }
+        for m in 0..256u32 {
+            let v: Vec<bool> = (0..8).map(|i| b(m, i)).collect();
+            let impossible = ((v[3] || v[4] || v[5] || v[6] || v[7]) && v[2])
+                || ((v[4] || v[5] || v[6] || v[7]) && !v[3])
+                || (v[7] && !v[6])
+                || ((v[5] || v[6] || v[7]) && !v[4]);
+            let empty = v[5] && v[6] && v[7];
+            let exp = if impossible { -1 } else {
+                i64::from(v[0]) | (i64::from(v[1]) << 1) | (i64::from(empty) << 2)
+                    | (i64::from(v[2] || !v[3] || !v[4]) << 3) };
+            assert_eq!(ws2_create_mask(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]), exp, "{m}");
+        }
+    }
+}
+

@@ -725,6 +725,147 @@ pub fn gateway_terminal_result_plan(
     }
 }
 
+// ---- gtr_: gateway_turn_recovery.dart stateful plans (flag/code only) ----
+macro_rules! plan {
+    ($(#[$m:meta])* $name:ident($($arg:ident: $ty:ty),*) $body:block) => {
+        $(#[$m])*
+        #[flutter_rust_bridge::frb(sync)]
+        #[allow(clippy::too_many_arguments)]
+        pub fn $name($($arg: $ty),*) -> i64 $body
+    };
+}
+plan!(
+    /// 0 throw ArgumentError, 1 create. Guarded: contains_zero only when
+    /// the reference is valid, over_cap only when both earlier checks pass.
+    gtr_terminal_create_gate(valid_reference: bool, contains_zero: bool, over_cap: bool) {
+        if contains_zero && !valid_reference { return -1; }
+        if over_cap && !(valid_reference && !contains_zero) { return -1; }
+        i64::from(valid_reference && !contains_zero && !over_cap)
+    }
+);
+plan!(
+    /// 0 keep this, 1 copy with live observation.
+    gtr_observe_live(has_failure: bool, same_message: bool) {
+        i64::from(!has_failure && !same_message)
+    }
+);
+plan!(
+    /// 0 none, 1 reconcile, 2 stopFailClosed (failure wins).
+    gtr_required_action(has_failure: bool, ack_uncertain: bool, reconcile_pending: bool) {
+        if has_failure { 2 } else if ack_uncertain || reconcile_pending { 1 } else { 0 }
+    }
+);
+plan!(
+    /// 0 keep this, 1 mark ackUncertain (submission started / disconnected).
+    gtr_mark_uncertain(has_failure: bool, is_terminal: bool) {
+        i64::from(!has_failure && !is_terminal)
+    }
+);
+plan!(
+    /// 0 keep this, 1 release payloads.
+    gtr_release_payloads(events_empty: bool, snapshot_null: bool) {
+        i64::from(!(events_empty && snapshot_null))
+    }
+);
+plan!(
+    /// 0 keep next, 1 fail protocolViolation (completed, no material).
+    gtr_event_tail(status_completed: bool, has_terminal_result: bool) {
+        i64::from(status_completed && !has_terminal_result)
+    }
+);
+plan!(
+    /// Mask bit0: terminalEventRecorded after this event.
+    gtr_event_recorded_mask(already_recorded: bool, type_turn_status: bool, event_status_terminal: bool) {
+        if event_status_terminal && !type_turn_status { return -1; }
+        i64::from(already_recorded || (type_turn_status && event_status_terminal))
+    }
+);
+plan!(
+    /// 0 keep this, 1 fail turnMismatch, 2 snapshot page, 3 events page.
+    /// Guarded: turn_mismatch only without failure, snapshot only after both.
+    gtr_reconcile_entry(has_failure: bool, turn_mismatch: bool, is_snapshot: bool) {
+        if turn_mismatch && has_failure { return -1; }
+        if is_snapshot && (has_failure || turn_mismatch) { return -1; }
+        if has_failure { 0 } else if turn_mismatch { 1 } else if is_snapshot { 2 } else { 3 }
+    }
+);
+plan!(
+    /// 0 apply snapshot, 1 fail protocolViolation, 2 apply then fail
+    /// protocolViolation (completed without material). Client mismatch is
+    /// protocol, never clientTurnMismatch. Guarded flags in HEAD order.
+    gtr_reconcile_snapshot(snapshot_null: bool, client_mismatch: bool, seq_regressed: bool, transition_blocked: bool, completed_no_material: bool) {
+        let blocked = snapshot_null || client_mismatch || seq_regressed || transition_blocked;
+        if completed_no_material && blocked { return -1; }
+        if blocked { 1 } else if completed_no_material { 2 } else { 0 }
+    }
+);
+plan!(
+    /// 0 apply page status, 1 return failed next, 2 fail protocolViolation,
+    /// 3 keep reconcilePending (hasMore), 4 fail invalidTransition,
+    /// 5 apply then fail protocolViolation. HEAD order: hasMore is decided
+    /// before the page lastSeq check. Guarded flags follow that order.
+    gtr_reconcile_page_tail(has_failure: bool, next_seq_matches: bool, has_more: bool, page_seq_matches: bool, transition_blocked: bool, completed_no_material: bool) {
+        if has_failure {
+            if next_seq_matches || has_more || page_seq_matches || transition_blocked || completed_no_material { return -1; }
+            return 1;
+        }
+        if !next_seq_matches {
+            if has_more || page_seq_matches || transition_blocked || completed_no_material { return -1; }
+            return 2;
+        }
+        if has_more {
+            if page_seq_matches || transition_blocked || completed_no_material { return -1; }
+            return 3;
+        }
+        if !page_seq_matches {
+            if transition_blocked || completed_no_material { return -1; }
+            return 2;
+        }
+        if transition_blocked {
+            if completed_no_material { return -1; }
+            return 4;
+        }
+        if completed_no_material { 5 } else { 0 }
+    }
+);
+plan!(
+    /// Reason codes follow GatewayTurnRecoveryFailure order; 0 throw
+    /// ArgumentError, 1 fail with reason. Declines codes outside 0..=7.
+    gtr_fail_reconcile_gate(reason_code: i64) {
+        if !(0..=7).contains(&reason_code) { return -1; }
+        i64::from(matches!(reason_code, 0 | 1 | 7))
+    }
+);
+plan!(
+    /// 0 keep this (already failed), 1 apply failure.
+    gtr_fail_gate(has_failure: bool) { i64::from(!has_failure) }
+);
+plan!(
+    /// Status codes 0..=5 (accepted..interrupted), decline outside.
+    /// 0 blocked, 1 allowed: equal allowed, terminal-from blocked, else
+    /// only a jump to terminal (regression to non-terminal blocked).
+    gtr_snapshot_transition(from_code: i64, to_code: i64) {
+        if !(0..=5).contains(&from_code) || !(0..=5).contains(&to_code) { return -1; }
+        if from_code == to_code { return 1; }
+        if from_code >= 3 { return 0; }
+        i64::from(to_code >= 3)
+    }
+);
+plan!(
+    /// 0 reconcilePending false, 1 true. Null status counts as pending
+    /// (status_terminal false) when there is no failure.
+    gtr_rehydrate_pending(has_failure: bool, status_terminal: bool) {
+        i64::from(!has_failure && !status_terminal)
+    }
+);
+plan!(
+    /// One segment step: 0 invalid, 1 valid. prev_index -1 is the start.
+    gtr_terminal_segments_valid(prev_index: i64, index: i64, len: i64, type_ok: bool, text_is_string: bool) {
+        if len < 0 || prev_index < -1 || index < 0 { return -1; }
+        i64::from(index > prev_index && index < len && type_ok && text_is_string)
+    }
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1058,3 +1199,65 @@ mod tests {
         );
     }
 }
+#[cfg(test)]
+mod tests_gtr {
+    use super::*;
+    fn b(m: u32, i: u32) -> bool { m >> i & 1 == 1 }
+    #[test]
+    fn gtr_truth_tables() {
+        for m in 0..8u32 {
+            let (a, c, d) = (b(m, 0), b(m, 1), b(m, 2));
+            let exp = if (c && !a) || (d && !(a && !c)) { -1 } else { i64::from(a && !c && !d) };
+            assert_eq!(gtr_terminal_create_gate(a, c, d), exp, "{m}");
+            assert_eq!(gtr_required_action(a, c, d), if a { 2 } else if c || d { 1 } else { 0 });
+            assert_eq!(gtr_event_recorded_mask(a, c, d), if d && !c { -1 } else { i64::from(a || (c && d)) });
+            assert_eq!(gtr_reconcile_entry(a, c, d), if (c && a) || (d && (a || c)) { -1 } else if a { 0 } else if c { 1 } else if d { 2 } else { 3 });
+        }
+        for m in 0..4u32 {
+            let (a, c) = (b(m, 0), b(m, 1));
+            assert_eq!(gtr_observe_live(a, c), i64::from(!a && !c));
+            assert_eq!(gtr_mark_uncertain(a, c), i64::from(!a && !c));
+            assert_eq!(gtr_release_payloads(a, c), i64::from(!(a && c)));
+            assert_eq!(gtr_event_tail(a, c), i64::from(a && !c));
+            assert_eq!(gtr_rehydrate_pending(a, c), i64::from(!a && !c));
+        }
+        for m in 0..32u32 {
+            let v: Vec<bool> = (0..5).map(|i| b(m, i)).collect();
+            let blocked = v[..4].iter().any(|x| *x);
+            let exp = if v[4] && blocked { -1 } else if blocked { 1 } else if v[4] { 2 } else { 0 };
+            assert_eq!(gtr_reconcile_snapshot(v[0], v[1], v[2], v[3], v[4]), exp, "{m}");
+        }
+        for m in 0..64u32 {
+            let v: Vec<bool> = (0..6).map(|i| b(m, i)).collect();
+            // Guarded encoding: later flags only set when HEAD reaches them.
+            let reached = [!v[0], !v[0] && v[1], !v[0] && v[1] && !v[2], !v[0] && v[1] && !v[2] && v[3], !v[0] && v[1] && !v[2] && v[3] && !v[4]];
+            let impossible = (1..6).any(|i| v[i] && !reached[i - 1] && !(i == 1 && v[0]));
+            let got = gtr_reconcile_page_tail(v[0], v[1], v[2], v[3], v[4], v[5]);
+            if impossible && !(v[0] && !v[1] && v[2..].iter().all(|x| !x)) {
+                // any set flag past the deciding branch declines
+                let decided_early = v[0] || !v[1] || v[2] || !v[3] || v[4];
+                if decided_early { assert_eq!(got, -1, "{m}"); continue; }
+            }
+            let exp = if v[0] { 1 } else if !v[1] { 2 } else if v[2] { 3 } else if !v[3] { 2 } else if v[4] { 4 } else if v[5] { 5 } else { 0 };
+            if got != -1 { assert_eq!(got, exp, "{m}"); }
+        }
+        assert_eq!(gtr_reconcile_page_tail(false, true, true, false, false, false), 3);
+        assert_eq!(gtr_reconcile_page_tail(false, true, false, true, false, true), 5);
+        for code in -2..10i64 {
+            assert_eq!(gtr_fail_reconcile_gate(code), if !(0..=7).contains(&code) { -1 } else { i64::from(matches!(code, 0 | 1 | 7)) });
+        }
+        assert_eq!(gtr_fail_gate(true), 0);
+        assert_eq!(gtr_fail_gate(false), 1);
+        for from in -1..7i64 { for to in -1..7i64 {
+            let exp = if !(0..=5).contains(&from) || !(0..=5).contains(&to) { -1 }
+                else if from == to { 1 } else if from >= 3 { 0 } else { i64::from(to >= 3) };
+            assert_eq!(gtr_snapshot_transition(from, to), exp);
+        } }
+        for prev in -2..4i64 { for idx in -1..5i64 { for len in -1..5i64 { for m in 0..4u32 {
+            let (t, s) = (b(m, 0), b(m, 1));
+            let exp = if len < 0 || prev < -1 || idx < 0 { -1 } else { i64::from(idx > prev && idx < len && t && s) };
+            assert_eq!(gtr_terminal_segments_valid(prev, idx, len, t, s), exp);
+        } } } }
+    }
+}
+

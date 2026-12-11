@@ -58,6 +58,34 @@ void _noteRustWsFailure() {
   }
 }
 
+bool _ws2NativeFailed = false;
+void _ws2NoteFailure(Object error) {
+  if (_ws2NativeFailed) return;
+  _ws2NativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _ws2NativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _ws2NativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _ws2Plan(Object Function() call, int Function() fallback, int max) {
+  if (_ws2NativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _ws2NoteFailure(e);
+    return fallback();
+  }
+}
+
 Object? _deepFreezeJson(Object? value) {
   if (value is Map) {
     final copy = <String, dynamic>{};
@@ -348,15 +376,37 @@ class GatewayServerRequest {
   );
 
   bool respond(Map<String, dynamic> result) {
-    if (_settled) return false;
-    if (!_respond(result)) return false;
+    final innerOk = !_settled && _respond(result);
+    final mask = _ws2Plan(
+      () => rust_ws.ws2DeliverEntry(
+        phase: 0,
+        settled: _settled,
+        innerOk: innerOk,
+        isPrompt: false,
+        isPreview: false,
+      ),
+      () => _settled ? 0 : (innerOk ? 3 : 1),
+      3,
+    );
+    if (mask & 2 == 0) return false;
     _settled = true;
     return true;
   }
 
   bool fail(int code, String message) {
-    if (_settled) return false;
-    if (!_fail(code, message)) return false;
+    final innerOk = !_settled && _fail(code, message);
+    final mask = _ws2Plan(
+      () => rust_ws.ws2DeliverEntry(
+        phase: 0,
+        settled: _settled,
+        innerOk: innerOk,
+        isPrompt: false,
+        isPreview: false,
+      ),
+      () => _settled ? 0 : (innerOk ? 3 : 1),
+      3,
+    );
+    if (mask & 2 == 0) return false;
     _settled = true;
     return true;
   }
@@ -725,12 +775,32 @@ class WsClient {
   }
 
   void _handleClosedConnection(int generation) {
-    if (generation != _connectionGeneration) return;
+    final closedMask = _ws2Plan(
+      () => rust_ws.ws2ClosedMask(
+        generationCurrent: generation == _connectionGeneration,
+        wasConnected:
+            generation == _connectionGeneration &&
+            (_connected || _channel != null),
+        readyIncomplete:
+            generation == _connectionGeneration &&
+            _gatewayReadyCompleter != null &&
+            !_gatewayReadyCompleter!.isCompleted,
+      ),
+      () => generation != _connectionGeneration
+          ? 0
+          : 1 |
+                (_gatewayReadyCompleter != null &&
+                        !_gatewayReadyCompleter!.isCompleted
+                    ? 2
+                    : 0) |
+                ((_connected || _channel != null) ? 4 : 0),
+      7,
+    );
+    if (closedMask & 1 == 0) return;
     // Invalidate this socket before any completion or observer can enqueue
     // more work. Buffered callbacks from it now fail the generation guard.
     _connectionGeneration = generation + 1;
     _stopHeartbeat();
-    final wasConnected = _connected || _channel != null;
     _connected = false;
     _channel = null;
     _workspaceBindings.clear();
@@ -762,8 +832,8 @@ class WsClient {
     _gatewayReadyFrame = null;
     _gatewayReadyCanonical = null;
     final ready = _gatewayReadyCompleter;
-    if (ready != null && !ready.isCompleted) {
-      ready.completeError(closeError);
+    if (closedMask & 2 != 0) {
+      ready!.completeError(closeError);
     }
     _gatewayReadyCompleter = null;
     final listenersToNotify = _connectionClosedListeners.entries
@@ -785,7 +855,7 @@ class WsClient {
         // One watcher cannot prevent the remaining close cleanup.
       }
     }
-    if (wasConnected) {
+    if (closedMask & 4 != 0) {
       try {
         onConnectionClosed?.call();
       } catch (_) {
@@ -1137,56 +1207,118 @@ class WsClient {
     // `clarify.respond`. It cannot be failed either: other viewers may still
     // answer it.
     final prompt = sessionAuthority && _canonical.holdsPrompt(id);
+    final entryMask = _ws2Plan(
+      () => rust_ws.ws2DeliverEntry(
+        phase: 1,
+        settled: false,
+        innerOk: false,
+        isPrompt: prompt,
+        isPreview: method == 'preview.read' || method == 'preview.act',
+      ),
+      () =>
+          (prompt ? 1 : 0) |
+          (method == 'preview.read' || method == 'preview.act' ? 2 : 4),
+      7,
+    );
     final request = GatewayServerRequest._(
       id: id,
       method: method,
       params: Map<String, dynamic>.from(params),
       replayed: replayed,
-      respond: prompt
+      respond: entryMask & 1 != 0
           ? (result) => _answerCanonicalPrompt(id, method, result)
           : (result) => _sendServerResponse(id, result: result),
-      fail: prompt
+      fail: entryMask & 1 != 0
           ? (_, _) => true
           : (code, message) => _sendServerResponse(
               id,
               error: {'code': code, 'message': message},
             ),
     );
-    if (method == 'preview.read' || method == 'preview.act') {
+    if (entryMask & 2 != 0) {
+      Map<String, dynamic>? answer;
+      var threw = false;
       try {
-        final answer = previewPeers.answer(method, params, replayed: replayed);
-        if (answer != null) {
-          request.respond(answer);
-        } else {
-          request.fail(-32601, 'No shared preview for this operation');
-        }
+        answer = previewPeers.answer(method, params, replayed: replayed);
       } catch (_) {
+        threw = true;
+      }
+      final outcome = _ws2Plan(
+        () => rust_ws.ws2PreviewOutcome(
+          threw: threw,
+          hasAnswer: !threw && answer != null,
+        ),
+        () => threw
+            ? 2
+            : answer != null
+            ? 0
+            : 1,
+        2,
+      );
+      if (outcome == 2) {
         request.fail(-32603, 'Preview unavailable');
+      } else {
+        // HEAD scope: respond/fail ran inside the try, so a throw from
+        // either is caught and answered with -32603; the -32603 fail
+        // itself (outcome 2, HEAD's catch body) propagates if it throws.
+        try {
+          if (outcome == 0) {
+            request.respond(answer!);
+          } else {
+            request.fail(-32601, 'No shared preview for this operation');
+          }
+        } catch (_) {
+          request.fail(-32603, 'Preview unavailable');
+        }
       }
       return true;
     }
+    var handlerTook = false;
     for (final handler in List.of(_requestHandlers[method] ?? const [])) {
       try {
-        if (handler(request)) return true;
+        if (handler(request)) {
+          handlerTook = true;
+          break;
+        }
       } catch (_) {
         // A scoped handler that throws leaves the request to the next one.
       }
     }
     final listener = onServerRequest;
-    if (listener == null) {
-      request.fail(-32601, 'no handler for server request: $method');
-      return false;
-    }
-    try {
-      if (!listener(request)) {
-        request.fail(-32601, 'no handler for server request: $method');
-        return false;
+    var listenerTook = false;
+    var listenerThrew = false;
+    if (!handlerTook && listener != null) {
+      try {
+        listenerTook = listener(request);
+      } catch (_) {
+        listenerThrew = true;
       }
-      return true;
-    } catch (_) {
+    }
+    final fallback = _ws2Plan(
+      () => rust_ws.ws2DeliverFallback(
+        handlerTook: handlerTook,
+        listenerPresent: listener != null,
+        listenerTook: listener != null && listenerTook,
+        listenerThrew: listener != null && listenerThrew,
+      ),
+      () => handlerTook
+          ? 0
+          : listener == null
+          ? 1
+          : listenerThrew
+          ? 3
+          : listenerTook
+          ? 2
+          : 1,
+      3,
+    );
+    if (fallback == 0 || fallback == 2) return true;
+    if (fallback == 3) {
       request.fail(-32603, 'server request handler crashed: $method');
       return false;
     }
+    request.fail(-32601, 'no handler for server request: $method');
+    return false;
   }
 
   /// Answers a canonical prompt a view was handed as a server request. The
@@ -1201,17 +1333,50 @@ class WsClient {
     final Map<String, dynamic> params;
     if (kind == 'approval') {
       final choice = result['choice'];
+      final pick = _ws2Plan(
+        () => rust_ws.ws2CanonicalAnswer(
+          isApproval: true,
+          choiceOk: choice is String && choice.isNotEmpty,
+          hasAnswer: false,
+          answersIsMap: false,
+          answersHasId: false,
+          answersEmpty: false,
+        ),
+        () => choice is String && choice.isNotEmpty ? 1 : 0,
+        3,
+      );
       params = {
         'prompt_id': id,
-        'choice': choice is String && choice.isNotEmpty ? choice : 'deny',
+        'choice': pick == 1 ? choice as String : 'deny',
       };
     } else {
       final answers = result['answers'];
-      final answer =
-          result['answer'] ??
-          (answers is Map
-              ? answers[id] ?? (answers.isEmpty ? null : answers.values.first)
-              : null);
+      final pick = _ws2Plan(
+        () => rust_ws.ws2CanonicalAnswer(
+          isApproval: false,
+          choiceOk: false,
+          hasAnswer: result['answer'] != null,
+          answersIsMap: answers is Map,
+          answersHasId:
+              result['answer'] == null && answers is Map && answers[id] != null,
+          answersEmpty:
+              result['answer'] == null && answers is Map && answers.isEmpty,
+        ),
+        () => result['answer'] != null
+            ? 1
+            : answers is Map && answers[id] != null
+            ? 2
+            : answers is Map && answers.isNotEmpty
+            ? 3
+            : 0,
+        3,
+      );
+      final answer = switch (pick) {
+        1 => result['answer'],
+        2 => (answers as Map)[id],
+        3 => (answers as Map).values.first,
+        _ => null,
+      };
       params = {'prompt_id': id, 'answer': answer?.toString() ?? ''};
     }
     unawaited(
@@ -1227,16 +1392,33 @@ class WsClient {
   /// replay after the caller has restored its runtime-to-local session map.
   void deliverOpenRequests(Iterable<dynamic> snapshots) {
     for (final raw in snapshots) {
-      if (raw is! Map) continue;
-      final entry = Map<String, dynamic>.from(raw);
-      final id = entry['id'];
-      final method = entry['method'];
-      final rawParams = entry['params'];
-      if (id is! String || method is! String) continue;
+      final entry = raw is Map ? Map<String, dynamic>.from(raw) : null;
+      final id = entry?['id'];
+      final method = entry?['method'];
+      final rawParams = entry?['params'];
+      final rowMask = _ws2Plan(
+        () => rust_ws.ws2OpenRequestRow(
+          isMap: raw is Map,
+          idIsString: raw is Map && id is String,
+          methodIsString: raw is Map && method is String,
+          paramsIsMap:
+              raw is Map &&
+              id is String &&
+              method is String &&
+              rawParams is Map,
+        ),
+        () => raw is! Map || id is! String || method is! String
+            ? 0
+            : 1 | (rawParams is Map ? 2 : 0),
+        3,
+      );
+      if (rowMask & 1 == 0) continue;
       _deliverServerRequest(
-        id,
-        method,
-        rawParams is Map ? Map<String, dynamic>.from(rawParams) : const {},
+        id as String,
+        method as String,
+        rowMask & 2 != 0
+            ? Map<String, dynamic>.from(rawParams as Map)
+            : const {},
         replayed: true,
       );
     }
@@ -1438,17 +1620,38 @@ class WsClient {
               event.data,
               event.envelope['execution_generation'],
             );
+      var deliverOk = false;
       if (prompt != null) {
         _noteExecutionGeneration(
           event.sessionId,
           event.data['execution_generation'],
         );
-        if (_deliverServerRequest(prompt.id, prompt.method, prompt.params)) {
-          return;
-        }
+        deliverOk = _deliverServerRequest(
+          prompt.id,
+          prompt.method,
+          prompt.params,
+        );
       }
-      final settled = canonical.settlePromptEvent(event.type, event.data);
-      if (settled != null) {
+      final settled = deliverOk
+          ? null
+          : canonical.settlePromptEvent(event.type, event.data);
+      final dispatchGate = _ws2Plan(
+        () => rust_ws.ws2DispatchEvent(
+          sessionAuthority: true,
+          hasListener: onServerRequest != null,
+          promptPresent: prompt != null,
+          deliverOk: deliverOk,
+          settledPresent: !deliverOk && settled != null,
+        ),
+        () => deliverOk
+            ? 1
+            : settled != null
+            ? 2
+            : 0,
+        2,
+      );
+      if (dispatchGate == 1) return;
+      if (dispatchGate == 2) {
         _dispatchToListeners(event);
         // Answered here or by another viewer: the card comes down.
         _dispatchToListeners(
@@ -1484,21 +1687,58 @@ class WsClient {
       sessionAuthority && _canonical.holdsPrompt(id);
 
   bool replayPromptEvent(StreamEvent event) {
-    if (!sessionAuthority || onServerRequest == null) return false;
+    final authority = sessionAuthority;
+    final hasListener = onServerRequest != null;
+    if (!authority || !hasListener) {
+      final gate = _ws2Plan(
+        () => rust_ws.ws2ReplayPrompt(
+          sessionAuthority: authority,
+          hasListener: hasListener,
+          isPromptType:
+              event.type == 'approval.request' ||
+              event.type == 'clarify.request',
+          holdsPrompt: false,
+          promptPresent: false,
+          settledPresent: false,
+        ),
+        () => 0,
+        3,
+      );
+      return gate != 0;
+    }
     final canonical = _canonical;
     final type = event.type;
     if (type == 'approval.request' || type == 'clarify.request') {
       final id = event.data['prompt_id'];
-      if (id is String && canonical.holdsPrompt(id)) return true;
-      final prompt = canonical.adoptPromptEvent(
-        type,
-        event.sessionId,
-        event.data,
-        event.envelope['execution_generation'],
+      final holds = id is String && canonical.holdsPrompt(id);
+      final prompt = holds
+          ? null
+          : canonical.adoptPromptEvent(
+              type,
+              event.sessionId,
+              event.data,
+              event.envelope['execution_generation'],
+            );
+      final gate = _ws2Plan(
+        () => rust_ws.ws2ReplayPrompt(
+          sessionAuthority: true,
+          hasListener: true,
+          isPromptType: true,
+          holdsPrompt: holds,
+          promptPresent: !holds && prompt != null,
+          settledPresent: false,
+        ),
+        () => holds
+            ? 1
+            : prompt != null
+            ? 2
+            : 0,
+        3,
       );
-      if (prompt == null) return false;
+      if (gate == 1) return true;
+      if (gate == 0) return false;
       _deliverServerRequest(
-        prompt.id,
+        prompt!.id,
         prompt.method,
         prompt.params,
         replayed: true,
@@ -1506,7 +1746,19 @@ class WsClient {
       return true;
     }
     final settled = canonical.settlePromptEvent(type, event.data);
-    if (settled == null) return false;
+    final gate = _ws2Plan(
+      () => rust_ws.ws2ReplayPrompt(
+        sessionAuthority: true,
+        hasListener: true,
+        isPromptType: false,
+        holdsPrompt: false,
+        promptPresent: false,
+        settledPresent: settled != null,
+      ),
+      () => settled == null ? 0 : 3,
+      3,
+    );
+    if (gate == 0) return false;
     _dispatchToListeners(
       StreamEvent(
         type: 'request.cancel',
@@ -1537,10 +1789,21 @@ class WsClient {
       }
     }
     final sessionId = event.sessionId;
-    if (sessionId == null || sessionId.isEmpty) return;
-    final listeners = _sessionStreams[sessionId];
-    if (listeners == null) return;
-    for (final listener in List<StreamCallback>.from(listeners)) {
+    final listeners = sessionId == null || sessionId.isEmpty
+        ? null
+        : _sessionStreams[sessionId];
+    final listenersGate = _ws2Plan(
+      () => rust_ws.ws2ListenersGate(
+        sessionPresent: sessionId != null,
+        sessionEmpty: sessionId != null && sessionId.isEmpty,
+        listenersPresent:
+            sessionId != null && sessionId.isNotEmpty && listeners != null,
+      ),
+      () => sessionId == null || sessionId.isEmpty || listeners == null ? 0 : 1,
+      1,
+    );
+    if (listenersGate == 0) return;
+    for (final listener in List<StreamCallback>.from(listeners!)) {
       try {
         listener(event);
       } catch (_) {
@@ -1877,16 +2140,35 @@ class WsClient {
     Object? expectedId,
     Object? requestedProfile,
   ) {
-    if (result is! Map) return;
-    final runtime = result['session_id'];
-    final info = result['info'];
+    final runtime = result is Map ? result['session_id'] : null;
+    final info = result is Map ? result['info'] : null;
     final infoId = info is Map ? info['stored_session_id'] : null;
-    final stored = result['stored_session_id'] ?? infoId;
-    if (runtime is! String || runtime.isEmpty) return;
+    final stored = result is Map ? result['stored_session_id'] ?? infoId : null;
+    final entryMask = _ws2Plan(
+      () => rust_ws.ws2BindingEntry(
+        resultIsMap: result is Map,
+        runtimeOk: result is Map && runtime is String && runtime.isNotEmpty,
+        storedIsString:
+            result is Map &&
+            runtime is String &&
+            runtime.isNotEmpty &&
+            stored is String,
+        expectedIsString:
+            result is Map &&
+            runtime is String &&
+            runtime.isNotEmpty &&
+            expectedId is String,
+      ),
+      () => result is! Map || runtime is! String || runtime.isEmpty
+          ? 0
+          : 1 | (stored is String ? 2 : 0) | (expectedId is String ? 4 : 0),
+      7,
+    );
+    if (entryMask & 1 == 0) return;
     final ids = {
-      runtime,
-      if (stored is String) stored,
-      if (expectedId is String) expectedId,
+      runtime as String,
+      if (entryMask & 2 != 0) stored as String,
+      if (entryMask & 4 != 0) expectedId as String,
     };
     if (!_noteWorkspaceReceipt(requestId, ids)) {
       // Completion order disagrees with request order. Neither ordering is
@@ -1904,24 +2186,56 @@ class WsClient {
     final profile = reportedProfile ?? requestedProfile;
     final cwd = info is Map ? info['cwd'] : null;
     final backend = info is Map ? info['terminal_backend'] : null;
-    if ((infoId != null && stored != infoId) ||
-        (requestedProfile != null &&
+    final mismatchGate = _ws2Plan(
+      () => rust_ws.ws2BindingMismatch(
+        infoIdMismatch: infoId != null && stored != infoId,
+        profileMismatch:
+            requestedProfile != null &&
             reportedProfile != null &&
-            reportedProfile != requestedProfile) ||
-        (expectedId != null && stored != expectedId) ||
-        (profile != null && profile is! String) ||
-        (cwd != null && cwd is! String) ||
-        (backend != null && backend is! String)) {
+            reportedProfile != requestedProfile,
+        expectedMismatch: expectedId != null && stored != expectedId,
+        profileBadType: profile != null && profile is! String,
+        cwdBadType: cwd != null && cwd is! String,
+        backendBadType: backend != null && backend is! String,
+      ),
+      () =>
+          (infoId != null && stored != infoId) ||
+              (requestedProfile != null &&
+                  reportedProfile != null &&
+                  reportedProfile != requestedProfile) ||
+              (expectedId != null && stored != expectedId) ||
+              (profile != null && profile is! String) ||
+              (cwd != null && cwd is! String) ||
+              (backend != null && backend is! String)
+          ? 1
+          : 0,
+      1,
+    );
+    if (mismatchGate == 1) {
       _workspaceBindings.remove(stored);
       _workspaceBindings.remove(expectedId);
       return;
     }
     final old = _workspaceBindings[stored];
-    if (old == null ||
-        old.runtimeId != runtime ||
-        old.profile != profile ||
-        old.cwd != cwd ||
-        old.backend != backend) {
+    final replaceGate = _ws2Plan(
+      () => rust_ws.ws2BindingReplace(
+        hasOld: old != null,
+        runtimeDiff: old != null && old.runtimeId != runtime,
+        profileDiff: old != null && old.profile != profile,
+        cwdDiff: old != null && old.cwd != cwd,
+        backendDiff: old != null && old.backend != backend,
+      ),
+      () =>
+          old == null ||
+              old.runtimeId != runtime ||
+              old.profile != profile ||
+              old.cwd != cwd ||
+              old.backend != backend
+          ? 1
+          : 0,
+      1,
+    );
+    if (replaceGate == 1) {
       _workspaceBindings[stored] = WorkspaceRuntime._(
         runtime,
         profile as String?,
@@ -1934,9 +2248,16 @@ class WsClient {
   bool _noteWorkspaceReceipt(int requestId, Iterable<String> ids) {
     var ordered = true;
     for (final id in ids) {
-      if ((_workspaceReceipt[id] ?? -1) > requestId) {
+      final prev = _workspaceReceipt[id] ?? -1;
+      final step = _ws2Plan(
+        () => rust_ws.ws2ReceiptStep(prevRequest: prev, requestId: requestId),
+        () => prev > requestId ? 0 : 3,
+        3,
+      );
+      if (step & 1 == 0) {
         ordered = false;
-      } else {
+      }
+      if (step & 2 != 0) {
         _workspaceReceipt[id] = requestId;
       }
     }
@@ -2257,7 +2578,21 @@ class WsClient {
   /// refuses it (`stale_generation`), which is surfaced, not retried.
   Future<bool> steerSession(String sessionId, String text) async {
     final guidance = text.trim();
-    if (guidance.isEmpty) return false;
+    if (guidance.isEmpty) {
+      final emptyGate = _ws2Plan(
+        () => rust_ws.ws2SteerAck(
+          guidanceEmpty: true,
+          hasError: false,
+          resultIsMap: false,
+          statusRejected: false,
+          statusQueued: false,
+          textMatches: false,
+        ),
+        () => 0,
+        3,
+      );
+      return emptyGate == 1;
+    }
     final generation = _controlGeneration('session.steer', sessionId);
     final response = await send('session.steer', {
       'session_id': sessionId,
@@ -2265,18 +2600,42 @@ class WsClient {
       'text': guidance,
     });
     final error = response['error'];
-    if (error != null) {
+    final result = response['result'];
+    final ackGate = _ws2Plan(
+      () => rust_ws.ws2SteerAck(
+        guidanceEmpty: false,
+        hasError: error != null,
+        resultIsMap: error == null && result is Map,
+        statusRejected:
+            error == null && result is Map && result['status'] == 'rejected',
+        statusQueued:
+            error == null && result is Map && result['status'] == 'queued',
+        textMatches:
+            error == null &&
+            result is Map &&
+            result['status'] == 'queued' &&
+            result['text'] == guidance,
+      ),
+      () => error != null
+          ? 2
+          : result is Map && result['status'] == 'rejected'
+          ? 0
+          : result is! Map ||
+                result['status'] != 'queued' ||
+                result['text'] != guidance
+          ? 3
+          : 1,
+      3,
+    );
+    if (ackGate == 2) {
       throw _gatewayResponseError(
         'session.steer',
         error,
         fallbackMessage: 'Gateway steer failed',
       );
     }
-    final result = response['result'];
-    if (result is Map && result['status'] == 'rejected') return false;
-    if (result is! Map ||
-        result['status'] != 'queued' ||
-        result['text'] != guidance) {
+    if (ackGate == 0) return false;
+    if (ackGate == 3) {
       throw JsonRpcError('session.steer', 'Invalid steering acknowledgement');
     }
     return true;
@@ -2431,7 +2790,23 @@ class WsClient {
     String? questionId,
     bool lockAnswer = false,
   }) async {
-    if (requestId.trim().isEmpty) {
+    final hasQuestionId = questionId != null && questionId.trim().isNotEmpty;
+    final prePlan = _ws2Plan(
+      () => rust_ws.ws2ClarifyPlan(
+        requestEmpty: requestId.trim().isEmpty,
+        hasQuestionId: requestId.trim().isNotEmpty && hasQuestionId,
+        lockAnswer: requestId.trim().isNotEmpty && lockAnswer,
+        hasError: false,
+        resultIsMap: false,
+      ),
+      () => requestId.trim().isEmpty
+          ? 4
+          : lockAnswer && !hasQuestionId
+          ? 5
+          : (hasQuestionId ? 1 : 0) | (lockAnswer ? 2 : 0),
+      6,
+    );
+    if (prePlan == 4) {
       throw ArgumentError.value(
         requestId,
         'requestId',
@@ -2439,26 +2814,40 @@ class WsClient {
       );
     }
     final params = <String, dynamic>{'request_id': requestId, 'answer': answer};
-    final hasQuestionId = questionId != null && questionId.trim().isNotEmpty;
-    if (hasQuestionId) {
+    if (prePlan & 1 != 0) {
       params['question_id'] = questionId;
     }
-    if (lockAnswer && !hasQuestionId) {
+    if (prePlan == 5) {
       throw ArgumentError('questionId is required to lock a clarify answer');
     }
-    final method = lockAnswer ? 'clarify.lock' : 'clarify.respond';
+    final method = prePlan & 2 != 0 ? 'clarify.lock' : 'clarify.respond';
     final response = await send(method, params);
     final error = response['error'];
-    if (error != null) {
+    final rawResult = response['result'];
+    final postPlan = _ws2Plan(
+      () => rust_ws.ws2ClarifyPlan(
+        requestEmpty: false,
+        hasQuestionId: hasQuestionId,
+        lockAnswer: lockAnswer,
+        hasError: error != null,
+        resultIsMap: error == null && rawResult is Map,
+      ),
+      () => error != null
+          ? 6
+          : (hasQuestionId ? 1 : 0) |
+                (lockAnswer ? 2 : 0) |
+                (rawResult is Map ? 4 : 0),
+      6,
+    );
+    if (postPlan == 6) {
       throw _gatewayResponseError(
         method,
         error,
         fallbackMessage: 'Gateway clarification failed',
       );
     }
-    final rawResult = response['result'];
-    return rawResult is Map
-        ? Map<String, dynamic>.from(rawResult)
+    return postPlan & 4 != 0
+        ? Map<String, dynamic>.from(rawResult as Map)
         : const <String, dynamic>{};
   }
 
@@ -2468,7 +2857,15 @@ class WsClient {
     required String valueKey,
     required String value,
   }) async {
-    if (requestId.trim().isEmpty) {
+    final preGate = _ws2Plan(
+      () => rust_ws.ws2SensitiveGate(
+        requestEmpty: requestId.trim().isEmpty,
+        hasError: false,
+      ),
+      () => requestId.trim().isEmpty ? 1 : 0,
+      2,
+    );
+    if (preGate == 1) {
       throw ArgumentError.value(
         requestId,
         'requestId',
@@ -2480,7 +2877,15 @@ class WsClient {
       valueKey: value,
     });
     final error = response['error'];
-    if (error != null) {
+    final postGate = _ws2Plan(
+      () => rust_ws.ws2SensitiveGate(
+        requestEmpty: false,
+        hasError: error != null,
+      ),
+      () => error != null ? 2 : 0,
+      2,
+    );
+    if (postGate == 2) {
       throw _gatewayResponseError(
         method,
         error,
@@ -2508,24 +2913,54 @@ class WsClient {
       // still accept it (#291).
       if (!sessionAuthority) 'inline_images': false,
     });
-    if (result['error'] != null) {
+    final rawPayload = result['result'];
+    // HEAD order: error throw, then payload-map check, then the cast.
+    // Guard the extraction so neither the conversion nor the cast is
+    // evaluated before the error/payload gates below.
+    final payload = result['error'] == null && rawPayload is Map
+        ? Map<String, dynamic>.from(rawPayload)
+        : const <String, dynamic>{};
+    final runtimeSessionId = result['error'] == null && rawPayload is Map
+        ? payload['session_id'] as String?
+        : null;
+    final resumeGate = _ws2Plan(
+      () => rust_ws.ws2ResumeGate(
+        hasError: result['error'] != null,
+        payloadIsMap: result['error'] == null && rawPayload is Map,
+        runtimePresent:
+            result['error'] == null &&
+            rawPayload is Map &&
+            runtimeSessionId != null,
+        runtimeEmpty:
+            result['error'] == null &&
+            rawPayload is Map &&
+            runtimeSessionId != null &&
+            runtimeSessionId.isEmpty,
+      ),
+      () => result['error'] != null
+          ? 1
+          : rawPayload is! Map
+          ? 2
+          : runtimeSessionId == null || runtimeSessionId.isEmpty
+          ? 3
+          : 0,
+      3,
+    );
+    if (resumeGate == 1) {
       throw _gatewayResponseError(
         'session.resume',
         result['error'],
         fallbackMessage: 'Unknown error',
       );
     }
-    final rawPayload = result['result'];
-    if (rawPayload is! Map) {
+    if (resumeGate == 2) {
       throw StateError('session.resume succeeded without a result payload.');
     }
     // A different stored_session_id is not a different chat: the gateway
     // follows a compressed chat to its lineage tip (tui_gateway
     // methods_session._resume_follow_tip), so resuming the original id
     // legitimately returns the continuation's id.
-    final payload = Map<String, dynamic>.from(rawPayload);
-    final runtimeSessionId = payload['session_id'] as String?;
-    if (runtimeSessionId == null || runtimeSessionId.isEmpty) {
+    if (resumeGate == 3) {
       throw StateError(
         'session.resume succeeded without a session_id — refusing to bind '
         'the caller-supplied id, which may not be the runtime session the '
@@ -2539,7 +2974,7 @@ class WsClient {
     final pending = payload['pending'];
     _noteExecutionGeneration(runtimeSessionId, generation);
     return ResumedGatewaySession(
-      runtimeSessionId: runtimeSessionId,
+      runtimeSessionId: runtimeSessionId!,
       running: payload['running'] as bool?,
       status: payload['status']?.toString(),
       inflight: rawInflight is Map
@@ -2646,35 +3081,70 @@ class WsClient {
     };
     final response = await send('file.attach', params);
     final error = response['error'];
-    if (error != null) {
+    final result = response['result'];
+    final refText = result is Map<String, dynamic>
+        ? result['ref_text']?.toString() ?? ''
+        : '';
+    final atlasIntake = result is Map<String, dynamic>
+        ? result['atlas_intake']
+        : null;
+    final attachGate = _ws2Plan(
+      () => rust_ws.ws2AttachGate(
+        hasError: error != null,
+        resultOk:
+            error == null &&
+            result is Map<String, dynamic> &&
+            result['attached'] == true,
+        refEmpty:
+            error == null &&
+            result is Map<String, dynamic> &&
+            result['attached'] == true &&
+            refText.isEmpty,
+        atlasIsMap:
+            error == null &&
+            result is Map<String, dynamic> &&
+            result['attached'] == true &&
+            refText.isNotEmpty &&
+            atlasIntake is Map<String, dynamic>,
+      ),
+      () => error != null
+          ? 1
+          : result is! Map<String, dynamic> || result['attached'] != true
+          ? 2
+          : refText.isEmpty
+          ? 3
+          : atlasIntake is Map<String, dynamic>
+          ? 4
+          : 0,
+      4,
+    );
+    if (attachGate == 1) {
       throw _gatewayResponseError(
         'file.attach',
         error,
         fallbackMessage: 'Unknown error',
       );
     }
-    final result = response['result'];
-    if (result is! Map<String, dynamic> || result['attached'] != true) {
+    if (attachGate == 2) {
       throw JsonRpcError('file.attach', 'Gateway did not attach the file');
     }
-    final refText = result['ref_text']?.toString() ?? '';
-    if (refText.isEmpty) {
+    if (attachGate == 3) {
       throw JsonRpcError('file.attach', 'Gateway returned no file reference');
     }
-    final atlasIntake = result['atlas_intake'];
+    final resultMap = result as Map<String, dynamic>;
     return RemoteFileAttachment(
-      name: result['name']?.toString() ?? name,
-      path: result['path']?.toString() ?? path,
+      name: resultMap['name']?.toString() ?? name,
+      path: resultMap['path']?.toString() ?? path,
       refText: refText,
-      uploaded: result['uploaded'] == true,
-      atlasIntakeAccepted: atlasIntake is Map<String, dynamic>
-          ? atlasIntake['accepted'] == true
+      uploaded: resultMap['uploaded'] == true,
+      atlasIntakeAccepted: attachGate & 4 != 0
+          ? (atlasIntake as Map<String, dynamic>)['accepted'] == true
           : null,
-      atlasIntakeStatus: atlasIntake is Map<String, dynamic>
-          ? atlasIntake['status']?.toString()
+      atlasIntakeStatus: attachGate & 4 != 0
+          ? (atlasIntake as Map<String, dynamic>)['status']?.toString()
           : null,
-      atlasRelativePath: atlasIntake is Map<String, dynamic>
-          ? atlasIntake['relative_path']?.toString()
+      atlasRelativePath: attachGate & 4 != 0
+          ? (atlasIntake as Map<String, dynamic>)['relative_path']?.toString()
           : null,
     );
   }
@@ -2694,42 +3164,111 @@ class WsClient {
     final params = <String, dynamic>{
       'source': sessionAuthority ? 'gui' : 'desktop',
     };
-    if (model != null) params['model'] = model;
     final cwd = workingDirectory?.trim();
-    if (cwd != null && cwd.isNotEmpty) params['cwd'] = cwd;
+    // Pre-send mask: hasError true forces the throw bit; only the
+    // model/cwd include bits are read before the RPC.
+    final preMask = _ws2Plan(
+      () => rust_ws.ws2CreateMask(
+        hasModel: model != null,
+        cwdOk: cwd != null && cwd.isNotEmpty,
+        hasError: true,
+        payloadIsMap: false,
+        idsOk: false,
+        countIsIntZero: false,
+        messagesIsList: false,
+        messagesEmpty: false,
+      ),
+      () =>
+          (model != null ? 1 : 0) | (cwd != null && cwd.isNotEmpty ? 2 : 0) | 8,
+      15,
+    );
+    if (preMask & 1 != 0) params['model'] = model;
+    if (preMask & 2 != 0) params['cwd'] = cwd;
     final result = await send('session.create', params);
-    if (result['error'] != null) {
-      throw _gatewayResponseError(
-        'session.create',
-        result['error'],
-        fallbackMessage: 'Unknown error',
-      );
-    }
     final payload = result['result'];
-    if (payload is! Map) {
-      throw JsonRpcError('session.create', 'Gateway returned no session');
-    }
-    final runtimeSessionId = payload['session_id']?.toString().trim() ?? '';
-    final storedSessionId =
-        payload['stored_session_id']?.toString().trim() ?? '';
-    if (runtimeSessionId.isEmpty || storedSessionId.isEmpty) {
+    final runtimeSessionId = payload is Map
+        ? payload['session_id']?.toString().trim() ?? ''
+        : '';
+    final storedSessionId = payload is Map
+        ? payload['stored_session_id']?.toString().trim() ?? ''
+        : '';
+    final createMask = _ws2Plan(
+      () => rust_ws.ws2CreateMask(
+        hasModel: model != null,
+        cwdOk: cwd != null && cwd.isNotEmpty,
+        hasError: result['error'] != null,
+        payloadIsMap: result['error'] == null && payload is Map,
+        idsOk:
+            result['error'] == null &&
+            payload is Map &&
+            runtimeSessionId.isNotEmpty &&
+            storedSessionId.isNotEmpty,
+        countIsIntZero:
+            result['error'] == null &&
+            payload is Map &&
+            runtimeSessionId.isNotEmpty &&
+            storedSessionId.isNotEmpty &&
+            payload['message_count'] is int &&
+            payload['message_count'] == 0,
+        messagesIsList:
+            result['error'] == null &&
+            payload is Map &&
+            runtimeSessionId.isNotEmpty &&
+            storedSessionId.isNotEmpty &&
+            payload['messages'] is List,
+        messagesEmpty:
+            result['error'] == null &&
+            payload is Map &&
+            runtimeSessionId.isNotEmpty &&
+            storedSessionId.isNotEmpty &&
+            payload['messages'] is List &&
+            (payload['messages'] as List).isEmpty,
+      ),
+      () =>
+          (model != null ? 1 : 0) |
+          (cwd != null && cwd.isNotEmpty ? 2 : 0) |
+          (payload is Map &&
+                  payload['message_count'] is int &&
+                  payload['message_count'] == 0 &&
+                  payload['messages'] is List &&
+                  (payload['messages'] as List).isEmpty
+              ? 4
+              : 0) |
+          (result['error'] != null ||
+                  payload is! Map ||
+                  runtimeSessionId.isEmpty ||
+                  storedSessionId.isEmpty
+              ? 8
+              : 0),
+      15,
+    );
+    if (createMask & 8 != 0) {
+      if (result['error'] != null) {
+        throw _gatewayResponseError(
+          'session.create',
+          result['error'],
+          fallbackMessage: 'Unknown error',
+        );
+      }
+      if (payload is! Map) {
+        throw JsonRpcError('session.create', 'Gateway returned no session');
+      }
       throw JsonRpcError(
         'session.create',
         'Gateway returned incomplete session identities',
       );
     }
     // A canonical create attaches with the resume snapshot's fields.
-    _noteExecutionGeneration(runtimeSessionId, payload['execution_generation']);
+    _noteExecutionGeneration(
+      runtimeSessionId,
+      (payload as Map)['execution_generation'],
+    );
     return CreatedGatewaySession(
       runtimeSessionId: runtimeSessionId,
       storedSessionId: storedSessionId,
       // Only explicit, well-typed creation evidence proves an empty baseline.
       // Older gateways may omit these fields; that remains unknown history.
-      hasEmptyHistory:
-          payload['message_count'] is int &&
-          payload['message_count'] == 0 &&
-          payload['messages'] is List &&
-          (payload['messages'] as List).isEmpty,
+      hasEmptyHistory: createMask & 4 != 0,
     );
   }
 
@@ -2746,18 +3285,34 @@ class WsClient {
       'key': 'model',
       'value': buildSessionModelValue(provider: provider, model: model),
     });
-    if (result['error'] != null) {
+    final payload = result['result'];
+    final confirmGate = _ws2Plan(
+      () => rust_ws.ws2ModelConfirm(
+        hasError: result['error'] != null,
+        payloadIsMap: result['error'] == null && payload is Map,
+        confirmRequired:
+            result['error'] == null &&
+            payload is Map &&
+            payload['confirm_required'] == true,
+      ),
+      () => result['error'] != null
+          ? 1
+          : payload is Map && payload['confirm_required'] == true
+          ? 2
+          : 0,
+      2,
+    );
+    if (confirmGate == 1) {
       throw _gatewayResponseError(
         'config.set',
         result['error'],
         fallbackMessage: 'Model switch failed',
       );
     }
-    final payload = result['result'];
-    if (payload is Map && payload['confirm_required'] == true) {
+    if (confirmGate == 2) {
       throw JsonRpcError(
         'config.set',
-        payload['confirm_message']?.toString() ??
+        (payload as Map)['confirm_message']?.toString() ??
             'This model needs confirmation before it can be selected.',
       );
     }

@@ -45,6 +45,34 @@ void _noteRustSessionFailure() {
   }
 }
 
+bool _ng2NativeFailed = false;
+void _ng2NoteFailure(Object error) {
+  if (_ng2NativeFailed) return;
+  _ng2NativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _ng2NativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _ng2NativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _ng2Plan(Object Function() call, int Function() fallback, int max) {
+  if (_ng2NativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _ng2NoteFailure(e);
+    return fallback();
+  }
+}
+
 /// Normal gateway decisions live in Rust (`rust/src/api/normal_gateway.rs`);
 /// any native failure falls back to the Dart original. The fallback is
 /// lazy so it never runs when Rust answers, and it is the original
@@ -1155,14 +1183,31 @@ class NormalGatewayChatOwner {
   );
 
   bool get _hasReceivedPresentation =>
-      _timeline.runs.isNotEmpty ||
-      _tools.isNotEmpty ||
-      _hasTurnSubagentPresentation ||
-      [..._priorDisplay, ..._display].any(
-        (row) =>
-            row['role'] == 'assistant' &&
-            (row['content']?.toString().isNotEmpty ?? false),
-      );
+      _ng2Plan(
+        () => rust_ng.ng2HasReceivedPresentation(
+          runsNonempty: _timeline.runs.isNotEmpty,
+          toolsNonempty: _tools.isNotEmpty,
+          subagentPresentation: _hasTurnSubagentPresentation,
+          assistantContent: [..._priorDisplay, ..._display].any(
+            (row) =>
+                row['role'] == 'assistant' &&
+                (row['content']?.toString().isNotEmpty ?? false),
+          ),
+        ),
+        () =>
+            _timeline.runs.isNotEmpty ||
+                _tools.isNotEmpty ||
+                _hasTurnSubagentPresentation ||
+                [..._priorDisplay, ..._display].any(
+                  (row) =>
+                      row['role'] == 'assistant' &&
+                      (row['content']?.toString().isNotEmpty ?? false),
+                )
+            ? 1
+            : 0,
+        1,
+      ) ==
+      1;
 
   /// The Kanban cards this chat sent to the board in turns this owner saw,
   /// oldest first.
@@ -1370,14 +1415,33 @@ class NormalGatewayChatOwner {
     NormalGatewayHistoryRead? read,
     List<Map<String, dynamic>>? confirmedRows,
   }) {
-    if (_redirect != null) {
+    final entryGate = _ng2Plan(
+      () => rust_ng.ng2HistoryRead(
+        phase: 1,
+        closed: _redirect == null && _session._closed,
+        redirected: _redirect != null,
+        localEqual: false,
+        bindingEqual: false,
+        storedMatches: false,
+        generationEqual: false,
+        superseded: false,
+        active: _redirect == null && snapshot.hasActiveTurn,
+      ),
+      () => _redirect != null
+          ? 0
+          : _session._closed || snapshot.hasActiveTurn
+          ? 1
+          : 2,
+      2,
+    );
+    if (entryGate == 0) {
       return _root.observeHistory(
         rows,
         read: read,
         confirmedRows: confirmedRows,
       );
     }
-    if (_session._closed || snapshot.hasActiveTurn) return false;
+    if (entryGate == 1) return false;
     final captured =
         read ?? beginHistoryRead(storedSessionId ?? localSessionId);
     if (!identical(captured._owner, this) ||
@@ -1922,7 +1986,19 @@ class NormalGatewayChatOwner {
   }
 
   void _notify({bool meaningfulActivity = false}) {
-    if (_session._closed || _redirect != null) return;
+    final entryGate = _ng2Plan(
+      () => rust_ng.ng2NotifyGate(
+        phase: 0,
+        closed: _session._closed,
+        redirected: _redirect != null,
+        current: false,
+        revisionMatches: false,
+        listenerSame: false,
+      ),
+      () => _session._closed || _redirect != null ? 0 : 1,
+      2,
+    );
+    if (entryGate == 0) return;
     final generation = _generation;
     final revision = ++_notificationRevision;
     // Queue before notifying app-wide readers: a listener's read must join
@@ -1930,10 +2006,39 @@ class NormalGatewayChatOwner {
     _recordActivity(meaningfulActivity: meaningfulActivity);
     final state = snapshot;
     for (final entry in _listeners.entries.toList(growable: false)) {
-      if (!_current(generation) || revision != _notificationRevision) return;
-      if (identical(_listeners[entry.key], entry.value)) entry.value(state);
+      final current = _current(generation);
+      final revisionMatches = revision == _notificationRevision;
+      final stepGate = _ng2Plan(
+        () => rust_ng.ng2NotifyGate(
+          phase: 1,
+          closed: false,
+          redirected: false,
+          current: current,
+          revisionMatches: revisionMatches,
+          listenerSame:
+              current &&
+              revisionMatches &&
+              identical(_listeners[entry.key], entry.value),
+        ),
+        () => !current || !revisionMatches
+            ? 0
+            : identical(_listeners[entry.key], entry.value)
+            ? 2
+            : 1,
+        2,
+      );
+      if (stepGate == 0) return;
+      if (stepGate == 2) entry.value(state);
     }
-    if (_current(generation) && revision == _notificationRevision) {
+    final finalGate = _ng2Plan(
+      () => rust_ng.ng2NotifyFinal(
+        current: _current(generation),
+        revisionMatches: revision == _notificationRevision,
+      ),
+      () => _current(generation) && revision == _notificationRevision ? 1 : 0,
+      1,
+    );
+    if (finalGate == 1) {
       _session.onActivityChanged?.call();
     }
   }
@@ -1947,50 +2052,132 @@ class NormalGatewayChatOwner {
     if (_session._closed || id == null) return;
     // Reservation/preparation is not submitted work. In particular, opening a
     // chat or cancelling preparation must not resurrect its preceding turn.
-    final state = switch (phase) {
-      NormalGatewayTurnPhase.idle || NormalGatewayTurnPhase.preparing => null,
-      NormalGatewayTurnPhase.submitting => OperationalActivityState.submitted,
-      NormalGatewayTurnPhase.running => OperationalActivityState.running,
-      NormalGatewayTurnPhase.reconciling =>
-        OperationalActivityState.reconciling,
-      NormalGatewayTurnPhase.reconciledUnknown =>
-        OperationalActivityState.unknown,
-      NormalGatewayTurnPhase.completed => OperationalActivityState.completed,
-      NormalGatewayTurnPhase.failed => OperationalActivityState.failed,
+    final stateCode = _ng2Plan(
+      () => rust_ng.ng2ActivityState(
+        phase: phase.index,
+        pendingInput: _pendingInput.isNotEmpty,
+      ),
+      () {
+        final state = switch (phase) {
+          NormalGatewayTurnPhase.idle ||
+          NormalGatewayTurnPhase.preparing => null,
+          NormalGatewayTurnPhase.submitting =>
+            OperationalActivityState.submitted,
+          NormalGatewayTurnPhase.running => OperationalActivityState.running,
+          NormalGatewayTurnPhase.reconciling =>
+            OperationalActivityState.reconciling,
+          NormalGatewayTurnPhase.reconciledUnknown =>
+            OperationalActivityState.unknown,
+          NormalGatewayTurnPhase.completed =>
+            OperationalActivityState.completed,
+          NormalGatewayTurnPhase.failed => OperationalActivityState.failed,
+        };
+        if (state == null) return 0;
+        final active = const {
+          OperationalActivityState.submitted,
+          OperationalActivityState.running,
+          OperationalActivityState.reconciling,
+        }.contains(state);
+        final effective = active && _pendingInput.isNotEmpty
+            ? OperationalActivityState.needsInput
+            : state;
+        return switch (effective) {
+          OperationalActivityState.submitted => 1,
+          OperationalActivityState.running => 2,
+          OperationalActivityState.needsInput => 3,
+          OperationalActivityState.reconciling => 4,
+          OperationalActivityState.unknown => 5,
+          OperationalActivityState.completed => 6,
+          OperationalActivityState.failed => 7,
+        };
+      },
+      7,
+    );
+    if (stateCode == 0) return;
+    final effectiveState = switch (stateCode) {
+      1 => OperationalActivityState.submitted,
+      2 => OperationalActivityState.running,
+      3 => OperationalActivityState.needsInput,
+      4 => OperationalActivityState.reconciling,
+      5 => OperationalActivityState.unknown,
+      6 => OperationalActivityState.completed,
+      _ => OperationalActivityState.failed,
     };
-    if (state == null) return;
-    final active = const {
-      OperationalActivityState.submitted,
-      OperationalActivityState.running,
-      OperationalActivityState.reconciling,
-    }.contains(state);
-    final effectiveState = active && _pendingInput.isNotEmpty
-        ? OperationalActivityState.needsInput
-        : state;
+    final active =
+        stateCode == 1 || stateCode == 2 || stateCode == 4 || stateCode == 3;
     final previous = _lastActivityRecord;
     final local =
         restoredLocalId ??
         (previous?.turnId == id ? previous!.localSessionId : localSessionId);
     final unchanged =
-        previous != null &&
-        previous.turnId == id &&
-        previous.localSessionId == local &&
-        previous.storedSessionId == storedSessionId &&
-        previous.lineageRootId == _lineageRootId &&
-        previous.state == effectiveState;
+        _ng2Plan(
+          () => rust_ng.ng2ActivityUnchanged(
+            hasPrevious: previous != null,
+            turnEqual: previous != null && previous.turnId == id,
+            localEqual: previous != null && previous.localSessionId == local,
+            storedEqual:
+                previous != null && previous.storedSessionId == storedSessionId,
+            lineageEqual:
+                previous != null && previous.lineageRootId == _lineageRootId,
+            stateEqual: previous != null && previous.state == effectiveState,
+          ),
+          () =>
+              previous != null &&
+                  previous.turnId == id &&
+                  previous.localSessionId == local &&
+                  previous.storedSessionId == storedSessionId &&
+                  previous.lineageRootId == _lineageRootId &&
+                  previous.state == effectiveState
+              ? 1
+              : 0,
+          1,
+        ) ==
+        1;
     final now = _session._activityNowEpochMs();
-    final heartbeat =
-        unchanged &&
-        active &&
-        meaningfulActivity &&
-        now - previous.updatedAtEpochMs >=
-            NormalGatewayApplicationSession
-                .activityHeartbeatInterval
-                .inMilliseconds;
-    if (unchanged && !heartbeat) {
-      if (meaningfulActivity) _session._retryActivity();
+    final heartbeatMask = _ng2Plan(
+      () => rust_ng.ng2ActivityHeartbeat(
+        unchanged: unchanged,
+        active: active,
+        meaningful: meaningfulActivity,
+        elapsedMs: unchanged ? now - previous!.updatedAtEpochMs : 0,
+        intervalMs: NormalGatewayApplicationSession
+            .activityHeartbeatInterval
+            .inMilliseconds,
+      ),
+      () {
+        final heartbeat =
+            unchanged &&
+            active &&
+            meaningfulActivity &&
+            now - previous!.updatedAtEpochMs >=
+                NormalGatewayApplicationSession
+                    .activityHeartbeatInterval
+                    .inMilliseconds;
+        final early = unchanged && !heartbeat;
+        return (heartbeat ? 1 : 0) |
+            (early ? 2 : 0) |
+            (early && meaningfulActivity ? 4 : 0);
+      },
+      7,
+    );
+    final heartbeat = heartbeatMask & 1 != 0;
+    if (heartbeatMask & 2 != 0) {
+      if (heartbeatMask & 4 != 0) _session._retryActivity();
       return;
     }
+    final updatedPick = _ng2Plan(
+      () => rust_ng.ng2ActivityUpdatedPick(
+        hasExplicit: updatedAtEpochMs != null,
+        unchanged: unchanged,
+        heartbeat: heartbeat,
+      ),
+      () => updatedAtEpochMs != null
+          ? 0
+          : unchanged && !heartbeat
+          ? 1
+          : 2,
+      2,
+    );
     final record = OperationalActivityRecord(
       scope: _session.scope,
       localSessionId: local,
@@ -1998,9 +2185,11 @@ class NormalGatewayChatOwner {
       lineageRootId: _lineageRootId,
       turnId: id,
       state: effectiveState,
-      updatedAtEpochMs:
-          updatedAtEpochMs ??
-          (unchanged && !heartbeat ? previous.updatedAtEpochMs : now),
+      updatedAtEpochMs: switch (updatedPick) {
+        0 => updatedAtEpochMs!,
+        1 => previous!.updatedAtEpochMs,
+        _ => now,
+      },
     );
     _lastActivityRecord = record;
     // Activity is an optional index, never a prerequisite for submitting,
@@ -2121,24 +2310,83 @@ class NormalGatewayChatOwner {
   /// local/stored aliases. This is guidance for the existing turn, not a new
   /// prompt reservation, completion receipt or permission to resend.
   Future<bool> steer(String text) async {
-    if (_redirect != null) return _root.steer(text);
     final guidance = text.trim();
-    if (!canSteer || guidance.isEmpty) return false;
+    final entryGate = _ng2Plan(
+      () => rust_ng.ng2SteerEntry(
+        redirected: _redirect != null,
+        canSteer: _redirect == null && canSteer,
+        guidanceEmpty: _redirect == null && guidance.isEmpty,
+        sendNull:
+            _redirect == null &&
+            canSteer &&
+            guidance.isNotEmpty &&
+            _session._steer == null,
+      ),
+      () => _redirect != null
+          ? 0
+          : !canSteer || guidance.isEmpty
+          ? 1
+          : _session._steer == null
+          ? 2
+          : 3,
+      3,
+    );
+    if (entryGate == 0) return _root.steer(text);
+    if (entryGate == 1) return false;
     final send = _session._steer;
-    if (send == null) {
+    if (entryGate == 2) {
       throw StateError('This gateway does not support steering');
     }
     final generation = _generation;
     final flight = _steerFlight = Object();
     _notify();
     try {
-      if (!_current(generation) || !snapshot.hasActiveTurn) return false;
-      final accepted = await send(sessionId: localSessionId, text: guidance);
-      if (!accepted) return false;
-      if (!_current(generation) ||
-          !snapshot.hasActiveTurn ||
-          _settling ||
-          _terminalReceipt?.generation == generation) {
+      final preGate = _ng2Plan(
+        () => rust_ng.ng2SteerConfirm(
+          phase: 0,
+          current: _current(generation),
+          active: snapshot.hasActiveTurn,
+          accepted: false,
+          settling: false,
+          terminalGeneration: false,
+        ),
+        () => !_current(generation) || !snapshot.hasActiveTurn ? 0 : 1,
+        1,
+      );
+      if (preGate == 0) return false;
+      final accepted = await send!(sessionId: localSessionId, text: guidance);
+      final acceptedGate = _ng2Plan(
+        () => rust_ng.ng2SteerConfirm(
+          phase: 1,
+          current: false,
+          active: false,
+          accepted: accepted,
+          settling: false,
+          terminalGeneration: false,
+        ),
+        () => !accepted ? 0 : 1,
+        1,
+      );
+      if (acceptedGate == 0) return false;
+      final confirmGate = _ng2Plan(
+        () => rust_ng.ng2SteerConfirm(
+          phase: 2,
+          current: _current(generation),
+          active: snapshot.hasActiveTurn,
+          accepted: false,
+          settling: _settling,
+          terminalGeneration: _terminalReceipt?.generation == generation,
+        ),
+        () =>
+            !_current(generation) ||
+                !snapshot.hasActiveTurn ||
+                _settling ||
+                _terminalReceipt?.generation == generation
+            ? 0
+            : 1,
+        1,
+      );
+      if (confirmGate == 0) {
         // The server queued it, but this ended/replaced run can no longer
         // confirm a live handoff. Keep the caller's draft; never claim a
         // rejection or automatically resend an already accepted instruction.
@@ -2155,7 +2403,15 @@ class NormalGatewayChatOwner {
       final assistant = _display.lastIndexWhere(
         (row) => row['role'] == 'assistant',
       );
-      _display.insert(assistant < 0 ? _display.length : assistant, {
+      final insertIndex = _ng2Plan(
+        () => rust_ng.ng2SteerInsert(
+          assistantIndex: assistant,
+          len: _display.length,
+        ),
+        () => assistant < 0 ? _display.length : assistant,
+        _display.length,
+      );
+      _display.insert(insertIndex, {
         'role': 'user',
         'display_kind': 'steer',
         'content': guidance,
@@ -2175,8 +2431,26 @@ class NormalGatewayChatOwner {
   /// An interrupt ack is not a terminal receipt. Keep the marker active until
   /// the terminal event or an authoritative resume/history reconciliation.
   Future<bool> interrupt() async {
-    if (_redirect != null) return _root.interrupt();
-    if (!snapshot.hasActiveTurn || !wireEmitted) return false;
+    final gate = _ng2Plan(
+      () => rust_ng.ng2InterruptGate(
+        redirected: _redirect != null,
+        active: _redirect == null && snapshot.hasActiveTurn,
+        wireEmitted: _redirect == null && wireEmitted,
+        hasClient:
+            _redirect == null &&
+            snapshot.hasActiveTurn &&
+            wireEmitted &&
+            _session.client != null,
+      ),
+      () => _redirect != null
+          ? 0
+          : !snapshot.hasActiveTurn || !wireEmitted
+          ? 1
+          : 2,
+      2,
+    );
+    if (gate == 0) return _root.interrupt();
+    if (gate == 1) return false;
     return await _session.client?.interruptPrompt(sessionId: localSessionId) ??
         false;
   }
@@ -4242,19 +4516,39 @@ class NormalGatewayChatOwner {
   }
 
   void _notifyAuxiliary(StreamEvent event) {
-    if (!_session._background) return;
-    final notification = event.type == 'notification.show'
+    final background = _session._background;
+    final notification = background && event.type == 'notification.show'
         ? GatewayNotification.fromEventData(event.data)
         : null;
-    final notice = GatewayNotice.fromGatewayEvent(event.type, event.data);
-    if (notification == null && notice == null) return;
-    final kind = notification != null
-        ? (notification.key.startsWith('credits.')
-              ? HermesNotificationKind.credits
-              : HermesNotificationKind.plugin)
-        : (notice!.kind == GatewayNoticeKind.background
-              ? HermesNotificationKind.backgroundDone
-              : HermesNotificationKind.plugin);
+    final notice = background
+        ? GatewayNotice.fromGatewayEvent(event.type, event.data)
+        : null;
+    final kindCode = _ng2Plan(
+      () => rust_ng.ng2AuxNotifyKind(
+        background: background,
+        isNotificationType: background && event.type == 'notification.show',
+        hasNotification: notification != null,
+        creditsPrefix:
+            notification != null && notification.key.startsWith('credits.'),
+        hasNotice: background && notice != null,
+        noticeBackground:
+            notice != null && notice.kind == GatewayNoticeKind.background,
+      ),
+      () => !background
+          ? 0
+          : notification != null
+          ? (notification.key.startsWith('credits.') ? 1 : 2)
+          : notice != null
+          ? (notice.kind == GatewayNoticeKind.background ? 3 : 2)
+          : 0,
+      3,
+    );
+    if (kindCode == 0) return;
+    final kind = switch (kindCode) {
+      1 => HermesNotificationKind.credits,
+      3 => HermesNotificationKind.backgroundDone,
+      _ => HermesNotificationKind.plugin,
+    };
     unawaited(
       _session.notifications
           .showKind(
@@ -4282,16 +4576,39 @@ class NormalGatewayChatOwner {
   void _notifyAttention(StreamEvent event, String requestId) {
     final wire = event.data['wire_request_id']?.toString() ?? requestId;
     final parked = _parkedAttention.remove(wire);
-    if (parked != null) {
+    final background = _session._background;
+    final alreadyNotified =
+        parked == null && background && _notifiedAttention.contains(wire);
+    final entryGate = _ng2Plan(
+      () => rust_ng.ng2AttentionEntry(
+        parkedPresent: parked != null,
+        background: parked == null && background,
+        alreadyNotified: alreadyNotified,
+        lengthAfterAdd: parked == null && background && !alreadyNotified
+            ? _notifiedAttention.length + 1
+            : _notifiedAttention.length,
+      ),
+      () => parked != null
+          ? 0
+          : !background
+          ? 1
+          : alreadyNotified
+          ? 2
+          : _notifiedAttention.length + 1 > 256
+          ? 4
+          : 3,
+      4,
+    );
+    if (entryGate == 0) {
       // The same server request, redelivered after a reconnect under a new
       // local key: its notification is still up. Repost it in place, without
       // a sound, so its buttons answer the live key.
-      _postAttention(event, requestId, wire, identity: parked.eventId);
+      _postAttention(event, requestId, wire, identity: parked!.eventId);
       return;
     }
-    if (!_session._background) return;
-    if (!_notifiedAttention.add(wire)) return;
-    if (_notifiedAttention.length > 256) {
+    if (entryGate == 1 || entryGate == 2) return;
+    _notifiedAttention.add(wire);
+    if (entryGate == 4) {
       _notifiedAttention.remove(_notifiedAttention.first);
     }
     _postAttention(event, requestId, wire);
@@ -4305,8 +4622,18 @@ class NormalGatewayChatOwner {
     String wire, {
     String? identity,
   }) {
-    final eventId = identity ?? requestId;
-    final approval = event.type == 'approval.request';
+    final kindMask = _ng2Plan(
+      () => rust_ng.ng2AttentionKind(
+        isApproval: event.type == 'approval.request',
+        hasIdentity: identity != null,
+      ),
+      () =>
+          (event.type == 'approval.request' ? 1 : 0) |
+          (identity != null ? 6 : 0),
+      7,
+    );
+    final eventId = kindMask & 4 != 0 ? identity! : requestId;
+    final approval = kindMask & 1 != 0;
     final kind = approval
         ? HermesNotificationKind.approval
         : HermesNotificationKind.input;
@@ -4349,7 +4676,7 @@ class NormalGatewayChatOwner {
             'profileScoped': true,
             ..._session._approvalOrigin,
           }),
-          onlyAlertOnce: identity != null,
+          onlyAlertOnce: kindMask & 2 != 0,
         )
         .then<void>((_) {}, onError: (Object _) {});
     _postedAttention[requestId] = (
@@ -4429,8 +4756,20 @@ class NormalGatewayChatOwner {
     if (stored == null) return;
     try {
       final fresh = await _readLatestHistory(stored);
-      if (!_current(generation) || snapshot.hasActiveTurn) return;
-      if (!_acceptHistory(fresh)) return;
+      final current = _current(generation);
+      final active = snapshot.hasActiveTurn;
+      final accepted = current && !active && _acceptHistory(fresh);
+      final gate = _ng2Plan(
+        () => rust_ng.ng2RefreshSettledGate(
+          hasStored: true,
+          current: current,
+          active: active,
+          accepted: accepted,
+        ),
+        () => !current || active || !accepted ? 0 : 1,
+        1,
+      );
+      if (gate == 0) return;
       _cleanCompletedEmptySubmission(fresh.rows);
       _notify();
     } catch (_) {
@@ -4453,30 +4792,110 @@ class NormalGatewayChatOwner {
   bool _canCleanEmptySubmission(List<Map<String, dynamic>> fresh) {
     // A stale page cannot clean even empty scaffolds. The floor is a read
     // eligibility guard here, never correlation for materialized receipts.
-    if (_floor != null && !fresh.any((row) => _responseRow(row, _floor!))) {
-      return false;
-    }
-    if (_timeline.runs.isNotEmpty ||
-        _tools.isNotEmpty ||
-        _hasTurnSubagentPresentation) {
-      return false;
-    }
     final rows = [..._priorDisplay, ..._display];
-    if (rows.isEmpty || rows.length.isOdd) return false;
+    final floorBlocked =
+        _floor != null && !fresh.any((row) => _responseRow(row, _floor!));
+    final hasPresentation =
+        _timeline.runs.isNotEmpty ||
+        _tools.isNotEmpty ||
+        _hasTurnSubagentPresentation;
+    final entryGate = _ng2Plan(
+      () => rust_ng.ng2CleanEmptyGate(
+        phase: 0,
+        completed: phase == NormalGatewayTurnPhase.completed,
+        floorBlocked: floorBlocked,
+        hasPresentation: hasPresentation,
+        rowsLen: rows.length,
+        pairOk: false,
+        freshOk: false,
+      ),
+      () =>
+          phase == NormalGatewayTurnPhase.completed &&
+              !floorBlocked &&
+              !hasPresentation &&
+              rows.isNotEmpty &&
+              !rows.length.isOdd
+          ? 1
+          : 0,
+      1,
+    );
+    if (entryGate == 0) return false;
     for (var i = 0; i < rows.length; i += 2) {
-      if (rows[i]['role'] != 'user' ||
-          rows[i + 1]['role'] != 'assistant' ||
-          (rows[i + 1]['content']?.toString().isNotEmpty ?? false) ||
-          (rows[i + 1]['_gateway_reasoning']?.toString().isNotEmpty ?? false)) {
-        return false;
-      }
+      final pairOk =
+          rows[i]['role'] == 'user' &&
+          rows[i + 1]['role'] == 'assistant' &&
+          !(rows[i + 1]['content']?.toString().isNotEmpty ?? false) &&
+          !(rows[i + 1]['_gateway_reasoning']?.toString().isNotEmpty ?? false);
+      final pairGate = _ng2Plan(
+        () => rust_ng.ng2CleanEmptyGate(
+          phase: 1,
+          completed: false,
+          floorBlocked: false,
+          hasPresentation: false,
+          rowsLen: 0,
+          pairOk: pairOk,
+          freshOk: false,
+        ),
+        () =>
+            rows[i]['role'] != 'user' ||
+                rows[i + 1]['role'] != 'assistant' ||
+                (rows[i + 1]['content']?.toString().isNotEmpty ?? false) ||
+                (rows[i + 1]['_gateway_reasoning']?.toString().isNotEmpty ??
+                    false)
+            ? 0
+            : 1,
+        1,
+      );
+      if (pairGate == 0) return false;
     }
     final user = fresh.lastIndexWhere((row) => row['role'] == 'user');
-    return user >= 0 && fresh.skip(user + 1).any(_displayableResponseRow);
+    final freshOk =
+        user >= 0 && fresh.skip(user + 1).any(_displayableResponseRow);
+    final tailGate = _ng2Plan(
+      () => rust_ng.ng2CleanEmptyGate(
+        phase: 2,
+        completed: false,
+        floorBlocked: false,
+        hasPresentation: false,
+        rowsLen: 0,
+        pairOk: false,
+        freshOk: freshOk,
+      ),
+      () => freshOk ? 1 : 0,
+      1,
+    );
+    return tailGate == 1;
   }
 
   NormalGatewayChatSnapshot? _rejectForHandoff() {
-    if (!snapshot.hasActiveTurn) return null;
+    final active = snapshot.hasActiveTurn;
+    final handoffMask = _ng2Plan(
+      () => rust_ng.ng2HandoffMask(
+        active: active,
+        listenersEmpty: active && _listeners.isEmpty,
+        draftAllowed: active && _draftRestoreAllowed,
+        hasDraft: active && _draftToRestore != null,
+        hasHandle:
+            active &&
+            _listeners.isEmpty &&
+            _draftRestoreAllowed &&
+            _draftToRestore != null &&
+            _draftHandle != null,
+        hasMarker: active && _marker != null,
+      ),
+      () => !active
+          ? 0
+          : 1 |
+                (_listeners.isEmpty &&
+                        _draftRestoreAllowed &&
+                        _draftToRestore != null &&
+                        _draftHandle != null
+                    ? 2
+                    : 0) |
+                (_marker != null ? 4 : 0),
+      7,
+    );
+    if (handoffMask & 1 == 0) return null;
     assert(!wireEmitted);
     _handoffRejection = StateError(
       serviceStrings.rel_svc_misc_stored_identity_turn_conflict,
@@ -4491,21 +4910,18 @@ class NormalGatewayChatOwner {
     _error = _handoffRejection.toString();
     _display.clear();
 
-    if (_listeners.isEmpty && _draftRestoreAllowed && _draftToRestore != null) {
-      final handle = _draftHandle;
-      if (handle != null) {
-        unawaited(
-          _restoreDraft(
-            handle,
-            _draftToRestore!,
-            () => !_session._closed && _draftRestoreAllowed,
-          ),
-        );
-      }
+    if (handoffMask & 2 != 0) {
+      unawaited(
+        _restoreDraft(
+          _draftHandle!,
+          _draftToRestore!,
+          () => !_session._closed && _draftRestoreAllowed,
+        ),
+      );
     }
     final marker = _marker;
-    if (marker != null) {
-      _session._retirePreWireMarker(marker);
+    if (handoffMask & 4 != 0) {
+      _session._retirePreWireMarker(marker!);
     }
     return snapshot;
   }
@@ -4568,17 +4984,40 @@ class NormalGatewayHistoryRead {
   final int _generation;
   final int _observation;
 
-  bool get isAttached =>
-      !_owner._session._closed &&
-      _owner._redirect == null &&
-      _owner.localSessionId == _local &&
-      _owner.storedSessionId == _binding &&
-      (_binding ?? _local) == _stored;
+  int get _readMask => _ng2Plan(
+    () => rust_ng.ng2HistoryRead(
+      phase: 0,
+      closed: _owner._session._closed,
+      redirected: _owner._redirect != null,
+      localEqual: _owner.localSessionId == _local,
+      bindingEqual: _owner.storedSessionId == _binding,
+      storedMatches: (_binding ?? _local) == _stored,
+      generationEqual: _owner._generation == _generation,
+      superseded: _observation < _owner._historyObservation,
+      active: false,
+    ),
+    () {
+      final attached =
+          !_owner._session._closed &&
+          _owner._redirect == null &&
+          _owner.localSessionId == _local &&
+          _owner.storedSessionId == _binding &&
+          (_binding ?? _local) == _stored;
+      final superseded = _observation < _owner._historyObservation;
+      return (attached ? 1 : 0) |
+          (superseded ? 2 : 0) |
+          (attached && _owner._generation == _generation && !superseded
+              ? 4
+              : 0);
+    },
+    7,
+  );
 
-  bool get isSuperseded => _observation < _owner._historyObservation;
+  bool get isAttached => _readMask & 1 != 0;
 
-  bool get isCurrent =>
-      isAttached && _owner._generation == _generation && !isSuperseded;
+  bool get isSuperseded => _readMask & 2 != 0;
+
+  bool get isCurrent => _readMask & 4 != 0;
 }
 
 class _GatewayHistoryObservation {
