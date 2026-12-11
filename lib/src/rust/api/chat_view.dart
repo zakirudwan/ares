@@ -430,3 +430,53 @@ int cvObserveUsagePlan({
   identicalCurrent: identicalCurrent,
   percentPresentGuarded: percentPresentGuarded,
 );
+
+/// Wake detected: 0 unmounted, 1 route other profile,
+/// 2 fresh same profile (request+new chat), 3 start voice here.
+/// Profile names stay in Dart; only the differs flag crosses.
+int cvWakeDetectedPlan({
+  required bool mounted,
+  required bool targetPresent,
+  required bool profileDiffersGuarded,
+  required bool startNewSession,
+  required bool isNew,
+  required bool hasOnNewChat,
+}) => RustLib.instance.api.crateApiChatViewCvWakeDetectedPlan(
+  mounted: mounted,
+  targetPresent: targetPresent,
+  profileDiffersGuarded: profileDiffersGuarded,
+  startNewSession: startNewSession,
+  isNew: isNew,
+  hasOnNewChat: hasOnNewChat,
+);
+
+/// Wake route: 0 toast+sync-pause, 1 request+switch (clear on error).
+int cvWakeRoutePlan({
+  required bool scopePresent,
+  required bool matchPresentGuarded,
+  required bool barrierPendingGuarded,
+}) => RustLib.instance.api.crateApiChatViewCvWakeRoutePlan(
+  scopePresent: scopePresent,
+  matchPresentGuarded: matchPresentGuarded,
+  barrierPendingGuarded: barrierPendingGuarded,
+);
+
+/// Wake take: 0 unmounted, 1 no pending, 2 route not current
+/// (request kept), 3 open fresh chat (request kept),
+/// 4 take(isNewChat=true), 5 take(isNewChat=false).
+/// Route null counts as current: Dart passes `== false` only.
+int cvWakeTakePlan({
+  required bool mounted,
+  required bool pendingPresentGuarded,
+  required bool pendingFreshGuarded,
+  required bool routeNotCurrentGuarded,
+  required bool isNew,
+  required bool hasOnNewChat,
+}) => RustLib.instance.api.crateApiChatViewCvWakeTakePlan(
+  mounted: mounted,
+  pendingPresentGuarded: pendingPresentGuarded,
+  pendingFreshGuarded: pendingFreshGuarded,
+  routeNotCurrentGuarded: routeNotCurrentGuarded,
+  isNew: isNew,
+  hasOnNewChat: hasOnNewChat,
+);

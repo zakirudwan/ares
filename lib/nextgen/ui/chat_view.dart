@@ -613,15 +613,39 @@ class _NgChatViewState extends State<NgChatView>
   /// fresh session is a new view. Either way the voice starts on the new
   /// view once it is showing, never in the chat that merely heard it.
   void _onWakeDetected(WakeDetectedEvent event) {
-    if (!mounted) return;
     final gateway = chat.gateway;
     final target = event.profile;
-    if (target != null &&
-        wakeProfileKey(target) != wakeProfileKey(gateway.profile)) {
-      _routeWakeToProfile(target, freshSession: event.startNewSession);
+    final plan = _cvCode(
+      () {
+        final c = rust_cv.cvWakeDetectedPlan(
+          mounted: mounted,
+          targetPresent: target != null,
+          profileDiffersGuarded:
+              mounted &&
+              target != null &&
+              wakeProfileKey(target) != wakeProfileKey(gateway.profile),
+          startNewSession: event.startNewSession,
+          isNew: chat.isNew,
+          hasOnNewChat: widget.onNewChat != null,
+        );
+        if (c < 0 || c > 3) throw StateError('decline');
+        return c;
+      },
+      () => !mounted
+          ? 0
+          : target != null &&
+                wakeProfileKey(target) != wakeProfileKey(gateway.profile)
+          ? 1
+          : event.startNewSession && !chat.isNew && widget.onNewChat != null
+          ? 2
+          : 3,
+    );
+    if (plan == 0) return;
+    if (plan == 1) {
+      _routeWakeToProfile(target!, freshSession: event.startNewSession);
       return;
     }
-    if (event.startNewSession && !chat.isNew && widget.onNewChat != null) {
+    if (plan == 2) {
       WakeVoiceRequest.request(
         connectionId: gateway.connection.id,
         profile: gateway.profile,
@@ -650,21 +674,37 @@ class _NgChatViewState extends State<NgChatView>
             from: chat.gateway.connection,
             profile: profile,
           );
-    if (scope == null ||
-        match == null ||
-        ConnectionMutationBarrier.isPending(match.id)) {
+    final plan = _cvCode(
+      () {
+        final c = rust_cv.cvWakeRoutePlan(
+          scopePresent: scope != null,
+          matchPresentGuarded: scope != null && match != null,
+          barrierPendingGuarded:
+              match != null && ConnectionMutationBarrier.isPending(match.id),
+        );
+        if (c < 0 || c > 1) throw StateError('decline');
+        return c;
+      },
+      () =>
+          scope == null ||
+              match == null ||
+              ConnectionMutationBarrier.isPending(match.id)
+          ? 0
+          : 1,
+    );
+    if (plan == 0) {
       ngToast(context, ngL.wake_word_other_profile(profile.trim()));
       // Nothing took the microphone: wake listens again.
       _syncWakeVoicePause();
       return;
     }
     WakeVoiceRequest.request(
-      connectionId: match.id,
+      connectionId: match!.id,
       profile: match.gatewayProfile,
       freshSession: freshSession,
     );
     unawaited(
-      scope.switchTo(match.id).catchError((Object _) {
+      scope!.switchTo(match.id).catchError((Object _) {
         WakeVoiceRequest.clear();
       }),
     );
@@ -673,27 +713,51 @@ class _NgChatViewState extends State<NgChatView>
   /// Takes a wake request routed to this view's owner: after a profile
   /// switch or a new chat, the view that now shows the chat starts voice.
   void _maybeTakeWakeVoice() {
-    if (!mounted) return;
     final gateway = chat.gateway;
-    final pending = WakeVoiceRequest.pendingFor(
-      connectionId: gateway.connection.id,
-      profile: gateway.profile,
+    final pending = !mounted
+        ? null
+        : WakeVoiceRequest.pendingFor(
+            connectionId: gateway.connection.id,
+            profile: gateway.profile,
+          );
+    final plan = _cvCode(
+      () {
+        final c = rust_cv.cvWakeTakePlan(
+          mounted: mounted,
+          pendingPresentGuarded: mounted && pending != null,
+          pendingFreshGuarded: pending != null && pending.freshSession,
+          // `== false`, not `!= true`: no ModalRoute counts as current.
+          routeNotCurrentGuarded:
+              pending != null && ModalRoute.isCurrentOf(context) == false,
+          isNew: chat.isNew,
+          hasOnNewChat: widget.onNewChat != null,
+        );
+        if (c < 0 || c > 5) throw StateError('decline');
+        return c;
+      },
+      () => !mounted
+          ? 0
+          : pending == null
+          ? 1
+          : ModalRoute.isCurrentOf(context) == false
+          ? 2
+          : pending.freshSession && !chat.isNew && widget.onNewChat != null
+          ? 3
+          : chat.isNew || widget.onNewChat == null
+          ? 4
+          : 5,
     );
-    if (pending == null) return;
-    if (ModalRoute.isCurrentOf(context) == false) return;
-    if (pending.freshSession && !chat.isNew) {
+    if (plan == 3) {
       // The gateway opened on an existing chat: ask for the fresh one; its
       // view takes the request.
-      final openNew = widget.onNewChat;
-      if (openNew != null) {
-        openNew();
-        return;
-      }
+      widget.onNewChat!();
+      return;
     }
+    if (plan != 4 && plan != 5) return;
     if (!WakeVoiceRequest.take(
       connectionId: gateway.connection.id,
       profile: gateway.profile,
-      isNewChat: chat.isNew || widget.onNewChat == null,
+      isNewChat: plan == 4,
     )) {
       return;
     }

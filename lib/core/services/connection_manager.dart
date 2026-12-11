@@ -1725,7 +1725,16 @@ class ConnectionManager {
     _savedListTail = tail;
     Future<T> perform() async {
       try {
-        if (previous != null) await previous;
+        final entry =
+            _cm(() {
+              final c = rust_cm.cmSavedListEntryCode(
+                hasPreviousTail: previous != null,
+              );
+              if (c < 0 || c > 1) throw StateError('decline');
+              return c;
+            }) ??
+            (previous != null ? 1 : 0);
+        if (entry == 1) await previous;
         try {
           await prefs.reload();
         } catch (_) {
@@ -1735,9 +1744,18 @@ class ConnectionManager {
         }
         return await action();
       } finally {
+        final mask =
+            _cm(() {
+              final c = rust_cm.cmSavedListFinallyMask(
+                identicalTail: identical(_savedListTail, tail),
+              );
+              if (c < 0 || c > 7) throw StateError('decline');
+              return c;
+            }) ??
+            (identical(_savedListTail, tail) ? 7 : 5);
         lease.release();
         // A completed Future must not retain its disposed fake-async zone.
-        if (identical(_savedListTail, tail)) _savedListTail = null;
+        if (mask & 2 != 0) _savedListTail = null;
         completed.complete();
       }
     }
@@ -1815,8 +1833,18 @@ class ConnectionManager {
       'mutation': _uuid.v4(),
     };
     final native = _nativePushSupported;
+    final gate =
+        _cm(() {
+          final c = rust_cm.cmMutationGateMask(
+            isWindows: isWindowsPlatform,
+            nativeSupported: native,
+          );
+          if (c < 0 || c > 3) throw StateError('decline');
+          return c;
+        }) ??
+        ((isWindowsPlatform ? 1 : 0) | (native ? 2 : 0));
     try {
-      if (isWindowsPlatform) {
+      if (gate & 1 != 0) {
         try {
           await WindowsToastLedger.revokeConnections(lease.connections);
         } catch (_) {
@@ -1825,7 +1853,7 @@ class ConnectionManager {
           );
         }
       }
-      if (native) {
+      if (gate & 2 != 0) {
         try {
           await finishPendingMobilePushChanges();
           await _pushChannel.invokeMethod<void>('beginConnectionChange', args);
@@ -1837,9 +1865,18 @@ class ConnectionManager {
       }
       await action();
     } finally {
+      final finallyMask =
+          _cm(() {
+            final c = rust_cm.cmMutationFinallyMask(
+              nativeSupportedCaptured: native,
+            );
+            if (c < 0 || c > 3) throw StateError('decline');
+            return c;
+          }) ??
+          (native ? 3 : 2);
       try {
         // Idempotent even if begin's reply was lost after native revocation.
-        if (native) {
+        if (finallyMask & 1 != 0) {
           try {
             await _finishMobilePushChange(args);
           } catch (_) {
@@ -1857,7 +1894,17 @@ class ConnectionManager {
   /// Complete only terminal native leases whose acknowledgement was lost.
   /// Called before fresh consent as well as before another account transaction.
   Future<void> finishPendingMobilePushChanges() async {
-    if (!_nativePushSupported) return;
+    final code =
+        _cm(() {
+          final c = rust_cm.cmPushFinishCode(
+            nativeSupported: _nativePushSupported,
+            pendingCount: _pendingPushMutationEnds.length,
+          );
+          if (c < 0 || c > 1) throw StateError('decline');
+          return c;
+        }) ??
+        ((_nativePushSupported && _pendingPushMutationEnds.isNotEmpty) ? 1 : 0);
+    if (code == 0) return;
     for (final args in _pendingPushMutationEnds.values.toList()) {
       await _finishMobilePushChange(args);
     }
@@ -1884,7 +1931,17 @@ class ConnectionManager {
       var metadataAttempted = false;
       var extraCleared = false;
       void requireCurrent() {
-        if (isCurrent != null && !isCurrent()) {
+        final code =
+            _cm(() {
+              final c = rust_cm.cmCommitRequireCurrentCode(
+                hasIsCurrent: isCurrent != null,
+                isCurrentGuarded: isCurrent != null && isCurrent(),
+              );
+              if (c < 0 || c > 1) throw StateError('decline');
+              return c;
+            }) ??
+            ((isCurrent != null && !isCurrent()) ? 1 : 0);
+        if (code == 1) {
           throw StateError('Local runtime binding superseded');
         }
       }
@@ -1902,19 +1959,33 @@ class ConnectionManager {
         await _saveAll(connections);
         requireCurrent();
       } catch (_) {
+        final rollback =
+            _cm(() {
+              final c = rust_cm.cmCommitRollbackMask(
+                hasIsCurrent: isCurrent != null,
+                metadataAttempted: metadataAttempted,
+                extraCleared: extraCleared,
+                hasRestoreExtra: restoreExtra != null,
+              );
+              if (c < 0 || c > 7) throw StateError('decline');
+              return c;
+            }) ??
+            (1 |
+                ((isCurrent != null && metadataAttempted) ? 2 : 0) |
+                ((extraCleared && restoreExtra != null) ? 4 : 0));
         try {
           await _writeAndVerifyCredentials(connectionId, previousCredentials);
           // Only the opt-in guarded local binding can be cancelled. Roll back
           // its metadata too, under the saved-list lease, before another writer.
-          if (isCurrent != null && metadataAttempted) {
+          if (rollback & 2 != 0) {
             await _saveAll(previousConnections);
           }
         } catch (_) {
           // Never attach platform errors: they may include storage secrets.
         }
-        if (extraCleared && restoreExtra != null) {
+        if (rollback & 4 != 0) {
           try {
-            await restoreExtra();
+            await restoreExtra!();
           } catch (_) {
             // Same rule: the original failure is reported, sanitised.
           }
@@ -3588,7 +3659,17 @@ class GatewayChatClient {
         1;
     var callbackDelivered = false;
     void reportError(String error) {
-      if (!ownsStream() || callbackDelivered) return;
+      final code =
+          _cm(() {
+            final c = rust_cm.cmStreamReportErrorCode(
+              ownsStream: ownsStream(),
+              callbackDelivered: callbackDelivered,
+            );
+            if (c < 0 || c > 1) throw StateError('decline');
+            return c;
+          }) ??
+          ((ownsStream() && !callbackDelivered) ? 1 : 0);
+      if (code == 0) return;
       callbackDelivered = true;
       onError(error);
     }
@@ -3635,10 +3716,20 @@ class GatewayChatClient {
       var successfulFinishSeen = false;
       var toolCallsSeen = false;
       void finishBody([String? error]) {
-        if (terminal) return;
+        final mask =
+            _cm(() {
+              final c = rust_cm.cmStreamFinishBodyMask(
+                terminal: terminal,
+                completionCompleted: completion.isCompleted,
+              );
+              if (c < 0 || c > 3) throw StateError('decline');
+              return c;
+            }) ??
+            (terminal ? 0 : (completion.isCompleted ? 1 : 3));
+        if (mask == 0) return;
         terminal = true;
         failure = error;
-        if (!completion.isCompleted) completion.complete();
+        if (mask & 2 != 0) completion.complete();
       }
 
       void acceptFrame(_SseFrame frame) {
@@ -3792,18 +3883,40 @@ class GatewayChatClient {
       reportError(error.toString());
     } finally {
       await stream.cancelSubscription();
-      if (!completion.isCompleted) completion.complete();
-      if (identical(_liveStream, stream)) {
+      final mask =
+          _cm(() {
+            final c = rust_cm.cmStreamFinallyMask(
+              identicalLive: identical(_liveStream, stream),
+              completionCompleted: completion.isCompleted,
+              settledCompleted: stream.settled.isCompleted,
+            );
+            if (c < 0 || c > 7) throw StateError('decline');
+            return c;
+          }) ??
+          ((identical(_liveStream, stream) ? 1 : 0) |
+              (completion.isCompleted ? 0 : 2) |
+              (stream.settled.isCompleted ? 0 : 4));
+      if (mask & 2 != 0) completion.complete();
+      if (mask & 1 != 0) {
         _liveStream = null;
       }
       // Distinct from body/protocol termination: this also joins cancellation,
       // callback dispatch and early exits before response headers arrive.
-      if (!stream.settled.isCompleted) stream.settled.complete();
+      if (mask & 4 != 0) stream.settled.complete();
     }
   }
 
   /// Whether a send currently owns the live SSE stream.
-  bool get isStreaming => _liveStream != null;
+  bool get isStreaming =>
+      (_cm(() {
+            final c = rust_cm.cmStreamOwnerCode(
+              hasLiveStream: _liveStream != null,
+            );
+            if (c < 0 || c > 1) throw StateError('decline');
+            return c;
+          }) ??
+          (_liveStream != null ? 1 : 0)) ==
+      1;
 
   /// Completes once the live stream settles: done, error, cancellation, or any
   /// other exit from the send — including the failures that never open a body
@@ -3816,17 +3929,31 @@ class GatewayChatClient {
   /// the caller's only need is for the socket to be finished with.
   Future<void> whenStreamSettles() async {
     final stream = _liveStream;
-    if (stream == null) return;
-    await stream.settled.future;
+    final code =
+        _cm(() {
+          final c = rust_cm.cmStreamOwnerCode(hasLiveStream: stream != null);
+          if (c < 0 || c > 1) throw StateError('decline');
+          return c;
+        }) ??
+        (stream != null ? 1 : 0);
+    if (code == 0) return;
+    await stream!.settled.future;
   }
 
   /// Cancels the current SSE response. The Hermes API server treats the
   /// resulting client disconnect as an agent interrupt.
   Future<bool> cancelActiveMessage() async {
     final stream = _liveStream;
-    if (stream == null) return false;
+    final code =
+        _cm(() {
+          final c = rust_cm.cmStreamOwnerCode(hasLiveStream: stream != null);
+          if (c < 0 || c > 1) throw StateError('decline');
+          return c;
+        }) ??
+        (stream != null ? 1 : 0);
+    if (code == 0) return false;
 
-    stream.cancel();
+    stream!.cancel();
     await stream.settled.future;
     return true;
   }
@@ -3876,15 +4003,36 @@ class _LiveStream {
 
   void cancel() {
     cancelled = true;
-    if (!cancellation.isCompleted) cancellation.complete();
-    if (!completion.isCompleted) completion.complete();
+    final mask =
+        _cm(() {
+          final c = rust_cm.cmLiveCancelMask(
+            cancellationCompleted: cancellation.isCompleted,
+            completionCompleted: completion.isCompleted,
+          );
+          if (c < 0 || c > 3) throw StateError('decline');
+          return c;
+        }) ??
+        ((cancellation.isCompleted ? 0 : 1) | (completion.isCompleted ? 0 : 2));
+    if (mask & 1 != 0) cancellation.complete();
+    if (mask & 2 != 0) completion.complete();
     unawaited(cancelSubscription());
   }
 
   Future<void> cancelSubscription() {
     final sub = subscription;
-    if (sub == null) return Future<void>.value();
-    return _subscriptionCancellation ??= _joinCancellation(sub);
+    final code =
+        _cm(() {
+          final c = rust_cm.cmCancelSubscriptionCode(
+            hasSubscription: sub != null,
+            hasJoinInFlight: _subscriptionCancellation != null,
+          );
+          if (c < 0 || c > 2) throw StateError('decline');
+          return c;
+        }) ??
+        (sub == null ? 0 : (_subscriptionCancellation != null ? 1 : 2));
+    if (code == 0) return Future<void>.value();
+    if (code == 1) return _subscriptionCancellation!;
+    return _subscriptionCancellation ??= _joinCancellation(sub!);
   }
 
   Future<void> _joinCancellation(StreamSubscription<String> sub) async {
@@ -4104,9 +4252,19 @@ class DashboardClient {
   /// Returns the session cookie, reusing a cached value or an in-flight login.
   Future<String> _getCookie() {
     final cached = _cookie;
-    if (cached != null) return Future.value(cached);
     final inFlight = _cookieInFlight;
-    if (inFlight != null) return inFlight;
+    final entry =
+        _cm(() {
+          final c = rust_cm.cmCredentialEntryCode(
+            hasCached: cached != null,
+            hasInFlight: inFlight != null,
+          );
+          if (c < 0 || c > 2) throw StateError('decline');
+          return c;
+        }) ??
+        (cached != null ? 0 : (inFlight != null ? 1 : 2));
+    if (entry == 0) return Future.value(cached!);
+    if (entry == 1) return inFlight!;
     final generation = _authGeneration;
     final future = _login();
     _cookieInFlight = future;
@@ -4221,9 +4379,19 @@ class DashboardClient {
   /// Returns the SPA session token, reusing a cached value or an in-flight fetch.
   Future<String> _getToken() {
     final cached = _token;
-    if (cached != null) return Future.value(cached);
     final inFlight = _tokenInFlight;
-    if (inFlight != null) return inFlight;
+    final entry =
+        _cm(() {
+          final c = rust_cm.cmCredentialEntryCode(
+            hasCached: cached != null,
+            hasInFlight: inFlight != null,
+          );
+          if (c < 0 || c > 2) throw StateError('decline');
+          return c;
+        }) ??
+        (cached != null ? 0 : (inFlight != null ? 1 : 2));
+    if (entry == 0) return Future.value(cached!);
+    if (entry == 1) return inFlight!;
     final generation = _authGeneration;
     final future = _fetchToken();
     _tokenInFlight = future;

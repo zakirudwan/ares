@@ -1102,3 +1102,132 @@ int cmUploadHeaderCharCode({
   isQuote: isQuote,
   isBackslash: isBackslash,
 );
+
+/// Commit require-current: 0 proceed, 1 throw. The callback is
+/// only invoked in Dart when present (guarded flag).
+int cmCommitRequireCurrentCode({
+  required bool hasIsCurrent,
+  required bool isCurrentGuarded,
+}) => RustLib.instance.api.crateApiConnectionManagerCmCommitRequireCurrentCode(
+  hasIsCurrent: hasIsCurrent,
+  isCurrentGuarded: isCurrentGuarded,
+);
+
+/// Commit rollback mask: bit0 rewrite previous credentials
+/// (always), bit1 save previous metadata, bit2 restore extra.
+int cmCommitRollbackMask({
+  required bool hasIsCurrent,
+  required bool metadataAttempted,
+  required bool extraCleared,
+  required bool hasRestoreExtra,
+}) => RustLib.instance.api.crateApiConnectionManagerCmCommitRollbackMask(
+  hasIsCurrent: hasIsCurrent,
+  metadataAttempted: metadataAttempted,
+  extraCleared: extraCleared,
+  hasRestoreExtra: hasRestoreExtra,
+);
+
+/// Stream report-error: 0 silent, 1 latch delivered then onError.
+int cmStreamReportErrorCode({
+  required bool ownsStream,
+  required bool callbackDelivered,
+}) => RustLib.instance.api.crateApiConnectionManagerCmStreamReportErrorCode(
+  ownsStream: ownsStream,
+  callbackDelivered: callbackDelivered,
+);
+
+/// Stream finish-body mask: bit0 set terminal+failure (first
+/// wins), bit1 complete completion.
+int cmStreamFinishBodyMask({
+  required bool terminal,
+  required bool completionCompleted,
+}) => RustLib.instance.api.crateApiConnectionManagerCmStreamFinishBodyMask(
+  terminal: terminal,
+  completionCompleted: completionCompleted,
+);
+
+/// Stream finally mask: bit0 clear live stream (identical only),
+/// bit1 complete completion, bit2 complete settled.
+int cmStreamFinallyMask({
+  required bool identicalLive,
+  required bool completionCompleted,
+  required bool settledCompleted,
+}) => RustLib.instance.api.crateApiConnectionManagerCmStreamFinallyMask(
+  identicalLive: identicalLive,
+  completionCompleted: completionCompleted,
+  settledCompleted: settledCompleted,
+);
+
+/// Live cancel mask: bit0 complete cancellation,
+/// bit1 complete completion. Cancelled flag set in Dart first.
+int cmLiveCancelMask({
+  required bool cancellationCompleted,
+  required bool completionCompleted,
+}) => RustLib.instance.api.crateApiConnectionManagerCmLiveCancelMask(
+  cancellationCompleted: cancellationCompleted,
+  completionCompleted: completionCompleted,
+);
+
+/// Cancel subscription: 0 no subscription, 1 reuse join,
+/// 2 start join. Join without subscription is unreachable.
+int cmCancelSubscriptionCode({
+  required bool hasSubscription,
+  required bool hasJoinInFlight,
+}) => RustLib.instance.api.crateApiConnectionManagerCmCancelSubscriptionCode(
+  hasSubscription: hasSubscription,
+  hasJoinInFlight: hasJoinInFlight,
+);
+
+/// Stream owner: 0 no live stream, 1 live stream present.
+int cmStreamOwnerCode({required bool hasLiveStream}) => RustLib.instance.api
+    .crateApiConnectionManagerCmStreamOwnerCode(hasLiveStream: hasLiveStream);
+
+/// Saved-list entry: 0 perform now, 1 await previous tail first.
+int cmSavedListEntryCode({required bool hasPreviousTail}) =>
+    RustLib.instance.api.crateApiConnectionManagerCmSavedListEntryCode(
+      hasPreviousTail: hasPreviousTail,
+    );
+
+/// Saved-list finally mask: bit0 release lease (always),
+/// bit1 clear tail (identical only), bit2 complete (always,
+/// after bit1 so waiters see the new tail).
+int cmSavedListFinallyMask({required bool identicalTail}) =>
+    RustLib.instance.api.crateApiConnectionManagerCmSavedListFinallyMask(
+      identicalTail: identicalTail,
+    );
+
+/// Mutation gate mask: bit0 revoke Windows toast ledger,
+/// bit1 finish pending + native begin.
+int cmMutationGateMask({
+  required bool isWindows,
+  required bool nativeSupported,
+}) => RustLib.instance.api.crateApiConnectionManagerCmMutationGateMask(
+  isWindows: isWindows,
+  nativeSupported: nativeSupported,
+);
+
+/// Mutation finally mask: bit0 native finish (captured flag,
+/// idempotent even if begin never ran), bit1 release lease.
+int cmMutationFinallyMask({required bool nativeSupportedCaptured}) =>
+    RustLib.instance.api.crateApiConnectionManagerCmMutationFinallyMask(
+      nativeSupportedCaptured: nativeSupportedCaptured,
+    );
+
+/// Push finish: 0 skip, 1 iterate pending ends.
+int cmPushFinishCode({
+  required bool nativeSupported,
+  required int pendingCount,
+}) => RustLib.instance.api.crateApiConnectionManagerCmPushFinishCode(
+  nativeSupported: nativeSupported,
+  pendingCount: pendingCount,
+);
+
+/// Credential entry: 0 cached, 1 join in-flight, 2 start fetch.
+/// Values never cross; only presence flags.
+int cmCredentialEntryCode({
+  required bool hasCached,
+  required bool hasInFlight,
+}) => RustLib.instance.api.crateApiConnectionManagerCmCredentialEntryCode(
+  hasCached: hasCached,
+  hasInFlight: hasInFlight,
+);

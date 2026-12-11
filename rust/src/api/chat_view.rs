@@ -562,6 +562,83 @@ pub fn cv_observe_usage_plan(identical_current: bool, percent_present_guarded: b
     }
 }
 
+/// Wake detected: 0 unmounted, 1 route other profile,
+/// 2 fresh same profile (request+new chat), 3 start voice here.
+/// Profile names stay in Dart; only the differs flag crosses.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn cv_wake_detected_plan(
+    mounted: bool,
+    target_present: bool,
+    profile_differs_guarded: bool,
+    start_new_session: bool,
+    is_new: bool,
+    has_on_new_chat: bool,
+) -> i32 {
+    if profile_differs_guarded && !target_present {
+        -1
+    } else if !mounted {
+        0
+    } else if profile_differs_guarded {
+        1
+    } else if start_new_session && !is_new && has_on_new_chat {
+        2
+    } else {
+        3
+    }
+}
+
+/// Wake route: 0 toast+sync-pause, 1 request+switch (clear on error).
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv_wake_route_plan(
+    scope_present: bool,
+    match_present_guarded: bool,
+    barrier_pending_guarded: bool,
+) -> i32 {
+    if (match_present_guarded && !scope_present)
+        || (barrier_pending_guarded && !match_present_guarded)
+    {
+        -1
+    } else if !scope_present || !match_present_guarded || barrier_pending_guarded {
+        0
+    } else {
+        1
+    }
+}
+
+/// Wake take: 0 unmounted, 1 no pending, 2 route not current
+/// (request kept), 3 open fresh chat (request kept),
+/// 4 take(isNewChat=true), 5 take(isNewChat=false).
+/// Route null counts as current: Dart passes `== false` only.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn cv_wake_take_plan(
+    mounted: bool,
+    pending_present_guarded: bool,
+    pending_fresh_guarded: bool,
+    route_not_current_guarded: bool,
+    is_new: bool,
+    has_on_new_chat: bool,
+) -> i32 {
+    if (pending_fresh_guarded && !pending_present_guarded)
+        || (route_not_current_guarded && !pending_present_guarded)
+    {
+        -1
+    } else if !mounted {
+        0
+    } else if !pending_present_guarded {
+        1
+    } else if route_not_current_guarded {
+        2
+    } else if pending_fresh_guarded && !is_new && has_on_new_chat {
+        3
+    } else if is_new || !has_on_new_chat {
+        4
+    } else {
+        5
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -744,5 +821,61 @@ mod tests {
         assert_eq!(cv_observe_usage_plan(true, false), 0);
         assert_eq!(cv_observe_usage_plan(false, false), 1);
         assert_eq!(cv_observe_usage_plan(false, true), 2);
+    }
+
+    #[test]
+    fn wake_routing_plans() {
+        for bits in 0..64 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            let (mounted, target, differs, fresh, is_new, has_new) =
+                (b(0), b(1), b(2), b(3), b(4), b(5));
+            let want = if differs && !target {
+                -1
+            } else if !mounted {
+                0
+            } else if differs {
+                1
+            } else if fresh && !is_new && has_new {
+                2
+            } else {
+                3
+            };
+            assert_eq!(
+                cv_wake_detected_plan(mounted, target, differs, fresh, is_new, has_new),
+                want
+            );
+            let (pending, pfresh, not_current) = (b(1), b(2), b(3));
+            let want = if (pfresh && !pending) || (not_current && !pending) {
+                -1
+            } else if !mounted {
+                0
+            } else if !pending {
+                1
+            } else if not_current {
+                2
+            } else if pfresh && !is_new && has_new {
+                3
+            } else if is_new || !has_new {
+                4
+            } else {
+                5
+            };
+            assert_eq!(
+                cv_wake_take_plan(mounted, pending, pfresh, not_current, is_new, has_new),
+                want
+            );
+        }
+        for bits in 0..8 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            let (scope, matched, barrier) = (b(0), b(1), b(2));
+            let want = if (matched && !scope) || (barrier && !matched) {
+                -1
+            } else if !scope || !matched || barrier {
+                0
+            } else {
+                1
+            };
+            assert_eq!(cv_wake_route_plan(scope, matched, barrier), want);
+        }
     }
 }

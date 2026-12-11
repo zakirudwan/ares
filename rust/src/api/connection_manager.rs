@@ -1242,6 +1242,191 @@ pub fn cm_upload_header_char_code(unit: i32, is_quote: bool, is_backslash: bool)
     b((0x20..=0x7e).contains(&unit) && !is_quote && !is_backslash)
 }
 
+/// Commit require-current: 0 proceed, 1 throw. The callback is
+/// only invoked in Dart when present (guarded flag).
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_commit_require_current_code(has_is_current: bool, is_current_guarded: bool) -> i32 {
+    if has_is_current && !is_current_guarded {
+        1
+    } else {
+        0
+    }
+}
+
+/// Commit rollback mask: bit0 rewrite previous credentials
+/// (always), bit1 save previous metadata, bit2 restore extra.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_commit_rollback_mask(
+    has_is_current: bool,
+    metadata_attempted: bool,
+    extra_cleared: bool,
+    has_restore_extra: bool,
+) -> i32 {
+    let mut mask = 1;
+    if has_is_current && metadata_attempted {
+        mask |= 2;
+    }
+    if extra_cleared && has_restore_extra {
+        mask |= 4;
+    }
+    mask
+}
+
+/// Stream report-error: 0 silent, 1 latch delivered then onError.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_stream_report_error_code(owns_stream: bool, callback_delivered: bool) -> i32 {
+    if owns_stream && !callback_delivered {
+        1
+    } else {
+        0
+    }
+}
+
+/// Stream finish-body mask: bit0 set terminal+failure (first
+/// wins), bit1 complete completion.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_stream_finish_body_mask(terminal: bool, completion_completed: bool) -> i32 {
+    if terminal {
+        0
+    } else if completion_completed {
+        1
+    } else {
+        3
+    }
+}
+
+/// Stream finally mask: bit0 clear live stream (identical only),
+/// bit1 complete completion, bit2 complete settled.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_stream_finally_mask(
+    identical_live: bool,
+    completion_completed: bool,
+    settled_completed: bool,
+) -> i32 {
+    let mut mask = 0;
+    if identical_live {
+        mask |= 1;
+    }
+    if !completion_completed {
+        mask |= 2;
+    }
+    if !settled_completed {
+        mask |= 4;
+    }
+    mask
+}
+
+/// Live cancel mask: bit0 complete cancellation,
+/// bit1 complete completion. Cancelled flag set in Dart first.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_live_cancel_mask(cancellation_completed: bool, completion_completed: bool) -> i32 {
+    let mut mask = 0;
+    if !cancellation_completed {
+        mask |= 1;
+    }
+    if !completion_completed {
+        mask |= 2;
+    }
+    mask
+}
+
+/// Cancel subscription: 0 no subscription, 1 reuse join,
+/// 2 start join. Join without subscription is unreachable.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_cancel_subscription_code(has_subscription: bool, has_join_in_flight: bool) -> i32 {
+    if has_join_in_flight && !has_subscription {
+        -1
+    } else if !has_subscription {
+        0
+    } else if has_join_in_flight {
+        1
+    } else {
+        2
+    }
+}
+
+/// Stream owner: 0 no live stream, 1 live stream present.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_stream_owner_code(has_live_stream: bool) -> i32 {
+    if has_live_stream {
+        1
+    } else {
+        0
+    }
+}
+
+/// Saved-list entry: 0 perform now, 1 await previous tail first.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_saved_list_entry_code(has_previous_tail: bool) -> i32 {
+    if has_previous_tail {
+        1
+    } else {
+        0
+    }
+}
+
+/// Saved-list finally mask: bit0 release lease (always),
+/// bit1 clear tail (identical only), bit2 complete (always,
+/// after bit1 so waiters see the new tail).
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_saved_list_finally_mask(identical_tail: bool) -> i32 {
+    if identical_tail {
+        7
+    } else {
+        5
+    }
+}
+
+/// Mutation gate mask: bit0 revoke Windows toast ledger,
+/// bit1 finish pending + native begin.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_mutation_gate_mask(is_windows: bool, native_supported: bool) -> i32 {
+    let mut mask = 0;
+    if is_windows {
+        mask |= 1;
+    }
+    if native_supported {
+        mask |= 2;
+    }
+    mask
+}
+
+/// Mutation finally mask: bit0 native finish (captured flag,
+/// idempotent even if begin never ran), bit1 release lease.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_mutation_finally_mask(native_supported_captured: bool) -> i32 {
+    if native_supported_captured {
+        3
+    } else {
+        2
+    }
+}
+
+/// Push finish: 0 skip, 1 iterate pending ends.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_push_finish_code(native_supported: bool, pending_count: i32) -> i32 {
+    if pending_count < 0 {
+        -1
+    } else if native_supported && pending_count > 0 {
+        1
+    } else {
+        0
+    }
+}
+
+/// Credential entry: 0 cached, 1 join in-flight, 2 start fetch.
+/// Values never cross; only presence flags.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm_credential_entry_code(has_cached: bool, has_in_flight: bool) -> i32 {
+    if has_cached {
+        0
+    } else if has_in_flight {
+        1
+    } else {
+        2
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1341,5 +1526,71 @@ mod tests {
         assert_eq!(cm_oauth_id_valid_code(257, true), -1);
         assert_eq!(cm_oauth_id_valid_code(-1, false), -1);
         assert_eq!(cm_analytics_wait_seconds(90), 100);
+    }
+
+    #[test]
+    fn wake_cm_lifecycle_plans() {
+        for bits in 0..16 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            assert_eq!(
+                cm_commit_rollback_mask(b(0), b(1), b(2), b(3)),
+                1 + if b(0) && b(1) { 2 } else { 0 } + if b(2) && b(3) { 4 } else { 0 }
+            );
+            assert_eq!(
+                cm_stream_finally_mask(b(0), b(1), b(2)),
+                (b(0) as i32) + if b(1) { 0 } else { 2 } + if b(2) { 0 } else { 4 }
+            );
+        }
+        for bits in 0..4 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            assert_eq!(
+                cm_commit_require_current_code(b(0), b(1)),
+                if b(0) && !b(1) { 1 } else { 0 }
+            );
+            assert_eq!(
+                cm_stream_report_error_code(b(0), b(1)),
+                if b(0) && !b(1) { 1 } else { 0 }
+            );
+            assert_eq!(
+                cm_stream_finish_body_mask(b(0), b(1)),
+                if b(0) { 0 } else if b(1) { 1 } else { 3 }
+            );
+            assert_eq!(
+                cm_live_cancel_mask(b(0), b(1)),
+                if b(0) { 0 } else { 1 } + if b(1) { 0 } else { 2 }
+            );
+            assert_eq!(
+                cm_cancel_subscription_code(b(0), b(1)),
+                if b(1) && !b(0) {
+                    -1
+                } else if !b(0) {
+                    0
+                } else if b(1) {
+                    1
+                } else {
+                    2
+                }
+            );
+            assert_eq!(
+                cm_mutation_gate_mask(b(0), b(1)),
+                (b(0) as i32) + if b(1) { 2 } else { 0 }
+            );
+            assert_eq!(
+                cm_credential_entry_code(b(0), b(1)),
+                if b(0) { 0 } else if b(1) { 1 } else { 2 }
+            );
+        }
+        assert_eq!(cm_stream_owner_code(true), 1);
+        assert_eq!(cm_stream_owner_code(false), 0);
+        assert_eq!(cm_saved_list_entry_code(true), 1);
+        assert_eq!(cm_saved_list_entry_code(false), 0);
+        assert_eq!(cm_saved_list_finally_mask(true), 7);
+        assert_eq!(cm_saved_list_finally_mask(false), 5);
+        assert_eq!(cm_mutation_finally_mask(true), 3);
+        assert_eq!(cm_mutation_finally_mask(false), 2);
+        assert_eq!(cm_push_finish_code(true, 2), 1);
+        assert_eq!(cm_push_finish_code(true, 0), 0);
+        assert_eq!(cm_push_finish_code(false, 2), 0);
+        assert_eq!(cm_push_finish_code(true, -1), -1);
     }
 }
