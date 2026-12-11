@@ -13,6 +13,14 @@ PlatformInt64 cmpProvidersCode({required bool providersIsList}) => RustLib
     .api
     .crateApiCronModelPickerCmpProvidersCode(providersIsList: providersIsList);
 
+/// Slug source: 0 = use `provider['slug']`, 1 = fall back to
+/// `provider['id']`. Only null falls back; empty or non-string slug
+/// stays and is rejected by the row gate, exactly as Dart `??`.
+PlatformInt64 cmpSlugSourceCode({required bool hasSlugNonnull}) => RustLib
+    .instance
+    .api
+    .crateApiCronModelPickerCmpSlugSourceCode(hasSlugNonnull: hasSlugNonnull);
+
 /// Provider row: 1 = walk its models, 0 = skip. Slug falls back
 /// `slug ?? id` in Dart before these flags; empty slug or non-List
 /// models skip the whole provider.

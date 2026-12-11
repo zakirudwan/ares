@@ -91,7 +91,18 @@ class _CronModelPickerState extends State<CronModelPicker> {
           ) ==
           1) {
         for (final provider in (providers! as List).whereType<Map>()) {
-          final slug = provider['slug'] ?? provider['id'];
+          final slug =
+              _cmpCode(
+                    () => rust_cmp
+                        .cmpSlugSourceCode(
+                          hasSlugNonnull: provider['slug'] != null,
+                        )
+                        .toInt(),
+                    () => provider['slug'] != null ? 0 : 1,
+                  ) ==
+                  0
+              ? provider['slug']
+              : provider['id'];
           final models = provider['models'];
           if (_cmpCode(
                 () => rust_cmp

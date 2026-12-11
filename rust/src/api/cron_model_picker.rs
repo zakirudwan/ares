@@ -14,6 +14,14 @@ pub fn cmp_providers_code(providers_is_list: bool) -> i64 {
     if providers_is_list { 1 } else { 0 }
 }
 
+/// Slug source: 0 = use `provider['slug']`, 1 = fall back to
+/// `provider['id']`. Only null falls back; empty or non-string slug
+/// stays and is rejected by the row gate, exactly as Dart `??`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cmp_slug_source_code(has_slug_nonnull: bool) -> i64 {
+    if has_slug_nonnull { 0 } else { 1 }
+}
+
 /// Provider row: 1 = walk its models, 0 = skip. Slug falls back
 /// `slug ?? id` in Dart before these flags; empty slug or non-List
 /// models skip the whole provider.
@@ -34,7 +42,9 @@ pub fn cmp_provider_row_code(
 /// in Dart), 2 = anything else (model null, row dropped next).
 #[flutter_rust_bridge::frb(sync)]
 pub fn cmp_model_entry_code(entry_is_string: bool, entry_is_map: bool) -> i64 {
-    if entry_is_string {
+    if entry_is_string && entry_is_map {
+        -1
+    } else if entry_is_string {
         0
     } else if entry_is_map {
         1
@@ -110,6 +120,9 @@ mod tests {
 
     #[test]
     fn cmp_codes() {
+        assert_eq!(cmp_slug_source_code(true), 0);
+        assert_eq!(cmp_slug_source_code(false), 1);
+
         assert_eq!(cmp_providers_code(true), 1);
         assert_eq!(cmp_providers_code(false), 0);
 
@@ -125,7 +138,7 @@ mod tests {
         }
 
         assert_eq!(cmp_model_entry_code(true, false), 0);
-        assert_eq!(cmp_model_entry_code(true, true), 0);
+        assert_eq!(cmp_model_entry_code(true, true), -1);
         assert_eq!(cmp_model_entry_code(false, true), 1);
         assert_eq!(cmp_model_entry_code(false, false), 2);
 
