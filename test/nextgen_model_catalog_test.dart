@@ -264,6 +264,38 @@ void main() {
     expect(() => NgAuxTask.parseAll({'tasks': null}), throwsFormatException);
   });
 
+  test('helper tasks: provider and text edge cases stay exact', () {
+    final tasks = NgAuxTask.parseAll({
+      'tasks': [
+        {'task': 'space_provider', 'provider': ' ', 'model': ' '},
+        {'task': 'numeric_provider', 'provider': 7, 'model': ''},
+        {'task': 'absent_provider', 'model': ''},
+        {
+          'task': 'nbsp_label',
+          'provider': 'Auto',
+          'model': '',
+          'label': '\u00a0',
+          'effective': 'not-a-map',
+        },
+        {'task': 'effort_null', 'reasoning_effort': null},
+        {'task': 'effort_absent'},
+      ],
+    });
+    final byTask = {for (final t in tasks) t.task: t};
+    expect(byTask['space_provider']!.provider, ' ');
+    expect(byTask['space_provider']!.usesDefault, isFalse);
+    expect(byTask['numeric_provider']!.provider, 'auto');
+    expect(byTask['numeric_provider']!.usesDefault, isTrue);
+    expect(byTask['absent_provider']!.provider, 'auto');
+    expect(byTask['nbsp_label']!.label, isNull);
+    expect(byTask['nbsp_label']!.effectiveProvider, isNull);
+    expect(byTask['nbsp_label']!.effectiveModel, isNull);
+    expect(byTask['nbsp_label']!.usesDefault, isFalse);
+    expect(byTask['effort_null']!.effortSupported, isTrue);
+    expect(byTask['effort_null']!.effort, isNull);
+    expect(byTask['effort_absent']!.effortSupported, isFalse);
+  });
+
   test('token counts are short and exact enough to compare', () {
     expect(ngTokenCount(512), '512');
     expect(ngTokenCount(8192), '8.2K');

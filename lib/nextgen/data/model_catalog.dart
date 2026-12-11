@@ -461,11 +461,12 @@ class NgMainModel {
 
   bool get assigned {
     try {
-      return rust_cc.catalogAssignedCode(
-            providerEmpty: provider.isEmpty,
-            modelEmpty: model.isEmpty,
-          ) ==
-          1;
+      final code = rust_cc.catalogAssignedCode(
+        providerEmpty: provider.isEmpty,
+        modelEmpty: model.isEmpty,
+      );
+      if (code != 0 && code != 1) throw StateError('decline');
+      return code == 1;
     } catch (_) {
       _rustCcFallbackInit();
       return provider.isNotEmpty && model.isNotEmpty;
@@ -546,11 +547,12 @@ class NgAuxTask {
   /// No model of its own.
   bool get usesDefault {
     try {
-      return rust_cc.catalogAuxDefaultCode(
-            providerAuto: provider == 'auto',
-            modelEmpty: model.isEmpty,
-          ) ==
-          1;
+      final code = rust_cc.catalogAuxDefaultCode(
+        providerAuto: provider == 'auto',
+        modelEmpty: model.isEmpty,
+      );
+      if (code != 0 && code != 1) throw StateError('decline');
+      return code == 1;
     } catch (_) {
       _rustCcFallbackInit();
       return provider == 'auto' && model.isEmpty;
