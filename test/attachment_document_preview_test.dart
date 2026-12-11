@@ -198,6 +198,55 @@ void main() {
   });
 
   testWidgets(
+    'loader-only change reloads; whitespace is empty; failed keeps banner',
+    (tester) async {
+      final bytes = _docx('');
+      var firstCalls = 0;
+      await tester.pumpWidget(
+        _host(
+          bytes,
+          loader: (_, extension) async {
+            firstCalls++;
+            return const AttachmentDocumentPreviewData(text: 'first');
+          },
+        ),
+      );
+      await tester.pump();
+      expect(_previewText(tester), 'first');
+      await tester.pumpWidget(
+        _host(
+          bytes,
+          loader: (_, extension) async =>
+              const AttachmentDocumentPreviewData(text: '  \n\t '),
+        ),
+      );
+      await tester.pump();
+      expect(firstCalls, 1);
+      expect(find.text(_empty), findsOneWidget);
+      expect(_previewText(tester), isNull);
+      await tester.pumpWidget(
+        _host(
+          bytes,
+          loader: (_, extension) async => const AttachmentDocumentPreviewData(
+            text: 'ignored',
+            truncated: true,
+            failed: true,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text(_failed), findsOneWidget);
+      expect(
+        find.text(
+          'Preview shortened. Save or share the file to read all of it.',
+        ),
+        findsOneWidget,
+      );
+      expect(_previewText(tester), isNull);
+    },
+  );
+
+  testWidgets(
     'ordinary parent rebuilds retain one pending or completed parse',
     (tester) async {
       final bytes = _docx('');

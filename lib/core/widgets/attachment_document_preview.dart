@@ -5,8 +5,32 @@ import 'package:flutter/material.dart';
 import 'package:hermes_android/core/l10n/l10n.dart';
 
 import '../services/attachment_document_service.dart';
+import '../../src/rust/api/attachment_document_preview.dart' as rust_adp;
+import '../../src/rust/frb_generated.dart' show RustLib;
 
 export '../services/attachment_document_service.dart' show attachmentIsDocument;
+
+bool _rustAdpInitStarted = false;
+
+void _noteRustAdpFailure() {
+  if (!_rustAdpInitStarted) {
+    _rustAdpInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+/// Rust decision code, or the identical Dart fallback (computed
+/// from the same guarded locals) when the native library is
+/// unavailable or Rust declines with a negative code.
+int _adpCode(int Function() call, int Function() fallback) {
+  try {
+    final code = call();
+    return code < 0 ? fallback() : code;
+  } catch (_) {
+    _noteRustAdpFailure();
+    return fallback();
+  }
+}
 
 typedef AttachmentDocumentLoader =
     Future<AttachmentDocumentPreviewData> Function(
@@ -48,20 +72,55 @@ class _AttachmentDocumentPreviewState extends State<AttachmentDocumentPreview> {
   @override
   void didUpdateWidget(covariant AttachmentDocumentPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (identical(oldWidget.bytes, widget.bytes) &&
-        oldWidget.extension == widget.extension &&
-        oldWidget.loader == widget.loader) {
-      return;
-    }
+    final sameBytes = identical(oldWidget.bytes, widget.bytes);
+    final sameExtension = sameBytes && oldWidget.extension == widget.extension;
+    final sameLoader = sameExtension && oldWidget.loader == widget.loader;
+    final running = _running;
+    int fallback() =>
+        sameBytes && sameExtension && sameLoader ? 0 : (running ? 1 : 2);
+    final code = _adpCode(
+      () => rust_adp
+          .adpUpdateCode(
+            sameBytes: sameBytes,
+            sameExtension: sameExtension,
+            sameLoader: sameLoader,
+            running: running,
+          )
+          .toInt(),
+      fallback,
+    );
+    final resolved = switch (code) {
+      0 || 1 || 2 => code,
+      _ => fallback(),
+    };
+    if (resolved == 0) return;
     _generation++;
     _content = null;
     // Coalesce rapid replacements rather than spawning parallel parsers. The
     // old worker is bounded; only the newest pending input will be started.
-    if (!_running) unawaited(_load());
+    if (resolved == 2) unawaited(_load());
   }
 
   Future<void> _load() async {
-    if (_running || !mounted) return;
+    final entryRunning = _running;
+    final entryMounted = mounted;
+    int entryFallback() => !entryRunning && entryMounted ? 1 : 0;
+    final entryCode = _adpCode(
+      () => rust_adp
+          .adpLoadGateCode(
+            modeCode: 0,
+            running: entryRunning,
+            mounted: entryMounted,
+            generationMatches: false,
+          )
+          .toInt(),
+      entryFallback,
+    );
+    final entry = switch (entryCode) {
+      0 || 1 => entryCode,
+      _ => entryFallback(),
+    };
+    if (entry == 0) return;
     _running = true;
     final generation = _generation;
     final bytes = widget.bytes;
@@ -73,9 +132,27 @@ class _AttachmentDocumentPreviewState extends State<AttachmentDocumentPreview> {
     } catch (_) {
       result = const AttachmentDocumentPreviewData.failed();
     }
-    if (!mounted) return;
+    final doneMounted = mounted;
+    final generationMatches = doneMounted && generation == _generation;
+    int doneFallback() => !doneMounted ? 0 : (generationMatches ? 2 : 1);
+    final doneCode = _adpCode(
+      () => rust_adp
+          .adpLoadGateCode(
+            modeCode: 1,
+            running: _running,
+            mounted: doneMounted,
+            generationMatches: generationMatches,
+          )
+          .toInt(),
+      doneFallback,
+    );
+    final done = switch (doneCode) {
+      0 || 1 || 2 => doneCode,
+      _ => doneFallback(),
+    };
+    if (done == 0) return;
     _running = false;
-    if (generation != _generation) {
+    if (done == 1) {
       unawaited(_load());
       return;
     }
@@ -91,6 +168,20 @@ class _AttachmentDocumentPreviewState extends State<AttachmentDocumentPreview> {
   @override
   Widget build(BuildContext context) {
     final content = _content;
+    final hasContent = content != null;
+    final failed = hasContent && content.failed;
+    final isEmpty = hasContent && !content.failed && content.isEmpty;
+    int bodyFallback() => !hasContent ? 0 : (failed ? 1 : (isEmpty ? 2 : 3));
+    final bodyCode = _adpCode(
+      () => rust_adp
+          .adpBodyCode(hasContent: hasContent, failed: failed, isEmpty: isEmpty)
+          .toInt(),
+      bodyFallback,
+    );
+    final body = switch (bodyCode) {
+      0 || 1 || 2 || 3 => bodyCode,
+      _ => bodyFallback(),
+    };
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     return Column(
@@ -111,19 +202,19 @@ class _AttachmentDocumentPreviewState extends State<AttachmentDocumentPreview> {
             child: Text(l10n.attachment_text_truncated),
           ),
         Expanded(
-          child: content == null
+          child: body == 0
               ? Center(
                   child: Semantics(
                     label: l10n.attachment_loading,
                     child: const CircularProgressIndicator(),
                   ),
                 )
-              : content.failed || content.isEmpty
+              : body == 1 || body == 2
               ? Center(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      content.failed
+                      body == 1
                           ? l10n.attachment_document_failed
                           : l10n.attachment_document_empty,
                       textAlign: TextAlign.center,
@@ -136,7 +227,7 @@ class _AttachmentDocumentPreviewState extends State<AttachmentDocumentPreview> {
               : SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: SelectableText(
-                    content.text,
+                    content!.text,
                     key: const Key('attachment-document-preview'),
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       fontFamily: 'monospace',

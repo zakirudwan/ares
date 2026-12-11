@@ -17,6 +17,7 @@ import 'api/assets_screen.dart';
 import 'api/attachment.dart';
 import 'api/attachment_audio_preview.dart';
 import 'api/attachment_document.dart';
+import 'api/attachment_document_preview.dart';
 import 'api/attachment_draft_tile.dart';
 import 'api/attachment_preview_dialog.dart';
 import 'api/attachment_video_preview.dart';
