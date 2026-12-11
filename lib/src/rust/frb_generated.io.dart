@@ -256,6 +256,7 @@ import 'api/session_control.dart';
 import 'api/session_dock.dart';
 import 'api/session_files.dart';
 import 'api/session_history.dart';
+import 'api/session_search_mode_menu.dart';
 import 'api/session_sort.dart';
 import 'api/session_sources.dart';
 import 'api/sessions_sidebar.dart';
