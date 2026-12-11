@@ -1249,6 +1249,11 @@ mod tests {
             cm_oauth_unavailable_code(true, false, true, false, false, false),
             0
         );
+        // Auth/proxied never cures plain http on a remote host.
+        assert_eq!(
+            cm_oauth_unavailable_code(false, false, true, true, true, true),
+            1
+        );
         assert_eq!(cm_oauth_id_valid_code(5, true), 1);
         assert_eq!(cm_oauth_id_valid_code(3, false), 0);
         assert_eq!(cm_oauth_id_valid_code(0, true), 0);
