@@ -414,41 +414,71 @@ class FleetSsh {
       }
       final raw = bytes.takeBytes();
       final s = latin1.decode(raw);
-      final headPlan = _pf(() => rust_pf.fsHttpHeadPlan(s: s));
+      final headEnd = s.indexOf('\r\n\r\n');
+      final statusOk =
+          headEnd >= 0 &&
+          headEnd <= 8192 &&
+          RegExp(r'^HTTP/1\.[01] 200(?: |\r)').hasMatch(s);
+      final headPlan = _pf(
+        () => rust_pf.fsHttpHeadPlan(headEnd: headEnd, statusOk: statusOk),
+      );
       final int i;
-      if (headPlan != null) {
+      if (headPlan != null &&
+          headPlan >= -1 &&
+          headPlan <= 8192 &&
+          (headPlan < 0 || headPlan == headEnd)) {
         i = headPlan;
         if (i < 0) _refuse(FleetSshFailure.httpNotOk);
       } else {
-        i = s.indexOf('\r\n\r\n');
-        if (i < 0 ||
-            i > 8192 ||
-            !RegExp(r'^HTTP/1\.[01] 200(?: |\r)').hasMatch(s)) {
+        i = headEnd;
+        if (i < 0 || i > 8192 || !statusOk) {
           _refuse(FleetSshFailure.httpNotOk);
         }
       }
       final headers = s.substring(0, i).toLowerCase().split('\r\n');
-      if ((_pf(() => rust_pf.fsHeadersEncodedCode(headers: headers)) ??
-              (headers.any(
-                    (l) =>
-                        l.startsWith('transfer-encoding:') ||
-                        l.startsWith('content-encoding:'),
-                  )
-                  ? 1
-                  : 0)) ==
+      final encodedCode = _pf(
+        () => rust_pf.fsHeadersEncodedCode(
+          transfer: [
+            for (final l in headers) l.startsWith('transfer-encoding:'),
+          ],
+          content: [for (final l in headers) l.startsWith('content-encoding:')],
+        ),
+      );
+      if (((encodedCode != null && encodedCode >= 0 && encodedCode <= 1)
+              ? encodedCode
+              : (headers.any(
+                      (l) =>
+                          l.startsWith('transfer-encoding:') ||
+                          l.startsWith('content-encoding:'),
+                    )
+                    ? 1
+                    : 0)) ==
           1) {
         _refuse(FleetSshFailure.encodedResponse);
       }
       final body = utf8.decode(raw.sublist(i + 4));
       if (preview) {
-        if ((_pf(() => rust_pf.fsContentTypeCode(headers: headers)) ??
-                (headers.any(
-                      (l) => RegExp(
-                        r'^content-type:\s*text/(plain|html)(?:\s*;|$)',
-                      ).hasMatch(l),
-                    )
-                    ? 1
-                    : 0)) ==
+        final contentTypeCode = _pf(
+          () => rust_pf.fsContentTypeCode(
+            supported: [
+              for (final l in headers)
+                RegExp(
+                  r'^content-type:\s*text/(plain|html)(?:\s*;|$)',
+                ).hasMatch(l),
+            ],
+          ),
+        );
+        if (((contentTypeCode != null &&
+                    contentTypeCode >= 0 &&
+                    contentTypeCode <= 1)
+                ? contentTypeCode
+                : (headers.any(
+                        (l) => RegExp(
+                          r'^content-type:\s*text/(plain|html)(?:\s*;|$)',
+                        ).hasMatch(l),
+                      )
+                      ? 1
+                      : 0)) ==
             0) {
           _refuse(FleetSshFailure.previewTypeUnsupported);
         }

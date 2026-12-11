@@ -334,61 +334,37 @@ pub fn fs_chunk_code(current_len: i32, chunk_len: i32) -> i32 {
     i32::from(current_len as i64 + chunk_len as i64 > 65536)
 }
 
-/// HTTP head check on the latin1 string: header-end index, or -1 httpNotOk.
-/// Exact: \r\n\r\n index in [0, 8192] and ^HTTP/1.[01] 200(?: |\r).
+/// HTTP head check flag-only: Dart computes head-end index (count) and
+/// status-line regex; head/body text never crosses. Returns head-end
+/// index, -1 httpNotOk, -2 decline impossible flags.
 #[flutter_rust_bridge::frb(sync)]
-pub fn fs_http_head_plan(s: String) -> i32 {
-    let Some(i) = s.find("\r\n\r\n") else {
-        return -1;
-    };
-    if i > 8192 {
-        return -1;
+pub fn fs_http_head_plan(head_end: i32, status_ok: bool) -> i32 {
+    if head_end < -1 || (status_ok && (0..12).contains(&head_end)) {
+        return -2;
     }
-    let b = s.as_bytes();
-    let ok = b.len() >= 13
-        && &b[..7] == b"HTTP/1."
-        && matches!(b[7], b'0' | b'1')
-        && b[8] == b' '
-        && &b[9..12] == b"200"
-        && matches!(b[12], b' ' | b'\r');
-    if ok {
-        i as i32
-    } else {
+    if !(0..=8192).contains(&head_end) || !status_ok {
         -1
+    } else {
+        head_end
     }
 }
 
-/// Lowercased header lines: 1 encodedResponse, 0 ok.
+/// Lowercased header lines flag-only: per-line prefix flags computed in
+/// Dart; header names/values never cross. 1 encodedResponse, 0 ok,
+/// -1 decline ragged flag vectors.
 #[flutter_rust_bridge::frb(sync)]
-pub fn fs_headers_encoded_code(headers: Vec<String>) -> i32 {
-    i32::from(headers.iter().any(|l| {
-        l.starts_with("transfer-encoding:") || l.starts_with("content-encoding:")
-    }))
+pub fn fs_headers_encoded_code(transfer: Vec<bool>, content: Vec<bool>) -> i32 {
+    if transfer.len() != content.len() {
+        return -1;
+    }
+    i32::from(transfer.iter().chain(content.iter()).any(|f| *f))
 }
 
-/// Preview content-type: 1 supported, 0 previewTypeUnsupported.
-/// Exact regex ^content-type:\s*text/(plain|html)(?:\s*;|$) per line.
+/// Preview content-type flag-only: per-line regex flags computed in Dart;
+/// header text never crosses. 1 supported, 0 previewTypeUnsupported.
 #[flutter_rust_bridge::frb(sync)]
-pub fn fs_content_type_code(headers: Vec<String>) -> i32 {
-    let ok = headers.iter().any(|l| {
-        let Some(rest) = l.strip_prefix("content-type:") else {
-            return false;
-        };
-        let rest = rest.trim_start_matches(|c| matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' '));
-        let Some(rest) = rest.strip_prefix("text/") else {
-            return false;
-        };
-        let rest = match rest.strip_prefix("plain").or_else(|| rest.strip_prefix("html")) {
-            Some(r) => r,
-            None => return false,
-        };
-        if rest.is_empty() {
-            return true;
-        }
-        let rest = rest.trim_start_matches(|c| matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' '));
-        rest.starts_with(';')
-    });
-    i32::from(ok)
+pub fn fs_content_type_code(supported: Vec<bool>) -> i32 {
+    i32::from(supported.iter().any(|f| *f))
 }
 
 /// Health body: 1 ok, 0 healthUnconfirmed.
@@ -489,20 +465,21 @@ mod tests {
         assert_eq!(fs_start_gate_code(false, true, false, false, false), 0);
         assert_eq!(fs_port_code(65535), 1);
         assert_eq!(fs_chunk_code(65536, 1), 1);
-        assert_eq!(fs_http_head_plan("HTTP/1.1 200 OK\r\n\r\nx".into()), 15);
-        assert_eq!(fs_http_head_plan("HTTP/1.1 404\r\n\r\n".into()), -1);
-        assert_eq!(
-            fs_headers_encoded_code(vec!["content-encoding: gzip".into()]),
-            1
-        );
-        assert_eq!(
-            fs_content_type_code(vec!["content-type: text/html; charset=utf-8".into()]),
-            1
-        );
-        assert_eq!(
-            fs_content_type_code(vec!["content-type: application/json".into()]),
-            0
-        );
+        assert_eq!(fs_http_head_plan(15, true), 15);
+        assert_eq!(fs_http_head_plan(12, true), 12);
+        assert_eq!(fs_http_head_plan(8192, true), 8192);
+        assert_eq!(fs_http_head_plan(8193, true), -1);
+        assert_eq!(fs_http_head_plan(-1, true), -1);
+        assert_eq!(fs_http_head_plan(5, true), -2);
+        assert_eq!(fs_http_head_plan(-2, false), -2);
+        assert_eq!(fs_http_head_plan(12, false), -1);
+        assert_eq!(fs_headers_encoded_code(vec![false], vec![true]), 1);
+        assert_eq!(fs_headers_encoded_code(vec![false], vec![false]), 0);
+        assert_eq!(fs_headers_encoded_code(vec![], vec![]), 0);
+        assert_eq!(fs_headers_encoded_code(vec![true], vec![]), -1);
+        assert_eq!(fs_content_type_code(vec![false, true]), 1);
+        assert_eq!(fs_content_type_code(vec![false]), 0);
+        assert_eq!(fs_content_type_code(vec![]), 0);
         assert_eq!(fs_health_code(true, true), 1);
         assert_eq!(fs_request_path(true), "/");
     }

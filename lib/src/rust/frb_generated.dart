@@ -7177,7 +7177,7 @@ abstract class RustLibApi extends BaseApi {
     required int chunkLen,
   });
 
-  int crateApiProfileFleetFsContentTypeCode({required List<String> headers});
+  int crateApiProfileFleetFsContentTypeCode({required List<bool> supported});
 
   int crateApiProfileFleetFsDestinationCode({
     required String host,
@@ -7200,14 +7200,20 @@ abstract class RustLibApi extends BaseApi {
 
   int crateApiProfileFleetFsEnvAuthCode({required bool hasIdentity});
 
-  int crateApiProfileFleetFsHeadersEncodedCode({required List<String> headers});
+  int crateApiProfileFleetFsHeadersEncodedCode({
+    required List<bool> transfer,
+    required List<bool> content,
+  });
 
   int crateApiProfileFleetFsHealthCode({
     required bool isMap,
     required bool okTrue,
   });
 
-  int crateApiProfileFleetFsHttpHeadPlan({required String s});
+  int crateApiProfileFleetFsHttpHeadPlan({
+    required int headEnd,
+    required bool statusOk,
+  });
 
   int crateApiProfileFleetFsIdentityCode({
     required bool isAbsolute,
@@ -71992,12 +71998,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  int crateApiProfileFleetFsContentTypeCode({required List<String> headers}) {
+  int crateApiProfileFleetFsContentTypeCode({required List<bool> supported}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_list_String(headers, serializer);
+          sse_encode_list_bool(supported, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -72009,7 +72015,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiProfileFleetFsContentTypeCodeConstMeta,
-        argValues: [headers],
+        argValues: [supported],
         apiImpl: this,
       ),
     );
@@ -72018,7 +72024,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiProfileFleetFsContentTypeCodeConstMeta =>
       const TaskConstMeta(
         debugName: "fs_content_type_code",
-        argNames: ["headers"],
+        argNames: ["supported"],
       );
 
   @override
@@ -72189,13 +72195,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   int crateApiProfileFleetFsHeadersEncodedCode({
-    required List<String> headers,
+    required List<bool> transfer,
+    required List<bool> content,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_list_String(headers, serializer);
+          sse_encode_list_bool(transfer, serializer);
+          sse_encode_list_bool(content, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -72207,7 +72215,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiProfileFleetFsHeadersEncodedCodeConstMeta,
-        argValues: [headers],
+        argValues: [transfer, content],
         apiImpl: this,
       ),
     );
@@ -72216,7 +72224,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiProfileFleetFsHeadersEncodedCodeConstMeta =>
       const TaskConstMeta(
         debugName: "fs_headers_encoded_code",
-        argNames: ["headers"],
+        argNames: ["transfer", "content"],
       );
 
   @override
@@ -72254,12 +72262,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  int crateApiProfileFleetFsHttpHeadPlan({required String s}) {
+  int crateApiProfileFleetFsHttpHeadPlan({
+    required int headEnd,
+    required bool statusOk,
+  }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(s, serializer);
+          sse_encode_i_32(headEnd, serializer);
+          sse_encode_bool(statusOk, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -72271,14 +72283,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiProfileFleetFsHttpHeadPlanConstMeta,
-        argValues: [s],
+        argValues: [headEnd, statusOk],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiProfileFleetFsHttpHeadPlanConstMeta =>
-      const TaskConstMeta(debugName: "fs_http_head_plan", argNames: ["s"]);
+      const TaskConstMeta(
+        debugName: "fs_http_head_plan",
+        argNames: ["headEnd", "statusOk"],
+      );
 
   @override
   int crateApiProfileFleetFsIdentityCode({

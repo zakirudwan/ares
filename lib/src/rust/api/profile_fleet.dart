@@ -184,21 +184,29 @@ int fsChunkCode({required int currentLen, required int chunkLen}) =>
       chunkLen: chunkLen,
     );
 
-/// HTTP head check on the latin1 string: header-end index, or -1 httpNotOk.
-/// Exact: \r\n\r\n index in [0, 8192] and ^HTTP/1.[01] 200(?: |\r).
-int fsHttpHeadPlan({required String s}) =>
-    RustLib.instance.api.crateApiProfileFleetFsHttpHeadPlan(s: s);
-
-/// Lowercased header lines: 1 encodedResponse, 0 ok.
-int fsHeadersEncodedCode({required List<String> headers}) => RustLib
+/// HTTP head check flag-only: Dart computes head-end index (count) and
+/// status-line regex; head/body text never crosses. Returns head-end
+/// index, -1 httpNotOk, -2 decline impossible flags.
+int fsHttpHeadPlan({required int headEnd, required bool statusOk}) => RustLib
     .instance
     .api
-    .crateApiProfileFleetFsHeadersEncodedCode(headers: headers);
+    .crateApiProfileFleetFsHttpHeadPlan(headEnd: headEnd, statusOk: statusOk);
 
-/// Preview content-type: 1 supported, 0 previewTypeUnsupported.
-/// Exact regex ^content-type:\s*text/(plain|html)(?:\s*;|$) per line.
-int fsContentTypeCode({required List<String> headers}) => RustLib.instance.api
-    .crateApiProfileFleetFsContentTypeCode(headers: headers);
+/// Lowercased header lines flag-only: per-line prefix flags computed in
+/// Dart; header names/values never cross. 1 encodedResponse, 0 ok,
+/// -1 decline ragged flag vectors.
+int fsHeadersEncodedCode({
+  required List<bool> transfer,
+  required List<bool> content,
+}) => RustLib.instance.api.crateApiProfileFleetFsHeadersEncodedCode(
+  transfer: transfer,
+  content: content,
+);
+
+/// Preview content-type flag-only: per-line regex flags computed in Dart;
+/// header text never crosses. 1 supported, 0 previewTypeUnsupported.
+int fsContentTypeCode({required List<bool> supported}) => RustLib.instance.api
+    .crateApiProfileFleetFsContentTypeCode(supported: supported);
 
 /// Health body: 1 ok, 0 healthUnconfirmed.
 int fsHealthCode({required bool isMap, required bool okTrue}) => RustLib

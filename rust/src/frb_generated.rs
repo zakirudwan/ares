@@ -48790,11 +48790,12 @@ fn wire__crate__api__profile_fleet__fs_content_type_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_headers = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_supported = <Vec<bool>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok =
-                    Ok::<_, ()>(crate::api::profile_fleet::fs_content_type_code(api_headers))?;
+                let output_ok = Ok::<_, ()>(crate::api::profile_fleet::fs_content_type_code(
+                    api_supported,
+                ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -48990,11 +48991,13 @@ fn wire__crate__api__profile_fleet__fs_headers_encoded_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_headers = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_transfer = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_content = <Vec<bool>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::profile_fleet::fs_headers_encoded_code(
-                    api_headers,
+                    api_transfer,
+                    api_content,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -49056,10 +49059,14 @@ fn wire__crate__api__profile_fleet__fs_http_head_plan_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_s = <String>::sse_decode(&mut deserializer);
+            let api_head_end = <i32>::sse_decode(&mut deserializer);
+            let api_status_ok = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(crate::api::profile_fleet::fs_http_head_plan(api_s))?;
+                let output_ok = Ok::<_, ()>(crate::api::profile_fleet::fs_http_head_plan(
+                    api_head_end,
+                    api_status_ok,
+                ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
