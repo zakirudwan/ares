@@ -22,3 +22,248 @@ String modelPickerIdentity({required String connectionId, String? profile}) =>
 /// `Uri.encodeComponent` percent-encoding.
 String modelPickerKey({required String identity}) =>
     RustLib.instance.api.crateApiModelPickerModelPickerKey(identity: identity);
+
+bool mpvIsEmpty({required bool providersEmpty, required bool hiddenEmpty}) =>
+    RustLib.instance.api.crateApiModelPickerMpvIsEmpty(
+      providersEmpty: providersEmpty,
+      hiddenEmpty: hiddenEmpty,
+    );
+
+PlatformInt64 mpvChoiceCode({
+  required bool present,
+  required PlatformInt64 storedCode,
+}) => RustLib.instance.api.crateApiModelPickerMpvChoiceCode(
+  present: present,
+  storedCode: storedCode,
+);
+
+PlatformInt64 mpvShownProvider({required PlatformInt64 choiceCode}) => RustLib
+    .instance
+    .api
+    .crateApiModelPickerMpvShownProvider(choiceCode: choiceCode);
+
+PlatformInt64 mpvWithProviderCode({required PlatformInt64 choiceCode}) =>
+    RustLib.instance.api.crateApiModelPickerMpvWithProviderCode(
+      choiceCode: choiceCode,
+    );
+
+PlatformInt64 mpvWithModelHiddenCode({required bool hidden}) => RustLib
+    .instance
+    .api
+    .crateApiModelPickerMpvWithModelHiddenCode(hidden: hidden);
+
+bool mpvForgetPairKept({required bool providerEq}) => RustLib.instance.api
+    .crateApiModelPickerMpvForgetPairKept(providerEq: providerEq);
+
+PlatformInt64 mpvToJsonProviderKept({required PlatformInt64 choiceCode}) =>
+    RustLib.instance.api.crateApiModelPickerMpvToJsonProviderKept(
+      choiceCode: choiceCode,
+    );
+
+bool mpvFromJsonProviderAccept({
+  required bool slugIsString,
+  required bool slugTrimNonempty,
+  required bool choicePresent,
+}) => RustLib.instance.api.crateApiModelPickerMpvFromJsonProviderAccept(
+  slugIsString: slugIsString,
+  slugTrimNonempty: slugTrimNonempty,
+  choicePresent: choicePresent,
+);
+
+bool mpvFromJsonHiddenAccept({
+  required bool pairIsList,
+  required bool firstIsString,
+  required bool secondIsString,
+  required bool firstNonempty,
+  required bool secondNonempty,
+}) => RustLib.instance.api.crateApiModelPickerMpvFromJsonHiddenAccept(
+  pairIsList: pairIsList,
+  firstIsString: firstIsString,
+  secondIsString: secondIsString,
+  firstNonempty: firstNonempty,
+  secondNonempty: secondNonempty,
+);
+
+PlatformInt64 mpvFromJsonHiddenLenCode({required PlatformInt64 pairLen}) =>
+    RustLib.instance.api.crateApiModelPickerMpvFromJsonHiddenLenCode(
+      pairLen: pairLen,
+    );
+
+PlatformInt64 mpvReadCode({required bool rawPresent, required bool rawEmpty}) =>
+    RustLib.instance.api.crateApiModelPickerMpvReadCode(
+      rawPresent: rawPresent,
+      rawEmpty: rawEmpty,
+    );
+
+PlatformInt64 mpvSaveCode({required bool isEmpty}) =>
+    RustLib.instance.api.crateApiModelPickerMpvSaveCode(isEmpty: isEmpty);
+
+PlatformInt64 mpvSaveVerifyCode({
+  required bool isEmpty,
+  required bool readbackPresent,
+  required bool setOk,
+  required bool readbackEq,
+}) => RustLib.instance.api.crateApiModelPickerMpvSaveVerifyCode(
+  isEmpty: isEmpty,
+  readbackPresent: readbackPresent,
+  setOk: setOk,
+  readbackEq: readbackEq,
+);
+
+PlatformInt64 mpvSlugSourceCode({
+  required bool slugPresent,
+  required bool idPresent,
+}) => RustLib.instance.api.crateApiModelPickerMpvSlugSourceCode(
+  slugPresent: slugPresent,
+  idPresent: idPresent,
+);
+
+bool mpvInventoryRowAccept({
+  required bool rowIsMap,
+  required bool slugEmpty,
+  required bool slugSeen,
+}) => RustLib.instance.api.crateApiModelPickerMpvInventoryRowAccept(
+  rowIsMap: rowIsMap,
+  slugEmpty: slugEmpty,
+  slugSeen: slugSeen,
+);
+
+PlatformInt64 mpvNameCode({
+  required bool namePresent,
+  required bool nameEmpty,
+}) => RustLib.instance.api.crateApiModelPickerMpvNameCode(
+  namePresent: namePresent,
+  nameEmpty: nameEmpty,
+);
+
+PlatformInt64 mpvAuthenticatedCode({
+  required bool isBool,
+  required bool value,
+}) => RustLib.instance.api.crateApiModelPickerMpvAuthenticatedCode(
+  isBool: isBool,
+  value: value,
+);
+
+bool mpvTrustAuthenticated({
+  required bool confirmed,
+  required bool explicitSlugsPresent,
+  required bool explicitContains,
+}) => RustLib.instance.api.crateApiModelPickerMpvTrustAuthenticated(
+  confirmed: confirmed,
+  explicitSlugsPresent: explicitSlugsPresent,
+  explicitContains: explicitContains,
+);
+
+PlatformInt64 mpvConfiguredReasonCode({
+  required bool userDefinedTrue,
+  required bool currentTrue,
+  required PlatformInt64 sourceCode,
+  required bool trust,
+  required bool authenticatedIsFalse,
+}) => RustLib.instance.api.crateApiModelPickerMpvConfiguredReasonCode(
+  userDefinedTrue: userDefinedTrue,
+  currentTrue: currentTrue,
+  sourceCode: sourceCode,
+  trust: trust,
+  authenticatedIsFalse: authenticatedIsFalse,
+);
+
+PlatformInt64 mpvModelIdSourceCode({
+  required bool isString,
+  required bool isMap,
+  required bool idPresent,
+  required bool modelPresent,
+  required bool namePresent,
+}) => RustLib.instance.api.crateApiModelPickerMpvModelIdSourceCode(
+  isString: isString,
+  isMap: isMap,
+  idPresent: idPresent,
+  modelPresent: modelPresent,
+  namePresent: namePresent,
+);
+
+bool mpvModelIdAccept({
+  required bool idNonempty,
+  required bool alreadyContains,
+}) => RustLib.instance.api.crateApiModelPickerMpvModelIdAccept(
+  idNonempty: idNonempty,
+  alreadyContains: alreadyContains,
+);
+
+PlatformInt64 mpvLoadCode({
+  required bool confirmed,
+  required bool everyProvider,
+  required bool wantedNonempty,
+}) => RustLib.instance.api.crateApiModelPickerMpvLoadCode(
+  confirmed: confirmed,
+  everyProvider: everyProvider,
+  wantedNonempty: wantedNonempty,
+);
+
+bool mpvExplicitSlugKept({required bool rowIsMap, required bool slugEmpty}) =>
+    RustLib.instance.api.crateApiModelPickerMpvExplicitSlugKept(
+      rowIsMap: rowIsMap,
+      slugEmpty: slugEmpty,
+    );
+
+bool mpvExtraRowAccept({
+  required bool rowIsMap,
+  required bool explicitContains,
+  required bool everyProvider,
+  required bool wantedContains,
+}) => RustLib.instance.api.crateApiModelPickerMpvExtraRowAccept(
+  rowIsMap: rowIsMap,
+  explicitContains: explicitContains,
+  everyProvider: everyProvider,
+  wantedContains: wantedContains,
+);
+
+bool mpvMergeExtra({required bool extraNonempty}) => RustLib.instance.api
+    .crateApiModelPickerMpvMergeExtra(extraNonempty: extraNonempty);
+
+PlatformInt64 mpvFilterBaseCode({
+  required bool autoConfiguredEmpty,
+  required bool automaticEmpty,
+  required bool pinnedPresent,
+}) => RustLib.instance.api.crateApiModelPickerMpvFilterBaseCode(
+  autoConfiguredEmpty: autoConfiguredEmpty,
+  automaticEmpty: automaticEmpty,
+  pinnedPresent: pinnedPresent,
+);
+
+bool mpvPinnedPresentCode({
+  required bool pinnedPresent,
+  required bool choicesContainsPinned,
+}) => RustLib.instance.api.crateApiModelPickerMpvPinnedPresentCode(
+  pinnedPresent: pinnedPresent,
+  choicesContainsPinned: choicesContainsPinned,
+);
+
+bool mpvPairFirstCode({required bool seenContains}) => RustLib.instance.api
+    .crateApiModelPickerMpvPairFirstCode(seenContains: seenContains);
+
+bool mpvPairShown({
+  required bool pairEqPinned,
+  required bool baseContains,
+  required bool modelHidden,
+}) => RustLib.instance.api.crateApiModelPickerMpvPairShown(
+  pairEqPinned: pairEqPinned,
+  baseContains: baseContains,
+  modelHidden: modelHidden,
+);
+
+PlatformInt64 mpvPairShownChoiceCode({
+  required PlatformInt64 choiceCode,
+  required bool baseContains,
+}) => RustLib.instance.api.crateApiModelPickerMpvPairShownChoiceCode(
+  choiceCode: choiceCode,
+  baseContains: baseContains,
+);
+
+bool mpvHiddenByUser({
+  required bool visibleEmpty,
+  required bool choicesNonempty,
+}) => RustLib.instance.api.crateApiModelPickerMpvHiddenByUser(
+  visibleEmpty: visibleEmpty,
+  choicesNonempty: choicesNonempty,
+);
