@@ -1435,9 +1435,24 @@ class _NgChatViewState extends State<NgChatView>
 
   void _observeChatUsage() {
     final current = chat.usage;
-    if (identical(current, _lastObservedUsage)) return;
+    final identicalCurrent = identical(current, _lastObservedUsage);
+    final plan = _cvCode(
+      () {
+        final c = rust_cv.cvObserveUsagePlan(
+          identicalCurrent: identicalCurrent,
+          percentPresentGuarded:
+              !identicalCurrent && contextUsagePercent(_usageReading) != null,
+        );
+        if (c < 0 || c > 2) throw StateError('decline');
+        return c;
+      },
+      () => identicalCurrent
+          ? 0
+          : (contextUsagePercent(_usageReading) != null ? 2 : 1),
+    );
+    if (plan == 0) return;
     _lastObservedUsage = current;
-    if (contextUsagePercent(_usageReading) != null) {
+    if (plan == 2) {
       _usageContextSeq = ++_contextReadingSeq;
     }
   }
@@ -2171,11 +2186,37 @@ class _NgChatViewState extends State<NgChatView>
   }) async {
     final owner = chat;
     final initialScope = _breakdownScope(owner);
-    if (isContextBreakdownUnsupported(initialScope)) {
+    int breakdownState() =>
+        _breakdown == null ? 0 : (_breakdown == ContextReading.empty ? 1 : 2);
+    final entryPlan = _cvCode(
+      () {
+        final c = rust_cv.cvBreakdownEntryPlan(
+          unsupported: isContextBreakdownUnsupported(initialScope),
+          runtimePresent: owner.runtimeId != null,
+          inFlight: _breakdownInFlight,
+          refreshAfterInFlight: refreshAfterInFlight,
+          fromPoll: fromPoll,
+          breakdownState: breakdownState(),
+          loading: _breakdownLoading,
+        );
+        if (c < 0 || c > 5) throw StateError('decline');
+        return c;
+      },
+      () => isContextBreakdownUnsupported(initialScope)
+          ? (!fromPoll &&
+                    (_breakdown != ContextReading.empty || _breakdownLoading)
+                ? 2
+                : 1)
+          : owner.runtimeId == null
+          ? 3
+          : _breakdownInFlight
+          ? (refreshAfterInFlight ? 5 : 4)
+          : 0,
+    );
+    if (entryPlan == 1 || entryPlan == 2) {
       _breakdownPollTimer?.cancel();
       _breakdownPollTimer = null;
-      if (!fromPoll &&
-          (_breakdown != ContextReading.empty || _breakdownLoading)) {
+      if (entryPlan == 2) {
         setState(() {
           _breakdown = ContextReading.empty;
           _breakdownLoading = false;
@@ -2185,9 +2226,9 @@ class _NgChatViewState extends State<NgChatView>
     }
     // Diagnostics observe an attached session; they must never create/resume
     // one or dial a gateway merely because the composer was mounted.
-    if (owner.runtimeId == null) return;
-    if (_breakdownInFlight) {
-      if (refreshAfterInFlight) _breakdownRefreshPending = true;
+    if (entryPlan == 3 || entryPlan == 4) return;
+    if (entryPlan == 5) {
+      _breakdownRefreshPending = true;
       return;
     }
     final generation = _breakdownGeneration;
@@ -2208,19 +2249,45 @@ class _NgChatViewState extends State<NgChatView>
     );
     try {
       final id = owner.runtimeId;
-      if (!stillCurrent()) return;
-      if (id == null) {
-        if (!fromPoll && _breakdown == null) {
-          setState(() => _breakdown = ContextReading.empty);
-        }
+      final still = stillCurrent();
+      final scope = (still && id != null) ? _breakdownScope(owner) : null;
+      final prePlan = _cvCode(
+        () {
+          final c = rust_cv.cvBreakdownPreAwaitPlan(
+            stillCurrent: still,
+            idPresent: id != null,
+            unsupportedNow:
+                scope != null && isContextBreakdownUnsupported(scope),
+            fromPoll: fromPoll,
+            breakdownState: breakdownState(),
+            loading: _breakdownLoading,
+            usable: _breakdown?.usable ?? false,
+          );
+          if (c < 0 || c > 6) throw StateError('decline');
+          return c;
+        },
+        () => !still
+            ? 0
+            : id == null
+            ? (!fromPoll && _breakdown == null ? 2 : 1)
+            : isContextBreakdownUnsupported(scope!)
+            ? (!fromPoll &&
+                      (_breakdown != ContextReading.empty || _breakdownLoading)
+                  ? 4
+                  : 3)
+            : ((_breakdown == null || !_breakdown!.usable) && !_breakdownLoading
+                  ? 6
+                  : 5),
+      );
+      if (prePlan == 0 || prePlan == 1) return;
+      if (prePlan == 2) {
+        setState(() => _breakdown = ContextReading.empty);
         return;
       }
-      final scope = _breakdownScope(owner);
-      if (isContextBreakdownUnsupported(scope)) {
+      if (prePlan == 3 || prePlan == 4) {
         _breakdownPollTimer?.cancel();
         _breakdownPollTimer = null;
-        if (!fromPoll &&
-            (_breakdown != ContextReading.empty || _breakdownLoading)) {
+        if (prePlan == 4) {
           setState(() {
             _breakdown = ContextReading.empty;
             _breakdownLoading = false;
@@ -2228,17 +2295,34 @@ class _NgChatViewState extends State<NgChatView>
         }
         return;
       }
-      final showLoading = _breakdown == null || !_breakdown!.usable;
-      if (showLoading && !_breakdownLoading) {
+      if (prePlan == 6) {
         setState(() => _breakdownLoading = true);
       }
       requestScope = scope;
       final result = await owner.gateway.call('session.context_breakdown', {
         'session_id': id,
       });
-      if (!stillCurrent()) return;
-      if (!identical(scope, _breakdownScope(owner)) ||
-          (owner.runtimeId != null && owner.runtimeId != id)) {
+      final stillAfter = stillCurrent();
+      final resultPlan = _cvCode(
+        () {
+          final c = rust_cv.cvBreakdownResultPlan(
+            stillCurrent: stillAfter,
+            scopeSame: stillAfter && identical(scope, _breakdownScope(owner)),
+            runtimePresent: owner.runtimeId != null,
+            runtimeSame: owner.runtimeId != null && owner.runtimeId == id,
+          );
+          if (c < 0 || c > 2) throw StateError('decline');
+          return c;
+        },
+        () => !stillAfter
+            ? 0
+            : (!identical(scope, _breakdownScope(owner)) ||
+                  (owner.runtimeId != null && owner.runtimeId != id))
+            ? 1
+            : 2,
+      );
+      if (resultPlan == 0) return;
+      if (resultPlan == 1) {
         // The session re-attached or compressed to a newer runtime id while
         // this read was in flight: discard the stale breakdown and re-read.
         _breakdownRefreshPending = true;
@@ -2254,15 +2338,45 @@ class _NgChatViewState extends State<NgChatView>
         _breakdownLoading = false;
       });
     } catch (error) {
-      if (!stillCurrent()) return;
-      if (requestScope != null &&
-          !identical(requestScope, _breakdownScope(owner))) {
+      final still = stillCurrent();
+      final requestScopePresent = requestScope != null;
+      final requestScopeSame =
+          requestScopePresent &&
+          identical(requestScope, _breakdownScope(owner));
+      final errorPlan = _cvCode(
+        () {
+          final c = rust_cv.cvBreakdownErrorPlan(
+            stillCurrent: still,
+            requestScopePresent: requestScopePresent,
+            requestScopeSame: requestScopeSame,
+            missingMethod:
+                still &&
+                !(requestScopePresent && !requestScopeSame) &&
+                missingRpcMethod(error),
+            errorsBefore: _breakdownConsecutiveErrors,
+            maxErrors: _maxBreakdownPollErrors,
+          );
+          if (c < 0 || c > 4) throw StateError('decline');
+          return c;
+        },
+        () => !still
+            ? 0
+            : (requestScopePresent && !requestScopeSame)
+            ? 1
+            : missingRpcMethod(error)
+            ? 2
+            : (_breakdownConsecutiveErrors + 1 >= _maxBreakdownPollErrors
+                  ? 4
+                  : 3),
+      );
+      if (errorPlan == 0) return;
+      if (errorPlan == 1) {
         // A response belongs to the socket that issued its request. In
         // particular, an old method-not-found cannot disable a new host.
         _breakdownRefreshPending = true;
         return;
       }
-      if (missingRpcMethod(error)) {
+      if (errorPlan == 2) {
         markContextBreakdownUnsupported(requestScope ?? initialScope);
         _breakdownPollTimer?.cancel();
         _breakdownPollTimer = null;
@@ -2273,7 +2387,7 @@ class _NgChatViewState extends State<NgChatView>
         return;
       }
       _breakdownConsecutiveErrors++;
-      if (_breakdownConsecutiveErrors >= _maxBreakdownPollErrors) {
+      if (errorPlan == 4) {
         _breakdownPollTimer?.cancel();
         _breakdownPollTimer = null;
       }
@@ -2282,14 +2396,38 @@ class _NgChatViewState extends State<NgChatView>
         _breakdownLoading = false;
       });
     } finally {
-      if (requestId == _breakdownActiveRequest) {
+      final requestActive = requestId == _breakdownActiveRequest;
+      final refreshPending = _breakdownRefreshPending;
+      final still = requestActive && stillCurrent();
+      final unsupportedGuarded =
+          refreshPending &&
+          still &&
+          isContextBreakdownUnsupported(_breakdownScope(owner));
+      final finallyPlan = _cvCode(
+        () {
+          final c = rust_cv.cvBreakdownFinallyPlan(
+            requestActive: requestActive,
+            refreshPending: refreshPending,
+            stillCurrent: still,
+            unsupportedGuarded: unsupportedGuarded,
+          );
+          if (c < 0 || c > 3) throw StateError('decline');
+          return c;
+        },
+        () => !requestActive
+            ? 0
+            : (refreshPending && still && !unsupportedGuarded)
+            ? 1
+            : !still
+            ? 2
+            : 3,
+      );
+      if (finallyPlan != 0) {
         _breakdownInFlight = false;
-        if (_breakdownRefreshPending &&
-            stillCurrent() &&
-            !isContextBreakdownUnsupported(_breakdownScope(owner))) {
+        if (finallyPlan == 1) {
           _breakdownRefreshPending = false;
           unawaited(_loadBreakdown());
-        } else if (!stillCurrent()) {
+        } else if (finallyPlan == 2) {
           _breakdownRefreshPending = false;
         }
       }

@@ -332,3 +332,101 @@ bool cvLatestAssistant({
   lastUserIndex: lastUserIndex,
   hasLaterAssistant: hasLaterAssistant,
 );
+
+/// Breakdown entry: 0 proceed, 1 unsupported cancel, 2 unsupported
+/// cancel+set-empty, 3 runtime null, 4 in-flight, 5 in-flight+pending.
+/// State: 0 null, 1 empty, 2 other (null counts as not-empty).
+int cvBreakdownEntryPlan({
+  required bool unsupported,
+  required bool runtimePresent,
+  required bool inFlight,
+  required bool refreshAfterInFlight,
+  required bool fromPoll,
+  required int breakdownState,
+  required bool loading,
+}) => RustLib.instance.api.crateApiChatViewCvBreakdownEntryPlan(
+  unsupported: unsupported,
+  runtimePresent: runtimePresent,
+  inFlight: inFlight,
+  refreshAfterInFlight: refreshAfterInFlight,
+  fromPoll: fromPoll,
+  breakdownState: breakdownState,
+  loading: loading,
+);
+
+/// Breakdown pre-await: 0 stale return, 1 id-null return, 2 id-null
+/// set-empty (loading kept), 3 unsupported cancel, 4 unsupported
+/// cancel+set-empty, 5 proceed, 6 proceed+show-loading.
+int cvBreakdownPreAwaitPlan({
+  required bool stillCurrent,
+  required bool idPresent,
+  required bool unsupportedNow,
+  required bool fromPoll,
+  required int breakdownState,
+  required bool loading,
+  required bool usable,
+}) => RustLib.instance.api.crateApiChatViewCvBreakdownPreAwaitPlan(
+  stillCurrent: stillCurrent,
+  idPresent: idPresent,
+  unsupportedNow: unsupportedNow,
+  fromPoll: fromPoll,
+  breakdownState: breakdownState,
+  loading: loading,
+  usable: usable,
+);
+
+/// Breakdown result: 0 stale return, 1 discard+pending, 2 accept.
+int cvBreakdownResultPlan({
+  required bool stillCurrent,
+  required bool scopeSame,
+  required bool runtimePresent,
+  required bool runtimeSame,
+}) => RustLib.instance.api.crateApiChatViewCvBreakdownResultPlan(
+  stillCurrent: stillCurrent,
+  scopeSame: scopeSame,
+  runtimePresent: runtimePresent,
+  runtimeSame: runtimeSame,
+);
+
+/// Breakdown error: 0 stale return, 1 stale scope+pending,
+/// 2 missing-method (no error increment), 3 generic increment,
+/// 4 generic increment+cancel poll at max.
+int cvBreakdownErrorPlan({
+  required bool stillCurrent,
+  required bool requestScopePresent,
+  required bool requestScopeSame,
+  required bool missingMethod,
+  required int errorsBefore,
+  required int maxErrors,
+}) => RustLib.instance.api.crateApiChatViewCvBreakdownErrorPlan(
+  stillCurrent: stillCurrent,
+  requestScopePresent: requestScopePresent,
+  requestScopeSame: requestScopeSame,
+  missingMethod: missingMethod,
+  errorsBefore: errorsBefore,
+  maxErrors: maxErrors,
+);
+
+/// Breakdown finally: 0 not active (touch nothing), 1 refresh reload,
+/// 2 clear in-flight+pending, 3 clear in-flight only.
+int cvBreakdownFinallyPlan({
+  required bool requestActive,
+  required bool refreshPending,
+  required bool stillCurrent,
+  required bool unsupportedGuarded,
+}) => RustLib.instance.api.crateApiChatViewCvBreakdownFinallyPlan(
+  requestActive: requestActive,
+  refreshPending: refreshPending,
+  stillCurrent: stillCurrent,
+  unsupportedGuarded: unsupportedGuarded,
+);
+
+/// Observe usage: 0 identical return, 1 assign only,
+/// 2 assign+advance shared sequence.
+int cvObserveUsagePlan({
+  required bool identicalCurrent,
+  required bool percentPresentGuarded,
+}) => RustLib.instance.api.crateApiChatViewCvObserveUsagePlan(
+  identicalCurrent: identicalCurrent,
+  percentPresentGuarded: percentPresentGuarded,
+);

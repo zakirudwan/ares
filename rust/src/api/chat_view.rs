@@ -394,6 +394,174 @@ pub fn cv_latest_assistant(index: i32, last_user_index: i32, has_later_assistant
     index >= 0 && index >= last_user_index && !has_later_assistant
 }
 
+/// Breakdown entry: 0 proceed, 1 unsupported cancel, 2 unsupported
+/// cancel+set-empty, 3 runtime null, 4 in-flight, 5 in-flight+pending.
+/// State: 0 null, 1 empty, 2 other (null counts as not-empty).
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn cv_breakdown_entry_plan(
+    unsupported: bool,
+    runtime_present: bool,
+    in_flight: bool,
+    refresh_after_in_flight: bool,
+    from_poll: bool,
+    breakdown_state: i32,
+    loading: bool,
+) -> i32 {
+    if !(0..=2).contains(&breakdown_state) {
+        return -1;
+    }
+    if unsupported {
+        if !from_poll && (breakdown_state != 1 || loading) {
+            2
+        } else {
+            1
+        }
+    } else if !runtime_present {
+        3
+    } else if in_flight {
+        if refresh_after_in_flight {
+            5
+        } else {
+            4
+        }
+    } else {
+        0
+    }
+}
+
+/// Breakdown pre-await: 0 stale return, 1 id-null return, 2 id-null
+/// set-empty (loading kept), 3 unsupported cancel, 4 unsupported
+/// cancel+set-empty, 5 proceed, 6 proceed+show-loading.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn cv_breakdown_pre_await_plan(
+    still_current: bool,
+    id_present: bool,
+    unsupported_now: bool,
+    from_poll: bool,
+    breakdown_state: i32,
+    loading: bool,
+    usable: bool,
+) -> i32 {
+    if !(0..=2).contains(&breakdown_state)
+        || (usable && breakdown_state != 2)
+        || (unsupported_now && !(still_current && id_present))
+    {
+        return -1;
+    }
+    if !still_current {
+        0
+    } else if !id_present {
+        if !from_poll && breakdown_state == 0 {
+            2
+        } else {
+            1
+        }
+    } else if unsupported_now {
+        if !from_poll && (breakdown_state != 1 || loading) {
+            4
+        } else {
+            3
+        }
+    } else if (breakdown_state == 0 || !usable) && !loading {
+        6
+    } else {
+        5
+    }
+}
+
+/// Breakdown result: 0 stale return, 1 discard+pending, 2 accept.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv_breakdown_result_plan(
+    still_current: bool,
+    scope_same: bool,
+    runtime_present: bool,
+    runtime_same: bool,
+) -> i32 {
+    if (runtime_same && !runtime_present) || (scope_same && !still_current) {
+        return -1;
+    }
+    if !still_current {
+        0
+    } else if !scope_same || (runtime_present && !runtime_same) {
+        1
+    } else {
+        2
+    }
+}
+
+/// Breakdown error: 0 stale return, 1 stale scope+pending,
+/// 2 missing-method (no error increment), 3 generic increment,
+/// 4 generic increment+cancel poll at max.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv_breakdown_error_plan(
+    still_current: bool,
+    request_scope_present: bool,
+    request_scope_same: bool,
+    missing_method: bool,
+    errors_before: i32,
+    max_errors: i32,
+) -> i32 {
+    if errors_before < 0
+        || max_errors <= 0
+        || (request_scope_same && !request_scope_present)
+        || (missing_method
+            && !(still_current && !(request_scope_present && !request_scope_same)))
+    {
+        return -1;
+    }
+    if !still_current {
+        0
+    } else if request_scope_present && !request_scope_same {
+        1
+    } else if missing_method {
+        2
+    } else if errors_before + 1 >= max_errors {
+        4
+    } else {
+        3
+    }
+}
+
+/// Breakdown finally: 0 not active (touch nothing), 1 refresh reload,
+/// 2 clear in-flight+pending, 3 clear in-flight only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv_breakdown_finally_plan(
+    request_active: bool,
+    refresh_pending: bool,
+    still_current: bool,
+    unsupported_guarded: bool,
+) -> i32 {
+    if unsupported_guarded && !(refresh_pending && still_current) {
+        return -1;
+    }
+    if !request_active {
+        0
+    } else if refresh_pending && still_current && !unsupported_guarded {
+        1
+    } else if !still_current {
+        2
+    } else {
+        3
+    }
+}
+
+/// Observe usage: 0 identical return, 1 assign only,
+/// 2 assign+advance shared sequence.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cv_observe_usage_plan(identical_current: bool, percent_present_guarded: bool) -> i32 {
+    if identical_current && percent_present_guarded {
+        -1
+    } else if identical_current {
+        0
+    } else if percent_present_guarded {
+        2
+    } else {
+        1
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -470,5 +638,111 @@ mod tests {
         assert_eq!(cv_command_outcome_plan(1, false, false, true), 4);
         assert_eq!(cv_command_outcome_plan(2, true, false, false), 5);
         assert_eq!(cv_command_outcome_plan(3, true, false, false), 6);
+    }
+
+    #[test]
+    fn breakdown_lifecycle_plans() {
+        for bits in 0..64u32 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            for state in -1..=3 {
+                let want = if !(0..=2).contains(&state) {
+                    -1
+                } else if b(0) {
+                    if !b(4) && (state != 1 || b(5)) { 2 } else { 1 }
+                } else if !b(1) {
+                    3
+                } else if b(2) {
+                    if b(3) { 5 } else { 4 }
+                } else {
+                    0
+                };
+                assert_eq!(
+                    cv_breakdown_entry_plan(b(0), b(1), b(2), b(3), b(4), state, b(5)),
+                    want
+                );
+            }
+        }
+        for bits in 0..64u32 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            for state in -1..=3 {
+                let want = if !(0..=2).contains(&state)
+                    || (b(5) && state != 2)
+                    || (b(2) && !(b(0) && b(1)))
+                {
+                    -1
+                } else if !b(0) {
+                    0
+                } else if !b(1) {
+                    if !b(3) && state == 0 { 2 } else { 1 }
+                } else if b(2) {
+                    if !b(3) && (state != 1 || b(4)) { 4 } else { 3 }
+                } else if (state == 0 || !b(5)) && !b(4) {
+                    6
+                } else {
+                    5
+                };
+                assert_eq!(
+                    cv_breakdown_pre_await_plan(b(0), b(1), b(2), b(3), state, b(4), b(5)),
+                    want
+                );
+            }
+        }
+        for bits in 0..16u32 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            let want = if (b(3) && !b(2)) || (b(1) && !b(0)) {
+                -1
+            } else if !b(0) {
+                0
+            } else if !b(1) || (b(2) && !b(3)) {
+                1
+            } else {
+                2
+            };
+            assert_eq!(cv_breakdown_result_plan(b(0), b(1), b(2), b(3)), want);
+            let want = if b(3) && !(b(1) && b(2)) {
+                -1
+            } else if !b(0) {
+                0
+            } else if b(1) && b(2) && !b(3) {
+                1
+            } else if !b(2) {
+                2
+            } else {
+                3
+            };
+            assert_eq!(cv_breakdown_finally_plan(b(0), b(1), b(2), b(3)), want);
+        }
+        for bits in 0..16u32 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            for errors in -1..=5 {
+                for max in [0, 1, 3] {
+                    let want = if errors < 0
+                        || max <= 0
+                        || (b(2) && !b(1))
+                        || (b(3) && !(b(0) && !(b(1) && !b(2))))
+                    {
+                        -1
+                    } else if !b(0) {
+                        0
+                    } else if b(1) && !b(2) {
+                        1
+                    } else if b(3) {
+                        2
+                    } else if errors + 1 >= max {
+                        4
+                    } else {
+                        3
+                    };
+                    assert_eq!(
+                        cv_breakdown_error_plan(b(0), b(1), b(2), b(3), errors, max),
+                        want
+                    );
+                }
+            }
+        }
+        assert_eq!(cv_observe_usage_plan(true, true), -1);
+        assert_eq!(cv_observe_usage_plan(true, false), 0);
+        assert_eq!(cv_observe_usage_plan(false, false), 1);
+        assert_eq!(cv_observe_usage_plan(false, true), 2);
     }
 }
