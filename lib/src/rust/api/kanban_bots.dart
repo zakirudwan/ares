@@ -15,14 +15,19 @@ PlatformInt64 rkActiveCount({
   ready: ready,
 );
 
-/// KanbanBoardMeta.fromJson identity source: bit0 slug trimmed empty
-/// (slug falls back to the default), bit1 name trimmed empty (name
-/// falls back to the resolved slug). Dart trims; decline impossible.
+/// KanbanBoardMeta.fromJson identity source: code 0..3 =
+/// slug_code*2+name_code; slug_code 0 default, 1 slug trimmed;
+/// name_code 0 name trimmed, 1 resolved slug. Dart trims; decline
+/// -1 impossible flag combinations.
 int rkBoardIdentityCode({
+  required bool hasSlug,
   required bool slugTrimmedEmpty,
+  required bool hasName,
   required bool nameTrimmedEmpty,
 }) => RustLib.instance.api.crateApiKanbanBotsRkBoardIdentityCode(
+  hasSlug: hasSlug,
   slugTrimmedEmpty: slugTrimmedEmpty,
+  hasName: hasName,
   nameTrimmedEmpty: nameTrimmedEmpty,
 );
 
@@ -50,50 +55,49 @@ int rkArchivedCode({required bool archived, required bool statusIsArchived}) =>
       statusIsArchived: statusIsArchived,
     );
 
-/// KanbanBoardSnapshot extra-column plan: indices of wire columns that
-/// are not workflow columns, in wire order (duplicates preserved).
-/// Dart maps names to workflow codes (-1 extra, 0..=7 workflow) and
-/// builds workflow-first order; decline -1 on a code outside -1..=7.
-Int32List rkSnapshotExtraPlan({required List<int> workflowCodes}) => RustLib
+/// KanbanBoardSnapshot column order plan: [-1..-8 workflow slots,
+/// extra wire indices in order, duplicates preserved]. Dart computes
+/// is_workflow per wire name and validates the plan shape.
+Int32List rkSnapshotOrderPlan({required List<bool> isWorkflow}) => RustLib
     .instance
     .api
-    .crateApiKanbanBotsRkSnapshotExtraPlan(workflowCodes: workflowCodes);
+    .crateApiKanbanBotsRkSnapshotOrderPlan(isWorkflow: isWorkflow);
 
 /// KanbanBoardSnapshot.activeWorkCount: sum lengths of active
-/// (running/ready, equality in Dart) columns. Plan [1, total];
-/// decline [0] on ragged vectors.
-Int64List rkSnapshotActivePlan({
-  required List<bool> active,
+/// (running/ready, equality in Dart) columns, wrapping. Decline -1
+/// on ragged vectors or a negative length.
+PlatformInt64 rkSnapshotActiveCount({
+  required List<bool> isActive,
   required Int64List lengths,
-}) => RustLib.instance.api.crateApiKanbanBotsRkSnapshotActivePlan(
-  active: active,
+}) => RustLib.instance.api.crateApiKanbanBotsRkSnapshotActiveCount(
+  isActive: isActive,
   lengths: lengths,
 );
 
-/// KanbanBoardPreferences.setBoardPinned plan: [0] unchanged,
-/// [1] append slug, [2, index] remove at index. Equality/index in
-/// Dart; decline [-1] on impossible combinations.
-Int64List rkPinnedPlan({
+/// KanbanBoardPreferences.setBoardPinned: 0 no-op, 1 append slug,
+/// 2 remove at slug_index. Equality/index in Dart; decline -1 on
+/// impossible combinations.
+int rkPinnedCode({
   required bool pinned,
   required PlatformInt64 slugIndex,
-  required PlatformInt64 len,
-}) => RustLib.instance.api.crateApiKanbanBotsRkPinnedPlan(
+  required PlatformInt64 currentLen,
+}) => RustLib.instance.api.crateApiKanbanBotsRkPinnedCode(
   pinned: pinned,
   slugIndex: slugIndex,
-  len: len,
+  currentLen: currentLen,
 );
 
 /// KanbanBoardPreferences.movePinnedBoard: 1 move from->to, 0 no-op
 /// (either index missing or equal). Indices from Dart equality;
 /// decline -1 on out-of-range indices.
 int rkMovePinnedCode({
-  required PlatformInt64 from,
-  required PlatformInt64 to,
-  required PlatformInt64 len,
+  required PlatformInt64 fromIndex,
+  required PlatformInt64 toIndex,
+  required PlatformInt64 currentLen,
 }) => RustLib.instance.api.crateApiKanbanBotsRkMovePinnedCode(
-  from: from,
-  to: to,
-  len: len,
+  fromIndex: fromIndex,
+  toIndex: toIndex,
+  currentLen: currentLen,
 );
 
 /// KanbanDispatchReceipt spawned count.
@@ -118,13 +122,15 @@ int rkEventsGateCode({required bool hasCursor, required bool eventsIsList}) =>
     );
 
 /// BotRosterProfile.title source: 0 own trimmed, 1 display name,
-/// 2 name. Flags guarded in Dart short-circuit order: display flags
-/// only behind own empty; decline -1 impossible combinations.
+/// 2 name. Flags guarded in Dart short-circuit order; decline -1
+/// impossible combinations.
 int rbTitleCode({
+  required bool hasOwn,
   required bool ownTrimmedNonempty,
   required bool displayNonempty,
   required bool displayNeName,
 }) => RustLib.instance.api.crateApiKanbanBotsRbTitleCode(
+  hasOwn: hasOwn,
   ownTrimmedNonempty: ownTrimmedNonempty,
   displayNonempty: displayNonempty,
   displayNeName: displayNeName,
@@ -170,14 +176,21 @@ PlatformInt64 rbLookRevision({required bool hasMap, PlatformInt64? revision}) =>
 /// 3 transformed name (Dart regex). Flags guarded in order;
 /// decline -1 impossible combinations.
 int rbDesktopNameCode({
+  required bool hasOwn,
   required bool ownTrimmedNonempty,
   required bool displayTrimmedNonempty,
   required bool nameIsDefault,
 }) => RustLib.instance.api.crateApiKanbanBotsRbDesktopNameCode(
+  hasOwn: hasOwn,
   ownTrimmedNonempty: ownTrimmedNonempty,
   displayTrimmedNonempty: displayTrimmedNonempty,
   nameIsDefault: nameIsDefault,
 );
+
+/// filterBotRoster row match: Dart computes per-text lowercase
+/// contains; 1 any match, 0 none (empty vec is 0).
+int rbFilterMatchCode({required List<bool> matches}) =>
+    RustLib.instance.api.crateApiKanbanBotsRbFilterMatchCode(matches: matches);
 
 /// botProfileIdentity title source: 0 typed trimmed, 1 entered
 /// (non-printable/non-ASCII present, Dart regex), 2 empty.
@@ -195,13 +208,14 @@ int rbIdentityCode({
 Int32List rbFailedPlan({required List<bool> applied}) =>
     RustLib.instance.api.crateApiKanbanBotsRbFailedPlan(applied: applied);
 
-/// BotProfileConfigured.fromJson: [confirm_required, ui_meta_conflict]
-/// as 0/1 codes. The confirm message itself stays in Dart.
-Int32List rbConfiguredPlan({
+/// BotProfileConfigured.fromJson: code 0..3 =
+/// confirm_required*2 + ui_meta_conflict. The confirm message
+/// itself stays in Dart. Decline -1 impossible combinations.
+int rbConfiguredCode({
   required bool confirmRequired,
   required bool appliedIsMap,
   required bool conflictsIsMap,
-}) => RustLib.instance.api.crateApiKanbanBotsRbConfiguredPlan(
+}) => RustLib.instance.api.crateApiKanbanBotsRbConfiguredCode(
   confirmRequired: confirmRequired,
   appliedIsMap: appliedIsMap,
   conflictsIsMap: conflictsIsMap,
@@ -233,24 +247,25 @@ PlatformInt64 rbMaxLog({PlatformInt64? value}) =>
 int rbSendAcceptedCode({required bool acceptedIsFalse}) => RustLib.instance.api
     .crateApiKanbanBotsRbSendAcceptedCode(acceptedIsFalse: acceptedIsFalse);
 
-/// DisplayLease holder: Dart switch maps holder to 0 agent, 1 human,
-/// 2 other/null. Returns 1 agent, 0 human, -1 invalid; decline -2
-/// on a holder code outside 0..=2.
-int rbLeaseHolderCode({required int holderCode}) => RustLib.instance.api
-    .crateApiKanbanBotsRbLeaseHolderCode(holderCode: holderCode);
+/// DisplayLease holder: 1 agent, 0 human, 2 invalid (equality in
+/// Dart). Decline -1 when both flags are set.
+int rbLeaseHolderCode({required bool isAgent, required bool isHuman}) => RustLib
+    .instance
+    .api
+    .crateApiKanbanBotsRbLeaseHolderCode(isAgent: isAgent, isHuman: isHuman);
 
 /// DisplayThumbnail.decode pre-gate: 1 may decode, 0 reject. Dart
 /// computes presence, data:image/ prefix and UTF-16 length; flags
 /// guarded behind presence. Decline -1 impossible combinations.
 int rbThumbnailGateCode({
-  required bool hasUrl,
-  required bool startsDataImage,
-  required PlatformInt64 len,
+  required bool hasDataUrl,
+  required bool startsWithDataImage,
+  required PlatformInt64 lenUtf16,
   required PlatformInt64 maxBytes,
 }) => RustLib.instance.api.crateApiKanbanBotsRbThumbnailGateCode(
-  hasUrl: hasUrl,
-  startsDataImage: startsDataImage,
-  len: len,
+  hasDataUrl: hasDataUrl,
+  startsWithDataImage: startsWithDataImage,
+  lenUtf16: lenUtf16,
   maxBytes: maxBytes,
 );
 
@@ -304,18 +319,17 @@ int rbCanonicalMatchCode({
   idTrimmedNonempty: idTrimmedNonempty,
 );
 
-/// createCanonicalChat stored/runtime plan: [valid, needs_title_write]
-/// 0/1 codes; ids stay Dart. Flags guarded: stored-empty behind
-/// has_stored, runtime flags behind valid stored, runtime-differs
-/// behind runtime trimmed non-empty. Decline [-1] impossible.
-Int32List rbCanonicalStoredPlan({
+/// createCanonicalChat stored/runtime: 0 invalid, 1 valid without
+/// title write, 2 valid with title write to the raw runtime id.
+/// Ids stay Dart; flags guarded in order. Decline -1 impossible.
+int rbCanonicalStoredCode({
   required bool hasStored,
-  required bool storedTrimmedNonempty,
+  required bool storedTrimmedEmpty,
   required bool runtimeTrimmedNonempty,
   required bool runtimeNeStored,
-}) => RustLib.instance.api.crateApiKanbanBotsRbCanonicalStoredPlan(
+}) => RustLib.instance.api.crateApiKanbanBotsRbCanonicalStoredCode(
   hasStored: hasStored,
-  storedTrimmedNonempty: storedTrimmedNonempty,
+  storedTrimmedEmpty: storedTrimmedEmpty,
   runtimeTrimmedNonempty: runtimeTrimmedNonempty,
   runtimeNeStored: runtimeNeStored,
 );
@@ -332,30 +346,27 @@ int rbRoutineResolveCode({required bool idEq, required bool nameEq}) => RustLib
     .api
     .crateApiKanbanBotsRbRoutineResolveCode(idEq: idEq, nameEq: nameEq);
 
-/// watchDisplayInstall event plan: [0] ignore, [1] log line,
-/// [2, exit code] done (non-int code reads as 1, as the Dart
-/// original). Dart switch maps event type to 0 log, 1 done, 2 other;
-/// key equality guarded behind a non-null profile key and a known
-/// event. Decline [-1] impossible combinations.
-Int64List rbInstallEventPlan({
-  required int eventCode,
+/// watchDisplayInstall event: Dart switch maps event type to
+/// 0 other, 1 log, 2 done. Returns 0 ignore, 1 log line, 2 done
+/// (exit code stays Dart). Key equality guarded behind a non-null
+/// profile key and a known event. Decline -1 impossible.
+int rbInstallEventCode({
+  required int eventKind,
   required bool hasProfileKey,
-  required bool keyEq,
-  PlatformInt64? code,
-}) => RustLib.instance.api.crateApiKanbanBotsRbInstallEventPlan(
-  eventCode: eventCode,
+  required bool keysEqual,
+}) => RustLib.instance.api.crateApiKanbanBotsRbInstallEventCode(
+  eventKind: eventKind,
   hasProfileKey: hasProfileKey,
-  keyEq: keyEq,
-  code: code,
+  keysEqual: keysEqual,
 );
 
 /// answerDisplayInstallSudo key gate (any profile when null):
 /// equality in Dart, guarded behind a non-null profile key.
 /// Decline -1 impossible.
-int rbSudoGateCode({required bool hasProfileKey, required bool keyEq}) =>
+int rbSudoGateCode({required bool hasProfileKey, required bool keysEqual}) =>
     RustLib.instance.api.crateApiKanbanBotsRbSudoGateCode(
       hasProfileKey: hasProfileKey,
-      keyEq: keyEq,
+      keysEqual: keysEqual,
     );
 
 /// botProfileAvatarUrl gate: found, data present and decodable.

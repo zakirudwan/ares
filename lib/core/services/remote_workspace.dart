@@ -589,19 +589,10 @@ int? _kbCode(int Function() f) {
   }
 }
 
-List<int>? _kbPlan(List<int> Function() f) {
+List<int>? _kbIndices(List<int> Function() f) {
   try {
     RustLib.init().catchError((Object _) {});
     return f();
-  } catch (_) {
-    return null;
-  }
-}
-
-List<int>? _kbPlan64(Int64List Function() f) {
-  try {
-    RustLib.init().catchError((Object _) {});
-    return [for (final v in f()) v.toInt()];
   } catch (_) {
     return null;
   }

@@ -17,12 +17,26 @@ pub fn rk_active_count(running: i64, ready: i64) -> i64 {
     running.wrapping_add(ready)
 }
 
-/// KanbanBoardMeta.fromJson identity source: bit0 slug trimmed empty
-/// (slug falls back to the default), bit1 name trimmed empty (name
-/// falls back to the resolved slug). Dart trims; decline impossible.
+/// KanbanBoardMeta.fromJson identity source: code 0..3 =
+/// slug_code*2+name_code; slug_code 0 default, 1 slug trimmed;
+/// name_code 0 name trimmed, 1 resolved slug. Dart trims; decline
+/// -1 impossible flag combinations.
 #[flutter_rust_bridge::frb(sync)]
-pub fn rk_board_identity_code(slug_trimmed_empty: bool, name_trimmed_empty: bool) -> i32 {
-    i32::from(slug_trimmed_empty) | (i32::from(name_trimmed_empty) << 1)
+pub fn rk_board_identity_code(
+    has_slug: bool,
+    slug_trimmed_empty: bool,
+    has_name: bool,
+    name_trimmed_empty: bool,
+) -> i32 {
+    if slug_trimmed_empty && !has_slug {
+        return -1;
+    }
+    if !has_name && name_trimmed_empty != slug_trimmed_empty {
+        return -1;
+    }
+    let slug_code = i32::from(!slug_trimmed_empty);
+    let name_code = i32::from(name_trimmed_empty);
+    slug_code * 2 + name_code
 }
 
 /// Trimmed-or-null clean gate: 1 keep trimmed, 0 null/empty.
@@ -55,57 +69,51 @@ pub fn rk_archived_code(archived: bool, status_is_archived: bool) -> i32 {
     i32::from(archived || status_is_archived)
 }
 
-/// KanbanBoardSnapshot extra-column plan: indices of wire columns that
-/// are not workflow columns, in wire order (duplicates preserved).
-/// Dart maps names to workflow codes (-1 extra, 0..=7 workflow) and
-/// builds workflow-first order; decline -1 on a code outside -1..=7.
+/// KanbanBoardSnapshot column order plan: [-1..-8 workflow slots,
+/// extra wire indices in order, duplicates preserved]. Dart computes
+/// is_workflow per wire name and validates the plan shape.
 #[flutter_rust_bridge::frb(sync)]
-pub fn rk_snapshot_extra_plan(workflow_codes: Vec<i32>) -> Vec<i32> {
-    if workflow_codes.iter().any(|c| !(-1..=7).contains(c)) {
-        return vec![-1];
-    }
-    workflow_codes
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| **c == -1)
-        .map(|(i, _)| i as i32)
-        .collect()
+pub fn rk_snapshot_order_plan(is_workflow: Vec<bool>) -> Vec<i32> {
+    let mut out: Vec<i32> = (-8..=-1).collect();
+    out.extend(
+        is_workflow
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| !**w)
+            .map(|(i, _)| i as i32),
+    );
+    out
 }
 
 /// KanbanBoardSnapshot.activeWorkCount: sum lengths of active
-/// (running/ready, equality in Dart) columns. Plan [1, total];
-/// decline [0] on ragged vectors.
+/// (running/ready, equality in Dart) columns, wrapping. Decline -1
+/// on ragged vectors or a negative length.
 #[flutter_rust_bridge::frb(sync)]
-pub fn rk_snapshot_active_plan(active: Vec<bool>, lengths: Vec<i64>) -> Vec<i64> {
-    if active.len() != lengths.len() {
-        return vec![0];
+pub fn rk_snapshot_active_count(is_active: Vec<bool>, lengths: Vec<i64>) -> i64 {
+    if is_active.len() != lengths.len() || lengths.iter().any(|l| *l < 0) {
+        return -1;
     }
-    let total = active
+    is_active
         .iter()
         .zip(lengths.iter())
         .filter(|(a, _)| **a)
-        .fold(0i64, |t, (_, len)| t.wrapping_add(*len));
-    vec![1, total]
+        .fold(0i64, |t, (_, len)| t.wrapping_add(*len))
 }
 
-/// KanbanBoardPreferences.setBoardPinned plan: [0] unchanged,
-/// [1] append slug, [2, index] remove at index. Equality/index in
-/// Dart; decline [-1] on impossible combinations.
+/// KanbanBoardPreferences.setBoardPinned: 0 no-op, 1 append slug,
+/// 2 remove at slug_index. Equality/index in Dart; decline -1 on
+/// impossible combinations.
 #[flutter_rust_bridge::frb(sync)]
-pub fn rk_pinned_plan(pinned: bool, slug_index: i64, len: i64) -> Vec<i64> {
-    if len < 0 || slug_index < -1 || (slug_index >= 0 && slug_index >= len) {
-        return vec![-1];
+pub fn rk_pinned_code(pinned: bool, slug_index: i64, current_len: i64) -> i32 {
+    if current_len < 0 || slug_index < -1 || slug_index >= current_len {
+        return -1;
     }
     if pinned {
-        if slug_index == -1 {
-            vec![1]
-        } else {
-            vec![0]
-        }
+        i32::from(slug_index == -1)
     } else if slug_index == -1 {
-        vec![0]
+        0
     } else {
-        vec![2, slug_index]
+        2
     }
 }
 
@@ -113,16 +121,16 @@ pub fn rk_pinned_plan(pinned: bool, slug_index: i64, len: i64) -> Vec<i64> {
 /// (either index missing or equal). Indices from Dart equality;
 /// decline -1 on out-of-range indices.
 #[flutter_rust_bridge::frb(sync)]
-pub fn rk_move_pinned_code(from: i64, to: i64, len: i64) -> i32 {
-    if len < 0
-        || from < -1
-        || to < -1
-        || (from >= 0 && from >= len)
-        || (to >= 0 && to >= len)
+pub fn rk_move_pinned_code(from_index: i64, to_index: i64, current_len: i64) -> i32 {
+    if current_len < 0
+        || from_index < -1
+        || to_index < -1
+        || from_index >= current_len
+        || to_index >= current_len
     {
         return -1;
     }
-    i32::from(from >= 0 && to >= 0 && from != to)
+    i32::from(from_index >= 0 && to_index >= 0 && from_index != to_index)
 }
 
 /// KanbanDispatchReceipt spawned count.
@@ -152,25 +160,24 @@ pub fn rk_events_gate_code(has_cursor: bool, events_is_list: bool) -> i32 {
 // ---- Remote bots ----
 
 /// BotRosterProfile.title source: 0 own trimmed, 1 display name,
-/// 2 name. Flags guarded in Dart short-circuit order: display flags
-/// only behind own empty; decline -1 impossible combinations.
+/// 2 name. Flags guarded in Dart short-circuit order; decline -1
+/// impossible combinations.
 #[flutter_rust_bridge::frb(sync)]
 pub fn rb_title_code(
+    has_own: bool,
     own_trimmed_nonempty: bool,
     display_nonempty: bool,
     display_ne_name: bool,
 ) -> i32 {
-    if own_trimmed_nonempty {
-        return if display_nonempty || display_ne_name {
-            -1
-        } else {
-            0
-        };
+    if own_trimmed_nonempty && !has_own {
+        return -1;
     }
     if display_ne_name && !display_nonempty {
         return -1;
     }
-    if display_nonempty && display_ne_name {
+    if own_trimmed_nonempty {
+        0
+    } else if display_nonempty && display_ne_name {
         1
     } else {
         2
@@ -226,21 +233,36 @@ pub fn rb_look_revision(has_map: bool, revision: Option<i64>) -> i64 {
 /// decline -1 impossible combinations.
 #[flutter_rust_bridge::frb(sync)]
 pub fn rb_desktop_name_code(
+    has_own: bool,
     own_trimmed_nonempty: bool,
     display_trimmed_nonempty: bool,
     name_is_default: bool,
 ) -> i32 {
+    if own_trimmed_nonempty && !has_own {
+        return -1;
+    }
+    if display_trimmed_nonempty && own_trimmed_nonempty {
+        return -1;
+    }
+    if name_is_default && (own_trimmed_nonempty || display_trimmed_nonempty) {
+        return -1;
+    }
     if own_trimmed_nonempty {
-        return if display_trimmed_nonempty || name_is_default {
-            -1
-        } else {
-            0
-        };
+        0
+    } else if display_trimmed_nonempty {
+        1
+    } else if name_is_default {
+        2
+    } else {
+        3
     }
-    if display_trimmed_nonempty {
-        return if name_is_default { -1 } else { 1 };
-    }
-    if name_is_default { 2 } else { 3 }
+}
+
+/// filterBotRoster row match: Dart computes per-text lowercase
+/// contains; 1 any match, 0 none (empty vec is 0).
+#[flutter_rust_bridge::frb(sync)]
+pub fn rb_filter_match_code(matches: Vec<bool>) -> i32 {
+    i32::from(matches.iter().any(|m| *m))
 }
 
 /// botProfileIdentity title source: 0 typed trimmed, 1 entered
@@ -266,22 +288,19 @@ pub fn rb_failed_plan(applied: Vec<bool>) -> Vec<i32> {
         .collect()
 }
 
-/// BotProfileConfigured.fromJson: [confirm_required, ui_meta_conflict]
-/// as 0/1 codes. The confirm message itself stays in Dart.
+/// BotProfileConfigured.fromJson: code 0..3 =
+/// confirm_required*2 + ui_meta_conflict. The confirm message
+/// itself stays in Dart. Decline -1 impossible combinations.
 #[flutter_rust_bridge::frb(sync)]
-pub fn rb_configured_plan(
+pub fn rb_configured_code(
     confirm_required: bool,
     applied_is_map: bool,
     conflicts_is_map: bool,
-) -> Vec<i32> {
-    // conflicts_is_map is guarded behind applied_is_map in Dart.
+) -> i32 {
     if conflicts_is_map && !applied_is_map {
-        return vec![-1];
+        return -1;
     }
-    vec![
-        i32::from(confirm_required),
-        i32::from(applied_is_map && conflicts_is_map),
-    ]
+    i32::from(confirm_required) * 2 + i32::from(applied_is_map && conflicts_is_map)
 }
 
 /// RoutineJob.fromJson enabled: enabled != false && state != paused.
@@ -313,16 +332,19 @@ pub fn rb_send_accepted_code(accepted_is_false: bool) -> i32 {
     i32::from(!accepted_is_false)
 }
 
-/// DisplayLease holder: Dart switch maps holder to 0 agent, 1 human,
-/// 2 other/null. Returns 1 agent, 0 human, -1 invalid; decline -2
-/// on a holder code outside 0..=2.
+/// DisplayLease holder: 1 agent, 0 human, 2 invalid (equality in
+/// Dart). Decline -1 when both flags are set.
 #[flutter_rust_bridge::frb(sync)]
-pub fn rb_lease_holder_code(holder_code: i32) -> i32 {
-    match holder_code {
-        0 => 1,
-        1 => 0,
-        2 => -1,
-        _ => -2,
+pub fn rb_lease_holder_code(is_agent: bool, is_human: bool) -> i32 {
+    if is_agent && is_human {
+        return -1;
+    }
+    if is_agent {
+        1
+    } else if is_human {
+        0
+    } else {
+        2
     }
 }
 
@@ -331,22 +353,26 @@ pub fn rb_lease_holder_code(holder_code: i32) -> i32 {
 /// guarded behind presence. Decline -1 impossible combinations.
 #[flutter_rust_bridge::frb(sync)]
 pub fn rb_thumbnail_gate_code(
-    has_url: bool,
-    starts_data_image: bool,
-    len: i64,
+    has_data_url: bool,
+    starts_with_data_image: bool,
+    len_utf16: i64,
     max_bytes: i64,
 ) -> i32 {
-    if max_bytes < 0 || len < -1 {
+    if max_bytes < 0 || len_utf16 < 0 {
         return -1;
     }
-    if !has_url {
-        return if starts_data_image || len != -1 { -1 } else { 0 };
+    if !has_data_url {
+        return if starts_with_data_image || len_utf16 != 0 {
+            -1
+        } else {
+            0
+        };
     }
-    if len < 0 {
+    if starts_with_data_image && len_utf16 < 11 {
         return -1;
     }
-    let limit = max_bytes / 3 * 4 + 128;
-    i32::from(starts_data_image && len <= limit)
+    let limit = (max_bytes / 3).wrapping_mul(4).wrapping_add(128);
+    i32::from(starts_with_data_image && len_utf16 <= limit)
 }
 
 /// DisplayThumbnail.decode byte-length gate.
@@ -415,38 +441,35 @@ pub fn rb_canonical_match_code(title_is_bot_chat: bool, id_trimmed_nonempty: boo
     i32::from(id_trimmed_nonempty)
 }
 
-/// createCanonicalChat stored/runtime plan: [valid, needs_title_write]
-/// 0/1 codes; ids stay Dart. Flags guarded: stored-empty behind
-/// has_stored, runtime flags behind valid stored, runtime-differs
-/// behind runtime trimmed non-empty. Decline [-1] impossible.
+/// createCanonicalChat stored/runtime: 0 invalid, 1 valid without
+/// title write, 2 valid with title write to the raw runtime id.
+/// Ids stay Dart; flags guarded in order. Decline -1 impossible.
 #[flutter_rust_bridge::frb(sync)]
-pub fn rb_canonical_stored_plan(
+pub fn rb_canonical_stored_code(
     has_stored: bool,
-    stored_trimmed_nonempty: bool,
+    stored_trimmed_empty: bool,
     runtime_trimmed_nonempty: bool,
     runtime_ne_stored: bool,
-) -> Vec<i32> {
-    if !has_stored {
-        return if stored_trimmed_nonempty
-            || runtime_trimmed_nonempty
-            || runtime_ne_stored
-        {
-            vec![-1]
-        } else {
-            vec![0, 0]
-        };
+) -> i32 {
+    if stored_trimmed_empty && !has_stored {
+        return -1;
     }
-    if !stored_trimmed_nonempty {
+    let valid = has_stored && !stored_trimmed_empty;
+    if !valid {
         return if runtime_trimmed_nonempty || runtime_ne_stored {
-            vec![-1]
+            -1
         } else {
-            vec![0, 0]
+            0
         };
     }
     if runtime_ne_stored && !runtime_trimmed_nonempty {
-        return vec![-1];
+        return -1;
     }
-    vec![1, i32::from(runtime_trimmed_nonempty && runtime_ne_stored)]
+    if runtime_trimmed_nonempty && runtime_ne_stored {
+        2
+    } else {
+        1
+    }
 }
 
 /// botRoutineAdd repeat gate: repeat present and positive.
@@ -466,50 +489,33 @@ pub fn rb_routine_resolve_code(id_eq: bool, name_eq: bool) -> i32 {
     i32::from(name_eq)
 }
 
-/// watchDisplayInstall event plan: [0] ignore, [1] log line,
-/// [2, exit code] done (non-int code reads as 1, as the Dart
-/// original). Dart switch maps event type to 0 log, 1 done, 2 other;
-/// key equality guarded behind a non-null profile key and a known
-/// event. Decline [-1] impossible combinations.
+/// watchDisplayInstall event: Dart switch maps event type to
+/// 0 other, 1 log, 2 done. Returns 0 ignore, 1 log line, 2 done
+/// (exit code stays Dart). Key equality guarded behind a non-null
+/// profile key and a known event. Decline -1 impossible.
 #[flutter_rust_bridge::frb(sync)]
-pub fn rb_install_event_plan(
-    event_code: i32,
-    has_profile_key: bool,
-    key_eq: bool,
-    code: Option<i64>,
-) -> Vec<i64> {
-    if !(0..=2).contains(&event_code) {
-        return vec![-1];
+pub fn rb_install_event_code(event_kind: i32, has_profile_key: bool, keys_equal: bool) -> i32 {
+    if !(0..=2).contains(&event_kind) {
+        return -1;
     }
-    if event_code == 2 {
-        return if has_profile_key || key_eq {
-            vec![-1]
-        } else {
-            vec![0]
-        };
+    if keys_equal && (!has_profile_key || event_kind == 0) {
+        return -1;
     }
-    if key_eq && !has_profile_key {
-        return vec![-1];
+    if event_kind == 0 || (has_profile_key && !keys_equal) {
+        return 0;
     }
-    if has_profile_key && !key_eq {
-        return vec![0];
-    }
-    if event_code == 0 {
-        vec![1]
-    } else {
-        vec![2, code.unwrap_or(1)]
-    }
+    event_kind
 }
 
 /// answerDisplayInstallSudo key gate (any profile when null):
 /// equality in Dart, guarded behind a non-null profile key.
 /// Decline -1 impossible.
 #[flutter_rust_bridge::frb(sync)]
-pub fn rb_sudo_gate_code(has_profile_key: bool, key_eq: bool) -> i32 {
+pub fn rb_sudo_gate_code(has_profile_key: bool, keys_equal: bool) -> i32 {
     if !has_profile_key {
-        return if key_eq { -1 } else { 1 };
+        return if keys_equal { -1 } else { 1 };
     }
-    i32::from(key_eq)
+    i32::from(keys_equal)
 }
 
 /// botProfileAvatarUrl gate: found, data present and decodable.
@@ -525,9 +531,11 @@ mod tests {
     #[test]
     fn kanban_decisions() {
         assert_eq!(rk_active_count(2, 3), 5);
-        assert_eq!(rk_board_identity_code(false, false), 0);
-        assert_eq!(rk_board_identity_code(true, true), 3);
-        assert_eq!(rk_board_identity_code(false, true), 2);
+        assert_eq!(rk_board_identity_code(true, false, true, false), 2);
+        assert_eq!(rk_board_identity_code(false, false, false, false), 2);
+        assert_eq!(rk_board_identity_code(true, true, true, true), 1);
+        assert_eq!(rk_board_identity_code(false, true, false, false), -1);
+        assert_eq!(rk_board_identity_code(true, false, false, true), -1);
         assert_eq!(rk_clean_code(true, false), 1);
         assert_eq!(rk_clean_code(true, true), 0);
         assert_eq!(rk_clean_code(false, false), 0);
@@ -535,20 +543,22 @@ mod tests {
         assert_eq!(rk_clean_list_plan(vec![true, false, true]), [0, 2]);
         assert_eq!(rk_archived_code(false, true), 1);
         assert_eq!(rk_archived_code(false, false), 0);
-        assert_eq!(rk_snapshot_extra_plan(vec![-1, 3, -1]), [0, 2]);
-        assert_eq!(rk_snapshot_extra_plan(vec![8]), [-1]);
-        assert_eq!(rk_snapshot_extra_plan(vec![-2]), [-1]);
         assert_eq!(
-            rk_snapshot_active_plan(vec![true, false, true], vec![2, 9, 3]),
-            [1, 5]
+            rk_snapshot_order_plan(vec![false, true, false]),
+            [-8, -7, -6, -5, -4, -3, -2, -1, 0, 2]
         );
-        assert_eq!(rk_snapshot_active_plan(vec![true], vec![]), [0]);
-        assert_eq!(rk_pinned_plan(true, -1, 1), [1]);
-        assert_eq!(rk_pinned_plan(true, 0, 1), [0]);
-        assert_eq!(rk_pinned_plan(false, 0, 2), [2, 0]);
-        assert_eq!(rk_pinned_plan(false, -1, 0), [0]);
-        assert_eq!(rk_pinned_plan(true, 1, 1), [-1]);
-        assert_eq!(rk_pinned_plan(true, -2, 1), [-1]);
+        assert_eq!(
+            rk_snapshot_active_count(vec![true, false, true], vec![2, 9, 3]),
+            5
+        );
+        assert_eq!(rk_snapshot_active_count(vec![true], vec![]), -1);
+        assert_eq!(rk_snapshot_active_count(vec![true], vec![-1]), -1);
+        assert_eq!(rk_pinned_code(true, -1, 1), 1);
+        assert_eq!(rk_pinned_code(true, 0, 1), 0);
+        assert_eq!(rk_pinned_code(false, 0, 2), 2);
+        assert_eq!(rk_pinned_code(false, -1, 0), 0);
+        assert_eq!(rk_pinned_code(true, 1, 1), -1);
+        assert_eq!(rk_pinned_code(true, -2, 1), -1);
         assert_eq!(rk_move_pinned_code(0, 2, 3), 1);
         assert_eq!(rk_move_pinned_code(0, 0, 3), 0);
         assert_eq!(rk_move_pinned_code(-1, 0, 1), 0);
@@ -562,11 +572,11 @@ mod tests {
 
     #[test]
     fn bot_decisions() {
-        assert_eq!(rb_title_code(true, false, false), 0);
-        assert_eq!(rb_title_code(true, true, false), -1);
-        assert_eq!(rb_title_code(false, true, true), 1);
-        assert_eq!(rb_title_code(false, true, false), 2);
-        assert_eq!(rb_title_code(false, false, true), -1);
+        assert_eq!(rb_title_code(true, true, false, false), 0);
+        assert_eq!(rb_title_code(false, true, false, false), -1);
+        assert_eq!(rb_title_code(false, false, true, true), 1);
+        assert_eq!(rb_title_code(true, false, true, false), 2);
+        assert_eq!(rb_title_code(false, false, false, true), -1);
         assert_eq!(rb_activity_value(Some(5000.0), 2.0), 5000.0);
         assert_eq!(rb_activity_value(None, 2.0), 2000.0);
         assert_eq!(rb_last_active(3.0, 5.0), 5.0);
@@ -576,32 +586,35 @@ mod tests {
         assert_eq!(rb_look_revision(false, Some(3)), -1);
         assert_eq!(rb_look_revision(true, Some(-2)), 0);
         assert_eq!(rb_look_revision(true, Some(3)), 3);
-        assert_eq!(rb_desktop_name_code(true, false, false), 0);
-        assert_eq!(rb_desktop_name_code(false, true, false), 1);
-        assert_eq!(rb_desktop_name_code(false, false, true), 2);
-        assert_eq!(rb_desktop_name_code(false, false, false), 3);
-        assert_eq!(rb_desktop_name_code(false, true, true), -1);
+        assert_eq!(rb_desktop_name_code(true, true, false, false), 0);
+        assert_eq!(rb_desktop_name_code(false, false, true, false), 1);
+        assert_eq!(rb_desktop_name_code(false, false, false, true), 2);
+        assert_eq!(rb_desktop_name_code(false, false, false, false), 3);
+        assert_eq!(rb_desktop_name_code(false, false, true, true), -1);
+        assert_eq!(rb_filter_match_code(vec![false, true]), 1);
+        assert_eq!(rb_filter_match_code(vec![]), 0);
         assert_eq!(rb_identity_code(true, false), 0);
         assert_eq!(rb_identity_code(false, true), 1);
         assert_eq!(rb_identity_code(false, false), 2);
         assert_eq!(rb_identity_code(true, true), -1);
         assert_eq!(rb_failed_plan(vec![true, false, false]), [1, 2]);
-        assert_eq!(rb_configured_plan(true, true, true), [1, 1]);
-        assert_eq!(rb_configured_plan(false, false, true), [-1]);
+        assert_eq!(rb_configured_code(true, true, true), 3);
+        assert_eq!(rb_configured_code(false, false, true), -1);
         assert_eq!(rb_routine_enabled_code(false, true), 0);
         assert_eq!(rb_routine_enabled_code(false, false), 1);
         assert_eq!(rb_legacy_code(true, true), 1);
         assert_eq!(rb_legacy_code(false, true), -1);
         assert_eq!(rb_max_log(None), 500);
         assert_eq!(rb_send_accepted_code(false), 1);
-        assert_eq!(rb_lease_holder_code(0), 1);
-        assert_eq!(rb_lease_holder_code(1), 0);
-        assert_eq!(rb_lease_holder_code(2), -1);
-        assert_eq!(rb_lease_holder_code(3), -2);
+        assert_eq!(rb_lease_holder_code(true, false), 1);
+        assert_eq!(rb_lease_holder_code(false, true), 0);
+        assert_eq!(rb_lease_holder_code(false, false), 2);
+        assert_eq!(rb_lease_holder_code(true, true), -1);
         assert_eq!(rb_thumbnail_gate_code(true, true, 28, 1024), 1);
         assert_eq!(rb_thumbnail_gate_code(true, false, 28, 1024), 0);
-        assert_eq!(rb_thumbnail_gate_code(false, false, -1, 1024), 0);
-        assert_eq!(rb_thumbnail_gate_code(false, true, -1, 1024), -1);
+        assert_eq!(rb_thumbnail_gate_code(false, false, 0, 1024), 0);
+        assert_eq!(rb_thumbnail_gate_code(false, true, 0, 1024), -1);
+        assert_eq!(rb_thumbnail_gate_code(true, true, 5, 1024), -1);
         assert_eq!(rb_thumbnail_bytes_gate(0, 10), 0);
         assert_eq!(rb_rpc_error_code(Some(-32601)), 0);
         assert_eq!(rb_rpc_error_code(Some(403)), 1);
@@ -616,17 +629,18 @@ mod tests {
         assert_eq!(rb_look_save_code(None), 2);
         assert_eq!(rb_canonical_match_code(true, true), 1);
         assert_eq!(rb_canonical_match_code(false, true), -1);
-        assert_eq!(rb_canonical_stored_plan(true, true, true, true), [1, 1]);
-        assert_eq!(rb_canonical_stored_plan(true, false, false, false), [0, 0]);
-        assert_eq!(rb_canonical_stored_plan(false, true, false, false), [-1]);
+        assert_eq!(rb_canonical_stored_code(true, false, true, true), 2);
+        assert_eq!(rb_canonical_stored_code(true, true, false, false), 0);
+        assert_eq!(rb_canonical_stored_code(false, true, false, false), -1);
         assert_eq!(rb_repeat_gate_code(Some(3)), 1);
         assert_eq!(rb_repeat_gate_code(Some(0)), 0);
         assert_eq!(rb_routine_resolve_code(false, true), 1);
         assert_eq!(rb_routine_resolve_code(true, true), -1);
-        assert_eq!(rb_install_event_plan(1, true, true, None), [2, 1]);
-        assert_eq!(rb_install_event_plan(0, true, false, None), [0]);
-        assert_eq!(rb_install_event_plan(2, false, false, None), [0]);
-        assert_eq!(rb_install_event_plan(2, true, false, None), [-1]);
+        assert_eq!(rb_install_event_code(2, true, true), 2);
+        assert_eq!(rb_install_event_code(1, true, false), 0);
+        assert_eq!(rb_install_event_code(0, false, false), 0);
+        assert_eq!(rb_install_event_code(0, true, true), -1);
+        assert_eq!(rb_install_event_code(3, false, false), -1);
         assert_eq!(rb_sudo_gate_code(false, false), 1);
         assert_eq!(rb_sudo_gate_code(true, false), 0);
         assert_eq!(rb_sudo_gate_code(false, true), -1);

@@ -108,19 +108,23 @@ class KanbanBoardMeta {
           if (entry.key is String && entry.value is num)
             entry.key as String: (entry.value as num).toInt(),
     };
-    final slugTrimmed = (raw['slug'] as String? ?? 'default').trim();
-    final nameTrimmed = (raw['name'] as String? ?? slugTrimmed).trim();
+    final rawSlug = raw['slug'] as String?;
+    final rawName = raw['name'] as String?;
+    final slugTrimmed = (rawSlug ?? 'default').trim();
+    final nameTrimmed = (rawName ?? slugTrimmed).trim();
     final identity = _kbCode(
       () => rust_kb.rkBoardIdentityCode(
-        slugTrimmedEmpty: slugTrimmed.isEmpty,
+        hasSlug: rawSlug != null,
+        slugTrimmedEmpty: rawSlug != null && slugTrimmed.isEmpty,
+        hasName: rawName != null,
         nameTrimmedEmpty: nameTrimmed.isEmpty,
       ),
     );
     final String slug;
     final String name;
     if (identity != null && identity >= 0 && identity <= 3) {
-      slug = identity & 1 != 0 ? 'default' : slugTrimmed;
-      name = identity & 2 != 0 ? slug : nameTrimmed;
+      slug = identity ~/ 2 == 0 ? 'default' : slugTrimmed;
+      name = identity % 2 == 1 ? slug : nameTrimmed;
     } else {
       slug = slugTrimmed.isEmpty ? 'default' : slugTrimmed;
       name = nameTrimmed.isEmpty
@@ -229,7 +233,7 @@ class KanbanTaskCard {
           if (s is String) s,
     ];
     final skillsTrimmed = [for (final s in rawSkillStrings) s.trim()];
-    final skillsPlan = _kbPlan(
+    final skillsPlan = _kbIndices(
       () => rust_kb.rkCleanListPlan(
         trimmedNonempty: [for (final t in skillsTrimmed) t.isNotEmpty],
       ),
@@ -350,9 +354,9 @@ class KanbanBoardSnapshot {
   final int now;
 
   int get activeWorkCount {
-    final plan = _kbPlan64(
-      () => rust_kb.rkSnapshotActivePlan(
-        active: [
+    final rustCount = _kbCount(
+      () => rust_kb.rkSnapshotActiveCount(
+        isActive: [
           for (final column in columns)
             column.name == 'running' || column.name == 'ready',
         ],
@@ -361,7 +365,7 @@ class KanbanBoardSnapshot {
         ]),
       ),
     );
-    if (plan != null && plan.length == 2 && plan[0] == 1) return plan[1];
+    if (rustCount != null && rustCount >= 0) return rustCount;
     var total = 0;
     for (final column in columns) {
       if (column.name == 'running' || column.name == 'ready') {
@@ -397,22 +401,31 @@ class KanbanBoardSnapshot {
         }
       }
     }
-    final orderPlan = _kbPlan(
-      () => rust_kb.rkSnapshotExtraPlan(
-        workflowCodes: [
-          for (final name in wireNames) kanbanWorkflowColumns.indexOf(name),
-        ],
-      ),
+    final isWorkflow = [
+      for (final name in wireNames) kanbanWorkflowColumns.contains(name),
+    ];
+    final orderPlan = _kbIndices(
+      () => rust_kb.rkSnapshotOrderPlan(isWorkflow: isWorkflow),
     );
-    final columns =
-        orderPlan != null && _kbIndicesValid(orderPlan, wireNames.length)
+    final extraCount = isWorkflow.where((w) => !w).length;
+    final orderValid =
+        orderPlan != null &&
+        orderPlan.length == 8 + extraCount &&
+        orderPlan.sublist(0, 8).join(',') == '-8,-7,-6,-5,-4,-3,-2,-1' &&
+        _kbIndicesValid(orderPlan.sublist(8), wireNames.length) &&
+        orderPlan.sublist(8).every((i) => !isWorkflow[i]);
+    final columns = orderValid
         ? <KanbanColumn>[
-            for (final name in kanbanWorkflowColumns)
-              KanbanColumn(name: name, tasks: byName[name] ?? const []),
-            for (final i in orderPlan)
+            for (final slot in orderPlan)
               KanbanColumn(
-                name: wireNames[i],
-                tasks: byName[wireNames[i]] ?? const [],
+                name: slot < 0
+                    ? kanbanWorkflowColumns[slot + 8]
+                    : wireNames[slot],
+                tasks:
+                    byName[slot < 0
+                        ? kanbanWorkflowColumns[slot + 8]
+                        : wireNames[slot]] ??
+                    const [],
               ),
           ]
         : <KanbanColumn>[
@@ -666,7 +679,7 @@ List<String> _kanbanCleanWarnings(Object? raw) {
         if (item is String) item,
   ];
   final trimmed = [for (final item in strings) item.trim()];
-  final plan = _kbPlan(
+  final plan = _kbIndices(
     () => rust_kb.rkCleanListPlan(
       trimmedNonempty: [for (final t in trimmed) t.isNotEmpty],
     ),
@@ -888,7 +901,7 @@ class KanbanDecomposeOutcome {
         for (final id in ids)
           if (id is String) id,
     ];
-    final childPlan = _kbPlan(
+    final childPlan = _kbIndices(
       () => rust_kb.rkChildIdsPlan(
         nonempty: [for (final id in idStrings) id.isNotEmpty],
       ),
@@ -951,22 +964,17 @@ class KanbanBoardPreferences {
 
   Future<void> setBoardPinned(String slug, bool pinned) {
     final current = List<String>.from(pinnedBoards);
-    final plan = _kbPlan64(
-      () => rust_kb.rkPinnedPlan(
+    final slugIndex = current.indexOf(slug);
+    final code = _kbCode(
+      () => rust_kb.rkPinnedCode(
         pinned: pinned,
-        slugIndex: current.indexOf(slug),
-        len: current.length,
+        slugIndex: slugIndex,
+        currentLen: current.length,
       ),
     );
-    if (plan != null &&
-        plan.isNotEmpty &&
-        ((plan.length == 1 && (plan[0] == 0 || plan[0] == 1)) ||
-            (plan.length == 2 &&
-                plan[0] == 2 &&
-                plan[1] >= 0 &&
-                plan[1] < current.length))) {
-      if (plan[0] == 1) current.add(slug);
-      if (plan[0] == 2) current.removeAt(plan[1]);
+    if (code != null && code >= 0 && code <= 2) {
+      if (code == 1) current.add(slug);
+      if (code == 2) current.removeAt(slugIndex);
       return _prefs.setStringList('$_scope.pinnedBoards', current);
     }
     if (pinned && !current.contains(slug)) {
@@ -983,9 +991,9 @@ class KanbanBoardPreferences {
     final toIndex = current.indexOf(target);
     final code = _kbCode(
       () => rust_kb.rkMovePinnedCode(
-        from: fromIndex,
-        to: toIndex,
-        len: current.length,
+        fromIndex: fromIndex,
+        toIndex: toIndex,
+        currentLen: current.length,
       ),
     );
     if (code != null && code >= 0) {
