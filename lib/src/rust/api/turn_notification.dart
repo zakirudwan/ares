@@ -267,3 +267,157 @@ PlatformInt64 tnApprovalChoiceCode({
   isApprove: isApprove,
   isReject: isReject,
 );
+
+int tn2InitPlan({
+  required bool initialized,
+  required bool initializing,
+  required bool parkedAutomotive,
+  required bool sinkOk,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2InitPlan(
+  initialized: initialized,
+  initializing: initializing,
+  parkedAutomotive: parkedAutomotive,
+  sinkOk: sinkOk,
+);
+
+int tn2PruneChannelsPlan({
+  required bool isCleaner,
+  required bool choiceChanged,
+  required bool suffixIsKeep,
+  required bool deleteOk,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2PruneChannelsPlan(
+  isCleaner: isCleaner,
+  choiceChanged: choiceChanged,
+  suffixIsKeep: suffixIsKeep,
+  deleteOk: deleteOk,
+);
+
+int tn2PermissionPlan({
+  required bool grantedKnown,
+  required bool granted,
+  required bool requestInFlight,
+  required bool parked,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2PermissionPlan(
+  grantedKnown: grantedKnown,
+  granted: granted,
+  requestInFlight: requestInFlight,
+  parked: parked,
+);
+
+int tn2RefreshAuthPlan({
+  required bool initialized,
+  required bool requestPresent,
+  required bool demandAfterSnapshot,
+  required bool refreshing,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2RefreshAuthPlan(
+  initialized: initialized,
+  requestPresent: requestPresent,
+  demandAfterSnapshot: demandAfterSnapshot,
+  refreshing: refreshing,
+);
+
+int tn2ShowGatePlan({
+  required bool throttled,
+  required bool enabled,
+  required bool parked,
+  required bool superseded,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2ShowGatePlan(
+  throttled: throttled,
+  enabled: enabled,
+  parked: parked,
+  superseded: superseded,
+);
+
+int tn2ConversationFallbackPlan({
+  required bool ownerPresent,
+  required bool ownerAccepted,
+  required bool throttled,
+  required bool superseded,
+  required bool repliesOff,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2ConversationFallbackPlan(
+  ownerPresent: ownerPresent,
+  ownerAccepted: ownerAccepted,
+  throttled: throttled,
+  superseded: superseded,
+  repliesOff: repliesOff,
+);
+
+int tn2PostPlan({
+  required bool initialized,
+  required bool initOk,
+  required bool showThrew,
+  required bool supersededAfter,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2PostPlan(
+  initialized: initialized,
+  initOk: initOk,
+  showThrew: showThrew,
+  supersededAfter: supersededAfter,
+);
+
+int tn2CancelPlan({
+  required bool parked,
+  required bool flightSameId,
+  required bool hasSink,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2CancelPlan(
+  parked: parked,
+  flightSameId: flightSameId,
+  hasSink: hasSink,
+);
+
+int tn2OngoingQueuePlan({
+  required bool queueBusy,
+  required PlatformInt64 orphanCount,
+  required bool persistOk,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2OngoingQueuePlan(
+  queueBusy: queueBusy,
+  orphanCount: orphanCount,
+  persistOk: persistOk,
+);
+
+int tn2AttemptLogPlan({
+  required PlatformInt64 attemptCount,
+  required PlatformInt64 cap,
+  required bool writeOk,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2AttemptLogPlan(
+  attemptCount: attemptCount,
+  cap: cap,
+  writeOk: writeOk,
+);
+
+int tn2ChannelPlan({
+  required PlatformInt64 kindCode,
+  required PlatformInt64 importanceCode,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2ChannelPlan(
+  kindCode: kindCode,
+  importanceCode: importanceCode,
+);
+
+int tn2LaunchResponsePlan({
+  required bool hasResponse,
+  required bool routeKnown,
+  required bool alreadyTaken,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2LaunchResponsePlan(
+  hasResponse: hasResponse,
+  routeKnown: routeKnown,
+  alreadyTaken: alreadyTaken,
+);
+
+int tn2CancelAllPlan({
+  required bool parked,
+  required PlatformInt64 ongoingCount,
+  required bool fenceOk,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2CancelAllPlan(
+  parked: parked,
+  ongoingCount: ongoingCount,
+  fenceOk: fenceOk,
+);
+
+int tn2ErrorClassPlan({
+  required bool isTimeout,
+  required bool isPlatform,
+  required bool isFormat,
+}) => RustLib.instance.api.crateApiTurnNotificationTn2ErrorClassPlan(
+  isTimeout: isTimeout,
+  isPlatform: isPlatform,
+  isFormat: isFormat,
+);

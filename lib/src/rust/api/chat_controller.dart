@@ -878,3 +878,281 @@ PlatformInt64 ccTextGateCode({
   textPresent: textPresent,
   trimNonempty: trimNonempty,
 );
+
+int cc2OpenPlan({
+  required bool hasStored,
+  required bool disposed,
+  required bool itemsEmpty,
+  required bool hasOlder,
+  required PlatformInt64 pageIdx,
+}) => RustLib.instance.api.crateApiChatControllerCc2OpenPlan(
+  hasStored: hasStored,
+  disposed: disposed,
+  itemsEmpty: itemsEmpty,
+  hasOlder: hasOlder,
+  pageIdx: pageIdx,
+);
+
+int cc2AttachEntryPlan({
+  required bool hasStored,
+  required bool disposed,
+  required bool attaching,
+  required bool hasCompleter,
+}) => RustLib.instance.api.crateApiChatControllerCc2AttachEntryPlan(
+  hasStored: hasStored,
+  disposed: disposed,
+  attaching: attaching,
+  hasCompleter: hasCompleter,
+);
+
+int cc2AttachAfterResumePlan({
+  required bool disposed,
+  required bool storedSame,
+  required bool authority,
+  required bool cursorNull,
+  required bool hasRuntime,
+  required bool running,
+  required bool wasRunning,
+}) => RustLib.instance.api.crateApiChatControllerCc2AttachAfterResumePlan(
+  disposed: disposed,
+  storedSame: storedSame,
+  authority: authority,
+  cursorNull: cursorNull,
+  hasRuntime: hasRuntime,
+  running: running,
+  wasRunning: wasRunning,
+);
+
+int cc2AttachFinallyPlan({
+  required bool completerDone,
+  required bool disposed,
+  required bool hasError,
+}) => RustLib.instance.api.crateApiChatControllerCc2AttachFinallyPlan(
+  completerDone: completerDone,
+  disposed: disposed,
+  hasError: hasError,
+);
+
+int cc2ReconcilePlan({
+  required bool disposed,
+  required bool authority,
+  required bool hasCursor,
+  required bool heldPresent,
+  required bool attaching,
+  required bool connected,
+  required bool foreground,
+}) => RustLib.instance.api.crateApiChatControllerCc2ReconcilePlan(
+  disposed: disposed,
+  authority: authority,
+  hasCursor: hasCursor,
+  heldPresent: heldPresent,
+  attaching: attaching,
+  connected: connected,
+  foreground: foreground,
+);
+
+int cc2FinishSettlePlan({
+  required bool failed,
+  required bool queueNonempty,
+  required bool goalPresent,
+  required bool disposed,
+}) => RustLib.instance.api.crateApiChatControllerCc2FinishSettlePlan(
+  failed: failed,
+  queueNonempty: queueNonempty,
+  goalPresent: goalPresent,
+  disposed: disposed,
+);
+
+int cc2DrainDispatchPlan({
+  required bool scheduled,
+  required bool paused,
+  required bool running,
+  required bool ownerCurrent,
+  required bool hasNext,
+  required bool nextIsEditing,
+}) => RustLib.instance.api.crateApiChatControllerCc2DrainDispatchPlan(
+  scheduled: scheduled,
+  paused: paused,
+  running: running,
+  ownerCurrent: ownerCurrent,
+  hasNext: hasNext,
+  nextIsEditing: nextIsEditing,
+);
+
+int cc2LocalEditPlan({
+  required bool disposed,
+  required bool ownerCurrent,
+  required bool sameKey,
+  required bool queueEmpty,
+  required bool paused,
+}) => RustLib.instance.api.crateApiChatControllerCc2LocalEditPlan(
+  disposed: disposed,
+  ownerCurrent: ownerCurrent,
+  sameKey: sameKey,
+  queueEmpty: queueEmpty,
+  paused: paused,
+);
+
+int cc2EditQueuePlan({
+  required bool ownerCurrent,
+  required bool textEmpty,
+  required bool hasDisplay,
+  required bool indexFound,
+  required bool keyExists,
+}) => RustLib.instance.api.crateApiChatControllerCc2EditQueuePlan(
+  ownerCurrent: ownerCurrent,
+  textEmpty: textEmpty,
+  hasDisplay: hasDisplay,
+  indexFound: indexFound,
+  keyExists: keyExists,
+);
+
+int cc2SendQueuedNowPlan({
+  required bool ownerCurrent,
+  required bool indexFound,
+  required bool isEditing,
+  required bool indexGt0,
+  required bool running,
+  required bool queueEmptyAfter,
+  required bool firstIsItem,
+}) => RustLib.instance.api.crateApiChatControllerCc2SendQueuedNowPlan(
+  ownerCurrent: ownerCurrent,
+  indexFound: indexFound,
+  isEditing: isEditing,
+  indexGt0: indexGt0,
+  running: running,
+  queueEmptyAfter: queueEmptyAfter,
+  firstIsItem: firstIsItem,
+);
+
+int cc2StopPlan({
+  required bool park,
+  required bool queueNonempty,
+  required bool hasRuntime,
+  required bool canonical,
+  required bool hasGeneration,
+}) => RustLib.instance.api.crateApiChatControllerCc2StopPlan(
+  park: park,
+  queueNonempty: queueNonempty,
+  hasRuntime: hasRuntime,
+  canonical: canonical,
+  hasGeneration: hasGeneration,
+);
+
+int cc2StopAndSendPlan({
+  required bool textEmpty,
+  required bool running,
+  required bool queueNonempty,
+}) => RustLib.instance.api.crateApiChatControllerCc2StopAndSendPlan(
+  textEmpty: textEmpty,
+  running: running,
+  queueNonempty: queueNonempty,
+);
+
+int cc2ServerRequestPlan({
+  required bool disposed,
+  required bool hasSessionId,
+  required bool isRuntime,
+  required bool isStored,
+  required bool phoneTool,
+  required bool sameRequestId,
+  required bool parsedNull,
+}) => RustLib.instance.api.crateApiChatControllerCc2ServerRequestPlan(
+  disposed: disposed,
+  hasSessionId: hasSessionId,
+  isRuntime: isRuntime,
+  isStored: isStored,
+  phoneTool: phoneTool,
+  sameRequestId: sameRequestId,
+  parsedNull: parsedNull,
+);
+
+int cc2ForgetRequestPlan({required bool hasRequest, required bool sameId}) =>
+    RustLib.instance.api.crateApiChatControllerCc2ForgetRequestPlan(
+      hasRequest: hasRequest,
+      sameId: sameId,
+    );
+
+int cc2EnsureSessionPlan({
+  required bool disposed,
+  required bool hasStored,
+  required bool hasRuntime,
+  required bool attaching,
+  required bool authority,
+  required bool createFailed,
+}) => RustLib.instance.api.crateApiChatControllerCc2EnsureSessionPlan(
+  disposed: disposed,
+  hasStored: hasStored,
+  hasRuntime: hasRuntime,
+  attaching: attaching,
+  authority: authority,
+  createFailed: createFailed,
+);
+
+int cc2DedicatedPlan({
+  required bool kindNull,
+  required bool isResume,
+  required bool hasMethod,
+  required bool disposed,
+  required bool cardSettled,
+}) => RustLib.instance.api.crateApiChatControllerCc2DedicatedPlan(
+  kindNull: kindNull,
+  isResume: isResume,
+  hasMethod: hasMethod,
+  disposed: disposed,
+  cardSettled: cardSettled,
+);
+
+int cc2AnswerPlan({
+  required bool disposed,
+  required bool hasRequest,
+  required bool expectedSame,
+  required bool alreadyAnswered,
+}) => RustLib.instance.api.crateApiChatControllerCc2AnswerPlan(
+  disposed: disposed,
+  hasRequest: hasRequest,
+  expectedSame: expectedSame,
+  alreadyAnswered: alreadyAnswered,
+);
+
+int cc2RetryRewindPlan({
+  required bool running,
+  required bool hasTarget,
+  required bool targetSaved,
+  required bool disposed,
+  required bool queueNonempty,
+}) => RustLib.instance.api.crateApiChatControllerCc2RetryRewindPlan(
+  running: running,
+  hasTarget: hasTarget,
+  targetSaved: targetSaved,
+  disposed: disposed,
+  queueNonempty: queueNonempty,
+);
+
+int cc2ModelSwitchPlan({
+  required bool disposed,
+  required bool running,
+  required bool needsConfirm,
+  required bool retainedPresent,
+  required bool clearConfirm,
+}) => RustLib.instance.api.crateApiChatControllerCc2ModelSwitchPlan(
+  disposed: disposed,
+  running: running,
+  needsConfirm: needsConfirm,
+  retainedPresent: retainedPresent,
+  clearConfirm: clearConfirm,
+);
+
+int cc2DisposePlan({
+  required bool disposed,
+  required bool attaching,
+  required bool hasCompleter,
+  required bool queueNonempty,
+  required bool hasRequest,
+}) => RustLib.instance.api.crateApiChatControllerCc2DisposePlan(
+  disposed: disposed,
+  attaching: attaching,
+  hasCompleter: hasCompleter,
+  queueNonempty: queueNonempty,
+  hasRequest: hasRequest,
+);

@@ -309,3 +309,65 @@ PlatformInt64 mpBackCode({
   scaffoldPresent: scaffoldPresent,
   drawerOpen: drawerOpen,
 );
+
+int mp2OpenRequestPlan({
+  required bool hasRequest,
+  required bool scopeSame,
+  required bool chatBound,
+  required bool parkedActive,
+}) => RustLib.instance.api.crateApiMainPageMp2OpenRequestPlan(
+  hasRequest: hasRequest,
+  scopeSame: scopeSame,
+  chatBound: chatBound,
+  parkedActive: parkedActive,
+);
+
+int mp2ExternalActionPlan({
+  required bool hasAction,
+  required bool chatReady,
+  required bool disposed,
+}) => RustLib.instance.api.crateApiMainPageMp2ExternalActionPlan(
+  hasAction: hasAction,
+  chatReady: chatReady,
+  disposed: disposed,
+);
+
+int mp2NotifyRequestPlan({
+  required bool stillNeeded,
+  required bool identicalScope,
+  required bool postedPresent,
+}) => RustLib.instance.api.crateApiMainPageMp2NotifyRequestPlan(
+  stillNeeded: stillNeeded,
+  identicalScope: identicalScope,
+  postedPresent: postedPresent,
+);
+
+int mp2TurnActivityPlan({
+  required bool running,
+  required bool backgrounded,
+  required bool hasRequest,
+}) => RustLib.instance.api.crateApiMainPageMp2TurnActivityPlan(
+  running: running,
+  backgrounded: backgrounded,
+  hasRequest: hasRequest,
+);
+
+int mp2BackPlan({
+  required bool didPop,
+  required bool sidebarOpen,
+  required bool hasChat,
+}) => RustLib.instance.api.crateApiMainPageMp2BackPlan(
+  didPop: didPop,
+  sidebarOpen: sidebarOpen,
+  hasChat: hasChat,
+);
+
+int mp2DestinationPlan({
+  required bool sameDestination,
+  required bool hasSettingsCategory,
+  required bool chatReady,
+}) => RustLib.instance.api.crateApiMainPageMp2DestinationPlan(
+  sameDestination: sameDestination,
+  hasSettingsCategory: hasSettingsCategory,
+  chatReady: chatReady,
+);

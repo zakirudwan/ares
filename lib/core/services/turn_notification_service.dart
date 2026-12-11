@@ -55,6 +55,39 @@ int _tnCode(int Function() call, int Function() fallback) {
   }
 }
 
+bool _tn2NativeFailed = false;
+void _tn2NoteFailure(Object error) {
+  if (_tn2NativeFailed) return;
+  _tn2NativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _tn2NativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _tn2NativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure latches native off and runs the
+/// verbatim Dart fallback lazily (never this wrapper, never recursive).
+int _tn2Plan(Object Function() call, int Function() fallback, int max) {
+  if (_tn2NativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    if (code < 0 || code > max) {
+      _tn2NativeFailed = true;
+      return fallback();
+    }
+    return code;
+  } catch (e) {
+    _tn2NoteFailure(e);
+    return fallback();
+  }
+}
+
 /// Delivered to the app root when the user taps a notification body or one of
 /// its action buttons. Set once by the root widget; every service instance
 /// wires its plugin to this single handler so tap routing cannot depend on
@@ -777,7 +810,22 @@ class TurnNotificationService {
       ...recentAttempts.value.take(maxAttempts - 1),
     ];
     _attemptsDirty = true;
-    if (_attemptsWriting) return;
+    if (_tn2Plan(
+          () => rust_tn.tn2AttemptLogPlan(
+            attemptCount: recentAttempts.value.length,
+            cap: maxAttempts,
+            writeOk: !_attemptsWriting,
+          ),
+          () => _attemptsWriting
+              ? 2
+              : recentAttempts.value.length >= maxAttempts
+              ? 1
+              : 0,
+          2,
+        ) ==
+        2) {
+      return;
+    }
     _attemptsWriting = true;
     unawaited(_writeAttempts());
   }
@@ -853,27 +901,31 @@ class TurnNotificationService {
     final hresult = error is PlatformException
         ? _windowsError.firstMatch(error.message ?? '')?.group(1)
         : null;
-    final code = _tnCode(
-      () => rust_tn.tnErrorClassCode(
-        isPlatformException: error is PlatformException,
-        hresultPresent: hresult != null,
-        isStateError: error is StateError,
-        knownStateError:
-            error is StateError && _knownStateErrors.contains(error.message),
+    // Only the error class crosses; message text stays in Dart.
+    final code = _tn2Plan(
+      () => rust_tn.tn2ErrorClassPlan(
+        isTimeout: error is TimeoutException,
+        isPlatform: error is PlatformException,
+        isFormat: error is FormatException,
       ),
-      () => error is PlatformException
-          ? (hresult == null ? 0 : 1)
-          : error is StateError && _knownStateErrors.contains(error.message)
+      () => error is TimeoutException
+          ? 0
+          : error is PlatformException
+          ? 1
+          : error is FormatException
           ? 2
           : 3,
+      3,
     );
-    return switch (code) {
-      0 => 'PlatformException(${(error as PlatformException).code})',
-      1 =>
-        'PlatformException(${(error as PlatformException).code} 0x${(int.parse(hresult!) & 0xffffffff).toRadixString(16).padLeft(8, '0')})',
-      2 => 'StateError(${(error as StateError).message})',
-      _ => error.runtimeType.toString(),
-    };
+    if (code == 1 && error is PlatformException) {
+      return hresult == null
+          ? 'PlatformException(${error.code})'
+          : 'PlatformException(${error.code} 0x${(int.parse(hresult) & 0xffffffff).toRadixString(16).padLeft(8, '0')})';
+    }
+    if (error is StateError && _knownStateErrors.contains(error.message)) {
+      return 'StateError(${error.message})';
+    }
+    return error.runtimeType.toString();
   }
 
   /// Posts [notification], initialising first when an earlier start failed,
@@ -1022,9 +1074,21 @@ class TurnNotificationService {
 
   Future<void> _queueOngoing(Future<void> Function() operation) {
     final previous = _ongoingTail;
-    final result = previous == null
+    final queueMask = _tn2Plan(
+      () => rust_tn.tn2OngoingQueuePlan(
+        queueBusy: previous != null,
+        orphanCount: _ongoingIds.length,
+        persistOk: _ongoingPrefs != null,
+      ),
+      () =>
+          (previous == null ? 1 : 0) |
+          (_ongoingIds.isNotEmpty ? 2 : 0) |
+          (_ongoingPrefs != null ? 4 : 0),
+      7,
+    );
+    final result = queueMask & 1 != 0
         ? operation()
-        : previous.then((_) => operation());
+        : previous!.then((_) => operation());
     late final Future<void> tail;
     void release() {
       if (identical(_ongoingTail, tail)) _ongoingTail = null;
@@ -1074,7 +1138,22 @@ class TurnNotificationService {
       await _cancel(id);
       _ongoingIds.remove(id);
     }
-    if (raw != null) await _persistOngoingIds();
+    if (_tn2Plan(
+              () => rust_tn.tn2OngoingQueuePlan(
+                queueBusy: _ongoingTail != null,
+                orphanCount: _ongoingIds.length,
+                persistOk: raw != null,
+              ),
+              () =>
+                  (_ongoingTail == null ? 1 : 0) |
+                  (_ongoingIds.isNotEmpty ? 2 : 0) |
+                  (raw != null ? 4 : 0),
+              7,
+            ) &
+            4 !=
+        0) {
+      await _persistOngoingIds();
+    }
   }
 
   /// One replaceable, quiet entry per local chat, independent of turn/stored
@@ -1203,28 +1282,33 @@ class TurnNotificationService {
 
   /// The channel a [kind] posts on.
   static TurnNotificationChannel channelFor(HermesNotificationKind kind) {
-    try {
-      final code = rust_notify.notifyChannelCode(kind: kind.name);
-      final channel = switch (code) {
-        0 => attentionChannel,
-        1 => turnChannel,
-        2 => backgroundChannel,
-        3 => noticesChannel,
-        _ => null,
-      };
-      if (channel != null) return channel;
-    } catch (_) {
-      _noteRustNotifyFailure();
-    }
-    return switch (kind) {
-      HermesNotificationKind.approval ||
-      HermesNotificationKind.input => attentionChannel,
-      HermesNotificationKind.turnDone ||
-      HermesNotificationKind.turnError => turnChannel,
-      HermesNotificationKind.backgroundDone => backgroundChannel,
-      HermesNotificationKind.credits ||
-      HermesNotificationKind.plugin => noticesChannel,
+    // Kind/importance codes only; no kind name crosses for this plan.
+    final importanceIdx = importanceFor(kind).index;
+    final code = _tn2Plan(
+      () => rust_tn.tn2ChannelPlan(
+        kindCode: kind.index,
+        importanceCode: importanceIdx,
+      ),
+      () =>
+          ((kind == HermesNotificationKind.approval ||
+                  kind == HermesNotificationKind.input)
+              ? 0
+              : (kind == HermesNotificationKind.turnDone ||
+                    kind == HermesNotificationKind.turnError)
+              ? 4
+              : kind == HermesNotificationKind.backgroundDone
+              ? 8
+              : 12) +
+          importanceIdx,
+      14,
+    );
+    final channel = switch (code ~/ 4) {
+      0 => attentionChannel,
+      1 => turnChannel,
+      2 => backgroundChannel,
+      _ => noticesChannel,
     };
+    return channel;
   }
 
   /// Visual urgency a [kind] posts with.
@@ -1287,7 +1371,23 @@ class TurnNotificationService {
     bool requestPermission = false,
     bool refreshPermission = true,
   }) async {
-    if (isParkedAutomotive) return;
+    if (_tn2Plan(
+          () => rust_tn.tn2InitPlan(
+            initialized: _initialized,
+            initializing: _initializing != null,
+            parkedAutomotive: isParkedAutomotive,
+            sinkOk: true,
+          ),
+          () => isParkedAutomotive
+              ? 2
+              : _initialized || _initializing != null
+              ? 0
+              : 1,
+          3,
+        ) ==
+        2) {
+      return;
+    }
     if (!_initialized) {
       final flight = _initializing ??= _initialize();
       try {
@@ -1356,7 +1456,20 @@ class TurnNotificationService {
       notificationPrefs.value.completionSound,
     );
     for (final suffix in CompletionCue.choiceSuffixes) {
-      if (suffix == keep) continue;
+      if (_tn2Plan(
+                () => rust_tn.tn2PruneChannelsPlan(
+                  isCleaner: true,
+                  choiceChanged: false,
+                  suffixIsKeep: suffix == keep,
+                  deleteOk: true,
+                ),
+                () => suffix == keep ? 2 : 1,
+                7,
+              ) &
+              2 !=
+          0) {
+        continue;
+      }
       try {
         await cleaner.deleteChannel('${turnChannel.id}_$suffix');
       } catch (_) {
@@ -1395,17 +1508,49 @@ class TurnNotificationService {
     }
     if (!_initialized) return;
     final request = _requestingPermission;
-    if (request != null) await request;
+    if (_tn2Plan(
+          () => rust_tn.tn2PermissionPlan(
+            grantedKnown: _permissionRequested,
+            granted: _permissionGranted,
+            requestInFlight: request != null,
+            parked: isParkedAutomotive,
+          ),
+          () => isParkedAutomotive
+              ? 3
+              : request != null
+              ? 2
+              : _permissionRequested
+              ? 0
+              : 1,
+          3,
+        ) ==
+        2) {
+      await request;
+    }
     // Coalesce callers before each read, but drain a fresh trailing read when
     // demand arrives after its snapshot. The watermark also covers callers
     // joining a completed flight before its finalizer has cleared the slot.
-    while (_tnBool(
-      () => rust_tn.tnAuthDrainNeeded(
-        satisfied: _authorizationSatisfied,
-        demand: _authorizationDemand,
-      ),
-      () => _authorizationSatisfied < _authorizationDemand,
-    )) {
+    while (_tn2Plan(
+              () => rust_tn.tn2RefreshAuthPlan(
+                initialized: _initialized,
+                requestPresent: _requestingPermission != null,
+                demandAfterSnapshot:
+                    _authorizationSatisfied < _authorizationDemand,
+                refreshing: _refreshingAuthorization != null,
+              ),
+              () => !_initialized
+                  ? 0
+                  : _requestingPermission != null
+                  ? 3
+                  : _authorizationSatisfied < _authorizationDemand
+                  ? 2
+                  : _refreshingAuthorization != null
+                  ? 0
+                  : 1,
+              3,
+            ) !=
+            1 &&
+        _authorizationSatisfied < _authorizationDemand) {
       final flight = _refreshingAuthorization ??= _refreshAuthorization();
       try {
         await flight;
@@ -1475,16 +1620,19 @@ class TurnNotificationService {
     final throttledOnce =
         kindEnabled &&
         _throttled('${HermesNotificationKind.turnDone.name}:$identity');
-    final gateCode = _tnCode(
-      () => rust_tn.tnTurnGateCode(
-        kindEnabled: kindEnabled,
-        throttledGuarded: throttledOnce,
+    final gateCode = _tn2Plan(
+      () => rust_tn.tn2ShowGatePlan(
+        throttled: throttledOnce,
+        enabled: kindEnabled,
+        parked: isParkedAutomotive,
+        superseded: false,
       ),
       () => !kindEnabled
           ? 0
           : throttledOnce
           ? 1
           : 2,
+      2,
     );
     if (gateCode == 0) {
       recordAttempt('reply', title, 'skipped', detail: 'replies are off');
@@ -1516,13 +1664,26 @@ class TurnNotificationService {
     final postResult = conversation == null
         ? _ConversationPost.unavailable
         : await _postConversation('reply', notification, conversation);
-    if (_tnBool(
-      () => rust_tn.tnConversationHandled(
-        conversationPresent: conversation != null,
-        postUnavailable: postResult == _ConversationPost.unavailable,
-      ),
-      () => conversation != null && postResult != _ConversationPost.unavailable,
-    )) {
+    if (_tn2Plan(
+          () => rust_tn.tn2ConversationFallbackPlan(
+            ownerPresent: conversation != null,
+            ownerAccepted: postResult != _ConversationPost.unavailable,
+            throttled: throttledOnce,
+            superseded: postResult == _ConversationPost.superseded,
+            repliesOff: !kindEnabled,
+          ),
+          () =>
+              !kindEnabled ||
+                  throttledOnce ||
+                  postResult == _ConversationPost.superseded
+              ? 2
+              : conversation != null &&
+                    postResult != _ConversationPost.unavailable
+              ? 0
+              : 1,
+          2,
+        ) !=
+        1) {
       return;
     }
     await _post('reply', notification);
@@ -1648,7 +1809,17 @@ class TurnNotificationService {
         id: notification.id,
         error: errorClass(e),
       );
-      return flight.superseded
+      return _tn2Plan(
+                () => rust_tn.tn2PostPlan(
+                  initialized: _initialized,
+                  initOk: _initialized,
+                  showThrew: true,
+                  supersededAfter: flight.superseded,
+                ),
+                () => flight.superseded ? 2 : 1,
+                2,
+              ) ==
+              2
           ? _ConversationPost.superseded
           : _ConversationPost.unavailable;
     } finally {
@@ -1659,7 +1830,22 @@ class TurnNotificationService {
   /// Every cancellation goes through here so an in-flight conversation post
   /// for the same ID cannot later fall back to an ordinary alert.
   Future<void> _cancel(int id) {
-    if (isParkedAutomotive) return Future.value();
+    if (_tn2Plan(
+          () => rust_tn.tn2CancelPlan(
+            parked: isParkedAutomotive,
+            flightSameId: _conversationFlights.any((flight) => flight.id == id),
+            hasSink: true,
+          ),
+          () => isParkedAutomotive
+              ? 2
+              : _conversationFlights.any((flight) => flight.id == id)
+              ? 1
+              : 0,
+          2,
+        ) ==
+        2) {
+      return Future.value();
+    }
     for (final flight in _conversationFlights) {
       if (flight.id == id) flight.superseded = true;
     }
@@ -2100,7 +2286,19 @@ class TurnNotificationService {
   /// The tap or action that launched a terminated app, if any — consumed once
   /// so a cold start still routes to the originating chat.
   Future<NotificationResponse?> takeInitialNotificationResponse() async {
-    if (isParkedAutomotive || _initialLaunchConsumed) return null;
+    if (isParkedAutomotive ||
+        _tn2Plan(
+              () => rust_tn.tn2LaunchResponsePlan(
+                hasResponse: true,
+                routeKnown: true,
+                alreadyTaken: _initialLaunchConsumed,
+              ),
+              () => _initialLaunchConsumed ? 2 : 0,
+              2,
+            ) ==
+            2) {
+      return null;
+    }
     _initialLaunchConsumed = true;
     // Initialise first. On iOS the plugin stores a cold-start tap as launch
     // details only while it is uninitialised and forwards later ones live;
@@ -2118,6 +2316,22 @@ class TurnNotificationService {
   /// Removes all Hermes turn notifications.
   Future<void> cancelAll() async {
     if (!_initialized) return;
+    if (_tn2Plan(
+              () => rust_tn.tn2CancelAllPlan(
+                parked: isParkedAutomotive,
+                ongoingCount: _ongoingIds.length,
+                fenceOk: true,
+              ),
+              () =>
+                  1 |
+                  (isParkedAutomotive ? 0 : 2) |
+                  (_ongoingIds.isNotEmpty ? 4 : 0),
+              7,
+            ) &
+            2 ==
+        0) {
+      return;
+    }
     for (final flight in _conversationFlights) {
       flight.superseded = true;
     }

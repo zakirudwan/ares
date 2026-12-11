@@ -728,3 +728,275 @@ mod tests {
         }
     }
 }
+
+// GTC2 lifecycle plans: flag/count/code only across the bridge;
+// text, ids, tokens, paths and doubles stay in Dart. -1 = decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_open_plan(
+    identity_bounded: bool,
+    registered: bool,
+    identical_existing: bool,
+    closed: bool,
+) -> i32 {
+    if !identity_bounded {
+        0
+    } else if closed {
+        3
+    } else if registered && identical_existing {
+        1
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_open_error_plan(
+    poisoned_unpersisted: bool,
+    close_ok: bool,
+    registered_same: bool,
+) -> i32 {
+    let _ = registered_same;
+    if poisoned_unpersisted {
+        2
+    } else if close_ok {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_submit_admission_plan(
+    revoked_before: bool,
+    revoked_after_open: bool,
+    closed: bool,
+) -> i32 {
+    if revoked_before || revoked_after_open {
+        1
+    } else if closed {
+        2
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_registry_close_plan(found: bool, identical_registered: bool, close_threw: bool) -> i32 {
+    (if found { 1 } else { 0 })
+        | (if found && identical_registered { 2 } else { 0 })
+        | (if close_threw { 4 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_close_all_plan(
+    closed_already: bool,
+    coordinator_count: i64,
+    first_error_present: bool,
+) -> i32 {
+    if coordinator_count < 0 {
+        -1
+    } else if closed_already {
+        0
+    } else if first_error_present {
+        2
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_lease_socket_plan(reused_transport: bool, closed: bool, connected: bool) -> i32 {
+    let _ = connected;
+    if reused_transport {
+        1
+    } else if closed {
+        2
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_require_open_plan(closed: bool, generation_same: bool, poisoned: bool) -> i32 {
+    if poisoned {
+        2
+    } else if closed || !generation_same {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_ensure_open_plan(
+    has_client: bool,
+    identical_client: bool,
+    connected: bool,
+    closed: bool,
+) -> i32 {
+    if closed {
+        3
+    } else if has_client && identical_client && connected {
+        0
+    } else if has_client && connected {
+        2
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_transport_lost_plan(source_identical: bool, has_pending: bool, closed: bool) -> i32 {
+    let _ = closed;
+    (if source_identical { 1 } else { 0 })
+        | (if source_identical && has_pending {
+            2
+        } else {
+            0
+        })
+        | (if source_identical { 4 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_settle_plan(
+    done: bool,
+    has_listener: bool,
+    already_settled: bool,
+    persisted: bool,
+) -> i32 {
+    (if done && !already_settled { 1 } else { 0 })
+        | (if done && has_listener && !already_settled {
+            2
+        } else {
+            0
+        })
+        | (if already_settled && persisted { 4 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_discard_plan(submitted: bool, persisted: bool, poisoned: bool) -> i32 {
+    if poisoned {
+        2
+    } else if !submitted {
+        1
+    } else if !persisted {
+        2
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_remember_plan(known: bool, retention_full: bool, settled: bool) -> i32 {
+    let _ = known;
+    if retention_full && settled {
+        1
+    } else if retention_full {
+        2
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_attachment_plan(duplicate: bool, consumed: bool, staged_count: i64) -> i32 {
+    if staged_count < 0 {
+        -1
+    } else if duplicate && consumed {
+        3
+    } else if consumed {
+        2
+    } else if duplicate {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_interrupt_plan(found: bool, settled: bool, closed: bool) -> i32 {
+    if !found {
+        2
+    } else if settled {
+        1
+    } else if closed {
+        2
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_recover_plan(has_pending: bool, closed: bool, client_connected: bool) -> i32 {
+    if closed {
+        2
+    } else if has_pending || client_connected {
+        0
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn gtc2_listener_plan(registered: bool, same_token: bool, closed: bool) -> i32 {
+    if registered && same_token {
+        1
+    } else if closed {
+        3
+    } else if registered {
+        2
+    } else {
+        0
+    }
+}
+#[cfg(test)]
+mod gtc2_batch_tests {
+    use super::*;
+    #[test]
+    fn gtc2_plans_match_spec() {
+        assert_eq!(gtc2_open_plan(false, false, false, false), 0);
+        assert_eq!(gtc2_open_plan(true, true, true, false), 1);
+        assert_eq!(gtc2_open_plan(true, false, false, false), 2);
+        assert_eq!(gtc2_open_plan(true, true, true, true), 3);
+        assert_eq!(gtc2_open_error_plan(false, false, true), 0);
+        assert_eq!(gtc2_open_error_plan(false, true, true), 1);
+        assert_eq!(gtc2_open_error_plan(true, true, true), 2);
+        assert_eq!(gtc2_submit_admission_plan(false, false, false), 0);
+        assert_eq!(gtc2_submit_admission_plan(true, false, false), 1);
+        assert_eq!(gtc2_submit_admission_plan(false, true, false), 1);
+        assert_eq!(gtc2_submit_admission_plan(false, false, true), 2);
+        assert_eq!(gtc2_registry_close_plan(true, true, false), 3);
+        assert_eq!(gtc2_registry_close_plan(true, false, true), 5);
+        assert_eq!(gtc2_registry_close_plan(false, false, false), 0);
+        assert_eq!(gtc2_close_all_plan(true, 2, false), 0);
+        assert_eq!(gtc2_close_all_plan(false, 2, false), 1);
+        assert_eq!(gtc2_close_all_plan(false, 2, true), 2);
+        assert_eq!(gtc2_close_all_plan(false, -1, false), -1);
+        assert_eq!(gtc2_lease_socket_plan(false, false, false), 0);
+        assert_eq!(gtc2_lease_socket_plan(true, false, true), 1);
+        assert_eq!(gtc2_lease_socket_plan(false, true, false), 2);
+        assert_eq!(gtc2_require_open_plan(false, true, false), 0);
+        assert_eq!(gtc2_require_open_plan(true, true, false), 1);
+        assert_eq!(gtc2_require_open_plan(false, false, false), 1);
+        assert_eq!(gtc2_require_open_plan(false, true, true), 2);
+        assert_eq!(gtc2_ensure_open_plan(true, true, true, false), 0);
+        assert_eq!(gtc2_ensure_open_plan(false, false, false, false), 1);
+        assert_eq!(gtc2_ensure_open_plan(true, false, true, false), 2);
+        assert_eq!(gtc2_ensure_open_plan(true, true, true, true), 3);
+        assert_eq!(gtc2_transport_lost_plan(true, true, false), 7);
+        assert_eq!(gtc2_transport_lost_plan(true, false, false), 5);
+        assert_eq!(gtc2_transport_lost_plan(false, true, false), 0);
+        assert_eq!(gtc2_settle_plan(true, true, false, true), 3);
+        assert_eq!(gtc2_settle_plan(true, false, false, true), 1);
+        assert_eq!(gtc2_settle_plan(true, true, true, true), 4);
+        assert_eq!(gtc2_settle_plan(false, true, false, true), 0);
+        assert_eq!(gtc2_discard_plan(true, true, false), 0);
+        assert_eq!(gtc2_discard_plan(false, false, false), 1);
+        assert_eq!(gtc2_discard_plan(true, false, false), 2);
+        assert_eq!(gtc2_discard_plan(false, false, true), 2);
+        assert_eq!(gtc2_remember_plan(false, false, false), 0);
+        assert_eq!(gtc2_remember_plan(true, true, true), 1);
+        assert_eq!(gtc2_remember_plan(false, true, false), 2);
+        assert_eq!(gtc2_attachment_plan(false, false, 0), 0);
+        assert_eq!(gtc2_attachment_plan(true, false, 1), 1);
+        assert_eq!(gtc2_attachment_plan(false, true, 1), 2);
+        assert_eq!(gtc2_attachment_plan(true, true, 1), 3);
+        assert_eq!(gtc2_attachment_plan(false, false, -1), -1);
+        assert_eq!(gtc2_interrupt_plan(true, false, false), 0);
+        assert_eq!(gtc2_interrupt_plan(true, true, false), 1);
+        assert_eq!(gtc2_interrupt_plan(false, false, false), 2);
+        assert_eq!(gtc2_interrupt_plan(true, false, true), 2);
+        assert_eq!(gtc2_recover_plan(true, false, false), 0);
+        assert_eq!(gtc2_recover_plan(false, false, false), 1);
+        assert_eq!(gtc2_recover_plan(true, true, true), 2);
+        assert_eq!(gtc2_listener_plan(false, false, false), 0);
+        assert_eq!(gtc2_listener_plan(true, true, false), 1);
+        assert_eq!(gtc2_listener_plan(true, false, false), 2);
+        assert_eq!(gtc2_listener_plan(false, false, true), 3);
+    }
+}

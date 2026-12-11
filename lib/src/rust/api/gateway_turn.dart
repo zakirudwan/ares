@@ -548,3 +548,169 @@ int gtPersistNotifyPlan({
   durablePresent: durablePresent,
   observerPresent: observerPresent,
 );
+
+int gtc2OpenPlan({
+  required bool identityBounded,
+  required bool registered,
+  required bool identicalExisting,
+  required bool closed,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2OpenPlan(
+  identityBounded: identityBounded,
+  registered: registered,
+  identicalExisting: identicalExisting,
+  closed: closed,
+);
+
+int gtc2OpenErrorPlan({
+  required bool poisonedUnpersisted,
+  required bool closeOk,
+  required bool registeredSame,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2OpenErrorPlan(
+  poisonedUnpersisted: poisonedUnpersisted,
+  closeOk: closeOk,
+  registeredSame: registeredSame,
+);
+
+int gtc2SubmitAdmissionPlan({
+  required bool revokedBefore,
+  required bool revokedAfterOpen,
+  required bool closed,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2SubmitAdmissionPlan(
+  revokedBefore: revokedBefore,
+  revokedAfterOpen: revokedAfterOpen,
+  closed: closed,
+);
+
+int gtc2RegistryClosePlan({
+  required bool found,
+  required bool identicalRegistered,
+  required bool closeThrew,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2RegistryClosePlan(
+  found: found,
+  identicalRegistered: identicalRegistered,
+  closeThrew: closeThrew,
+);
+
+int gtc2CloseAllPlan({
+  required bool closedAlready,
+  required PlatformInt64 coordinatorCount,
+  required bool firstErrorPresent,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2CloseAllPlan(
+  closedAlready: closedAlready,
+  coordinatorCount: coordinatorCount,
+  firstErrorPresent: firstErrorPresent,
+);
+
+int gtc2LeaseSocketPlan({
+  required bool reusedTransport,
+  required bool closed,
+  required bool connected,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2LeaseSocketPlan(
+  reusedTransport: reusedTransport,
+  closed: closed,
+  connected: connected,
+);
+
+int gtc2RequireOpenPlan({
+  required bool closed,
+  required bool generationSame,
+  required bool poisoned,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2RequireOpenPlan(
+  closed: closed,
+  generationSame: generationSame,
+  poisoned: poisoned,
+);
+
+int gtc2EnsureOpenPlan({
+  required bool hasClient,
+  required bool identicalClient,
+  required bool connected,
+  required bool closed,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2EnsureOpenPlan(
+  hasClient: hasClient,
+  identicalClient: identicalClient,
+  connected: connected,
+  closed: closed,
+);
+
+int gtc2TransportLostPlan({
+  required bool sourceIdentical,
+  required bool hasPending,
+  required bool closed,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2TransportLostPlan(
+  sourceIdentical: sourceIdentical,
+  hasPending: hasPending,
+  closed: closed,
+);
+
+int gtc2SettlePlan({
+  required bool done,
+  required bool hasListener,
+  required bool alreadySettled,
+  required bool persisted,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2SettlePlan(
+  done: done,
+  hasListener: hasListener,
+  alreadySettled: alreadySettled,
+  persisted: persisted,
+);
+
+int gtc2DiscardPlan({
+  required bool submitted,
+  required bool persisted,
+  required bool poisoned,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2DiscardPlan(
+  submitted: submitted,
+  persisted: persisted,
+  poisoned: poisoned,
+);
+
+int gtc2RememberPlan({
+  required bool known,
+  required bool retentionFull,
+  required bool settled,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2RememberPlan(
+  known: known,
+  retentionFull: retentionFull,
+  settled: settled,
+);
+
+int gtc2AttachmentPlan({
+  required bool duplicate,
+  required bool consumed,
+  required PlatformInt64 stagedCount,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2AttachmentPlan(
+  duplicate: duplicate,
+  consumed: consumed,
+  stagedCount: stagedCount,
+);
+
+int gtc2InterruptPlan({
+  required bool found,
+  required bool settled,
+  required bool closed,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2InterruptPlan(
+  found: found,
+  settled: settled,
+  closed: closed,
+);
+
+int gtc2RecoverPlan({
+  required bool hasPending,
+  required bool closed,
+  required bool clientConnected,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2RecoverPlan(
+  hasPending: hasPending,
+  closed: closed,
+  clientConnected: clientConnected,
+);
+
+int gtc2ListenerPlan({
+  required bool registered,
+  required bool sameToken,
+  required bool closed,
+}) => RustLib.instance.api.crateApiGatewayTurnGtc2ListenerPlan(
+  registered: registered,
+  sameToken: sameToken,
+  closed: closed,
+);

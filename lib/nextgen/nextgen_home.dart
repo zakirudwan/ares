@@ -68,6 +68,39 @@ int _nhCode(int Function() call, int Function() fallback) {
   }
 }
 
+bool _nh2NativeFailed = false;
+void _nh2NoteFailure(Object error) {
+  if (_nh2NativeFailed) return;
+  _nh2NativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _nh2NativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _nh2NativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure latches native off and runs the
+/// verbatim Dart fallback lazily (never this wrapper, never recursive).
+int _nh2Plan(Object Function() call, int Function() fallback, int max) {
+  if (_nh2NativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    if (code < 0 || code > max) {
+      _nh2NativeFailed = true;
+      return fallback();
+    }
+    return code;
+  } catch (e) {
+    _nh2NoteFailure(e);
+    return fallback();
+  }
+}
+
 void _noteRustNhFailure() {
   if (!_rustNhInitStarted) {
     _rustNhInitStarted = true;
@@ -280,6 +313,19 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
       ),
       () => wasForeground == _foreground ? 0 : (_foreground ? 2 : 1),
     );
+    final lifecycleMask = _nh2Plan(
+      () => rust_nh.nh2LifecyclePlan(
+        resumed: _foreground,
+        paused: !_foreground,
+        hasGateway: _gateway != null,
+        parkedCount: _retained.length,
+      ),
+      () =>
+          (_foreground ? 1 : 0) |
+          (_foreground && _gateway != null ? 2 : 0) |
+          (_foreground ? 4 : 0),
+      7,
+    );
     if (lifecycleCode != 0) {
       _lifecycleTurn++;
     }
@@ -287,7 +333,7 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
       for (final entry in _retained.values.toList()) {
         unawaited(_notifyParkedOpenRequestsOnBackground(entry));
       }
-    } else if (lifecycleCode == 2) {
+    } else if (lifecycleCode == 2 && lifecycleMask & 1 != 0) {
       for (final entry in _retained.values.toList()) {
         _cancelParkedNotifications(entry.gateway);
       }
@@ -928,7 +974,20 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
             supportsServerProfileSwitching(saved) &&
             _sameServerAccessIgnoringProfile(gw.connection, saved),
       );
-      if (!valid) staleKeys.add(entry.key);
+      if (_nh2Plan(
+                () => rust_nh.nh2RetainedPrunePlan(
+                  valid: valid,
+                  settled: entry.value.settled,
+                  hasOpenWork: gw.hasOpenWork,
+                  overflowCount: 0,
+                ),
+                () => (valid ? 0 : 1) | (gw.hasOpenWork ? 4 : 0),
+                7,
+              ) &
+              1 !=
+          0) {
+        staleKeys.add(entry.key);
+      }
     }
     for (final key in staleKeys) {
       _retained.remove(key)?.dispose();
@@ -1103,7 +1162,23 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
       }),
     );
     if (!posted) return;
-    if (!stillNeeded()) {
+    // stillNeeded is evaluated exactly once after the show await.
+    final needed = stillNeeded();
+    if (_nh2Plan(
+          () => rust_nh.nh2ParkedRequestPlan(
+            hasOpenWork: gw.hasOpenWork,
+            awaitsAnswer: gw.awaitsAnswer(raw.id),
+            postedPresent: true,
+            stillNeeded: needed,
+          ),
+          () => needed && gw.awaitsAnswer(raw.id)
+              ? 0
+              : !needed
+              ? 1
+              : 2,
+          2,
+        ) ==
+        1) {
       await TurnNotificationService.shared.cancelKind(
         kind: kind,
         eventId: raw.id,
@@ -1333,7 +1408,22 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
     final generation = ++_reloadGeneration;
     try {
       final list = await _manager.loadConnectionsWithSecrets();
-      if (!mounted || generation != _reloadGeneration) return;
+      if (_nh2Plan(
+                () => rust_nh.nh2ReloadPlan(
+                  mounted: mounted,
+                  generationSame: generation == _reloadGeneration,
+                  hasPendingTarget: false,
+                  tailnetEnabled: false,
+                  tailnetStarted: false,
+                ),
+                () => !mounted || generation != _reloadGeneration ? 0 : 4,
+                4,
+              ) ==
+              0 ||
+          !mounted ||
+          generation != _reloadGeneration) {
+        return;
+      }
       _pruneInvalidRetained(list);
       // A notification's connection (and immutable origin profile) is an
       // explicit choice. Always evaluate it: _pendingTarget also clears stale
@@ -1372,7 +1462,28 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
         final started = await _startTailnet(pick, generation);
         if (!started) return;
       }
-      if (!mounted || generation != _reloadGeneration) return;
+      if (_nh2Plan(
+                () => rust_nh.nh2ReloadPlan(
+                  mounted: mounted,
+                  generationSame: generation == _reloadGeneration,
+                  hasPendingTarget: pending != null,
+                  tailnetEnabled: pick?.tailnetEnabled ?? false,
+                  tailnetStarted: pick?.tailnetEnabled ?? false,
+                ),
+                () => !mounted
+                    ? 0
+                    : generation != _reloadGeneration
+                    ? 3
+                    : pending != null
+                    ? 1
+                    : 4,
+                4,
+              ) <=
+              0 ||
+          !mounted ||
+          generation != _reloadGeneration) {
+        return;
+      }
       // Launching on the primary is routing, not a last-used choice. Keep that
       // true across later reloads of the same automatically chosen gateway.
       final automatic = _nhBool(
@@ -1393,7 +1504,16 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
       // A connection request that arrived before the list loaded.
       if (nextGenConnectionRequest.value != null) _onConnectionRequest();
     } catch (e) {
-      if (mounted && generation == _reloadGeneration) {
+      if (_nh2Plan(
+            () => rust_nh.nh2ReloadErrorPlan(
+              mounted: mounted,
+              generationSame: generation == _reloadGeneration,
+              hasList: _connections != null,
+            ),
+            () => mounted && generation == _reloadGeneration ? 1 : 0,
+            1,
+          ) ==
+          1) {
         setState(() => _loadError = '$e');
       }
     }
@@ -1546,7 +1666,25 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
             current.hasOpenWork &&
             _sameServerAccessIgnoringProfile(current.connection, connection),
       );
-      if (retainCurrent) {
+      if (_nh2Plan(
+                () => rust_nh.nh2SwitchPlan(
+                  sameId: current.connection.id == connection.id,
+                  retainCurrent: retainCurrent,
+                  hasCurrent: true,
+                  revokeSiblings: revokeSiblings,
+                  remember: remember,
+                  isLocal: connection.isLocalDevice,
+                ),
+                () =>
+                    (retainCurrent ? 1 : 0) |
+                    (revokeSiblings ? 2 : 0) |
+                    (remember ? 4 : 0) |
+                    (connection.isLocalDevice ? 8 : 0) |
+                    (current.connection.id != connection.id ? 16 : 0),
+                31,
+              ) &
+              1 !=
+          0) {
         _parkGateway(current);
       } else {
         current.removeActivityListener(_syncNextGenTurnActive);
@@ -1646,9 +1784,23 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
       nextProfile,
       current: connection,
     );
-    if (!mounted ||
-        generation != _profileSwitchGeneration ||
-        updated == null ||
+    if (_nh2Plan(
+              () => rust_nh.nh2ProfileSwitchPlan(
+                hasTarget: true,
+                tailnetEnabled: connection.tailnetEnabled,
+                mounted: mounted,
+                generationSame: generation == _profileSwitchGeneration,
+                updatedPresent: updated != null,
+              ),
+              () =>
+                  !mounted ||
+                      generation != _profileSwitchGeneration ||
+                      updated == null
+                  ? 0
+                  : 1,
+              2,
+            ) ==
+            0 ||
         _gateway?.connection.id != connection.id) {
       return;
     }
@@ -1656,7 +1808,7 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
     if (list != null) {
       setState(() {
         _connections = [
-          for (final item in list) item.id == updated.id ? updated : item,
+          for (final item in list) item.id == updated!.id ? updated : item,
         ];
       });
     }
@@ -1666,7 +1818,19 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
 
   Future<void> _connectFlow({SavedConnection? existing}) async {
     final nav = _navigator.currentState;
-    if (nav == null) return;
+    if (_nh2Plan(
+              () => rust_nh.nh2ConnectFlowPlan(
+                hasExisting: existing != null,
+                savedPresent: false,
+                mounted: mounted,
+              ),
+              () => mounted ? 0 : 2,
+              2,
+            ) ==
+            2 ||
+        nav == null) {
+      return;
+    }
     await nav.push(
       MaterialPageRoute<void>(
         builder: (context) => NgConnectScreen(
@@ -1696,7 +1860,25 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
         label: target.label,
         isCurrent: () => mounted && generation == _localResumeGeneration,
       );
-      if (!mounted || generation != _localResumeGeneration) return;
+      if (_nh2Plan(
+                () => rust_nh.nh2LocalResumePlan(
+                  mounted: mounted,
+                  generationSame: generation == _localResumeGeneration,
+                  updatedPresent: updated != null,
+                  listPresent: _connections != null,
+                ),
+                () => !mounted || generation != _localResumeGeneration
+                    ? 0
+                    : updated != null && _connections != null
+                    ? 1
+                    : 2,
+                2,
+              ) ==
+              0 ||
+          !mounted ||
+          generation != _localResumeGeneration) {
+        return;
+      }
       if (updated == null) {
         setState(() {
           _localResuming = false;
@@ -1731,12 +1913,22 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
   Future<void> _signOut(SavedConnection connection) async {
     _profileSwitchGeneration++;
     _localResumeGeneration++;
+    final signOutMask = _nh2Plan(
+      () => rust_nh.nh2SignOutPlan(
+        isLocal: connection.isLocalDevice,
+        sameGateway: _gateway?.connection.id == connection.id,
+        hasHeaders: false,
+        deleteOk: true,
+      ),
+      () => 1 | 2 | (connection.isLocalDevice ? 4 : 0) | 16,
+      31,
+    );
     // Client-direct voice keys held in memory go first: nothing fetched for
     // this account may outlive the sign-out.
-    VoiceClientRuntime.closeAll();
+    if (signOutMask & 1 != 0) VoiceClientRuntime.closeAll();
     // Revoke every retained sibling-profile gateway immediately.
-    _revokeRetainedFor(connection.id);
-    if (connection.isLocalDevice) {
+    if (signOutMask & 2 != 0) _revokeRetainedFor(connection.id);
+    if (signOutMask & 4 != 0) {
       try {
         await _localRuntime.stopRuntime();
       } catch (_) {}

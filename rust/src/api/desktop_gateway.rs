@@ -635,3 +635,300 @@ mod tests {
         assert_eq!(dg_intake_profile_code(false, false), 2);
     }
 }
+
+// DG2 lifecycle plans: flag/count/code only across the bridge;
+// text, ids, tokens, paths and doubles stay in Dart. -1 = decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_ensure_socket_plan(
+    paused: bool,
+    has_existing: bool,
+    connected: bool,
+    in_flight: bool,
+    closed: bool,
+) -> i32 {
+    if closed {
+        4
+    } else if paused {
+        0
+    } else if has_existing && connected {
+        1
+    } else if in_flight {
+        2
+    } else {
+        3
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_dial_gate_plan(
+    before_request_present: bool,
+    before_ok: bool,
+    paused_after_ticket: bool,
+    closed_after_ticket: bool,
+) -> i32 {
+    if before_request_present && !before_ok {
+        1
+    } else if closed_after_ticket {
+        3
+    } else if paused_after_ticket {
+        2
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_connected_callback_plan(
+    closed: bool,
+    was_live: bool,
+    has_stored_sessions: bool,
+    app_owns_recovery: bool,
+) -> i32 {
+    if closed {
+        0
+    } else if has_stored_sessions && !app_owns_recovery {
+        if was_live {
+            3
+        } else {
+            1
+        }
+    } else if was_live {
+        2
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_ready_plan(greeted: bool, closed_after_ready: bool, paused_after_ready: bool) -> i32 {
+    if closed_after_ready {
+        2
+    } else if paused_after_ready {
+        3
+    } else if greeted {
+        0
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_reconnect_plan(
+    closed: bool,
+    paused: bool,
+    already_scheduled: bool,
+    attempt: i64,
+) -> i32 {
+    if attempt < 0 {
+        -1
+    } else if closed || paused || already_scheduled {
+        1
+    } else if attempt == 0 {
+        2
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_rebind_plan(
+    app_owns_recovery: bool,
+    ws_null: bool,
+    ws_same: bool,
+    stored_count: i64,
+) -> i32 {
+    if stored_count < 0 {
+        -1
+    } else if app_owns_recovery {
+        0
+    } else if !ws_null && !ws_same {
+        2
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_bind_stored_plan(
+    has_local: bool,
+    has_stored: bool,
+    already_bound_same: bool,
+    bound_elsewhere: bool,
+) -> i32 {
+    if bound_elsewhere {
+        3
+    } else if already_bound_same {
+        1
+    } else if has_local && has_stored {
+        2
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_server_request_plan(has_existing: bool, same_params: bool, same_client: bool) -> i32 {
+    if has_existing && !same_client {
+        3
+    } else if !has_existing {
+        0
+    } else if same_params {
+        1
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_forget_requests_plan(from_client_same: bool, session_match: bool, settled: bool) -> i32 {
+    (if session_match && settled { 1 } else { 0 })
+        | (if from_client_same { 2 } else { 0 })
+        | (if session_match && !settled { 4 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_replay_plan(has_listener: bool, session_match: bool, superseded: bool) -> i32 {
+    if superseded {
+        2
+    } else if has_listener && session_match {
+        0
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_revalidate_plan(closed: bool, connected: bool, pending_count: i64) -> i32 {
+    if pending_count < 0 {
+        -1
+    } else if closed {
+        2
+    } else if connected {
+        0
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_owns_approval_plan(
+    session_match: bool,
+    has_request_id: bool,
+    request_match: bool,
+) -> i32 {
+    if !session_match {
+        0
+    } else if has_request_id && !request_match {
+        0
+    } else if has_request_id {
+        1
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_rpc_plan(closed: bool, paused: bool, connected: bool, stale_runtime: bool) -> i32 {
+    if closed {
+        3
+    } else if connected && !stale_runtime {
+        0
+    } else if stale_runtime {
+        4
+    } else if paused {
+        2
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_interrupt_plan(has_session: bool, connected: bool, closed: bool) -> i32 {
+    if has_session && connected {
+        0
+    } else if closed || !has_session {
+        2
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_listener_plan(has_listener: bool, same_listener: bool, closed: bool) -> i32 {
+    let _ = same_listener;
+    (if closed { 0 } else { 1 })
+        | (if !closed && has_listener { 2 } else { 0 })
+        | (if has_listener { 0 } else { 4 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn dg2_close_plan(
+    closed: bool,
+    in_flight: bool,
+    reconnect_scheduled: bool,
+    has_ws: bool,
+) -> i32 {
+    let _ = in_flight;
+    if closed {
+        0
+    } else {
+        (if reconnect_scheduled { 1 } else { 0 }) | (if has_ws { 2 } else { 0 }) | 4 | 8
+    }
+}
+#[cfg(test)]
+mod dg2_batch_tests {
+    use super::*;
+    #[test]
+    fn dg2_plans_match_spec() {
+        assert_eq!(dg2_ensure_socket_plan(true, true, true, true, false), 0);
+        assert_eq!(dg2_ensure_socket_plan(false, true, true, true, false), 1);
+        assert_eq!(dg2_ensure_socket_plan(false, false, false, true, false), 2);
+        assert_eq!(dg2_ensure_socket_plan(false, false, false, false, false), 3);
+        assert_eq!(dg2_ensure_socket_plan(false, true, true, false, true), 4);
+        assert_eq!(dg2_dial_gate_plan(true, false, true, true), 1);
+        assert_eq!(dg2_dial_gate_plan(true, true, true, false), 2);
+        assert_eq!(dg2_dial_gate_plan(false, true, false, true), 3);
+        assert_eq!(dg2_dial_gate_plan(true, true, false, false), 0);
+        assert_eq!(dg2_connected_callback_plan(true, false, true, false), 0);
+        assert_eq!(dg2_connected_callback_plan(false, false, true, false), 1);
+        assert_eq!(dg2_connected_callback_plan(false, true, false, false), 2);
+        assert_eq!(dg2_connected_callback_plan(false, true, true, false), 3);
+        assert_eq!(dg2_connected_callback_plan(false, false, true, true), 0);
+        assert_eq!(dg2_ready_plan(true, false, false), 0);
+        assert_eq!(dg2_ready_plan(false, false, false), 1);
+        assert_eq!(dg2_ready_plan(true, true, true), 2);
+        assert_eq!(dg2_ready_plan(true, false, true), 3);
+        assert_eq!(dg2_reconnect_plan(false, false, false, 1), 0);
+        assert_eq!(dg2_reconnect_plan(true, false, false, 1), 1);
+        assert_eq!(dg2_reconnect_plan(false, false, false, 0), 2);
+        assert_eq!(dg2_reconnect_plan(false, false, false, -1), -1);
+        assert_eq!(dg2_rebind_plan(true, false, true, 2), 0);
+        assert_eq!(dg2_rebind_plan(false, true, false, 2), 1);
+        assert_eq!(dg2_rebind_plan(false, false, false, 2), 2);
+        assert_eq!(dg2_rebind_plan(false, false, true, -1), -1);
+        assert_eq!(dg2_bind_stored_plan(false, true, false, false), 0);
+        assert_eq!(dg2_bind_stored_plan(true, true, true, false), 1);
+        assert_eq!(dg2_bind_stored_plan(true, true, false, false), 2);
+        assert_eq!(dg2_bind_stored_plan(true, true, false, true), 3);
+        assert_eq!(dg2_server_request_plan(false, false, true), 0);
+        assert_eq!(dg2_server_request_plan(true, true, true), 1);
+        assert_eq!(dg2_server_request_plan(true, false, true), 2);
+        assert_eq!(dg2_server_request_plan(true, true, false), 3);
+        assert_eq!(dg2_forget_requests_plan(false, true, true), 1);
+        assert_eq!(dg2_forget_requests_plan(true, false, false), 2);
+        assert_eq!(dg2_forget_requests_plan(false, true, false), 4);
+        assert_eq!(dg2_forget_requests_plan(true, true, false), 6);
+        assert_eq!(dg2_replay_plan(true, true, false), 0);
+        assert_eq!(dg2_replay_plan(false, true, false), 1);
+        assert_eq!(dg2_replay_plan(true, false, false), 1);
+        assert_eq!(dg2_replay_plan(true, true, true), 2);
+        assert_eq!(dg2_revalidate_plan(false, true, 2), 0);
+        assert_eq!(dg2_revalidate_plan(false, false, 2), 1);
+        assert_eq!(dg2_revalidate_plan(true, true, 2), 2);
+        assert_eq!(dg2_revalidate_plan(false, true, -1), -1);
+        assert_eq!(dg2_owns_approval_plan(false, false, false), 0);
+        assert_eq!(dg2_owns_approval_plan(true, true, true), 1);
+        assert_eq!(dg2_owns_approval_plan(true, false, false), 2);
+        assert_eq!(dg2_owns_approval_plan(true, true, false), 0);
+        assert_eq!(dg2_rpc_plan(false, false, true, false), 0);
+        assert_eq!(dg2_rpc_plan(false, false, false, false), 1);
+        assert_eq!(dg2_rpc_plan(false, true, false, false), 2);
+        assert_eq!(dg2_rpc_plan(true, false, true, false), 3);
+        assert_eq!(dg2_rpc_plan(false, false, true, true), 4);
+        assert_eq!(dg2_interrupt_plan(true, true, false), 0);
+        assert_eq!(dg2_interrupt_plan(true, false, false), 1);
+        assert_eq!(dg2_interrupt_plan(false, false, false), 2);
+        assert_eq!(dg2_interrupt_plan(true, false, true), 2);
+        assert_eq!(dg2_listener_plan(true, false, false), 3);
+        assert_eq!(dg2_listener_plan(false, false, false), 5);
+        assert_eq!(dg2_listener_plan(true, true, true), 0);
+        assert_eq!(dg2_close_plan(true, true, true, true), 0);
+        assert_eq!(dg2_close_plan(false, false, true, true), 15);
+        assert_eq!(dg2_close_plan(false, false, false, false), 12);
+    }
+}

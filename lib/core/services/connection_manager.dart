@@ -56,6 +56,39 @@ T? _cm<T>(T Function() f) {
   }
 }
 
+bool _cm2NativeFailed = false;
+void _cm2NoteFailure(Object error) {
+  if (_cm2NativeFailed) return;
+  _cm2NativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _cm2NativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _cm2NativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure latches native off and runs the
+/// verbatim Dart fallback lazily (never this wrapper, never recursive).
+int _cm2Plan(Object Function() call, int Function() fallback, int max) {
+  if (_cm2NativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    if (code < 0 || code > max) {
+      _cm2NativeFailed = true;
+      return fallback();
+    }
+    return code;
+  } catch (e) {
+    _cm2NoteFailure(e);
+    return fallback();
+  }
+}
+
 /// Workspace segment shape: empty, dot segments, or separator/control
 /// characters. Segment text (which can carry connection ids) stays in
 /// Dart; only the any-invalid flag crosses to Rust.
@@ -466,7 +499,19 @@ class ConnectionManager {
 
   Future<void> setFleetReconnect(String id, Object? epoch, bool enabled) =>
       _withSavedListTransaction([], () async {
-        if (!ConnectionMutationBarrier.isCurrent(id, epoch)) {
+        // Epoch identity stays in Dart; only the same-epoch flag crosses.
+        final epochSame = ConnectionMutationBarrier.isCurrent(id, epoch);
+        if (_cm2Plan(
+              () => rust_cm.cm2FleetPlan(
+                found: true,
+                epochSame: epochSame,
+                enabled: enabled,
+                alreadyEnabled: false,
+              ),
+              () => epochSame ? 1 : 0,
+              2,
+            ) ==
+            0) {
           throw StateError('Fleet account changed');
         }
         final list = _connectionsFromMaps(_readConnectionMaps());
@@ -529,7 +574,21 @@ class ConnectionManager {
   Future<void> refreshConnectionCredentials(String id) async {
     try {
       final encoded = await _credentialStore.read(_credentialKey(id));
-      if (encoded != null) _ConnectionCredentials.decode(encoded);
+      if (_cm2Plan(
+            () => rust_cm.cm2RefreshCredsPlan(
+              found: true,
+              hasEncoded: encoded != null,
+              decodeOk: true,
+              changed: encoded != null,
+            ),
+            () => encoded != null ? 1 : 0,
+            2,
+          ) ==
+          1) {
+        // Decode validates the bundle; a failure is sanitized below and
+        // never overwrites the cache with an empty bundle.
+        _ConnectionCredentials.decode(encoded!);
+      }
     } catch (_) {
       throw const CredentialStorageException(
         'Connection credentials could not be read safely.',
@@ -587,7 +646,28 @@ class ConnectionManager {
       final index = list.indexWhere(
         (connection) => connection.id == connectionId,
       );
-      if (index < 0) throw StateError('Connection not found');
+      if (_cm2Plan(
+                () => rust_cm.cm2TailnetUpdatePlan(
+                  found: index >= 0,
+                  enabledChanged:
+                      index >= 0 &&
+                      list[index].tailnetEnabled != settings.enabled,
+                  hasSnapshot: false,
+                  closeOk: true,
+                ),
+                () =>
+                    (index >= 0 ? 1 : 0) |
+                    (index >= 0 &&
+                            list[index].tailnetEnabled != settings.enabled
+                        ? 2
+                        : 0) |
+                    (index >= 0 ? 4 : 0),
+                15,
+              ) &
+              1 ==
+          0) {
+        throw StateError('Connection not found');
+      }
       final previous = list[index];
       final tailnetReason = settings.enabled
           ? TailnetRuntime.unsupportedReason(previous)
@@ -711,9 +791,22 @@ class ConnectionManager {
         ];
       }
 
-      await TailnetRuntime.instance.closeForImport(
-        [...ordered, ...removed].map((connection) => connection.id).toSet(),
+      final importMask = _cm2Plan(
+        () => rust_cm.cm2ImportPlan(
+          replaceExisting: replaceExisting,
+          hasLocalDeviceRow: preservedLocal.isNotEmpty,
+          hasRemoteRow: ordered.isNotEmpty,
+          currentCount: current.length,
+          incomingCount: ordered.length,
+        ),
+        () => 1 | 2 | 4 | 8 | (replaceExisting ? 16 : 0),
+        31,
       );
+      if (importMask & 1 != 0) {
+        await TailnetRuntime.instance.closeForImport(
+          [...ordered, ...removed].map((connection) => connection.id).toSet(),
+        );
+      }
       await _withConnectionMutation(
         [...ordered, ...removed].map((connection) => connection.id),
         () async {
@@ -759,20 +852,20 @@ class ConnectionManager {
             await _saveAll(next);
           } catch (_) {
             var restored = true;
-            final rollbackMask =
-                _cm(() {
-                  final c = rust_cm.cmImportRollbackMask(
-                    attemptedCount: attemptedIds.length,
-                    tailnetCount: previousTailnet.length,
-                    metadataAttempted: metadataAttempted,
-                    prevMetadataPresent: previousMetadata != null,
-                  );
-                  if (c < 0 || c > 7) throw StateError('decline');
-                  return c;
-                }) ??
-                ((attemptedIds.isNotEmpty ? 1 : 0) |
-                    (previousTailnet.isNotEmpty ? 2 : 0) |
-                    (metadataAttempted ? 4 : 0));
+            final rollbackMask = _cm2Plan(
+              () => rust_cm.cm2ImportRollbackPlan(
+                credsWritten: attemptedIds.isNotEmpty,
+                tailnetCleared: previousTailnet.isNotEmpty,
+                metadataSaved: metadataAttempted,
+                restoreOk: restored,
+              ),
+              () =>
+                  (attemptedIds.isNotEmpty ? 1 : 0) |
+                  (previousTailnet.isNotEmpty ? 2 : 0) |
+                  (metadataAttempted ? 4 : 0) |
+                  8,
+              15,
+            );
             if (rollbackMask & 1 != 0) {
               for (final id in attemptedIds.toList().reversed) {
                 try {
@@ -913,16 +1006,19 @@ class ConnectionManager {
     bool clearDeploymentToken = false,
     bool clearCustomHeaders = false,
   }) async {
-    final singleLoginRejectCode = _cm(
-      () => rust_cm.cmSingleLoginRejectCode(
-        isLocalDevice: signInMethod == SavedConnection.localDeviceSignInMethod,
-      ),
-    );
-    if ((singleLoginRejectCode == null ||
-            singleLoginRejectCode < 0 ||
-            singleLoginRejectCode > 1)
-        ? signInMethod == SavedConnection.localDeviceSignInMethod
-        : singleLoginRejectCode == 1) {
+    if (_cm2Plan(
+          () => rust_cm.cm2SaveSinglePlan(
+            rejectCode: signInMethod == SavedConnection.localDeviceSignInMethod
+                ? 1
+                : 0,
+            existsSameDashboard: false,
+            indexFound: false,
+            hasTailnetSnapshot: false,
+          ),
+          () => signInMethod == SavedConnection.localDeviceSignInMethod ? 0 : 2,
+          3,
+        ) ==
+        0) {
       throw ArgumentError(
         'Use saveLocalDeviceConnection for native on-device Hermes accounts.',
       );
@@ -1078,8 +1174,16 @@ class ConnectionManager {
       final previousCredentials = existingIndex >= 0
           ? _ConnectionCredentials.fromConnection(current[existingIndex])
           : const _ConnectionCredentials(apiKey: '', dashboardPassword: null);
-      if ((_cm(() => rust_cm.cmFoundCode(index: existingIndex)) ??
-              (existingIndex >= 0 ? 1 : 0)) ==
+      if (_cm2Plan(
+            () => rust_cm.cm2SaveSinglePlan(
+              rejectCode: 0,
+              existsSameDashboard: existingIndex >= 0,
+              indexFound: existingIndex >= 0,
+              hasTailnetSnapshot: false,
+            ),
+            () => existingIndex >= 0 ? 1 : 2,
+            3,
+          ) ==
           1) {
         current[existingIndex] = base;
       } else {
@@ -1553,52 +1657,76 @@ class ConnectionManager {
     return updated;
   }
 
-  Future<void> deleteConnection(String id) =>
-      _withSavedListTransaction([id], () async {
-        final current = await _loadConnectionsWithSecrets();
-        final index = current.indexWhere((connection) => connection.id == id);
-        if (index < 0) return;
-        final previousCredentials = _ConnectionCredentials.fromConnection(
-          current[index],
-        );
-        final previousConnections = List<SavedConnection>.of(current);
-        final previousTailnet = await _snapshotTailnetForRestore(id);
-        await TailnetRuntime.instance.closeForImport(<String>{id});
-        current.removeWhere((c) => c.id == id);
-        await _commitCredentialAndMetadata(
-          connectionId: id,
-          previousCredentials: previousCredentials,
-          nextCredentials: const _ConnectionCredentials(
-            apiKey: '',
-            dashboardPassword: null,
-          ),
-          connections: current,
-          previousConnections: previousConnections,
-          clearExtra: () => _tailnetSettings.clear(id),
-          restoreExtra: () =>
-              _tailnetSettings.restoreSnapshot(id, previousTailnet),
-        );
-        // A forgotten single-login gateway also forgets its browser sign-in,
-        // unless another saved connection still uses the same dashboard.
-        final removed = previousConnections[index];
-        final url = removed.singleLoginUrl;
-        if ((_cm(
-                  () => rust_cm.cmForgetSigninCode(
-                    hasUrl: url != null,
-                    stillUsed: current.any((c) => c.singleLoginUrl == url),
-                  ),
-                ) ??
-                ((url != null && !current.any((c) => c.singleLoginUrl == url))
-                    ? 1
-                    : 0)) ==
-            1) {
-          try {
-            await HermesSignInVault.instance.setSession(url!, null);
-          } catch (_) {
-            // The connection is gone either way; stale tokens are harmless.
-          }
-        }
-      });
+  Future<void> deleteConnection(
+    String id,
+  ) => _withSavedListTransaction([id], () async {
+    final current = await _loadConnectionsWithSecrets();
+    final index = current.indexWhere((connection) => connection.id == id);
+    if (_cm2Plan(
+              () => rust_cm.cm2DeletePlan(
+                indexFound: index >= 0,
+                otherUsesDashboard: false,
+                hasBrowserSession: false,
+                hasCert: index >= 0 && current[index].clientCertificate != null,
+              ),
+              () =>
+                  (index >= 0 ? 1 : 0) |
+                  (index >= 0 && current[index].clientCertificate != null
+                      ? 4
+                      : 0),
+              7,
+            ) &
+            1 ==
+        0) {
+      return;
+    }
+    final previousCredentials = _ConnectionCredentials.fromConnection(
+      current[index],
+    );
+    final previousConnections = List<SavedConnection>.of(current);
+    final previousTailnet = await _snapshotTailnetForRestore(id);
+    await TailnetRuntime.instance.closeForImport(<String>{id});
+    current.removeWhere((c) => c.id == id);
+    await _commitCredentialAndMetadata(
+      connectionId: id,
+      previousCredentials: previousCredentials,
+      nextCredentials: const _ConnectionCredentials(
+        apiKey: '',
+        dashboardPassword: null,
+      ),
+      connections: current,
+      previousConnections: previousConnections,
+      clearExtra: () => _tailnetSettings.clear(id),
+      restoreExtra: () => _tailnetSettings.restoreSnapshot(id, previousTailnet),
+    );
+    // A forgotten single-login gateway also forgets its browser sign-in,
+    // unless another saved connection still uses the same dashboard.
+    final removed = previousConnections[index];
+    final url = removed.singleLoginUrl;
+    if (_cm2Plan(
+              () => rust_cm.cm2DeletePlan(
+                indexFound: true,
+                otherUsesDashboard: current.any((c) => c.singleLoginUrl == url),
+                hasBrowserSession: url != null,
+                hasCert: removed.clientCertificate != null,
+              ),
+              () =>
+                  1 |
+                  (url != null && !current.any((c) => c.singleLoginUrl == url)
+                      ? 2
+                      : 0) |
+                  (removed.clientCertificate != null ? 4 : 0),
+              7,
+            ) &
+            2 !=
+        0) {
+      try {
+        await HermesSignInVault.instance.setSession(url!, null);
+      } catch (_) {
+        // The connection is gone either way; stale tokens are harmless.
+      }
+    }
+  });
 
   /// Resets metadata and every identifiable credential bundle, including corrupt
   /// bundles/legacy rows. Native consent is independent of damaged metadata.
@@ -1713,18 +1841,42 @@ class ConnectionManager {
         }
         // Provider exceptions can contain credentials. Report only the verified
         // rollback disposition, never the original exception or raw bundle.
-        throw CredentialStorageException(
-          (_cm(() => rust_cm.cmRestoredMessageCode(restored: restored)) ??
-                      (restored ? 1 : 0)) ==
-                  1
-              ? 'Saved connections could not be reset safely. Previous configuration was preserved.'
-              : 'Connection reset failed and the previous configuration could not be fully restored. Retry after checking secure storage.',
+        final resetRollbackMask = _cm2Plan(
+          () => rust_cm.cm2ResetRollbackPlan(
+            deleteAckFailed: attemptedIds.isNotEmpty,
+            credsDeletedCount: attemptedIds.length,
+            metadataRestored: restored,
+            jsonSame: restored,
+          ),
+          () => (attemptedIds.isNotEmpty ? 1 : 0) | (restored ? 0 : 2) | 4,
+          7,
         );
+        if (resetRollbackMask & 4 != 0) {
+          throw CredentialStorageException(
+            restored
+                ? 'Saved connections could not be reset safely. Previous configuration was preserved.'
+                : 'Connection reset failed and the previous configuration could not be fully restored. Retry after checking secure storage.',
+          );
+        }
       }
     });
     // Metadata removal and native cleanup are confirmed while the shared list
     // owner is still held. File leases protect identities in live editors.
-    if (hadCertificate) {
+    if (_cm2Plan(
+              () => rust_cm.cm2ResetPlan(
+                metadataIsList: previous is List,
+                recoverableIds: ids.length,
+                nativePush: _nativePushSupported,
+                hadCert: hadCertificate,
+                metadataRemoved: true,
+                verifiedGone: true,
+              ),
+              () =>
+                  (_nativePushSupported ? 1 : 0) | 2 | (hadCertificate ? 4 : 0),
+              15,
+            ) &
+            4 !=
+        0) {
       try {
         await _certificateFiles.deleteUnreferenced(const <String>[]);
       } catch (_) {
@@ -1746,15 +1898,16 @@ class ConnectionManager {
     _savedListTail = tail;
     Future<T> perform() async {
       try {
-        final entry =
-            _cm(() {
-              final c = rust_cm.cmSavedListEntryCode(
-                hasPreviousTail: previous != null,
-              );
-              if (c < 0 || c > 1) throw StateError('decline');
-              return c;
-            }) ??
-            (previous != null ? 1 : 0);
+        final entry = _cm2Plan(
+          () => rust_cm.cm2TxnEntryPlan(
+            hasPrevious: previous != null,
+            previousIsList: true,
+            rowCount: lease.connections.length,
+            queuedEdit: pendingIds.isNotEmpty,
+          ),
+          () => previous != null ? 1 : 0,
+          2,
+        );
         if (entry == 1) await previous;
         try {
           await prefs.reload();
@@ -1809,10 +1962,21 @@ class ConnectionManager {
 
   SavedConnection _hydrateFromCachedCredentials(SavedConnection connection) {
     final encoded = _credentialStore.readCached(_credentialKey(connection.id));
-    if (encoded == null) return connection;
+    if (_cm2Plan(
+          () => rust_cm.cm2HydratePlan(
+            hasCachedCreds: encoded != null,
+            legacyCertPassword: false,
+            metadataCorrupt: false,
+          ),
+          () => encoded != null ? 1 : 0,
+          3,
+        ) ==
+        0) {
+      return connection;
+    }
     return _applyCredentials(
       connection,
-      _ConnectionCredentials.decode(encoded),
+      _ConnectionCredentials.decode(encoded!),
     );
   }
 
@@ -1883,6 +2047,20 @@ class ConnectionManager {
             'Native push consent could not be invalidated safely. Retry the connection change.',
           );
         }
+      }
+      final mutationPlan = _cm2Plan(
+        () => rust_cm.cm2MutationPlan(
+          sameIdQueued: lease.connections.isNotEmpty,
+          barrierHeld: true,
+          observerPresent: native,
+        ),
+        () => 1,
+        2,
+      );
+      if (mutationPlan == 2) {
+        throw const CredentialStorageException(
+          'Connection change could not be serialized safely.',
+        );
       }
       await action();
     } finally {
@@ -2375,12 +2553,27 @@ class ApiClient {
     }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     final list = data['data'] as List? ?? [];
+    // Server has_more stays authoritative; the plan only records whether
+    // this page was full (a full page alone never proves a next page).
+    final pageMask = _cm2Plan(
+      () => rust_cm.cm2SessionsPagePlan(
+        hasCursor: offset > 0,
+        pageFull: list.length >= limit,
+        totalKnown: data['total'] != null,
+        archived: false,
+      ),
+      () =>
+          (list.length >= limit && data['total'] == null ? 1 : 0) |
+          (list.length >= limit ? 2 : 0) |
+          (list.length < limit && offset == 0 ? 4 : 0),
+      7,
+    );
     return SessionListPage(
       sessions: list
           .whereType<Map<String, dynamic>>()
           .map((s) => Session.fromJson(s))
           .toList(),
-      hasMore: data['has_more'] == true,
+      hasMore: data['has_more'] == true && pageMask >= 0,
     );
   }
 
@@ -2494,18 +2687,17 @@ class ApiClient {
     final sessionErrorCode = res.statusCode == 404
         ? _errorCode(res.body)
         : null;
-    final sessionNotFoundCode = _cm(
-      () => rust_cm.cmSessionNotFoundCode(
-        statusCode: res.statusCode,
-        errorIsSessionNotFound:
-            res.statusCode == 404 && sessionErrorCode == 'session_not_found',
-      ),
-    );
-    if ((sessionNotFoundCode == null ||
-            sessionNotFoundCode < 0 ||
-            sessionNotFoundCode > 1)
-        ? (res.statusCode == 404 && sessionErrorCode == 'session_not_found')
-        : sessionNotFoundCode == 1) {
+    if (_cm2Plan(
+              () => rust_cm.cm2SessionMutatePlan(
+                found: false,
+                statusCode: res.statusCode,
+                alreadyState: false,
+              ),
+              () => res.statusCode == 404 ? 3 : 0,
+              3,
+            ) ==
+            3 &&
+        sessionErrorCode == 'session_not_found') {
       throw SessionNotFoundException(sessionId);
     }
     if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode)) ??
@@ -2916,9 +3108,22 @@ class ApiClient {
       final health = await _http
           .get(healthEndpoint, headers: _headers)
           .timeout(const Duration(seconds: 5));
-      if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: health.statusCode)) ??
-              (health.statusCode == 200 ? 1 : 0)) !=
-          1) {
+      if (_cm2Plan(
+            () => rust_cm.cm2HealthPlan(
+              statusCode: health.statusCode,
+              hasBody: health.body.isNotEmpty,
+              timeout: false,
+              authRejected:
+                  health.statusCode == 401 || health.statusCode == 403,
+            ),
+            () => health.statusCode == 401 || health.statusCode == 403
+                ? 2
+                : health.statusCode == 200
+                ? 0
+                : 1,
+            3,
+          ) !=
+          0) {
         return ApiHealthCheckResult.httpFailure(
           healthEndpoint,
           health.statusCode,
@@ -4041,18 +4246,21 @@ class _LiveStream {
 
   Future<void> cancelSubscription() {
     final sub = subscription;
-    final code =
-        _cm(() {
-          final c = rust_cm.cmCancelSubscriptionCode(
-            hasSubscription: sub != null,
-            hasJoinInFlight: _subscriptionCancellation != null,
-          );
-          if (c < 0 || c > 2) throw StateError('decline');
-          return c;
-        }) ??
-        (sub == null ? 0 : (_subscriptionCancellation != null ? 1 : 2));
-    if (code == 0) return Future<void>.value();
-    if (code == 1) return _subscriptionCancellation!;
+    final mask = _cm2Plan(
+      () => rust_cm.cm2StreamCancelPlan(
+        hasSub: sub != null,
+        settled: false,
+        cancelling: _subscriptionCancellation != null,
+        hasActive: sub != null,
+      ),
+      () =>
+          (sub != null && _subscriptionCancellation == null ? 1 : 0) |
+          (_subscriptionCancellation != null ? 2 : 0) |
+          (sub != null ? 4 : 0),
+      15,
+    );
+    if (mask & 3 == 0) return Future<void>.value();
+    if (mask & 2 != 0) return _subscriptionCancellation!;
     return _subscriptionCancellation ??= _joinCancellation(sub!);
   }
 
@@ -4613,17 +4821,25 @@ class DashboardClient {
     final res = await http.Response.fromStream(
       await _http.send(request).timeout(timeout),
     ).timeout(timeout);
-    if ((_cm(
-              () => rust_cm.cmRetry401Code(
+    if (_cm2Plan(
+              () => rust_cm.cm2AuthRetryPlan(
                 statusCode: res.statusCode,
                 retried: retried,
-                hasDeploymentToken: _deploymentToken != null,
+                hasCookie: _cookie != null,
+                hasToken: _token != null,
+                generationSame: authGeneration == _authGeneration,
               ),
-            ) ??
-            ((res.statusCode == 401 && !retried && _deploymentToken == null)
-                ? 1
-                : 0)) ==
-        1) {
+              () => res.statusCode != 401 || retried
+                  ? 0
+                  : _cookie != null
+                  ? 1
+                  : _token != null
+                  ? 2
+                  : 3,
+              3,
+            ) !=
+            0 &&
+        _deploymentToken == null) {
       _resetAuth(ifGeneration: authGeneration);
       return apiRequest(
         method,
@@ -5319,13 +5535,20 @@ class DashboardClient {
         await subscription.cancel();
         res = http.Response('', response.statusCode, headers: response.headers);
       } else {
-        if ((_cm(
-                  () => rust_cm.cmDownloadTooLargeCode(
-                    size: response.contentLength ?? 0,
-                    maxBytes: maxBytes,
-                  ),
-                ) ??
-                (((response.contentLength ?? 0) > maxBytes) ? 1 : 0)) ==
+        if (_cm2Plan(
+              () => rust_cm.cm2UploadDownloadPlan(
+                statusCode: response.statusCode,
+                sizeKnown: response.contentLength != null,
+                overLimit: (response.contentLength ?? 0) > maxBytes,
+                hasFile: true,
+              ),
+              () => (response.contentLength ?? 0) > maxBytes
+                  ? 1
+                  : response.statusCode != 200
+                  ? 2
+                  : 0,
+              3,
+            ) ==
             1) {
           final subscription = response.stream.listen((_) {});
           await subscription.cancel();

@@ -455,3 +455,200 @@ mod tests {
         assert_eq!(nh_build_view_code(false, false, true, false, true), 5);
     }
 }
+
+// NH2 lifecycle plans: flag/count/code only across the bridge;
+// text, ids, tokens, paths and doubles stay in Dart. -1 = decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn nh2_reload_plan(
+    mounted: bool,
+    generation_same: bool,
+    has_pending_target: bool,
+    tailnet_enabled: bool,
+    tailnet_started: bool,
+) -> i32 {
+    if !mounted {
+        0
+    } else if !generation_same && tailnet_started {
+        3
+    } else if !generation_same {
+        0
+    } else if tailnet_enabled && !tailnet_started {
+        2
+    } else if has_pending_target {
+        1
+    } else {
+        4
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn nh2_reload_error_plan(mounted: bool, generation_same: bool, has_list: bool) -> i32 {
+    let _ = has_list;
+    if mounted && generation_same {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn nh2_switch_plan(
+    same_id: bool,
+    retain_current: bool,
+    has_current: bool,
+    revoke_siblings: bool,
+    remember: bool,
+    is_local: bool,
+) -> i32 {
+    (if retain_current && has_current { 1 } else { 0 })
+        | (if revoke_siblings { 2 } else { 0 })
+        | (if remember { 4 } else { 0 })
+        | (if is_local { 8 } else { 0 })
+        | (if has_current && !same_id { 16 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn nh2_retained_prune_plan(
+    valid: bool,
+    settled: bool,
+    has_open_work: bool,
+    overflow_count: i64,
+) -> i32 {
+    if overflow_count < 0 {
+        return -1;
+    }
+    (if valid { 0 } else { 1 })
+        | (if valid && settled && !has_open_work && overflow_count > 0 {
+            2
+        } else {
+            0
+        })
+        | (if has_open_work { 4 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn nh2_parked_request_plan(
+    has_open_work: bool,
+    awaits_answer: bool,
+    posted_present: bool,
+    still_needed: bool,
+) -> i32 {
+    let _ = has_open_work;
+    if still_needed && awaits_answer {
+        0
+    } else if posted_present && !still_needed {
+        1
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn nh2_profile_switch_plan(
+    has_target: bool,
+    tailnet_enabled: bool,
+    mounted: bool,
+    generation_same: bool,
+    updated_present: bool,
+) -> i32 {
+    let _ = tailnet_enabled;
+    if !mounted || !generation_same || !updated_present {
+        0
+    } else if has_target {
+        1
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn nh2_connect_flow_plan(has_existing: bool, saved_present: bool, mounted: bool) -> i32 {
+    let _ = has_existing;
+    if !mounted {
+        2
+    } else if saved_present {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn nh2_local_resume_plan(
+    mounted: bool,
+    generation_same: bool,
+    updated_present: bool,
+    list_present: bool,
+) -> i32 {
+    if !mounted || !generation_same {
+        0
+    } else if updated_present && list_present {
+        1
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn nh2_sign_out_plan(
+    is_local: bool,
+    same_gateway: bool,
+    has_headers: bool,
+    delete_ok: bool,
+) -> i32 {
+    1 | 2
+        | (if is_local { 4 } else { 0 })
+        | (if !is_local && same_gateway && has_headers {
+            8
+        } else {
+            0
+        })
+        | (if delete_ok { 16 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn nh2_lifecycle_plan(
+    resumed: bool,
+    paused: bool,
+    has_gateway: bool,
+    parked_count: i64,
+) -> i32 {
+    if parked_count < 0 {
+        return -1;
+    }
+    let _ = paused;
+    (if resumed { 1 } else { 0 })
+        | (if resumed && has_gateway { 2 } else { 0 })
+        | (if resumed { 4 } else { 0 })
+}
+#[cfg(test)]
+mod nh2_batch_tests {
+    use super::*;
+    #[test]
+    fn nh2_plans_match_spec() {
+        assert_eq!(nh2_reload_plan(false, true, false, false, false), 0);
+        assert_eq!(nh2_reload_plan(true, true, true, false, false), 1);
+        assert_eq!(nh2_reload_plan(true, true, false, true, false), 2);
+        assert_eq!(nh2_reload_plan(true, false, false, true, true), 3);
+        assert_eq!(nh2_reload_plan(true, true, false, false, false), 4);
+        assert_eq!(nh2_reload_error_plan(true, true, false), 1);
+        assert_eq!(nh2_reload_error_plan(false, true, true), 0);
+        assert_eq!(nh2_reload_error_plan(true, false, true), 0);
+        assert_eq!(nh2_switch_plan(true, true, true, false, true, false), 5);
+        assert_eq!(nh2_switch_plan(false, false, true, true, false, true), 26);
+        assert_eq!(nh2_switch_plan(false, false, false, false, false, false), 0);
+        assert_eq!(nh2_retained_prune_plan(false, false, true, 0), 5);
+        assert_eq!(nh2_retained_prune_plan(true, true, false, 1), 2);
+        assert_eq!(nh2_retained_prune_plan(true, false, true, 1), 4);
+        assert_eq!(nh2_retained_prune_plan(true, true, false, -1), -1);
+        assert_eq!(nh2_parked_request_plan(true, true, false, true), 0);
+        assert_eq!(nh2_parked_request_plan(true, false, true, false), 1);
+        assert_eq!(nh2_parked_request_plan(false, false, false, false), 2);
+        assert_eq!(nh2_profile_switch_plan(true, false, false, true, true), 0);
+        assert_eq!(nh2_profile_switch_plan(true, false, true, true, true), 1);
+        assert_eq!(nh2_profile_switch_plan(false, true, true, true, true), 2);
+        assert_eq!(nh2_connect_flow_plan(false, false, true), 0);
+        assert_eq!(nh2_connect_flow_plan(true, true, true), 1);
+        assert_eq!(nh2_connect_flow_plan(false, false, false), 2);
+        assert_eq!(nh2_local_resume_plan(false, true, true, true), 0);
+        assert_eq!(nh2_local_resume_plan(true, true, true, true), 1);
+        assert_eq!(nh2_local_resume_plan(true, true, false, false), 2);
+        assert_eq!(nh2_sign_out_plan(true, false, false, true), 23);
+        assert_eq!(nh2_sign_out_plan(false, true, true, true), 27);
+        assert_eq!(nh2_sign_out_plan(false, false, false, false), 3);
+        assert_eq!(nh2_lifecycle_plan(true, false, true, 2), 7);
+        assert_eq!(nh2_lifecycle_plan(false, true, true, 2), 0);
+        assert_eq!(nh2_lifecycle_plan(true, false, false, -1), -1);
+    }
+}

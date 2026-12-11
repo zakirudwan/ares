@@ -384,3 +384,104 @@ mod tests {
         assert_eq!(mp_back_code(false, true, false), 2);
     }
 }
+
+// MP2 lifecycle plans: flag/count/code only across the bridge;
+// text, ids, tokens, paths and doubles stay in Dart. -1 = decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mp2_open_request_plan(
+    has_request: bool,
+    scope_same: bool,
+    chat_bound: bool,
+    parked_active: bool,
+) -> i32 {
+    if !has_request || !scope_same {
+        0
+    } else if parked_active {
+        2
+    } else if !chat_bound {
+        3
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn mp2_external_action_plan(has_action: bool, chat_ready: bool, disposed: bool) -> i32 {
+    if disposed || !has_action {
+        2
+    } else if !chat_ready {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn mp2_notify_request_plan(
+    still_needed: bool,
+    identical_scope: bool,
+    posted_present: bool,
+) -> i32 {
+    if still_needed && identical_scope {
+        0
+    } else if posted_present && !still_needed {
+        1
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn mp2_turn_activity_plan(running: bool, backgrounded: bool, has_request: bool) -> i32 {
+    let _ = running;
+    1 | (if backgrounded && has_request { 2 } else { 0 }) | (if backgrounded { 0 } else { 4 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn mp2_back_plan(did_pop: bool, sidebar_open: bool, has_chat: bool) -> i32 {
+    let _ = has_chat;
+    if did_pop {
+        0
+    } else if sidebar_open {
+        1
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn mp2_destination_plan(
+    same_destination: bool,
+    has_settings_category: bool,
+    chat_ready: bool,
+) -> i32 {
+    let _ = chat_ready;
+    if same_destination && !has_settings_category {
+        1
+    } else if has_settings_category {
+        2
+    } else {
+        0
+    }
+}
+#[cfg(test)]
+mod mp2_batch_tests {
+    use super::*;
+    #[test]
+    fn mp2_plans_match_spec() {
+        assert_eq!(mp2_open_request_plan(false, false, false, false), 0);
+        assert_eq!(mp2_open_request_plan(true, true, true, false), 1);
+        assert_eq!(mp2_open_request_plan(true, true, true, true), 2);
+        assert_eq!(mp2_open_request_plan(true, true, false, false), 3);
+        assert_eq!(mp2_external_action_plan(true, true, false), 0);
+        assert_eq!(mp2_external_action_plan(true, false, false), 1);
+        assert_eq!(mp2_external_action_plan(false, true, false), 2);
+        assert_eq!(mp2_external_action_plan(true, true, true), 2);
+        assert_eq!(mp2_notify_request_plan(true, true, false), 0);
+        assert_eq!(mp2_notify_request_plan(false, true, true), 1);
+        assert_eq!(mp2_notify_request_plan(false, false, false), 2);
+        assert_eq!(mp2_turn_activity_plan(true, true, true), 3);
+        assert_eq!(mp2_turn_activity_plan(false, false, false), 5);
+        assert_eq!(mp2_back_plan(true, true, true), 0);
+        assert_eq!(mp2_back_plan(false, true, true), 1);
+        assert_eq!(mp2_back_plan(false, false, true), 2);
+        assert_eq!(mp2_destination_plan(false, false, true), 0);
+        assert_eq!(mp2_destination_plan(true, false, true), 1);
+        assert_eq!(mp2_destination_plan(true, true, true), 2);
+    }
+}

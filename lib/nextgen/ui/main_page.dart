@@ -69,6 +69,39 @@ int _mpCode(int Function() call, int Function() fallback) {
   }
 }
 
+bool _nh2NativeFailed = false;
+void _nh2NoteFailure(Object error) {
+  if (_nh2NativeFailed) return;
+  _nh2NativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _nh2NativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _nh2NativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure latches native off and runs the
+/// verbatim Dart fallback lazily (never this wrapper, never recursive).
+int _nh2Plan(Object Function() call, int Function() fallback, int max) {
+  if (_nh2NativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    if (code < 0 || code > max) {
+      _nh2NativeFailed = true;
+      return fallback();
+    }
+    return code;
+  } catch (e) {
+    _nh2NoteFailure(e);
+    return fallback();
+  }
+}
+
 class NgMainPage extends StatefulWidget {
   const NgMainPage({
     super.key,
@@ -231,7 +264,22 @@ class _NgMainPageState extends State<_NgMainContent>
   }
 
   void _onExternalAction() {
-    if (!mounted || _sessions == null) return;
+    if (_nh2Plan(
+          () => rust_mp.mp2ExternalActionPlan(
+            hasAction: true,
+            chatReady: _sessions != null,
+            disposed: !mounted,
+          ),
+          () => !mounted
+              ? 2
+              : _sessions == null
+              ? 1
+              : 0,
+          2,
+        ) !=
+        0) {
+      return;
+    }
     final share = widget.shareIntents?.takePendingShare();
     final quick = widget.launchIntents?.takePendingQuickChat() ?? false;
     if (!_mpBool(
@@ -251,21 +299,31 @@ class _NgMainPageState extends State<_NgMainContent>
   /// profile are left intact for [NextGenHome] to switch first.
   String? _takeOpenRequest(NgScope scope) {
     final request = nextGenOpenRequest.value;
-    if (_mpBool(
-      () => rust_mp.mpOpenRequestRefused(
-        requestPresent: request != null,
-        sameConnection: request?.connectionId == scope.connection.id,
-        hasProfile: request?.hasProfile ?? false,
-        profileMatches:
-            request != null &&
-            normalizeServerProfile(request.profile) == scope.gateway.profile,
-      ),
-      () =>
-          request == null ||
-          request.connectionId != scope.connection.id ||
-          (request.hasProfile &&
-              normalizeServerProfile(request.profile) != scope.gateway.profile),
-    )) {
+    if (_nh2Plan(
+          () => rust_mp.mp2OpenRequestPlan(
+            hasRequest: request != null,
+            scopeSame:
+                request != null &&
+                request.connectionId == scope.connection.id &&
+                !(request.hasProfile &&
+                    normalizeServerProfile(request.profile) !=
+                        scope.gateway.profile),
+            chatBound: _chat != null,
+            parkedActive: false,
+          ),
+          () =>
+              request == null ||
+                  request.connectionId != scope.connection.id ||
+                  (request.hasProfile &&
+                      normalizeServerProfile(request.profile) !=
+                          scope.gateway.profile)
+              ? 0
+              : _chat == null
+              ? 3
+              : 1,
+          3,
+        ) ==
+        0) {
       return null;
     }
     final target = pendingWindowsToastTarget;
@@ -510,6 +568,19 @@ class _NgMainPageState extends State<_NgMainContent>
   }
 
   void _syncTurnActivity(NgScope scope) {
+    final activityMask = _nh2Plan(
+      () => rust_mp.mp2TurnActivityPlan(
+        running: scope.gateway.hasRunningChat,
+        backgrounded: !_foreground,
+        hasRequest: scope.gateway.openRequests.isNotEmpty,
+      ),
+      () =>
+          1 |
+          (!_foreground && scope.gateway.openRequests.isNotEmpty ? 2 : 0) |
+          (_foreground ? 4 : 0),
+      7,
+    );
+    if (activityMask & 1 == 0) return;
     final cb = scope.onTurnActivityChanged ?? _onTurnActivityChanged;
     if (cb != null) {
       cb();
@@ -832,9 +903,24 @@ class _NgMainPageState extends State<_NgMainContent>
       }),
     );
     if (!posted) return;
-    // Re-check after the last await. Cancel on the issuing connection, not a
-    // replacement scope, even if the route has already been disposed.
-    if (!stillNeeded()) {
+    // Re-check after the last await, exactly once. Cancel on the issuing
+    // connection, not a replacement scope, even if the route has already
+    // been disposed.
+    final needed = stillNeeded();
+    if (_nh2Plan(
+          () => rust_mp.mp2NotifyRequestPlan(
+            stillNeeded: needed,
+            identicalScope: identical(_watchedGateway, scope.gateway),
+            postedPresent: true,
+          ),
+          () => needed && identical(_watchedGateway, scope.gateway)
+              ? 0
+              : !needed
+              ? 1
+              : 2,
+          2,
+        ) ==
+        1) {
       await TurnNotificationService.shared.cancelKind(
         kind: kind,
         eventId: raw.id,
@@ -1477,26 +1563,27 @@ class _NgMainPageState extends State<_NgMainContent>
 
   void _onBack(bool didPop) {
     final scaffold = _scaffold.currentState;
-    final backCode = _mpCode(
-      () => rust_mp.mpBackCode(
+    final backCode = _nh2Plan(
+      () => rust_mp.mp2BackPlan(
         didPop: didPop,
-        scaffoldPresent: scaffold != null,
-        drawerOpen: scaffold?.isDrawerOpen ?? false,
+        sidebarOpen: scaffold?.isDrawerOpen ?? false,
+        hasChat: _chat != null,
       ),
-      () => didPop || scaffold == null
+      () => didPop
           ? 0
-          : scaffold.isDrawerOpen
+          : (scaffold?.isDrawerOpen ?? false)
           ? 1
           : 2,
+      2,
     );
-    if (backCode == 0) return;
+    if (backCode == 0 || scaffold == null) return;
     if (backCode == 1) {
       // Back dismisses the open sidebar; it must not leave the app. The
       // drawer's local-history entry is cleared by the close animation.
-      scaffold!.closeDrawer();
+      scaffold.closeDrawer();
     } else if (!NgSlashSuggestions.dismissForBack()) {
       // (An open `/` suggestions box takes Back first.)
-      scaffold!.openDrawer();
+      scaffold.openDrawer();
     }
   }
 
@@ -1529,6 +1616,18 @@ class _NgMainPageState extends State<_NgMainContent>
   }
 
   void _go(NgDestination d, {SettingsCategory? settingsCategory}) {
+    // No current-destination tracking in HEAD: sameDestination is never
+    // proven here, so the no-op code cannot fire and navigation proceeds.
+    final destinationPlan = _nh2Plan(
+      () => rust_mp.mp2DestinationPlan(
+        sameDestination: false,
+        hasSettingsCategory: settingsCategory != null,
+        chatReady: _chat != null,
+      ),
+      () => settingsCategory != null ? 2 : 0,
+      2,
+    );
+    if (destinationPlan == 1) return;
     _scaffold.currentState?.closeDrawer();
     final Widget page = switch (d) {
       NgDestination.scheduled => NgScheduledPage(onOpenSession: _open),

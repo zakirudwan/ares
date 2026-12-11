@@ -556,3 +556,181 @@ int dgIntakeProfileCode({
   hasPersonalSegment: hasPersonalSegment,
   hasProSegment: hasProSegment,
 );
+
+int dg2EnsureSocketPlan({
+  required bool paused,
+  required bool hasExisting,
+  required bool connected,
+  required bool inFlight,
+  required bool closed,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2EnsureSocketPlan(
+  paused: paused,
+  hasExisting: hasExisting,
+  connected: connected,
+  inFlight: inFlight,
+  closed: closed,
+);
+
+int dg2DialGatePlan({
+  required bool beforeRequestPresent,
+  required bool beforeOk,
+  required bool pausedAfterTicket,
+  required bool closedAfterTicket,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2DialGatePlan(
+  beforeRequestPresent: beforeRequestPresent,
+  beforeOk: beforeOk,
+  pausedAfterTicket: pausedAfterTicket,
+  closedAfterTicket: closedAfterTicket,
+);
+
+int dg2ConnectedCallbackPlan({
+  required bool closed,
+  required bool wasLive,
+  required bool hasStoredSessions,
+  required bool appOwnsRecovery,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2ConnectedCallbackPlan(
+  closed: closed,
+  wasLive: wasLive,
+  hasStoredSessions: hasStoredSessions,
+  appOwnsRecovery: appOwnsRecovery,
+);
+
+int dg2ReadyPlan({
+  required bool greeted,
+  required bool closedAfterReady,
+  required bool pausedAfterReady,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2ReadyPlan(
+  greeted: greeted,
+  closedAfterReady: closedAfterReady,
+  pausedAfterReady: pausedAfterReady,
+);
+
+int dg2ReconnectPlan({
+  required bool closed,
+  required bool paused,
+  required bool alreadyScheduled,
+  required PlatformInt64 attempt,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2ReconnectPlan(
+  closed: closed,
+  paused: paused,
+  alreadyScheduled: alreadyScheduled,
+  attempt: attempt,
+);
+
+int dg2RebindPlan({
+  required bool appOwnsRecovery,
+  required bool wsNull,
+  required bool wsSame,
+  required PlatformInt64 storedCount,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2RebindPlan(
+  appOwnsRecovery: appOwnsRecovery,
+  wsNull: wsNull,
+  wsSame: wsSame,
+  storedCount: storedCount,
+);
+
+int dg2BindStoredPlan({
+  required bool hasLocal,
+  required bool hasStored,
+  required bool alreadyBoundSame,
+  required bool boundElsewhere,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2BindStoredPlan(
+  hasLocal: hasLocal,
+  hasStored: hasStored,
+  alreadyBoundSame: alreadyBoundSame,
+  boundElsewhere: boundElsewhere,
+);
+
+int dg2ServerRequestPlan({
+  required bool hasExisting,
+  required bool sameParams,
+  required bool sameClient,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2ServerRequestPlan(
+  hasExisting: hasExisting,
+  sameParams: sameParams,
+  sameClient: sameClient,
+);
+
+int dg2ForgetRequestsPlan({
+  required bool fromClientSame,
+  required bool sessionMatch,
+  required bool settled,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2ForgetRequestsPlan(
+  fromClientSame: fromClientSame,
+  sessionMatch: sessionMatch,
+  settled: settled,
+);
+
+int dg2ReplayPlan({
+  required bool hasListener,
+  required bool sessionMatch,
+  required bool superseded,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2ReplayPlan(
+  hasListener: hasListener,
+  sessionMatch: sessionMatch,
+  superseded: superseded,
+);
+
+int dg2RevalidatePlan({
+  required bool closed,
+  required bool connected,
+  required PlatformInt64 pendingCount,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2RevalidatePlan(
+  closed: closed,
+  connected: connected,
+  pendingCount: pendingCount,
+);
+
+int dg2OwnsApprovalPlan({
+  required bool sessionMatch,
+  required bool hasRequestId,
+  required bool requestMatch,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2OwnsApprovalPlan(
+  sessionMatch: sessionMatch,
+  hasRequestId: hasRequestId,
+  requestMatch: requestMatch,
+);
+
+int dg2RpcPlan({
+  required bool closed,
+  required bool paused,
+  required bool connected,
+  required bool staleRuntime,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2RpcPlan(
+  closed: closed,
+  paused: paused,
+  connected: connected,
+  staleRuntime: staleRuntime,
+);
+
+int dg2InterruptPlan({
+  required bool hasSession,
+  required bool connected,
+  required bool closed,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2InterruptPlan(
+  hasSession: hasSession,
+  connected: connected,
+  closed: closed,
+);
+
+int dg2ListenerPlan({
+  required bool hasListener,
+  required bool sameListener,
+  required bool closed,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2ListenerPlan(
+  hasListener: hasListener,
+  sameListener: sameListener,
+  closed: closed,
+);
+
+int dg2ClosePlan({
+  required bool closed,
+  required bool inFlight,
+  required bool reconnectScheduled,
+  required bool hasWs,
+}) => RustLib.instance.api.crateApiDesktopGatewayDg2ClosePlan(
+  closed: closed,
+  inFlight: inFlight,
+  reconnectScheduled: reconnectScheduled,
+  hasWs: hasWs,
+);

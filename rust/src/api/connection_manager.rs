@@ -1724,3 +1724,359 @@ mod tests {
         }
     }
 }
+
+// CM2 lifecycle plans: flag/count/code only across the bridge;
+// text, ids, tokens, paths and doubles stay in Dart. -1 = decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_txn_entry_plan(
+    has_previous: bool,
+    previous_is_list: bool,
+    row_count: i64,
+    queued_edit: bool,
+) -> i32 {
+    let _ = queued_edit;
+    if row_count < 0 {
+        -1
+    } else if !previous_is_list && row_count > 0 {
+        2
+    } else if has_previous {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_import_plan(
+    replace_existing: bool,
+    has_local_device_row: bool,
+    has_remote_row: bool,
+    current_count: i64,
+    incoming_count: i64,
+) -> i32 {
+    let _ = (has_local_device_row, has_remote_row);
+    if current_count < 0 || incoming_count < 0 {
+        return -1;
+    }
+    1 | 2 | 4 | 8 | (if replace_existing { 16 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_import_rollback_plan(
+    creds_written: bool,
+    tailnet_cleared: bool,
+    metadata_saved: bool,
+    restore_ok: bool,
+) -> i32 {
+    let _ = restore_ok;
+    (if creds_written { 1 } else { 0 })
+        | (if tailnet_cleared { 2 } else { 0 })
+        | (if metadata_saved { 4 } else { 0 })
+        | 8
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_save_single_plan(
+    reject_code: i64,
+    exists_same_dashboard: bool,
+    index_found: bool,
+    has_tailnet_snapshot: bool,
+) -> i32 {
+    let _ = has_tailnet_snapshot;
+    if !(0..=1).contains(&reject_code) {
+        -1
+    } else if reject_code == 1 {
+        0
+    } else if index_found {
+        1
+    } else if exists_same_dashboard {
+        3
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_delete_plan(
+    index_found: bool,
+    other_uses_dashboard: bool,
+    has_browser_session: bool,
+    has_cert: bool,
+) -> i32 {
+    (if index_found { 1 } else { 0 })
+        | (if index_found && has_browser_session && !other_uses_dashboard {
+            2
+        } else {
+            0
+        })
+        | (if has_cert { 4 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_reset_plan(
+    metadata_is_list: bool,
+    recoverable_ids: i64,
+    native_push: bool,
+    had_cert: bool,
+    metadata_removed: bool,
+    verified_gone: bool,
+) -> i32 {
+    let _ = metadata_is_list;
+    if recoverable_ids < 0 {
+        return -1;
+    }
+    (if native_push { 1 } else { 0 })
+        | 2
+        | (if had_cert && metadata_removed && verified_gone {
+            4
+        } else {
+            0
+        })
+        | (if metadata_removed && !verified_gone {
+            8
+        } else {
+            0
+        })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_reset_rollback_plan(
+    delete_ack_failed: bool,
+    creds_deleted_count: i64,
+    metadata_restored: bool,
+    json_same: bool,
+) -> i32 {
+    let _ = (delete_ack_failed, json_same);
+    if creds_deleted_count < 0 {
+        return -1;
+    }
+    (if creds_deleted_count > 0 { 1 } else { 0 }) | (if metadata_restored { 0 } else { 2 }) | 4
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_mutation_plan(same_id_queued: bool, barrier_held: bool, observer_present: bool) -> i32 {
+    let _ = observer_present;
+    if barrier_held || same_id_queued {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_hydrate_plan(
+    has_cached_creds: bool,
+    legacy_cert_password: bool,
+    metadata_corrupt: bool,
+) -> i32 {
+    if metadata_corrupt {
+        3
+    } else if legacy_cert_password {
+        2
+    } else if has_cached_creds {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_refresh_creds_plan(
+    found: bool,
+    has_encoded: bool,
+    decode_ok: bool,
+    changed: bool,
+) -> i32 {
+    if !found {
+        0
+    } else if has_encoded && !decode_ok {
+        2
+    } else if changed {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_fleet_plan(found: bool, epoch_same: bool, enabled: bool, already_enabled: bool) -> i32 {
+    if !found || !epoch_same {
+        0
+    } else if enabled == already_enabled {
+        2
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_tailnet_update_plan(
+    found: bool,
+    enabled_changed: bool,
+    has_snapshot: bool,
+    close_ok: bool,
+) -> i32 {
+    let _ = has_snapshot;
+    (if found { 1 } else { 0 })
+        | (if enabled_changed { 2 } else { 0 })
+        | (if found { 4 } else { 0 })
+        | (if close_ok { 0 } else { 8 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_health_plan(
+    status_code: i64,
+    has_body: bool,
+    timeout: bool,
+    auth_rejected: bool,
+) -> i32 {
+    let _ = has_body;
+    if !(100..=599).contains(&status_code) {
+        -1
+    } else if timeout {
+        3
+    } else if auth_rejected || status_code == 401 || status_code == 403 {
+        2
+    } else if status_code == 200 {
+        0
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_sessions_page_plan(
+    has_cursor: bool,
+    page_full: bool,
+    total_known: bool,
+    archived: bool,
+) -> i32 {
+    let _ = archived;
+    (if page_full && !total_known { 1 } else { 0 })
+        | (if page_full { 2 } else { 0 })
+        | (if !page_full && !has_cursor { 4 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_session_mutate_plan(found: bool, status_code: i64, already_state: bool) -> i32 {
+    if !(100..=599).contains(&status_code) {
+        -1
+    } else if !found && status_code == 404 {
+        3
+    } else if !found {
+        0
+    } else if already_state {
+        2
+    } else if (200..300).contains(&status_code) {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_stream_cancel_plan(
+    has_sub: bool,
+    settled: bool,
+    cancelling: bool,
+    has_active: bool,
+) -> i32 {
+    (if has_sub && !cancelling { 1 } else { 0 })
+        | (if cancelling { 2 } else { 0 })
+        | (if has_active && !settled { 4 } else { 0 })
+        | (if settled { 8 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_auth_retry_plan(
+    status_code: i64,
+    retried: bool,
+    has_cookie: bool,
+    has_token: bool,
+    generation_same: bool,
+) -> i32 {
+    if status_code != 401 || retried {
+        0
+    } else if has_cookie {
+        1
+    } else if has_token {
+        2
+    } else {
+        let _ = generation_same;
+        3
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cm2_upload_download_plan(
+    status_code: i64,
+    size_known: bool,
+    over_limit: bool,
+    has_file: bool,
+) -> i32 {
+    if !(100..=599).contains(&status_code) {
+        -1
+    } else if over_limit {
+        1
+    } else if status_code != 200 {
+        2
+    } else if size_known && !has_file {
+        3
+    } else {
+        0
+    }
+}
+#[cfg(test)]
+mod cm2_batch_tests {
+    use super::*;
+    #[test]
+    fn cm2_plans_match_spec() {
+        assert_eq!(cm2_txn_entry_plan(false, true, 0, false), 0);
+        assert_eq!(cm2_txn_entry_plan(true, true, 2, true), 1);
+        assert_eq!(cm2_txn_entry_plan(true, false, 2, false), 2);
+        assert_eq!(cm2_txn_entry_plan(false, true, -1, false), -1);
+        assert_eq!(cm2_import_plan(true, true, true, 2, 1), 31);
+        assert_eq!(cm2_import_plan(false, false, true, 0, 1), 15);
+        assert_eq!(cm2_import_plan(false, false, true, -1, 1), -1);
+        assert_eq!(cm2_import_rollback_plan(true, true, true, true), 15);
+        assert_eq!(cm2_import_rollback_plan(false, false, false, false), 8);
+        assert_eq!(cm2_save_single_plan(1, false, false, false), 0);
+        assert_eq!(cm2_save_single_plan(0, true, true, false), 1);
+        assert_eq!(cm2_save_single_plan(0, false, false, false), 2);
+        assert_eq!(cm2_save_single_plan(0, true, false, false), 3);
+        assert_eq!(cm2_save_single_plan(2, false, false, false), -1);
+        assert_eq!(cm2_delete_plan(true, false, true, true), 7);
+        assert_eq!(cm2_delete_plan(true, true, true, false), 1);
+        assert_eq!(cm2_delete_plan(false, false, false, false), 0);
+        assert_eq!(cm2_reset_plan(true, 2, true, true, true, true), 7);
+        assert_eq!(cm2_reset_plan(false, 0, false, false, true, false), 10);
+        assert_eq!(cm2_reset_plan(true, -1, false, false, false, false), -1);
+        assert_eq!(cm2_reset_rollback_plan(true, 2, false, false), 7);
+        assert_eq!(cm2_reset_rollback_plan(false, 0, true, true), 4);
+        assert_eq!(cm2_reset_rollback_plan(false, -1, true, true), -1);
+        assert_eq!(cm2_mutation_plan(false, false, false), 0);
+        assert_eq!(cm2_mutation_plan(true, true, true), 1);
+        assert_eq!(cm2_hydrate_plan(false, false, false), 0);
+        assert_eq!(cm2_hydrate_plan(true, false, false), 1);
+        assert_eq!(cm2_hydrate_plan(true, true, false), 2);
+        assert_eq!(cm2_hydrate_plan(true, true, true), 3);
+        assert_eq!(cm2_refresh_creds_plan(false, false, false, false), 0);
+        assert_eq!(cm2_refresh_creds_plan(true, true, true, true), 1);
+        assert_eq!(cm2_refresh_creds_plan(true, true, false, true), 2);
+        assert_eq!(cm2_fleet_plan(false, true, true, false), 0);
+        assert_eq!(cm2_fleet_plan(true, false, true, false), 0);
+        assert_eq!(cm2_fleet_plan(true, true, true, false), 1);
+        assert_eq!(cm2_fleet_plan(true, true, true, true), 2);
+        assert_eq!(cm2_tailnet_update_plan(true, true, true, true), 7);
+        assert_eq!(cm2_tailnet_update_plan(false, false, false, false), 8);
+        assert_eq!(cm2_health_plan(200, true, false, false), 0);
+        assert_eq!(cm2_health_plan(500, true, false, false), 1);
+        assert_eq!(cm2_health_plan(401, true, false, false), 2);
+        assert_eq!(cm2_health_plan(200, false, true, false), 3);
+        assert_eq!(cm2_health_plan(99, false, false, false), -1);
+        assert_eq!(cm2_sessions_page_plan(false, true, false, false), 3);
+        assert_eq!(cm2_sessions_page_plan(true, true, true, false), 2);
+        assert_eq!(cm2_sessions_page_plan(false, false, false, false), 4);
+        assert_eq!(cm2_session_mutate_plan(true, 500, false), 0);
+        assert_eq!(cm2_session_mutate_plan(true, 200, false), 1);
+        assert_eq!(cm2_session_mutate_plan(true, 200, true), 2);
+        assert_eq!(cm2_session_mutate_plan(false, 404, false), 3);
+        assert_eq!(cm2_session_mutate_plan(true, 99, false), -1);
+        assert_eq!(cm2_stream_cancel_plan(true, false, false, true), 5);
+        assert_eq!(cm2_stream_cancel_plan(true, false, true, true), 6);
+        assert_eq!(cm2_stream_cancel_plan(false, true, false, false), 8);
+        assert_eq!(cm2_auth_retry_plan(200, false, true, false, true), 0);
+        assert_eq!(cm2_auth_retry_plan(401, false, true, false, true), 1);
+        assert_eq!(cm2_auth_retry_plan(401, false, false, true, true), 2);
+        assert_eq!(cm2_auth_retry_plan(401, false, false, false, true), 3);
+        assert_eq!(cm2_auth_retry_plan(401, true, true, false, true), 0);
+        assert_eq!(cm2_upload_download_plan(200, true, false, true), 0);
+        assert_eq!(cm2_upload_download_plan(200, true, true, true), 1);
+        assert_eq!(cm2_upload_download_plan(500, false, false, true), 2);
+        assert_eq!(cm2_upload_download_plan(200, true, false, false), 3);
+        assert_eq!(cm2_upload_download_plan(99, false, false, true), -1);
+    }
+}

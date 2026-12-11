@@ -1517,3 +1517,526 @@ mod tests {
         }
     }
 }
+
+// CC2 lifecycle plans: flag/count/code only across the bridge;
+// text, ids, tokens, paths and doubles stay in Dart. -1 = decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_open_plan(
+    has_stored: bool,
+    disposed: bool,
+    items_empty: bool,
+    has_older: bool,
+    page_idx: i64,
+) -> i32 {
+    if !(0..=5).contains(&page_idx) {
+        return -1;
+    }
+    if !has_stored {
+        0
+    } else if disposed {
+        4
+    } else if page_idx == 0 {
+        1
+    } else if page_idx <= 4 && items_empty && has_older {
+        2
+    } else {
+        3
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_attach_entry_plan(
+    has_stored: bool,
+    disposed: bool,
+    attaching: bool,
+    has_completer: bool,
+) -> i32 {
+    let _ = has_completer;
+    if !has_stored || disposed {
+        0
+    } else if attaching {
+        1
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_attach_after_resume_plan(
+    disposed: bool,
+    stored_same: bool,
+    authority: bool,
+    cursor_null: bool,
+    has_runtime: bool,
+    running: bool,
+    was_running: bool,
+) -> i32 {
+    if disposed || !stored_same {
+        return 8;
+    }
+    (if authority && cursor_null { 1 } else { 0 })
+        | (if has_runtime { 2 } else { 0 })
+        | (if running && !was_running { 4 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_attach_finally_plan(completer_done: bool, disposed: bool, has_error: bool) -> i32 {
+    (if completer_done { 0 } else { 1 }) | 2 | (if has_error && !disposed { 4 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_reconcile_plan(
+    disposed: bool,
+    authority: bool,
+    has_cursor: bool,
+    held_present: bool,
+    attaching: bool,
+    connected: bool,
+    foreground: bool,
+) -> i32 {
+    let _ = foreground;
+    if disposed || held_present || attaching {
+        0
+    } else if authority && has_cursor && connected {
+        1
+    } else if connected {
+        2
+    } else {
+        3
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_finish_settle_plan(
+    failed: bool,
+    queue_nonempty: bool,
+    goal_present: bool,
+    disposed: bool,
+) -> i32 {
+    (if goal_present { 2 } else { 0 })
+        | (if failed && queue_nonempty { 4 } else { 0 })
+        | (if disposed { 0 } else { 8 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_drain_dispatch_plan(
+    scheduled: bool,
+    paused: bool,
+    running: bool,
+    owner_current: bool,
+    has_next: bool,
+    next_is_editing: bool,
+) -> i32 {
+    if scheduled || paused || running || !owner_current || !has_next || next_is_editing {
+        0
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_local_edit_plan(
+    disposed: bool,
+    owner_current: bool,
+    same_key: bool,
+    queue_empty: bool,
+    paused: bool,
+) -> i32 {
+    (if !disposed && owner_current { 1 } else { 0 })
+        | (if same_key { 2 } else { 0 })
+        | (if !disposed && !queue_empty && !paused {
+            4
+        } else {
+            0
+        })
+        | (if disposed { 0 } else { 8 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_edit_queue_plan(
+    owner_current: bool,
+    text_empty: bool,
+    has_display: bool,
+    index_found: bool,
+    key_exists: bool,
+) -> i32 {
+    if !owner_current || text_empty || has_display {
+        0
+    } else if index_found {
+        1
+    } else if key_exists {
+        3
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_send_queued_now_plan(
+    owner_current: bool,
+    index_found: bool,
+    is_editing: bool,
+    index_gt0: bool,
+    running: bool,
+    queue_empty_after: bool,
+    first_is_item: bool,
+) -> i32 {
+    let _ = index_gt0;
+    if !owner_current || !index_found || is_editing {
+        0
+    } else if running {
+        1
+    } else if queue_empty_after || !first_is_item {
+        3
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_stop_plan(
+    park: bool,
+    queue_nonempty: bool,
+    has_runtime: bool,
+    canonical: bool,
+    has_generation: bool,
+) -> i32 {
+    (if park && queue_nonempty { 1 } else { 0 })
+        | (if has_runtime { 0 } else { 2 })
+        | (if has_runtime && canonical && !has_generation {
+            4
+        } else {
+            0
+        })
+        | (if has_runtime && !(canonical && !has_generation) {
+            8
+        } else {
+            0
+        })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_stop_and_send_plan(text_empty: bool, running: bool, queue_nonempty: bool) -> i32 {
+    // HEAD inserts text.trim() and stops with no empty-text decline;
+    // code 1 is reserved, never produced for HEAD inputs.
+    let _ = (text_empty, running, queue_nonempty);
+    0
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_server_request_plan(
+    disposed: bool,
+    has_session_id: bool,
+    is_runtime: bool,
+    is_stored: bool,
+    phone_tool: bool,
+    same_request_id: bool,
+    parsed_null: bool,
+) -> i32 {
+    if disposed || !has_session_id || !(is_runtime || is_stored) {
+        0
+    } else if phone_tool {
+        1
+    } else if same_request_id {
+        2
+    } else if parsed_null {
+        0
+    } else {
+        3
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_forget_request_plan(has_request: bool, same_id: bool) -> i32 {
+    if same_id && !has_request {
+        -1
+    } else if same_id {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_ensure_session_plan(
+    disposed: bool,
+    has_stored: bool,
+    has_runtime: bool,
+    attaching: bool,
+    authority: bool,
+    create_failed: bool,
+) -> i32 {
+    let _ = (attaching, authority);
+    if disposed {
+        3
+    } else if has_runtime && has_stored {
+        0
+    } else if has_stored {
+        2
+    } else if create_failed {
+        3
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_dedicated_plan(
+    kind_null: bool,
+    is_resume: bool,
+    has_method: bool,
+    disposed: bool,
+    card_settled: bool,
+) -> i32 {
+    if kind_null || is_resume || !has_method {
+        0
+    } else if disposed || card_settled {
+        2
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_answer_plan(
+    disposed: bool,
+    has_request: bool,
+    expected_same: bool,
+    already_answered: bool,
+) -> i32 {
+    if disposed || !has_request || !expected_same {
+        0
+    } else if already_answered {
+        2
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_retry_rewind_plan(
+    running: bool,
+    has_target: bool,
+    target_saved: bool,
+    disposed: bool,
+    queue_nonempty: bool,
+) -> i32 {
+    if disposed || !has_target || !target_saved {
+        0
+    } else if running && queue_nonempty {
+        3
+    } else if running {
+        1
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_model_switch_plan(
+    disposed: bool,
+    running: bool,
+    needs_confirm: bool,
+    retained_present: bool,
+    clear_confirm: bool,
+) -> i32 {
+    let _ = retained_present;
+    if needs_confirm {
+        2
+    } else if clear_confirm {
+        3
+    } else if disposed {
+        4
+    } else if running {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc2_dispose_plan(
+    disposed: bool,
+    attaching: bool,
+    has_completer: bool,
+    queue_nonempty: bool,
+    has_request: bool,
+) -> i32 {
+    (if attaching && has_completer { 1 } else { 0 })
+        | (if queue_nonempty { 2 } else { 0 })
+        | (if has_request { 4 } else { 0 })
+        | (if disposed { 0 } else { 8 })
+}
+#[cfg(test)]
+mod cc2_batch_tests {
+    use super::*;
+    #[test]
+    fn cc2_plans_match_spec() {
+        assert_eq!(cc2_open_plan(false, false, true, false, 0), 0);
+        assert_eq!(cc2_open_plan(true, false, false, false, 0), 1);
+        assert_eq!(cc2_open_plan(true, false, true, true, 2), 2);
+        assert_eq!(cc2_open_plan(true, false, false, true, 2), 3);
+        assert_eq!(cc2_open_plan(true, true, true, true, 1), 4);
+        assert_eq!(cc2_open_plan(true, false, true, true, -1), -1);
+        // Load-older loop evaluates i=4 with page_idx=5 before stopping:
+        // fallback is 4 when disposed, else 3, for every empty/older combo.
+        for items_empty in [false, true] {
+            for has_older in [false, true] {
+                assert_eq!(cc2_open_plan(true, true, items_empty, has_older, 5), 4);
+                assert_eq!(cc2_open_plan(true, false, items_empty, has_older, 5), 3);
+            }
+        }
+        assert_eq!(cc2_open_plan(true, false, true, true, 6), -1);
+        assert_eq!(cc2_attach_entry_plan(false, false, false, false), 0);
+        assert_eq!(cc2_attach_entry_plan(true, true, false, false), 0);
+        assert_eq!(cc2_attach_entry_plan(true, false, true, true), 1);
+        assert_eq!(cc2_attach_entry_plan(true, false, false, false), 2);
+        assert_eq!(
+            cc2_attach_after_resume_plan(true, true, true, true, true, true, false),
+            8
+        );
+        assert_eq!(
+            cc2_attach_after_resume_plan(false, false, true, true, true, true, false),
+            8
+        );
+        assert_eq!(
+            cc2_attach_after_resume_plan(false, true, true, true, true, true, false),
+            7
+        );
+        assert_eq!(
+            cc2_attach_after_resume_plan(false, true, false, false, false, false, false),
+            0
+        );
+        assert_eq!(cc2_attach_finally_plan(false, false, true), 7);
+        assert_eq!(cc2_attach_finally_plan(true, true, true), 2);
+        assert_eq!(cc2_attach_finally_plan(false, true, true), 3);
+        assert_eq!(
+            cc2_reconcile_plan(true, true, true, false, false, true, true),
+            0
+        );
+        assert_eq!(
+            cc2_reconcile_plan(false, true, true, true, false, true, true),
+            0
+        );
+        assert_eq!(
+            cc2_reconcile_plan(false, true, true, false, false, true, true),
+            1
+        );
+        assert_eq!(
+            cc2_reconcile_plan(false, false, false, false, false, true, false),
+            2
+        );
+        assert_eq!(
+            cc2_reconcile_plan(false, false, false, false, false, false, false),
+            3
+        );
+        assert_eq!(cc2_finish_settle_plan(true, true, true, false), 14);
+        assert_eq!(cc2_finish_settle_plan(false, true, true, false), 10);
+        assert_eq!(cc2_finish_settle_plan(true, false, false, true), 0);
+        assert_eq!(
+            cc2_drain_dispatch_plan(false, false, false, true, true, false),
+            1
+        );
+        assert_eq!(
+            cc2_drain_dispatch_plan(false, true, false, true, true, false),
+            0
+        );
+        assert_eq!(
+            cc2_drain_dispatch_plan(false, false, false, false, true, false),
+            0
+        );
+        assert_eq!(
+            cc2_drain_dispatch_plan(false, false, false, true, false, false),
+            0
+        );
+        assert_eq!(
+            cc2_drain_dispatch_plan(false, false, false, true, true, true),
+            0
+        );
+        assert_eq!(cc2_local_edit_plan(false, true, true, false, false), 15);
+        assert_eq!(cc2_local_edit_plan(true, false, true, false, false), 2);
+        assert_eq!(cc2_local_edit_plan(false, false, false, true, true), 8);
+        assert_eq!(cc2_edit_queue_plan(false, false, false, true, true), 0);
+        assert_eq!(cc2_edit_queue_plan(true, true, false, true, true), 0);
+        assert_eq!(cc2_edit_queue_plan(true, false, true, true, true), 0);
+        assert_eq!(cc2_edit_queue_plan(true, false, false, true, false), 1);
+        assert_eq!(cc2_edit_queue_plan(true, false, false, false, false), 2);
+        assert_eq!(cc2_edit_queue_plan(true, false, false, false, true), 3);
+        assert_eq!(
+            cc2_send_queued_now_plan(false, true, false, false, false, false, true),
+            0
+        );
+        assert_eq!(
+            cc2_send_queued_now_plan(true, true, false, true, true, false, false),
+            1
+        );
+        assert_eq!(
+            cc2_send_queued_now_plan(true, true, false, false, false, false, true),
+            2
+        );
+        assert_eq!(
+            cc2_send_queued_now_plan(true, true, false, false, false, true, false),
+            3
+        );
+        assert_eq!(
+            cc2_send_queued_now_plan(true, true, true, false, false, false, true),
+            0
+        );
+        assert_eq!(cc2_stop_plan(true, true, false, true, false), 3);
+        assert_eq!(cc2_stop_plan(true, true, true, true, false), 5);
+        assert_eq!(cc2_stop_plan(false, false, true, true, true), 8);
+        assert_eq!(cc2_stop_plan(false, false, true, false, false), 8);
+        assert_eq!(cc2_stop_and_send_plan(true, false, false), 0);
+        assert_eq!(cc2_stop_and_send_plan(false, true, true), 0);
+        assert_eq!(
+            cc2_server_request_plan(true, true, true, false, false, false, false),
+            0
+        );
+        assert_eq!(
+            cc2_server_request_plan(false, false, false, false, false, false, false),
+            0
+        );
+        assert_eq!(
+            cc2_server_request_plan(false, true, true, false, true, true, false),
+            1
+        );
+        assert_eq!(
+            cc2_server_request_plan(false, true, false, true, false, true, false),
+            2
+        );
+        assert_eq!(
+            cc2_server_request_plan(false, true, true, false, false, false, true),
+            0
+        );
+        assert_eq!(
+            cc2_server_request_plan(false, true, true, false, false, false, false),
+            3
+        );
+        assert_eq!(cc2_forget_request_plan(true, true), 1);
+        assert_eq!(cc2_forget_request_plan(true, false), 0);
+        assert_eq!(cc2_forget_request_plan(false, false), 0);
+        assert_eq!(cc2_forget_request_plan(false, true), -1);
+        assert_eq!(
+            cc2_ensure_session_plan(false, true, true, false, true, false),
+            0
+        );
+        assert_eq!(
+            cc2_ensure_session_plan(false, false, false, false, false, false),
+            1
+        );
+        assert_eq!(
+            cc2_ensure_session_plan(false, true, false, true, true, false),
+            2
+        );
+        assert_eq!(
+            cc2_ensure_session_plan(true, true, true, false, false, false),
+            3
+        );
+        assert_eq!(
+            cc2_ensure_session_plan(false, false, false, false, false, true),
+            3
+        );
+        assert_eq!(cc2_dedicated_plan(true, false, true, false, false), 0);
+        assert_eq!(cc2_dedicated_plan(false, true, true, false, false), 0);
+        assert_eq!(cc2_dedicated_plan(false, false, false, false, false), 0);
+        assert_eq!(cc2_dedicated_plan(false, false, true, false, false), 1);
+        assert_eq!(cc2_dedicated_plan(false, false, true, true, false), 2);
+        assert_eq!(cc2_answer_plan(false, true, false, false), 0);
+        assert_eq!(cc2_answer_plan(false, false, true, false), 0);
+        assert_eq!(cc2_answer_plan(false, true, true, false), 1);
+        assert_eq!(cc2_answer_plan(false, true, true, true), 2);
+        assert_eq!(cc2_retry_rewind_plan(false, false, false, false, false), 0);
+        assert_eq!(cc2_retry_rewind_plan(false, true, false, false, false), 0);
+        assert_eq!(cc2_retry_rewind_plan(true, true, true, false, false), 1);
+        assert_eq!(cc2_retry_rewind_plan(false, true, true, false, false), 2);
+        assert_eq!(cc2_retry_rewind_plan(true, true, true, false, true), 3);
+        assert_eq!(cc2_model_switch_plan(false, false, false, false, false), 0);
+        assert_eq!(cc2_model_switch_plan(false, true, false, false, false), 1);
+        assert_eq!(cc2_model_switch_plan(false, false, true, true, false), 2);
+        assert_eq!(cc2_model_switch_plan(true, false, false, true, true), 3);
+        assert_eq!(cc2_model_switch_plan(true, false, false, false, false), 4);
+        assert_eq!(cc2_dispose_plan(false, true, true, true, true), 15);
+        assert_eq!(cc2_dispose_plan(true, false, false, false, false), 0);
+    }
+}

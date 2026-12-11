@@ -1286,3 +1286,221 @@ int cmMainRouteValid({
   endpointsList: endpointsList,
   anyInvalidGuarded: anyInvalidGuarded,
 );
+
+int cm2TxnEntryPlan({
+  required bool hasPrevious,
+  required bool previousIsList,
+  required PlatformInt64 rowCount,
+  required bool queuedEdit,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2TxnEntryPlan(
+  hasPrevious: hasPrevious,
+  previousIsList: previousIsList,
+  rowCount: rowCount,
+  queuedEdit: queuedEdit,
+);
+
+int cm2ImportPlan({
+  required bool replaceExisting,
+  required bool hasLocalDeviceRow,
+  required bool hasRemoteRow,
+  required PlatformInt64 currentCount,
+  required PlatformInt64 incomingCount,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2ImportPlan(
+  replaceExisting: replaceExisting,
+  hasLocalDeviceRow: hasLocalDeviceRow,
+  hasRemoteRow: hasRemoteRow,
+  currentCount: currentCount,
+  incomingCount: incomingCount,
+);
+
+int cm2ImportRollbackPlan({
+  required bool credsWritten,
+  required bool tailnetCleared,
+  required bool metadataSaved,
+  required bool restoreOk,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2ImportRollbackPlan(
+  credsWritten: credsWritten,
+  tailnetCleared: tailnetCleared,
+  metadataSaved: metadataSaved,
+  restoreOk: restoreOk,
+);
+
+int cm2SaveSinglePlan({
+  required PlatformInt64 rejectCode,
+  required bool existsSameDashboard,
+  required bool indexFound,
+  required bool hasTailnetSnapshot,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2SaveSinglePlan(
+  rejectCode: rejectCode,
+  existsSameDashboard: existsSameDashboard,
+  indexFound: indexFound,
+  hasTailnetSnapshot: hasTailnetSnapshot,
+);
+
+int cm2DeletePlan({
+  required bool indexFound,
+  required bool otherUsesDashboard,
+  required bool hasBrowserSession,
+  required bool hasCert,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2DeletePlan(
+  indexFound: indexFound,
+  otherUsesDashboard: otherUsesDashboard,
+  hasBrowserSession: hasBrowserSession,
+  hasCert: hasCert,
+);
+
+int cm2ResetPlan({
+  required bool metadataIsList,
+  required PlatformInt64 recoverableIds,
+  required bool nativePush,
+  required bool hadCert,
+  required bool metadataRemoved,
+  required bool verifiedGone,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2ResetPlan(
+  metadataIsList: metadataIsList,
+  recoverableIds: recoverableIds,
+  nativePush: nativePush,
+  hadCert: hadCert,
+  metadataRemoved: metadataRemoved,
+  verifiedGone: verifiedGone,
+);
+
+int cm2ResetRollbackPlan({
+  required bool deleteAckFailed,
+  required PlatformInt64 credsDeletedCount,
+  required bool metadataRestored,
+  required bool jsonSame,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2ResetRollbackPlan(
+  deleteAckFailed: deleteAckFailed,
+  credsDeletedCount: credsDeletedCount,
+  metadataRestored: metadataRestored,
+  jsonSame: jsonSame,
+);
+
+int cm2MutationPlan({
+  required bool sameIdQueued,
+  required bool barrierHeld,
+  required bool observerPresent,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2MutationPlan(
+  sameIdQueued: sameIdQueued,
+  barrierHeld: barrierHeld,
+  observerPresent: observerPresent,
+);
+
+int cm2HydratePlan({
+  required bool hasCachedCreds,
+  required bool legacyCertPassword,
+  required bool metadataCorrupt,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2HydratePlan(
+  hasCachedCreds: hasCachedCreds,
+  legacyCertPassword: legacyCertPassword,
+  metadataCorrupt: metadataCorrupt,
+);
+
+int cm2RefreshCredsPlan({
+  required bool found,
+  required bool hasEncoded,
+  required bool decodeOk,
+  required bool changed,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2RefreshCredsPlan(
+  found: found,
+  hasEncoded: hasEncoded,
+  decodeOk: decodeOk,
+  changed: changed,
+);
+
+int cm2FleetPlan({
+  required bool found,
+  required bool epochSame,
+  required bool enabled,
+  required bool alreadyEnabled,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2FleetPlan(
+  found: found,
+  epochSame: epochSame,
+  enabled: enabled,
+  alreadyEnabled: alreadyEnabled,
+);
+
+int cm2TailnetUpdatePlan({
+  required bool found,
+  required bool enabledChanged,
+  required bool hasSnapshot,
+  required bool closeOk,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2TailnetUpdatePlan(
+  found: found,
+  enabledChanged: enabledChanged,
+  hasSnapshot: hasSnapshot,
+  closeOk: closeOk,
+);
+
+int cm2HealthPlan({
+  required PlatformInt64 statusCode,
+  required bool hasBody,
+  required bool timeout,
+  required bool authRejected,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2HealthPlan(
+  statusCode: statusCode,
+  hasBody: hasBody,
+  timeout: timeout,
+  authRejected: authRejected,
+);
+
+int cm2SessionsPagePlan({
+  required bool hasCursor,
+  required bool pageFull,
+  required bool totalKnown,
+  required bool archived,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2SessionsPagePlan(
+  hasCursor: hasCursor,
+  pageFull: pageFull,
+  totalKnown: totalKnown,
+  archived: archived,
+);
+
+int cm2SessionMutatePlan({
+  required bool found,
+  required PlatformInt64 statusCode,
+  required bool alreadyState,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2SessionMutatePlan(
+  found: found,
+  statusCode: statusCode,
+  alreadyState: alreadyState,
+);
+
+int cm2StreamCancelPlan({
+  required bool hasSub,
+  required bool settled,
+  required bool cancelling,
+  required bool hasActive,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2StreamCancelPlan(
+  hasSub: hasSub,
+  settled: settled,
+  cancelling: cancelling,
+  hasActive: hasActive,
+);
+
+int cm2AuthRetryPlan({
+  required PlatformInt64 statusCode,
+  required bool retried,
+  required bool hasCookie,
+  required bool hasToken,
+  required bool generationSame,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2AuthRetryPlan(
+  statusCode: statusCode,
+  retried: retried,
+  hasCookie: hasCookie,
+  hasToken: hasToken,
+  generationSame: generationSame,
+);
+
+int cm2UploadDownloadPlan({
+  required PlatformInt64 statusCode,
+  required bool sizeKnown,
+  required bool overLimit,
+  required bool hasFile,
+}) => RustLib.instance.api.crateApiConnectionManagerCm2UploadDownloadPlan(
+  statusCode: statusCode,
+  sizeKnown: sizeKnown,
+  overLimit: overLimit,
+  hasFile: hasFile,
+);

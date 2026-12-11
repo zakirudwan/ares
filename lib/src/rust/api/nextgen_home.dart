@@ -410,3 +410,127 @@ PlatformInt64 nhBuildViewCode({
   pendingLocalPresent: pendingLocalPresent,
   gatewayPresent: gatewayPresent,
 );
+
+int nh2ReloadPlan({
+  required bool mounted,
+  required bool generationSame,
+  required bool hasPendingTarget,
+  required bool tailnetEnabled,
+  required bool tailnetStarted,
+}) => RustLib.instance.api.crateApiNextgenHomeNh2ReloadPlan(
+  mounted: mounted,
+  generationSame: generationSame,
+  hasPendingTarget: hasPendingTarget,
+  tailnetEnabled: tailnetEnabled,
+  tailnetStarted: tailnetStarted,
+);
+
+int nh2ReloadErrorPlan({
+  required bool mounted,
+  required bool generationSame,
+  required bool hasList,
+}) => RustLib.instance.api.crateApiNextgenHomeNh2ReloadErrorPlan(
+  mounted: mounted,
+  generationSame: generationSame,
+  hasList: hasList,
+);
+
+int nh2SwitchPlan({
+  required bool sameId,
+  required bool retainCurrent,
+  required bool hasCurrent,
+  required bool revokeSiblings,
+  required bool remember,
+  required bool isLocal,
+}) => RustLib.instance.api.crateApiNextgenHomeNh2SwitchPlan(
+  sameId: sameId,
+  retainCurrent: retainCurrent,
+  hasCurrent: hasCurrent,
+  revokeSiblings: revokeSiblings,
+  remember: remember,
+  isLocal: isLocal,
+);
+
+int nh2RetainedPrunePlan({
+  required bool valid,
+  required bool settled,
+  required bool hasOpenWork,
+  required PlatformInt64 overflowCount,
+}) => RustLib.instance.api.crateApiNextgenHomeNh2RetainedPrunePlan(
+  valid: valid,
+  settled: settled,
+  hasOpenWork: hasOpenWork,
+  overflowCount: overflowCount,
+);
+
+int nh2ParkedRequestPlan({
+  required bool hasOpenWork,
+  required bool awaitsAnswer,
+  required bool postedPresent,
+  required bool stillNeeded,
+}) => RustLib.instance.api.crateApiNextgenHomeNh2ParkedRequestPlan(
+  hasOpenWork: hasOpenWork,
+  awaitsAnswer: awaitsAnswer,
+  postedPresent: postedPresent,
+  stillNeeded: stillNeeded,
+);
+
+int nh2ProfileSwitchPlan({
+  required bool hasTarget,
+  required bool tailnetEnabled,
+  required bool mounted,
+  required bool generationSame,
+  required bool updatedPresent,
+}) => RustLib.instance.api.crateApiNextgenHomeNh2ProfileSwitchPlan(
+  hasTarget: hasTarget,
+  tailnetEnabled: tailnetEnabled,
+  mounted: mounted,
+  generationSame: generationSame,
+  updatedPresent: updatedPresent,
+);
+
+int nh2ConnectFlowPlan({
+  required bool hasExisting,
+  required bool savedPresent,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiNextgenHomeNh2ConnectFlowPlan(
+  hasExisting: hasExisting,
+  savedPresent: savedPresent,
+  mounted: mounted,
+);
+
+int nh2LocalResumePlan({
+  required bool mounted,
+  required bool generationSame,
+  required bool updatedPresent,
+  required bool listPresent,
+}) => RustLib.instance.api.crateApiNextgenHomeNh2LocalResumePlan(
+  mounted: mounted,
+  generationSame: generationSame,
+  updatedPresent: updatedPresent,
+  listPresent: listPresent,
+);
+
+int nh2SignOutPlan({
+  required bool isLocal,
+  required bool sameGateway,
+  required bool hasHeaders,
+  required bool deleteOk,
+}) => RustLib.instance.api.crateApiNextgenHomeNh2SignOutPlan(
+  isLocal: isLocal,
+  sameGateway: sameGateway,
+  hasHeaders: hasHeaders,
+  deleteOk: deleteOk,
+);
+
+int nh2LifecyclePlan({
+  required bool resumed,
+  required bool paused,
+  required bool hasGateway,
+  required PlatformInt64 parkedCount,
+}) => RustLib.instance.api.crateApiNextgenHomeNh2LifecyclePlan(
+  resumed: resumed,
+  paused: paused,
+  hasGateway: hasGateway,
+  parkedCount: parkedCount,
+);

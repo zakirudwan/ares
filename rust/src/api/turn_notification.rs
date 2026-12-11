@@ -370,3 +370,270 @@ mod tests {
         assert_eq!(tn_approval_choice_code(false, false), 2);
     }
 }
+
+// TN2 lifecycle plans: flag/count/code only across the bridge;
+// text, ids, tokens, paths and doubles stay in Dart. -1 = decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_init_plan(
+    initialized: bool,
+    initializing: bool,
+    parked_automotive: bool,
+    sink_ok: bool,
+) -> i32 {
+    if parked_automotive {
+        2
+    } else if initialized || initializing {
+        0
+    } else if !sink_ok {
+        3
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_prune_channels_plan(
+    is_cleaner: bool,
+    choice_changed: bool,
+    suffix_is_keep: bool,
+    delete_ok: bool,
+) -> i32 {
+    let _ = choice_changed;
+    (if is_cleaner && !suffix_is_keep { 1 } else { 0 })
+        | (if suffix_is_keep { 2 } else { 0 })
+        | (if delete_ok { 0 } else { 4 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_permission_plan(
+    granted_known: bool,
+    granted: bool,
+    request_in_flight: bool,
+    parked: bool,
+) -> i32 {
+    let _ = granted;
+    if parked {
+        3
+    } else if request_in_flight {
+        2
+    } else if granted_known {
+        0
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_refresh_auth_plan(
+    initialized: bool,
+    request_present: bool,
+    demand_after_snapshot: bool,
+    refreshing: bool,
+) -> i32 {
+    if !initialized {
+        0
+    } else if request_present {
+        3
+    } else if demand_after_snapshot {
+        2
+    } else if refreshing {
+        0
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_show_gate_plan(throttled: bool, enabled: bool, parked: bool, superseded: bool) -> i32 {
+    // Parked-automotive is fenced at init/post in HEAD, not at this gate;
+    // dropping here would change the recorded attempt.
+    let _ = parked;
+    if superseded || !enabled {
+        0
+    } else if throttled {
+        1
+    } else {
+        2
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_conversation_fallback_plan(
+    owner_present: bool,
+    owner_accepted: bool,
+    throttled: bool,
+    superseded: bool,
+    replies_off: bool,
+) -> i32 {
+    if replies_off || throttled || superseded {
+        2
+    } else if owner_present && owner_accepted {
+        0
+    } else {
+        1
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_post_plan(
+    initialized: bool,
+    init_ok: bool,
+    show_threw: bool,
+    superseded_after: bool,
+) -> i32 {
+    if superseded_after {
+        2
+    } else if !initialized || !init_ok || show_threw {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_cancel_plan(parked: bool, flight_same_id: bool, has_sink: bool) -> i32 {
+    let _ = has_sink;
+    if parked {
+        2
+    } else if flight_same_id {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_ongoing_queue_plan(queue_busy: bool, orphan_count: i64, persist_ok: bool) -> i32 {
+    if orphan_count < 0 {
+        return -1;
+    }
+    (if queue_busy { 0 } else { 1 })
+        | (if orphan_count > 0 { 2 } else { 0 })
+        | (if persist_ok { 4 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_attempt_log_plan(attempt_count: i64, cap: i64, write_ok: bool) -> i32 {
+    if cap <= 0 || attempt_count < 0 {
+        -1
+    } else if !write_ok {
+        2
+    } else if attempt_count >= cap {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_channel_plan(kind_code: i64, importance_code: i64) -> i32 {
+    if !(0..=6).contains(&kind_code) || !(0..=2).contains(&importance_code) {
+        return -1;
+    }
+    let channel = match kind_code {
+        0 | 1 => 0,
+        2 | 3 => 1,
+        4 => 2,
+        _ => 3,
+    };
+    channel * 4 + importance_code as i32
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_launch_response_plan(has_response: bool, route_known: bool, already_taken: bool) -> i32 {
+    if already_taken {
+        2
+    } else if !has_response || !route_known {
+        1
+    } else {
+        0
+    }
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_cancel_all_plan(parked: bool, ongoing_count: i64, fence_ok: bool) -> i32 {
+    if ongoing_count < 0 {
+        return -1;
+    }
+    (if fence_ok { 1 } else { 0 })
+        | (if parked { 0 } else { 2 })
+        | (if ongoing_count > 0 { 4 } else { 0 })
+}
+#[flutter_rust_bridge::frb(sync)]
+pub fn tn2_error_class_plan(is_timeout: bool, is_platform: bool, is_format: bool) -> i32 {
+    if is_timeout {
+        0
+    } else if is_platform {
+        1
+    } else if is_format {
+        2
+    } else {
+        3
+    }
+}
+#[cfg(test)]
+mod tn2_batch_tests {
+    use super::*;
+    #[test]
+    fn tn2_plans_match_spec() {
+        assert_eq!(tn2_init_plan(true, false, false, true), 0);
+        assert_eq!(tn2_init_plan(false, true, false, true), 0);
+        assert_eq!(tn2_init_plan(false, false, false, true), 1);
+        assert_eq!(tn2_init_plan(false, false, true, true), 2);
+        assert_eq!(tn2_init_plan(false, false, false, false), 3);
+        assert_eq!(tn2_prune_channels_plan(true, false, false, true), 1);
+        assert_eq!(tn2_prune_channels_plan(true, true, true, true), 2);
+        assert_eq!(tn2_prune_channels_plan(true, false, false, false), 5);
+        assert_eq!(tn2_prune_channels_plan(false, false, false, true), 0);
+        assert_eq!(tn2_permission_plan(true, true, false, false), 0);
+        assert_eq!(tn2_permission_plan(false, false, false, false), 1);
+        assert_eq!(tn2_permission_plan(false, false, true, false), 2);
+        assert_eq!(tn2_permission_plan(true, true, true, true), 3);
+        assert_eq!(tn2_refresh_auth_plan(false, false, false, false), 0);
+        assert_eq!(tn2_refresh_auth_plan(true, false, false, false), 1);
+        assert_eq!(tn2_refresh_auth_plan(true, false, true, false), 2);
+        assert_eq!(tn2_refresh_auth_plan(true, true, true, false), 3);
+        assert_eq!(tn2_show_gate_plan(false, false, false, false), 0);
+        assert_eq!(tn2_show_gate_plan(true, true, false, false), 1);
+        assert_eq!(tn2_show_gate_plan(false, true, false, false), 2);
+        assert_eq!(tn2_show_gate_plan(false, true, true, true), 0);
+        assert_eq!(
+            tn2_conversation_fallback_plan(true, true, false, false, false),
+            0
+        );
+        assert_eq!(
+            tn2_conversation_fallback_plan(false, false, false, false, false),
+            1
+        );
+        assert_eq!(
+            tn2_conversation_fallback_plan(true, false, false, false, false),
+            1
+        );
+        assert_eq!(
+            tn2_conversation_fallback_plan(true, true, false, true, false),
+            2
+        );
+        assert_eq!(
+            tn2_conversation_fallback_plan(true, true, false, false, true),
+            2
+        );
+        assert_eq!(tn2_post_plan(true, true, false, false), 0);
+        assert_eq!(tn2_post_plan(false, false, false, false), 1);
+        assert_eq!(tn2_post_plan(true, true, true, false), 1);
+        assert_eq!(tn2_post_plan(true, true, true, true), 2);
+        assert_eq!(tn2_cancel_plan(false, false, true), 0);
+        assert_eq!(tn2_cancel_plan(false, true, true), 1);
+        assert_eq!(tn2_cancel_plan(true, true, true), 2);
+        assert_eq!(tn2_ongoing_queue_plan(false, 0, false), 1);
+        assert_eq!(tn2_ongoing_queue_plan(true, 2, true), 6);
+        assert_eq!(tn2_ongoing_queue_plan(false, -1, false), -1);
+        assert_eq!(tn2_attempt_log_plan(1, 50, true), 0);
+        assert_eq!(tn2_attempt_log_plan(50, 50, true), 1);
+        assert_eq!(tn2_attempt_log_plan(1, 50, false), 2);
+        assert_eq!(tn2_attempt_log_plan(1, 0, true), -1);
+        assert_eq!(tn2_channel_plan(0, 2), 2);
+        assert_eq!(tn2_channel_plan(2, 1), 5);
+        assert_eq!(tn2_channel_plan(4, 0), 8);
+        assert_eq!(tn2_channel_plan(6, 1), 13);
+        assert_eq!(tn2_channel_plan(7, 1), -1);
+        assert_eq!(tn2_channel_plan(0, 3), -1);
+        assert_eq!(tn2_launch_response_plan(true, true, false), 0);
+        assert_eq!(tn2_launch_response_plan(false, false, false), 1);
+        assert_eq!(tn2_launch_response_plan(true, true, true), 2);
+        assert_eq!(tn2_cancel_all_plan(false, 2, true), 7);
+        assert_eq!(tn2_cancel_all_plan(true, 0, true), 1);
+        assert_eq!(tn2_cancel_all_plan(false, -1, true), -1);
+        assert_eq!(tn2_error_class_plan(true, false, false), 0);
+        assert_eq!(tn2_error_class_plan(false, true, false), 1);
+        assert_eq!(tn2_error_class_plan(false, false, true), 2);
+        assert_eq!(tn2_error_class_plan(false, false, false), 3);
+    }
+}
