@@ -1,95 +1,227 @@
-//! Pure decisions from `core/widgets/auxiliary_models.dart`.
-//! Only flags/codes/counts cross; ids/labels/provider/model/l10n stay Dart.
+//! Consolidated decisions from `core/widgets/auxiliary_models.dart`.
+//! Only flags/codes/counts/indices cross; slug/model/label/URL/l10n stay Dart.
+//! Identity/trivial decisions from the old 25-function module live in Dart.
 
 #[flutter_rust_bridge::frb(sync)]
-pub fn auxm_update_code(client_not_identical: bool, authority_neq: bool, refresh_neq: bool) -> i64 { if client_not_identical || authority_neq { 2 } else if refresh_neq { 1 } else { 0 } }
+pub fn axm_update_code(client_not_identical: bool, authority_neq: bool, refresh_neq: bool) -> i64 {
+    if client_not_identical || authority_neq {
+        2
+    } else if refresh_neq {
+        1
+    } else {
+        0
+    }
+}
+
 #[flutter_rust_bridge::frb(sync)]
-pub fn auxm_stale(mounted: bool, generation_eq: bool) -> bool { !mounted || !generation_eq }
+pub fn axm_request_code(mounted: bool, generation: i64, current_generation: i64) -> i64 {
+    if generation < 0 || current_generation < 0 {
+        -1
+    } else if mounted && generation == current_generation {
+        1
+    } else {
+        0
+    }
+}
+
 #[flutter_rust_bridge::frb(sync)]
-pub fn auxm_load_payload_invalid(tasks_is_list: bool, providers_is_list: bool) -> bool { !tasks_is_list || !providers_is_list }
+pub fn axm_provider_keep_code(
+    slug_is_string: bool,
+    slug_excluded: bool,
+    raw_is_list: bool,
+    user_defined_true: bool,
+    api_url_blocks: bool,
+    base_url_blocks: bool,
+) -> i64 {
+    if slug_is_string
+        && !slug_excluded
+        && raw_is_list
+        && !user_defined_true
+        && !api_url_blocks
+        && !base_url_blocks
+    {
+        1
+    } else {
+        0
+    }
+}
+
 #[flutter_rust_bridge::frb(sync)]
-#[allow(clippy::too_many_arguments)]
-pub fn auxm_provider_skip(slug_is_string: bool, models_is_list: bool, slug_is_auto: bool, slug_is_custom: bool, slug_is_local: bool, user_defined_true: bool, api_url_nonempty: bool, base_url_nonempty: bool) -> bool { !slug_is_string || !models_is_list || slug_is_auto || slug_is_custom || slug_is_local || user_defined_true || api_url_nonempty || base_url_nonempty }
+pub fn axm_model_ids_plan(
+    present: Vec<bool>,
+    nonempty: Vec<bool>,
+    first_occurrence: Vec<bool>,
+) -> Vec<i64> {
+    if present.len() != nonempty.len() || present.len() != first_occurrence.len() {
+        return vec![-1];
+    }
+    let mut plan = Vec::new();
+    for i in 0..present.len() {
+        if present[i] && nonempty[i] && first_occurrence[i] {
+            plan.push(i as i64);
+        }
+    }
+    plan
+}
+
 #[flutter_rust_bridge::frb(sync)]
-pub fn auxm_model_entry_code(entry_is_string: bool, entry_is_map: bool) -> i64 { if entry_is_string { 0 } else if entry_is_map { 1 } else { 2 } }
+pub fn axm_apply_step_code(
+    phase: i64,
+    busy: bool,
+    enabled: bool,
+    current: bool,
+    accepted: bool,
+    confirms: bool,
+) -> i64 {
+    match phase {
+        0 => {
+            if busy || !enabled {
+                0
+            } else {
+                1
+            }
+        }
+        1 => {
+            if !current {
+                0
+            } else if !accepted {
+                2
+            } else {
+                1
+            }
+        }
+        2 => {
+            if !current {
+                0
+            } else if !confirms {
+                3
+            } else {
+                4
+            }
+        }
+        3 => {
+            if !current {
+                0
+            } else {
+                5
+            }
+        }
+        _ => -1,
+    }
+}
+
 #[flutter_rust_bridge::frb(sync)]
-pub fn auxm_model_id_keep(id_is_string: bool, id_not_empty: bool) -> bool { id_is_string && id_not_empty }
+pub fn axm_build_plan(busy: bool, failed: bool, enabled: bool) -> Vec<i64> {
+    vec![
+        i64::from(busy),
+        i64::from(failed),
+        i64::from(!busy && enabled),
+        i64::from(busy || !enabled),
+    ]
+}
+
 #[flutter_rust_bridge::frb(sync)]
-pub fn auxm_provider_store(ids_count: i64) -> bool { ids_count > 0 }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_task_keep_load(task_is_string: bool, task_not_empty: bool) -> bool { task_is_string && task_not_empty }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_busy_or_disabled(busy: bool, enabled: bool) -> bool { busy || !enabled }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_not_confirmed(ok_is_true: bool) -> bool { !ok_is_true }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_readback_mismatch(tasks_is_list: bool, any_match: bool) -> bool { !tasks_is_list || !any_match }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_busy_visible(busy: bool) -> bool { busy }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_failed_visible(failed: bool) -> bool { failed }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_provider_source_code(provider_is_string: bool) -> i64 { if provider_is_string { 0 } else { 1 } }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_model_source_code(model_is_string: bool) -> i64 { if model_is_string { 0 } else { 1 } }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_reset_needed(task_identical: bool) -> bool { !task_identical }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_custom(base_url_nonempty: bool, provider_is_custom: bool, provider_is_local: bool) -> bool { base_url_nonempty || provider_is_custom || provider_is_local }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_label_code(label_is_string: bool) -> i64 { if label_is_string { 0 } else { 1 } }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_provider_auto(provider_is_auto: bool) -> bool { provider_is_auto }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_dropdown_disabled(busy: bool) -> bool { busy }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_provider_change_accepted(value_not_null: bool) -> bool { value_not_null }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_model_change_accepted(value_not_null: bool) -> bool { value_not_null }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_model_initial_code(model_not_empty: bool) -> i64 { if model_not_empty { 0 } else { 1 } }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_include_current_model(model_not_empty: bool) -> bool { model_not_empty }
-#[flutter_rust_bridge::frb(sync)]
-pub fn auxm_save_disabled(busy: bool, provider_is_auto: bool, model_is_empty: bool) -> bool { busy || (!provider_is_auto && model_is_empty) }
+pub fn axm_task_plan(
+    base_url_nonempty: bool,
+    provider_custom: bool,
+    provider_local: bool,
+    provider_auto: bool,
+    model_empty: bool,
+    busy: bool,
+) -> Vec<i64> {
+    let custom = base_url_nonempty || provider_custom || provider_local;
+    vec![
+        i64::from(custom),
+        i64::from(!custom && !provider_auto),
+        i64::from(!custom && (busy || (!provider_auto && model_empty))),
+        i64::from(!custom && busy),
+        i64::from(!custom && !model_empty),
+    ]
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn auxiliary_models_decisions() {
-        assert_eq!(auxm_update_code(true,false,true),2); assert_eq!(auxm_update_code(false,true,true),2);
-        assert_eq!(auxm_update_code(false,false,true),1); assert_eq!(auxm_update_code(false,false,false),0);
-        assert!(!auxm_stale(true,true)); assert!(auxm_stale(false,true)); assert!(auxm_stale(true,false)); assert!(auxm_stale(false,false));
-        assert!(!auxm_load_payload_invalid(true,true)); assert!(auxm_load_payload_invalid(false,true)); assert!(auxm_load_payload_invalid(true,false));
-        assert!(!auxm_provider_skip(true,true,false,false,false,false,false,false));
-        assert!(auxm_provider_skip(false,true,false,false,false,false,false,false));
-        assert!(auxm_provider_skip(true,false,false,false,false,false,false,false));
-        assert!(auxm_provider_skip(true,true,true,false,false,false,false,false));
-        assert!(auxm_provider_skip(true,true,false,true,false,false,false,false));
-        assert!(auxm_provider_skip(true,true,false,false,true,false,false,false));
-        assert!(auxm_provider_skip(true,true,false,false,false,true,false,false));
-        assert!(auxm_provider_skip(true,true,false,false,false,false,true,false));
-        assert!(auxm_provider_skip(true,true,false,false,false,false,false,true));
-        assert_eq!(auxm_model_entry_code(true,true),0); assert_eq!(auxm_model_entry_code(false,true),1); assert_eq!(auxm_model_entry_code(false,false),2);
-        assert!(auxm_model_id_keep(true,true)); assert!(!auxm_model_id_keep(true,false)); assert!(!auxm_model_id_keep(false,true));
-        assert!(auxm_provider_store(1)); assert!(!auxm_provider_store(0)); assert!(!auxm_provider_store(-1));
-        assert!(auxm_task_keep_load(true,true)); assert!(!auxm_task_keep_load(true,false)); assert!(!auxm_task_keep_load(false,true));
-        assert!(auxm_busy_or_disabled(true,true)); assert!(auxm_busy_or_disabled(false,false)); assert!(!auxm_busy_or_disabled(false,true));
-        assert!(auxm_not_confirmed(false)); assert!(!auxm_not_confirmed(true));
-        assert!(!auxm_readback_mismatch(true,true)); assert!(auxm_readback_mismatch(false,true)); assert!(auxm_readback_mismatch(true,false));
-        assert!(auxm_busy_visible(true)); assert!(!auxm_busy_visible(false));
-        assert!(auxm_failed_visible(true)); assert!(!auxm_failed_visible(false));
-        assert_eq!(auxm_provider_source_code(true),0); assert_eq!(auxm_provider_source_code(false),1);
-        assert_eq!(auxm_model_source_code(true),0); assert_eq!(auxm_model_source_code(false),1);
-        assert!(auxm_reset_needed(false)); assert!(!auxm_reset_needed(true));
-        assert!(auxm_custom(true,false,false)); assert!(auxm_custom(false,true,false)); assert!(auxm_custom(false,false,true)); assert!(!auxm_custom(false,false,false));
-        assert_eq!(auxm_label_code(true),0); assert_eq!(auxm_label_code(false),1);
-        assert!(auxm_provider_auto(true)); assert!(!auxm_provider_auto(false));
-        assert!(auxm_dropdown_disabled(true)); assert!(auxm_provider_change_accepted(true)); assert!(auxm_model_change_accepted(true));
-        assert_eq!(auxm_model_initial_code(true),0); assert_eq!(auxm_model_initial_code(false),1);
-        assert!(auxm_include_current_model(true)); assert!(!auxm_include_current_model(false));
-        assert!(!auxm_save_disabled(false,true,true)); assert!(auxm_save_disabled(false,false,true));
-        assert!(auxm_save_disabled(true,true,false)); assert!(!auxm_save_disabled(false,false,false));
+    fn auxiliary_models_consolidated_decisions() {
+        // update: reset wins over refresh
+        assert_eq!(axm_update_code(true, false, true), 2);
+        assert_eq!(axm_update_code(false, true, true), 2);
+        assert_eq!(axm_update_code(false, false, true), 1);
+        assert_eq!(axm_update_code(false, false, false), 0);
+        // request: current/stale/decline
+        assert_eq!(axm_request_code(true, 3, 3), 1);
+        assert_eq!(axm_request_code(false, 3, 3), 0);
+        assert_eq!(axm_request_code(true, 2, 3), 0);
+        assert_eq!(axm_request_code(true, -1, 3), -1);
+        assert_eq!(axm_request_code(true, 3, -1), -1);
+        // provider keep: exhaustive 64, only all-clear keeps; note no
+        // slug-nonempty condition exists in the original.
+        for mask in 0..64u32 {
+            let f = |bit: u32| mask & (1 << bit) != 0;
+            let keep = axm_provider_keep_code(f(0), f(1), f(2), f(3), f(4), f(5));
+            let expected = i64::from(f(0) && !f(1) && f(2) && !f(3) && !f(4) && !f(5));
+            assert_eq!(keep, expected, "mask {mask}");
+        }
+        // ids plan: first-occurrence among present+nonempty, no trim
+        assert_eq!(
+            axm_model_ids_plan(
+                vec![true, true, true, false, true, true],
+                vec![true, true, true, false, false, true],
+                vec![true, false, true, false, false, true],
+            ),
+            vec![0, 2, 5]
+        );
+        assert_eq!(axm_model_ids_plan(vec![], vec![], vec![]), Vec::<i64>::new());
+        assert_eq!(
+            axm_model_ids_plan(vec![true], vec![], vec![true]),
+            vec![-1]
+        );
+        // apply steps
+        assert_eq!(axm_apply_step_code(0, true, true, false, false, false), 0);
+        assert_eq!(axm_apply_step_code(0, false, false, false, false, false), 0);
+        assert_eq!(axm_apply_step_code(0, false, true, false, false, false), 1);
+        assert_eq!(axm_apply_step_code(1, false, true, false, true, false), 0);
+        assert_eq!(axm_apply_step_code(1, false, true, true, false, false), 2);
+        assert_eq!(axm_apply_step_code(1, false, true, true, true, false), 1);
+        assert_eq!(axm_apply_step_code(2, false, true, false, true, true), 0);
+        assert_eq!(axm_apply_step_code(2, false, true, true, true, false), 3);
+        assert_eq!(axm_apply_step_code(2, false, true, true, true, true), 4);
+        assert_eq!(axm_apply_step_code(3, false, true, false, false, false), 0);
+        assert_eq!(axm_apply_step_code(3, false, true, true, false, false), 5);
+        assert_eq!(axm_apply_step_code(4, false, true, true, true, true), -1);
+        assert_eq!(axm_apply_step_code(-1, false, true, true, true, true), -1);
+        // build plan slots [progress, failed, retry-enabled, task-busy]
+        assert_eq!(axm_build_plan(true, false, true), vec![1, 0, 0, 1]);
+        assert_eq!(axm_build_plan(false, true, true), vec![0, 1, 1, 0]);
+        assert_eq!(axm_build_plan(false, true, false), vec![0, 1, 0, 1]);
+        assert_eq!(axm_build_plan(false, false, true), vec![0, 0, 1, 0]);
+        // task plan slots [custom, show-model, save-disabled, dropdown-disabled, include]
+        assert_eq!(
+            axm_task_plan(false, false, false, true, true, false),
+            vec![0, 0, 0, 0, 0]
+        );
+        assert_eq!(
+            axm_task_plan(false, false, false, false, true, false),
+            vec![0, 1, 1, 0, 0]
+        );
+        assert_eq!(
+            axm_task_plan(false, false, false, false, false, true),
+            vec![0, 1, 1, 1, 1]
+        );
+        // custom gates every later slot
+        assert_eq!(
+            axm_task_plan(true, false, false, false, false, false),
+            vec![1, 0, 0, 0, 0]
+        );
+        assert_eq!(
+            axm_task_plan(false, true, false, false, false, true),
+            vec![1, 0, 0, 0, 0]
+        );
+        assert_eq!(
+            axm_task_plan(false, false, true, true, false, false),
+            vec![1, 0, 0, 0, 0]
+        );
     }
 }

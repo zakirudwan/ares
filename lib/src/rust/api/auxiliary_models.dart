@@ -6,159 +6,90 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-PlatformInt64 auxmUpdateCode({
+PlatformInt64 axmUpdateCode({
   required bool clientNotIdentical,
   required bool authorityNeq,
   required bool refreshNeq,
-}) => RustLib.instance.api.crateApiAuxiliaryModelsAuxmUpdateCode(
+}) => RustLib.instance.api.crateApiAuxiliaryModelsAxmUpdateCode(
   clientNotIdentical: clientNotIdentical,
   authorityNeq: authorityNeq,
   refreshNeq: refreshNeq,
 );
 
-bool auxmStale({required bool mounted, required bool generationEq}) =>
-    RustLib.instance.api.crateApiAuxiliaryModelsAuxmStale(
-      mounted: mounted,
-      generationEq: generationEq,
-    );
-
-bool auxmLoadPayloadInvalid({
-  required bool tasksIsList,
-  required bool providersIsList,
-}) => RustLib.instance.api.crateApiAuxiliaryModelsAuxmLoadPayloadInvalid(
-  tasksIsList: tasksIsList,
-  providersIsList: providersIsList,
+PlatformInt64 axmRequestCode({
+  required bool mounted,
+  required PlatformInt64 generation,
+  required PlatformInt64 currentGeneration,
+}) => RustLib.instance.api.crateApiAuxiliaryModelsAxmRequestCode(
+  mounted: mounted,
+  generation: generation,
+  currentGeneration: currentGeneration,
 );
 
-bool auxmProviderSkip({
+PlatformInt64 axmProviderKeepCode({
   required bool slugIsString,
-  required bool modelsIsList,
-  required bool slugIsAuto,
-  required bool slugIsCustom,
-  required bool slugIsLocal,
+  required bool slugExcluded,
+  required bool rawIsList,
   required bool userDefinedTrue,
-  required bool apiUrlNonempty,
-  required bool baseUrlNonempty,
-}) => RustLib.instance.api.crateApiAuxiliaryModelsAuxmProviderSkip(
+  required bool apiUrlBlocks,
+  required bool baseUrlBlocks,
+}) => RustLib.instance.api.crateApiAuxiliaryModelsAxmProviderKeepCode(
   slugIsString: slugIsString,
-  modelsIsList: modelsIsList,
-  slugIsAuto: slugIsAuto,
-  slugIsCustom: slugIsCustom,
-  slugIsLocal: slugIsLocal,
+  slugExcluded: slugExcluded,
+  rawIsList: rawIsList,
   userDefinedTrue: userDefinedTrue,
-  apiUrlNonempty: apiUrlNonempty,
-  baseUrlNonempty: baseUrlNonempty,
+  apiUrlBlocks: apiUrlBlocks,
+  baseUrlBlocks: baseUrlBlocks,
 );
 
-PlatformInt64 auxmModelEntryCode({
-  required bool entryIsString,
-  required bool entryIsMap,
-}) => RustLib.instance.api.crateApiAuxiliaryModelsAuxmModelEntryCode(
-  entryIsString: entryIsString,
-  entryIsMap: entryIsMap,
+Int64List axmModelIdsPlan({
+  required List<bool> present,
+  required List<bool> nonempty,
+  required List<bool> firstOccurrence,
+}) => RustLib.instance.api.crateApiAuxiliaryModelsAxmModelIdsPlan(
+  present: present,
+  nonempty: nonempty,
+  firstOccurrence: firstOccurrence,
 );
 
-bool auxmModelIdKeep({required bool idIsString, required bool idNotEmpty}) =>
-    RustLib.instance.api.crateApiAuxiliaryModelsAuxmModelIdKeep(
-      idIsString: idIsString,
-      idNotEmpty: idNotEmpty,
-    );
-
-bool auxmProviderStore({required PlatformInt64 idsCount}) => RustLib
-    .instance
-    .api
-    .crateApiAuxiliaryModelsAuxmProviderStore(idsCount: idsCount);
-
-bool auxmTaskKeepLoad({
-  required bool taskIsString,
-  required bool taskNotEmpty,
-}) => RustLib.instance.api.crateApiAuxiliaryModelsAuxmTaskKeepLoad(
-  taskIsString: taskIsString,
-  taskNotEmpty: taskNotEmpty,
-);
-
-bool auxmBusyOrDisabled({required bool busy, required bool enabled}) => RustLib
-    .instance
-    .api
-    .crateApiAuxiliaryModelsAuxmBusyOrDisabled(busy: busy, enabled: enabled);
-
-bool auxmNotConfirmed({required bool okIsTrue}) => RustLib.instance.api
-    .crateApiAuxiliaryModelsAuxmNotConfirmed(okIsTrue: okIsTrue);
-
-bool auxmReadbackMismatch({
-  required bool tasksIsList,
-  required bool anyMatch,
-}) => RustLib.instance.api.crateApiAuxiliaryModelsAuxmReadbackMismatch(
-  tasksIsList: tasksIsList,
-  anyMatch: anyMatch,
-);
-
-bool auxmBusyVisible({required bool busy}) =>
-    RustLib.instance.api.crateApiAuxiliaryModelsAuxmBusyVisible(busy: busy);
-
-bool auxmFailedVisible({required bool failed}) => RustLib.instance.api
-    .crateApiAuxiliaryModelsAuxmFailedVisible(failed: failed);
-
-PlatformInt64 auxmProviderSourceCode({required bool providerIsString}) =>
-    RustLib.instance.api.crateApiAuxiliaryModelsAuxmProviderSourceCode(
-      providerIsString: providerIsString,
-    );
-
-PlatformInt64 auxmModelSourceCode({required bool modelIsString}) => RustLib
-    .instance
-    .api
-    .crateApiAuxiliaryModelsAuxmModelSourceCode(modelIsString: modelIsString);
-
-bool auxmResetNeeded({required bool taskIdentical}) => RustLib.instance.api
-    .crateApiAuxiliaryModelsAuxmResetNeeded(taskIdentical: taskIdentical);
-
-bool auxmCustom({
-  required bool baseUrlNonempty,
-  required bool providerIsCustom,
-  required bool providerIsLocal,
-}) => RustLib.instance.api.crateApiAuxiliaryModelsAuxmCustom(
-  baseUrlNonempty: baseUrlNonempty,
-  providerIsCustom: providerIsCustom,
-  providerIsLocal: providerIsLocal,
-);
-
-PlatformInt64 auxmLabelCode({required bool labelIsString}) => RustLib
-    .instance
-    .api
-    .crateApiAuxiliaryModelsAuxmLabelCode(labelIsString: labelIsString);
-
-bool auxmProviderAuto({required bool providerIsAuto}) => RustLib.instance.api
-    .crateApiAuxiliaryModelsAuxmProviderAuto(providerIsAuto: providerIsAuto);
-
-bool auxmDropdownDisabled({required bool busy}) => RustLib.instance.api
-    .crateApiAuxiliaryModelsAuxmDropdownDisabled(busy: busy);
-
-bool auxmProviderChangeAccepted({required bool valueNotNull}) =>
-    RustLib.instance.api.crateApiAuxiliaryModelsAuxmProviderChangeAccepted(
-      valueNotNull: valueNotNull,
-    );
-
-bool auxmModelChangeAccepted({required bool valueNotNull}) => RustLib
-    .instance
-    .api
-    .crateApiAuxiliaryModelsAuxmModelChangeAccepted(valueNotNull: valueNotNull);
-
-PlatformInt64 auxmModelInitialCode({required bool modelNotEmpty}) => RustLib
-    .instance
-    .api
-    .crateApiAuxiliaryModelsAuxmModelInitialCode(modelNotEmpty: modelNotEmpty);
-
-bool auxmIncludeCurrentModel({required bool modelNotEmpty}) =>
-    RustLib.instance.api.crateApiAuxiliaryModelsAuxmIncludeCurrentModel(
-      modelNotEmpty: modelNotEmpty,
-    );
-
-bool auxmSaveDisabled({
+PlatformInt64 axmApplyStepCode({
+  required PlatformInt64 phase,
   required bool busy,
-  required bool providerIsAuto,
-  required bool modelIsEmpty,
-}) => RustLib.instance.api.crateApiAuxiliaryModelsAuxmSaveDisabled(
+  required bool enabled,
+  required bool current,
+  required bool accepted,
+  required bool confirms,
+}) => RustLib.instance.api.crateApiAuxiliaryModelsAxmApplyStepCode(
+  phase: phase,
   busy: busy,
-  providerIsAuto: providerIsAuto,
-  modelIsEmpty: modelIsEmpty,
+  enabled: enabled,
+  current: current,
+  accepted: accepted,
+  confirms: confirms,
+);
+
+Int64List axmBuildPlan({
+  required bool busy,
+  required bool failed,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiAuxiliaryModelsAxmBuildPlan(
+  busy: busy,
+  failed: failed,
+  enabled: enabled,
+);
+
+Int64List axmTaskPlan({
+  required bool baseUrlNonempty,
+  required bool providerCustom,
+  required bool providerLocal,
+  required bool providerAuto,
+  required bool modelEmpty,
+  required bool busy,
+}) => RustLib.instance.api.crateApiAuxiliaryModelsAxmTaskPlan(
+  baseUrlNonempty: baseUrlNonempty,
+  providerCustom: providerCustom,
+  providerLocal: providerLocal,
+  providerAuto: providerAuto,
+  modelEmpty: modelEmpty,
+  busy: busy,
 );
