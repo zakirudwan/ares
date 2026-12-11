@@ -6,8 +6,6 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `dart_number_safe`, `stamp_sender`
-
 /// Dart `retryableFence` decision, flag-only: operation/data/revision/reason
 /// equality stays Dart (guarded in Dart short-circuit order); only flags
 /// cross. -1 decline (impossible guarded combination), 0 no, 1 retryable.
@@ -62,15 +60,26 @@ int cnModelPickCode({
 
 /// Dart `CanonicalWire.promptRequestParams`: legacy-shaped server-request
 /// params for a canonical approval/clarify prompt. Values pass through as
-/// JSON; field order matches Dart's map literals. `None` = Dart fallback.
-String? canonicalPromptRequestParams({
-  required String kind,
-  required String sessionId,
-  required String promptJson,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalPromptRequestParams(
-  kind: kind,
-  sessionId: sessionId,
-  promptJson: promptJson,
+/// Dart `promptRequestParams` shape code, flag-only: kind equality and
+/// every prompt value stay Dart (guarded); only flags cross. Bitmask:
+/// bit0 clarify, bit1 answers, bit2 questions passthrough,
+/// bit3 allow_permanent, bit4 edit. -1 decline.
+int cnPromptRequestCode({
+  required bool isClarify,
+  required bool choicesIsList,
+  required bool choicesHasAlways,
+  required bool answersPresent,
+  required bool questionsIsList,
+  required bool multiSelectTrue,
+  required bool editPresent,
+}) => RustLib.instance.api.crateApiCanonicalCnPromptRequestCode(
+  isClarify: isClarify,
+  choicesIsList: choicesIsList,
+  choicesHasAlways: choicesHasAlways,
+  answersPresent: answersPresent,
+  questionsIsList: questionsIsList,
+  multiSelectTrue: multiSelectTrue,
+  editPresent: editPresent,
 );
 
 /// Dart `CanonicalWireRefusal.fromData` decision, flag-only: reason/kind
@@ -84,22 +93,46 @@ int cnRefusalCode({required bool reasonMatches, required int kindIndex}) =>
     );
 
 /// Dart `CanonicalWire._create` transform. Returns {"ok": params} or
-/// {"unsupported": [keys]} (Dart then throws the refusal itself).
-String? canonicalCreateParams({required String inputJson}) => RustLib
-    .instance
-    .api
-    .crateApiCanonicalCanonicalCreateParams(inputJson: inputJson);
+/// Dart `_create` plan, flag/code/index-only: key names and every value
+/// stay Dart. `key_codes` per input key (0 unknown, 1 reasoning_effort,
+/// 2 fast, 3 room_plumbing, 4 service_tier, 5 cwd_explicit, 6 source,
+/// 7 reasoning, 8 follow_profile_config, 9 other create key). Return
+/// `[outcome, mask, unsupported_idx...]`; outcome 0 ok, 1 unsupported;
+/// mask bit0 follow, bit1 reasoning, bit2 priority, bit3 normal,
+/// bit4 source gui, bit5 drop cwd_explicit. Decline `[-1]`.
+Int32List cnCreatePlan({
+  required List<int> keyCodes,
+  required bool roomPlumbingTrue,
+  required bool effortNonempty,
+  required bool pickedTierNonempty,
+  required int fastCode,
+  required bool cwdExplicitIsBool,
+  required bool sourceCanonical,
+}) => RustLib.instance.api.crateApiCanonicalCnCreatePlan(
+  keyCodes: keyCodes,
+  roomPlumbingTrue: roomPlumbingTrue,
+  effortNonempty: effortNonempty,
+  pickedTierNonempty: pickedTierNonempty,
+  fastCode: fastCode,
+  cwdExplicitIsBool: cwdExplicitIsBool,
+  sourceCanonical: sourceCanonical,
+);
 
 /// Dart `_retireSuperseded` plan (CanonicalWireCore shadow slice): keys of
 /// retained value-setting mutations of `owner` whose expected_revision is
-/// below `revision`. Input is a JSON object key -> mutation. None = fallback.
-String? canonicalRetireSupersededKeys({
-  required String mutationsJson,
-  required String owner,
-  required int revision,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalRetireSupersededKeys(
-  mutationsJson: mutationsJson,
-  owner: owner,
+/// Dart `_retireSuperseded` index plan, flag-only: owner/operation
+/// equality and the mutation keys stay Dart (guarded); only flags and
+/// revision counts cross. Decline `[-1]`; else strictly increasing
+/// indices to remove. `expected == revision` is retained (strict `<`).
+Int32List cnRetireSupersededPlan({
+  required List<bool> sameOwner,
+  required List<bool> valueOp,
+  required Int64List expectedRevisions,
+  required PlatformInt64 revision,
+}) => RustLib.instance.api.crateApiCanonicalCnRetireSupersededPlan(
+  sameOwner: sameOwner,
+  valueOp: valueOp,
+  expectedRevisions: expectedRevisions,
   revision: revision,
 );
 
@@ -135,11 +168,25 @@ int cnNoteEventCode({
 );
 
 /// Dart `_adoptSnapshotPrompts` validity plan: the prompts to record, as a
-/// JSON list of id/kind/generation/prompt. Dart stores them and builds rows.
-String? canonicalSnapshotPromptsPlan({required String valueJson}) => RustLib
-    .instance
-    .api
-    .crateApiCanonicalCanonicalSnapshotPromptsPlan(valueJson: valueJson);
+/// Dart `_adoptSnapshotPrompts` index plan, flag-only: kind/id equality,
+/// the prompt payload and generations stay Dart (guarded chain); only
+/// flags cross. Decline `[-1]`; else strictly increasing accepted
+/// indices (`[]` valid, incl. no session / no prompts list).
+Int32List cnSnapshotPromptsPlan({
+  required bool hasSession,
+  required bool hasPrompts,
+  required List<bool> isMap,
+  required List<int> kindCodes,
+  required List<bool> idIsString,
+  required List<bool> generationIsInt,
+}) => RustLib.instance.api.crateApiCanonicalCnSnapshotPromptsPlan(
+  hasSession: hasSession,
+  hasPrompts: hasPrompts,
+  isMap: isMap,
+  kindCodes: kindCodes,
+  idIsString: idIsString,
+  generationIsInt: generationIsInt,
+);
 
 /// Dart `adoptPromptEvent` decision, flag-only: type equality and the
 /// prompt id/generation/payload stay Dart (guarded). -1 decline,
@@ -160,39 +207,45 @@ int cnPromptEventCode({
 /// mutations to prune (another control of the same owner), and whether the
 /// retained request answers, a fence is missing, or a new mutation is made.
 /// Dart applies prune first, exactly like the original, then acts on action:
-/// retained, revision, generation, or create. None means Dart original.
-String? canonicalMutationPlan({
-  required String mutationsJson,
-  required String key,
-  required String owner,
-  int? revision,
+/// Dart `_mutation` plan, flag-only: key/owner equality and the retained
+/// mutations stay Dart (guarded); only flags cross. Decline `[-1]`;
+/// else `[action, prune_idx...]`, action 0 retained, 1 revision fence,
+/// 2 generation fence, 3 create. Prune applies before every action.
+Int32List cnMutationPlan({
+  required List<bool> isKey,
+  required List<bool> sameOwner,
+  required bool hasRevision,
   required bool withGeneration,
-  int? generation,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalMutationPlan(
-  mutationsJson: mutationsJson,
-  key: key,
-  owner: owner,
-  revision: revision,
+  required bool hasGeneration,
+}) => RustLib.instance.api.crateApiCanonicalCnMutationPlan(
+  isKey: isKey,
+  sameOwner: sameOwner,
+  hasRevision: hasRevision,
   withGeneration: withGeneration,
-  generation: generation,
+  hasGeneration: hasGeneration,
 );
 
 /// Dart `_promptResponse` selection plan: which held prompt answers, or a
 /// stale refusal. prompts_json is a list of id/kind/session_id/generation;
 /// generations_json maps session_id to its current generation or null.
-/// Output JSON: id (string or null). None means Dart original.
-String? canonicalPromptResponsePlan({
-  required String promptsJson,
-  required bool approval,
-  required String namedJson,
-  required String requestedJson,
-  required String generationsJson,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalPromptResponsePlan(
-  promptsJson: promptsJson,
-  approval: approval,
-  namedJson: namedJson,
-  requestedJson: requestedJson,
-  generationsJson: generationsJson,
+/// Dart `_promptResponse` selection plan, flag-only: id/session/kind
+/// equality and generations stay Dart (guarded); only flags cross.
+/// Decline `[-1]`, `[0]` stale refusal, `[1, idx]` chosen. The shared
+/// Dart tail still validates kind/requested/generation.
+Int32List cnPromptResponsePlan({
+  required bool namedBranch,
+  required bool requestedIsString,
+  required List<bool> namedMatch,
+  required List<bool> sessionMatch,
+  required List<bool> kindMatch,
+  required List<bool> requestedMatch,
+}) => RustLib.instance.api.crateApiCanonicalCnPromptResponsePlan(
+  namedBranch: namedBranch,
+  requestedIsString: requestedIsString,
+  namedMatch: namedMatch,
+  sessionMatch: sessionMatch,
+  kindMatch: kindMatch,
+  requestedMatch: requestedMatch,
 );
 
 /// Dart `noteFailure` decision, flag-only: operation/reason text and the
@@ -216,33 +269,61 @@ int cnFailureCode({
 
 /// Dart `_botDelivery`: closed key set, author keyed by sender connection,
 /// sender stamp qualified with that connection. ASCII-only sender fields;
-/// anything else returns None so Dart trims and stamps itself.
-String? canonicalBotDelivery({required String paramsJson}) => RustLib
-    .instance
-    .api
-    .crateApiCanonicalCanonicalBotDelivery(paramsJson: paramsJson);
+/// Dart `_botDelivery` shape code, flag-only: sender text, trim, regex
+/// and the stamp stay Dart (guarded). Bitmask bit0 strip sender keys,
+/// bit1 author, bit2 stamp; valid {0,1,3,7}. -1 decline.
+int cnBotDeliveryCode({
+  required bool hasFromPrefix,
+  required bool profileNonempty,
+  required bool handleRelayOk,
+  required bool connectionRelayOk,
+  required bool messageIsString,
+}) => RustLib.instance.api.crateApiCanonicalCnBotDeliveryCode(
+  hasFromPrefix: hasFromPrefix,
+  profileNonempty: profileNonempty,
+  handleRelayOk: handleRelayOk,
+  connectionRelayOk: connectionRelayOk,
+  messageIsString: messageIsString,
+);
 
 /// Dart `prepare` dispatch plan (CanonicalWireCore slice): for the
 /// mutation/activate/resume/generation/submission/refusal methods, the
 /// action, operation, payload and session override. Config, create,
 /// prompt-response, clarify-lock and bot methods keep their Dart paths
 /// (their pure pieces already live here) and return action dart.
-/// Branch without a durable id but with a count refuses message_not_saved.
-String? canonicalPreparePlan({
-  required String method,
-  required String paramsJson,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalPreparePlan(
-  method: method,
-  paramsJson: paramsJson,
-);
-
-/// Dart `_forget` map-state plan: retained-mutation keys whose request_id
-/// equals the wire request_id (JSON equality; missing equals missing, as
-/// Dart null == null). None = Dart fallback.
-String? canonicalForgetKeys({
-  required String mutationsJson,
-  required String wireJson,
-}) => RustLib.instance.api.crateApiCanonicalCanonicalForgetKeys(
-  mutationsJson: mutationsJson,
-  wireJson: wireJson,
+/// Dart `prepare` dispatch code, flag/code-only: method name, payload
+/// and session stay Dart (guarded). method_code 0 default, 1 config.set,
+/// 2 title, 3 archive, 4 compress, 5 branch trio, 6 cwd.set,
+/// 7 workspace.move, 8 activate, 9 resume, 10 create, 11 interrupt trio,
+/// 12 approval.respond, 13 clarify.respond, 14 clarify.lock,
+/// 15 prompt.submit, 16 bot_relay.deliver. Action 0 same, 1 rename,
+/// 2 archive, 3 compress, 4 branch, 5 workspace cwd, 6 workspace move,
+/// 7 activate, 8 resume_strip, 9 generation, 10 submission_id,
+/// 11 refusal not saved, 12 refusal method, 13 dart config, 14 dart
+/// create, 15 dart prompt response, 16 dart clarify lock, 17 dart bot.
+/// -1 decline.
+int cnPrepareCode({
+  required int methodCode,
+  required bool branchThroughNonnull,
+  required bool branchCountNonnull,
+  required bool resumeHasLazy,
+  required bool resumeHasInline,
+  required bool generationIsInt,
+  required bool submissionIdOk,
+  required bool startsConnect,
+  required bool isOwnerVerb,
+  required bool isUnserved,
+  required bool ownerIsSession,
+}) => RustLib.instance.api.crateApiCanonicalCnPrepareCode(
+  methodCode: methodCode,
+  branchThroughNonnull: branchThroughNonnull,
+  branchCountNonnull: branchCountNonnull,
+  resumeHasLazy: resumeHasLazy,
+  resumeHasInline: resumeHasInline,
+  generationIsInt: generationIsInt,
+  submissionIdOk: submissionIdOk,
+  startsConnect: startsConnect,
+  isOwnerVerb: isOwnerVerb,
+  isUnserved: isUnserved,
+  ownerIsSession: ownerIsSession,
 );
