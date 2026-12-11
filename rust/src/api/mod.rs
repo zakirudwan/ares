@@ -193,6 +193,7 @@ pub mod profile_admin_panel;
 pub mod pins;
 pub mod popout;
 pub mod popout_owner;
+pub mod prepared_image_recovery;
 pub mod presentation_prefs;
 pub mod presentation_settings;
 pub mod preview_barrier;

@@ -213,6 +213,7 @@ import 'api/phone_use_settings.dart';
 import 'api/pins.dart';
 import 'api/popout.dart';
 import 'api/popout_owner.dart';
+import 'api/prepared_image_recovery.dart';
 import 'api/presentation_prefs.dart';
 import 'api/presentation_settings.dart';
 import 'api/preview_barrier.dart';

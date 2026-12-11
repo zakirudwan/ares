@@ -4,9 +4,33 @@ import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
 
+import '../../src/rust/api/prepared_image_recovery.dart' as rust_pir;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/attachment_draft.dart';
 import '../services/attachment_draft_service.dart';
 import '../services/prepared_image_store.dart';
+
+bool _rustPirInitStarted = false;
+
+void _noteRustPirFailure() {
+  if (!_rustPirInitStarted) {
+    _rustPirInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+/// Rust decision code, or the identical Dart fallback (computed
+/// from the same guarded locals) when the native library is
+/// unavailable or Rust declines with a negative code.
+int _pirCode(int Function() call, int Function() fallback) {
+  try {
+    final code = call();
+    return code < 0 ? fallback() : code;
+  } catch (_) {
+    _noteRustPirFailure();
+    return fallback();
+  }
+}
 
 /// Read only this chat's journal folder on mount, target/store/revision changes,
 /// and store notifications. Choosing a row fills the composer; neither opening
@@ -45,14 +69,30 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
   @override
   void didUpdateWidget(PreparedImageRecovery oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final retarget =
-        oldWidget.target.key != widget.target.key ||
-        oldWidget.store != widget.store;
+    final keyChanged = oldWidget.target.key != widget.target.key;
+    final storeChanged = !keyChanged && oldWidget.store != widget.store;
+    final retarget = keyChanged || storeChanged;
+    final revisionChanged = !retarget && _checkedRevision != widget.revision();
+    int updateFallback() => retarget ? 2 : (revisionChanged ? 1 : 0);
+    final updateCode = _pirCode(
+      () => rust_pir
+          .pirUpdateCode(
+            targetKeyChanged: keyChanged,
+            storeChanged: storeChanged,
+            revisionChanged: revisionChanged,
+          )
+          .toInt(),
+      updateFallback,
+    );
+    final update = switch (updateCode) {
+      0 || 1 || 2 => updateCode,
+      _ => updateFallback(),
+    };
     // Only a different chat or store hides the button before the re-read; a
     // revision change keeps the current answer until the re-read lands, so a
     // shown button does not blink.
-    if (retarget) _recoverable = false;
-    if (retarget || _checkedRevision != widget.revision()) _check();
+    if (update == 2) _recoverable = false;
+    if (update != 0) _check();
   }
 
   // A check superseded by a newer one is discarded, so awaiting _check()
@@ -69,15 +109,32 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
     _checkWaiters.add((generation, waiter));
     final found = await (widget.store ?? PreparedImageStore.shared)
         .hasRecoverable(target);
-    if (!mounted || widget.target.key != target.key) {
-      if (generation == _checkGeneration) _releaseCheckWaiters(generation);
-      return waiter.future;
-    }
-    if (generation == _checkGeneration) {
+    final mountedNow = mounted;
+    final targetStale = mountedNow && widget.target.key != target.key;
+    final isLatest = generation == _checkGeneration;
+    int completionFallback() =>
+        !mountedNow || targetStale ? (isLatest ? 1 : 0) : (isLatest ? 2 : 0);
+    final completionCode = _pirCode(
+      () => rust_pir
+          .pirCheckCompletionCode(
+            mounted: mountedNow,
+            targetStale: targetStale,
+            generationIsLatest: isLatest,
+          )
+          .toInt(),
+      completionFallback,
+    );
+    final completion = switch (completionCode) {
+      0 || 1 || 2 => completionCode,
+      _ => completionFallback(),
+    };
+    if (completion == 2) {
       setState(() {
         _checkedTarget = target.key;
         _recoverable = found;
       });
+      _releaseCheckWaiters(generation);
+    } else if (completion == 1) {
       _releaseCheckWaiters(generation);
     }
     return waiter.future;
@@ -121,8 +178,28 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
     final store = widget.store ?? PreparedImageStore.shared;
     try {
       final entries = await store.list(target);
-      if (!mounted || !current()) return;
-      if (entries.isEmpty) {
+      final listMounted = mounted;
+      final listCurrent = listMounted && current();
+      final hasEntries = listMounted && listCurrent && entries.isNotEmpty;
+      int listFallback() =>
+          !listMounted || !listCurrent ? 0 : (!hasEntries ? 1 : 2);
+      final listCode = _pirCode(
+        () => rust_pir
+            .pirListResultCode(
+              mounted: listMounted,
+              current: listCurrent,
+              hasEntries: hasEntries,
+            )
+            .toInt(),
+        listFallback,
+      );
+      final listResult = switch (listCode) {
+        0 || 1 || 2 => listCode,
+        _ => listFallback(),
+      };
+      if (listResult == 0) return;
+      if (!mounted) return;
+      if (listResult == 1) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -181,8 +258,31 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
           ),
         ),
       );
-      if (!mounted || !current() || choice == null) return;
-      if (choice.discard) {
+      final choiceMounted = mounted;
+      final choiceCurrent = choiceMounted && current();
+      final hasChoice = choiceMounted && choiceCurrent && choice != null;
+      final discard = hasChoice && choice.discard;
+      int choiceFallback() => !choiceMounted || !choiceCurrent || !hasChoice
+          ? 0
+          : (discard ? 1 : 2);
+      final choiceCode = _pirCode(
+        () => rust_pir
+            .pirChoiceResultCode(
+              mounted: choiceMounted,
+              current: choiceCurrent,
+              hasChoice: hasChoice,
+              discard: discard,
+            )
+            .toInt(),
+        choiceFallback,
+      );
+      final choiceResult = switch (choiceCode) {
+        0 || 1 || 2 => choiceCode,
+        _ => choiceFallback(),
+      };
+      if (choiceResult == 0) return;
+      if (!mounted) return;
+      if (choiceResult == 1) {
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
@@ -202,7 +302,7 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
           ),
         );
         if (confirmed == true && current()) {
-          await PreparedImageStore.retire(choice.entry);
+          await PreparedImageStore.retire(choice!.entry);
           // Re-read before busy clears: retire's change signal only starts
           // an async check, so without this the button can reappear (busy
           // off, stale _recoverable) until that disk read lands. Awaiting
@@ -211,13 +311,26 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
         }
         return;
       }
-      final drafts = await store.restore(choice.entry, current);
-      if (drafts == null) return;
-      if (!current()) {
-        await AttachmentDraftService().removeAll(drafts);
+      final drafts = await store.restore(choice!.entry, current);
+      final hasDrafts = drafts != null;
+      final restoreCurrent = hasDrafts && current();
+      int restoreFallback() => !hasDrafts ? 0 : (!restoreCurrent ? 1 : 2);
+      final restoreCode = _pirCode(
+        () => rust_pir
+            .pirRestoreCode(hasDrafts: hasDrafts, current: restoreCurrent)
+            .toInt(),
+        restoreFallback,
+      );
+      final restoreResult = switch (restoreCode) {
+        0 || 1 || 2 => restoreCode,
+        _ => restoreFallback(),
+      };
+      if (restoreResult == 0) return;
+      if (restoreResult == 1) {
+        await AttachmentDraftService().removeAll(drafts!);
         return;
       }
-      widget.install(choice.entry.text, drafts);
+      widget.install(choice.entry.text, drafts!);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -234,16 +347,34 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      !busy && (!_recoverable || _checkedTarget != widget.target.key)
-      ? const SizedBox.shrink()
-      : TextButton.icon(
-          onPressed: busy ? null : open,
-          icon: const Icon(Icons.restore, size: 18),
-          label: Text(
-            context
-                .sharedL10n
-                .release_core_prepared_image_recovery_recover_image_draft,
-          ),
-        );
+  Widget build(BuildContext context) {
+    final isBusy = busy;
+    final matches = !isBusy && _checkedTarget == widget.target.key;
+    int buildFallback() => isBusy ? 1 : (!_recoverable || !matches ? 0 : 2);
+    final buildCode = _pirCode(
+      () => rust_pir
+          .pirBuildCode(
+            busy: isBusy,
+            recoverable: _recoverable,
+            checkedTargetMatches: matches,
+          )
+          .toInt(),
+      buildFallback,
+    );
+    final buildResult = switch (buildCode) {
+      0 || 1 || 2 => buildCode,
+      _ => buildFallback(),
+    };
+    return buildResult == 0
+        ? const SizedBox.shrink()
+        : TextButton.icon(
+            onPressed: buildResult == 2 ? open : null,
+            icon: const Icon(Icons.restore, size: 18),
+            label: Text(
+              context
+                  .sharedL10n
+                  .release_core_prepared_image_recovery_recover_image_draft,
+            ),
+          );
+  }
 }
