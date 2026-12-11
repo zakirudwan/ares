@@ -61,6 +61,39 @@ void _noteRustSsFailure() {
   }
 }
 
+bool _ss2NativeFailed = false;
+void _ss2NoteFailure(Object error) {
+  if (_ss2NativeFailed) return;
+  _ss2NativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _ss2NativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _ss2NativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure latches native off and runs the
+/// verbatim Dart fallback lazily (never this wrapper, never recursive).
+int _ss2Plan(Object Function() call, int Function() fallback, int max) {
+  if (_ss2NativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    if (code < 0 || code > max) {
+      _ss2NativeFailed = true;
+      return fallback();
+    }
+    return code;
+  } catch (e) {
+    _ss2NoteFailure(e);
+    return fallback();
+  }
+}
+
 enum NgSidebarFilter { all, running, needsYou, crons }
 
 /// How a chat row is highlighted, most urgent first: orange while the agent
@@ -93,7 +126,12 @@ class NgSessionsModel extends ChangeNotifier {
   }
 
   void _modeChanged() {
-    if (query.isNotEmpty) {
+    final plan = _ss2Plan(
+      () => rust_ss.ss2ModeChangedPlan(queryNonempty: query.isNotEmpty),
+      () => query.isNotEmpty ? 1 : 2,
+      2,
+    );
+    if (plan == 1) {
       search(query);
     } else {
       notifyListeners();
@@ -103,7 +141,7 @@ class NgSessionsModel extends ChangeNotifier {
   NgScope _scope;
   NgScope get scope => _scope;
   set scope(NgScope value) {
-    if (_ssBool(
+    final unchanged = _ssBool(
       () => rust_ss.ssScopeUnchanged(
         sameGateway: identical(value.gateway, _scope.gateway),
         sameIdentity:
@@ -112,18 +150,34 @@ class NgSessionsModel extends ChangeNotifier {
       () =>
           identical(value.gateway, _scope.gateway) &&
           sessionSearchIdentity(value.connection) == searchAccess.identity,
-    )) {
+    );
+    final plan = _ss2Plan(
+      () => rust_ss.ss2ScopeSwapPlan(
+        unchanged: unchanged,
+        debouncePresent: _debounce != null,
+        changedDebouncePresent: _changedDebounce != null,
+      ),
+      () => unchanged
+          ? 1
+          : (2 |
+                (_debounce != null ? 4 : 0) |
+                (_changedDebounce != null ? 8 : 0)),
+      15,
+    );
+    if (plan & 1 != 0) {
       _scope = value;
       return;
     }
+    if (plan & 2 == 0) return;
+    // HEAD's full swap does not reset loading, currentId or paused.
     _generation++;
     searchAccess.dispose();
     _scope = value;
     _bindSearchAccess();
     _seen = null;
     _showSubagents = null;
-    _debounce?.cancel();
-    _changedDebounce?.cancel();
+    if (plan & 4 != 0) _debounce?.cancel();
+    if (plan & 8 != 0) _changedDebounce?.cancel();
     query = '';
     error = null;
     _browseRows = [];
@@ -182,12 +236,12 @@ class NgSessionsModel extends ChangeNotifier {
   );
 
   void browseCrons(bool value) {
-    if (_ssBool(
-      () => rust_ss.ssBrowseCronsNoop(current: _browsingCrons, value: value),
-      () => _browsingCrons == value,
-    )) {
-      return;
-    }
+    final plan = _ss2Plan(
+      () => rust_ss.ss2BrowseCronsPlan(current: _browsingCrons, value: value),
+      () => _browsingCrons == value ? 0 : 1,
+      1,
+    );
+    if (plan == 0) return;
     _browsingCrons = value;
     _generation++;
     unawaited(refresh());
@@ -232,13 +286,18 @@ class NgSessionsModel extends ChangeNotifier {
       )) {
         return;
       }
-      _changedDebounce?.cancel();
-      final delay = Duration(
-        seconds: _ssCode(
-          () => rust_ss.ssEventDelaySeconds(drawerOpen: drawerOpen),
-          () => drawerOpen ? 2 : 5,
+      final plan = _ss2Plan(
+        () => rust_ss.ss2EventDebouncePlan(
+          accepted: true,
+          drawerOpen: drawerOpen,
+          debouncePresent: _changedDebounce != null,
         ),
+        () => (_changedDebounce != null ? 1 : 0) | 2 | (drawerOpen ? 4 : 0),
+        7,
       );
+      if (plan & 1 != 0) _changedDebounce?.cancel();
+      if (plan & 2 == 0) return;
+      final delay = Duration(seconds: plan & 4 != 0 ? 2 : 5);
       _changedDebounce = Timer(delay, refresh);
     });
   }
@@ -301,16 +360,14 @@ class NgSessionsModel extends ChangeNotifier {
   /// Records the user saw [id] up to now (or its newest activity), clearing
   /// the gateway's shared unread mark too when it keeps one.
   void markRead(String? id, {bool running = false}) {
-    if (_ssBool(
+    final refused = _ssBool(
       () => rust_ss.ssMarkReadRefused(
         idNull: id == null,
         idEmpty: id?.isEmpty ?? false,
       ),
       () => id == null || id.isEmpty,
-    )) {
-      return;
-    }
-    final i = sessions.indexWhere((s) => s.id == id);
+    );
+    final i = refused ? -1 : sessions.indexWhere((s) => s.id == id);
     final row = i >= 0 ? sessions[i] : null;
     final now = DateTime.now().millisecondsSinceEpoch / 1000.0;
     final activity = row == null
@@ -323,33 +380,52 @@ class NgSessionsModel extends ChangeNotifier {
           )
         ? row.lastActive
         : row.startedAt;
-    seen.markLooked(
-      id!,
-      _ssBool(
-            () =>
-                rust_ss.ssLookedAtIsActivity(activityAfterNow: activity > now),
-            () => activity > now,
+    // Guarded exactly as HEAD: the remote-clear decision is only
+    // evaluated for a row whose read state updates.
+    final clearRemote = row != null && (row.unread || row.lastReadAt != null)
+        ? _ssBool(
+            () => rust_ss.ssClearUnreadRemote(
+              unread: row.unread,
+              lastReadBeforeActivity: (row.lastReadAt ?? 0) < activity,
+            ),
+            () => row.unread || (row.lastReadAt ?? 0) < activity,
           )
-          ? activity
-          : now,
-      running: running,
-    );
-    if (_ssBool(
-      () => rust_ss.ssReadStateUpdate(
+        : false;
+    final plan = _ss2Plan(
+      () => rust_ss.ss2MarkReadPlan(
+        refused: refused,
         rowPresent: row != null,
         unread: row?.unread ?? false,
         lastReadPresent: row?.lastReadAt != null,
+        clearRemote: clearRemote,
       ),
-      () => row != null && (row.unread || row.lastReadAt != null),
-    )) {
-      sessions[i] = row!.withReadState(unread: false, lastReadAt: now);
-      if (_ssBool(
-        () => rust_ss.ssClearUnreadRemote(
-          unread: row.unread,
-          lastReadBeforeActivity: (row.lastReadAt ?? 0) < activity,
-        ),
-        () => row.unread || (row.lastReadAt ?? 0) < activity,
-      )) {
+      () => refused
+          ? 0
+          : (1 |
+                (row != null && (row.unread || row.lastReadAt != null)
+                    ? 2 | (clearRemote ? 4 : 0)
+                    : 0) |
+                8),
+      15,
+    );
+    if (plan == 0 || id == null) return;
+    if (plan & 1 != 0) {
+      seen.markLooked(
+        id,
+        _ssBool(
+              () => rust_ss.ssLookedAtIsActivity(
+                activityAfterNow: activity > now,
+              ),
+              () => activity > now,
+            )
+            ? activity
+            : now,
+        running: running,
+      );
+    }
+    if (plan & 2 != 0 && row != null) {
+      sessions[i] = row.withReadState(unread: false, lastReadAt: now);
+      if (plan & 4 != 0) {
         unawaited(
           scope.gateway.api
               .setSessionUnread(id, unread: false)
@@ -357,21 +433,24 @@ class NgSessionsModel extends ChangeNotifier {
         );
       }
     }
-    notifyListeners();
+    if (plan & 8 != 0) notifyListeners();
   }
 
   /// Marks [s] unread here and, when the gateway keeps read state, for every
   /// client.
   void markUnread(Session s) {
-    seen.markUnread(s.id);
     final i = sessions.indexWhere((e) => e.id == s.id);
-    if (_ssBool(
-      () => rust_ss.ssMarkUnreadRemote(
+    final plan = _ss2Plan(
+      () => rust_ss.ss2MarkUnreadPlan(
         indexFound: i >= 0,
         lastReadPresent: s.lastReadAt != null,
       ),
-      () => i >= 0 && s.lastReadAt != null,
-    )) {
+      () => 1 | (i >= 0 && s.lastReadAt != null ? 2 : 0) | 4,
+      7,
+    );
+    if (plan & 1 != 0) seen.markUnread(s.id);
+    if (plan & 2 != 0) {
+      // HEAD forwards the passed row s, not sessions[i].
       sessions[i] = s.withReadState(unread: true, lastReadAt: 0);
       unawaited(
         scope.gateway.api
@@ -379,7 +458,7 @@ class NgSessionsModel extends ChangeNotifier {
             .catchError((_) {}),
       );
     }
-    notifyListeners();
+    if (plan & 4 != 0) notifyListeners();
   }
 
   bool loading = false;
@@ -413,18 +492,47 @@ class NgSessionsModel extends ChangeNotifier {
   /// Coalesces bursts from lifecycle, drawer and socket events into one active
   /// request and at most one trailing request with the latest query.
   Future<void> refresh() {
-    _refreshPending = true;
+    final plan = _ss2Plan(
+      () => rust_ss.ss2RefreshCoalescePlan(
+        stage: 0,
+        pending: _refreshPending,
+        refreshingPresent: _refreshing != null,
+      ),
+      () => (_refreshing != null ? 1 : 2) | 4,
+      31,
+    );
+    if (plan & 4 != 0) _refreshPending = true;
+    if (plan & 1 != 0) return _refreshing!;
     return _refreshing ??= _drainRefreshes();
   }
 
   Future<void> _drainRefreshes() async {
     try {
-      while (_refreshPending) {
+      while (_ss2Plan(
+                () => rust_ss.ss2RefreshCoalescePlan(
+                  stage: 1,
+                  pending: _refreshPending,
+                  refreshingPresent: _refreshing != null,
+                ),
+                () => _refreshPending ? 8 : 0,
+                31,
+              ) &
+              8 !=
+          0) {
         _refreshPending = false;
         await _refreshOnce();
       }
     } finally {
-      _refreshing = null;
+      final plan = _ss2Plan(
+        () => rust_ss.ss2RefreshCoalescePlan(
+          stage: 2,
+          pending: _refreshPending,
+          refreshingPresent: _refreshing != null,
+        ),
+        () => 16,
+        31,
+      );
+      if (plan & 16 != 0) _refreshing = null;
     }
   }
 
@@ -451,15 +559,20 @@ class NgSessionsModel extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      if (_ssCode(
-            () => rust_ss.ssRefreshPlan(
-              queryNonempty: query.isNotEmpty,
-              accessValue: searchAccess.value,
-            ),
-            () => query.isEmpty ? 0 : (!searchAccess.value ? 1 : 2),
-          ) !=
-          0) {
-        if (!searchAccess.value) {
+      final entryPlan = _ss2Plan(
+        () => rust_ss.ss2RefreshOncePlan(
+          stage: 0,
+          flagA: query.isNotEmpty,
+          flagB: searchAccess.value,
+          pages: 0,
+          visible: 0,
+          target: _targetChats,
+        ),
+        () => query.isEmpty ? 0 : (!searchAccess.value ? 1 : 2),
+        15,
+      );
+      if (entryPlan != 0) {
+        if (entryPlan == 1) {
           _projectSearch(const []);
           hasMore = false;
           return;
@@ -470,7 +583,20 @@ class NgSessionsModel extends ChangeNotifier {
           title: query,
           maySendSearch: maySearch,
         );
-        if (!maySearch()) return;
+        final may = maySearch();
+        final searchGate = _ss2Plan(
+          () => rust_ss.ss2RefreshOncePlan(
+            stage: 1,
+            flagA: may,
+            flagB: false,
+            pages: 0,
+            visible: 0,
+            target: _targetChats,
+          ),
+          () => may ? 1 : 0,
+          15,
+        );
+        if (searchGate & 1 == 0) return;
         _projectSearch([
           for (final row in page.sessions)
             if (!_removed(row))
@@ -484,9 +610,33 @@ class NgSessionsModel extends ChangeNotifier {
       } else {
         // A profile-local read preserves the gateway's Show subagents choice
         // even on servers that ignore exclude_sources. Never write config.
-        if (!browsingCrons) {
+        final subagentsGate = _ss2Plan(
+          () => rust_ss.ss2RefreshOncePlan(
+            stage: 2,
+            flagA: !browsingCrons,
+            flagB: false,
+            pages: 0,
+            visible: 0,
+            target: _targetChats,
+          ),
+          () => !browsingCrons ? 1 : 0,
+          15,
+        );
+        if (subagentsGate & 1 != 0) {
           final showSubagents = await api.showSubagentSessions();
-          if (generation != _generation) return;
+          final applyGate = _ss2Plan(
+            () => rust_ss.ss2RefreshOncePlan(
+              stage: 2,
+              flagA: generation == _generation,
+              flagB: false,
+              pages: 0,
+              visible: 0,
+              target: _targetChats,
+            ),
+            () => generation == _generation ? 1 : 0,
+            15,
+          );
+          if (applyGate & 1 == 0) return;
           _showSubagents = showSubagents;
         }
         // Older gateways may ignore exclusions. Count only visible rows, but
@@ -503,7 +653,19 @@ class NgSessionsModel extends ChangeNotifier {
             offset: offset,
             excludeSources: browsingCrons ? null : kChatListingExcludedSources,
           );
-          if (generation != _generation) return;
+          final pageGate = _ss2Plan(
+            () => rust_ss.ss2RefreshOncePlan(
+              stage: 1,
+              flagA: generation == _generation,
+              flagB: false,
+              pages: pages,
+              visible: 0,
+              target: _targetChats,
+            ),
+            () => generation == _generation ? 1 : 0,
+            15,
+          );
+          if (pageGate & 1 == 0) return;
           pages++;
           offset += page.sessions.length;
           for (final s in page.sessions) {
@@ -514,19 +676,42 @@ class NgSessionsModel extends ChangeNotifier {
           final visible = collected
               .where(browsingCrons ? isCronSession : includesChat)
               .length;
-          if (_ssBool(
-            () => rust_ss.ssRefreshPageBreak(
-              more: more,
-              pageEmpty: page.sessions.isEmpty,
+          // pages == 10 is the valid loop termination, not a decline.
+          final breakPlan = _ss2Plan(
+            () => rust_ss.ss2RefreshOncePlan(
+              stage: 3,
+              flagA: more,
+              flagB: page.sessions.isEmpty,
+              pages: pages,
               visible: visible,
               target: _targetChats,
             ),
-            () => !more || page.sessions.isEmpty || visible >= _targetChats,
-          )) {
+            () =>
+                pages >= 10 ||
+                    !more ||
+                    page.sessions.isEmpty ||
+                    visible >= _targetChats
+                ? 2
+                : 0,
+            15,
+          );
+          if (breakPlan & 2 != 0) {
             break;
           }
         }
-        if (generation != _generation) return;
+        final applyGate = _ss2Plan(
+          () => rust_ss.ss2RefreshOncePlan(
+            stage: 1,
+            flagA: generation == _generation,
+            flagB: false,
+            pages: pages,
+            visible: 0,
+            target: _targetChats,
+          ),
+          () => generation == _generation ? 1 : 0,
+          15,
+        );
+        if (applyGate & 1 == 0) return;
         _browseRows = sessions = collected.where((s) => !_removed(s)).toList();
         _serverOffset = offset;
         hasMore = more;
@@ -547,7 +732,19 @@ class NgSessionsModel extends ChangeNotifier {
         markRead(current);
       }
     } catch (e) {
-      if (generation != _generation) return;
+      final failPlan = _ss2Plan(
+        () => rust_ss.ss2RefreshOncePlan(
+          stage: 5,
+          flagA: generation == _generation,
+          flagB: false,
+          pages: 0,
+          visible: 0,
+          target: _targetChats,
+        ),
+        () => generation == _generation ? 8 : 0,
+        15,
+      );
+      if (failPlan & 8 == 0) return;
       if (query.isNotEmpty) _projectSearch(const []);
       error = query.isEmpty
           ? '$e'.replaceFirst('Exception: ', '')
@@ -555,7 +752,19 @@ class NgSessionsModel extends ChangeNotifier {
           ? e.message
           : ngL.ng_release_message_search_unavailable;
     } finally {
-      if (generation == _generation) {
+      final finishPlan = _ss2Plan(
+        () => rust_ss.ss2RefreshOncePlan(
+          stage: 4,
+          flagA: generation == _generation,
+          flagB: false,
+          pages: 0,
+          visible: 0,
+          target: _targetChats,
+        ),
+        () => generation == _generation ? 4 : 0,
+        15,
+      );
+      if (finishPlan & 4 != 0) {
         _removedDuringRead = null;
         loading = false;
         notifyListeners();
@@ -564,14 +773,20 @@ class NgSessionsModel extends ChangeNotifier {
   }
 
   Future<void> loadMore() async {
-    if (_ssBool(
-      () => rust_ss.ssLoadMoreRefused(
-        loading: loading,
-        hasMore: hasMore,
-        queryNonempty: query.isNotEmpty,
+    final entryPlan = _ss2Plan(
+      () => rust_ss.ss2LoadMorePlan(
+        stage: 0,
+        flagA: loading,
+        flagB: hasMore,
+        flagC: query.isNotEmpty,
+        pages: 0,
+        addedVisible: 0,
+        target: _targetChats,
       ),
-      () => loading || !hasMore || query.isNotEmpty,
-    )) {
+      () => !loading && hasMore && query.isEmpty ? 1 : 0,
+      15,
+    );
+    if (entryPlan & 1 == 0) {
       return;
     }
     final generation = _generation;
@@ -590,7 +805,20 @@ class NgSessionsModel extends ChangeNotifier {
           offset: _serverOffset,
           excludeSources: browsingCrons ? null : kChatListingExcludedSources,
         );
-        if (generation != _generation) return;
+        final pageGate = _ss2Plan(
+          () => rust_ss.ss2LoadMorePlan(
+            stage: 1,
+            flagA: generation == _generation,
+            flagB: false,
+            flagC: false,
+            pages: pages,
+            addedVisible: addedVisible,
+            target: _targetChats,
+          ),
+          () => generation == _generation ? 1 : 0,
+          15,
+        );
+        if (pageGate & 1 == 0) return;
         _serverOffset += page.sessions.length;
         for (final session in page.sessions) {
           if (session.isUntitledCronShell || !known.add(session.id)) continue;
@@ -607,22 +835,58 @@ class NgSessionsModel extends ChangeNotifier {
           ),
           () => page.sessions.isNotEmpty && page.hasMore,
         );
-        if (_ssBool(
-          () => rust_ss.ssLoadMoreBreak(
-            hasMore: hasMore,
+        // pages == 9 here is the last fetched page; 10 would be the
+        // valid loop termination, not a decline.
+        final breakPlan = _ss2Plan(
+          () => rust_ss.ss2LoadMorePlan(
+            stage: 2,
+            flagA: hasMore,
+            flagB: false,
+            flagC: false,
+            pages: pages + 1,
             addedVisible: addedVisible,
             target: _targetChats,
           ),
-          () => !hasMore || addedVisible >= _targetChats,
-        )) {
+          () => pages + 1 >= 10 || !hasMore || addedVisible >= _targetChats
+              ? 2
+              : 0,
+          15,
+        );
+        if (breakPlan & 2 != 0) {
           break;
         }
       }
     } catch (_) {
-      if (generation != _generation) return;
+      final failPlan = _ss2Plan(
+        () => rust_ss.ss2LoadMorePlan(
+          stage: 3,
+          flagA: generation == _generation,
+          flagB: false,
+          flagC: false,
+          pages: 0,
+          addedVisible: 0,
+          target: _targetChats,
+        ),
+        () => generation == _generation ? 4 : 0,
+        15,
+      );
+      if (failPlan & 4 == 0) return;
       hasMore = false;
     } finally {
-      if (generation == _generation) {
+      final finishPlan = _ss2Plan(
+        () => rust_ss.ss2LoadMorePlan(
+          stage: 4,
+          flagA: generation == _generation,
+          flagB: false,
+          flagC: false,
+          pages: 0,
+          addedVisible: 0,
+          target: _targetChats,
+        ),
+        () => generation == _generation ? 8 : 0,
+        15,
+      );
+      if (finishPlan & 8 != 0) {
         _removedDuringRead = null;
         loading = false;
         notifyListeners();
@@ -634,69 +898,134 @@ class NgSessionsModel extends ChangeNotifier {
     ++_generation; // Invalidate in-flight hits before the debounce fires.
     query = value.trim();
     error = null;
-    loading = _ssBool(
-      () => rust_ss.ssSearchLoading(
+    final plan = _ss2Plan(
+      () => rust_ss.ss2SearchPlan(
         queryEmpty: query.isEmpty,
         accessValue: searchAccess.value,
+        debouncePresent: _debounce != null,
       ),
-      () => query.isEmpty || searchAccess.value,
+      () =>
+          (query.isEmpty || searchAccess.value ? 1 : 0) |
+          (query.isEmpty ? 2 : 4) |
+          8 |
+          (_debounce != null ? 16 : 0) |
+          (query.isEmpty || searchAccess.value ? 32 : 0),
+      63,
     );
+    loading = plan & 1 != 0;
     hasMore = false;
-    if (query.isEmpty) {
+    if (plan & 2 != 0) {
       sessions = _browseRows;
       excerpts = {};
-    } else {
+    } else if (plan & 4 != 0) {
       _projectSearch(const []);
     }
-    notifyListeners();
-    _debounce?.cancel();
-    if (loading) _debounce = Timer(const Duration(milliseconds: 300), refresh);
+    if (plan & 8 != 0) notifyListeners();
+    if (plan & 16 != 0) _debounce?.cancel();
+    if (plan & 32 != 0) {
+      _debounce = Timer(const Duration(milliseconds: 300), refresh);
+    }
   }
 
   void clearSearch() {
-    _debounce?.cancel();
-    ++_generation;
-    query = '';
-    sessions = _browseRows;
-    excerpts = {};
-    unawaited(refresh());
+    final plan = _ss2Plan(
+      () => rust_ss.ss2ClearSearchPlan(debouncePresent: _debounce != null),
+      () => (_debounce != null ? 1 : 0) | 2 | 4,
+      7,
+    );
+    if (plan & 1 != 0) _debounce?.cancel();
+    if (plan & 2 != 0) {
+      ++_generation;
+      query = '';
+      sessions = _browseRows;
+      excerpts = {};
+    }
+    if (plan & 4 != 0) unawaited(refresh());
   }
 
   void replace(Session updated) {
     final browseIndex = _browseRows.indexWhere((s) => s.id == updated.id);
-    if (browseIndex >= 0) _browseRows[browseIndex] = updated;
     final i = sessions.indexWhere((s) => s.id == updated.id);
-    if (i >= 0) {
+    final plan = _ss2Plan(
+      () => rust_ss.ss2ReplaceRemovePlan(
+        action: 0,
+        flagA: browseIndex >= 0,
+        flagB: i >= 0,
+        flagC: false,
+      ),
+      () => (browseIndex >= 0 ? 1 : 0) | (i >= 0 ? 2 | 4 : 0),
+      127,
+    );
+    if (plan & 1 != 0) _browseRows[browseIndex] = updated;
+    if (plan & 2 != 0) {
       sessions[i] = updated;
-      notifyListeners();
+      if (plan & 4 != 0) notifyListeners();
     }
   }
 
   void remove(String id) {
     final removed = _removedDuringRead;
-    if (removed != null) {
+    final hasLineage = [
+      ...sessions,
+      ..._browseRows,
+    ].any((row) => row.id == id && row.lineageRootId != null);
+    final plan = _ss2Plan(
+      () => rust_ss.ss2ReplaceRemovePlan(
+        action: 1,
+        flagA: removed != null,
+        flagB: hasLineage,
+        flagC: false,
+      ),
+      () =>
+          (removed != null ? 8 : 0) |
+          (removed != null && hasLineage ? 16 : 0) |
+          32 |
+          64,
+      127,
+    );
+    if (plan & 8 != 0 && removed != null) {
       removed.add(id);
-      for (final row in [...sessions, ..._browseRows]) {
-        if (row.id == id && row.lineageRootId != null) {
-          removed.add(row.lineageRootId!);
+      if (plan & 16 != 0) {
+        for (final row in [...sessions, ..._browseRows]) {
+          if (row.id == id && row.lineageRootId != null) {
+            removed.add(row.lineageRootId!);
+          }
         }
       }
     }
-    excerpts.remove(id);
-    _browseRows.removeWhere((s) => s.id == id);
-    sessions.removeWhere((s) => s.id == id);
-    notifyListeners();
+    if (plan & 32 != 0) {
+      excerpts.remove(id);
+      _browseRows.removeWhere((s) => s.id == id);
+      sessions.removeWhere((s) => s.id == id);
+    }
+    if (plan & 64 != 0) notifyListeners();
   }
 
   @override
   void dispose() {
-    searchAccess.dispose();
-    _generation++;
-    _refreshPending = false;
-    _debounce?.cancel();
-    _changedDebounce?.cancel();
-    _changes?.cancel();
-    super.dispose();
+    final plan = _ss2Plan(
+      () => rust_ss.ss2ModelDisposePlan(
+        debouncePresent: _debounce != null,
+        changedDebouncePresent: _changedDebounce != null,
+        changesPresent: _changes != null,
+      ),
+      () =>
+          1 |
+          2 |
+          4 |
+          (_debounce != null ? 8 : 0) |
+          (_changedDebounce != null ? 16 : 0) |
+          (_changes != null ? 32 : 0) |
+          64,
+      127,
+    );
+    if (plan & 1 != 0) searchAccess.dispose();
+    if (plan & 2 != 0) _generation++;
+    if (plan & 4 != 0) _refreshPending = false;
+    if (plan & 8 != 0) _debounce?.cancel();
+    if (plan & 16 != 0) _changedDebounce?.cancel();
+    if (plan & 32 != 0) _changes?.cancel();
+    if (plan & 64 != 0) super.dispose();
   }
 }
 
@@ -784,9 +1113,15 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
     _search.text = widget.model.query;
     // The model and its server cursor outlive the drawer. Reopening it must
     // not show All while still paging the unfiltered Crons authority.
-    _filter = widget.model._browsingCrons
-        ? NgSidebarFilter.crons
-        : NgSidebarFilter.all;
+    final initPlan = _ss2Plan(
+      () => rust_ss.ss2SidebarLifecyclePlan(
+        stage: 0,
+        flag: widget.model._browsingCrons,
+      ),
+      () => widget.model._browsingCrons ? 1 : 2,
+      15,
+    );
+    _filter = initPlan & 1 != 0 ? NgSidebarFilter.crons : NgSidebarFilter.all;
     _scroll.addListener(() {
       if (_ssBool(
         () =>
@@ -800,7 +1135,15 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
 
   void _syncSearchOwner() {
     final owner = widget.model.searchAccess;
-    if (identical(owner, _searchOwner)) return;
+    final plan = _ss2Plan(
+      () => rust_ss.ss2SidebarLifecyclePlan(
+        stage: 1,
+        flag: identical(owner, _searchOwner),
+      ),
+      () => identical(owner, _searchOwner) ? 0 : 4,
+      15,
+    );
+    if (plan & 4 == 0) return;
     _searchOwner = owner;
     // The retained field must not keep a departed profile's query while the
     // model has already cleared it. Re-entering the same text must be a real
@@ -822,25 +1165,48 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
 
   @override
   void dispose() {
-    _search.dispose();
-    _searchFocus.dispose();
-    _scroll.dispose();
-    super.dispose();
+    final plan = _ss2Plan(
+      () => rust_ss.ss2SidebarLifecyclePlan(stage: 2, flag: false),
+      () => 8,
+      15,
+    );
+    if (plan & 8 != 0) {
+      _search.dispose();
+      _searchFocus.dispose();
+      _scroll.dispose();
+      super.dispose();
+    }
   }
 
   /// The actions offered for [s], in order. The long-press sheet and the
   /// mouse/keyboard menu both show exactly these.
   List<_NgChatAction> _actionItems(Session s) {
     final unread = widget.model.isUnread(s);
+    final mask = _ss2Plan(
+      () => rust_ss.ss2ActionItemsMask(
+        pinKnown: s.pinKnown,
+        isCurrent: s.id == widget.currentSessionId,
+        canCopy: canCopySessionId(s),
+      ),
+      () =>
+          (s.pinKnown ? 1 : 0) |
+          (s.id != widget.currentSessionId ? 2 : 0) |
+          (canCopySessionId(s) ? 4 : 0) |
+          8 |
+          16 |
+          32 |
+          64,
+      127,
+    );
     return [
-      if (s.pinKnown)
+      if (mask & 1 != 0)
         (
           value: 'pin',
           icon: s.pinned ? Icons.push_pin_outlined : Icons.push_pin,
           label: s.pinned ? ngL.ng_unpin : ngL.ng_pin,
           danger: false,
         ),
-      if (s.id != widget.currentSessionId)
+      if (mask & 2 != 0)
         (
           value: 'read',
           icon: unread
@@ -849,37 +1215,41 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
           label: unread ? ngL.ng_mark_as_read : ngL.ng_mark_as_unread,
           danger: false,
         ),
-      if (canCopySessionId(s))
+      if (mask & 4 != 0)
         (
           value: 'copyId',
           icon: Icons.copy_outlined,
           label: ngL.copy_session_id,
           danger: false,
         ),
-      (
-        value: 'moveToProject',
-        icon: Icons.folder_outlined,
-        label: context.l10n.move_to_project,
-        danger: false,
-      ),
-      (
-        value: 'rename',
-        icon: Icons.edit_outlined,
-        label: ngL.ng_rename,
-        danger: false,
-      ),
-      (
-        value: 'archive',
-        icon: Icons.archive_outlined,
-        label: ngL.ng_archive,
-        danger: false,
-      ),
-      (
-        value: 'delete',
-        icon: Icons.delete_outline,
-        label: ngL.ng_delete,
-        danger: true,
-      ),
+      if (mask & 8 != 0)
+        (
+          value: 'moveToProject',
+          icon: Icons.folder_outlined,
+          label: context.l10n.move_to_project,
+          danger: false,
+        ),
+      if (mask & 16 != 0)
+        (
+          value: 'rename',
+          icon: Icons.edit_outlined,
+          label: ngL.ng_rename,
+          danger: false,
+        ),
+      if (mask & 32 != 0)
+        (
+          value: 'archive',
+          icon: Icons.archive_outlined,
+          label: ngL.ng_archive,
+          danger: false,
+        ),
+      if (mask & 64 != 0)
+        (
+          value: 'delete',
+          icon: Icons.delete_outline,
+          label: ngL.ng_delete,
+          danger: true,
+        ),
     ];
   }
 
@@ -890,18 +1260,28 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
     final choice = at == null
         ? await _actionSheet(s)
         : await _actionMenu(s, at);
-    if (!mounted ||
-        choice == null ||
-        !identical(widget.model.scope.gateway.api, api)) {
-      return;
-    }
-    final current = widget.model.sessions
-        .where((row) => row.id == s.id)
-        .firstOrNull;
-    if (current == null ||
-        !_actionItems(current).any((a) => a.value == choice)) {
-      return;
-    }
+    final sameApi = identical(widget.model.scope.gateway.api, api);
+    // Guarded as HEAD: the row/offered lookup only runs once mounted, a
+    // choice and the same owner are established.
+    final current = mounted && choice != null && sameApi
+        ? widget.model.sessions.where((row) => row.id == s.id).firstOrNull
+        : null;
+    final offered =
+        current != null && _actionItems(current).any((a) => a.value == choice);
+    final gate = _ss2Plan(
+      () => rust_ss.ss2ActionsGatePlan(
+        mounted: mounted,
+        choicePresent: choice != null,
+        sameApi: sameApi,
+        currentPresent: current != null,
+        choiceOffered: offered,
+      ),
+      () => mounted && choice != null && sameApi && current != null && offered
+          ? 1
+          : 0,
+      1,
+    );
+    if (gate & 1 == 0 || current == null || choice == null) return;
     await _runAction(current, choice, api);
   }
 
@@ -987,6 +1367,30 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
   ) async {
     bool currentOwner() =>
         mounted && identical(widget.model.scope.gateway.api, api);
+    // Choice text stays in Dart; only its code crosses. 7 = unknown,
+    // a valid no-op in HEAD, not a decline.
+    final choiceCode = switch (choice) {
+      'pin' => 0,
+      'read' => 1,
+      'copyId' => 2,
+      'moveToProject' => 3,
+      'rename' => 4,
+      'archive' => 5,
+      'delete' => 6,
+      _ => 7,
+    };
+    int runPlan(int stage, bool flagA, int Function() fallback) => _ss2Plan(
+      () => rust_ss.ss2RunActionPlan(
+        choice: choiceCode,
+        stage: stage,
+        mounted: mounted,
+        ownerCurrent: currentOwner(),
+        flagA: flagA,
+      ),
+      fallback,
+      31,
+    );
+    if (runPlan(0, false, () => choiceCode == 7 ? 0 : 1) & 1 == 0) return;
     try {
       switch (choice) {
         case 'copyId':
@@ -1002,36 +1406,55 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
             sessionId: s.id,
             pinned: !s.pinned,
           );
-          if (!currentOwner()) return;
+          final pinPlan = runPlan(1, false, () => currentOwner() ? 1 | 2 : 0);
+          if (pinPlan & 1 == 0) return;
           widget.model.replace(s.withPinned(pinned));
-          await widget.model.refresh();
+          if (pinPlan & 2 != 0) await widget.model.refresh();
         case 'moveToProject':
           final scope = widget.model.scope;
           final repo = scope.gateway.projects(scope.prefs).repository;
           if (repo.current.projects.isEmpty) {
             await repo.refresh();
           }
-          if (!currentOwner()) return;
+          if (runPlan(1, false, () => currentOwner() ? 1 : 0) & 1 == 0) {
+            return;
+          }
           final activeProjects = repo.current.projects
               .where((p) => !p.archived)
               .toList();
           if (activeProjects.isEmpty) {
-            if (mounted) ngToast(context, context.l10n.no_projects_yet);
+            final toastPlan = runPlan(2, true, () => mounted ? 4 : 0);
+            if (toastPlan & 4 != 0 && mounted) {
+              ngToast(context, context.l10n.no_projects_yet);
+            }
             return;
           }
-          if (!mounted || !currentOwner()) return;
+          if (runPlan(1, false, () => currentOwner() ? 1 : 0) & 1 == 0 ||
+              !mounted) {
+            return;
+          }
           final picked = await showModalBottomSheet<HermesProject>(
             context: context,
             isScrollControlled: true,
             builder: (_) => ProjectPickerSheet(projects: activeProjects),
           );
-          if (picked == null || !currentOwner()) return;
+          final pickedPlan = runPlan(
+            3,
+            picked != null,
+            () => picked != null && currentOwner() ? 1 : 0,
+          );
+          if (pickedPlan & 1 == 0 || picked == null) return;
           final reason = await repo.moveSessionToProject(
             s.id,
             picked.id,
             storedSessionKey: scope.gateway.storedIdFor(s.id),
           );
-          if (!mounted || !currentOwner()) return;
+          final toastPlan = runPlan(
+            2,
+            false,
+            () => mounted && currentOwner() ? 4 : 0,
+          );
+          if (toastPlan & 4 == 0 || !mounted) return;
           ngToast(context, reason ?? picked.name);
         case 'rename':
           final title = await ngPromptText(
@@ -1039,39 +1462,75 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
             title: ngL.ng_rename_chat,
             initial: ngSessionTitle(s),
           );
-          if (title == null || title.trim().isEmpty || !currentOwner()) return;
+          final titleOk = title != null && title.trim().isNotEmpty;
+          final renameGate = runPlan(
+            1,
+            titleOk,
+            () => titleOk && currentOwner() ? 1 : 0,
+          );
+          if (renameGate & 1 == 0 || title == null) return;
           final saved = await api.renameSession(sessionId: s.id, title: title);
-          if (!currentOwner()) return;
+          final renamePlan = runPlan(
+            3,
+            false,
+            () => currentOwner() ? 1 | 2 : 0,
+          );
+          if (renamePlan & 1 == 0) return;
           widget.model.replace(s.withTitle(saved));
-          await widget.model.refresh();
+          if (renamePlan & 2 != 0) await widget.model.refresh();
         case 'archive':
           await api.setSessionArchived(
             sessionId: s.id,
             archived: true,
             clearPin: true,
           );
-          if (!currentOwner()) return;
+          final archivePlan = runPlan(
+            1,
+            false,
+            () => currentOwner() ? 8 | (mounted ? 4 : 0) : 0,
+          );
+          if (archivePlan & 8 == 0) return;
           widget.model.remove(s.id);
-          if (mounted) ngToast(context, ngL.ng_archived);
+          if (archivePlan & 4 != 0 && mounted) {
+            ngToast(context, ngL.ng_archived);
+          }
         case 'delete':
           final ok = await ngConfirm(
             context,
             title: ngL.ng_delete_this_chat,
             body: ngL.ng_it_is_removed_from_the_gateway,
           );
-          if (!ok || !currentOwner()) return;
+          final deleteGate = runPlan(1, ok, () => ok && currentOwner() ? 1 : 0);
+          if (deleteGate & 1 == 0) return;
           final ownerGateway = widget.model.scope.gateway;
           await api.deleteSession(s.id);
-          await ComposerDraftStore.remove(
-            connectionId: ownerGateway.connection.id,
-            profile: ownerGateway.profile,
-            sessionId: s.id,
+          // HEAD removes the draft even if the owner changed during the
+          // delete; the owner is only re-read afterwards for the row.
+          final draftPlan = runPlan(
+            3,
+            false,
+            () => 16 | (currentOwner() ? 8 : 0),
           );
-          if (!currentOwner()) return;
+          if (draftPlan & 16 != 0) {
+            await ComposerDraftStore.remove(
+              connectionId: ownerGateway.connection.id,
+              profile: ownerGateway.profile,
+              sessionId: s.id,
+            );
+          }
+          final removePlan = runPlan(
+            3,
+            false,
+            () => 16 | (currentOwner() ? 8 : 0),
+          );
+          if (removePlan & 8 == 0) return;
           widget.model.remove(s.id);
       }
     } catch (e) {
-      if (mounted) ngToast(context, '$e'.replaceFirst('Exception: ', ''));
+      final failPlan = runPlan(4, false, () => mounted ? 4 : 0);
+      if (failPlan & 4 != 0 && mounted) {
+        ngToast(context, '$e'.replaceFirst('Exception: ', ''));
+      }
     }
   }
 
@@ -1102,6 +1561,39 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
               ? filtered.where((s) => s.pinned).toList()
               : <Session>[];
           final rest = filtered.where((s) => !pinned.contains(s)).toList();
+          final listPlan = _ss2Plan(
+            () => rust_ss.ss2ListPlan(
+              filter: _filter.index,
+              queryNonempty: widget.model.query.isNotEmpty,
+              loading: widget.model.loading,
+              hasMore: widget.model.hasMore,
+              errorPresent: widget.model.error != null,
+              allEmpty: all.isEmpty,
+              filteredEmpty: filtered.isEmpty,
+              pinnedNonempty: pinned.isNotEmpty,
+              restNonempty: rest.isNotEmpty,
+              groupStatus: widget.model.group == SessionGroup.status,
+            ),
+            () {
+              final errorShown =
+                  widget.model.error != null &&
+                  (widget.model.query.isNotEmpty || all.isEmpty);
+              return (_filter == NgSidebarFilter.all ? 1 : 0) |
+                  (errorShown ? 2 : 0) |
+                  (!errorShown && !widget.model.loading && filtered.isEmpty
+                      ? 4
+                      : 0) |
+                  (widget.model.hasMore &&
+                          !widget.model.loading &&
+                          widget.model.query.isEmpty
+                      ? 8
+                      : 0) |
+                  (widget.model.loading ? 16 : 0) |
+                  (widget.model.group == SessionGroup.status ? 32 : 0) |
+                  (pinned.isNotEmpty && rest.isNotEmpty ? 64 : 0);
+            },
+            127,
+          );
           return Column(
             children: [
               Padding(
@@ -1188,14 +1680,12 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                           ),
                         ],
                       ),
-                      if (pinned.isNotEmpty) ...[
+                      if (listPlan & 1 != 0 && pinned.isNotEmpty) ...[
                         NgSectionLabel(ngL.ng_pinned),
                         for (final s in pinned) _tile(c, s, needsYou),
                       ],
-                      if (pinned.isNotEmpty && rest.isNotEmpty)
-                        NgSectionLabel(ngL.ng_recent),
-                      if (widget.model.error != null &&
-                          (widget.model.query.isNotEmpty || all.isEmpty))
+                      if (listPlan & 64 != 0) NgSectionLabel(ngL.ng_recent),
+                      if (listPlan & 2 != 0 && widget.model.error != null)
                         Padding(
                           padding: const EdgeInsets.all(16),
                           child: Text(
@@ -1203,7 +1693,7 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                             style: NgType.bodySmall.copyWith(color: c.danger),
                           ),
                         )
-                      else if (!widget.model.loading && filtered.isEmpty)
+                      else if (listPlan & 4 != 0)
                         Padding(
                           padding: const EdgeInsets.all(24),
                           child: Text(
@@ -1222,7 +1712,7 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                             style: NgType.bodySmall.copyWith(color: c.text3),
                           ),
                         ),
-                      if (widget.model.group == SessionGroup.status)
+                      if (listPlan & 32 != 0)
                         for (final g in labelledGroups(
                           rest,
                           (s) => needsYou.contains(s.id)
@@ -1238,9 +1728,7 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                         for (final s in rest) _tile(c, s, needsYou),
                       // A short list has no scroll extent, so scroll-only
                       // paging cannot grow it; offer an explicit read on.
-                      if (widget.model.hasMore &&
-                          !widget.model.loading &&
-                          widget.model.query.isEmpty)
+                      if (listPlan & 8 != 0)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Center(
@@ -1252,7 +1740,7 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                             ),
                           ),
                         ),
-                      if (widget.model.loading)
+                      if (listPlan & 16 != 0)
                         const Padding(
                           padding: EdgeInsets.all(16),
                           child: Center(
@@ -1367,8 +1855,16 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
         side: BorderSide(color: _filter == f ? c.strokeStrong : c.stroke),
         shape: const StadiumBorder(),
         onSelected: (_) {
-          setState(() => _filter = f);
-          widget.model.browseCrons(f == NgSidebarFilter.crons);
+          final plan = _ss2Plan(
+            () => rust_ss.ss2FilterTapPlan(
+              filter: f.index,
+              currentFilter: _filter.index,
+            ),
+            () => 1 | (f == NgSidebarFilter.crons ? 2 : 0),
+            3,
+          );
+          if (plan & 1 != 0) setState(() => _filter = f);
+          widget.model.browseCrons(plan & 2 != 0);
         },
       ),
     );
@@ -1699,12 +2195,41 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
       loadProfiles: scope.testProfileLoader,
       useNextGenTheme: true,
     );
-    if (selection == null || !mounted) return;
-    if (!identical(NgScope.of(context).gateway, gateway)) return;
+    // Guarded as HEAD: the scope lookup only runs once a selection and
+    // mounted are established.
+    final sameGateway =
+        selection != null &&
+        mounted &&
+        identical(NgScope.of(context).gateway, gateway);
+    final plan = _ss2Plan(
+      () => rust_ss.ss2SwitcherPlan(
+        action: 1,
+        stage: 0,
+        flagA: selection != null,
+        flagB: mounted,
+        flagC: sameGateway,
+      ),
+      () => selection != null && mounted && sameGateway ? 4 : 0,
+      15,
+    );
+    if (plan & 4 == 0 || selection == null) return;
     try {
       await scope.switchServerProfile?.call(selection.profile);
     } catch (_) {
-      if (mounted) ngToast(context, ngL.server_profile_save_failed);
+      final failPlan = _ss2Plan(
+        () => rust_ss.ss2SwitcherPlan(
+          action: 1,
+          stage: 1,
+          flagA: mounted,
+          flagB: false,
+          flagC: false,
+        ),
+        () => mounted ? 8 : 0,
+        15,
+      );
+      if (failPlan & 8 != 0 && mounted) {
+        ngToast(context, ngL.server_profile_save_failed);
+      }
     }
   }
 
@@ -1755,10 +2280,26 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
         ),
       ),
     );
-    if (picked == null) return;
-    if (picked == '+') {
+    final plan = _ss2Plan(
+      () => rust_ss.ss2SwitcherPlan(
+        action: 0,
+        stage: 0,
+        flagA: picked != null,
+        flagB: picked == '+',
+        flagC: picked == scope.connection.id,
+      ),
+      () => picked == null
+          ? 0
+          : picked == '+'
+          ? 1
+          : picked == scope.connection.id
+          ? 0
+          : 2,
+      15,
+    );
+    if (plan & 1 != 0) {
       await scope.addGateway();
-    } else if (picked != scope.connection.id) {
+    } else if (plan & 2 != 0 && picked != null) {
       await scope.switchTo(picked);
     }
   }

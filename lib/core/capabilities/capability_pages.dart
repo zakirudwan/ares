@@ -36,6 +36,39 @@ void _noteRustCpFailure() {
   }
 }
 
+bool _cp2NativeFailed = false;
+void _cp2NoteFailure(Object error) {
+  if (_cp2NativeFailed) return;
+  _cp2NativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _cp2NativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _cp2NativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure latches native off and runs the
+/// verbatim Dart fallback lazily (never this wrapper, never recursive).
+int _cp2Plan(Object Function() call, int Function() fallback, int max) {
+  if (_cp2NativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    if (code < 0 || code > max) {
+      _cp2NativeFailed = true;
+      return fallback();
+    }
+    return code;
+  } catch (e) {
+    _cp2NoteFailure(e);
+    return fallback();
+  }
+}
+
 /// Pushes [page] and runs [release] when the route is gone.
 ///
 /// A Classic capability page opened without a shared gateway owns a REST
@@ -46,10 +79,15 @@ Future<void> pushAndRelease(
   Widget page,
   void Function()? release,
 ) {
+  final plan = _cp2Plan(
+    () => rust_cp.cp2PushReleasePlan(hasRelease: release != null),
+    () => 1 | (release != null ? 2 : 0),
+    3,
+  );
   return Navigator.of(
     context,
   ).push<void>(MaterialPageRoute<void>(builder: (_) => page)).whenComplete(() {
-    release?.call();
+    if (plan & 2 != 0) release?.call();
   });
 }
 
@@ -139,22 +177,33 @@ class _SkillsTabState extends State<_SkillsTab> {
 
   @override
   void dispose() {
-    _identifier.removeListener(_onIdentifier);
-    _identifier.dispose();
-    super.dispose();
+    final plan = _cp2Plan(() => rust_cp.cp2DisposePlan(state: 0), () => 7, 7);
+    if (plan & 1 != 0) _identifier.removeListener(_onIdentifier);
+    if (plan & 2 != 0) _identifier.dispose();
+    if (plan & 4 != 0) super.dispose();
   }
 
   Future<void> _load() async {
     try {
       final skills = await widget.admin.skills();
-      if (!mounted) return;
+      final plan = _cp2Plan(
+        () => rust_cp.cp2SkillsLoadPlan(mounted: mounted, failed: false),
+        () => !mounted ? 0 : 1,
+        2,
+      );
+      if (plan == 0) return;
       setState(() {
         _skills = skills;
         _error = null;
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      final plan = _cp2Plan(
+        () => rust_cp.cp2SkillsLoadPlan(mounted: mounted, failed: true),
+        () => !mounted ? 0 : 2,
+        2,
+      );
+      if (plan == 0) return;
       setState(() {
         _error = _capabilityError(context, error);
         _loading = false;
@@ -165,9 +214,19 @@ class _SkillsTabState extends State<_SkillsTab> {
   Future<void> _run(Future<void> action) async {
     try {
       await action;
-      if (mounted) await _load();
+      final plan = _cp2Plan(
+        () => rust_cp.cp2SkillsRunPlan(mounted: mounted, failed: false),
+        () => !mounted ? 0 : 1,
+        2,
+      );
+      if (plan == 1) await _load();
     } catch (error) {
-      if (!mounted) return;
+      final plan = _cp2Plan(
+        () => rust_cp.cp2SkillsRunPlan(mounted: mounted, failed: true),
+        () => !mounted ? 0 : 2,
+        2,
+      );
+      if (plan == 0) return;
       setState(() => _error = _capabilityError(context, error));
     }
   }
@@ -181,22 +240,33 @@ class _SkillsTabState extends State<_SkillsTab> {
         requested,
         force: force,
       );
-      if (!mounted) return;
-      final installCode = _cpCode(
-        () => rust_cp.cpInstallOutcomeCode(
-          installed: result.installed,
-          blocked: result.scan.blocked,
-          caution: result.scan.caution,
+      final installCode = !mounted
+          ? 0
+          : _cpCode(
+              () => rust_cp.cpInstallOutcomeCode(
+                installed: result.installed,
+                blocked: result.scan.blocked,
+                caution: result.scan.caution,
+              ),
+              () => result.installed
+                  ? 0
+                  : result.scan.blocked
+                  ? 1
+                  : result.scan.caution
+                  ? 2
+                  : 3,
+            );
+      final installPlan = _cp2Plan(
+        () => rust_cp.cp2SkillInstallPlan(
+          mounted: mounted,
+          failed: false,
+          installCode: installCode,
         ),
-        () => result.installed
-            ? 0
-            : result.scan.blocked
-            ? 1
-            : result.scan.caution
-            ? 2
-            : 3,
+        () => !mounted ? 0 : (installCode == 0 ? 2 : 1),
+        3,
       );
-      if (installCode != 0) {
+      if (installPlan == 0 || !mounted) return;
+      if (installPlan == 1) {
         final verdict = _capabilityValue(context, result.scan.verdict);
         final detail = result.scan.findings.join('; ');
         setState(() {
@@ -216,14 +286,32 @@ class _SkillsTabState extends State<_SkillsTab> {
       });
       await _load();
     } catch (error) {
-      if (!mounted) return;
+      final plan = _cp2Plan(
+        () => rust_cp.cp2SkillInstallPlan(
+          mounted: mounted,
+          failed: true,
+          installCode: 0,
+        ),
+        () => !mounted ? 0 : 3,
+        3,
+      );
+      if (plan == 0) return;
       setState(() => _error = _capabilityError(context, error));
     }
   }
 
   Future<void> _edit(SkillRecord skill) async {
     final content = await widget.admin.learningContent(skill.name);
-    if (!mounted) return;
+    final loadedPlan = _cp2Plan(
+      () => rust_cp.cp2SkillDialogPlan(
+        stage: 0,
+        mounted: mounted,
+        confirmedTrue: false,
+      ),
+      () => mounted ? 1 : 0,
+      2,
+    );
+    if (loadedPlan & 1 == 0 || !mounted) return;
     final controller = TextEditingController(text: content);
     final saved = await showDialog<bool>(
       context: context,
@@ -248,7 +336,16 @@ class _SkillsTabState extends State<_SkillsTab> {
     );
     final next = controller.text;
     controller.dispose();
-    if (saved == true) {
+    final dialogPlan = _cp2Plan(
+      () => rust_cp.cp2SkillDialogPlan(
+        stage: 1,
+        mounted: mounted,
+        confirmedTrue: saved == true,
+      ),
+      () => saved == true ? 2 : 0,
+      2,
+    );
+    if (dialogPlan & 2 != 0) {
       await _run(widget.admin.saveLearningContent(skill.name, next));
     }
   }
@@ -276,7 +373,16 @@ class _SkillsTabState extends State<_SkillsTab> {
         ],
       ),
     );
-    if (confirmed == true) {
+    final dialogPlan = _cp2Plan(
+      () => rust_cp.cp2SkillDialogPlan(
+        stage: 2,
+        mounted: mounted,
+        confirmedTrue: confirmed == true,
+      ),
+      () => confirmed == true ? 2 : 0,
+      2,
+    );
+    if (dialogPlan & 2 != 0) {
       await _run(widget.admin.archiveSkill(skill.name));
     }
   }
@@ -414,17 +520,36 @@ class _PluginsTabState extends State<_PluginsTab> {
 
   @override
   void dispose() {
-    _identifier.dispose();
-    super.dispose();
+    final plan = _cp2Plan(() => rust_cp.cp2DisposePlan(state: 1), () => 6, 7);
+    if (plan & 2 != 0) _identifier.dispose();
+    if (plan & 4 != 0) super.dispose();
   }
 
   Future<void> _load() async {
     try {
       final plugins = await widget.admin.plugins();
-      if (!mounted) return;
+      final plan = _cp2Plan(
+        () => rust_cp.cp2PluginsLoadGuardPlan(
+          mounted: mounted,
+          failed: false,
+          fromLoad: true,
+        ),
+        () => !mounted ? 0 : 1,
+        2,
+      );
+      if (plan == 0) return;
       setState(() => _plugins = plugins);
     } catch (error) {
-      if (!mounted) return;
+      final plan = _cp2Plan(
+        () => rust_cp.cp2PluginsLoadGuardPlan(
+          mounted: mounted,
+          failed: true,
+          fromLoad: true,
+        ),
+        () => !mounted ? 0 : 2,
+        2,
+      );
+      if (plan == 0) return;
       setState(() => _notice = _capabilityError(context, error));
     }
   }
@@ -436,13 +561,27 @@ class _PluginsTabState extends State<_PluginsTab> {
     try {
       await action();
     } catch (error) {
-      if (!mounted) return;
+      final plan = _cp2Plan(
+        () => rust_cp.cp2PluginsLoadGuardPlan(
+          mounted: mounted,
+          failed: true,
+          fromLoad: false,
+        ),
+        () => !mounted ? 0 : 2,
+        2,
+      );
+      if (plan == 0) return;
       setState(() => _notice = _capabilityError(context, error));
     }
   }
 
   Future<void> _show(PluginMutation result, String name) async {
-    if (!mounted) return;
+    final plan = _cp2Plan(
+      () => rust_cp.cp2PluginShowPlan(mounted: mounted, ok: result.ok),
+      () => !mounted ? 0 : (1 | (result.ok ? 2 : 0)),
+      3,
+    );
+    if (plan & 1 == 0) return;
     setState(() {
       _consent = result.consentRequired;
       _scanBlocked = result.scanBlocked;
@@ -485,7 +624,7 @@ class _PluginsTabState extends State<_PluginsTab> {
           : (result.message ??
                 context.sharedL10n.rel_ops_cap_the_plugin_was_not_changed);
     });
-    if (result.ok) await _load();
+    if (plan & 2 != 0) await _load();
   }
 
   Future<void> _confirmScan(String name) async {
@@ -507,7 +646,15 @@ class _PluginsTabState extends State<_PluginsTab> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    final plan = _cp2Plan(
+      () => rust_cp.cp2PluginConfirmPlan(
+        confirmedTrue: confirmed == true,
+        mounted: mounted,
+      ),
+      () => confirmed == true && mounted ? 1 : 0,
+      1,
+    );
+    if (plan == 0) return;
     await _guard(() async {
       await _show(await widget.admin.updatePlugin(name, force: true), name);
     });
@@ -725,8 +872,14 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
     try {
       await action();
     } catch (error) {
-      if (!mounted) return;
-      setState(() => _error = _capabilityError(context, error));
+      final plan = _cp2Plan(
+        () => rust_cp.cp2ConnectorsLoadPlan(mounted: mounted, failed: true),
+        () => !mounted ? 0 : 2,
+        2,
+      );
+      if (plan != 0) {
+        setState(() => _error = _capabilityError(context, error));
+      }
     }
   }
 
@@ -738,22 +891,37 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
 
   @override
   void dispose() {
-    _name.dispose();
-    _command.dispose();
-    _url.dispose();
-    _connector.dispose();
-    _alias.dispose();
-    _toolConnector.dispose();
-    super.dispose();
+    final plan = _cp2Plan(() => rust_cp.cp2DisposePlan(state: 2), () => 6, 7);
+    if (plan & 2 != 0) {
+      _name.dispose();
+      _command.dispose();
+      _url.dispose();
+      _connector.dispose();
+      _alias.dispose();
+      _toolConnector.dispose();
+    }
+    if (plan & 4 != 0) super.dispose();
   }
 
   Future<void> _load() async {
     try {
       final servers = await widget.admin.mcpServers();
-      if (!mounted) return;
+      final plan = _cp2Plan(
+        () => rust_cp.cp2ConnectorsLoadPlan(mounted: mounted, failed: false),
+        () => !mounted ? 0 : 1,
+        2,
+      );
+      if (plan == 0) return;
       setState(() => _servers = servers);
     } catch (error) {
-      if (mounted) setState(() => _error = _capabilityError(context, error));
+      final plan = _cp2Plan(
+        () => rust_cp.cp2ConnectorsLoadPlan(mounted: mounted, failed: true),
+        () => !mounted ? 0 : 2,
+        2,
+      );
+      if (plan != 0) {
+        setState(() => _error = _capabilityError(context, error));
+      }
     }
   }
 
@@ -799,11 +967,23 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                 : McpServerSpec.http(url: _url.text.trim());
             try {
               await widget.admin.addMcpServer(_name.text, spec);
-              _command.clear();
-              _url.clear();
-              await _load();
+              final plan = _cp2Plan(
+                () => rust_cp.cp2McpAddPlan(stage: 0, mounted: mounted),
+                () => 3,
+                7,
+              );
+              if (plan & 1 != 0) {
+                _command.clear();
+                _url.clear();
+              }
+              if (plan & 2 != 0) await _load();
             } catch (error) {
-              if (mounted) {
+              final plan = _cp2Plan(
+                () => rust_cp.cp2McpAddPlan(stage: 1, mounted: mounted),
+                () => mounted ? 4 : 0,
+                7,
+              );
+              if (plan & 4 != 0) {
                 setState(() => _error = _capabilityError(context, error));
               }
             }
@@ -821,7 +1001,15 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                   value: server.enabled,
                   onChanged: (enabled) => _guard(() async {
                     await widget.admin.setMcpEnabled(server.name, enabled);
-                    await _load();
+                    final plan = _cp2Plan(
+                      () => rust_cp.cp2ConnectorActionPlan(
+                        action: 0,
+                        mounted: mounted,
+                      ),
+                      () => 2,
+                      3,
+                    );
+                    if (plan & 2 != 0) await _load();
                   }),
                 ),
                 IconButton(
@@ -831,7 +1019,15 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                     final probe = await widget.admin.probeMcpServer(
                       server.name,
                     );
-                    if (!mounted) return;
+                    final plan = _cp2Plan(
+                      () => rust_cp.cp2ConnectorActionPlan(
+                        action: 1,
+                        mounted: mounted,
+                      ),
+                      () => mounted ? 1 : 0,
+                      3,
+                    );
+                    if (plan & 1 == 0) return;
                     setState(() {
                       _error =
                           _cpCode(
@@ -863,7 +1059,15 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                     final logs = await widget.admin.mcpLogs(
                       server: server.name,
                     );
-                    if (!mounted) return;
+                    final plan = _cp2Plan(
+                      () => rust_cp.cp2ConnectorActionPlan(
+                        action: 1,
+                        mounted: mounted,
+                      ),
+                      () => mounted ? 1 : 0,
+                      3,
+                    );
+                    if (plan & 1 == 0) return;
                     setState(() => _logs = logs);
                   }),
                   icon: const Icon(Icons.receipt_long),
@@ -877,7 +1081,12 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
           key: const Key('mcp-log-file'),
           onPressed: () => _guard(() async {
             final logs = await widget.admin.mcpLogs();
-            if (!mounted) return;
+            final plan = _cp2Plan(
+              () => rust_cp.cp2ConnectorActionPlan(action: 1, mounted: mounted),
+              () => mounted ? 1 : 0,
+              3,
+            );
+            if (plan & 1 == 0) return;
             setState(() => _logs = logs);
           }),
           child: Text(context.sharedL10n.rel_ops_cap_mcp_log),
@@ -903,7 +1112,12 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
               alias: _alias.text,
             );
             final accounts = await widget.admin.connectorAccounts();
-            if (!mounted) return;
+            final plan = _cp2Plan(
+              () => rust_cp.cp2ConnectorActionPlan(action: 1, mounted: mounted),
+              () => mounted ? 1 : 0,
+              3,
+            );
+            if (plan & 1 == 0) return;
             setState(() => _accounts = accounts);
           }),
           child: Text(context.sharedL10n.rel_ops_cap_link_account),
@@ -928,7 +1142,15 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
               onPressed: () => _guard(() async {
                 await widget.admin.removeConnectorAccount(account.connectionId);
                 final accounts = await widget.admin.connectorAccounts();
-                if (!mounted) return;
+                final plan = _cp2Plan(
+                  () => rust_cp.cp2ConnectorActionPlan(
+                    action: 1,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 1 : 0,
+                  3,
+                );
+                if (plan & 1 == 0) return;
                 setState(() => _accounts = accounts);
               }),
               icon: const Icon(Icons.link_off),
@@ -946,7 +1168,12 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
           onPressed: () => _guard(() async {
             final connector = _toolConnector.text.trim();
             final grant = await widget.admin.connectorTools(connector);
-            if (!mounted) return;
+            final plan = _cp2Plan(
+              () => rust_cp.cp2ConnectorActionPlan(action: 1, mounted: mounted),
+              () => mounted ? 1 : 0,
+              3,
+            );
+            if (plan & 1 == 0) return;
             setState(() {
               _grant = grant;
               _grantConnector = connector;
@@ -1027,6 +1254,12 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                 disabledTools: _disabled.toList(),
                 expectedRevision: revision,
               );
+              _cp2Plan(
+                () =>
+                    rust_cp.cp2ConnectorActionPlan(action: 2, mounted: mounted),
+                () => 0,
+                3,
+              );
             }),
             child: Text(
               _grantConnector == null
@@ -1083,7 +1316,18 @@ class _BackendsTabState extends State<_BackendsTab> {
     try {
       await action();
     } catch (error) {
-      if (mounted) setState(() => _error = _capabilityError(context, error));
+      final plan = _cp2Plan(
+        () => rust_cp.cp2BackendsLoadPlan(
+          mounted: mounted,
+          failed: true,
+          fromLoad: false,
+        ),
+        () => !mounted ? 0 : 2,
+        2,
+      );
+      if (plan != 0) {
+        setState(() => _error = _capabilityError(context, error));
+      }
     }
   }
 
@@ -1091,13 +1335,33 @@ class _BackendsTabState extends State<_BackendsTab> {
     try {
       final toolsets = await widget.admin.toolsets();
       final backends = await widget.admin.terminalBackends();
-      if (!mounted) return;
+      final plan = _cp2Plan(
+        () => rust_cp.cp2BackendsLoadPlan(
+          mounted: mounted,
+          failed: false,
+          fromLoad: true,
+        ),
+        () => !mounted ? 0 : 1,
+        2,
+      );
+      if (plan == 0) return;
       setState(() {
         _toolsets = toolsets;
         _backends = backends;
       });
     } catch (error) {
-      if (mounted) setState(() => _error = _capabilityError(context, error));
+      final plan = _cp2Plan(
+        () => rust_cp.cp2BackendsLoadPlan(
+          mounted: mounted,
+          failed: true,
+          fromLoad: true,
+        ),
+        () => !mounted ? 0 : 2,
+        2,
+      );
+      if (plan != 0) {
+        setState(() => _error = _capabilityError(context, error));
+      }
     }
   }
 
@@ -1112,7 +1376,16 @@ class _BackendsTabState extends State<_BackendsTab> {
             title: Text(toolset.name),
             onTap: () => _guard(() async {
               final setup = await widget.admin.toolsetSetup(toolset.name);
-              if (!mounted) return;
+              final plan = _cp2Plan(
+                () => rust_cp.cp2BackendActionPlan(
+                  action: 0,
+                  mounted: mounted,
+                  confirmedTrue: false,
+                ),
+                () => mounted ? 1 : 0,
+                3,
+              );
+              if (plan & 1 == 0) return;
               setState(() => _setup = setup);
             }),
           ),
@@ -1145,7 +1418,16 @@ class _BackendsTabState extends State<_BackendsTab> {
                         final setup = await widget.admin.toolsetSetup(
                           _setup!.name,
                         );
-                        if (!mounted) return;
+                        final plan = _cp2Plan(
+                          () => rust_cp.cp2BackendActionPlan(
+                            action: 1,
+                            mounted: mounted,
+                            confirmedTrue: false,
+                          ),
+                          () => mounted ? 1 : 0,
+                          3,
+                        );
+                        if (plan & 1 == 0) return;
                         setState(() => _setup = setup);
                       }),
                       child: Text(context.sharedL10n.rel_ops_cap_use),
@@ -1168,6 +1450,15 @@ class _BackendsTabState extends State<_BackendsTab> {
                   await widget.admin.runToolsetSetup(
                     _setup!.name,
                     provider.setupKey!,
+                  );
+                  _cp2Plan(
+                    () => rust_cp.cp2BackendActionPlan(
+                      action: 2,
+                      mounted: mounted,
+                      confirmedTrue: false,
+                    ),
+                    () => 0,
+                    3,
                   );
                 }),
                 child: Text(context.sharedL10n.rel_ops_cap_run_setup),
@@ -1239,7 +1530,16 @@ class _BackendsTabState extends State<_BackendsTab> {
                           ],
                         ),
                       );
-                      if (confirmed == true) {
+                      final plan = _cp2Plan(
+                        () => rust_cp.cp2BackendActionPlan(
+                          action: 3,
+                          mounted: mounted,
+                          confirmedTrue: confirmed == true,
+                        ),
+                        () => confirmed == true ? 2 : 0,
+                        3,
+                      );
+                      if (plan & 2 != 0) {
                         await _guard(() async {
                           await widget.admin.selectTerminalBackend(
                             backend.name,
@@ -1291,7 +1591,12 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
   /// vault error line, and the inventory is re-read after any attempt so the
   /// screen reflects what the gateway actually holds.
   Future<void> _run(Future<bool> Function() action) async {
-    if (_busy) return;
+    final entryPlan = _cp2Plan(
+      () => rust_cp.cp2VaultRunEntryPlan(busy: _busy),
+      () => _busy ? 0 : 1,
+      1,
+    );
+    if (entryPlan == 0) return;
     setState(() => _busy = true);
     Object? failure;
     var attempted = false;
@@ -1301,12 +1606,21 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
       attempted = true;
       failure = error;
     }
-    if (_cpBool(
-      () => rust_cp.cpVaultReload(attempted: attempted, mounted: mounted),
-      () => attempted && mounted,
-    )) {
+    final finishPlan = _cp2Plan(
+      () => rust_cp.cp2VaultRunFinishPlan(
+        attempted: attempted,
+        mounted: mounted,
+        failurePresent: failure != null,
+      ),
+      () => (attempted && mounted ? 1 : 0) | (mounted ? 2 : 0),
+      3,
+    );
+    if (finishPlan & 1 != 0) {
       await _load();
     }
+    // HEAD rechecks mounted after await _load and returns before clearing
+    // busy when unmounted; keep that quirk (finishPlan bit 2 is the
+    // pre-await snapshot and must not gate this).
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -1332,13 +1646,17 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
         ],
       ),
     );
-    if (_cpBool(
-      () => rust_cp.cpDialogRefused(
-        confirmedIsTrue: confirmed == true,
+    final plan = _cp2Plan(
+      () => rust_cp.cp2VaultMutationPlan(
+        action: 0,
+        confirmedTrue: confirmed == true,
         mounted: mounted,
+        secretPresent: false,
       ),
-      () => confirmed != true || !mounted,
-    )) {
+      () => confirmed == true && mounted ? 1 : 0,
+      3,
+    );
+    if (plan & 1 == 0) {
       return false;
     }
     await widget.admin.removeVaultItem(item.id);
@@ -1364,13 +1682,17 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
         ],
       ),
     );
-    if (_cpBool(
-      () => rust_cp.cpDialogRefused(
-        confirmedIsTrue: confirmed == true,
+    final plan = _cp2Plan(
+      () => rust_cp.cp2VaultMutationPlan(
+        action: 1,
+        confirmedTrue: confirmed == true,
         mounted: mounted,
+        secretPresent: false,
       ),
-      () => confirmed != true || !mounted,
-    )) {
+      () => confirmed == true && mounted ? 1 : 0,
+      3,
+    );
+    if (plan & 1 == 0) {
       return false;
     }
     await widget.admin.lockVaultSource(source.name);
@@ -1382,14 +1704,17 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
       context: context,
       builder: (context) => _VaultUnlockDialog(label: source.label),
     );
-    if (_cpBool(
-          () => rust_cp.cpUnlockRefused(
-            secretPresent: secret != null,
-            mounted: mounted,
-          ),
-          () => secret == null || !mounted,
-        ) ||
-        secret == null) {
+    final plan = _cp2Plan(
+      () => rust_cp.cp2VaultMutationPlan(
+        action: 2,
+        confirmedTrue: false,
+        mounted: mounted,
+        secretPresent: secret != null,
+      ),
+      () => secret != null && mounted ? 1 : 0,
+      3,
+    );
+    if (plan & 1 == 0 || secret == null) {
       return false;
     }
     await widget.admin.unlockVaultSource(source.name, secret);
@@ -1398,25 +1723,28 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
 
   @override
   void dispose() {
-    for (final controller in [
-      _label,
-      _origin,
-      _identifier,
-      _password,
-      _otp,
-      _line1,
-      _city,
-      _postal,
-      _country,
-      _cardNumber,
-      _cardName,
-      _expMonth,
-      _expYear,
-      _cvc,
-    ]) {
-      controller.dispose();
+    final plan = _cp2Plan(() => rust_cp.cp2DisposePlan(state: 3), () => 6, 7);
+    if (plan & 2 != 0) {
+      for (final controller in [
+        _label,
+        _origin,
+        _identifier,
+        _password,
+        _otp,
+        _line1,
+        _city,
+        _postal,
+        _country,
+        _cardNumber,
+        _cardName,
+        _expMonth,
+        _expYear,
+        _cvc,
+      ]) {
+        controller.dispose();
+      }
     }
-    super.dispose();
+    if (plan & 4 != 0) super.dispose();
   }
 
   Future<void> _load() async {
@@ -1560,6 +1888,17 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
                       () => source.installed && !_busy,
                     )
                     ? (enabled) => _run(() async {
+                        final plan = _cp2Plan(
+                          () => rust_cp.cp2VaultMutationPlan(
+                            action: 3,
+                            confirmedTrue: false,
+                            mounted: mounted,
+                            secretPresent: false,
+                          ),
+                          () => 1,
+                          3,
+                        );
+                        if (plan & 1 == 0) return false;
                         await widget.admin.setVaultSourceEnabled(
                           source.name,
                           enabled,
@@ -1772,8 +2111,19 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
             onPressed: _busy
                 ? null
                 : () => _run(() async {
+                    final plan = _cp2Plan(
+                      () => rust_cp.cp2VaultMutationPlan(
+                        action: 4,
+                        confirmedTrue: false,
+                        mounted: mounted,
+                        secretPresent: false,
+                      ),
+                      () => 3,
+                      3,
+                    );
+                    if (plan & 1 == 0) return false;
                     await widget.admin.addVaultItem(_draft());
-                    _clearSecrets();
+                    if (plan & 2 != 0) _clearSecrets();
                     return true;
                   }),
             child: Text(context.sharedL10n.save),
@@ -1801,8 +2151,9 @@ class _VaultUnlockDialogState extends State<_VaultUnlockDialog> {
 
   @override
   void dispose() {
-    _password.dispose();
-    super.dispose();
+    final plan = _cp2Plan(() => rust_cp.cp2DisposePlan(state: 4), () => 6, 7);
+    if (plan & 2 != 0) _password.dispose();
+    if (plan & 4 != 0) super.dispose();
   }
 
   @override
@@ -1849,29 +2200,71 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
 
   @override
   void dispose() {
-    _allowlist.dispose();
-    _timeout.dispose();
-    _limit.dispose();
-    super.dispose();
+    final plan = _cp2Plan(() => rust_cp.cp2DisposePlan(state: 5), () => 6, 7);
+    if (plan & 2 != 0) {
+      _allowlist.dispose();
+      _timeout.dispose();
+      _limit.dispose();
+    }
+    if (plan & 4 != 0) super.dispose();
   }
 
   Future<void> _load() async {
     try {
       final policy = await widget.admin.agentPolicy();
-      if (!mounted) return;
+      final plan = _cp2Plan(
+        () => rust_cp.cp2PolicyLoadPlan(
+          stage: 0,
+          mounted: mounted,
+          methodMissing: false,
+        ),
+        () => mounted ? 1 : 0,
+        5,
+      );
+      // HEAD returns here when unmounted, before fetching metrics.
+      if (plan == 0) return;
       _allowlist.text = policy.allowlist.join('\n');
       _timeout.text = '${policy.approvalTimeout}';
       _limit.text = '${policy.checkpointLimit}';
       setState(() => _policy = policy);
     } catch (error) {
-      if (mounted) setState(() => _error = _capabilityError(context, error));
+      final plan = _cp2Plan(
+        () => rust_cp.cp2PolicyLoadPlan(
+          stage: 1,
+          mounted: mounted,
+          methodMissing: false,
+        ),
+        () => mounted ? 2 : 5,
+        5,
+      );
+      if (plan == 2) {
+        setState(() => _error = _capabilityError(context, error));
+      }
     }
     try {
       final metrics = await widget.admin.sharedMetrics();
-      if (!mounted) return;
+      final plan = _cp2Plan(
+        () => rust_cp.cp2PolicyLoadPlan(
+          stage: 2,
+          mounted: mounted,
+          methodMissing: false,
+        ),
+        () => mounted ? 3 : 0,
+        5,
+      );
+      if (plan == 0) return;
       setState(() => _metrics = metrics);
     } on CapabilityException catch (error) {
-      if (!mounted) return;
+      final plan = _cp2Plan(
+        () => rust_cp.cp2PolicyLoadPlan(
+          stage: 3,
+          mounted: mounted,
+          methodMissing: error.methodMissing,
+        ),
+        () => mounted ? 4 : 0,
+        5,
+      );
+      if (plan == 0) return;
       setState(() {
         _metricsNote = error.methodMissing
             ? context
@@ -1914,7 +2307,16 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
 
   Future<void> _save(AgentPolicy policy) async {
     await widget.admin.saveAgentPolicy(policy);
-    if (!mounted) return;
+    final plan = _cp2Plan(
+      () => rust_cp.cp2PolicySavePlan(
+        stage: 1,
+        editedPresent: true,
+        mounted: mounted,
+      ),
+      () => mounted ? 1 : 0,
+      2,
+    );
+    if (plan & 1 == 0) return;
     setState(() => _policy = policy);
   }
 
@@ -2059,11 +2461,29 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
                   key: const Key('policy-save'),
                   onPressed: () async {
                     final edited = _edited();
-                    if (edited == null) return;
+                    final entryPlan = _cp2Plan(
+                      () => rust_cp.cp2PolicySavePlan(
+                        stage: 0,
+                        editedPresent: edited != null,
+                        mounted: mounted,
+                      ),
+                      () => edited != null ? 1 : 0,
+                      2,
+                    );
+                    if (entryPlan & 1 == 0 || edited == null) return;
                     try {
                       await _save(edited);
                     } catch (error) {
-                      if (mounted) {
+                      final plan = _cp2Plan(
+                        () => rust_cp.cp2PolicySavePlan(
+                          stage: 2,
+                          editedPresent: true,
+                          mounted: mounted,
+                        ),
+                        () => mounted ? 2 : 0,
+                        2,
+                      );
+                      if (plan & 2 != 0) {
                         setState(
                           () => _error = _capabilityError(context, error),
                         );
@@ -2093,7 +2513,15 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
                           () => enabled && _metrics!.send,
                         ),
                       );
-                      if (!mounted) return;
+                      final plan = _cp2Plan(
+                        () => rust_cp.cp2MetricsTogglePlan(
+                          action: 0,
+                          mounted: mounted,
+                        ),
+                        () => mounted ? 1 : 0,
+                        1,
+                      );
+                      if (plan == 0) return;
                       setState(() => _metrics = next);
                     },
                   ),
@@ -2109,7 +2537,15 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
                               enabled: true,
                               send: send,
                             );
-                            if (!mounted) return;
+                            final plan = _cp2Plan(
+                              () => rust_cp.cp2MetricsTogglePlan(
+                                action: 1,
+                                mounted: mounted,
+                              ),
+                              () => mounted ? 1 : 0,
+                              1,
+                            );
+                            if (plan == 0) return;
                             setState(() => _metrics = next);
                           }
                         : null,

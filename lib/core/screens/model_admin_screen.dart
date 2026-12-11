@@ -41,6 +41,39 @@ void _noteRustMaFailure() {
   }
 }
 
+bool _ma2NativeFailed = false;
+void _ma2NoteFailure(Object error) {
+  if (_ma2NativeFailed) return;
+  _ma2NativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _ma2NativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _ma2NativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure latches native off and runs the
+/// verbatim Dart fallback lazily (never this wrapper, never recursive).
+int _ma2Plan(Object Function() call, int Function() fallback, int max) {
+  if (_ma2NativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    if (code < 0 || code > max) {
+      _ma2NativeFailed = true;
+      return fallback();
+    }
+    return code;
+  } catch (e) {
+    _ma2NoteFailure(e);
+    return fallback();
+  }
+}
+
 enum ModelAdminSection {
   keys,
   endpoints,
@@ -61,7 +94,16 @@ class PreferencesModelPresetStore implements ModelPresetStore {
     if (raw == null) return {};
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is Map) {
+      final plan = _ma2Plan(
+        () => rust_ma.ma2PresetStoreReadPlan(
+          stage: 0,
+          presentA: true,
+          presentB: decoded is Map,
+        ),
+        () => decoded is Map ? 1 : 0,
+        1,
+      );
+      if (plan & 1 != 0 && decoded is Map) {
         return decoded.map((key, value) => MapEntry(key.toString(), value));
       }
     } catch (_) {
@@ -85,7 +127,16 @@ class PreferencesModelPresetStore implements ModelPresetStore {
           : (reasoningEffortLevels.contains(effort) ? 1 : 0) +
                 (row['fast'] is bool ? 2 : 0),
     );
-    if (mask < 0 || row is! Map) return null;
+    final readPlan = _ma2Plan(
+      () => rust_ma.ma2PresetStoreReadPlan(
+        stage: 1,
+        presentA: true,
+        presentB: row is Map,
+      ),
+      () => row is Map ? 1 : 0,
+      1,
+    );
+    if (readPlan & 1 == 0 || mask < 0 || row is! Map) return null;
     return ModelPreset(
       effort: mask & 1 != 0 ? effort : null,
       fast: mask & 2 != 0 ? row['fast'] as bool : null,
@@ -97,7 +148,16 @@ class PreferencesModelPresetStore implements ModelPresetStore {
     final memory = MemoryModelPresetStore()
       ..values.addAll({
         for (final entry in _all().entries)
-          if (entry.value is Map)
+          if (_ma2Plan(
+                    () => rust_ma.ma2PresetStoreSavePlan(
+                      stage: 0,
+                      entryIsMap: entry.value is Map,
+                    ),
+                    () => entry.value is Map ? 1 : 0,
+                    2,
+                  ) &
+                  1 !=
+              0)
             entry.key: ModelPreset(
               effort: reasoningEffortLevels.contains(entry.value['effort'])
                   ? entry.value['effort'] as String
@@ -123,7 +183,14 @@ class PreferencesModelPresetStore implements ModelPresetStore {
         'effort': stored!.effort,
       if (includeMask & 2 != 0 && stored?.fast != null) 'fast': stored!.fast,
     };
-    await prefs.setString(storageKey, jsonEncode(next));
+    final persistPlan = _ma2Plan(
+      () => rust_ma.ma2PresetStoreSavePlan(stage: 1, entryIsMap: false),
+      () => 2,
+      2,
+    );
+    if (persistPlan & 2 != 0) {
+      await prefs.setString(storageKey, jsonEncode(next));
+    }
   }
 }
 
@@ -253,43 +320,84 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.presets == null) {
+    final initPlan = _ma2Plan(
+      () => rust_ma.ma2InitPlan(
+        stage: 0,
+        presetsPresent: widget.presets != null,
+        mounted: mounted,
+      ),
+      () => (widget.presets == null ? 1 : 0) | 2,
+      3,
+    );
+    if (initPlan & 1 != 0) {
       SharedPreferences.getInstance().then((prefs) {
-        if (!mounted || widget.presets != null) return;
+        final plan = _ma2Plan(
+          () => rust_ma.ma2InitPlan(
+            stage: 1,
+            presetsPresent: widget.presets != null,
+            mounted: mounted,
+          ),
+          () => mounted && widget.presets == null ? 1 : 0,
+          3,
+        );
+        if (plan & 1 == 0) return;
         setState(() => _presets = PreferencesModelPresetStore(prefs));
       }, onError: (_) {});
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _load();
-    });
+    if (initPlan & 2 != 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final plan = _ma2Plan(
+          () => rust_ma.ma2InitPlan(
+            stage: 2,
+            presetsPresent: widget.presets != null,
+            mounted: mounted,
+          ),
+          () => mounted ? 2 : 0,
+          3,
+        );
+        if (plan & 2 != 0) _load();
+      });
+    }
   }
 
   @override
   void dispose() {
-    if (widget.dashboard == null) _client.close();
-    for (final controller in [
-      _keyValue,
-      _endpointName,
-      _endpointUrl,
-      _endpointModel,
-      _endpointKey,
-      _iterations,
-      _children,
-      _timeout,
-      _routeName,
-      _routeProvider,
-      _routeModel,
-      _presetProvider,
-      _presetModel,
-      _sessionId,
-    ]) {
-      controller.dispose();
+    final plan = _ma2Plan(
+      () => rust_ma.ma2DisposePlan(
+        dashboardPresent: widget.dashboard != null,
+        referenceCount: _references.length,
+      ),
+      () => (widget.dashboard == null ? 1 : 0) | 2 | 4 | 8 | 16,
+      31,
+    );
+    if (plan & 1 != 0) _client.close();
+    if (plan & 2 != 0) {
+      for (final controller in [
+        _keyValue,
+        _endpointName,
+        _endpointUrl,
+        _endpointModel,
+        _endpointKey,
+        _iterations,
+        _children,
+        _timeout,
+        _routeName,
+        _routeProvider,
+        _routeModel,
+        _presetProvider,
+        _presetModel,
+        _sessionId,
+      ]) {
+        controller.dispose();
+      }
     }
-    _aggregator.dispose();
-    for (final row in _references) {
-      row.dispose();
+    if (plan & 4 != 0) _aggregator.dispose();
+    if (plan & 8 != 0) {
+      for (final row in _references) {
+        row.dispose();
+      }
     }
-    super.dispose();
+    if (plan & 16 != 0) super.dispose();
   }
 
   Future<void> _load() async {
@@ -297,7 +405,16 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       switch (_section) {
         case ModelAdminSection.keys:
           final keys = await _admin.keys();
-          if (!mounted) return;
+          final plan = _ma2Plan(
+            () => rust_ma.ma2LoadSectionPlan(
+              section: 0,
+              mounted: mounted,
+              rpcPresent: widget.rpc != null,
+            ),
+            () => mounted ? 1 : 0,
+            7,
+          );
+          if (plan & 1 == 0) return;
           setState(() {
             _keys = keys;
             _selectedKey =
@@ -318,32 +435,95 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
           });
         case ModelAdminSection.endpoints:
           final endpoints = await _admin.endpoints();
-          if (!mounted) return;
+          final plan = _ma2Plan(
+            () => rust_ma.ma2LoadSectionPlan(
+              section: 1,
+              mounted: mounted,
+              rpcPresent: widget.rpc != null,
+            ),
+            () => mounted ? 1 : 0,
+            7,
+          );
+          if (plan & 1 == 0) return;
           setState(() => _endpoints = endpoints);
         case ModelAdminSection.accounts:
           final accounts = await _admin.accounts();
-          if (!mounted) return;
+          final plan = _ma2Plan(
+            () => rust_ma.ma2LoadSectionPlan(
+              section: 2,
+              mounted: mounted,
+              rpcPresent: widget.rpc != null,
+            ),
+            () => mounted ? 1 : 0,
+            7,
+          );
+          if (plan & 1 == 0) return;
           setState(() => _accounts = accounts);
         case ModelAdminSection.presets:
-          break;
+          final plan = _ma2Plan(
+            () => rust_ma.ma2LoadSectionPlan(
+              section: 3,
+              mounted: mounted,
+              rpcPresent: widget.rpc != null,
+            ),
+            () => 4,
+            7,
+          );
+          if (plan & 4 != 0) break;
         case ModelAdminSection.delegation:
           final routing = await _admin.delegation();
           final limits = await _admin.limits();
-          if (!mounted) return;
+          final plan = _ma2Plan(
+            () => rust_ma.ma2LoadSectionPlan(
+              section: 4,
+              mounted: mounted,
+              rpcPresent: widget.rpc != null,
+            ),
+            () => mounted ? 1 : 0,
+            7,
+          );
+          if (plan & 1 == 0) return;
           _applyRouting(routing, limits);
         case ModelAdminSection.mixture:
           final mixture = await _admin.mixture();
-          if (!mounted) return;
+          final plan = _ma2Plan(
+            () => rust_ma.ma2LoadSectionPlan(
+              section: 5,
+              mounted: mounted,
+              rpcPresent: widget.rpc != null,
+            ),
+            () => mounted ? 1 : 0,
+            7,
+          );
+          if (plan & 1 == 0) return;
           _applyMixture(mixture);
         case ModelAdminSection.billing:
-          if (widget.rpc == null) {
+          final entryPlan = _ma2Plan(
+            () => rust_ma.ma2LoadSectionPlan(
+              section: 6,
+              mounted: mounted,
+              rpcPresent: widget.rpc != null,
+            ),
+            () => widget.rpc == null ? 2 : (mounted ? 1 : 0),
+            7,
+          );
+          if (entryPlan & 2 != 0) {
             throw const ModelAdminException(
               ModelAdminFailure.connectBeforeBilling,
             );
           }
           final state = await _admin.billingState();
           final subscription = await _admin.subscriptionState();
-          if (!mounted) return;
+          final plan = _ma2Plan(
+            () => rust_ma.ma2LoadSectionPlan(
+              section: 6,
+              mounted: mounted,
+              rpcPresent: widget.rpc != null,
+            ),
+            () => mounted ? 1 : 0,
+            7,
+          );
+          if (plan & 1 == 0) return;
           setState(() {
             _billing = state;
             _subscription = subscription;
@@ -444,12 +624,28 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             active != null
         ? Map<String, dynamic>.from(presets[active] as Map)
         : mixture;
-    final aggregator = preset['aggregator'] is Map
+    final applyPlan = _ma2Plan(
+      () => rust_ma.ma2MixtureApplyPlan(
+        aggregatorIsMap: preset['aggregator'] is Map,
+        referencesIsList: preset['reference_models'] is List,
+        oldReferenceCount: _references.length,
+      ),
+      () =>
+          (_references.isNotEmpty ? 1 : 0) |
+          2 |
+          (preset['aggregator'] is Map ? 4 : 0) |
+          (preset['reference_models'] is List ? 8 : 0),
+      15,
+    );
+    final aggregator = applyPlan & 4 != 0 && preset['aggregator'] is Map
         ? Map<String, dynamic>.from(preset['aggregator'] as Map)
         : const <String, dynamic>{};
-    for (final row in _references) {
-      row.dispose();
+    if (applyPlan & 1 != 0) {
+      for (final row in _references) {
+        row.dispose();
+      }
     }
+    if (applyPlan & 2 == 0) return;
     setState(() {
       _mixture = mixture;
       final applyMask = _maCode(
@@ -467,7 +663,7 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       _aggregator.model.text = aggregator['model']?.toString() ?? '';
       _references = [
         for (final row
-            in preset['reference_models'] is List
+            in applyPlan & 8 != 0 && preset['reference_models'] is List
                 ? preset['reference_models'] as List
                 : const [])
           if (row is Map)
@@ -481,7 +677,12 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
 
   Future<void> _run(Future<void> Function() action) async {
     final l = context.sharedL10n;
-    if (_busy) return;
+    final entryPlan = _ma2Plan(
+      () => rust_ma.ma2RunPlan(stage: 0, busy: _busy, mounted: mounted),
+      () => _busy ? 0 : 1,
+      15,
+    );
+    if (entryPlan & 1 == 0) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -490,13 +691,28 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
     try {
       await action();
     } on ModelAdminException catch (error) {
-      if (mounted) setState(() => _error = error.localized(l));
+      final plan = _ma2Plan(
+        () => rust_ma.ma2RunPlan(stage: 1, busy: _busy, mounted: mounted),
+        () => mounted ? 2 : 0,
+        15,
+      );
+      if (plan & 2 != 0) setState(() => _error = error.localized(l));
     } catch (_) {
-      if (mounted) {
+      final plan = _ma2Plan(
+        () => rust_ma.ma2RunPlan(stage: 2, busy: _busy, mounted: mounted),
+        () => mounted ? 4 : 0,
+        15,
+      );
+      if (plan & 4 != 0) {
         setState(() => _error = l.rel_admin_could_not_complete_that_request);
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      final plan = _ma2Plan(
+        () => rust_ma.ma2RunPlan(stage: 3, busy: _busy, mounted: mounted),
+        () => mounted ? 8 : 0,
+        15,
+      );
+      if (plan & 8 != 0) setState(() => _busy = false);
     }
   }
 
@@ -565,7 +781,19 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         actions: [
           IconButton(
             tooltip: l.rel_admin_refresh,
-            onPressed: _busy ? null : _load,
+            onPressed:
+                _ma2Plan(
+                          () => rust_ma.ma2SectionSwitchPlan(
+                            busy: _busy,
+                            sectionPresent: true,
+                          ),
+                          () => _busy ? 0 : 3,
+                          3,
+                        ) &
+                        1 ==
+                    0
+                ? null
+                : _load,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -607,10 +835,28 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                 child: Text(l.rel_admin_credits_and_plans),
               ),
             ],
-            onChanged: _busy
+            onChanged:
+                _ma2Plan(
+                          () => rust_ma.ma2SectionSwitchPlan(
+                            busy: _busy,
+                            sectionPresent: true,
+                          ),
+                          () => _busy ? 0 : 3,
+                          3,
+                        ) &
+                        1 ==
+                    0
                 ? null
                 : (section) {
-                    if (section == null) return;
+                    final plan = _ma2Plan(
+                      () => rust_ma.ma2SectionSwitchPlan(
+                        busy: _busy,
+                        sectionPresent: section != null,
+                      ),
+                      () => _busy ? 0 : (section != null ? 3 : 1),
+                      3,
+                    );
+                    if (plan & 2 == 0 || section == null) return;
                     setState(() => _section = section);
                     _load();
                   },
@@ -674,12 +920,31 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             ? null
             : () => _run(() async {
                 await _admin.saveKey(_selectedKey!, _keyValue.text);
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2KeyMutationPlan(
+                    stage: 1,
+                    agreed: true,
+                    mounted: mounted,
+                  ),
+                  () => (mounted ? 2 : 0) | 4,
+                  15,
+                );
                 _keyValue.clear();
-                if (mounted) {
+                if (plan & 2 != 0) {
                   setState(() => _notice = l.rel_admin_provider_key_saved);
                 }
+                if (plan & 4 == 0) return;
                 final keys = await _admin.keys();
-                if (mounted) setState(() => _keys = keys);
+                final applyPlan = _ma2Plan(
+                  () => rust_ma.ma2KeyMutationPlan(
+                    stage: 2,
+                    agreed: true,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 8 : 0,
+                  15,
+                );
+                if (applyPlan & 8 != 0) setState(() => _keys = keys);
               }),
         child: Text(l.rel_admin_save_key),
       ),
@@ -700,13 +965,41 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                   l.rel_admin_clear_provider_key,
                   l.rel_admin_remove_key_confirm(key),
                 );
-                if (!agreed) return;
+                final gatePlan = _ma2Plan(
+                  () => rust_ma.ma2KeyMutationPlan(
+                    stage: 0,
+                    agreed: agreed,
+                    mounted: mounted,
+                  ),
+                  () => agreed ? 1 : 0,
+                  15,
+                );
+                if (gatePlan & 1 == 0) return;
                 await _admin.clearKey(key);
-                if (mounted) {
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2KeyMutationPlan(
+                    stage: 1,
+                    agreed: agreed,
+                    mounted: mounted,
+                  ),
+                  () => (mounted ? 2 : 0) | 4,
+                  15,
+                );
+                if (plan & 2 != 0) {
                   setState(() => _notice = l.rel_admin_provider_key_cleared);
                 }
+                if (plan & 4 == 0) return;
                 final keys = await _admin.keys();
-                if (mounted) setState(() => _keys = keys);
+                final applyPlan = _ma2Plan(
+                  () => rust_ma.ma2KeyMutationPlan(
+                    stage: 2,
+                    agreed: agreed,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 8 : 0,
+                  15,
+                );
+                if (applyPlan & 8 != 0) setState(() => _keys = keys);
               }),
         child: Text(l.rel_admin_clear_key),
       ),
@@ -736,10 +1029,20 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
           final endpoint = _endpoints
               .where((row) => row.id == value)
               .firstOrNull;
+          final plan = _ma2Plan(
+            () => rust_ma.ma2EndpointSelectPlan(
+              endpointPresent: endpoint != null,
+            ),
+            () => 1 | (endpoint != null ? 2 : 0),
+            3,
+          );
           setState(() {
-            _endpointId = value ?? '';
-            _testResult = null;
-            if (endpoint != null) {
+            if (plan & 1 != 0) {
+              _endpointId = value ?? '';
+              _testResult = null;
+            }
+            // Selecting '' leaves the old fields stale, exactly as HEAD.
+            if (plan & 2 != 0 && endpoint != null) {
               _endpointName.text = endpoint.name;
               _endpointUrl.text = endpoint.baseUrl;
               _endpointModel.text = endpoint.model;
@@ -791,7 +1094,17 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             ? null
             : () => _run(() async {
                 final result = await _admin.testEndpoint(_draft());
-                if (!mounted) return;
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2EndpointMutationPlan(
+                    action: 0,
+                    stage: 1,
+                    agreed: true,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 2 : 0,
+                  127,
+                );
+                if (plan & 2 == 0) return;
                 final testMask = _maCode(
                   () => rust_ma.maEndpointTestMask(
                     transportEmpty: result.transport.isEmpty,
@@ -825,12 +1138,35 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             ? null
             : () => _run(() async {
                 await _admin.saveEndpoint(_draft());
-                _endpointKey.clear();
-                if (mounted) {
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2EndpointMutationPlan(
+                    action: 1,
+                    stage: 1,
+                    agreed: true,
+                    mounted: mounted,
+                  ),
+                  () => 4 | (mounted ? 8 : 0) | 16,
+                  127,
+                );
+                if (plan & 4 != 0) _endpointKey.clear();
+                if (plan & 8 != 0) {
                   setState(() => _notice = l.rel_admin_endpoint_saved);
                 }
+                if (plan & 16 == 0) return;
                 final endpoints = await _admin.endpoints();
-                if (mounted) setState(() => _endpoints = endpoints);
+                final applyPlan = _ma2Plan(
+                  () => rust_ma.ma2EndpointMutationPlan(
+                    action: 1,
+                    stage: 2,
+                    agreed: true,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 64 : 0,
+                  127,
+                );
+                if (applyPlan & 64 != 0) {
+                  setState(() => _endpoints = endpoints);
+                }
               }),
         child: Text(l.rel_admin_save_endpoint),
       ),
@@ -850,9 +1186,30 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                   l.rel_admin_use_this_endpoint,
                   l.rel_admin_make_this_named_endpoint_the_current_model_for_this_profile,
                 );
-                if (!agreed) return;
+                final gatePlan = _ma2Plan(
+                  () => rust_ma.ma2EndpointMutationPlan(
+                    action: 2,
+                    stage: 0,
+                    agreed: agreed,
+                    mounted: mounted,
+                  ),
+                  () => agreed ? 1 : 0,
+                  127,
+                );
+                if (gatePlan & 1 == 0) return;
                 await _admin.activateEndpoint(_endpointId);
-                if (mounted) {
+                // HEAD does not refetch endpoints after activate.
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2EndpointMutationPlan(
+                    action: 2,
+                    stage: 1,
+                    agreed: agreed,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 8 : 0,
+                  127,
+                );
+                if (plan & 8 != 0) {
                   setState(() => _notice = l.rel_admin_endpoint_is_now_current);
                 }
               }),
@@ -874,16 +1231,49 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                   l.rel_admin_delete_endpoint,
                   l.rel_admin_delete_this_named_endpoint_from_the_profile,
                 );
-                if (!agreed) return;
+                final gatePlan = _ma2Plan(
+                  () => rust_ma.ma2EndpointMutationPlan(
+                    action: 3,
+                    stage: 0,
+                    agreed: agreed,
+                    mounted: mounted,
+                  ),
+                  () => agreed ? 1 : 0,
+                  127,
+                );
+                if (gatePlan & 1 == 0) return;
                 await _admin.deleteEndpoint(_endpointId);
-                if (mounted) {
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2EndpointMutationPlan(
+                    action: 3,
+                    stage: 1,
+                    agreed: agreed,
+                    mounted: mounted,
+                  ),
+                  () => (mounted ? 32 : 0) | 16,
+                  127,
+                );
+                if (plan & 32 != 0) {
                   setState(() {
                     _endpointId = '';
                     _notice = l.rel_admin_endpoint_deleted;
                   });
                 }
+                if (plan & 16 == 0) return;
                 final endpoints = await _admin.endpoints();
-                if (mounted) setState(() => _endpoints = endpoints);
+                final applyPlan = _ma2Plan(
+                  () => rust_ma.ma2EndpointMutationPlan(
+                    action: 3,
+                    stage: 2,
+                    agreed: agreed,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 64 : 0,
+                  127,
+                );
+                if (applyPlan & 64 != 0) {
+                  setState(() => _endpoints = endpoints);
+                }
               }),
         child: Text(l.rel_admin_delete_endpoint),
       ),
@@ -923,10 +1313,38 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                             l.rel_admin_disconnect_account(account.name),
                             l.rel_admin_disconnect_this_provider_account_on_the_gateway,
                           );
-                          if (!agreed) return;
+                          final gatePlan = _ma2Plan(
+                            () => rust_ma.ma2AccountDisconnectPlan(
+                              stage: 0,
+                              agreed: agreed,
+                              mounted: mounted,
+                            ),
+                            () => agreed ? 1 : 0,
+                            7,
+                          );
+                          if (gatePlan & 1 == 0) return;
                           await _admin.disconnectAccount(account.id);
+                          final plan = _ma2Plan(
+                            () => rust_ma.ma2AccountDisconnectPlan(
+                              stage: 1,
+                              agreed: agreed,
+                              mounted: mounted,
+                            ),
+                            () => 2,
+                            7,
+                          );
+                          if (plan & 2 == 0) return;
                           final accounts = await _admin.accounts();
-                          if (mounted) {
+                          final applyPlan = _ma2Plan(
+                            () => rust_ma.ma2AccountDisconnectPlan(
+                              stage: 2,
+                              agreed: agreed,
+                              mounted: mounted,
+                            ),
+                            () => mounted ? 4 : 0,
+                            7,
+                          );
+                          if (applyPlan & 4 != 0) {
                             setState(() {
                               _accounts = accounts;
                               _notice =
@@ -991,7 +1409,17 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                   _presetModel.text,
                   ModelPreset(effort: _presetEffort, fast: _presetFast),
                 );
-                if (mounted) {
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2PresetMutationPlan(
+                    action: 0,
+                    stage: 1,
+                    agreed: true,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 2 : 0,
+                  3,
+                );
+                if (plan & 2 != 0) {
                   setState(
                     () => _notice = l.rel_admin_preset_saved_for_this_model,
                   );
@@ -1029,12 +1457,32 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                   l.rel_admin_apply_preset,
                   l.rel_admin_set_this_chat_s_effort_and_speed_from_the_saved_preset,
                 );
-                if (!agreed) return;
+                final gatePlan = _ma2Plan(
+                  () => rust_ma.ma2PresetMutationPlan(
+                    action: 1,
+                    stage: 0,
+                    agreed: agreed,
+                    mounted: mounted,
+                  ),
+                  () => agreed ? 1 : 0,
+                  3,
+                );
+                if (gatePlan & 1 == 0) return;
                 await _admin.applyPreset(
                   sessionId: _sessionId.text,
                   preset: preset,
                 );
-                if (mounted) {
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2PresetMutationPlan(
+                    action: 1,
+                    stage: 1,
+                    agreed: agreed,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 2 : 0,
+                  3,
+                );
+                if (plan & 2 != 0) {
                   setState(
                     () => _notice = l.rel_admin_preset_applied_to_this_chat,
                   );
@@ -1048,7 +1496,17 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             ? null
             : () => _run(() async {
                 final clamp = await _admin.routeClamp(_sessionId.text);
-                if (!mounted) return;
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2PresetMutationPlan(
+                    action: 2,
+                    stage: 1,
+                    agreed: true,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 2 : 0,
+                  3,
+                );
+                if (plan & 2 == 0) return;
                 setState(() {
                   _clamp = clamp == null
                       ? l.rel_admin_this_route_sends_the_picked_effort_unchanged
@@ -1132,7 +1590,15 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                         backend['name'] is String)
                       backend['name'] as String,
                 ]);
-                if (mounted) {
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2DelegationSavePlan(
+                    action: 0,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 1 : 0,
+                  1,
+                );
+                if (plan & 1 != 0) {
                   setState(
                     () => _notice = l.rel_admin_delegation_backend_saved,
                   );
@@ -1183,7 +1649,15 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     reasoningEffort: _limitEffort,
                   ),
                 );
-                if (mounted) {
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2DelegationSavePlan(
+                    action: 1,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 1 : 0,
+                  1,
+                );
+                if (plan & 1 != 0) {
                   setState(() => _notice = l.rel_admin_delegation_limits_saved);
                 }
               }),
@@ -1197,11 +1671,22 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
           trailing: IconButton(
             tooltip: l.rel_admin_remove_route,
             onPressed: () => setState(() {
-              _routes = [
-                for (final item in _routes)
-                  if (item['name'] != route['name']) item,
-              ];
-              if (_defaultRoute == route['name']) _defaultRoute = null;
+              final plan = _ma2Plan(
+                () => rust_ma.ma2RouteEditPlan(
+                  action: 0,
+                  flagA: _defaultRoute == route['name'],
+                  flagB: false,
+                ),
+                () => 1 | (_defaultRoute == route['name'] ? 2 : 0),
+                15,
+              );
+              if (plan & 1 != 0) {
+                _routes = [
+                  for (final item in _routes)
+                    if (item['name'] != route['name']) item,
+                ];
+              }
+              if (plan & 2 != 0) _defaultRoute = null;
             }),
             icon: const Icon(Icons.delete_outline),
           ),
@@ -1234,16 +1719,27 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       TextButton(
         key: const Key('delegation-route-add'),
         onPressed: () => setState(() {
-          _routes = [
-            ..._routes,
-            {
-              'name': _routeName.text.trim(),
-              'provider': _routeProvider.text.trim(),
-              'model': _routeModel.text.trim(),
-              'description': '',
-              if (_routeEffort.isNotEmpty) 'reasoning_effort': _routeEffort,
-            },
-          ];
+          final plan = _ma2Plan(
+            () => rust_ma.ma2RouteEditPlan(
+              action: 1,
+              flagA: _routeEffort.isNotEmpty,
+              flagB: false,
+            ),
+            () => 1 | (_routeEffort.isNotEmpty ? 4 : 0),
+            15,
+          );
+          if (plan & 1 != 0) {
+            _routes = [
+              ..._routes,
+              {
+                'name': _routeName.text.trim(),
+                'provider': _routeProvider.text.trim(),
+                'model': _routeModel.text.trim(),
+                'description': '',
+                if (plan & 4 != 0) 'reasoning_effort': _routeEffort,
+              },
+            ];
+          }
         }),
         child: Text(l.rel_admin_add_route),
       ),
@@ -1284,7 +1780,15 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                   routes: _routes,
                   defaultRoute: _defaultRoute,
                 );
-                if (mounted) {
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2DelegationSavePlan(
+                    action: 2,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 1 : 0,
+                  1,
+                );
+                if (plan & 1 != 0) {
                   setState(() => _notice = l.rel_admin_delegation_routes_saved);
                 }
               }),
@@ -1296,26 +1800,23 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
           title: Text(name),
           value: _profileRoutes.any((route) => route['name'] == name),
           onChanged: (checked) => setState(() {
+            final existing = _profileRoutes
+                .where((route) => route['name'] == name)
+                .firstOrNull;
+            final plan = _ma2Plan(
+              () => rust_ma.ma2RouteEditPlan(
+                action: 2,
+                flagA: checked == true,
+                flagB: existing != null,
+              ),
+              () => checked != true ? 0 : (1 | (existing != null ? 8 : 0)),
+              15,
+            );
             _profileRoutes = [
               for (final route in _profileRoutes)
                 if (route['name'] != name) route,
-              if (_maCode(
-                    () => rust_ma.maProfileCheckCode(
-                      checkedIsTrue: checked == true,
-                      existingFound: _profileRoutes.any(
-                        (route) => route['name'] == name,
-                      ),
-                    ),
-                    () => checked != true
-                        ? 0
-                        : (_profileRoutes.any((route) => route['name'] == name)
-                              ? 1
-                              : 2),
-                  ) !=
-                  0)
-                _profileRoutes
-                        .where((route) => route['name'] == name)
-                        .firstOrNull ??
+              if (plan & 1 != 0)
+                (plan & 8 != 0 ? existing : null) ??
                     {'name': name, 'description': ''},
             ];
           }),
@@ -1334,7 +1835,15 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                       ? _defaultProfile
                       : null,
                 );
-                if (mounted) {
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2DelegationSavePlan(
+                    action: 3,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 1 : 0,
+                  1,
+                );
+                if (plan & 1 != 0) {
                   setState(() => _notice = l.rel_admin_profile_routes_saved);
                 }
               }),
@@ -1412,6 +1921,17 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             )
             ? null
             : () => _run(() async {
+                final entryPlan = _ma2Plan(
+                  () => rust_ma.ma2MixtureSavePlan(
+                    stage: 0,
+                    busy: _busy,
+                    mixturePresent: _mixture != null,
+                    mounted: mounted,
+                  ),
+                  () => _mixture != null ? 1 : 0,
+                  3,
+                );
+                if (entryPlan & 1 == 0 || _mixture == null) return;
                 final source = Map<String, dynamic>.from(_mixture!);
                 final preset =
                     source['presets'] is Map &&
@@ -1445,7 +1965,17 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                   ],
                 );
                 await _admin.saveMixture(edited);
-                if (mounted) {
+                final plan = _ma2Plan(
+                  () => rust_ma.ma2MixtureSavePlan(
+                    stage: 1,
+                    busy: _busy,
+                    mixturePresent: _mixture != null,
+                    mounted: mounted,
+                  ),
+                  () => mounted ? 2 : 0,
+                  3,
+                );
+                if (plan & 2 != 0) {
                   setState(() => _notice = l.rel_admin_mixture_saved);
                 }
               }),
@@ -1540,9 +2070,20 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       ),
       () => _chargeUnknown && !retry ? 0 : (retry && stored.isNotEmpty ? 1 : 2),
     );
-    if (gateCode == 0) return;
-    final key = gateCode == 1 ? stored : newIdempotencyKey();
-    if (mounted) {
+    final gatePlan = _ma2Plan(
+      () => rust_ma.ma2BuyCreditsPlan(
+        stage: 0,
+        gateCode: gateCode,
+        mounted: mounted,
+        chargePresent: false,
+        ambiguous: false,
+      ),
+      () => gateCode == 0 ? 0 : ((gateCode == 1 ? 1 : 2) | (mounted ? 4 : 0)),
+      511,
+    );
+    if (gatePlan == 0) return;
+    final key = gatePlan & 1 != 0 ? stored : newIdempotencyKey();
+    if (gatePlan & 4 != 0) {
       setState(() {
         _chargeKey = key;
         _chargeAmount = amount;
@@ -1550,14 +2091,37 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
     }
     try {
       final result = await _admin.buyCredits(amount, idempotencyKey: key);
-      if (!mounted) return;
       final chargeId = result['charge_id']?.toString().trim() ?? '';
-      if (chargeId.isNotEmpty) {
+      final resultPlan = _ma2Plan(
+        () => rust_ma.ma2BuyCreditsPlan(
+          stage: 1,
+          gateCode: gateCode,
+          mounted: mounted,
+          chargePresent: chargeId.isNotEmpty,
+          ambiguous: false,
+        ),
+        () => !mounted ? 0 : (chargeId.isNotEmpty ? 8 : 16),
+        511,
+      );
+      if (resultPlan == 0) return;
+      if (resultPlan & 8 != 0) {
         final watched = await _admin.watchCharge(chargeId);
-        if (!mounted) return;
+        final watchPlan = _ma2Plan(
+          () => rust_ma.ma2BuyCreditsPlan(
+            stage: 2,
+            gateCode: gateCode,
+            mounted: mounted,
+            chargePresent: true,
+            ambiguous: false,
+          ),
+          () => mounted ? 32 : 0,
+          511,
+        );
+        if (watchPlan & 32 == 0) return;
         setState(() => _applyWatchedCharge(watched, key, amount));
         return;
       }
+      if (resultPlan & 16 == 0) return;
       setState(() {
         _chargeUnknown = false;
         _chargeKey = null;
@@ -1566,8 +2130,20 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             : safeBillingMessage(result['message'] ?? result['error'], l: l);
       });
     } catch (error) {
-      if (!chargeSendIsAmbiguous(error)) {
-        if (mounted) {
+      final ambiguous = chargeSendIsAmbiguous(error);
+      final failPlan = _ma2Plan(
+        () => rust_ma.ma2BuyCreditsPlan(
+          stage: 3,
+          gateCode: gateCode,
+          mounted: mounted,
+          chargePresent: false,
+          ambiguous: ambiguous,
+        ),
+        () => ambiguous ? (mounted ? 256 : 0) : ((mounted ? 64 : 0) | 128),
+        511,
+      );
+      if (failPlan & 128 != 0) {
+        if (failPlan & 64 != 0) {
           setState(() {
             _chargeUnknown = false;
             _chargeKey = null;
@@ -1575,7 +2151,7 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         }
         rethrow;
       }
-      if (!mounted) return;
+      if (failPlan & 256 == 0) return;
       setState(() {
         _chargeUnknown = true;
         _chargeKey = key;
@@ -1598,24 +2174,29 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       ),
       () => outcome == 'settled' ? 0 : (outcome == 'unknown' ? 1 : 2),
     );
-    if (outcomeCode == 0) {
-      _chargeUnknown = false;
-      _chargeKey = null;
-      _notice = l.rel_admin_credit_purchase_settled;
-      return;
-    }
-    if (outcomeCode == 1) {
+    final plan = _ma2Plan(
+      () => rust_ma.ma2WatchedChargePlan(outcomeCode: outcomeCode),
+      () => outcomeCode == 0 ? 3 : (outcomeCode == 1 ? 4 : 9),
+      15,
+    );
+    if (plan & 4 != 0) {
       _chargeUnknown = true;
       _chargeKey = key;
       _chargeAmount = amount;
       return;
     }
-    _chargeUnknown = false;
-    _chargeKey = null;
-    _notice = safeBillingMessage(
-      watched['message'] ?? watched['reason'] ?? watched['error'],
-      l: l,
-    );
+    if (plan & 1 != 0) {
+      _chargeUnknown = false;
+      _chargeKey = null;
+    }
+    if (plan & 2 != 0) {
+      _notice = l.rel_admin_credit_purchase_settled;
+    } else if (plan & 8 != 0) {
+      _notice = safeBillingMessage(
+        watched['message'] ?? watched['reason'] ?? watched['error'],
+        l: l,
+      );
+    }
   }
 
   List<Widget> _billingSection() {
@@ -1730,15 +2311,38 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     l.rel_admin_auto_reload,
                     _autoReloadConfirm(enabled, reload),
                   );
-                  if (!agreed) return;
+                  final gatePlan = _ma2Plan(
+                    () => rust_ma.ma2BillingTogglePlan(
+                      action: 0,
+                      stage: 0,
+                      agreed: agreed,
+                      mounted: mounted,
+                      okTrue: false,
+                    ),
+                    () => agreed ? 1 : 0,
+                    7,
+                  );
+                  if (gatePlan & 1 == 0) return;
                   final result = await _admin.setAutoReload(
                     enabled: enabled,
                     thresholdUsd: reload['threshold_usd'] as String,
                     reloadToUsd: reload['reload_to_usd'] as String,
                   );
-                  if (!mounted) return;
+                  // HEAD does not refetch billing after a toggle.
+                  final plan = _ma2Plan(
+                    () => rust_ma.ma2BillingTogglePlan(
+                      action: 0,
+                      stage: 1,
+                      agreed: agreed,
+                      mounted: mounted,
+                      okTrue: result['ok'] == true,
+                    ),
+                    () => !mounted ? 0 : (result['ok'] == true ? 2 : 4),
+                    7,
+                  );
+                  if (plan == 0) return;
                   setState(() {
-                    _notice = result['ok'] == true
+                    _notice = plan & 2 != 0
                         ? l.rel_admin_auto_reload_updated
                         : safeBillingMessage(
                             result['message'] ?? result['error'],
@@ -1767,11 +2371,33 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                         ? l.rel_admin_continue_on_credits_when_the_plan_window_is_used_up
                         : l.rel_admin_stop_continuing_on_credits_when_the_plan_window_is_used_up,
                   );
-                  if (!agreed) return;
+                  final gatePlan = _ma2Plan(
+                    () => rust_ma.ma2BillingTogglePlan(
+                      action: 1,
+                      stage: 0,
+                      agreed: agreed,
+                      mounted: mounted,
+                      okTrue: false,
+                    ),
+                    () => agreed ? 1 : 0,
+                    7,
+                  );
+                  if (gatePlan & 1 == 0) return;
                   final result = await _admin.setKeepGoing(enabled);
-                  if (!mounted) return;
+                  final plan = _ma2Plan(
+                    () => rust_ma.ma2BillingTogglePlan(
+                      action: 1,
+                      stage: 1,
+                      agreed: agreed,
+                      mounted: mounted,
+                      okTrue: result['ok'] == true,
+                    ),
+                    () => !mounted ? 0 : (result['ok'] == true ? 2 : 4),
+                    7,
+                  );
+                  if (plan == 0) return;
                   setState(() {
-                    _notice = result['ok'] == true
+                    _notice = plan & 2 != 0
                         ? l.rel_admin_credit_continuation_updated
                         : safeBillingMessage(
                             result['message'] ?? result['error'],
@@ -1805,7 +2431,18 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     ? null
                     : () => _run(() async {
                         final id = tier['tier_id'] as String;
-                        if (mounted) setState(_clearPreview);
+                        final entryPlan = _ma2Plan(
+                          () => rust_ma.ma2PlanChangePlan(
+                            stage: 0,
+                            mounted: mounted,
+                            agreed: false,
+                            committable: false,
+                            okTrue: false,
+                          ),
+                          () => mounted ? 1 : 0,
+                          63,
+                        );
+                        if (entryPlan & 1 != 0) setState(_clearPreview);
                         final preview = await _admin.previewPlan(id);
                         if (!mounted) return;
                         final effect = preview['effect']?.toString();
@@ -1818,8 +2455,19 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                               preview['ok'] == true &&
                               planChangeCanCommit(effect),
                         );
+                        final previewPlan = _ma2Plan(
+                          () => rust_ma.ma2PlanChangePlan(
+                            stage: 1,
+                            mounted: mounted,
+                            agreed: false,
+                            committable: committable,
+                            okTrue: false,
+                          ),
+                          () => committable ? 2 : 4,
+                          63,
+                        );
                         setState(() {
-                          if (!committable) {
+                          if (previewPlan & 4 != 0) {
                             _clearPreview();
                             _notice = preview['ok'] == true
                                 ? l.rel_admin_this_plan_change_is_not_confirmed_from_ares
@@ -1870,15 +2518,37 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     l.rel_admin_schedule_plan_change,
                     _planConfirmBody(),
                   );
-                  if (!agreed) return;
+                  final gatePlan = _ma2Plan(
+                    () => rust_ma.ma2PlanChangePlan(
+                      stage: 2,
+                      mounted: mounted,
+                      agreed: agreed,
+                      committable: false,
+                      okTrue: false,
+                    ),
+                    () => agreed ? 8 : 0,
+                    63,
+                  );
+                  if (gatePlan & 8 == 0) return;
                   final result = await _admin.schedulePlan(
                     _previewTier!,
                     _previewEffect,
                   );
-                  if (!mounted) return;
+                  final plan = _ma2Plan(
+                    () => rust_ma.ma2PlanChangePlan(
+                      stage: 3,
+                      mounted: mounted,
+                      agreed: agreed,
+                      committable: false,
+                      okTrue: result['ok'] == true,
+                    ),
+                    () => !mounted ? 0 : (result['ok'] == true ? 16 : 32),
+                    63,
+                  );
+                  if (plan == 0) return;
                   setState(() {
                     _clearPreview();
-                    _notice = result['ok'] == true
+                    _notice = plan & 16 != 0
                         ? l.rel_admin_plan_change_scheduled
                         : safeBillingMessage(
                             result['message'] ?? result['error'],

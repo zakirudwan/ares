@@ -211,3 +211,206 @@ PlatformInt64 cpPolicyNumber({
   parseOk: parseOk,
   value: value,
 );
+
+/// pushAndRelease: bit0 push the route, bit1 run release on completion.
+int cp2PushReleasePlan({required bool hasRelease}) => RustLib.instance.api
+    .crateApiCapabilityPagesCp2PushReleasePlan(hasRelease: hasRelease);
+
+/// Skills _load: 0 ignore (unmounted), 1 apply skills, 2 apply error.
+int cp2SkillsLoadPlan({required bool mounted, required bool failed}) => RustLib
+    .instance
+    .api
+    .crateApiCapabilityPagesCp2SkillsLoadPlan(mounted: mounted, failed: failed);
+
+/// Skills _run: 0 nothing, 1 reload after success, 2 show error.
+int cp2SkillsRunPlan({required bool mounted, required bool failed}) => RustLib
+    .instance
+    .api
+    .crateApiCapabilityPagesCp2SkillsRunPlan(mounted: mounted, failed: failed);
+
+/// Skill install: install_code 0..=3 (decline outside). 0 ignore
+/// (unmounted), 1 caution/blocked/unconfirmed setState, 2 clear + reload,
+/// 3 catch-branch error setState.
+int cp2SkillInstallPlan({
+  required bool mounted,
+  required bool failed,
+  required PlatformInt64 installCode,
+}) => RustLib.instance.api.crateApiCapabilityPagesCp2SkillInstallPlan(
+  mounted: mounted,
+  failed: failed,
+  installCode: installCode,
+);
+
+/// Skill dialogs: stage 0 edit content loaded, 1 edit dialog result,
+/// 2 archive dialog result (decline stage > 2). Bit0 show dialog,
+/// bit1 run the mutation. HEAD rechecks mounted only at stage 0; the
+/// dialog-result stages run on confirm alone.
+int cp2SkillDialogPlan({
+  required PlatformInt64 stage,
+  required bool mounted,
+  required bool confirmedTrue,
+}) => RustLib.instance.api.crateApiCapabilityPagesCp2SkillDialogPlan(
+  stage: stage,
+  mounted: mounted,
+  confirmedTrue: confirmedTrue,
+);
+
+/// Plugins _load/_guard: 0 ignore (unmounted), 1 apply plugins,
+/// 2 apply notice. A successful guard action applies nothing.
+int cp2PluginsLoadGuardPlan({
+  required bool mounted,
+  required bool failed,
+  required bool fromLoad,
+}) => RustLib.instance.api.crateApiCapabilityPagesCp2PluginsLoadGuardPlan(
+  mounted: mounted,
+  failed: failed,
+  fromLoad: fromLoad,
+);
+
+/// Plugin _show: bit0 apply setState, bit1 reload after (ok only; HEAD
+/// does not recheck mounted before the reload).
+int cp2PluginShowPlan({required bool mounted, required bool ok}) => RustLib
+    .instance
+    .api
+    .crateApiCapabilityPagesCp2PluginShowPlan(mounted: mounted, ok: ok);
+
+/// Plugin scan confirm: 1 run the forced update, 0 stop. HEAD requires
+/// both confirm and mounted here.
+int cp2PluginConfirmPlan({
+  required bool confirmedTrue,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiCapabilityPagesCp2PluginConfirmPlan(
+  confirmedTrue: confirmedTrue,
+  mounted: mounted,
+);
+
+/// Connectors _load: 0 ignore (unmounted), 1 apply servers, 2 apply error.
+int cp2ConnectorsLoadPlan({required bool mounted, required bool failed}) =>
+    RustLib.instance.api.crateApiCapabilityPagesCp2ConnectorsLoadPlan(
+      mounted: mounted,
+      failed: failed,
+    );
+
+/// MCP add: stage 0 added, 1 failed (decline stage > 1). Bit0 clear the
+/// command/url fields (HEAD never clears the name), bit1 reload (HEAD
+/// does not check mounted first), bit2 show error when mounted.
+int cp2McpAddPlan({required PlatformInt64 stage, required bool mounted}) =>
+    RustLib.instance.api.crateApiCapabilityPagesCp2McpAddPlan(
+      stage: stage,
+      mounted: mounted,
+    );
+
+/// Connector actions: action 0 toggle, 1 probe/logs/connect/remove/tools
+/// (apply on mounted), 2 save tool grants (nothing after). Decline
+/// action > 2. Bit0 apply setState, bit1 reload (toggle, unchecked).
+int cp2ConnectorActionPlan({
+  required PlatformInt64 action,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiCapabilityPagesCp2ConnectorActionPlan(
+  action: action,
+  mounted: mounted,
+);
+
+/// Backends _load/_guard: 0 ignore (unmounted), 1 apply lists,
+/// 2 apply error. A successful guard action applies nothing.
+int cp2BackendsLoadPlan({
+  required bool mounted,
+  required bool failed,
+  required bool fromLoad,
+}) => RustLib.instance.api.crateApiCapabilityPagesCp2BackendsLoadPlan(
+  mounted: mounted,
+  failed: failed,
+  fromLoad: fromLoad,
+);
+
+/// Backend actions: action 0 toolset tap, 1 select provider (apply on
+/// mounted), 2 run setup (nothing after), 3 terminal-backend confirm
+/// (proceed on confirm; HEAD does not check mounted). Decline > 3.
+/// Bit0 apply setState, bit1 run confirmed action.
+int cp2BackendActionPlan({
+  required PlatformInt64 action,
+  required bool mounted,
+  required bool confirmedTrue,
+}) => RustLib.instance.api.crateApiCapabilityPagesCp2BackendActionPlan(
+  action: action,
+  mounted: mounted,
+  confirmedTrue: confirmedTrue,
+);
+
+/// Vault _run entry: 0 refuse (busy), 1 enter and set busy.
+int cp2VaultRunEntryPlan({required bool busy}) => RustLib.instance.api
+    .crateApiCapabilityPagesCp2VaultRunEntryPlan(busy: busy);
+
+/// Vault _run finish: bit0 reload inventory (attempted and mounted),
+/// bit1 finish setState clearing busy and showing any failure. HEAD
+/// returns before clearing busy when unmounted, so bit1 needs mounted.
+int cp2VaultRunFinishPlan({
+  required bool attempted,
+  required bool mounted,
+  required bool failurePresent,
+}) => RustLib.instance.api.crateApiCapabilityPagesCp2VaultRunFinishPlan(
+  attempted: attempted,
+  mounted: mounted,
+  failurePresent: failurePresent,
+);
+
+/// Vault mutations: action 0 remove, 1 lock (confirm + mounted),
+/// 2 unlock (secret + mounted), 3 toggle source, 4 add item. Decline
+/// action > 4. Bit0 proceed with the mutation, bit1 clear secret fields
+/// after adding.
+int cp2VaultMutationPlan({
+  required PlatformInt64 action,
+  required bool confirmedTrue,
+  required bool mounted,
+  required bool secretPresent,
+}) => RustLib.instance.api.crateApiCapabilityPagesCp2VaultMutationPlan(
+  action: action,
+  confirmedTrue: confirmedTrue,
+  mounted: mounted,
+  secretPresent: secretPresent,
+);
+
+/// Policy _load: stage 0 policy loaded, 1 policy failed, 2 metrics
+/// loaded, 3 metrics failed (decline stage > 3). 0 stop (unmounted;
+/// after a successful policy load HEAD returns before fetching metrics),
+/// 1 apply policy, 2 show policy error then continue, 3 apply metrics,
+/// 4 show metrics note, 5 continue to metrics with nothing shown
+/// (policy failed while unmounted).
+int cp2PolicyLoadPlan({
+  required PlatformInt64 stage,
+  required bool mounted,
+  required bool methodMissing,
+}) => RustLib.instance.api.crateApiCapabilityPagesCp2PolicyLoadPlan(
+  stage: stage,
+  mounted: mounted,
+  methodMissing: methodMissing,
+);
+
+/// Policy save: stage 0 button (edited present), 1 after save,
+/// 2 save failed (decline stage > 2). Bit0 proceed/apply, bit1 show error.
+int cp2PolicySavePlan({
+  required PlatformInt64 stage,
+  required bool editedPresent,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiCapabilityPagesCp2PolicySavePlan(
+  stage: stage,
+  editedPresent: editedPresent,
+  mounted: mounted,
+);
+
+/// Metrics toggles: action 0 enabled, 1 send (decline action > 1).
+/// 1 apply the returned consent, 0 ignore (unmounted).
+int cp2MetricsTogglePlan({
+  required PlatformInt64 action,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiCapabilityPagesCp2MetricsTogglePlan(
+  action: action,
+  mounted: mounted,
+);
+
+/// Dispose per state: 0 skills, 1 plugins, 2 connectors, 3 vault,
+/// 4 unlock dialog, 5 policy, 6 backends (no controllers, no dispose
+/// override in HEAD). Decline state > 6. Bit0 remove listener,
+/// bit1 dispose controllers, bit2 super.dispose.
+int cp2DisposePlan({required PlatformInt64 state}) =>
+    RustLib.instance.api.crateApiCapabilityPagesCp2DisposePlan(state: state);

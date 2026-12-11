@@ -227,3 +227,297 @@ PlatformInt64 ssTitleSource({
 /// Scrolling near the end loads the next page.
 bool ssScrollLoadMore({required double extentAfter}) => RustLib.instance.api
     .crateApiSessionsSidebarSsScrollLoadMore(extentAfter: extentAfter);
+
+/// Scope swap: bit0 assign only (unchanged), bit1 full swap, bit2 cancel
+/// search debounce, bit3 cancel changed debounce. HEAD's full swap does
+/// not reset loading, currentId or paused.
+int ss2ScopeSwapPlan({
+  required bool unchanged,
+  required bool debouncePresent,
+  required bool changedDebouncePresent,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2ScopeSwapPlan(
+  unchanged: unchanged,
+  debouncePresent: debouncePresent,
+  changedDebouncePresent: changedDebouncePresent,
+);
+
+/// Search mode changed: 1 re-run the query, 2 notify listeners.
+int ss2ModeChangedPlan({required bool queryNonempty}) => RustLib.instance.api
+    .crateApiSessionsSidebarSs2ModeChangedPlan(queryNonempty: queryNonempty);
+
+/// Browse crons toggle: 0 no-op (same value), 1 set + generation bump +
+/// refresh.
+int ss2BrowseCronsPlan({required bool current, required bool value}) => RustLib
+    .instance
+    .api
+    .crateApiSessionsSidebarSs2BrowseCronsPlan(current: current, value: value);
+
+/// Gateway event debounce: 0 ignore, else bit1 cancel the pending
+/// timer, bit2 schedule a new one, bit3 short delay (drawer open).
+int ss2EventDebouncePlan({
+  required bool accepted,
+  required bool drawerOpen,
+  required bool debouncePresent,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2EventDebouncePlan(
+  accepted: accepted,
+  drawerOpen: drawerOpen,
+  debouncePresent: debouncePresent,
+);
+
+/// Mark read: 0 refused (null/empty id), else bit0 record looked-at,
+/// bit1 update the row's read state, bit2 clear unread remotely,
+/// bit3 notify.
+int ss2MarkReadPlan({
+  required bool refused,
+  required bool rowPresent,
+  required bool unread,
+  required bool lastReadPresent,
+  required bool clearRemote,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2MarkReadPlan(
+  refused: refused,
+  rowPresent: rowPresent,
+  unread: unread,
+  lastReadPresent: lastReadPresent,
+  clearRemote: clearRemote,
+);
+
+/// Mark unread: bit0 record unread locally, bit1 replace the row (from
+/// the passed session, as HEAD) and mark unread remotely, bit2 notify.
+int ss2MarkUnreadPlan({
+  required bool indexFound,
+  required bool lastReadPresent,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2MarkUnreadPlan(
+  indexFound: indexFound,
+  lastReadPresent: lastReadPresent,
+);
+
+/// Refresh coalescing: stage 0 refresh() entry, 1 drain loop check,
+/// 2 drain finally (decline stage > 2). Bit0 join the active drain,
+/// bit1 start a drain, bit2 mark pending, bit3 run one refresh,
+/// bit4 clear the refreshing future.
+int ss2RefreshCoalescePlan({
+  required PlatformInt64 stage,
+  required bool pending,
+  required bool refreshingPresent,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2RefreshCoalescePlan(
+  stage: stage,
+  pending: pending,
+  refreshingPresent: refreshingPresent,
+);
+
+/// One refresh: stage 0 entry (0 browse, 1 empty search result,
+/// 2 search fetch), 1 search result gate, 2 subagents fetch/apply,
+/// 3 browse page loop, 4 finally, 5 failure (decline stage > 5).
+/// Stage 3 pages is the count already fetched: 10 is the valid loop
+/// termination, not a decline; decline pages outside 0..=10 or a
+/// negative visible/target. Bit0 proceed/apply, bit1 break the page
+/// loop, bit2 clear loading + notify, bit3 record the error.
+int ss2RefreshOncePlan({
+  required PlatformInt64 stage,
+  required bool flagA,
+  required bool flagB,
+  required PlatformInt64 pages,
+  required PlatformInt64 visible,
+  required PlatformInt64 target,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2RefreshOncePlan(
+  stage: stage,
+  flagA: flagA,
+  flagB: flagB,
+  pages: pages,
+  visible: visible,
+  target: target,
+);
+
+/// Load more: stage 0 entry, 1 page result gate, 2 page loop break,
+/// 3 failure, 4 finally (decline stage > 4). Pages 10 is valid loop
+/// termination; decline pages outside 0..=10 or negative counts.
+/// Bit0 proceed/apply, bit1 break, bit2 clear hasMore, bit3 clear
+/// loading + notify.
+int ss2LoadMorePlan({
+  required PlatformInt64 stage,
+  required bool flagA,
+  required bool flagB,
+  required bool flagC,
+  required PlatformInt64 pages,
+  required PlatformInt64 addedVisible,
+  required PlatformInt64 target,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2LoadMorePlan(
+  stage: stage,
+  flagA: flagA,
+  flagB: flagB,
+  flagC: flagC,
+  pages: pages,
+  addedVisible: addedVisible,
+  target: target,
+);
+
+/// Search input: bit0 loading, bit1 restore browse rows, bit2 project
+/// empty search, bit3 notify, bit4 cancel debounce, bit5 schedule the
+/// debounce (only while loading). HEAD bumps the generation before
+/// trimming; that order stays in Dart.
+int ss2SearchPlan({
+  required bool queryEmpty,
+  required bool accessValue,
+  required bool debouncePresent,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2SearchPlan(
+  queryEmpty: queryEmpty,
+  accessValue: accessValue,
+  debouncePresent: debouncePresent,
+);
+
+/// Clear search: bit0 cancel debounce, bit1 generation bump + clear
+/// query/restore rows, bit2 refresh.
+int ss2ClearSearchPlan({required bool debouncePresent}) =>
+    RustLib.instance.api.crateApiSessionsSidebarSs2ClearSearchPlan(
+      debouncePresent: debouncePresent,
+    );
+
+/// Replace/remove: action 0 replace, 1 remove (decline action > 1).
+/// Replace: bit0 update browse row, bit1 update session row, bit2
+/// notify. Remove: bit3 track removed ids, bit4 also track lineage
+/// roots, bit5 drop excerpt + rows, bit6 notify.
+int ss2ReplaceRemovePlan({
+  required PlatformInt64 action,
+  required bool flagA,
+  required bool flagB,
+  required bool flagC,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2ReplaceRemovePlan(
+  action: action,
+  flagA: flagA,
+  flagB: flagB,
+  flagC: flagC,
+);
+
+/// Model dispose: bit0 dispose search access, bit1 generation bump,
+/// bit2 clear pending, bit3 cancel search debounce, bit4 cancel changed
+/// debounce, bit5 cancel event subscription, bit6 super.dispose.
+int ss2ModelDisposePlan({
+  required bool debouncePresent,
+  required bool changedDebouncePresent,
+  required bool changesPresent,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2ModelDisposePlan(
+  debouncePresent: debouncePresent,
+  changedDebouncePresent: changedDebouncePresent,
+  changesPresent: changesPresent,
+);
+
+/// Sidebar lifecycle: stage 0 init filter, 1 sync search owner,
+/// 2 dispose (decline stage > 2). Bit0 crons filter, bit1 all filter,
+/// bit2 adopt owner + reset field text, bit3 dispose controllers +
+/// super.
+int ss2SidebarLifecyclePlan({
+  required PlatformInt64 stage,
+  required bool flag,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2SidebarLifecyclePlan(
+  stage: stage,
+  flag: flag,
+);
+
+/// Chat action items mask: bit0 pin, bit1 read/unread (not the current
+/// chat), bit2 copy id, bit3 move to project, bit4 rename, bit5
+/// archive, bit6 delete.
+int ss2ActionItemsMask({
+  required bool pinKnown,
+  required bool isCurrent,
+  required bool canCopy,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2ActionItemsMask(
+  pinKnown: pinKnown,
+  isCurrent: isCurrent,
+  canCopy: canCopy,
+);
+
+/// Actions gate: 1 run the chosen action on the current row, 0 stop.
+/// Every HEAD condition must hold: mounted, a choice, same api owner,
+/// row still present, choice still offered.
+int ss2ActionsGatePlan({
+  required bool mounted,
+  required bool choicePresent,
+  required bool sameApi,
+  required bool currentPresent,
+  required bool choiceOffered,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2ActionsGatePlan(
+  mounted: mounted,
+  choicePresent: choicePresent,
+  sameApi: sameApi,
+  currentPresent: currentPresent,
+  choiceOffered: choiceOffered,
+);
+
+/// Run one chat action: choice 0 pin, 1 read, 2 copyId, 3 moveToProject,
+/// 4 rename, 5 archive, 6 delete, 7 unknown (valid no-op, not a
+/// decline; decline choice > 7). Stage 0 dispatch, 1 post-await owner
+/// gate, 2 move toast gates, 3 move-picked/rename/delete post gates,
+/// 4 failure toast (decline stage > 4). Bit0
+/// proceed/apply, bit1 refresh after, bit2 toast, bit3 remove row,
+/// bit4 remove composer draft (HEAD runs it even if the owner changed
+/// during the delete).
+int ss2RunActionPlan({
+  required PlatformInt64 choice,
+  required PlatformInt64 stage,
+  required bool mounted,
+  required bool ownerCurrent,
+  required bool flagA,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2RunActionPlan(
+  choice: choice,
+  stage: stage,
+  mounted: mounted,
+  ownerCurrent: ownerCurrent,
+  flagA: flagA,
+);
+
+/// Sidebar list: filter 0 all, 1 running, 2 needsYou, 3 crons (decline
+/// filter > 3). Bit0 pinned section, bit1 error line, bit2 empty line
+/// (HEAD else-if: never with the error), bit3 load-more button, bit4
+/// loading spinner, bit5 grouped sections, bit6 recent label.
+int ss2ListPlan({
+  required PlatformInt64 filter,
+  required bool queryNonempty,
+  required bool loading,
+  required bool hasMore,
+  required bool errorPresent,
+  required bool allEmpty,
+  required bool filteredEmpty,
+  required bool pinnedNonempty,
+  required bool restNonempty,
+  required bool groupStatus,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2ListPlan(
+  filter: filter,
+  queryNonempty: queryNonempty,
+  loading: loading,
+  hasMore: hasMore,
+  errorPresent: errorPresent,
+  allEmpty: allEmpty,
+  filteredEmpty: filteredEmpty,
+  pinnedNonempty: pinnedNonempty,
+  restNonempty: restNonempty,
+  groupStatus: groupStatus,
+);
+
+/// Filter chip tap: filter 0..=3 (decline > 3), current_filter likewise.
+/// Bit0 set the filter, bit1 browseCrons argument is true (crons chip).
+/// HEAD sets and calls browseCrons even for the current filter.
+int ss2FilterTapPlan({
+  required PlatformInt64 filter,
+  required PlatformInt64 currentFilter,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2FilterTapPlan(
+  filter: filter,
+  currentFilter: currentFilter,
+);
+
+/// Gateway/profile switcher: action 0 gateway, 1 server profile;
+/// stage 0 pick result, 1 failure (decline action > 1 or stage > 1).
+/// Bit0 add gateway, bit1 switch gateway, bit2 switch profile,
+/// bit3 failure toast on mounted.
+int ss2SwitcherPlan({
+  required PlatformInt64 action,
+  required PlatformInt64 stage,
+  required bool flagA,
+  required bool flagB,
+  required bool flagC,
+}) => RustLib.instance.api.crateApiSessionsSidebarSs2SwitcherPlan(
+  action: action,
+  stage: stage,
+  flagA: flagA,
+  flagB: flagB,
+  flagC: flagC,
+);

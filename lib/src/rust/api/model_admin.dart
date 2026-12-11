@@ -280,3 +280,265 @@ bool maPlanConfirmShown({required bool canCommit, required bool tierPresent}) =>
       canCommit: canCommit,
       tierPresent: tierPresent,
     );
+
+/// Preset store read: stage 0 decode stored JSON, 1 read one row
+/// (decline stage > 1). Bit0 use the decoded map / construct the preset.
+int ma2PresetStoreReadPlan({
+  required PlatformInt64 stage,
+  required bool presentA,
+  required bool presentB,
+}) => RustLib.instance.api.crateApiModelAdminMa2PresetStoreReadPlan(
+  stage: stage,
+  presentA: presentA,
+  presentB: presentB,
+);
+
+/// Preset store save: stage 0 per stored entry, 1 persist (decline
+/// stage > 1). Bit0 include the entry, bit1 write prefs.
+int ma2PresetStoreSavePlan({
+  required PlatformInt64 stage,
+  required bool entryIsMap,
+}) => RustLib.instance.api.crateApiModelAdminMa2PresetStoreSavePlan(
+  stage: stage,
+  entryIsMap: entryIsMap,
+);
+
+/// Init: stage 0 entry, 1 prefs arrived, 2 post-frame (decline > 2).
+/// Bit0 fetch prefs / adopt the prefs store, bit1 schedule the load.
+int ma2InitPlan({
+  required PlatformInt64 stage,
+  required bool presetsPresent,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiModelAdminMa2InitPlan(
+  stage: stage,
+  presetsPresent: presetsPresent,
+  mounted: mounted,
+);
+
+/// Dispose: bit0 close the owned client (no dashboard injected), bit1
+/// dispose controllers, bit2 aggregator, bit3 reference rows, bit4
+/// super. Decline a negative reference count.
+int ma2DisposePlan({
+  required bool dashboardPresent,
+  required PlatformInt64 referenceCount,
+}) => RustLib.instance.api.crateApiModelAdminMa2DisposePlan(
+  dashboardPresent: dashboardPresent,
+  referenceCount: referenceCount,
+);
+
+/// Load one section: section 0 keys, 1 endpoints, 2 accounts, 3 presets,
+/// 4 delegation, 5 mixture, 6 billing (decline section > 6). Bit0 apply
+/// on mounted, bit1 throw (billing without rpc), bit2 presets no-op.
+int ma2LoadSectionPlan({
+  required PlatformInt64 section,
+  required bool mounted,
+  required bool rpcPresent,
+}) => RustLib.instance.api.crateApiModelAdminMa2LoadSectionPlan(
+  section: section,
+  mounted: mounted,
+  rpcPresent: rpcPresent,
+);
+
+/// _run guard: stage 0 entry, 1 ModelAdminException, 2 other failure,
+/// 3 finally (decline stage > 3). Bit0 enter, bit1 show localized error,
+/// bit2 show generic error, bit3 clear busy.
+int ma2RunPlan({
+  required PlatformInt64 stage,
+  required bool busy,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiModelAdminMa2RunPlan(
+  stage: stage,
+  busy: busy,
+  mounted: mounted,
+);
+
+/// Section switch: bit0 handler enabled, bit1 apply section + load.
+/// HEAD disables the dropdown while busy and ignores a null section.
+int ma2SectionSwitchPlan({required bool busy, required bool sectionPresent}) =>
+    RustLib.instance.api.crateApiModelAdminMa2SectionSwitchPlan(
+      busy: busy,
+      sectionPresent: sectionPresent,
+    );
+
+/// Key save/clear: stage 0 confirm gate, 1 after mutation, 2 after key
+/// refetch (decline stage > 2). Bit0 proceed, bit1 notice on mounted,
+/// bit2 refetch keys (HEAD refetches even when unmounted), bit3 apply
+/// keys on mounted.
+int ma2KeyMutationPlan({
+  required PlatformInt64 stage,
+  required bool agreed,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiModelAdminMa2KeyMutationPlan(
+  stage: stage,
+  agreed: agreed,
+  mounted: mounted,
+);
+
+/// Endpoint select: bit0 set id + clear test result, bit1 fill fields +
+/// clear key. Selecting '' (no endpoint) leaves the old fields stale,
+/// exactly as HEAD.
+int ma2EndpointSelectPlan({required bool endpointPresent}) => RustLib
+    .instance
+    .api
+    .crateApiModelAdminMa2EndpointSelectPlan(endpointPresent: endpointPresent);
+
+/// Endpoint mutations: action 0 test, 1 save, 2 activate, 3 delete;
+/// stage 0 confirm gate, 1 after mutation, 2 after refetch (decline
+/// action > 3 or stage > 2). Bit0 proceed, bit1 apply test result,
+/// bit2 clear key (save, mounted or not), bit3 notice, bit4 refetch
+/// endpoints (save/delete; HEAD activate does not refetch), bit5 reset
+/// id + notice (delete), bit6 apply endpoints.
+int ma2EndpointMutationPlan({
+  required PlatformInt64 action,
+  required PlatformInt64 stage,
+  required bool agreed,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiModelAdminMa2EndpointMutationPlan(
+  action: action,
+  stage: stage,
+  agreed: agreed,
+  mounted: mounted,
+);
+
+/// Account disconnect: stage 0 confirm gate, 1 after disconnect,
+/// 2 after account refetch (decline stage > 2). Bit0 proceed, bit1
+/// refetch accounts, bit2 apply accounts + notice on mounted.
+int ma2AccountDisconnectPlan({
+  required PlatformInt64 stage,
+  required bool agreed,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiModelAdminMa2AccountDisconnectPlan(
+  stage: stage,
+  agreed: agreed,
+  mounted: mounted,
+);
+
+/// Preset save/apply/clamp: action 0 save, 1 apply, 2 route clamp
+/// (decline action > 2); stage 0 confirm gate, 1 after the await
+/// (decline stage > 1). Bit0 proceed, bit1 notice/apply on mounted.
+int ma2PresetMutationPlan({
+  required PlatformInt64 action,
+  required PlatformInt64 stage,
+  required bool agreed,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiModelAdminMa2PresetMutationPlan(
+  action: action,
+  stage: stage,
+  agreed: agreed,
+  mounted: mounted,
+);
+
+/// Delegation saves: action 0 backend, 1 limits, 2 model routes,
+/// 3 profile routes (decline action > 3). 1 show notice on mounted.
+int ma2DelegationSavePlan({
+  required PlatformInt64 action,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiModelAdminMa2DelegationSavePlan(
+  action: action,
+  mounted: mounted,
+);
+
+/// Route edits: action 0 remove route, 1 add route, 2 profile checkbox
+/// (decline action > 2). Bit0 apply the list edit, bit1 clear the
+/// default route (it matched the removed route), bit2 include the
+/// reasoning effort (non-empty), bit3 reuse the existing profile row.
+int ma2RouteEditPlan({
+  required PlatformInt64 action,
+  required bool flagA,
+  required bool flagB,
+}) => RustLib.instance.api.crateApiModelAdminMa2RouteEditPlan(
+  action: action,
+  flagA: flagA,
+  flagB: flagB,
+);
+
+/// Mixture apply: bit0 dispose old reference rows, bit1 apply setState,
+/// bit2 aggregator came from a map, bit3 reference list came from a
+/// list. Decline a negative old-reference count.
+int ma2MixtureApplyPlan({
+  required bool aggregatorIsMap,
+  required bool referencesIsList,
+  required PlatformInt64 oldReferenceCount,
+}) => RustLib.instance.api.crateApiModelAdminMa2MixtureApplyPlan(
+  aggregatorIsMap: aggregatorIsMap,
+  referencesIsList: referencesIsList,
+  oldReferenceCount: oldReferenceCount,
+);
+
+/// Mixture save: stage 0 entry, 1 after save (decline stage > 1).
+/// Bit0 proceed (not busy, mixture loaded), bit1 notice on mounted.
+int ma2MixtureSavePlan({
+  required PlatformInt64 stage,
+  required bool busy,
+  required bool mixturePresent,
+  required bool mounted,
+}) => RustLib.instance.api.crateApiModelAdminMa2MixtureSavePlan(
+  stage: stage,
+  busy: busy,
+  mixturePresent: mixturePresent,
+  mounted: mounted,
+);
+
+/// Buy credits: gate_code 0 refuse, 1 reuse stored key, 2 new key
+/// (decline gate_code > 2); stage 0 gate, 1 buy result, 2 watch result,
+/// 3 failure (decline stage > 3). Bit0 reuse key, bit1 new key, bit2
+/// record key/amount on mounted, bit3 watch the charge, bit4 settle
+/// setState, bit5 apply watched charge, bit6 clear unknown/key,
+/// bit7 rethrow (unambiguous failure), bit8 mark charge unknown.
+int ma2BuyCreditsPlan({
+  required PlatformInt64 stage,
+  required PlatformInt64 gateCode,
+  required bool mounted,
+  required bool chargePresent,
+  required bool ambiguous,
+}) => RustLib.instance.api.crateApiModelAdminMa2BuyCreditsPlan(
+  stage: stage,
+  gateCode: gateCode,
+  mounted: mounted,
+  chargePresent: chargePresent,
+  ambiguous: ambiguous,
+);
+
+/// Watched charge outcome: code 0 settled, 1 unknown, 2 other (decline
+/// code > 2). Bit0 clear unknown/key, bit1 settled notice, bit2 mark
+/// unknown with key/amount, bit3 safe-message notice.
+int ma2WatchedChargePlan({required PlatformInt64 outcomeCode}) => RustLib
+    .instance
+    .api
+    .crateApiModelAdminMa2WatchedChargePlan(outcomeCode: outcomeCode);
+
+/// Billing toggles: action 0 auto-reload, 1 keep-going (decline > 1);
+/// stage 0 confirm gate, 1 after the await (decline stage > 1). Bit0
+/// proceed, bit1 updated notice, bit2 safe-message notice. HEAD does
+/// not refetch billing after a toggle.
+int ma2BillingTogglePlan({
+  required PlatformInt64 action,
+  required PlatformInt64 stage,
+  required bool agreed,
+  required bool mounted,
+  required bool okTrue,
+}) => RustLib.instance.api.crateApiModelAdminMa2BillingTogglePlan(
+  action: action,
+  stage: stage,
+  agreed: agreed,
+  mounted: mounted,
+  okTrue: okTrue,
+);
+
+/// Plan change: stage 0 preview entry, 1 preview result, 2 confirm
+/// gate, 3 schedule result (decline stage > 3). Bit0 clear preview,
+/// bit1 fill preview, bit2 reject preview with notice, bit3 proceed,
+/// bit4 scheduled notice, bit5 safe-message notice.
+int ma2PlanChangePlan({
+  required PlatformInt64 stage,
+  required bool mounted,
+  required bool agreed,
+  required bool committable,
+  required bool okTrue,
+}) => RustLib.instance.api.crateApiModelAdminMa2PlanChangePlan(
+  stage: stage,
+  mounted: mounted,
+  agreed: agreed,
+  committable: committable,
+  okTrue: okTrue,
+);

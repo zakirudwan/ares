@@ -310,3 +310,623 @@ mod tests {
         assert_eq!(ma_watched_charge_code(false, true), 1);
     }
 }
+
+// MA2 lifecycle plans: flag/count/code only across the bridge; ids, keys,
+// amounts and text stay in Dart. -1 = decline (out-of-range code or
+// count); the Dart wrapper latches native off and runs the verbatim HEAD
+// fallback. Mounted is re-read in Dart after every await, exactly as HEAD.
+
+/// Preset store read: stage 0 decode stored JSON, 1 read one row
+/// (decline stage > 1). Bit0 use the decoded map / construct the preset.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_preset_store_read_plan(stage: i64, present_a: bool, present_b: bool) -> i32 {
+    match stage {
+        0 => i32::from(present_a && present_b),
+        1 => i32::from(present_b),
+        _ => -1,
+    }
+}
+
+/// Preset store save: stage 0 per stored entry, 1 persist (decline
+/// stage > 1). Bit0 include the entry, bit1 write prefs.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_preset_store_save_plan(stage: i64, entry_is_map: bool) -> i32 {
+    match stage {
+        0 => i32::from(entry_is_map),
+        1 => 2,
+        _ => -1,
+    }
+}
+
+/// Init: stage 0 entry, 1 prefs arrived, 2 post-frame (decline > 2).
+/// Bit0 fetch prefs / adopt the prefs store, bit1 schedule the load.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_init_plan(stage: i64, presets_present: bool, mounted: bool) -> i32 {
+    match stage {
+        0 => (if presets_present { 0 } else { 1 }) | 2,
+        1 => i32::from(mounted && !presets_present),
+        2 => i32::from(mounted) * 2,
+        _ => -1,
+    }
+}
+
+/// Dispose: bit0 close the owned client (no dashboard injected), bit1
+/// dispose controllers, bit2 aggregator, bit3 reference rows, bit4
+/// super. Decline a negative reference count.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_dispose_plan(dashboard_present: bool, reference_count: i64) -> i32 {
+    if reference_count < 0 {
+        -1
+    } else {
+        (if dashboard_present { 0 } else { 1 }) | 2 | 4 | 8 | 16
+    }
+}
+
+/// Load one section: section 0 keys, 1 endpoints, 2 accounts, 3 presets,
+/// 4 delegation, 5 mixture, 6 billing (decline section > 6). Bit0 apply
+/// on mounted, bit1 throw (billing without rpc), bit2 presets no-op.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_load_section_plan(section: i64, mounted: bool, rpc_present: bool) -> i32 {
+    match section {
+        0 | 1 | 2 | 4 | 5 => i32::from(mounted),
+        3 => 4,
+        6 => {
+            if rpc_present {
+                i32::from(mounted)
+            } else {
+                2
+            }
+        }
+        _ => -1,
+    }
+}
+
+/// _run guard: stage 0 entry, 1 ModelAdminException, 2 other failure,
+/// 3 finally (decline stage > 3). Bit0 enter, bit1 show localized error,
+/// bit2 show generic error, bit3 clear busy.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_run_plan(stage: i64, busy: bool, mounted: bool) -> i32 {
+    match stage {
+        0 => i32::from(!busy),
+        1 => i32::from(mounted) * 2,
+        2 => i32::from(mounted) * 4,
+        3 => i32::from(mounted) * 8,
+        _ => -1,
+    }
+}
+
+/// Section switch: bit0 handler enabled, bit1 apply section + load.
+/// HEAD disables the dropdown while busy and ignores a null section.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_section_switch_plan(busy: bool, section_present: bool) -> i32 {
+    if busy {
+        0
+    } else {
+        1 | if section_present { 2 } else { 0 }
+    }
+}
+
+/// Key save/clear: stage 0 confirm gate, 1 after mutation, 2 after key
+/// refetch (decline stage > 2). Bit0 proceed, bit1 notice on mounted,
+/// bit2 refetch keys (HEAD refetches even when unmounted), bit3 apply
+/// keys on mounted.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_key_mutation_plan(stage: i64, agreed: bool, mounted: bool) -> i32 {
+    match stage {
+        0 => i32::from(agreed),
+        1 => (if mounted { 2 } else { 0 }) | 4,
+        2 => i32::from(mounted) * 8,
+        _ => -1,
+    }
+}
+
+/// Endpoint select: bit0 set id + clear test result, bit1 fill fields +
+/// clear key. Selecting '' (no endpoint) leaves the old fields stale,
+/// exactly as HEAD.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_endpoint_select_plan(endpoint_present: bool) -> i32 {
+    1 | if endpoint_present { 2 } else { 0 }
+}
+
+/// Endpoint mutations: action 0 test, 1 save, 2 activate, 3 delete;
+/// stage 0 confirm gate, 1 after mutation, 2 after refetch (decline
+/// action > 3 or stage > 2). Bit0 proceed, bit1 apply test result,
+/// bit2 clear key (save, mounted or not), bit3 notice, bit4 refetch
+/// endpoints (save/delete; HEAD activate does not refetch), bit5 reset
+/// id + notice (delete), bit6 apply endpoints.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_endpoint_mutation_plan(action: i64, stage: i64, agreed: bool, mounted: bool) -> i32 {
+    if !(0..=3).contains(&action) {
+        return -1;
+    }
+    match stage {
+        0 => match action {
+            0 | 1 => 1,
+            _ => i32::from(agreed),
+        },
+        1 => match action {
+            0 => i32::from(mounted) * 2,
+            1 => 4 | (if mounted { 8 } else { 0 }) | 16,
+            2 => i32::from(mounted) * 8,
+            _ => (if mounted { 32 } else { 0 }) | 16,
+        },
+        2 => i32::from(mounted) * 64,
+        _ => -1,
+    }
+}
+
+/// Account disconnect: stage 0 confirm gate, 1 after disconnect,
+/// 2 after account refetch (decline stage > 2). Bit0 proceed, bit1
+/// refetch accounts, bit2 apply accounts + notice on mounted.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_account_disconnect_plan(stage: i64, agreed: bool, mounted: bool) -> i32 {
+    match stage {
+        0 => i32::from(agreed),
+        1 => 2,
+        2 => i32::from(mounted) * 4,
+        _ => -1,
+    }
+}
+
+/// Preset save/apply/clamp: action 0 save, 1 apply, 2 route clamp
+/// (decline action > 2); stage 0 confirm gate, 1 after the await
+/// (decline stage > 1). Bit0 proceed, bit1 notice/apply on mounted.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_preset_mutation_plan(action: i64, stage: i64, agreed: bool, mounted: bool) -> i32 {
+    if !(0..=2).contains(&action) {
+        return -1;
+    }
+    match stage {
+        0 => i32::from(agreed),
+        1 => i32::from(mounted) * 2,
+        _ => -1,
+    }
+}
+
+/// Delegation saves: action 0 backend, 1 limits, 2 model routes,
+/// 3 profile routes (decline action > 3). 1 show notice on mounted.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_delegation_save_plan(action: i64, mounted: bool) -> i32 {
+    match action {
+        0..=3 => i32::from(mounted),
+        _ => -1,
+    }
+}
+
+/// Route edits: action 0 remove route, 1 add route, 2 profile checkbox
+/// (decline action > 2). Bit0 apply the list edit, bit1 clear the
+/// default route (it matched the removed route), bit2 include the
+/// reasoning effort (non-empty), bit3 reuse the existing profile row.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_route_edit_plan(action: i64, flag_a: bool, flag_b: bool) -> i32 {
+    match action {
+        0 => 1 | if flag_a { 2 } else { 0 },
+        1 => 1 | if flag_a { 4 } else { 0 },
+        2 => {
+            if flag_a {
+                1 | if flag_b { 8 } else { 0 }
+            } else {
+                0
+            }
+        }
+        _ => -1,
+    }
+}
+
+/// Mixture apply: bit0 dispose old reference rows, bit1 apply setState,
+/// bit2 aggregator came from a map, bit3 reference list came from a
+/// list. Decline a negative old-reference count.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_mixture_apply_plan(
+    aggregator_is_map: bool,
+    references_is_list: bool,
+    old_reference_count: i64,
+) -> i32 {
+    if old_reference_count < 0 {
+        -1
+    } else {
+        (if old_reference_count > 0 { 1 } else { 0 })
+            | 2
+            | (if aggregator_is_map { 4 } else { 0 })
+            | (if references_is_list { 8 } else { 0 })
+    }
+}
+
+/// Mixture save: stage 0 entry inside the run guard (busy is already
+/// true there by construction, so only the loaded mixture gates),
+/// 1 after save (decline stage > 1). Bit0 proceed, bit1 notice.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_mixture_save_plan(stage: i64, busy: bool, mixture_present: bool, mounted: bool) -> i32 {
+    let _ = busy;
+    match stage {
+        0 => i32::from(mixture_present),
+        1 => i32::from(mounted) * 2,
+        _ => -1,
+    }
+}
+
+/// Buy credits: gate_code 0 refuse, 1 reuse stored key, 2 new key
+/// (decline gate_code > 2); stage 0 gate, 1 buy result, 2 watch result,
+/// 3 failure (decline stage > 3). Bit0 reuse key, bit1 new key, bit2
+/// record key/amount on mounted, bit3 watch the charge, bit4 settle
+/// setState, bit5 apply watched charge, bit6 clear unknown/key,
+/// bit7 rethrow (unambiguous failure), bit8 mark charge unknown.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_buy_credits_plan(
+    stage: i64,
+    gate_code: i64,
+    mounted: bool,
+    charge_present: bool,
+    ambiguous: bool,
+) -> i32 {
+    if !(0..=2).contains(&gate_code) {
+        return -1;
+    }
+    match stage {
+        0 => match gate_code {
+            0 => 0,
+            1 => 1 | if mounted { 4 } else { 0 },
+            _ => 2 | if mounted { 4 } else { 0 },
+        },
+        1 => {
+            if !mounted {
+                0
+            } else if charge_present {
+                8
+            } else {
+                16
+            }
+        }
+        2 => i32::from(mounted) * 32,
+        3 => {
+            if ambiguous {
+                i32::from(mounted) * 256
+            } else {
+                (if mounted { 64 } else { 0 }) | 128
+            }
+        }
+        _ => -1,
+    }
+}
+
+/// Watched charge outcome: code 0 settled, 1 unknown, 2 other (decline
+/// code > 2). Bit0 clear unknown/key, bit1 settled notice, bit2 mark
+/// unknown with key/amount, bit3 safe-message notice.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_watched_charge_plan(outcome_code: i64) -> i32 {
+    match outcome_code {
+        0 => 1 | 2,
+        1 => 4,
+        2 => 1 | 8,
+        _ => -1,
+    }
+}
+
+/// Billing toggles: action 0 auto-reload, 1 keep-going (decline > 1);
+/// stage 0 confirm gate, 1 after the await (decline stage > 1). Bit0
+/// proceed, bit1 updated notice, bit2 safe-message notice. HEAD does
+/// not refetch billing after a toggle.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_billing_toggle_plan(
+    action: i64,
+    stage: i64,
+    agreed: bool,
+    mounted: bool,
+    ok_true: bool,
+) -> i32 {
+    if !(0..=1).contains(&action) {
+        return -1;
+    }
+    match stage {
+        0 => i32::from(agreed),
+        1 => {
+            if mounted {
+                if ok_true {
+                    2
+                } else {
+                    4
+                }
+            } else {
+                0
+            }
+        }
+        _ => -1,
+    }
+}
+
+/// Plan change: stage 0 preview entry, 1 preview result, 2 confirm
+/// gate, 3 schedule result (decline stage > 3). Bit0 clear preview,
+/// bit1 fill preview, bit2 reject preview with notice, bit3 proceed,
+/// bit4 scheduled notice, bit5 safe-message notice.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ma2_plan_change_plan(
+    stage: i64,
+    mounted: bool,
+    agreed: bool,
+    committable: bool,
+    ok_true: bool,
+) -> i32 {
+    match stage {
+        0 => i32::from(mounted),
+        1 => {
+            if !mounted {
+                0
+            } else if committable {
+                2
+            } else {
+                4
+            }
+        }
+        2 => i32::from(agreed) * 8,
+        3 => {
+            if mounted {
+                if ok_true {
+                    16
+                } else {
+                    32
+                }
+            } else {
+                0
+            }
+        }
+        _ => -1,
+    }
+}
+
+#[cfg(test)]
+mod ma2_tests {
+    use super::*;
+
+    #[test]
+    fn ma2_truth_tables() {
+        for stage in -1..=3i64 {
+            for bits in 0..8u32 {
+                let b = |i: u32| bits & (1 << i) != 0;
+                let want_read = match stage {
+                    0 => i32::from(b(0) && b(1)),
+                    1 => i32::from(b(1)),
+                    _ => -1,
+                };
+                assert_eq!(ma2_preset_store_read_plan(stage, b(0), b(1)), want_read);
+                let want_save = match stage {
+                    0 => i32::from(b(0)),
+                    1 => 2,
+                    _ => -1,
+                };
+                assert_eq!(ma2_preset_store_save_plan(stage, b(0)), want_save);
+                let want_init = match stage {
+                    0 => (if b(0) { 0 } else { 1 }) | 2,
+                    1 => i32::from(b(1) && !b(0)),
+                    2 => i32::from(b(1)) * 2,
+                    _ => -1,
+                };
+                assert_eq!(ma2_init_plan(stage, b(0), b(1)), want_init);
+                let want_run = match stage {
+                    0 => i32::from(!b(0)),
+                    1 => i32::from(b(1)) * 2,
+                    2 => i32::from(b(1)) * 4,
+                    3 => i32::from(b(1)) * 8,
+                    _ => -1,
+                };
+                assert_eq!(ma2_run_plan(stage, b(0), b(1)), want_run);
+                let want_key = match stage {
+                    0 => i32::from(b(0)),
+                    1 => (if b(1) { 2 } else { 0 }) | 4,
+                    2 => i32::from(b(1)) * 8,
+                    _ => -1,
+                };
+                assert_eq!(ma2_key_mutation_plan(stage, b(0), b(1)), want_key);
+                let want_acct = match stage {
+                    0 => i32::from(b(0)),
+                    1 => 2,
+                    2 => i32::from(b(1)) * 4,
+                    _ => -1,
+                };
+                assert_eq!(ma2_account_disconnect_plan(stage, b(0), b(1)), want_acct);
+            }
+        }
+        assert_eq!(ma2_dispose_plan(true, 0), 30);
+        assert_eq!(ma2_dispose_plan(false, 3), 31);
+        assert_eq!(ma2_dispose_plan(false, -1), -1);
+        // Section boundary: 6 (billing) valid, 7 declines.
+        for section in -1..=8i64 {
+            for bits in 0..4u32 {
+                let b = |i: u32| bits & (1 << i) != 0;
+                let want = match section {
+                    0 | 1 | 2 | 4 | 5 => i32::from(b(0)),
+                    3 => 4,
+                    6 => {
+                        if b(1) {
+                            i32::from(b(0))
+                        } else {
+                            2
+                        }
+                    }
+                    _ => -1,
+                };
+                assert_eq!(ma2_load_section_plan(section, b(0), b(1)), want);
+            }
+        }
+        for bits in 0..4u32 {
+            let b = |i: u32| bits & (1 << i) != 0;
+            assert_eq!(
+                ma2_section_switch_plan(b(0), b(1)),
+                if b(0) { 0 } else { 1 | (i32::from(b(1)) * 2) }
+            );
+            assert_eq!(ma2_endpoint_select_plan(b(0)), 1 | (i32::from(b(0)) * 2));
+        }
+        for action in -1..=5i64 {
+            for stage in -1..=3i64 {
+                for bits in 0..4u32 {
+                    let b = |i: u32| bits & (1 << i) != 0;
+                    let want_ep = if !(0..=3).contains(&action) {
+                        -1
+                    } else {
+                        match stage {
+                            0 => match action {
+                                0 | 1 => 1,
+                                _ => i32::from(b(0)),
+                            },
+                            1 => match action {
+                                0 => i32::from(b(1)) * 2,
+                                1 => 4 | (if b(1) { 8 } else { 0 }) | 16,
+                                2 => i32::from(b(1)) * 8,
+                                _ => (if b(1) { 32 } else { 0 }) | 16,
+                            },
+                            2 => i32::from(b(1)) * 64,
+                            _ => -1,
+                        }
+                    };
+                    assert_eq!(
+                        ma2_endpoint_mutation_plan(action, stage, b(0), b(1)),
+                        want_ep
+                    );
+                    let want_preset = if !(0..=2).contains(&action) {
+                        -1
+                    } else {
+                        match stage {
+                            0 => i32::from(b(0)),
+                            1 => i32::from(b(1)) * 2,
+                            _ => -1,
+                        }
+                    };
+                    assert_eq!(
+                        ma2_preset_mutation_plan(action, stage, b(0), b(1)),
+                        want_preset
+                    );
+                    let want_bill = if !(0..=1).contains(&action) {
+                        -1
+                    } else {
+                        match stage {
+                            0 => i32::from(b(0)),
+                            1 => {
+                                if b(1) {
+                                    2
+                                } else {
+                                    0
+                                }
+                            }
+                            _ => -1,
+                        }
+                    };
+                    assert_eq!(
+                        ma2_billing_toggle_plan(action, stage, b(0), b(1), true),
+                        want_bill
+                    );
+                }
+            }
+            for bits in 0..4u32 {
+                let b = |i: u32| bits & (1 << i) != 0;
+                assert_eq!(
+                    ma2_delegation_save_plan(action, b(0)),
+                    if (0..=3).contains(&action) {
+                        i32::from(b(0))
+                    } else {
+                        -1
+                    }
+                );
+                let want_route = match action {
+                    0 => 1 | (i32::from(b(0)) * 2),
+                    1 => 1 | (i32::from(b(0)) * 4),
+                    2 => {
+                        if b(0) {
+                            1 | (i32::from(b(1)) * 8)
+                        } else {
+                            0
+                        }
+                    }
+                    _ => -1,
+                };
+                assert_eq!(ma2_route_edit_plan(action, b(0), b(1)), want_route);
+            }
+        }
+        assert_eq!(ma2_mixture_apply_plan(true, true, 2), 15);
+        assert_eq!(ma2_mixture_apply_plan(false, false, 0), 2);
+        assert_eq!(ma2_mixture_apply_plan(true, true, -1), -1);
+        for stage in -1..=2i64 {
+            for bits in 0..8u32 {
+                let b = |i: u32| bits & (1 << i) != 0;
+                let want = match stage {
+                    0 => i32::from(b(1)),
+                    1 => i32::from(b(2)) * 2,
+                    _ => -1,
+                };
+                assert_eq!(ma2_mixture_save_plan(stage, b(0), b(1), b(2)), want);
+            }
+        }
+        // Buy gate boundary: gate 2 valid, 3 declines at every stage.
+        for stage in -1..=4i64 {
+            for gate in -1..=3i64 {
+                for bits in 0..8u32 {
+                    let b = |i: u32| bits & (1 << i) != 0;
+                    let want = if !(0..=2).contains(&gate) {
+                        -1
+                    } else {
+                        match stage {
+                            0 => match gate {
+                                0 => 0,
+                                1 => 1 | (i32::from(b(0)) * 4),
+                                _ => 2 | (i32::from(b(0)) * 4),
+                            },
+                            1 => {
+                                if !b(0) {
+                                    0
+                                } else if b(1) {
+                                    8
+                                } else {
+                                    16
+                                }
+                            }
+                            2 => i32::from(b(0)) * 32,
+                            3 => {
+                                if b(2) {
+                                    i32::from(b(0)) * 256
+                                } else {
+                                    (i32::from(b(0)) * 64) | 128
+                                }
+                            }
+                            _ => -1,
+                        }
+                    };
+                    assert_eq!(ma2_buy_credits_plan(stage, gate, b(0), b(1), b(2)), want);
+                }
+            }
+        }
+        assert_eq!(ma2_watched_charge_plan(0), 3);
+        assert_eq!(ma2_watched_charge_plan(1), 4);
+        assert_eq!(ma2_watched_charge_plan(2), 9);
+        assert_eq!(ma2_watched_charge_plan(3), -1);
+        assert_eq!(ma2_watched_charge_plan(-1), -1);
+        for stage in -1..=4i64 {
+            for bits in 0..16u32 {
+                let b = |i: u32| bits & (1 << i) != 0;
+                let want = match stage {
+                    0 => i32::from(b(0)),
+                    1 => {
+                        if !b(0) {
+                            0
+                        } else if b(2) {
+                            2
+                        } else {
+                            4
+                        }
+                    }
+                    2 => i32::from(b(1)) * 8,
+                    3 => {
+                        if b(0) {
+                            if b(3) {
+                                16
+                            } else {
+                                32
+                            }
+                        } else {
+                            0
+                        }
+                    }
+                    _ => -1,
+                };
+                assert_eq!(ma2_plan_change_plan(stage, b(0), b(1), b(2), b(3)), want);
+            }
+        }
+    }
+}
