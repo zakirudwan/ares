@@ -157,6 +157,7 @@ import 'api/main_entry.dart';
 import 'api/main_model_route.dart';
 import 'api/main_page.dart';
 import 'api/managed_ssh.dart';
+import 'api/markdown_code_block.dart';
 import 'api/media.dart';
 import 'api/media_artifact_card.dart';
 import 'api/memory_fact.dart';

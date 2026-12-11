@@ -282,3 +282,4 @@ pub mod theme_palette_picker;
 pub mod text_size_settings_card;
 pub mod chat_density_settings_card;
 pub mod voice_live_controls;
+pub mod markdown_code_block;

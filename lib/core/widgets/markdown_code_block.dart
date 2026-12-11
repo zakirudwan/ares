@@ -8,6 +8,26 @@ import 'transcript_body.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 
+import '../../src/rust/api/markdown_code_block.dart' as rust_mcb;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _mcbInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteMcb();
+    return f();
+  }
+}
+
+bool _mcbInit = false;
+void _noteMcb() {
+  if (!_mcbInit) {
+    _mcbInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Splits raw markdown into text segments and fenced code blocks.
 ///
 /// Returns a list of [String] (regular markdown, rendered by MarkdownBody)
@@ -33,46 +53,92 @@ List<Object> splitMarkdownCodeBlocks(
   var cursor = 0;
 
   for (final match in regex.allMatches(content)) {
-    if (match.start > cursor) {
+    if (_mcbInt(
+          () =>
+              rust_mcb.mcbSegmentBeforeCode(start: match.start, cursor: cursor),
+          () => match.start > cursor ? 1 : 0,
+        ) ==
+        1) {
       result.add(content.substring(cursor, match.start));
     }
     result.add(
       MarkdownCodeBlock(
         code: match.group(2)!,
-        language: match.group(1)?.isEmpty ?? true ? null : match.group(1),
+        language:
+            _mcbInt(
+                  () => rust_mcb.mcbLanguagePresentCode(
+                    hasLanguage: match.group(1) != null,
+                    isEmpty: match.group(1)?.isEmpty ?? true,
+                  ),
+                  () => (match.group(1)?.isEmpty ?? true) ? 0 : 1,
+                ) ==
+                1
+            ? match.group(1)
+            : null,
         selectable: selectable,
       ),
     );
     cursor = match.end;
   }
 
-  if (cursor < content.length) {
-    final open = openTail ? _openFence(content, cursor) : null;
-    if (open == null) {
-      result.add(content.substring(cursor));
-    } else {
-      if (open.start > cursor) {
-        result.add(content.substring(cursor, open.start));
-      }
-      result.add(
-        MarkdownCodeBlock(
-          code: open.code,
-          language: open.language,
-          selectable: selectable,
-        ),
-      );
+  final open = cursor < content.length && openTail
+      ? _openFence(content, cursor)
+      : null;
+  final tail = _mcbInt(
+    () => rust_mcb.mcbTailCode(
+      cursor: cursor,
+      contentLength: content.length,
+      openTail: openTail,
+      hasOpen: open != null,
+    ),
+    () => cursor >= content.length ? 0 : (openTail && open != null ? 2 : 1),
+  );
+  if (tail == 1) {
+    result.add(content.substring(cursor));
+  } else if (tail == 2) {
+    if (_mcbInt(
+          () =>
+              rust_mcb.mcbSegmentBeforeCode(start: open!.start, cursor: cursor),
+          () => open!.start > cursor ? 1 : 0,
+        ) ==
+        1) {
+      result.add(content.substring(cursor, open!.start));
     }
+    result.add(
+      MarkdownCodeBlock(
+        code: open!.code,
+        language:
+            _mcbInt(
+                  () => rust_mcb.mcbLanguagePresentCode(
+                    hasLanguage: open.language != null,
+                    isEmpty: open.language?.isEmpty ?? true,
+                  ),
+                  () => (open.language?.isEmpty ?? true) ? 0 : 1,
+                ) ==
+                1
+            ? open.language
+            : null,
+        selectable: selectable,
+      ),
+    );
   }
   return result;
 }
 
 bool _fenceLanguageChar(int c) =>
-    (c >= 0x61 && c <= 0x7a) ||
-    (c >= 0x41 && c <= 0x5a) ||
-    (c >= 0x30 && c <= 0x39) ||
-    c == 0x5f ||
-    c == 0x2b ||
-    c == 0x2d;
+    _mcbInt(
+      () => rust_mcb.mcbFenceLanguageCharCode(codeUnit: c),
+      () =>
+          (c >= 0x61 && c <= 0x7a) ||
+              (c >= 0x41 && c <= 0x5a) ||
+              (c >= 0x30 && c <= 0x39) ||
+              c == 0x5f ||
+              c == 0x2b ||
+              c == 0x2d
+          ? 1
+          : 0,
+    ) ==
+    1;
 
 /// The last ``` in [content] after [from] when it opens a fence at a line
 /// start (up to three spaces) with a `[\w+-]*` language and no closer.
@@ -81,13 +147,29 @@ bool _fenceLanguageChar(int c) =>
   int from,
 ) {
   final at = content.lastIndexOf('```');
-  if (at < from) return null;
   var lineStart = at;
   while (lineStart > from && content.codeUnitAt(lineStart - 1) == 0x20) {
     lineStart--;
   }
-  if (at - lineStart > 3) return null;
-  if (lineStart > 0 && content.codeUnitAt(lineStart - 1) != 0x0a) return null;
+  if (_mcbInt(
+        () => rust_mcb.mcbOpenFenceHeadCode(
+          at: at,
+          from: from,
+          indentCount: at - lineStart,
+          lineStart: lineStart,
+          prevIsNewline:
+              lineStart > 0 && content.codeUnitAt(lineStart - 1) == 0x0a,
+        ),
+        () =>
+            at >= from &&
+                at - lineStart <= 3 &&
+                (lineStart == 0 || content.codeUnitAt(lineStart - 1) == 0x0a)
+            ? 1
+            : 0,
+      ) !=
+      1) {
+    return null;
+  }
   var i = at + 3;
   final languageStart = i;
   while (i < content.length && _fenceLanguageChar(content.codeUnitAt(i))) {
@@ -99,7 +181,16 @@ bool _fenceLanguageChar(int c) =>
     i++;
   }
   if (i < content.length && content.codeUnitAt(i) == 0x0d) i++;
-  if (i >= content.length || content.codeUnitAt(i) != 0x0a) return null;
+  if (_mcbInt(
+        () => rust_mcb.mcbOpenFenceNewlineCode(
+          atEnd: i >= content.length,
+          nextIsNewline: i < content.length && content.codeUnitAt(i) == 0x0a,
+        ),
+        () => i < content.length && content.codeUnitAt(i) == 0x0a ? 1 : 0,
+      ) !=
+      1) {
+    return null;
+  }
   return (
     start: lineStart,
     language: language.isEmpty ? null : language,
@@ -144,7 +235,16 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
 
   List<syntax.Node>? _parseCode() {
     final language = widget.language;
-    if (language == null || widget.code.length > 60000) return null;
+    if (_mcbInt(
+          () => rust_mcb.mcbParseCodeCode(
+            hasLanguage: language != null,
+            codeLength: widget.code.length,
+          ),
+          () => language != null && widget.code.length <= 60000 ? 1 : 0,
+        ) !=
+        1) {
+      return null;
+    }
     try {
       return syntax.highlight.parse(widget.code, language: language).nodes;
     } catch (_) {
@@ -156,8 +256,18 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
   @override
   void didUpdateWidget(covariant MarkdownCodeBlock oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.code != widget.code ||
-        oldWidget.language != widget.language) {
+    if (_mcbInt(
+          () => rust_mcb.mcbReparseCode(
+            codeChanged: oldWidget.code != widget.code,
+            languageChanged: oldWidget.language != widget.language,
+          ),
+          () =>
+              oldWidget.code != widget.code ||
+                  oldWidget.language != widget.language
+              ? 1
+              : 0,
+        ) ==
+        1) {
       _nodes = _parseCode();
     }
   }
@@ -212,7 +322,14 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
     final tokens = HermesTokens.of(context);
     final scheme = Theme.of(context).colorScheme;
     final span = TextSpan(
-      text: _nodes == null ? widget.code : null,
+      text:
+          _mcbInt(
+                () => rust_mcb.mcbSpanTextCode(hasNodes: _nodes != null),
+                () => _nodes != null ? 1 : 0,
+              ) ==
+              1
+          ? null
+          : widget.code,
       children: _nodes?.map((node) => _span(node, tokens, scheme)).toList(),
     );
     final style = terminalTypeface(
@@ -227,11 +344,17 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
     // surrounding prose in one selection; a SelectableText would be its own
     // island and a drag could not cross into it.
     final code = transcriptBody(
-      widget.selectable
+      _mcbInt(
+                () => rust_mcb.mcbSelectableCode(selectable: widget.selectable),
+                () => widget.selectable ? 1 : 0,
+              ) ==
+              1
           ? SelectableText.rich(span, style: style)
           : Text.rich(span, style: style),
     );
-    final body = _wrap
+    final body =
+        _mcbInt(() => rust_mcb.mcbBodyCode(wrap: _wrap), () => _wrap ? 1 : 0) ==
+            1
         ? code
         : SingleChildScrollView(scrollDirection: Axis.horizontal, child: code);
 
@@ -255,7 +378,15 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
               children: [
                 Expanded(
                   child: Text(
-                    widget.language ?? 'code',
+                    _mcbInt(
+                              () => rust_mcb.mcbLanguageLabelCode(
+                                hasLanguage: widget.language != null,
+                              ),
+                              () => widget.language != null ? 1 : 0,
+                            ) ==
+                            1
+                        ? widget.language!
+                        : 'code',
                     style: TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 12,
@@ -266,7 +397,11 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (_wrap)
+                if (_mcbInt(
+                      () => rust_mcb.mcbWrapToggleCode(wrap: _wrap),
+                      () => _wrap ? 1 : 0,
+                    ) ==
+                    1)
                   Tooltip(
                     message: context.l10n.scroll_horizontally,
                     child: IconButton(
@@ -294,7 +429,13 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
                 // narrow screens / large text. Classic's icon-only control
                 // stays a plain Row child, keeping its exact layout and
                 // gesture behaviour.
-                if (widget.showCopyLabel)
+                if (_mcbInt(
+                      () => rust_mcb.mcbCopyControlCode(
+                        showCopyLabel: widget.showCopyLabel,
+                      ),
+                      () => widget.showCopyLabel ? 1 : 0,
+                    ) ==
+                    1)
                   Flexible(
                     fit: FlexFit.loose,
                     child: Tooltip(
