@@ -146699,12 +146699,12 @@ fn wire__crate__api__profile_fleet__sp_normalize_code_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_has_profile = <bool>::sse_decode(&mut deserializer);
-            let api_trimmed_nonempty = <bool>::sse_decode(&mut deserializer);
+            let api_trimmed_empty = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::profile_fleet::sp_normalize_code(
                     api_has_profile,
-                    api_trimmed_nonempty,
+                    api_trimmed_empty,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -147119,15 +147119,15 @@ fn wire__crate__api__profile_fleet__sp_valid_code_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_is_empty = <bool>::sse_decode(&mut deserializer);
             let api_trim_differs = <bool>::sse_decode(&mut deserializer);
-            let api_has_slash = <bool>::sse_decode(&mut deserializer);
-            let api_has_bad_char = <bool>::sse_decode(&mut deserializer);
+            let api_has_separator = <bool>::sse_decode(&mut deserializer);
+            let api_has_ws_or_control = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::profile_fleet::sp_valid_code(
                     api_is_empty,
                     api_trim_differs,
-                    api_has_slash,
-                    api_has_bad_char,
+                    api_has_separator,
+                    api_has_ws_or_control,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())

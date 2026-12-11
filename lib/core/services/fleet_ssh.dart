@@ -258,9 +258,9 @@ class FleetSsh {
         : ((_pf(
                     () => rust_pf.fsIdentityCode(
                       isAbsolute: File(identity).isAbsolute,
-                      hasControlOrPercent: identity.contains(
-                        RegExp(r'[\x00-\x1f%]'),
-                      ),
+                      hasControlOrPercent:
+                          File(identity).isAbsolute &&
+                          identity.contains(RegExp(r'[\x00-\x1f%]')),
                     ),
                   ) ??
                   (File(identity).isAbsolute &&

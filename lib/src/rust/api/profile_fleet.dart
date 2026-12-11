@@ -7,27 +7,26 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// normalizeServerProfile: 1 keep Dart-trimmed profile, 0 null,
-/// -1 decline impossible flags (nonempty trim without a profile).
-int spNormalizeCode({
-  required bool hasProfile,
-  required bool trimmedNonempty,
-}) => RustLib.instance.api.crateApiProfileFleetSpNormalizeCode(
-  hasProfile: hasProfile,
-  trimmedNonempty: trimmedNonempty,
-);
+/// -1 decline impossible flags (trimmed-empty without a profile;
+/// trimmed_empty is guarded false when profile is null).
+int spNormalizeCode({required bool hasProfile, required bool trimmedEmpty}) =>
+    RustLib.instance.api.crateApiProfileFleetSpNormalizeCode(
+      hasProfile: hasProfile,
+      trimmedEmpty: trimmedEmpty,
+    );
 
 /// isValidServerProfileName: 1 valid, 0 invalid, -1 decline impossible
 /// flags. Dart computes empty/trim/slash/bad-char (Unicode exact).
 int spValidCode({
   required bool isEmpty,
   required bool trimDiffers,
-  required bool hasSlash,
-  required bool hasBadChar,
+  required bool hasSeparator,
+  required bool hasWsOrControl,
 }) => RustLib.instance.api.crateApiProfileFleetSpValidCode(
   isEmpty: isEmpty,
   trimDiffers: trimDiffers,
-  hasSlash: hasSlash,
-  hasBadChar: hasBadChar,
+  hasSeparator: hasSeparator,
+  hasWsOrControl: hasWsOrControl,
 );
 
 /// supportsServerProfileSwitching.
@@ -124,7 +123,8 @@ int fsSupportedCode({
 );
 
 /// Identity path shape: 1 ok, 0 absoluteIdentityRequired. Dart keeps
-/// the path; `has_control_or_percent` is its regex scan.
+/// the path; `has_control_or_percent` is its regex scan, guarded
+/// behind is_absolute. DEL 0x7f is allowed here, unlike profile names.
 int fsIdentityCode({
   required bool isAbsolute,
   required bool hasControlOrPercent,

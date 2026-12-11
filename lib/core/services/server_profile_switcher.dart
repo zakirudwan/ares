@@ -29,7 +29,7 @@ String? normalizeServerProfile(String? profile) {
   final code = _pf(
     () => rust_pf.spNormalizeCode(
       hasProfile: profile != null,
-      trimmedNonempty: trimmed != null && trimmed.isNotEmpty,
+      trimmedEmpty: trimmed != null && trimmed.isEmpty,
     ),
   );
   if (code != null && code >= 0 && code <= 1) {
@@ -44,9 +44,17 @@ bool isValidServerProfileName(String name) {
   final code = _pf(
     () => rust_pf.spValidCode(
       isEmpty: name.isEmpty,
-      trimDiffers: name.trim() != name,
-      hasSlash: name.contains('/') || name.contains('\\'),
-      hasBadChar: RegExp(r'[\s\x00-\x1f\x7f]').hasMatch(name),
+      trimDiffers: name.isNotEmpty && name.trim() != name,
+      hasSeparator:
+          name.isNotEmpty &&
+          name.trim() == name &&
+          (name.contains('/') || name.contains('\\')),
+      hasWsOrControl:
+          name.isNotEmpty &&
+          name.trim() == name &&
+          !name.contains('/') &&
+          !name.contains('\\') &&
+          RegExp(r'[\s\x00-\x1f\x7f]').hasMatch(name),
     ),
   );
   if (code != null && code >= 0 && code <= 1) return code == 1;

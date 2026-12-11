@@ -8,13 +8,14 @@
 // ---- Server profile switcher ----
 
 /// normalizeServerProfile: 1 keep Dart-trimmed profile, 0 null,
-/// -1 decline impossible flags (nonempty trim without a profile).
+/// -1 decline impossible flags (trimmed-empty without a profile;
+/// trimmed_empty is guarded false when profile is null).
 #[flutter_rust_bridge::frb(sync)]
-pub fn sp_normalize_code(has_profile: bool, trimmed_nonempty: bool) -> i32 {
-    if !has_profile && trimmed_nonempty {
+pub fn sp_normalize_code(has_profile: bool, trimmed_empty: bool) -> i32 {
+    if !has_profile && trimmed_empty {
         return -1;
     }
-    i32::from(has_profile && trimmed_nonempty)
+    i32::from(has_profile && !trimmed_empty)
 }
 
 /// isValidServerProfileName: 1 valid, 0 invalid, -1 decline impossible
@@ -23,15 +24,18 @@ pub fn sp_normalize_code(has_profile: bool, trimmed_nonempty: bool) -> i32 {
 pub fn sp_valid_code(
     is_empty: bool,
     trim_differs: bool,
-    has_slash: bool,
-    has_bad_char: bool,
+    has_separator: bool,
+    has_ws_or_control: bool,
 ) -> i32 {
-    if (is_empty && (trim_differs || has_slash || has_bad_char))
-        || (trim_differs && !has_bad_char)
+    // Flags are guarded in Dart short-circuit order; a later flag true
+    // behind a closed guard is impossible.
+    if (trim_differs && is_empty)
+        || (has_separator && (is_empty || trim_differs))
+        || (has_ws_or_control && (is_empty || trim_differs || has_separator))
     {
         return -1;
     }
-    i32::from(!is_empty && !trim_differs && !has_slash && !has_bad_char)
+    i32::from(!is_empty && !trim_differs && !has_separator && !has_ws_or_control)
 }
 
 /// supportsServerProfileSwitching.
@@ -164,9 +168,13 @@ pub fn fs_supported_code(is_macos: bool, is_linux: bool, is_windows: bool) -> i3
 
 
 /// Identity path shape: 1 ok, 0 absoluteIdentityRequired. Dart keeps
-/// the path; `has_control_or_percent` is its regex scan.
+/// the path; `has_control_or_percent` is its regex scan, guarded
+/// behind is_absolute. DEL 0x7f is allowed here, unlike profile names.
 #[flutter_rust_bridge::frb(sync)]
 pub fn fs_identity_code(is_absolute: bool, has_control_or_percent: bool) -> i32 {
+    if has_control_or_percent && !is_absolute {
+        return -1;
+    }
     i32::from(is_absolute && !has_control_or_percent)
 }
 
@@ -264,15 +272,16 @@ mod tests {
     #[test]
     fn profile_decisions() {
         assert_eq!(sp_normalize_code(false, false), 0);
-        assert_eq!(sp_normalize_code(true, true), 1);
-        assert_eq!(sp_normalize_code(true, false), 0);
+        assert_eq!(sp_normalize_code(true, false), 1);
+        assert_eq!(sp_normalize_code(true, true), 0);
         assert_eq!(sp_normalize_code(false, true), -1);
         assert_eq!(sp_valid_code(false, false, false, false), 1);
         assert_eq!(sp_valid_code(false, false, true, false), 0);
-        assert_eq!(sp_valid_code(false, true, false, true), 0);
+        assert_eq!(sp_valid_code(false, true, false, false), 0);
         assert_eq!(sp_valid_code(true, false, false, false), 0);
-        assert_eq!(sp_valid_code(true, true, false, true), -1);
-        assert_eq!(sp_valid_code(false, true, false, false), -1);
+        assert_eq!(sp_valid_code(true, true, false, false), -1);
+        assert_eq!(sp_valid_code(false, true, true, false), -1);
+        assert_eq!(sp_valid_code(false, false, true, true), -1);
         assert_eq!(sp_supports_code(true, false), 1);
         assert_eq!(sp_supports_code(true, true), 0);
         assert_eq!(sp_status_code(404), 0);
@@ -309,6 +318,7 @@ mod tests {
         assert_eq!(fs_identity_code(true, false), 1);
         assert_eq!(fs_identity_code(true, true), 0);
         assert_eq!(fs_identity_code(false, false), 0);
+        assert_eq!(fs_identity_code(false, true), -1);
         assert_eq!(fs_start_gate_code(true, true, false, false, false), 3);
         assert_eq!(fs_start_gate_code(false, true, false, false, false), 0);
         assert_eq!(fs_port_code(65535), 1);

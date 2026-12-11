@@ -20617,7 +20617,7 @@ abstract class RustLibApi extends BaseApi {
 
   int crateApiProfileFleetSpNormalizeCode({
     required bool hasProfile,
-    required bool trimmedNonempty,
+    required bool trimmedEmpty,
   });
 
   PlatformInt64 crateApiSettingsPageSpProfileRowCode({
@@ -20683,8 +20683,8 @@ abstract class RustLibApi extends BaseApi {
   int crateApiProfileFleetSpValidCode({
     required bool isEmpty,
     required bool trimDiffers,
-    required bool hasSlash,
-    required bool hasBadChar,
+    required bool hasSeparator,
+    required bool hasWsOrControl,
   });
 
   bool crateApiSettingsPageSpWheelDefault({
@@ -170921,14 +170921,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   int crateApiProfileFleetSpNormalizeCode({
     required bool hasProfile,
-    required bool trimmedNonempty,
+    required bool trimmedEmpty,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(hasProfile, serializer);
-          sse_encode_bool(trimmedNonempty, serializer);
+          sse_encode_bool(trimmedEmpty, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -170940,7 +170940,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiProfileFleetSpNormalizeCodeConstMeta,
-        argValues: [hasProfile, trimmedNonempty],
+        argValues: [hasProfile, trimmedEmpty],
         apiImpl: this,
       ),
     );
@@ -170949,7 +170949,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiProfileFleetSpNormalizeCodeConstMeta =>
       const TaskConstMeta(
         debugName: "sp_normalize_code",
-        argNames: ["hasProfile", "trimmedNonempty"],
+        argNames: ["hasProfile", "trimmedEmpty"],
       );
 
   @override
@@ -171358,8 +171358,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int crateApiProfileFleetSpValidCode({
     required bool isEmpty,
     required bool trimDiffers,
-    required bool hasSlash,
-    required bool hasBadChar,
+    required bool hasSeparator,
+    required bool hasWsOrControl,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -171367,8 +171367,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(isEmpty, serializer);
           sse_encode_bool(trimDiffers, serializer);
-          sse_encode_bool(hasSlash, serializer);
-          sse_encode_bool(hasBadChar, serializer);
+          sse_encode_bool(hasSeparator, serializer);
+          sse_encode_bool(hasWsOrControl, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -171380,7 +171380,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiProfileFleetSpValidCodeConstMeta,
-        argValues: [isEmpty, trimDiffers, hasSlash, hasBadChar],
+        argValues: [isEmpty, trimDiffers, hasSeparator, hasWsOrControl],
         apiImpl: this,
       ),
     );
@@ -171389,7 +171389,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiProfileFleetSpValidCodeConstMeta =>
       const TaskConstMeta(
         debugName: "sp_valid_code",
-        argNames: ["isEmpty", "trimDiffers", "hasSlash", "hasBadChar"],
+        argNames: ["isEmpty", "trimDiffers", "hasSeparator", "hasWsOrControl"],
       );
 
   @override
