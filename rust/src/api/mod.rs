@@ -40,6 +40,7 @@ pub mod cert_model;
 pub mod cert_terminal;
 pub mod certificate_picker;
 pub mod changed_files;
+pub mod chat_activity_bar;
 pub mod chat_context_header;
 pub mod chat_controller;
 pub mod chat_kanban;

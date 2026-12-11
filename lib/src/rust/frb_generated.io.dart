@@ -47,6 +47,7 @@ import 'api/cert_model.dart';
 import 'api/cert_terminal.dart';
 import 'api/certificate_picker.dart';
 import 'api/changed_files.dart';
+import 'api/chat_activity_bar.dart';
 import 'api/chat_context_header.dart';
 import 'api/chat_controller.dart';
 import 'api/chat_density_settings_card.dart';
