@@ -28070,10 +28070,12 @@ fn wire__crate__api__connection_manager__cm_blank_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_is_empty = <bool>::sse_decode(&mut deserializer);
             let api_trimmed_empty = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::connection_manager::cm_blank_code(
+                    api_is_empty,
                     api_trimmed_empty,
                 ))?;
                 std::result::Result::Ok(output_ok)
@@ -29469,12 +29471,14 @@ fn wire__crate__api__connection_manager__cm_local_label_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_trimmed_empty = <bool>::sse_decode(&mut deserializer);
+            let api_label_is_empty = <bool>::sse_decode(&mut deserializer);
+            let api_label_trimmed_empty = <bool>::sse_decode(&mut deserializer);
             let api_has_existing = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::connection_manager::cm_local_label_code(
-                    api_trimmed_empty,
+                    api_label_is_empty,
+                    api_label_trimmed_empty,
                     api_has_existing,
                 ))?;
                 std::result::Result::Ok(output_ok)

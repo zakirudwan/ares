@@ -202,11 +202,15 @@ int cmLocalPortInvalidCode({required int port}) => RustLib.instance.api
 
 /// Local device label route: 0 supplied label, 1 existing label,
 /// 2 default label. Dart computes trim and sends flags only.
-int cmLocalLabelCode({required bool trimmedEmpty, required bool hasExisting}) =>
-    RustLib.instance.api.crateApiConnectionManagerCmLocalLabelCode(
-      trimmedEmpty: trimmedEmpty,
-      hasExisting: hasExisting,
-    );
+int cmLocalLabelCode({
+  required bool labelIsEmpty,
+  required bool labelTrimmedEmpty,
+  required bool hasExisting,
+}) => RustLib.instance.api.crateApiConnectionManagerCmLocalLabelCode(
+  labelIsEmpty: labelIsEmpty,
+  labelTrimmedEmpty: labelTrimmedEmpty,
+  hasExisting: hasExisting,
+);
 
 /// Tailnet origin change: 1 throw (disable tailnet first).
 int cmTailnetOriginChangeCode({
@@ -389,8 +393,11 @@ int cmRenameSavedInvalidCode({
 
 /// Blank non-secret value: 1 blank after trim. Dart computes trim
 /// and sends the flag only; the value itself never crosses.
-int cmBlankCode({required bool trimmedEmpty}) => RustLib.instance.api
-    .crateApiConnectionManagerCmBlankCode(trimmedEmpty: trimmedEmpty);
+int cmBlankCode({required bool isEmpty, required bool trimmedEmpty}) =>
+    RustLib.instance.api.crateApiConnectionManagerCmBlankCode(
+      isEmpty: isEmpty,
+      trimmedEmpty: trimmedEmpty,
+    );
 
 /// Archive unpin in same request: 1 include pinned false.
 int cmArchiveUnpinCode({required bool archived, required bool clearPin}) =>

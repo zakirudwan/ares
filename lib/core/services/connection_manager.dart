@@ -1102,22 +1102,25 @@ class ConnectionManager {
         (c) => c.isLocalDevice || c.id == localDeviceConnectionId,
       );
       final existing = existingIndex >= 0 ? current[existingIndex] : null;
+      final labelTrimmed = label.trim();
       final localLabelCode = _cm(
         () => rust_cm.cmLocalLabelCode(
-          trimmedEmpty: label.trim().isEmpty,
+          labelIsEmpty: label.isEmpty,
+          labelTrimmedEmpty: labelTrimmed.isEmpty,
           hasExisting: existing != null,
         ),
       );
       final cleanLabel = switch ((localLabelCode == null ||
               localLabelCode < 0 ||
-              localLabelCode > 2)
-          ? (label.trim().isNotEmpty
+              localLabelCode > 2 ||
+              (localLabelCode == 1 && existing == null))
+          ? (labelTrimmed.isNotEmpty
                 ? 0
                 : existing != null
                 ? 1
                 : 2)
           : localLabelCode) {
-        0 => label.trim(),
+        0 => labelTrimmed,
         1 => existing!.label,
         _ => 'This device (Local Hermes)',
       };
@@ -2428,7 +2431,10 @@ class ApiClient {
   }) async {
     final trimmed = title.trim();
     final titleBlankCode = _cm(
-      () => rust_cm.cmBlankCode(trimmedEmpty: trimmed.isEmpty),
+      () => rust_cm.cmBlankCode(
+        isEmpty: title.isEmpty,
+        trimmedEmpty: trimmed.isEmpty,
+      ),
     );
     if ((titleBlankCode == null || titleBlankCode < 0 || titleBlankCode > 1)
         ? trimmed.isEmpty
@@ -2494,13 +2500,17 @@ class ApiClient {
     required bool archived,
     bool clearPin = false,
   }) async {
+    final sessionIdTrimmedEmpty = sessionId.trim().isEmpty;
     final archiveBlankCode = _cm(
-      () => rust_cm.cmBlankCode(trimmedEmpty: sessionId.trim().isEmpty),
+      () => rust_cm.cmBlankCode(
+        isEmpty: sessionId.isEmpty,
+        trimmedEmpty: sessionIdTrimmedEmpty,
+      ),
     );
     if ((archiveBlankCode == null ||
             archiveBlankCode < 0 ||
             archiveBlankCode > 1)
-        ? sessionId.trim().isEmpty
+        ? sessionIdTrimmedEmpty
         : archiveBlankCode == 1) {
       throw ArgumentError.value(sessionId, 'sessionId', 'must not be blank');
     }
@@ -2596,11 +2606,15 @@ class ApiClient {
     required String sessionId,
     required bool pinned,
   }) async {
+    final sessionIdTrimmedEmpty = sessionId.trim().isEmpty;
     final pinBlankCode = _cm(
-      () => rust_cm.cmBlankCode(trimmedEmpty: sessionId.trim().isEmpty),
+      () => rust_cm.cmBlankCode(
+        isEmpty: sessionId.isEmpty,
+        trimmedEmpty: sessionIdTrimmedEmpty,
+      ),
     );
     if ((pinBlankCode == null || pinBlankCode < 0 || pinBlankCode > 1)
-        ? sessionId.trim().isEmpty
+        ? sessionIdTrimmedEmpty
         : pinBlankCode == 1) {
       throw ArgumentError.value(sessionId, 'sessionId', 'must not be blank');
     }

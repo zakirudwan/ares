@@ -229,8 +229,14 @@ pub fn cm_local_port_invalid_code(port: i32) -> i32 {
 /// Local device label route: 0 supplied label, 1 existing label,
 /// 2 default label. Dart computes trim and sends flags only.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_local_label_code(trimmed_empty: bool, has_existing: bool) -> i32 {
-    if !trimmed_empty {
+pub fn cm_local_label_code(
+    label_is_empty: bool,
+    label_trimmed_empty: bool,
+    has_existing: bool,
+) -> i32 {
+    if label_is_empty && !label_trimmed_empty {
+        -1
+    } else if !label_trimmed_empty {
         0
     } else if has_existing {
         1
@@ -429,8 +435,12 @@ pub fn cm_rename_saved_invalid_code(
 /// Blank non-secret value: 1 blank after trim. Dart computes trim
 /// and sends the flag only; the value itself never crosses.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_blank_code(trimmed_empty: bool) -> i32 {
-    b(trimmed_empty)
+pub fn cm_blank_code(is_empty: bool, trimmed_empty: bool) -> i32 {
+    if is_empty && !trimmed_empty {
+        -1
+    } else {
+        b(trimmed_empty)
+    }
 }
 
 /// Archive unpin in same request: 1 include pinned false.
@@ -1184,13 +1194,19 @@ mod tests {
         assert_eq!(cm_tailnet_enable_code(true, false, false), 2);
         assert_eq!(cm_resolved_token_route_code(true, false, false, true), 2);
         assert_eq!(cm_resolved_token_route_code(false, true, false, true), 1);
-        assert_eq!(cm_local_label_code(true, true), 1);
-        assert_eq!(cm_local_label_code(false, true), 0);
-        assert_eq!(cm_local_label_code(true, false), 2);
-        assert_eq!(cm_local_label_code(false, false), 0);
+        assert_eq!(cm_local_label_code(true, true, true), 1);
+        assert_eq!(cm_local_label_code(false, false, true), 0);
+        assert_eq!(cm_local_label_code(false, true, true), 1);
+        assert_eq!(cm_local_label_code(true, true, false), 2);
+        assert_eq!(cm_local_label_code(false, true, false), 2);
+        assert_eq!(cm_local_label_code(false, false, false), 0);
+        assert_eq!(cm_local_label_code(true, false, true), -1);
+        assert_eq!(cm_local_label_code(true, false, false), -1);
         assert_eq!(cm_reset_row_code(true, true, true, true), 3);
-        assert_eq!(cm_blank_code(true), 1);
-        assert_eq!(cm_blank_code(false), 0);
+        assert_eq!(cm_blank_code(true, true), 1);
+        assert_eq!(cm_blank_code(false, true), 1);
+        assert_eq!(cm_blank_code(false, false), 0);
+        assert_eq!(cm_blank_code(true, false), -1);
     }
 
     #[test]
