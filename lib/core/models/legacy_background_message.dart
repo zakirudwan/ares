@@ -1,7 +1,36 @@
 import '../../src/rust/api/legacy.dart' as rust_legacy;
+import '../../src/rust/api/legacy_background.dart' as rust_lbm;
 import '../../src/rust/frb_generated.dart' show RustLib;
 
 bool _rustLegacyInitStarted = false;
+
+bool _lbmNativeFailed = false;
+void _lbmNoteFailure(Object error) {
+  if (_lbmNativeFailed) return;
+  _lbmNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _lbmNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _lbmNativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _lbmPlan(Object Function() call, int Function() fallback, int max) {
+  if (_lbmNativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _lbmNoteFailure(e);
+    return fallback();
+  }
+}
 
 /// Rust classification bitmask (1 = task, 2 = process) for longer
 /// bodies, or null when the native library is unavailable and the
@@ -31,13 +60,56 @@ abstract final class LegacyBackgroundMessage {
 
   static bool _isTaskDart(String body) {
     final text = body.replaceAll('\r\n', '\n');
-    return _fixedTasks.contains(text) ||
-        _isModelSwitch(text) ||
-        _isPersonalitySwitch(text) ||
-        _isMcpReload(text) ||
-        _isDeliveryMirror(text) ||
-        _isDelegationResult(text) ||
+    final fixedContains = _fixedTasks.contains(text);
+    final modelSwitch = !fixedContains && _isModelSwitch(text);
+    final personality =
+        !fixedContains && !modelSwitch && _isPersonalitySwitch(text);
+    final mcp =
+        !fixedContains && !modelSwitch && !personality && _isMcpReload(text);
+    final delivery =
+        !fixedContains &&
+        !modelSwitch &&
+        !personality &&
+        !mcp &&
+        _isDeliveryMirror(text);
+    final delegation =
+        !fixedContains &&
+        !modelSwitch &&
+        !personality &&
+        !mcp &&
+        !delivery &&
+        _isDelegationResult(text);
+    final templateAny =
+        !fixedContains &&
+        !modelSwitch &&
+        !personality &&
+        !mcp &&
+        !delivery &&
+        !delegation &&
         _taskTemplates.any((template) => template.matches(text));
+    final plan = _lbmPlan(
+      () => rust_lbm.lbmTaskRoute(
+        fixedContains: fixedContains,
+        modelSwitch: modelSwitch,
+        personality: personality,
+        mcp: mcp,
+        delivery: delivery,
+        delegation: delegation,
+        templateAny: templateAny,
+      ),
+      () =>
+          fixedContains ||
+              modelSwitch ||
+              personality ||
+              mcp ||
+              delivery ||
+              delegation ||
+              templateAny
+          ? 1
+          : 0,
+      1,
+    );
+    return plan == 1;
   }
 
   static bool isProcess(String body) {
@@ -48,36 +120,66 @@ abstract final class LegacyBackgroundMessage {
 
   static bool _isProcessDart(String body) {
     final text = body.replaceAll('\r\n', '\n');
-    if (!_singleBracketFrame(text)) return false;
-    if (_processNotices.any((template) => template.matches(text))) return true;
-    final newline = text.indexOf('\n');
-    if (newline < 0) return false;
-    final header = text.substring(0, newline);
-    String outputLabel;
-    if (_isProcessCompletionHeader(header)) {
-      outputLabel = '\nOutput:\n';
-    } else if (_isWatchHeader(header)) {
-      outputLabel = '\nMatched output:\n';
-    } else if (_isProcessHeartbeatHeader(header)) {
-      outputLabel = '\nOutput since last heartbeat:\n';
-    } else {
-      return false;
+    final singleFrame = _singleBracketFrame(text);
+    final noticeAny =
+        singleFrame &&
+        _processNotices.any((template) => template.matches(text));
+    final newline = singleFrame && !noticeAny ? text.indexOf('\n') : -1;
+    final hasNewline = singleFrame && !noticeAny && newline >= 0;
+    final header = hasNewline ? text.substring(0, newline) : '';
+    var headerCode = 0;
+    var outputLabel = '';
+    if (hasNewline) {
+      if (_isProcessCompletionHeader(header)) {
+        headerCode = 1;
+        outputLabel = '\nOutput:\n';
+      } else if (_isWatchHeader(header)) {
+        headerCode = 2;
+        outputLabel = '\nMatched output:\n';
+      } else if (_isProcessHeartbeatHeader(header)) {
+        headerCode = 3;
+        outputLabel = '\nOutput since last heartbeat:\n';
+      }
     }
     var command = newline + 1;
-    if (!text.startsWith('Command: ', command)) {
+    final commandDirect =
+        headerCode != 0 && text.startsWith('Command: ', command);
+    var attributionOk = false;
+    var boundaryFound = false;
+    if (headerCode != 0 && !commandDirect) {
       final attribution = text.substring(command);
-      if (!attribution.startsWith('Started by subagent sa-') &&
-          !attribution.startsWith(
+      attributionOk =
+          attribution.startsWith('Started by subagent sa-') ||
+          attribution.startsWith(
             'Handed off to you by a subagent before it finished. Purpose: ',
-          )) {
-        return false;
+          );
+      if (attributionOk) {
+        final boundary = text.indexOf('\nCommand: ', command);
+        boundaryFound = boundary >= 0;
+        if (boundaryFound) command = boundary + 1;
       }
-      final boundary = text.indexOf('\nCommand: ', command);
-      if (boundary < 0) return false;
-      command = boundary + 1;
     }
-    final output = text.indexOf(outputLabel, command + 'Command: '.length);
-    return output > command + 'Command: '.length;
+    final output = (commandDirect || boundaryFound)
+        ? text.indexOf(outputLabel, command + 'Command: '.length)
+        : -1;
+    final outputAfter =
+        (commandDirect || boundaryFound) &&
+        output > command + 'Command: '.length;
+    final plan = _lbmPlan(
+      () => rust_lbm.lbmProcessRoute(
+        singleFrame: singleFrame,
+        noticeAny: noticeAny,
+        hasNewline: hasNewline,
+        headerCode: headerCode,
+        commandDirect: commandDirect,
+        attributionOk: attributionOk,
+        boundaryFound: boundaryFound,
+        outputAfter: outputAfter,
+      ),
+      () => noticeAny || outputAfter ? 1 : 0,
+      1,
+    );
+    return plan == 1;
   }
 
   // Stop at the FIRST complete outer frame. A later human message/Android
@@ -147,92 +249,183 @@ abstract final class LegacyBackgroundMessage {
     const prefix = '[IMPORTANT: MCP servers have been reloaded. ';
     const suffix =
         '. The tool list for this conversation has been updated accordingly.]';
-    if (!_TextEnvelope(prefix, suffix).matches(text) ||
-        !_singleBracketFrame(text)) {
-      return false;
-    }
-    final body = text.substring(prefix.length, text.length - suffix.length);
-    if (body.contains('\n')) return false;
-    final boundary = body.lastIndexOf('. ');
-    final value = boundary < 0 ? body : body.substring(boundary + 2);
-    if (value == 'No MCP tools available') return true;
+    final envelope = _TextEnvelope(prefix, suffix).matches(text);
+    final singleFrame = envelope && _singleBracketFrame(text);
+    final body = singleFrame
+        ? text.substring(prefix.length, text.length - suffix.length)
+        : '';
+    final bodySingleLine = singleFrame && !body.contains('\n');
+    final boundary = bodySingleLine ? body.lastIndexOf('. ') : -1;
+    final value = bodySingleLine
+        ? (boundary < 0 ? body : body.substring(boundary + 2))
+        : '';
+    final valueNoTools = bodySingleLine && value == 'No MCP tools available';
     const tools = ' MCP tool(s) now available';
-    return value.endsWith(tools) &&
+    final valueToolsDigits =
+        bodySingleLine &&
+        !valueNoTools &&
+        value.endsWith(tools) &&
         _digits(value.substring(0, value.length - tools.length));
+    final plan = _lbmPlan(
+      () => rust_lbm.lbmMcp(
+        envelope: envelope,
+        singleFrame: singleFrame,
+        bodySingleLine: bodySingleLine,
+        valueNoTools: valueNoTools,
+        valueToolsDigits: valueToolsDigits,
+      ),
+      () => valueNoTools || valueToolsDigits ? 1 : 0,
+      1,
+    );
+    return plan == 1;
   }
 
   static bool _isDeliveryMirror(String text) {
     for (final prefix in ['[Cron delivery: ', '[Webhook delivery: ']) {
       if (!text.startsWith(prefix)) continue;
       final boundary = text.indexOf(']\n', prefix.length);
-      if (boundary <= prefix.length || boundary + 2 >= text.length) {
-        return false;
-      }
-      final name = text.substring(prefix.length, boundary);
-      return !name.contains('\n') && !name.contains('[') && !name.contains(']');
+      final boundaryValid =
+          boundary > prefix.length && boundary + 2 < text.length;
+      final name = boundaryValid ? text.substring(prefix.length, boundary) : '';
+      final nameClean =
+          boundaryValid &&
+          !name.contains('\n') &&
+          !name.contains('[') &&
+          !name.contains(']');
+      final plan = _lbmPlan(
+        () => rust_lbm.lbmDelivery(
+          prefixFound: true,
+          boundaryValid: boundaryValid,
+          nameClean: nameClean,
+        ),
+        () => nameClean ? 1 : 0,
+        1,
+      );
+      return plan == 1;
     }
-    return false;
+    final plan = _lbmPlan(
+      () => rust_lbm.lbmDelivery(
+        prefixFound: false,
+        boundaryValid: false,
+        nameClean: false,
+      ),
+      () => 0,
+      1,
+    );
+    return plan == 1;
   }
 
   static bool _isProcessCompletionHeader(String header) {
     const prefix = '[IMPORTANT: Background process ';
-    if (!header.startsWith(prefix) || !header.endsWith(').')) return false;
-    final idEnd = header.indexOf(' ', prefix.length);
-    if (idEnd <= prefix.length) return false;
-    final exit = header.lastIndexOf(' (exit code ');
-    if (exit <= idEnd + 1) return false;
-    final status = header.substring(idEnd + 1, exit);
-    if (!const {
+    final prefixSuffixOk = header.startsWith(prefix) && header.endsWith(').');
+    final idEnd = prefixSuffixOk ? header.indexOf(' ', prefix.length) : -1;
+    final idValid = prefixSuffixOk && idEnd > prefix.length;
+    final exit = idValid ? header.lastIndexOf(' (exit code ') : -1;
+    final exitValid = idValid && exit > idEnd + 1;
+    final status = exitValid ? header.substring(idEnd + 1, exit) : '';
+    final statusKnown =
+        exitValid &&
+        const {
           'completed normally',
           'exited',
           'marked lost because the process backend disappeared',
           'failed to start',
-        }.contains(status) &&
-        !(status.startsWith('terminated by ') &&
-            status.length > 'terminated by '.length)) {
-      return false;
-    }
-    var code = header.substring(
-      exit + ' (exit code '.length,
-      header.length - 2,
-    );
-    if (code.endsWith(', SIGTERM')) {
+        }.contains(status);
+    final terminatedNonempty =
+        exitValid &&
+        !statusKnown &&
+        status.startsWith('terminated by ') &&
+        status.length > 'terminated by '.length;
+    final statusOk = statusKnown || terminatedNonempty;
+    var code = statusOk
+        ? header.substring(exit + ' (exit code '.length, header.length - 2)
+        : '';
+    if (statusOk && code.endsWith(', SIGTERM')) {
       code = code.substring(0, code.length - ', SIGTERM'.length);
     }
-    return code == '?' ||
+    final codeQuestion = statusOk && code == '?';
+    final codeDigits =
+        statusOk &&
+        !codeQuestion &&
         _digits(code.startsWith('-') ? code.substring(1) : code);
+    final plan = _lbmPlan(
+      () => rust_lbm.lbmCompletionHeader(
+        prefixSuffixOk: prefixSuffixOk,
+        idValid: idValid,
+        exitValid: exitValid,
+        statusKnown: statusKnown,
+        terminatedNonempty: terminatedNonempty,
+        codeQuestion: codeQuestion,
+        codeDigits: codeDigits,
+      ),
+      () => codeQuestion || codeDigits ? 1 : 0,
+      1,
+    );
+    return plan == 1;
   }
 
   static bool _isWatchHeader(String header) {
     const prefix = '[IMPORTANT: Background process ';
-    if (!header.startsWith(prefix) || !header.endsWith('".')) return false;
-    final idEnd = header.indexOf(' ', prefix.length);
-    return idEnd > prefix.length &&
-        header.startsWith(' matched watch pattern "', idEnd) &&
+    final prefixSuffixOk = header.startsWith(prefix) && header.endsWith('".');
+    final idEnd = prefixSuffixOk ? header.indexOf(' ', prefix.length) : -1;
+    final idValid = prefixSuffixOk && idEnd > prefix.length;
+    final patternAtId =
+        idValid && header.startsWith(' matched watch pattern "', idEnd);
+    final lengthOk =
+        patternAtId &&
         header.length > idEnd + ' matched watch pattern "'.length + 2;
+    final plan = _lbmPlan(
+      () => rust_lbm.lbmWatchHeader(
+        prefixSuffixOk: prefixSuffixOk,
+        idValid: idValid,
+        patternAtId: patternAtId,
+        lengthOk: lengthOk,
+      ),
+      () => lengthOk ? 1 : 0,
+      1,
+    );
+    return plan == 1;
   }
 
   static bool _isProcessHeartbeatHeader(String header) {
     const prefix = '[Background process ';
     const suffix =
         's when there is new output; you will also be told when it exits).';
-    if (!header.startsWith(prefix) || !header.endsWith(suffix)) return false;
-    final idEnd = header.indexOf(' ', prefix.length);
-    if (idEnd <= prefix.length || !header.startsWith(' heartbeat #', idEnd)) {
-      return false;
-    }
+    final prefixSuffixOk = header.startsWith(prefix) && header.endsWith(suffix);
+    final idEnd = prefixSuffixOk ? header.indexOf(' ', prefix.length) : -1;
+    final idValid = prefixSuffixOk && idEnd > prefix.length;
+    final heartbeatAtId = idValid && header.startsWith(' heartbeat #', idEnd);
     final sequenceStart = idEnd + ' heartbeat #'.length;
-    final age = header.indexOf(' — still running after ', sequenceStart);
-    final interval = header.lastIndexOf(' (next in ');
-    return age > sequenceStart &&
-        _digits(header.substring(sequenceStart, age)) &&
-        interval > age + ' — still running after '.length &&
+    final age = heartbeatAtId
+        ? header.indexOf(' — still running after ', sequenceStart)
+        : -1;
+    final ageValid = heartbeatAtId && age > sequenceStart;
+    final seqDigits = ageValid && _digits(header.substring(sequenceStart, age));
+    final interval = seqDigits ? header.lastIndexOf(' (next in ') : -1;
+    final intervalValid =
+        seqDigits && interval > age + ' — still running after '.length;
+    final intervalDigits =
+        intervalValid &&
         _digits(
           header.substring(
             interval + ' (next in '.length,
             header.length - suffix.length,
           ),
         );
+    final plan = _lbmPlan(
+      () => rust_lbm.lbmHeartbeatHeader(
+        prefixSuffixOk: prefixSuffixOk,
+        idValid: idValid,
+        heartbeatAtId: heartbeatAtId,
+        ageValid: ageValid,
+        seqDigits: seqDigits,
+        intervalValid: intervalValid,
+        intervalDigits: intervalDigits,
+      ),
+      () => intervalDigits ? 1 : 0,
+      1,
+    );
+    return plan == 1;
   }
 
   static bool _header(String line, String kind) {
@@ -243,68 +436,143 @@ abstract final class LegacyBackgroundMessage {
   }
 
   static bool _isDelegationResult(String text) {
-    if (!text.startsWith('[ASYNC DELEGATION ')) return false;
-    final lines = text.split('\n');
-    if (lines.length < 3) return false;
-    if (_header(lines.first, 'TASK FAILED')) return _isDelegationFailure(lines);
-    if (_header(lines.first, 'COMPLETE')) {
+    final startsPrefix = text.startsWith('[ASYNC DELEGATION ');
+    final lines = startsPrefix ? text.split('\n') : const <String>[];
+    final failedHeader =
+        startsPrefix &&
+        lines.length >= 3 &&
+        _header(lines.first, 'TASK FAILED');
+    final completeHeader =
+        startsPrefix &&
+        lines.length >= 3 &&
+        !failedHeader &&
+        _header(lines.first, 'COMPLETE');
+    final batchHeader =
+        startsPrefix &&
+        lines.length >= 3 &&
+        !failedHeader &&
+        !completeHeader &&
+        _header(lines.first, 'BATCH COMPLETE');
+    final batchIntroOk =
+        batchHeader &&
+        _TextEnvelope(_batchIntroPrefix, _batchIntroSuffix).matches(lines[1]);
+    final kindPlan = _lbmPlan(
+      () => rust_lbm.lbmDelegationKind(
+        startsPrefix: startsPrefix,
+        lineCount: lines.length,
+        failedHeader: failedHeader,
+        completeHeader: completeHeader,
+        batchHeader: batchHeader,
+        batchIntroOk: batchIntroOk,
+      ),
+      () => failedHeader
+          ? 1
+          : completeHeader
+          ? 2
+          : batchHeader
+          ? (batchIntroOk ? 3 : 4)
+          : 0,
+      4,
+    );
+    if (kindPlan == 0 || kindPlan == 4) return false;
+    if (kindPlan == 1) return _isDelegationFailure(lines);
+    if (kindPlan == 2) {
       if (lines[1] != _singleDelegationIntro) return false;
       var hasGoal = false;
       var hasRole = false;
       for (var index = 2; index < lines.length - 1; index++) {
         final line = lines[index];
-        if (line.startsWith('Original goal: ')) hasGoal = true;
-        if (hasGoal && _isDelegationRole(line)) hasRole = true;
+        final lineGoal = line.startsWith('Original goal: ');
+        final goalAfter = hasGoal || lineGoal;
+        final lineRole = goalAfter && _isDelegationRole(line);
+        final roleAfter = hasRole || lineRole;
         // A literal delimiter can occur inside the goal/context. Inspect every
         // candidate once and accept only one following the complete preamble.
-        if (hasRole && line == '--- RESULT ---') {
-          final status = lines[index - 1];
-          if (status.startsWith('Status: ') &&
-              status.contains('   API calls: ') &&
-              status.contains('   Duration: ')) {
-            return true;
-          }
-        }
+        final lineDelimiter = roleAfter && line == '--- RESULT ---';
+        final status = lineDelimiter ? lines[index - 1] : '';
+        final statusOk =
+            lineDelimiter &&
+            status.startsWith('Status: ') &&
+            status.contains('   API calls: ') &&
+            status.contains('   Duration: ');
+        final step = _lbmPlan(
+          () => rust_lbm.lbmDelegationCompleteStep(
+            hasGoalBefore: hasGoal,
+            hasRoleBefore: hasRole,
+            lineGoal: lineGoal,
+            lineRole: lineRole,
+            lineDelimiter: lineDelimiter,
+            statusOk: statusOk,
+          ),
+          () => (goalAfter ? 1 : 0) | (roleAfter ? 2 : 0) | (statusOk ? 4 : 0),
+          7,
+        );
+        hasGoal = step & 1 != 0;
+        hasRole = step & 2 != 0;
+        if (step & 4 != 0) return true;
       }
-      return false;
-    }
-    if (!_header(lines.first, 'BATCH COMPLETE') ||
-        !_TextEnvelope(
-          _batchIntroPrefix,
-          _batchIntroSuffix,
-        ).matches(lines[1])) {
       return false;
     }
     var hasRole = false;
     var hasTaskHeader = false;
     for (var index = 2; index < lines.length - 1; index++) {
       final line = lines[index];
-      if (_isDelegationRole(line, batch: true)) hasRole = true;
-      if (!hasRole) continue;
-      if (line == '--- ERROR ---') return true;
-      if (_batchTaskStart(line)) {
-        hasTaskHeader = true;
-      }
-      if (hasTaskHeader &&
-          line.contains('  (status=') &&
-          line.endsWith(') ---')) {
-        return true;
-      }
+      final lineRole = _isDelegationRole(line, batch: true);
+      final roleAfter = hasRole || lineRole;
+      final lineError = roleAfter && line == '--- ERROR ---';
+      final taskStart = roleAfter && !lineError && _batchTaskStart(line);
+      final taskAfter = hasTaskHeader || taskStart;
+      final statusSuffix =
+          taskAfter && line.contains('  (status=') && line.endsWith(') ---');
+      final step = _lbmPlan(
+        () => rust_lbm.lbmDelegationBatchStep(
+          hasRoleBefore: hasRole,
+          hasTaskBefore: hasTaskHeader,
+          lineRole: lineRole,
+          lineError: lineError,
+          taskStart: taskStart,
+          statusSuffix: statusSuffix,
+        ),
+        () =>
+            (roleAfter ? 1 : 0) |
+            (taskAfter ? 2 : 0) |
+            (lineError || statusSuffix ? 4 : 0),
+        7,
+      );
+      hasRole = step & 1 != 0;
+      hasTaskHeader = step & 2 != 0;
+      if (step & 4 != 0) return true;
     }
     return false;
   }
 
   static bool _isDelegationRole(String line, {bool batch = false}) {
-    if (!line.startsWith('Role: ')) return false;
+    final startsRole = line.startsWith('Role: ');
     const modelLabel = '   Model: ';
-    final model = line.indexOf(modelLabel, 6);
-    if (model <= 6 || model + modelLabel.length >= line.length) return false;
-    if (!batch) return true;
+    final model = startsRole ? line.indexOf(modelLabel, 6) : -1;
+    final modelValid =
+        startsRole && model > 6 && model + modelLabel.length < line.length;
     const durationLabel = '   Total duration: ';
-    final duration = line.indexOf(durationLabel, model + modelLabel.length);
-    return duration > model + modelLabel.length &&
+    final duration = modelValid && batch
+        ? line.indexOf(durationLabel, model + modelLabel.length)
+        : -1;
+    final durationValid =
+        modelValid &&
+        batch &&
+        duration > model + modelLabel.length &&
         duration + durationLabel.length < line.length - 1 &&
         line.endsWith('s');
+    final plan = _lbmPlan(
+      () => rust_lbm.lbmDelegationRole(
+        startsRole: startsRole,
+        modelValid: modelValid,
+        batch: batch,
+        durationValid: durationValid,
+      ),
+      () => modelValid && (!batch || durationValid) ? 1 : 0,
+      1,
+    );
+    return plan == 1;
   }
 
   static bool _batchTaskStart(String line) {
@@ -582,18 +850,71 @@ class _TextEnvelope {
   final Map<int, bool Function(String)> validators;
 
   bool matches(String text) {
-    if (!text.startsWith(prefix) || !text.endsWith(suffix)) return false;
+    final prefixSuffixOk = text.startsWith(prefix) && text.endsWith(suffix);
+    final startPlan = _lbmPlan(
+      () => rust_lbm.lbmEnvelopePhase(
+        phase: 0,
+        prefixSuffixOk: prefixSuffixOk,
+        nextFound: false,
+        nextValid: false,
+        fieldValid: false,
+        cursor: 0,
+        end: 0,
+        allowEmptyLast: false,
+        lastFieldValid: false,
+      ),
+      () => prefixSuffixOk ? 1 : 0,
+      1,
+    );
+    if (startPlan == 0) return false;
     final end = text.length - suffix.length;
     var cursor = prefix.length;
     var field = 0;
     for (final literal in between) {
       final next = text.indexOf(literal, cursor);
-      if (next <= cursor || next + literal.length > end) return false;
-      if (!_validField(field++, text.substring(cursor, next))) return false;
+      final nextFound = next >= 0;
+      final nextValid =
+          nextFound && next > cursor && next + literal.length <= end;
+      final fieldValid =
+          nextValid && _validField(field, text.substring(cursor, next));
+      final plan = _lbmPlan(
+        () => rust_lbm.lbmEnvelopePhase(
+          phase: 1,
+          prefixSuffixOk: false,
+          nextFound: nextFound,
+          nextValid: nextValid,
+          fieldValid: fieldValid,
+          cursor: cursor,
+          end: end,
+          allowEmptyLast: false,
+          lastFieldValid: false,
+        ),
+        () => fieldValid ? 1 : 0,
+        1,
+      );
+      if (plan == 0) return false;
+      field++;
       cursor = next + literal.length;
     }
-    if (!(allowEmptyLastField ? cursor <= end : cursor < end)) return false;
-    return _validField(field, text.substring(cursor, end));
+    final cursorOk = allowEmptyLastField ? cursor <= end : cursor < end;
+    final lastFieldValid =
+        cursorOk && _validField(field, text.substring(cursor, end));
+    final endPlan = _lbmPlan(
+      () => rust_lbm.lbmEnvelopePhase(
+        phase: 2,
+        prefixSuffixOk: false,
+        nextFound: false,
+        nextValid: false,
+        fieldValid: false,
+        cursor: cursor,
+        end: end,
+        allowEmptyLast: allowEmptyLastField,
+        lastFieldValid: lastFieldValid,
+      ),
+      () => cursorOk && lastFieldValid ? 1 : 0,
+      1,
+    );
+    return endPlan == 1;
   }
 
   bool _validField(int index, String value) =>

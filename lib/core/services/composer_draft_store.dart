@@ -5,12 +5,43 @@ import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../src/rust/api/composer_draft.dart' as rust_cdr;
 import '../../src/rust/api/draft_pet.dart' as rust_dp;
 import '../../src/rust/frb_generated.dart' show RustLib;
 import 'server_profile_switcher.dart';
 
 void _ensureRustDp() {
   RustLib.init().catchError((Object _) {});
+}
+
+bool _cdrNativeFailed = false;
+void _cdrNoteFailure(Object error) {
+  if (_cdrNativeFailed) return;
+  _cdrNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _cdrNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _cdrNativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+/// Plans run inside the same `_serialized` queue as their mutation and add
+/// no await of their own.
+int _cdrPlan(Object Function() call, int Function() fallback, int max) {
+  if (_cdrNativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _cdrNoteFailure(e);
+    return fallback();
+  }
 }
 
 /// An unavailable read is not evidence that a draft is absent. Keep provider
@@ -69,21 +100,44 @@ class ComposerDraftHandle {
     required String canonicalSessionId,
     required bool Function() isCurrent,
   }) => ComposerDraftStore._serialized((prefs) async {
-    if (!isCurrent()) return;
-    await ComposerDraftStore._ensureLegacyMigrated(prefs, connectionId);
-    final key = ComposerDraftStore._resolve(prefs, connectionId, sessionId);
-    final canonical = ComposerDraftStore._resolve(
-      prefs,
-      connectionId,
-      canonicalSessionId,
-    );
-    if (key != canonical) return; // failed alias publication is not a handoff
-    final owner = ComposerDraftStore._owners[key];
-    if (participants.any(
-      (handle) => handle.connectionId == connectionId && handle._owner == owner,
-    )) {
-      ComposerDraftStore._owners[key] = _owner;
+    final current = isCurrent();
+    String? key;
+    var keyEqCanonical = false;
+    var participantMatch = false;
+    if (current) {
+      await ComposerDraftStore._ensureLegacyMigrated(prefs, connectionId);
+      key = ComposerDraftStore._resolve(prefs, connectionId, sessionId);
+      final canonical = ComposerDraftStore._resolve(
+        prefs,
+        connectionId,
+        canonicalSessionId,
+      );
+      keyEqCanonical = key == canonical;
+      if (keyEqCanonical) {
+        final owner = ComposerDraftStore._owners[key];
+        participantMatch = participants.any(
+          (handle) =>
+              handle.connectionId == connectionId && handle._owner == owner,
+        );
+      }
     }
+    final plan = _cdrPlan(
+      () => rust_cdr.cdrHandoff(
+        isCurrent: current,
+        keyEqCanonical: keyEqCanonical,
+        participantMatch: participantMatch,
+      ),
+      () => !current
+          ? 0
+          : !keyEqCanonical
+          ? 1
+          : participantMatch
+          ? 2
+          : 3,
+      3,
+    );
+    // A failed alias publication is not a handoff (plan 1).
+    if (plan == 2) ComposerDraftStore._owners[key!] = _owner;
   }).catchError((Object _) {});
 
   Future<void> save(String text, {bool Function()? isCurrent}) =>
@@ -196,29 +250,49 @@ abstract final class ComposerDraftStore {
     final ownerKey = _legacyOwnerKey(baseId);
     if (prefs.getString(ownerKey) != null) return;
     String? ownerProfile;
+    var rawNonnull = false;
+    var found = false;
     if (hasExplicitOwner) {
       ownerProfile = explicitOwner;
     } else {
       final rawConnections = prefs.getStringList(_savedConnectionsKey);
-      if (rawConnections == null) return;
-      var found = false;
-      for (final raw in rawConnections) {
-        try {
-          final decoded = jsonDecode(raw);
-          if (decoded is Map && decoded['id'] == baseId) {
-            ownerProfile = normalizeServerProfile(
-              decoded['gateway_profile'] as String?,
-            );
-            found = true;
-            break;
+      rawNonnull = rawConnections != null;
+      if (rawNonnull) {
+        for (final raw in rawConnections) {
+          try {
+            final decoded = jsonDecode(raw);
+            if (decoded is Map && decoded['id'] == baseId) {
+              ownerProfile = normalizeServerProfile(
+                decoded['gateway_profile'] as String?,
+              );
+              found = true;
+              break;
+            }
+          } catch (_) {
+            // Ignore malformed connection rows.
           }
-        } catch (_) {
-          // Ignore malformed connection rows.
         }
       }
-      if (!found) return;
     }
-    if (ownerProfile == null) {
+    final ownerNonnull = (hasExplicitOwner || found) && ownerProfile != null;
+    final ownerPlan = _cdrPlan(
+      () => rust_cdr.cdrMigrateOwner(
+        hasExplicit: hasExplicitOwner,
+        rawNonnull: rawNonnull,
+        found: found,
+        ownerNonnull: ownerNonnull,
+      ),
+      () => !hasExplicitOwner && !rawNonnull
+          ? 0
+          : !hasExplicitOwner && !found
+          ? 1
+          : !ownerNonnull
+          ? 2
+          : 3,
+      3,
+    );
+    if (ownerPlan == 0 || ownerPlan == 1) return;
+    if (ownerPlan == 2) {
       await prefs.setString(ownerKey, _defaultProfileOwner);
       return;
     }
@@ -227,19 +301,40 @@ abstract final class ComposerDraftStore {
     for (final key in prefs.getKeys().toList()) {
       if (key.startsWith('$_newChatPrefix.')) {
         final decoded = _decode(key, _newChatPrefix);
-        if (decoded != null &&
-            (decoded == baseId || decoded.startsWith(rawMarker))) {
+        final decodedNonnull = decoded != null;
+        final decodedMatch =
+            decodedNonnull &&
+            (decoded == baseId || decoded.startsWith(rawMarker));
+        String? newKey;
+        String? existing;
+        var existingNonnull = false;
+        var targetExists = false;
+        if (decodedMatch) {
           final suffix = decoded == baseId
               ? ''
               : decoded.substring(baseId.length);
-          final newKey =
+          newKey =
               '$_newChatPrefix.${base64Url.encode(utf8.encode('$targetScope$suffix')).replaceAll('=', '')}';
-          final existing = prefs.getString(key);
-          if (existing != null && !prefs.containsKey(newKey)) {
-            await prefs.setString(newKey, existing);
-          }
-          await prefs.remove(key);
+          existing = prefs.getString(key);
+          existingNonnull = existing != null;
+          targetExists = existingNonnull && prefs.containsKey(newKey);
         }
+        final plan = _cdrPlan(
+          () => rust_cdr.cdrMigrateNewchat(
+            decodedNonnull: decodedNonnull,
+            decodedMatch: decodedMatch,
+            existingNonnull: existingNonnull,
+            targetExists: targetExists,
+          ),
+          () => !decodedMatch
+              ? 0
+              : existingNonnull && !targetExists
+              ? 1
+              : 2,
+          2,
+        );
+        if (plan == 1) await prefs.setString(newKey!, existing!);
+        if (plan != 0) await prefs.remove(key);
         continue;
       }
       final prefix = key.startsWith('$_prefix.')
@@ -253,27 +348,64 @@ abstract final class ComposerDraftStore {
           : key.startsWith('$_heldPrefix.')
           ? _heldPrefix
           : null;
-      if (prefix == null) continue;
-      final decoded = _decode(key, prefix);
-      if (decoded == null || !decoded.startsWith(rawMarker)) continue;
-      final sessionId = decoded.substring(rawMarker.length);
-      final newKey = _rekey(prefix, targetScope, sessionId);
-      if (!prefs.containsKey(newKey)) {
-        if (prefix == _writtenPrefix) {
-          final flag = prefs.getBool(key);
-          if (flag != null) await prefs.setBool(newKey, flag);
-        } else {
-          final val = prefs.getString(key);
-          if (val != null) await prefs.setString(newKey, val);
+      final prefixCode = prefix == _prefix
+          ? 0
+          : prefix == _aliasPrefix
+          ? 1
+          : prefix == _writtenPrefix
+          ? 2
+          : prefix == _recoveryPrefix
+          ? 3
+          : prefix == _heldPrefix
+          ? 4
+          : 5;
+      final decoded = prefix == null ? null : _decode(key, prefix);
+      final decodedNonnull = prefixCode != 5 && decoded != null;
+      final startsMarker = decodedNonnull && decoded.startsWith(rawMarker);
+      String? newKey;
+      var targetExists = false;
+      bool? boolValue;
+      String? stringValue;
+      var valueNonnull = false;
+      if (startsMarker) {
+        final sessionId = decoded.substring(rawMarker.length);
+        newKey = _rekey(prefix!, targetScope, sessionId);
+        targetExists = prefs.containsKey(newKey);
+        if (!targetExists) {
+          if (prefix == _writtenPrefix) {
+            boolValue = prefs.getBool(key);
+            valueNonnull = boolValue != null;
+          } else {
+            stringValue = prefs.getString(key);
+            valueNonnull = stringValue != null;
+          }
         }
       }
+      final plan = _cdrPlan(
+        () => rust_cdr.cdrMigrateKey(
+          prefixCode: prefixCode,
+          decodedNonnull: decodedNonnull,
+          startsMarker: startsMarker,
+          targetExists: targetExists,
+          valueNonnull: valueNonnull,
+        ),
+        () => !startsMarker
+            ? 0
+            : !targetExists && valueNonnull
+            ? (prefixCode == 2 ? 1 : 2)
+            : 3,
+        3,
+      );
+      if (plan == 0) continue;
+      if (plan == 1) await prefs.setBool(newKey!, boolValue!);
+      if (plan == 2) await prefs.setString(newKey!, stringValue!);
       await prefs.remove(key);
       if (prefix == _prefix && _owners.containsKey(key)) {
-        _owners[newKey] ??= _owners[key]!;
+        _owners[newKey!] ??= _owners[key]!;
         _owners.remove(key);
       }
     }
-    await prefs.setString(ownerKey, ownerProfile);
+    await prefs.setString(ownerKey, ownerProfile!);
   }
 
   // The slash disambiguates this client-only namespace from a server ID.
@@ -316,12 +448,26 @@ abstract final class ComposerDraftStore {
   ) {
     var key = _key(connectionId, sessionId);
     final seen = <String>{};
-    while (seen.add(key)) {
-      final target = prefs.getString(_aliasKey(key));
-      if (target == null) return key;
-      key = _key(connectionId, target);
+    while (true) {
+      // seen.add and the alias read happen exactly once per step; the
+      // fallback reads these locals and never repeats either.
+      final seenAdded = seen.add(key);
+      final target = seenAdded ? prefs.getString(_aliasKey(key)) : null;
+      final hasTarget = seenAdded && target != null;
+      final plan = _cdrPlan(
+        () =>
+            rust_cdr.cdrResolveStep(seenAdded: seenAdded, hasTarget: hasTarget),
+        () => !seenAdded
+            ? 2
+            : hasTarget
+            ? 1
+            : 0,
+        2,
+      );
+      if (plan == 2) throw StateError('Cyclic composer draft alias.');
+      if (plan == 0) return key;
+      key = _key(connectionId, target!);
     }
-    throw StateError('Cyclic composer draft alias.');
   }
 
   static Future<T> _serialized<T>(
@@ -396,58 +542,139 @@ abstract final class ComposerDraftStore {
         // draft write. Join draft writes, then read the physical source,
         // canonical value and clear marker before migrating.
         await prefs.reload();
-        if (isCurrent?.call() == false) return;
-        await _ensureLegacyMigrated(prefs, storageId);
-        final local = _resolve(prefs, storageId, localSessionId);
-        final stored = _resolve(prefs, storageId, storedSessionId);
-        if (local == stored) return;
-        final targetMarker = _writtenKey(stored);
-        final aliasKey = _aliasKey(local);
-        final oldAlias = prefs.getString(aliasKey);
-        final oldText = prefs.getString(stored);
-        final oldMarker = prefs.getBool(targetMarker);
-        final canonicalExists = oldText != null || oldMarker == true;
-        var copied = false;
-        try {
-          if (!canonicalExists) {
-            final draft = prefs.getString(local);
-            if (draft != null || prefs.getBool(_writtenKey(local)) == true) {
-              await _write(prefs, stored, draft ?? '');
-              copied = true;
-              await _restoreValue(
-                prefs,
-                _recoveryKey(stored),
-                prefs
-                    .getString(_recoveryKey(local))
-                    ?.replaceFirst(RegExp(r':local$'), ''),
-              );
+        final isCurrentFalse = isCurrent?.call() == false;
+        String? local;
+        String? stored;
+        String? targetMarker;
+        String? aliasKey;
+        String? oldAlias;
+        String? oldText;
+        bool? oldMarker;
+        String? draft;
+        var localEqStored = false;
+        var canonicalExists = false;
+        var draftNonnull = false;
+        var localMarkerTrue = false;
+        if (!isCurrentFalse) {
+          await _ensureLegacyMigrated(prefs, storageId);
+          local = _resolve(prefs, storageId, localSessionId);
+          stored = _resolve(prefs, storageId, storedSessionId);
+          localEqStored = local == stored;
+          if (!localEqStored) {
+            targetMarker = _writtenKey(stored);
+            aliasKey = _aliasKey(local);
+            oldAlias = prefs.getString(aliasKey);
+            oldText = prefs.getString(stored);
+            oldMarker = prefs.getBool(targetMarker);
+            canonicalExists = oldText != null || oldMarker == true;
+            if (!canonicalExists) {
+              draft = prefs.getString(local);
+              draftNonnull = draft != null;
+              localMarkerTrue =
+                  !draftNonnull && prefs.getBool(_writtenKey(local)) == true;
             }
           }
-          if (isCurrent?.call() == false ||
-              !await prefs.setString(aliasKey, storedSessionId)) {
+        }
+        final gatePlan = _cdrPlan(
+          () => rust_cdr.cdrBindGate(
+            isCurrentFalse: isCurrentFalse,
+            localEqStored: localEqStored,
+            canonicalExists: canonicalExists,
+            draftNonnull: draftNonnull,
+            localMarkerTrue: localMarkerTrue,
+          ),
+          () => isCurrentFalse
+              ? 0
+              : localEqStored
+              ? 1
+              : draftNonnull || localMarkerTrue
+              ? 2
+              : 3,
+          3,
+        );
+        if (gatePlan == 0 || gatePlan == 1) return;
+        var copied = false;
+        try {
+          if (gatePlan == 2) {
+            await _write(prefs, stored!, draft ?? '');
+            copied = true;
+            await _restoreValue(
+              prefs,
+              _recoveryKey(stored),
+              prefs
+                  .getString(_recoveryKey(local!))
+                  ?.replaceFirst(RegExp(r':local$'), ''),
+            );
+          }
+          // isCurrent is called again at exactly this point, after the
+          // copy awaits; setString is not called when it is false.
+          final publishCurrentFalse = isCurrent?.call() == false;
+          final aliasSaved =
+              !publishCurrentFalse &&
+              await prefs.setString(aliasKey!, storedSessionId);
+          final publishPlan = _cdrPlan(
+            () => rust_cdr.cdrBindPublish(
+              isCurrentFalse: publishCurrentFalse,
+              aliasSaved: aliasSaved,
+            ),
+            () => aliasSaved ? 1 : 0,
+            1,
+          );
+          if (publishPlan == 0) {
             throw StateError('Composer draft alias was not committed.');
           }
         } catch (_) {
-          await _restoreValue(prefs, aliasKey, oldAlias);
+          await _restoreValue(prefs, aliasKey!, oldAlias);
           await prefs.reload();
           // A physically committed alias after ACK loss and rejected rollback
           // retains its copied target AND joins the same ownership handoff.
-          if (prefs.getString(aliasKey) != storedSessionId) {
-            if (copied) {
-              await _restoreValue(prefs, stored, oldText);
-              await _restoreValue(prefs, targetMarker, oldMarker);
-            }
+          final aliasCommitted = prefs.getString(aliasKey) == storedSessionId;
+          final copiedFlag = !aliasCommitted && copied;
+          final rollbackPlan = _cdrPlan(
+            () => rust_cdr.cdrBindRollback(
+              aliasCommitted: aliasCommitted,
+              copied: copiedFlag,
+            ),
+            () => aliasCommitted
+                ? 0
+                : copiedFlag
+                ? 1
+                : 2,
+            2,
+          );
+          if (rollbackPlan == 1) {
+            await _restoreValue(prefs, stored!, oldText);
+            await _restoreValue(prefs, targetMarker!, oldMarker);
+          }
+          if (rollbackPlan != 0) {
             await prefs.reload();
             return;
           }
         }
         // Never let an old local checkpoint/rejection steal a canonical draft.
         // Only an explicit later edit can claim this shared lease again.
-        _owners[stored] ??= canonicalExists ? 0 : _owners[local] ?? 0;
+        final hasStoredOwner = _owners[stored] != null;
+        final hasLocalOwner =
+            !hasStoredOwner && !canonicalExists && _owners[local] != null;
+        final ownerPlan = _cdrPlan(
+          () => rust_cdr.cdrBindOwner(
+            hasStoredOwner: hasStoredOwner,
+            canonicalExists: canonicalExists,
+            hasLocalOwner: hasLocalOwner,
+          ),
+          () => hasStoredOwner
+              ? 0
+              : hasLocalOwner
+              ? 2
+              : 1,
+          2,
+        );
+        if (ownerPlan == 1) _owners[stored!] = 0;
+        if (ownerPlan == 2) _owners[stored!] = _owners[local!]!;
         _owners.remove(local);
-        final targetHeld = _heldStorageKey(stored);
+        final targetHeld = _heldStorageKey(stored!);
         if (prefs.getString(targetHeld) == null) {
-          final held = prefs.getString(_heldStorageKey(local));
+          final held = prefs.getString(_heldStorageKey(local!));
           if (held != null && held.isNotEmpty) {
             await prefs.setString(targetHeld, held);
           }
@@ -475,12 +702,30 @@ abstract final class ComposerDraftStore {
         await _ensureLegacyMigrated(prefs, storageId);
         final key = _resolve(prefs, storageId, sessionId);
         final value = prefs.getString(key);
-        if (expectedScope != null && value != null) {
+        final hasExpectedScope = expectedScope != null;
+        final valueNonnull = value != null;
+        var stampMatches = false;
+        if (hasExpectedScope && valueNonnull) {
           final proof = _proof(expectedScope, value);
           final stamp = prefs.getString(_recoveryKey(key));
-          if (stamp != proof && stamp != '$proof:local') return null;
+          stampMatches = stamp == proof || stamp == '$proof:local';
         }
-        return (value == null || value.isEmpty) ? null : value;
+        final valueNonempty = valueNonnull && value.isNotEmpty;
+        final plan = _cdrPlan(
+          () => rust_cdr.cdrReadRoute(
+            hasExpectedScope: hasExpectedScope,
+            valueNonnull: valueNonnull,
+            stampMatches: stampMatches,
+            valueNonempty: valueNonempty,
+          ),
+          () => hasExpectedScope && valueNonnull && !stampMatches
+              ? 0
+              : !valueNonempty
+              ? 1
+              : 2,
+          2,
+        );
+        return plan == 2 ? value : null;
       });
     } catch (_) {
       throw const ComposerDraftReadException();
@@ -512,36 +757,94 @@ abstract final class ComposerDraftStore {
   }) async {
     try {
       await _serialized((prefs) async {
-        if (isCurrent?.call() == false) return;
-        await _ensureLegacyMigrated(prefs, connectionId);
-        final key = _resolve(prefs, connectionId, sessionId);
-        if (owner != null && _owners[key] != owner) return;
-        if (owner == null) _owners[key] = 0;
-        await _write(prefs, key, text);
+        final isCurrentFalse = isCurrent?.call() == false;
+        String? key;
+        var ownerMatches = false;
+        if (!isCurrentFalse) {
+          await _ensureLegacyMigrated(prefs, connectionId);
+          key = _resolve(prefs, connectionId, sessionId);
+          ownerMatches = owner != null && _owners[key] == owner;
+        }
+        final savePlan = _cdrPlan(
+          () => rust_cdr.cdrSaveGate(
+            isCurrentFalse: isCurrentFalse,
+            hasOwner: owner != null,
+            ownerMatches: ownerMatches,
+          ),
+          () => isCurrentFalse
+              ? 0
+              : owner != null && !ownerMatches
+              ? 1
+              : owner == null
+              ? 2
+              : 3,
+          3,
+        );
+        if (savePlan == 0 || savePlan == 1) return;
+        if (savePlan == 2) _owners[key!] = 0;
+        await _write(prefs, key!, text);
         // The newest unsent text of a never-sent chat is the connection/profile's
         // new-chat draft. Sending, clearing or the chat becoming a stored
         // one ends that.
         final pointer = _newChatKey(connectionId, recoveryScope: recoveryScope);
-        if (newChat &&
-            text.isNotEmpty &&
-            key == _key(connectionId, sessionId)) {
-          if (prefs.getString(pointer) != sessionId) {
-            await prefs.setString(pointer, sessionId);
-          }
-        } else if (prefs.getString(pointer) == sessionId) {
+        final pointerTextNonempty = newChat && text.isNotEmpty;
+        final keyDirect =
+            pointerTextNonempty && key == _key(connectionId, sessionId);
+        // Read once after the write await, with no await between the
+        // read and the pointer action, inside the same serialized queue.
+        final pointerEqSession = prefs.getString(pointer) == sessionId;
+        final pointerPlan = _cdrPlan(
+          () => rust_cdr.cdrSavePointer(
+            newChat: newChat,
+            textNonempty: pointerTextNonempty,
+            keyDirect: keyDirect,
+            pointerEqSession: pointerEqSession,
+          ),
+          () => keyDirect
+              ? (pointerEqSession ? 1 : 0)
+              : pointerEqSession
+              ? 2
+              : 3,
+          3,
+        );
+        if (pointerPlan == 0) {
+          await prefs.setString(pointer, sessionId);
+        } else if (pointerPlan == 2) {
           await prefs.remove(pointer);
         }
         // Cross-chat discovery requires provenance that exact-chat legacy
         // reads never recorded. Bind the proof to these exact bytes so a
         // failed/partial publication cannot lend an old scope to new text.
-        if (recoveryScope != null && text.isNotEmpty) {
-          final local = deviceLocal && key == _key(connectionId, sessionId);
-          final proof = _proof(recoveryScope, text);
+        final hasScope = recoveryScope != null;
+        final recoveryTextNonempty = hasScope && text.isNotEmpty;
+        final deviceLocalDirect =
+            recoveryTextNonempty &&
+            deviceLocal &&
+            key == _key(connectionId, sessionId);
+        final recoveryExists =
+            !(hasScope && recoveryTextNonempty) &&
+            prefs.containsKey(_recoveryKey(key));
+        final recoveryPlan = _cdrPlan(
+          () => rust_cdr.cdrSaveRecovery(
+            hasScope: hasScope,
+            textNonempty: recoveryTextNonempty,
+            deviceLocalDirect: deviceLocalDirect,
+            recoveryExists: recoveryExists,
+          ),
+          () => hasScope && recoveryTextNonempty
+              ? (deviceLocalDirect ? 1 : 0)
+              : recoveryExists
+              ? 2
+              : 3,
+          3,
+        );
+        if (recoveryPlan == 0 || recoveryPlan == 1) {
+          final proof = _proof(recoveryScope!, text);
           await prefs.setString(
             _recoveryKey(key),
-            local ? '$proof:local' : proof,
+            recoveryPlan == 1 ? '$proof:local' : proof,
           );
-        } else if (prefs.containsKey(_recoveryKey(key))) {
+        } else if (recoveryPlan == 2) {
           await prefs.remove(_recoveryKey(key));
         }
       });
@@ -566,7 +869,14 @@ abstract final class ComposerDraftStore {
       final saved = text.isEmpty
           ? await prefs.remove(key)
           : await prefs.setString(key, text);
-      if (!saved || !await prefs.setBool(marker, true)) {
+      // setBool is not called when the first write was rejected.
+      final markerSaved = saved && await prefs.setBool(marker, true);
+      final commitPlan = _cdrPlan(
+        () => rust_cdr.cdrWriteCommit(saved: saved, markerSaved: markerSaved),
+        () => saved && markerSaved ? 1 : 0,
+        1,
+      );
+      if (commitPlan == 0) {
         throw StateError('Composer draft write was rejected.');
       }
     } catch (_) {
@@ -613,32 +923,60 @@ abstract final class ComposerDraftStore {
     await _ensureLegacyMigrated(prefs, target.connectionId);
     final scope = target.recoveryScope;
     final connectionId = target.connectionId;
-    if (scope == null || !target.newChat) return null;
-    final source =
-        prefs.getString(_newChatKey(connectionId, recoveryScope: scope)) ??
-        prefs.getString(_newChatKey(connectionId));
-    if (source == null || source == target.sessionId) return null;
-    final sourceKey = _key(connectionId, source);
-    final targetKey = _resolve(prefs, connectionId, target.sessionId);
-    if (targetKey != _key(connectionId, target.sessionId) ||
-        sourceKey == targetKey ||
-        _owners[targetKey] != target._owner ||
-        prefs.containsKey(_aliasKey(sourceKey)) ||
-        (prefs.getString(targetKey) ?? '').isNotEmpty ||
-        _live.any(
-          (handle) =>
-              !identical(handle, target) &&
-              handle.connectionId == connectionId &&
-              handle.sessionId == source,
-        )) {
-      return null;
+    final hasScope = scope != null;
+    final targetNewChat = hasScope && target.newChat;
+    String? source;
+    String? sourceKey;
+    var sourceNonnull = false;
+    var sourceEqTarget = false;
+    var guardOk = false;
+    if (hasScope && targetNewChat) {
+      source =
+          prefs.getString(_newChatKey(connectionId, recoveryScope: scope)) ??
+          prefs.getString(_newChatKey(connectionId));
+      sourceNonnull = source != null;
+      sourceEqTarget = sourceNonnull && source == target.sessionId;
+      if (sourceNonnull && !sourceEqTarget) {
+        sourceKey = _key(connectionId, source);
+        final targetKey = _resolve(prefs, connectionId, target.sessionId);
+        guardOk =
+            !(targetKey != _key(connectionId, target.sessionId) ||
+                sourceKey == targetKey ||
+                _owners[targetKey] != target._owner ||
+                prefs.containsKey(_aliasKey(sourceKey)) ||
+                (prefs.getString(targetKey) ?? '').isNotEmpty ||
+                _live.any(
+                  (handle) =>
+                      !identical(handle, target) &&
+                      handle.connectionId == connectionId &&
+                      handle.sessionId == source,
+                ));
+      }
     }
-    final text = prefs.getString(sourceKey);
+    final gatePlan = _cdrPlan(
+      () => rust_cdr.cdrNewchatGate(
+        hasScope: hasScope,
+        targetNewChat: targetNewChat,
+        sourceNonnull: sourceNonnull,
+        sourceEqTarget: sourceEqTarget,
+        guardOk: guardOk,
+      ),
+      () => !(hasScope && targetNewChat)
+          ? 0
+          : !sourceNonnull || sourceEqTarget
+          ? 1
+          : !guardOk
+          ? 2
+          : 3,
+      3,
+    );
+    if (gatePlan != 3) return null;
+    final text = prefs.getString(sourceKey!);
     if (text == null || text.isEmpty) return null;
-    final proof = _proof(scope, text);
+    final proof = _proof(scope!, text);
     final stamp = prefs.getString(_recoveryKey(sourceKey));
     if (stamp != proof && stamp != '$proof:local') return null;
-    return (source: source, text: text);
+    return (source: source!, text: text);
   }).catchError((Object _) => null);
 
   /// The new chat now holds [text]; the chat it was typed in gives it up, so
@@ -652,17 +990,33 @@ abstract final class ComposerDraftStore {
     await _ensureLegacyMigrated(prefs, target.connectionId);
     final connectionId = target.connectionId;
     final sourceKey = _key(connectionId, source);
-    if (source == target.sessionId ||
-        prefs.containsKey(_aliasKey(sourceKey)) ||
-        prefs.getString(sourceKey) != text ||
+    final sourceEqTarget = source == target.sessionId;
+    final aliasExists =
+        !sourceEqTarget && prefs.containsKey(_aliasKey(sourceKey));
+    final textEq =
+        !sourceEqTarget && !aliasExists && prefs.getString(sourceKey) == text;
+    final liveSource =
+        !sourceEqTarget &&
+        !aliasExists &&
+        textEq &&
         _live.any(
           (handle) =>
               !identical(handle, target) &&
               handle.connectionId == connectionId &&
               handle.sessionId == source,
-        )) {
-      return;
-    }
+        );
+    final gatePlan = _cdrPlan(
+      () => rust_cdr.cdrDropNewchat(
+        phase: 0,
+        gateFlagA: sourceEqTarget,
+        gateFlagB: aliasExists,
+        gateFlagC: textEq,
+        gateFlagD: liveSource,
+      ),
+      () => !sourceEqTarget && !aliasExists && textEq && !liveSource ? 1 : 0,
+      1,
+    );
+    if (gatePlan == 0) return;
     await _write(prefs, sourceKey, '');
     if (prefs.containsKey(_recoveryKey(sourceKey))) {
       await prefs.remove(_recoveryKey(sourceKey));
@@ -671,14 +1025,23 @@ abstract final class ComposerDraftStore {
       connectionId,
       recoveryScope: target.recoveryScope,
     );
-    if (prefs.getString(scopedPointer) == source) {
-      await prefs.remove(scopedPointer);
-    }
+    final scopedEq = prefs.getString(scopedPointer) == source;
     final legacyPointer = _newChatKey(connectionId);
-    if (legacyPointer != scopedPointer &&
-        prefs.getString(legacyPointer) == source) {
-      await prefs.remove(legacyPointer);
-    }
+    final legacyDiff = legacyPointer != scopedPointer;
+    final legacyEq = legacyDiff && prefs.getString(legacyPointer) == source;
+    final pointerMask = _cdrPlan(
+      () => rust_cdr.cdrDropNewchat(
+        phase: 1,
+        gateFlagA: scopedEq,
+        gateFlagB: legacyDiff,
+        gateFlagC: legacyEq,
+        gateFlagD: false,
+      ),
+      () => (scopedEq ? 1 : 0) | (legacyEq ? 2 : 0),
+      3,
+    );
+    if (pointerMask & 1 != 0) await prefs.remove(scopedPointer);
+    if (pointerMask & 2 != 0) await prefs.remove(legacyPointer);
   }).catchError((Object _) {});
 
   /// Only canonical, nonempty drafts written under this account can cross
@@ -691,18 +1054,47 @@ abstract final class ComposerDraftStore {
         if (scope == null) return [];
         final prefix = '${target.connectionId}\u0000';
         final excluded = _resolve(prefs, target.connectionId, target.sessionId);
-        return [
-          for (final key in prefs.getKeys())
-            if (key.startsWith('$_prefix.') &&
-                key != excluded &&
-                prefs.getString(_aliasKey(key)) == null &&
-                prefs.getString(_recoveryKey(key))?.startsWith('$scope:') ==
-                    true)
-              if (_decode(key, _prefix) case final value?)
-                if (value.startsWith(prefix) &&
-                    !value.substring(prefix.length).contains('\u0000'))
-                  value.substring(prefix.length),
-        ]..sort();
+        final candidates = <String>[];
+        for (final key in prefs.getKeys()) {
+          final prefixOk = key.startsWith('$_prefix.');
+          final notExcluded = prefixOk && key != excluded;
+          final aliasAbsent =
+              notExcluded && prefs.getString(_aliasKey(key)) == null;
+          final stampScope =
+              aliasAbsent &&
+              prefs.getString(_recoveryKey(key))?.startsWith('$scope:') == true;
+          final decoded = stampScope ? _decode(key, _prefix) : null;
+          final decodedNonnull = stampScope && decoded != null;
+          final decodedPrefixOk = decodedNonnull && decoded.startsWith(prefix);
+          final session = decodedPrefixOk
+              ? decoded.substring(prefix.length)
+              : '';
+          final sessionNoNul = decodedPrefixOk && !session.contains('\u0000');
+          final plan = _cdrPlan(
+            () => rust_cdr.cdrRecoveryCandidate(
+              prefixOk: prefixOk,
+              notExcluded: notExcluded,
+              aliasAbsent: aliasAbsent,
+              stampScope: stampScope,
+              decodedNonnull: decodedNonnull,
+              decodedPrefixOk: decodedPrefixOk,
+              sessionNoNul: sessionNoNul,
+            ),
+            () =>
+                prefixOk &&
+                    notExcluded &&
+                    aliasAbsent &&
+                    stampScope &&
+                    decodedNonnull &&
+                    decodedPrefixOk &&
+                    sessionNoNul
+                ? 1
+                : 0,
+            1,
+          );
+          if (plan == 1) candidates.add(session);
+        }
+        return candidates..sort();
       });
 
   static Future<String?> recoveryText(
@@ -714,18 +1106,40 @@ abstract final class ComposerDraftStore {
     final scope = target.recoveryScope;
     final targetKey = _resolve(prefs, target.connectionId, target.sessionId);
     final sourceKey = _key(target.connectionId, sourceId);
-    if (scope == null ||
-        targetKey == sourceKey ||
-        _owners[targetKey] != target._owner ||
-        prefs.containsKey(_aliasKey(sourceKey))) {
-      return null;
+    final hasScope = scope != null;
+    final targetEqSource = hasScope && targetKey == sourceKey;
+    final ownerMatches =
+        hasScope && !targetEqSource && _owners[targetKey] == target._owner;
+    final aliasExists = ownerMatches && prefs.containsKey(_aliasKey(sourceKey));
+    final gateOk = hasScope && !targetEqSource && ownerMatches && !aliasExists;
+    final text = gateOk ? prefs.getString(sourceKey) : null;
+    final textNonempty = gateOk && text != null && text.isNotEmpty;
+    var stampExpected = false;
+    if (textNonempty) {
+      final proof = _proof(scope, text);
+      // Never bypass a server lookup based on just the spelling of a stored ID.
+      final expected = isLocalKey(sourceId) ? '$proof:local' : proof;
+      stampExpected = prefs.getString(_recoveryKey(sourceKey)) == expected;
     }
-    final text = prefs.getString(sourceKey);
-    if (text == null || text.isEmpty) return null;
-    final proof = _proof(scope, text);
-    // Never bypass a server lookup based on just the spelling of a stored ID.
-    final expected = isLocalKey(sourceId) ? '$proof:local' : proof;
-    return prefs.getString(_recoveryKey(sourceKey)) == expected ? text : null;
+    final plan = _cdrPlan(
+      () => rust_cdr.cdrRecoveryText(
+        hasScope: hasScope,
+        targetEqSource: targetEqSource,
+        ownerMatches: ownerMatches,
+        aliasExists: aliasExists,
+        textNonempty: textNonempty,
+        stampExpected: stampExpected,
+      ),
+      () => !gateOk
+          ? 0
+          : !textNonempty
+          ? 1
+          : !stampExpected
+          ? 2
+          : 3,
+      3,
+    );
+    return plan == 3 ? text : null;
   });
 
   static Future<void> _restoreValue(

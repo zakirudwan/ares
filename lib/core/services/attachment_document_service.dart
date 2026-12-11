@@ -20,6 +20,37 @@ int _adCode(int Function() call, int Function() fallback) {
   }
 }
 
+bool _adocNativeFailed = false;
+void _adocNoteFailure(Object error) {
+  if (_adocNativeFailed) return;
+  _adocNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _adocNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _adocNativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+/// The latch is per isolate: the preview worker falls back to the Dart
+/// original instead of re-initializing the native library repeatedly, and a
+/// native failure there never becomes a preview error by itself.
+int _adocPlan(Object Function() call, int Function() fallback, int max) {
+  if (_adocNativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _adocNoteFailure(e);
+    return fallback();
+  }
+}
+
 /// Only the ZIP/XML Office formats are supported, not legacy binary or macro
 /// enabled documents. The preview never follows links or evaluates formulas.
 bool attachmentIsDocument(String extension) =>
@@ -194,18 +225,30 @@ class _LimitedText {
 
   void add(String value) {
     final remaining = limit - _buffer.length;
-    if (value.length <= remaining) {
+    // Do not split an emoji/non-BMP character at the preview boundary.
+    final surrogateAtBoundary =
+        value.length > remaining &&
+        remaining > 0 &&
+        value.codeUnitAt(remaining - 1) >= 0xd800 &&
+        value.codeUnitAt(remaining - 1) <= 0xdbff;
+    final plan = _adocPlan(
+      () => rust_ad.adocLimitedAdd(
+        valueLen: value.length,
+        remaining: remaining,
+        surrogateAtBoundary: surrogateAtBoundary,
+      ),
+      () => value.length <= remaining
+          ? 0
+          : surrogateAtBoundary
+          ? 2
+          : 1,
+      2,
+    );
+    if (plan == 0) {
       _buffer.write(value);
       return;
     }
-    var end = remaining;
-    // Do not split an emoji/non-BMP character at the preview boundary.
-    if (end > 0 &&
-        value.codeUnitAt(end - 1) >= 0xd800 &&
-        value.codeUnitAt(end - 1) <= 0xdbff) {
-      end--;
-    }
-    _buffer.write(value.substring(0, end));
+    _buffer.write(value.substring(0, plan == 2 ? remaining - 1 : remaining));
     throw const _TextLimitReached();
   }
 }
@@ -274,25 +317,51 @@ void _readWord(_OfficePackage package, _LimitedText output) {
     _wordNamespaces,
     'document',
     onStart: (element) {
-      if (_is(element, _wordNamespaces, 'tr')) rowCells.add(0);
-      if (_is(element, _wordNamespaces, 'tc')) {
-        if (rowCells.isNotEmpty) {
-          if (rowCells.last > 0) output.add('\t');
-          rowCells[rowCells.length - 1]++;
-        }
+      final isTr = _is(element, _wordNamespaces, 'tr');
+      final isTc = _is(element, _wordNamespaces, 'tc');
+      final rowCellsNonempty = isTc && rowCells.isNotEmpty;
+      final lastCellPositive = isTc && rowCellsNonempty && rowCells.last > 0;
+      final isPInTc =
+          _is(element, _wordNamespaces, 'p') &&
+          _hasAncestor(element, _wordNamespaces, 'tc');
+      // Post-increment exactly once at the original point; the fallback
+      // reads this local and never repeats it.
+      final paraIndex = isPInTc ? cellParagraphs++ : 0;
+      final inRun = _hasAncestor(element, _wordNamespaces, 'r');
+      final inRunTab = inRun && _is(element, _wordNamespaces, 'tab');
+      final inRunBreak =
+          inRun &&
+          (_is(element, _wordNamespaces, 'br') ||
+              _is(element, _wordNamespaces, 'cr'));
+      final mask = _adocPlan(
+        () => rust_ad.adocWordStart(
+          isTr: isTr,
+          isTc: isTc,
+          rowCellsNonempty: rowCellsNonempty,
+          lastCellPositive: lastCellPositive,
+          isPInTc: isPInTc,
+          cellParaPositive: isPInTc && paraIndex > 0,
+          inRunTab: inRunTab,
+          inRunBreak: inRunBreak,
+        ),
+        () =>
+            (isTr ? 1 : 0) |
+            (isTc && rowCellsNonempty && lastCellPositive ? 2 : 0) |
+            (isTc ? 4 : 0) |
+            (isPInTc && paraIndex > 0 ? 8 : 0) |
+            (inRunTab ? 16 : 0) |
+            (inRunBreak ? 32 : 0),
+        63,
+      );
+      if (mask & 1 != 0) rowCells.add(0);
+      if (mask & 2 != 0) output.add('\t');
+      if (mask & 4 != 0) {
+        if (rowCellsNonempty) rowCells[rowCells.length - 1]++;
         cellParagraphs = 0;
       }
-      if (_is(element, _wordNamespaces, 'p') &&
-          _hasAncestor(element, _wordNamespaces, 'tc')) {
-        if (cellParagraphs++ > 0) output.add('\n');
-      }
-      final inRun = _hasAncestor(element, _wordNamespaces, 'r');
-      if (inRun && _is(element, _wordNamespaces, 'tab')) output.add('\t');
-      if (inRun &&
-          (_is(element, _wordNamespaces, 'br') ||
-              _is(element, _wordNamespaces, 'cr'))) {
-        output.add('\n');
-      }
+      if (mask & 8 != 0) output.add('\n');
+      if (mask & 16 != 0) output.add('\t');
+      if (mask & 32 != 0) output.add('\n');
     },
     onText: (text, parent) {
       if (parent != null && _is(parent, _wordNamespaces, 't')) output.add(text);
@@ -333,35 +402,86 @@ Map<String, _Relationship> _relationships(
     _packageRelationshipNamespaces,
     'Relationships',
     onStart: (element) {
-      if (!_is(element, _packageRelationshipNamespaces, 'Relationship')) return;
-      final id = _attribute(element, 'Id');
-      final type = _attribute(element, 'Type');
-      final target = _attribute(element, 'Target');
-      if (id == null ||
-          id.isEmpty ||
-          !ids.add(id) ||
-          type == null ||
-          target == null) {
+      final isRelationship = _is(
+        element,
+        _packageRelationshipNamespaces,
+        'Relationship',
+      );
+      String? id;
+      String? type;
+      String? target;
+      var idOk = false;
+      if (isRelationship) {
+        id = _attribute(element, 'Id');
+        type = _attribute(element, 'Type');
+        target = _attribute(element, 'Target');
+        // ids.add exactly once; the fallback reads idOk, never re-adds.
+        idOk = id != null && id.isNotEmpty && ids.add(id);
+      }
+      final typeNonnull = isRelationship && idOk && type != null;
+      final targetNonnull = isRelationship && idOk && target != null;
+      final valid = isRelationship && idOk && typeNonnull && targetNonnull;
+      final mode = valid ? _attribute(element, 'TargetMode') : null;
+      final modeCode = !valid
+          ? 0
+          : mode == null
+          ? 0
+          : mode == 'External'
+          ? 1
+          : mode == 'Internal'
+          ? 2
+          : 3;
+      var typeClass = 2;
+      _Relationship? relationship;
+      if (valid && (modeCode == 0 || modeCode == 2)) {
+        relationship = _Relationship(type, '');
+        if (relationship.isType('chartsheet') ||
+            relationship.isType('dialogsheet') ||
+            relationship.isType('macrosheet') ||
+            relationship.isType('intlMacrosheet')) {
+          typeClass = 0;
+        } else if (relationship.isType('worksheet') ||
+            relationship.isType('sharedStrings') ||
+            relationship.isType('slide')) {
+          typeClass = 1;
+        }
+      }
+      final plan = _adocPlan(
+        () => rust_ad.adocRelationshipEntry(
+          isRelationship: isRelationship,
+          idOk: idOk,
+          typeNonnull: typeNonnull,
+          targetNonnull: targetNonnull,
+          modeCode: modeCode,
+          typeClass: typeClass,
+        ),
+        () => !isRelationship
+            ? 0
+            : !valid
+            ? 1
+            : modeCode == 1
+            ? 2
+            : modeCode == 3
+            ? 3
+            : typeClass == 0
+            ? 4
+            : typeClass == 1
+            ? 5
+            : 6,
+        6,
+      );
+      if (plan == 1) {
         throw const FormatException('Invalid relationship');
       }
-      final mode = _attribute(element, 'TargetMode');
       // External hyperlinks, images, etc. are never read, resolved or fetched.
-      if (mode == 'External') return;
-      if (mode != null && mode != 'Internal') {
+      if (plan == 3) {
         throw const FormatException('Invalid relationship mode');
       }
-      // Unused image/chart/macro relationships are intentionally not read.
-      final relationship = _Relationship(type, '');
-      if (relationship.isType('chartsheet') ||
-          relationship.isType('dialogsheet') ||
-          relationship.isType('macrosheet') ||
-          relationship.isType('intlMacrosheet')) {
+      if (plan == 4) {
         // Retain the type without resolving or reading unsupported sheet data.
-        result[id] = relationship;
-      } else if (relationship.isType('worksheet') ||
-          relationship.isType('sharedStrings') ||
-          relationship.isType('slide')) {
-        result[id] = _Relationship(type, _resolvePart(source, target));
+        result[id!] = relationship!;
+      } else if (plan == 5) {
+        result[id!] = _Relationship(type!, _resolvePart(source, target!));
       }
     },
   );
@@ -370,30 +490,72 @@ Map<String, _Relationship> _relationships(
 
 String _resolvePart(String source, String target) {
   final uri = Uri.parse(target);
-  if (uri.hasScheme ||
-      uri.hasAuthority ||
-      uri.hasQuery ||
-      uri.hasFragment ||
-      target.contains('\\')) {
+  final hasScheme = uri.hasScheme;
+  final hasAuthority = !hasScheme && uri.hasAuthority;
+  final hasQuery = !hasScheme && !hasAuthority && uri.hasQuery;
+  final hasFragment =
+      !hasScheme && !hasAuthority && !hasQuery && uri.hasFragment;
+  final hasBackslash =
+      !hasScheme &&
+      !hasAuthority &&
+      !hasQuery &&
+      !hasFragment &&
+      target.contains('\\');
+  final anyBad =
+      hasScheme || hasAuthority || hasQuery || hasFragment || hasBackslash;
+  final absolute = !anyBad && target.startsWith('/');
+  final route = _adocPlan(
+    () => rust_ad.adocResolvePart(
+      hasScheme: hasScheme,
+      hasAuthority: hasAuthority,
+      hasQuery: hasQuery,
+      hasFragment: hasFragment,
+      hasBackslash: hasBackslash,
+      absolute: absolute,
+    ),
+    () => anyBad
+        ? 0
+        : absolute
+        ? 2
+        : 1,
+    2,
+  );
+  if (route == 0) {
     throw const FormatException('Not an internal part');
   }
-  final segments = target.startsWith('/')
-      ? <String>[]
-      : (source.split('/')..removeLast());
+  final segments = route == 2 ? <String>[] : (source.split('/')..removeLast());
   for (final segment in uri.pathSegments) {
-    if (segment.isEmpty || segment == '.') continue;
-    if (segment == '..') {
-      if (segments.isEmpty) throw const FormatException('Part escapes package');
-      segments.removeLast();
-    } else {
-      if (segment.contains('/') ||
-          segment.contains('\\') ||
-          segment.contains(':') ||
-          segment.codeUnits.any((unit) => unit < 32 || unit == 127)) {
-        throw const FormatException('Invalid part name');
-      }
-      segments.add(segment);
-    }
+    final segmentCode = segment.isEmpty || segment == '.'
+        ? 0
+        : segment == '..'
+        ? 1
+        : 2;
+    final segmentsEmpty = segmentCode == 1 && segments.isEmpty;
+    final segmentBad =
+        segmentCode == 2 &&
+        (segment.contains('/') ||
+            segment.contains('\\') ||
+            segment.contains(':') ||
+            segment.codeUnits.any((unit) => unit < 32 || unit == 127));
+    final plan = _adocPlan(
+      () => rust_ad.adocPartSegment(
+        segmentCode: segmentCode,
+        segmentsEmpty: segmentsEmpty,
+        segmentBad: segmentBad,
+      ),
+      () => segmentCode == 0
+          ? 0
+          : segmentCode == 1
+          ? (segmentsEmpty ? 1 : 2)
+          : segmentBad
+          ? 3
+          : 4,
+      4,
+    );
+    if (plan == 1) throw const FormatException('Part escapes package');
+    if (plan == 2) segments.removeLast();
+    if (plan == 3) throw const FormatException('Invalid part name');
+    if (plan == 4) segments.add(segment);
   }
   return segments.join('/');
 }
@@ -422,13 +584,35 @@ void _readWorkbook(_OfficePackage package, _LimitedText output) {
     _sheetNamespaces,
     'workbook',
     onStart: (element) {
-      if (!_is(element, _sheetNamespaces, 'sheet')) return;
-      if (sheets.length >= package.limits.maxSections) {
+      final isSheet = _is(element, _sheetNamespaces, 'sheet');
+      final name = isSheet && sheets.length < package.limits.maxSections
+          ? _attribute(element, 'name')
+          : null;
+      final nameNonnull =
+          isSheet && sheets.length < package.limits.maxSections && name != null;
+      final plan = _adocPlan(
+        () => rust_ad.adocWorkbookSheet(
+          isSheet: isSheet,
+          sheetsLen: sheets.length,
+          maxSections: package.limits.maxSections,
+          nameNonnull: nameNonnull,
+        ),
+        () => !isSheet
+            ? 0
+            : sheets.length >= package.limits.maxSections
+            ? 1
+            : !nameNonnull
+            ? 2
+            : 3,
+        3,
+      );
+      if (plan == 1) {
         throw const FormatException('Too many sheets');
       }
-      final name = _attribute(element, 'name');
-      if (name == null) throw const FormatException('Missing sheet name');
-      sheets.add((name: name, id: _relationshipId(element)));
+      if (plan == 2) throw const FormatException('Missing sheet name');
+      if (plan == 3) {
+        sheets.add((name: name!, id: _relationshipId(element)));
+      }
     },
   );
   final sharedParts = relationships.values
@@ -443,21 +627,41 @@ void _readWorkbook(_OfficePackage package, _LimitedText output) {
   final seen = <String>{};
   for (final sheet in sheets) {
     final relationship = relationships[sheet.id];
-    if (relationship != null &&
+    final hasRel = relationship != null;
+    final unsupportedType =
+        hasRel &&
         (relationship.isType('chartsheet') ||
             relationship.isType('dialogsheet') ||
             relationship.isType('macrosheet') ||
-            relationship.isType('intlMacrosheet'))) {
-      continue;
+            relationship.isType('intlMacrosheet'));
+    String? path;
+    var seenAdded = false;
+    if (!unsupportedType) {
+      path = _relatedPart(
+        relationships,
+        sheet.id,
+        'worksheet',
+        'xl/worksheets/',
+      );
+      // seen.add exactly once; the fallback reads seenAdded.
+      seenAdded = seen.add(path);
     }
-    final path = _relatedPart(
-      relationships,
-      sheet.id,
-      'worksheet',
-      'xl/worksheets/',
+    final plan = _adocPlan(
+      () => rust_ad.adocSheetRoute(
+        hasRel: hasRel,
+        unsupportedType: unsupportedType,
+        seenAdded: seenAdded,
+      ),
+      () => unsupportedType
+          ? 0
+          : seenAdded
+          ? 2
+          : 1,
+      2,
     );
-    if (!seen.add(path)) throw const FormatException('Duplicate sheet');
-    _readSheet(package, path, sheet.name, shared, output);
+    if (plan == 0) continue;
+    if (plan == 1) throw const FormatException('Duplicate sheet');
+    _readSheet(package, path!, sheet.name, shared, output);
   }
 }
 
@@ -505,14 +709,30 @@ class _Cell {
   final inline = StringBuffer();
 
   String text(List<String> shared) {
-    if (type == 'inlineStr') return inline.toString();
-    final raw = value.toString();
-    if (type != 's') return raw;
-    final index = int.tryParse(raw.trim());
-    if (index == null || index < 0 || index >= shared.length) {
+    final typeCode = type == 'inlineStr'
+        ? 0
+        : type == 's'
+        ? 1
+        : 2;
+    final raw = typeCode == 0 ? '' : value.toString();
+    final index = typeCode == 1 ? int.tryParse(raw.trim()) : null;
+    final indexValid =
+        typeCode == 1 && index != null && index >= 0 && index < shared.length;
+    final plan = _adocPlan(
+      () => rust_ad.adocCellText(typeCode: typeCode, indexValid: indexValid),
+      () => typeCode == 0
+          ? 0
+          : typeCode == 1
+          ? (indexValid ? 1 : 3)
+          : 2,
+      3,
+    );
+    if (plan == 0) return inline.toString();
+    if (plan == 2) return raw;
+    if (plan == 3) {
       throw const FormatException('Invalid shared string index');
     }
-    return shared[index];
+    return shared[index!];
   }
 }
 
@@ -533,27 +753,80 @@ void _readSheet(
     _sheetNamespaces,
     'worksheet',
     onStart: (element) {
-      if (_is(element, _sheetNamespaces, 'row')) {
-        if (inRow) throw const FormatException('Nested row');
+      final isRow = _is(element, _sheetNamespaces, 'row');
+      int? number;
+      if (isRow && !inRow) {
         final next = _attribute(element, 'r');
-        final number = next == null ? row + 1 : int.tryParse(next);
-        if (number == null || number <= row || number > 1048576) {
-          throw const FormatException('Invalid row coordinate');
-        }
-        row = number;
+        number = next == null ? row + 1 : int.tryParse(next);
+      }
+      final numberValid =
+          isRow &&
+          !inRow &&
+          number != null &&
+          number > row &&
+          number <= 1048576;
+      final rowPlan = _adocPlan(
+        () => rust_ad.adocSheetRow(
+          isRow: isRow,
+          inRow: isRow && inRow,
+          numberValid: numberValid,
+        ),
+        () => !isRow
+            ? 0
+            : inRow
+            ? 1
+            : !numberValid
+            ? 2
+            : 3,
+        3,
+      );
+      if (rowPlan == 1) throw const FormatException('Nested row');
+      if (rowPlan == 2) {
+        throw const FormatException('Invalid row coordinate');
+      }
+      if (rowPlan == 3) {
+        row = number!;
         column = 0;
         inRow = true;
       }
-      if (_is(element, _sheetNamespaces, 'c')) {
-        if (!inRow || cell != null) {
-          throw const FormatException('Cell outside row');
-        }
-        final coordinate = _attribute(element, 'r');
-        final next = coordinate == null ? column + 1 : _column(coordinate, row);
-        if (next <= column || next > 16384) {
-          throw const FormatException('Invalid cell coordinate');
-        }
-        column = next;
+      final isC = _is(element, _sheetNamespaces, 'c');
+      String? coordinate;
+      int? nextColumn;
+      if (isC && inRow && cell == null) {
+        coordinate = _attribute(element, 'r');
+        nextColumn = coordinate == null ? column + 1 : _column(coordinate, row);
+      }
+      final nextValid =
+          isC &&
+          inRow &&
+          cell == null &&
+          nextColumn != null &&
+          nextColumn > column &&
+          nextColumn <= 16384;
+      final cellPlan = _adocPlan(
+        () => rust_ad.adocSheetCell(
+          isC: isC,
+          inRow: isC && inRow,
+          hasCell: isC && cell != null,
+          nextValid: nextValid,
+        ),
+        () => !isC
+            ? 0
+            : (!inRow || cell != null)
+            ? 1
+            : !nextValid
+            ? 2
+            : 3,
+        3,
+      );
+      if (cellPlan == 1) {
+        throw const FormatException('Cell outside row');
+      }
+      if (cellPlan == 2) {
+        throw const FormatException('Invalid cell coordinate');
+      }
+      if (cellPlan == 3) {
+        column = nextColumn!;
         cell = _Cell(
           coordinate ?? '${_columnName(column)}$row',
           _attribute(element, 't'),
@@ -671,36 +944,72 @@ class _OfficeCompatibility {
   bool get acceptsText => _suppressed == null;
 
   bool start(XmlStartElementEvent element) {
-    if (_suppressed != null) return false;
-    if (_is(element, _compatibilityNamespaces, 'AlternateContent')) {
-      _alternatives.add(_OfficeAlternative(element));
-    } else if (_alternatives.isNotEmpty &&
+    final suppressed = _suppressed != null;
+    final isAltContent =
+        !suppressed &&
+        _is(element, _compatibilityNamespaces, 'AlternateContent');
+    final isBranchChild =
+        !suppressed &&
+        !isAltContent &&
+        _alternatives.isNotEmpty &&
         identical(element.parent, _alternatives.last.element) &&
         (_is(element, _compatibilityNamespaces, 'Choice') ||
-            _is(element, _compatibilityNamespaces, 'Fallback'))) {
-      final alternative = _alternatives.last;
-      final supported =
-          _is(element, _compatibilityNamespaces, 'Fallback') ||
-          _supportsChoice(element);
-      if (alternative.selected || !supported) {
-        _suppressed = element;
-        return false;
-      }
-      alternative.selected = true;
+            _is(element, _compatibilityNamespaces, 'Fallback'));
+    final alreadySelected = isBranchChild && _alternatives.last.selected;
+    final supported =
+        isBranchChild &&
+        (_is(element, _compatibilityNamespaces, 'Fallback') ||
+            _supportsChoice(element));
+    final plan = _adocPlan(
+      () => rust_ad.adocCompatStart(
+        suppressed: suppressed,
+        isAltContent: isAltContent,
+        isBranchChild: isBranchChild,
+        alreadySelected: alreadySelected,
+        supported: supported,
+      ),
+      () => suppressed
+          ? 0
+          : isAltContent
+          ? 1
+          : isBranchChild
+          ? (alreadySelected || !supported ? 2 : 3)
+          : 4,
+      4,
+    );
+    if (plan == 0 || plan == 2) {
+      if (plan == 2) _suppressed = element;
+      return false;
+    }
+    if (plan == 1) {
+      _alternatives.add(_OfficeAlternative(element));
+    } else if (plan == 3) {
+      _alternatives.last.selected = true;
     }
     return true;
   }
 
   bool end(XmlStartElementEvent element) {
-    if (_suppressed != null) {
-      if (identical(element, _suppressed)) _suppressed = null;
-      return false;
-    }
-    if (_alternatives.isNotEmpty &&
-        identical(element, _alternatives.last.element)) {
-      _alternatives.removeLast();
-    }
-    return true;
+    final suppressed = _suppressed != null;
+    final identicalSuppressed = suppressed && identical(element, _suppressed);
+    final alternativesNonempty = !suppressed && _alternatives.isNotEmpty;
+    final identicalLast =
+        alternativesNonempty && identical(element, _alternatives.last.element);
+    final mask = _adocPlan(
+      () => rust_ad.adocCompatEnd(
+        suppressed: suppressed,
+        identicalSuppressed: identicalSuppressed,
+        alternativesNonempty: alternativesNonempty,
+        identicalLast: identicalLast,
+      ),
+      () => suppressed
+          ? (identicalSuppressed ? 2 : 0)
+          : 1 | (identicalLast ? 4 : 0),
+      7,
+    );
+    if (mask & 2 != 0) _suppressed = null;
+    if (mask & 4 != 0) _alternatives.removeLast();
+    return mask & 1 != 0;
   }
 
   bool _supportsChoice(XmlStartElementEvent element) {
@@ -782,14 +1091,52 @@ class _OfficePackage {
     final count = u16(end + 10);
     final directorySize = u32(end + 12);
     final directory = u32(end + 16);
-    if (u16(end + 4) != 0 ||
-        u16(end + 6) != 0 ||
-        u16(end + 8) != count ||
-        count == 0xffff ||
-        count > limits.maxEntries ||
-        directorySize == 0xffffffff ||
-        directory == 0xffffffff ||
-        directory + directorySize != end) {
+    final nonzeroDisk = u16(end + 4) != 0 || u16(end + 6) != 0;
+    final countMismatch = !nonzeroDisk && u16(end + 8) != count;
+    final countBad =
+        !nonzeroDisk &&
+        !countMismatch &&
+        (count == 0xffff || count > limits.maxEntries);
+    final dirSizeSentinel =
+        !nonzeroDisk &&
+        !countMismatch &&
+        !countBad &&
+        directorySize == 0xffffffff;
+    final dirSentinel =
+        !nonzeroDisk &&
+        !countMismatch &&
+        !countBad &&
+        !dirSizeSentinel &&
+        directory == 0xffffffff;
+    final dirEndEq =
+        !nonzeroDisk &&
+        !countMismatch &&
+        !countBad &&
+        !dirSizeSentinel &&
+        !dirSentinel &&
+        directory + directorySize == end;
+    final directoryPlan = _adocPlan(
+      () => rust_ad.adocZipDirectory(
+        nonzeroDisk: nonzeroDisk,
+        count: count,
+        countMismatch: countMismatch,
+        maxEntries: limits.maxEntries,
+        dirSizeSentinel: dirSizeSentinel,
+        dirSentinel: dirSentinel,
+        dirEndEq: dirEndEq,
+      ),
+      () =>
+          !nonzeroDisk &&
+              !countMismatch &&
+              !countBad &&
+              !dirSizeSentinel &&
+              !dirSentinel &&
+              dirEndEq
+          ? 1
+          : 0,
+      1,
+    );
+    if (directoryPlan == 0) {
       throw const FormatException('Unsupported or oversized ZIP directory');
     }
     range(directory, directorySize, end);
@@ -810,15 +1157,41 @@ class _OfficePackage {
       final extraLength = u16(position + 30);
       final commentLength = u16(position + 32);
       final local = u32(position + 42);
-      if (flags & ~0x080e != 0 ||
-          (method != 0 && method != 8) ||
-          u16(position + 34) != 0 ||
-          (u32(position + 38) >> 16) & 0xf000 == 0xa000 ||
-          size > limits.maxEntryBytes ||
-          compressed > limits.maxCompressedBytes ||
-          (method == 0 && compressed != size) ||
-          nameLength < 1 ||
-          nameLength > 1024) {
+      final flagsOk = flags & ~0x080e == 0;
+      final methodOk = method == 0 || method == 8;
+      final diskStartNonzero = flagsOk && methodOk && u16(position + 34) != 0;
+      final symlink =
+          flagsOk &&
+          methodOk &&
+          !diskStartNonzero &&
+          (u32(position + 38) >> 16) & 0xf000 == 0xa000;
+      final entryPlan = _adocPlan(
+        () => rust_ad.adocZipEntryHeader(
+          flags: flags,
+          method: method,
+          diskStartNonzero: diskStartNonzero,
+          symlink: symlink,
+          size: size,
+          maxEntry: limits.maxEntryBytes,
+          compressed: compressed,
+          maxCompressed: limits.maxCompressedBytes,
+          nameLen: nameLength,
+        ),
+        () =>
+            flags & ~0x080e != 0 ||
+                (method != 0 && method != 8) ||
+                diskStartNonzero ||
+                symlink ||
+                size > limits.maxEntryBytes ||
+                compressed > limits.maxCompressedBytes ||
+                (method == 0 && compressed != size) ||
+                nameLength < 1 ||
+                nameLength > 1024
+            ? 0
+            : 1,
+        1,
+      );
+      if (entryPlan == 0) {
         throw const FormatException('Unsupported or oversized ZIP entry');
       }
       declaredTotal += size;
@@ -835,21 +1208,44 @@ class _OfficePackage {
       final components = name.endsWith('/')
           ? name.substring(0, name.length - 1).split('/')
           : name.split('/');
-      if (name.startsWith('/') ||
+      final nameBad =
+          name.startsWith('/') ||
           name.contains('\\') ||
           name.contains(':') ||
           name.codeUnits.any((unit) => unit < 32 || unit == 127) ||
-          components.any(
-            (part) => part.isEmpty || part == '.' || part == '..',
-          ) ||
-          _parts.containsKey(name)) {
+          components.any((part) => part.isEmpty || part == '.' || part == '..');
+      final duplicate = !nameBad && _parts.containsKey(name);
+      var localSigOk = false;
+      var localFlagsEq = false;
+      var localMethodEq = false;
+      var localNameLenEq = false;
+      if (!nameBad && !duplicate) {
+        range(local, 30, directory);
+        localSigOk = u32(local) == 0x04034b50;
+        localFlagsEq = localSigOk && u16(local + 6) == flags;
+        localMethodEq = localFlagsEq && u16(local + 8) == method;
+        localNameLenEq = localMethodEq && u16(local + 26) == nameLength;
+      }
+      final namePlan = _adocPlan(
+        () => rust_ad.adocZipNameLocal(
+          nameBad: nameBad,
+          duplicate: duplicate,
+          localSigOk: localSigOk,
+          localFlagsEq: localFlagsEq,
+          localMethodEq: localMethodEq,
+          localNameLenEq: localNameLenEq,
+        ),
+        () => nameBad || duplicate
+            ? 0
+            : localSigOk && localFlagsEq && localMethodEq && localNameLenEq
+            ? 2
+            : 1,
+        2,
+      );
+      if (namePlan == 0) {
         throw const FormatException('Invalid or duplicate ZIP name');
       }
-      range(local, 30, directory);
-      if (u32(local) != 0x04034b50 ||
-          u16(local + 6) != flags ||
-          u16(local + 8) != method ||
-          u16(local + 26) != nameLength) {
+      if (namePlan == 1) {
         throw const FormatException('Inconsistent ZIP local header');
       }
       final content = local + 30 + nameLength + u16(local + 28);
@@ -860,10 +1256,23 @@ class _OfficePackage {
           throw const FormatException('Inconsistent ZIP filename');
         }
       }
-      if (flags & 8 == 0 &&
-          (u32(local + 14) != crc ||
-              u32(local + 18) != compressed ||
-              u32(local + 22) != size)) {
+      final hasDataDescriptor = flags & 8 != 0;
+      final crcEq = !hasDataDescriptor && u32(local + 14) == crc;
+      final compressedEq =
+          !hasDataDescriptor && crcEq && u32(local + 18) == compressed;
+      final sizeEq =
+          !hasDataDescriptor && compressedEq && u32(local + 22) == size;
+      final sizesPlan = _adocPlan(
+        () => rust_ad.adocZipLocalSizes(
+          hasDataDescriptor: hasDataDescriptor,
+          crcEq: crcEq,
+          compressedEq: compressedEq,
+          sizeEq: sizeEq,
+        ),
+        () => hasDataDescriptor || sizeEq ? 1 : 0,
+        1,
+      );
+      if (sizesPlan == 0) {
         throw const FormatException('Inconsistent ZIP sizes');
       }
       _parts[name] = _ZipPart(content, compressed, size, method, crc);
@@ -881,11 +1290,26 @@ class _OfficePackage {
 
   Uint8List _read(String path) {
     final part = _parts[path];
-    if (part == null || path.endsWith('/')) {
+    final hasPart = part != null;
+    final pathEndsSlash = path.endsWith('/');
+    final readPlan = _adocPlan(
+      () => rust_ad.adocReadPart(
+        hasPart: hasPart,
+        pathEndsSlash: pathEndsSlash,
+        method: hasPart && !pathEndsSlash ? part.method : 0,
+      ),
+      () => !hasPart || pathEndsSlash
+          ? 0
+          : part.method == 0
+          ? 1
+          : 2,
+      2,
+    );
+    if (readPlan == 0) {
       throw const FormatException('Missing document part');
     }
     final sink = AttachmentDocumentInflationSink(
-      part.size,
+      part!.size,
       limits.maxInflatedBytes - _inflated,
     );
     final compressed = Uint8List.sublistView(
@@ -893,7 +1317,7 @@ class _OfficePackage {
       part.offset,
       part.offset + part.compressed,
     );
-    if (part.method == 0) {
+    if (readPlan == 1) {
       sink.add(compressed);
       sink.close();
     } else {
@@ -911,7 +1335,17 @@ class _OfficePackage {
       // could produce more output. Its native filter is garbage collected.
       decoder.close();
     }
-    if (sink.length != part.size || sink.crc != part.crc) {
+    final crcEq = sink.length == part.size && sink.crc == part.crc;
+    final integrityPlan = _adocPlan(
+      () => rust_ad.adocReadIntegrity(
+        sinkLen: sink.length,
+        partSize: part.size,
+        crcEq: crcEq,
+      ),
+      () => sink.length == part.size && crcEq ? 1 : 0,
+      1,
+    );
+    if (integrityPlan == 0) {
       throw const FormatException('ZIP integrity check failed');
     }
     _inflated += sink.length;
@@ -951,23 +1385,50 @@ class _OfficePackage {
         throw const FormatException('Active XML is not supported');
       }
       if (event is XmlStartElementEvent) {
-        if (stack.length >= limits.maxXmlDepth ||
-            event.attributes.length > 128 ||
-            event.attributes
-                    .map((attribute) => attribute.name)
-                    .toSet()
-                    .length !=
-                event.attributes.length) {
+        final attrCount = event.attributes.length;
+        final attrUnique = event.attributes
+            .map((attribute) => attribute.name)
+            .toSet()
+            .length;
+        final complexityBad =
+            stack.length >= limits.maxXmlDepth ||
+            attrCount > 128 ||
+            attrUnique != attrCount;
+        final rootOk =
+            !complexityBad && !rooted && _is(event, namespaces, root);
+        final rootBad = !complexityBad && !rooted && !rootOk;
+        // compatibility.start mutates exactly once here, after the
+        // complexity/root checks; the fallback reads compatAccepts.
+        final compatAccepts =
+            !complexityBad && !rootBad && compatibility.start(event);
+        final walkPlan = _adocPlan(
+          () => rust_ad.adocWalkStart(
+            stackLen: stack.length,
+            maxDepth: limits.maxXmlDepth,
+            attrCount: attrCount,
+            attrUnique: attrUnique,
+            rooted: rooted,
+            rootOk: rootOk,
+            compatAccepts: compatAccepts,
+            selfClosing: event.isSelfClosing,
+          ),
+          () => complexityBad
+              ? 0
+              : rootBad
+              ? 1
+              : 2 + (compatAccepts ? 1 : 0) + (event.isSelfClosing ? 2 : 4),
+          7,
+        );
+        if (walkPlan == 0) {
           throw const FormatException('XML complexity budget exceeded');
         }
-        if (!rooted) {
-          if (!_is(event, namespaces, root)) {
-            throw const FormatException('Incorrect document root');
-          }
-          rooted = true;
+        if (walkPlan == 1) {
+          throw const FormatException('Incorrect document root');
         }
-        if (compatibility.start(event)) onStart?.call(event);
-        if (event.isSelfClosing) {
+        if (!rooted) rooted = true;
+        final walkMask = walkPlan - 2;
+        if (walkMask & 1 != 0) onStart?.call(event);
+        if (walkMask & 2 != 0) {
           if (compatibility.end(event)) onEnd?.call(event);
         } else {
           stack.add(event);

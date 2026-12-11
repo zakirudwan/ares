@@ -22,6 +22,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../nextgen/theme/nextgen_theme.dart';
 import '../../src/rust/api/embeds.dart' as rust_embeds;
+import '../../src/rust/api/inline_embeds.dart' as rust_iem;
 import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../theme/hermes_theme.dart';
@@ -110,15 +111,27 @@ final class EmbedDescriptor {
 const _maxUrlLength = 2048;
 
 Uri? _webUri(String raw) {
-  if (raw.isEmpty || raw.length > _maxUrlLength) return null;
-  final uri = Uri.tryParse(raw.trim());
-  if (uri == null ||
-      (uri.scheme != 'https' && uri.scheme != 'http') ||
-      uri.host.isEmpty ||
-      uri.userInfo.isNotEmpty) {
-    return null;
-  }
-  return uri;
+  final uri = (raw.isEmpty || raw.length > _maxUrlLength)
+      ? null
+      : Uri.tryParse(raw.trim());
+  final plan = _iemPlan(
+    () => rust_iem.iemWebUriGate(
+      len: raw.length,
+      parsedNull: raw.isNotEmpty && raw.length <= _maxUrlLength && uri == null,
+      schemeOk: uri != null && (uri.scheme == 'https' || uri.scheme == 'http'),
+      hostEmpty: uri != null && uri.host.isEmpty,
+      userinfoNonempty: uri != null && uri.userInfo.isNotEmpty,
+    ),
+    () =>
+        (uri == null ||
+            (uri.scheme != 'https' && uri.scheme != 'http') ||
+            uri.host.isEmpty ||
+            uri.userInfo.isNotEmpty)
+        ? 0
+        : 1,
+    1,
+  );
+  return plan == 1 ? uri : null;
 }
 
 final _youtubeId = RegExp(r'^[A-Za-z0-9_-]{11}$');
@@ -204,6 +217,34 @@ List<String> _segments(Uri uri) =>
 
 bool _rustEmbedInitStarted = false;
 
+bool _iemNativeFailed = false;
+void _iemNoteFailure(Object error) {
+  if (_iemNativeFailed) return;
+  _iemNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _iemNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _iemNativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _iemPlan(Object Function() call, int Function() fallback, int max) {
+  if (_iemNativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _iemNoteFailure(e);
+    return fallback();
+  }
+}
+
 /// Resolves a link to a provider embed, or null. Pure and synchronous.
 ///
 /// Classification runs in the Rust port (`rust/src/api/embeds.rs`, same
@@ -214,21 +255,51 @@ EmbedDescriptor? detectEmbed(String? raw) {
   if (raw == null) return null;
   try {
     final reply = rust_embeds.detectEmbed(raw: raw);
-    if (reply == 'null') return null;
-    if (reply.isNotEmpty) {
-      final decoded = jsonDecode(reply);
-      if (decoded is Map) {
-        final provider = EmbedProvider.withId(decoded['provider'] as String);
-        final uri = _webUri(raw);
-        if (provider != null && uri != null) {
-          return EmbedDescriptor._(
-            provider: provider,
-            id: decoded['id'] as String,
-            source: uri,
-            detail: decoded['detail'] as String?,
-          );
+    final replyNullWord = reply == 'null';
+    final replyEmpty = !replyNullWord && reply.isEmpty;
+    Object? decoded;
+    Map? decodedMap;
+    EmbedProvider? provider;
+    Uri? uri;
+    var decodedIsMap = false;
+    var providerKnown = false;
+    var uriOk = false;
+    if (!replyNullWord && !replyEmpty) {
+      decoded = jsonDecode(reply);
+      decodedIsMap = decoded is Map;
+      if (decodedIsMap) {
+        decodedMap = decoded;
+        provider = EmbedProvider.withId(decoded['provider'] as String);
+        providerKnown = provider != null;
+        if (providerKnown) {
+          uri = _webUri(raw);
+          uriOk = uri != null;
         }
       }
+    }
+    final plan = _iemPlan(
+      () => rust_iem.iemDetectReplyRoute(
+        replyNullWord: replyNullWord,
+        replyEmpty: replyEmpty,
+        decodedIsMap: decodedIsMap,
+        providerKnown: providerKnown,
+        uriOk: uriOk,
+      ),
+      () => replyNullWord
+          ? 0
+          : (providerKnown && uriOk)
+          ? 1
+          : 2,
+      2,
+    );
+    if (plan == 0) return null;
+    if (plan == 1) {
+      return EmbedDescriptor._(
+        provider: provider!,
+        id: decodedMap!['id'],
+        source: uri!,
+        detail: decodedMap['detail'],
+      );
     }
   } catch (_) {
     if (!_rustEmbedInitStarted) {
@@ -258,15 +329,38 @@ EmbedDescriptor? _detectEmbedDart(String? raw) {
   if (hostIs(host, 'youtu.be') ||
       hostIs(host, 'youtube.com') ||
       hostIs(host, 'youtube-nocookie.com')) {
-    var id = '';
-    if (hostIs(host, 'youtu.be')) {
-      id = segments.firstOrNull ?? '';
-    } else if (segments.firstOrNull == 'watch') {
-      id = uri.queryParameters['v'] ?? '';
-    } else if (segments.length > 1 &&
-        const {'embed', 'shorts', 'live', 'v'}.contains(segments.first)) {
-      id = segments[1];
-    }
+    final isYoutuBe = hostIs(host, 'youtu.be');
+    final firstWatch = !isYoutuBe && segments.firstOrNull == 'watch';
+    final firstInEmbedSet =
+        !isYoutuBe &&
+        !firstWatch &&
+        segments.length > 1 &&
+        const {'embed', 'shorts', 'live', 'v'}.contains(segments.first);
+    final source = _iemPlan(
+      () => rust_iem.iemYoutubeIdSource(
+        isYoutuBe: isYoutuBe,
+        firstWatch: firstWatch,
+        segLen: segments.length,
+        firstInEmbedSet: firstInEmbedSet,
+      ),
+      () => isYoutuBe
+          ? 0
+          : firstWatch
+          ? 1
+          : firstInEmbedSet
+          ? 2
+          : 0,
+      2,
+    );
+    // Code 0 is the first segment only for youtu.be; an unmatched
+    // youtube host keeps the original empty id.
+    final id = source == 1
+        ? uri.queryParameters['v'] ?? ''
+        : source == 2
+        ? segments[1]
+        : isYoutuBe
+        ? segments.firstOrNull ?? ''
+        : '';
     return _youtubeId.hasMatch(id) ? make(EmbedProvider.youtube, id) : null;
   }
   // Vimeo: the clip is the last all-digits segment.
@@ -275,41 +369,91 @@ EmbedDescriptor? _detectEmbedDart(String? raw) {
     return id == null ? null : make(EmbedProvider.vimeo, id);
   }
   if (hostIs(host, 'instagram.com')) {
-    if (segments.length < 2) return null;
-    final type = segments[0] == 'reels' ? 'reel' : segments[0];
-    if (!const {'p', 'reel', 'tv'}.contains(type) ||
-        !_slug.hasMatch(segments[1])) {
-      return null;
-    }
+    final type = segments.length >= 2
+        ? (segments[0] == 'reels' ? 'reel' : segments[0])
+        : '';
+    final typeKnown =
+        segments.length >= 2 && const {'p', 'reel', 'tv'}.contains(type);
+    final slugOk = typeKnown && _slug.hasMatch(segments[1]);
+    final plan = _iemPlan(
+      () => rust_iem.iemInstagramGate(
+        segLen: segments.length,
+        typeKnown: typeKnown,
+        slugOk: slugOk,
+      ),
+      () => typeKnown && slugOk ? 1 : 0,
+      1,
+    );
+    if (plan == 0) return null;
     return make(EmbedProvider.instagram, '$type/${segments[1]}');
   }
   if (_pinterestDomains.any((domain) => hostIs(host, domain))) {
-    if (segments.length < 2 ||
-        segments[0] != 'pin' ||
-        !_digits.hasMatch(segments[1])) {
-      return null;
-    }
+    final firstPin = segments.length >= 2 && segments[0] == 'pin';
+    final digitsOk = firstPin && _digits.hasMatch(segments[1]);
+    final plan = _iemPlan(
+      () => rust_iem.iemPinGate(
+        segLen: segments.length,
+        firstPin: firstPin,
+        digitsOk: digitsOk,
+      ),
+      () => firstPin && digitsOk ? 1 : 0,
+      1,
+    );
+    if (plan == 0) return null;
     return make(EmbedProvider.pinterest, segments[1]);
   }
   if (hostIs(host, 'tiktok.com')) {
     final at = segments.indexOf('video');
-    final id = at >= 0 && at + 1 < segments.length ? segments[at + 1] : '';
-    return _digits.hasMatch(id) ? make(EmbedProvider.tiktok, id) : null;
+    final idPresent = at >= 0 && at + 1 < segments.length;
+    final id = idPresent ? segments[at + 1] : '';
+    final digitsOk = idPresent && _digits.hasMatch(id);
+    final plan = _iemPlan(
+      () => rust_iem.iemIndexedIdGate(
+        at: at,
+        segLen: segments.length,
+        digitsOk: digitsOk,
+      ),
+      () => idPresent && digitsOk ? 1 : 0,
+      1,
+    );
+    return plan == 1 ? make(EmbedProvider.tiktok, id) : null;
   }
   if (hostIs(host, 'twitter.com') || hostIs(host, 'x.com')) {
     final at = segments.indexOf('status');
-    final id = at >= 0 && at + 1 < segments.length ? segments[at + 1] : '';
-    return _digits.hasMatch(id) ? make(EmbedProvider.twitter, id) : null;
+    final idPresent = at >= 0 && at + 1 < segments.length;
+    final id = idPresent ? segments[at + 1] : '';
+    final digitsOk = idPresent && _digits.hasMatch(id);
+    final plan = _iemPlan(
+      () => rust_iem.iemIndexedIdGate(
+        at: at,
+        segLen: segments.length,
+        digitsOk: digitsOk,
+      ),
+      () => idPresent && digitsOk ? 1 : 0,
+      1,
+    );
+    return plan == 1 ? make(EmbedProvider.twitter, id) : null;
   }
   if (host == 'open.spotify.com') {
     final start = segments.firstOrNull?.startsWith('intl-') == true ? 1 : 0;
-    if (segments.length < start + 2) return null;
-    final type = segments[start];
-    final id = segments[start + 1];
-    if (!_spotifyTypes.contains(type) || !_spotifyId.hasMatch(id)) {
-      return null;
-    }
-    return make(EmbedProvider.spotify, '$type/$id');
+    final typeKnown =
+        segments.length >= start + 2 && _spotifyTypes.contains(segments[start]);
+    final idOk = typeKnown && _spotifyId.hasMatch(segments[start + 1]);
+    final plan = _iemPlan(
+      () => rust_iem.iemSpotifyGate(
+        start: start,
+        segLen: segments.length,
+        typeKnown: typeKnown,
+        idOk: idOk,
+      ),
+      () => typeKnown && idOk ? 1 : 0,
+      1,
+    );
+    if (plan == 0) return null;
+    return make(
+      EmbedProvider.spotify,
+      '${segments[start]}/${segments[start + 1]}',
+    );
   }
   if (_googleDomains.any((domain) => hostIs(host, domain))) {
     if (!host.startsWith('maps.') && !uri.path.startsWith('/maps')) {
@@ -327,15 +471,45 @@ EmbedDescriptor? _detectEmbedDart(String? raw) {
         : (query != null && query.trim().isNotEmpty)
         ? query.trim()
         : place.trim();
-    if (detail.isEmpty || detail.length > 200) return null;
+    final coordsFound = coords != null;
+    final queryNonempty =
+        !coordsFound && query != null && query.trim().isNotEmpty;
+    final placeNonempty =
+        !coordsFound && !queryNonempty && place.trim().isNotEmpty;
+    final plan = _iemPlan(
+      () => rust_iem.iemGoogleDetail(
+        coordsFound: coordsFound,
+        queryNonempty: queryNonempty,
+        placeNonempty: placeNonempty,
+        detailLen: detail.length,
+      ),
+      () => (detail.isEmpty || detail.length > 200)
+          ? 3
+          : coordsFound
+          ? 0
+          : queryNonempty
+          ? 1
+          : 2,
+      3,
+    );
+    if (plan == 3) return null;
     return make(EmbedProvider.googleMaps, detail);
   }
   if (hostIs(host, 'openstreetmap.org')) {
     final match = uri.fragment.length > 256
         ? null
         : _osmMap.firstMatch(uri.fragment);
-    if (match == null) return null;
-    return make(EmbedProvider.openStreetMap, '${match[2]},${match[3]}');
+    final matchFound = uri.fragment.length <= 256 && match != null;
+    final plan = _iemPlan(
+      () => rust_iem.iemOsmGate(
+        fragmentLen: uri.fragment.length,
+        matchFound: matchFound,
+      ),
+      () => matchFound ? 1 : 0,
+      1,
+    );
+    if (plan == 0) return null;
+    return make(EmbedProvider.openStreetMap, '${match![2]},${match[3]}');
   }
   return null;
 }
@@ -345,38 +519,82 @@ EmbedDescriptor? _detectEmbedDart(String? raw) {
 /// Desktop turns only bare autolinks into embeds; a labelled link such as
 /// `[watch](https://youtu.be/…)` stays a link. At most [max] per block.
 List<EmbedDescriptor> bareProviderLinks(String markdown, {int max = 3}) {
-  if (markdown.isEmpty || markdown.length > _maxScannedMarkdown) {
-    return const [];
-  }
-  final cached = _bareLinks.remove(markdown);
-  if (cached != null) {
-    _bareLinks[markdown] = cached;
-    return cached.take(max).toList();
-  }
+  final lenOk = markdown.isNotEmpty && markdown.length <= _maxScannedMarkdown;
+  // Remove + reinsert is the original LRU touch; the plan validates the
+  // route afterwards and the fallback reads these locals, never repeating it.
+  final cached = lenOk ? _bareLinks.remove(markdown) : null;
+  final cachedFound = lenOk && cached != null;
+  if (cachedFound) _bareLinks[markdown] = cached;
+  // Cheap pre-check: no provider host in the text, nothing to parse.
+  final hintsFound =
+      lenOk &&
+      !cachedFound &&
+      _providerHints.any(markdown.toLowerCase().contains);
+  final scan = _iemPlan(
+    () => rust_iem.iemBareScanGate(
+      markdownLen: markdown.length,
+      cachedFound: cachedFound,
+      hintsFound: hintsFound,
+    ),
+    () => !lenOk
+        ? 0
+        : cachedFound
+        ? 1
+        : hintsFound
+        ? 2
+        : 3,
+    3,
+  );
+  if (scan == 0) return const [];
+  if (scan == 1) return cached!.take(max).toList();
   final found = <EmbedDescriptor>[];
   final seen = <String>{};
   void visit(md.Node node) {
-    if (found.length >= 8) return;
-    if (node is! md.Element) return;
-    if (node.tag == 'a') {
-      final href = node.attributes['href'];
-      final text = node.textContent.trim();
-      if (href != null &&
-          (text == href || 'http://$text' == href || 'https://$text' == href)) {
-        final embed = detectEmbed(href);
-        if (embed != null && seen.add(embed.id)) found.add(embed);
-      }
+    final element = node is md.Element ? node : null;
+    final isElement = element != null;
+    final active = found.length < 8 && isElement;
+    final tagA = active && element.tag == 'a';
+    final href = tagA ? element.attributes['href'] : null;
+    final hrefNonnull = tagA && href != null;
+    final text = tagA ? element.textContent.trim() : '';
+    final textMatches =
+        hrefNonnull &&
+        (text == href || 'http://$text' == href || 'https://$text' == href);
+    final embed = textMatches ? detectEmbed(href) : null;
+    final embedFound = textMatches && embed != null;
+    final tagCodePre =
+        active && !tagA && (element.tag == 'code' || element.tag == 'pre');
+    final plan = _iemPlan(
+      () => rust_iem.iemBareVisit(
+        foundLen: found.length,
+        isElement: isElement,
+        tagA: tagA,
+        hrefNonnull: hrefNonnull,
+        textMatches: textMatches,
+        embedFound: embedFound,
+        tagCodePre: tagCodePre,
+      ),
+      () => !active
+          ? 0
+          : tagA
+          ? (embedFound ? 2 : 1)
+          : tagCodePre
+          ? 3
+          : 4,
+      4,
+    );
+    if (plan == 2) {
+      if (seen.add(embed!.id)) found.add(embed);
       return;
     }
-    if (node.tag == 'code' || node.tag == 'pre') return;
-    for (final child in node.children ?? const <md.Node>[]) {
-      visit(child);
+    if (plan == 4) {
+      for (final child in element!.children ?? const <md.Node>[]) {
+        visit(child);
+      }
     }
   }
 
-  // Cheap pre-check: no provider host in the text, nothing to parse.
-  final lower = markdown.toLowerCase();
-  if (_providerHints.any(lower.contains)) {
+  if (scan == 2) {
     final nodes = md.Document(
       extensionSet: md.ExtensionSet.gitHubFlavored,
       encodeHtml: false,
@@ -433,10 +651,22 @@ Future<Uint8List> fetchCappedHttps(
   try {
     var target = uri;
     for (var hop = 0; ; hop++) {
-      if (target.scheme != 'https' ||
-          target.host.isEmpty ||
-          target.userInfo.isNotEmpty ||
-          !allowed(target)) {
+      final schemeHttps = target.scheme == 'https';
+      final hostEmpty = target.host.isEmpty;
+      final userinfoNonempty = target.userInfo.isNotEmpty;
+      final allowedOk =
+          schemeHttps && !hostEmpty && !userinfoNonempty && allowed(target);
+      final targetPlan = _iemPlan(
+        () => rust_iem.iemFetchTargetGate(
+          schemeHttps: schemeHttps,
+          hostEmpty: hostEmpty,
+          userinfoNonempty: userinfoNonempty,
+          allowedOk: allowedOk,
+        ),
+        () => allowedOk ? 1 : 0,
+        1,
+      );
+      if (targetPlan == 0) {
         throw StateError('Embed request not allowed.');
       }
       final request = await client.getUrl(target);
@@ -447,20 +677,43 @@ Future<Uint8List> fetchCappedHttps(
         const Duration(seconds: 20),
       );
       final status = response.statusCode;
-      if (status >= 300 && status < 400) {
-        final location = response.headers.value(HttpHeaders.locationHeader);
+      final isRedirect = status >= 300 && status < 400;
+      String? location;
+      if (isRedirect) {
+        location = response.headers.value(HttpHeaders.locationHeader);
         await response.drain<void>().catchError((_) {});
-        if (location == null || hop >= _redirects) {
-          throw StateError('Embed redirect refused.');
-        }
-        target = target.resolve(location);
+      } else if (status != HttpStatus.ok) {
+        await response.drain<void>().catchError((_) {});
+      }
+      final hasLocation = isRedirect && location != null;
+      final statusPlan = _iemPlan(
+        () => rust_iem.iemFetchStatus(
+          status: status,
+          hasLocation: hasLocation,
+          hop: hop,
+          contentLength: status == HttpStatus.ok ? response.contentLength : -1,
+          maxBytes: maxBytes,
+        ),
+        () => isRedirect
+            ? (hasLocation && hop < _redirects ? 0 : 1)
+            : status != HttpStatus.ok
+            ? 2
+            : response.contentLength > maxBytes
+            ? 3
+            : 4,
+        4,
+      );
+      if (statusPlan == 0) {
+        target = target.resolve(location!);
         continue;
       }
-      if (status != HttpStatus.ok) {
-        await response.drain<void>().catchError((_) {});
+      if (statusPlan == 1) {
+        throw StateError('Embed redirect refused.');
+      }
+      if (statusPlan == 2) {
         throw StateError('Embed request failed ($status).');
       }
-      if (response.contentLength > maxBytes) {
+      if (statusPlan == 3) {
         throw StateError('Embed response too large.');
       }
       return await _readCapped(
@@ -532,7 +785,14 @@ class CappedHttpsImage extends ImageProvider<CappedHttpsImage> {
       final descriptor = await ui.ImageDescriptor.encoded(buffer);
       final width = descriptor.width;
       final height = descriptor.height;
-      if (width <= 0 || height <= 0 || width * height > _maxSourcePixels) {
+      final dimsPlan = _iemPlan(
+        () => rust_iem.iemImageDims(width: width, height: height),
+        () => (width <= 0 || height <= 0 || width * height > _maxSourcePixels)
+            ? 0
+            : 1,
+        1,
+      );
+      if (dimsPlan == 0) {
         descriptor.dispose();
         throw StateError('Embed image too large.');
       }
@@ -629,10 +889,26 @@ final _endpoints = <EmbedProvider, _Endpoint>{
 /// thumbnail CDN, over https.
 bool embedRequestAllowed(EmbedProvider provider, Uri uri) {
   final endpoint = _endpoints[provider];
-  if (endpoint == null || uri.scheme != 'https') return false;
-  final host = uri.host.toLowerCase();
-  return host == endpoint.host ||
+  final hasEndpoint = endpoint != null;
+  final schemeHttps = hasEndpoint && uri.scheme == 'https';
+  final host = schemeHttps ? uri.host.toLowerCase() : '';
+  final hostEqEndpoint = hasEndpoint && schemeHttps && host == endpoint.host;
+  final thumbnailDomainMatch =
+      hasEndpoint &&
+      schemeHttps &&
+      !hostEqEndpoint &&
       endpoint.thumbnailDomains.any((domain) => hostIs(host, domain));
+  final plan = _iemPlan(
+    () => rust_iem.iemRequestAllowed(
+      hasEndpoint: hasEndpoint,
+      schemeHttps: schemeHttps,
+      hostEqEndpoint: hostEqEndpoint,
+      thumbnailDomainMatch: thumbnailDomainMatch,
+    ),
+    () => hostEqEndpoint || thumbnailDomainMatch ? 1 : 0,
+    1,
+  );
+  return plan == 1;
 }
 
 /// Previews already fetched, most recent last, and fetches in flight. A
@@ -652,8 +928,20 @@ EmbedPreview? cachedEmbedPreview(EmbedDescriptor embed) {
 /// A failure is not remembered: it may be transient.
 Future<EmbedPreview> loadEmbedPreview(EmbedDescriptor embed) {
   final done = cachedEmbedPreview(embed);
-  if (done != null) return Future<EmbedPreview>.value(done);
-  return _inFlight[embed.id] ??= _fetchPreview(embed)
+  final hasDone = done != null;
+  final hasInflight = !hasDone && _inFlight.containsKey(embed.id);
+  final plan = _iemPlan(
+    () => rust_iem.iemPreviewRoute(hasDone: hasDone, hasInflight: hasInflight),
+    () => hasDone
+        ? 0
+        : hasInflight
+        ? 1
+        : 2,
+    2,
+  );
+  if (plan == 0) return Future<EmbedPreview>.value(done);
+  if (plan == 1) return _inFlight[embed.id]!;
+  return _inFlight[embed.id] = _fetchPreview(embed)
       .then((preview) {
         _previews[embed.id] = preview;
         if (_previews.length > 64) _previews.remove(_previews.keys.first);
@@ -673,7 +961,26 @@ void debugResetEmbedPreviews() {
 
 Future<EmbedPreview> _fetchPreview(EmbedDescriptor embed) async {
   final endpoint = _endpoints[embed.provider];
-  if (endpoint == null) return EmbedPreview(title: embed.detail);
+  final hasEndpoint = endpoint != null;
+  final providerTwitter =
+      hasEndpoint && embed.provider == EmbedProvider.twitter;
+  final providerYoutube =
+      hasEndpoint && embed.provider == EmbedProvider.youtube;
+  if (!hasEndpoint) {
+    _iemPlan(
+      () => rust_iem.iemFetchPreview(
+        hasEndpoint: false,
+        providerTwitter: false,
+        providerYoutube: false,
+        thumbIsString: false,
+        thumbUriOk: false,
+        thumbAllowed: false,
+      ),
+      () => 0,
+      7,
+    );
+    return EmbedPreview(title: embed.detail);
+  }
   final bytes = await fetchCappedHttps(
     endpoint.oembed(embed),
     maxBytes: _oembedMaxBytes,
@@ -690,20 +997,40 @@ Future<EmbedPreview> _fetchPreview(EmbedDescriptor embed) async {
   }
 
   var title = text(json['title']);
-  if (embed.provider == EmbedProvider.twitter) {
+  final thumbIsString = !providerYoutube && json['thumbnail_url'] is String;
+  Uri? thumbUri;
+  if (thumbIsString) {
+    thumbUri = _webUri(json['thumbnail_url'] as String);
+  }
+  final thumbUriOk = thumbIsString && thumbUri != null;
+  final thumbAllowed =
+      thumbUriOk && embedRequestAllowed(embed.provider, thumbUri);
+  final mask = _iemPlan(
+    () => rust_iem.iemFetchPreview(
+      hasEndpoint: true,
+      providerTwitter: providerTwitter,
+      providerYoutube: providerYoutube,
+      thumbIsString: thumbIsString,
+      thumbUriOk: thumbUriOk,
+      thumbAllowed: thumbAllowed,
+    ),
+    () =>
+        (providerTwitter ? 1 : 0) |
+        (providerYoutube ? 2 : 0) |
+        (thumbAllowed ? 4 : 0),
+    7,
+  );
+  if (mask & 1 != 0) {
     title = text(_postText(json['html']));
   }
   Uri? thumbnail;
-  if (embed.provider == EmbedProvider.youtube) {
+  if (mask & 2 != 0) {
     // YouTube's documented still for every public video.
     thumbnail = Uri.parse(
       'https://i.ytimg.com/vi/${embed.detail}/hqdefault.jpg',
     );
-  } else if (json['thumbnail_url'] case final String raw) {
-    final uri = _webUri(raw);
-    if (uri != null && embedRequestAllowed(embed.provider, uri)) {
-      thumbnail = uri;
-    }
+  } else if (mask & 4 != 0) {
+    thumbnail = thumbUri;
   }
   return EmbedPreview(
     title: title,
@@ -999,18 +1326,43 @@ class _EmbedGateState extends State<EmbedGate> {
   Widget build(BuildContext context) {
     final reading = ReadingControls.maybeOf(context);
     final mode = _modeOf(reading);
-    if (mode == InlineEmbedMode.off) {
+    final modeCode = mode.index;
+    final once = modeCode == 0 && _once;
+    final savedAllowed =
+        modeCode == 0 &&
+        !once &&
+        (reading?.allowedEmbeds.contains(widget.service) ?? false);
+    final hasReading = reading != null;
+    final placeholder = modeCode == 0 && !once && !savedAllowed;
+    final serviceKeyOk =
+        placeholder &&
+        hasReading &&
+        ReadingControls.isEmbedServiceKey(widget.service);
+    final gatePlan = _iemPlan(
+      () => rust_iem.iemGateRoute(
+        modeCode: modeCode,
+        once: once,
+        savedAllowed: savedAllowed,
+        hasReading: hasReading,
+        serviceKeyOk: serviceKeyOk,
+      ),
+      () => modeCode == 2
+          ? 0
+          : (modeCode == 1 || once || savedAllowed)
+          ? 1
+          : serviceKeyOk
+          ? 3
+          : 2,
+      3,
+    );
+    if (gatePlan == 0) {
       return _EmbedLink(
         uri: widget.openUri,
         label: widget.caption ?? widget.openUri.toString(),
         color: widget.linkColor,
       );
     }
-    final allowed =
-        mode == InlineEmbedMode.always ||
-        _once ||
-        (reading?.allowedEmbeds.contains(widget.service) ?? false);
-    if (allowed) return widget.loaded(context);
+    if (gatePlan == 1) return widget.loaded(context);
     final l = context.sharedL10n;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -1057,12 +1409,11 @@ class _EmbedGateState extends State<EmbedGate> {
                 icon: const Icon(Icons.play_arrow, size: 18),
                 label: Text(l.appearance_embed_load),
               ),
-              if (reading != null &&
-                  ReadingControls.isEmbedServiceKey(widget.service))
+              if (gatePlan == 3)
                 OutlinedButton(
                   key: ValueKey('embed-allow-${widget.service}'),
                   onPressed: () =>
-                      unawaited(reading.allowEmbedService(widget.service)),
+                      unawaited(reading!.allowEmbedService(widget.service)),
                   child: Text(
                     l.appearance_embed_always_allow(widget.serviceLabel),
                   ),

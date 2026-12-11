@@ -5,6 +5,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:xml/xml.dart';
 
 import '../../src/rust/api/mermaid.dart' as rust_mermaid;
+import '../../src/rust/api/rich_blocks.dart' as rust_rbl;
 import '../../src/rust/frb_generated.dart' show RustLib;
 import 'artifact_library.dart';
 
@@ -47,11 +48,24 @@ DiagramNode? _node(String raw) {
   if (match == null) return null;
   final id = match.group(1)!;
   final label = match.group(2) ?? match.group(3) ?? match.group(4) ?? id;
-  final shape = match.group(2) != null
-      ? 'rect'
-      : match.group(3) != null
+  final shapePlan = _rblPlan(
+    () => rust_rbl.rblNodeShape(
+      hasRect: match.group(2) != null,
+      hasDiamond: match.group(3) != null,
+      hasRound: match.group(4) != null,
+    ),
+    () => match.group(2) != null
+        ? 0
+        : match.group(3) != null
+        ? 1
+        : 2,
+    2,
+  );
+  final shape = shapePlan == 1
       ? 'diamond'
-      : 'round';
+      : shapePlan == 2
+      ? 'round'
+      : 'rect';
   return DiagramNode(id, label, shape);
 }
 
@@ -72,25 +86,40 @@ final _mermaidModels = ContentMemo<DiagramModel?>(32);
     final labels = arrow == '-->';
     var at = line.indexOf(arrow);
     while (at >= 0) {
-      if (at >= 2 && isMarkupSpace(line.codeUnitAt(at - 1))) {
-        var rest = at + arrow.length;
-        String? label;
-        if (labels &&
-            rest < line.length &&
-            line.codeUnitAt(rest) == 0x7c /* | */ ) {
-          final close = line.indexOf('|', rest + 1);
-          if (close > rest + 1) {
-            label = line.substring(rest + 1, close);
-            rest = close + 1;
-          }
+      final prevSpaceOk = at >= 2 && isMarkupSpace(line.codeUnitAt(at - 1));
+      var rest = at + arrow.length;
+      String? label;
+      var hasLabel = false;
+      if (prevSpaceOk &&
+          labels &&
+          rest < line.length &&
+          line.codeUnitAt(rest) == 0x7c /* | */ ) {
+        final close = line.indexOf('|', rest + 1);
+        if (close > rest + 1) {
+          label = line.substring(rest + 1, close);
+          rest = close + 1;
+          hasLabel = true;
         }
-        if (rest < line.length && isMarkupSpace(line.codeUnitAt(rest))) {
-          final from = line.substring(0, at).trimRight();
-          final to = line.substring(rest).trim();
-          if (from.isNotEmpty && to.isNotEmpty) {
-            return (from: from, to: to, label: label);
-          }
-        }
+      }
+      final restSpace =
+          prevSpaceOk &&
+          rest < line.length &&
+          isMarkupSpace(line.codeUnitAt(rest));
+      final from = restSpace ? line.substring(0, at).trimRight() : '';
+      final to = restSpace ? line.substring(rest).trim() : '';
+      final plan = _rblPlan(
+        () => rust_rbl.rblLinkAccept(
+          prevSpaceOk: prevSpaceOk,
+          hasLabel: hasLabel,
+          restSpace: restSpace,
+          fromNonempty: restSpace && from.isNotEmpty,
+          toNonempty: restSpace && to.isNotEmpty,
+        ),
+        () => restSpace && from.isNotEmpty && to.isNotEmpty ? 1 : 0,
+        1,
+      );
+      if (plan == 1) {
+        return (from: from, to: to, label: label);
       }
       at = line.indexOf(arrow, at + 1);
     }
@@ -120,15 +149,30 @@ final _mermaidModels = ContentMemo<DiagramModel?>(32);
     }
     at = line.indexOf('-', at + 1);
   }
-  if (arrow < 0) {
-    if (tokenEnd == 0) return null;
-    var next = tokenEnd;
+  final arrowInToken = arrow >= 0;
+  var next = tokenEnd;
+  if (!arrowInToken && tokenEnd > 0) {
     while (next < n && isMarkupSpace(line.codeUnitAt(next))) {
       next++;
     }
-    if (next >= n || !arrowAt(next)) return null;
-    arrow = next;
   }
+  final arrowAfterSpaces =
+      !arrowInToken && tokenEnd > 0 && next < n && arrowAt(next);
+  final arrowPlan = _rblPlan(
+    () => rust_rbl.rblSequenceArrow(
+      tokenEnd: tokenEnd,
+      arrowInToken: arrowInToken,
+      arrowAfterSpaces: arrowAfterSpaces,
+    ),
+    () => arrowInToken
+        ? 1
+        : arrowAfterSpaces
+        ? 2
+        : 0,
+    2,
+  );
+  if (arrowPlan == 0) return null;
+  if (arrowPlan == 2) arrow = next;
   final from = line.substring(0, arrow).trimRight();
   if (from.isEmpty) return null;
   for (final mark in const ['-->>', '->>', '->']) {
@@ -144,16 +188,31 @@ final _mermaidModels = ContentMemo<DiagramModel?>(32);
     // The shortest target: the first `:` after its first character, or a
     // `:` after the spaces that end it; the message must not be empty.
     var colon = start + 1 < end ? line.indexOf(':', start + 1) : -1;
-    if (colon < 0 || colon >= end) {
+    final colonInToken = colon >= start + 1 && colon < end;
+    var colonAfterSpaces = false;
+    if (!colonInToken) {
       colon = end;
       while (colon < n && isMarkupSpace(line.codeUnitAt(colon))) {
         colon++;
       }
-      if (colon >= n || line.codeUnitAt(colon) != 0x3a /* : */ ) continue;
+      colonAfterSpaces = colon < n && line.codeUnitAt(colon) == 0x3a /* : */;
     }
-    if (end <= start || colon + 1 >= n) continue;
-    final to = line.substring(start, colon).trimRight();
-    if (to.isEmpty) continue;
+    final colonFound = colonInToken || colonAfterSpaces;
+    final targetNonempty = colonFound && end > start;
+    final messagePresent = targetNonempty && colon + 1 < n;
+    final to = messagePresent ? line.substring(start, colon).trimRight() : '';
+    final plan = _rblPlan(
+      () => rust_rbl.rblSequenceMark(
+        colonInToken: colonInToken,
+        colonAfterSpaces: colonAfterSpaces,
+        targetNonempty: targetNonempty,
+        messagePresent: messagePresent,
+        toNonempty: messagePresent && to.isNotEmpty,
+      ),
+      () => messagePresent && to.isNotEmpty ? 1 : 0,
+      1,
+    );
+    if (plan == 0) continue;
     return (from, to, line.substring(colon + 1).trim());
   }
   return null;
@@ -163,46 +222,108 @@ final _mermaidModels = ContentMemo<DiagramModel?>(32);
 /// Memoised by source, so a streaming reply re-parses only a changed diagram.
 bool _rustMermaidInitStarted = false;
 
+bool _rblNativeFailed = false;
+void _rblNoteFailure(Object error) {
+  if (_rblNativeFailed) return;
+  _rblNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _rblNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _rblNativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _rblPlan(Object Function() call, int Function() fallback, int max) {
+  if (_rblNativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _rblNoteFailure(e);
+    return fallback();
+  }
+}
+
 DiagramModel? parseMermaid(String source) {
-  if (source.length > mermaidMaxChars) return null;
+  final phase0 = _rblPlan(
+    () => rust_rbl.rblMermaidPhase(
+      phase: 0,
+      sourceLen: source.length,
+      rustEmpty: false,
+      decodedIsMap: false,
+    ),
+    () => source.length > mermaidMaxChars ? 0 : 1,
+    1,
+  );
+  if (phase0 == 0) return null;
   return _mermaidModels.lookup(source, () {
     // Longer diagrams go to the Rust port (`rust/src/api/mermaid.rs`, same
     // bounds and rules); short ones and any native-library failure stay on
     // the Dart original below.
+    var rustEmpty = false;
+    var decodedIsMap = false;
+    DiagramModel? rustModel;
     if (source.length >= 128) {
       try {
         final encoded = rust_mermaid.parseMermaid(source: source);
-        if (encoded.isEmpty) return null;
-        final decoded = jsonDecode(encoded);
-        if (decoded is Map) {
-          return DiagramModel(
-            kind: decoded['kind'] as String,
-            direction: decoded['direction'] as String,
-            nodes: [
-              for (final node in decoded['nodes'] as List)
-                DiagramNode(
-                  (node as Map)['id'] as String,
-                  node['label'] as String,
-                  node['shape'] as String,
-                ),
-            ],
-            edges: [
-              for (final edge in decoded['edges'] as List)
-                DiagramEdge(
-                  (edge as Map)['from'] as String,
-                  edge['to'] as String,
-                  edge['label'] as String?,
-                ),
-            ],
-          );
+        rustEmpty = encoded.isEmpty;
+        if (!rustEmpty) {
+          final decoded = jsonDecode(encoded);
+          decodedIsMap = decoded is Map;
+          if (decodedIsMap) {
+            final map = decoded;
+            rustModel = DiagramModel(
+              kind: map['kind'] as String,
+              direction: map['direction'] as String,
+              nodes: [
+                for (final node in map['nodes'] as List)
+                  DiagramNode(
+                    (node as Map)['id'] as String,
+                    node['label'] as String,
+                    node['shape'] as String,
+                  ),
+              ],
+              edges: [
+                for (final edge in map['edges'] as List)
+                  DiagramEdge(
+                    (edge as Map)['from'] as String,
+                    edge['to'] as String,
+                    edge['label'] as String?,
+                  ),
+              ],
+            );
+          }
         }
       } catch (_) {
         if (!_rustMermaidInitStarted) {
           _rustMermaidInitStarted = true;
           RustLib.init().catchError((_) {});
         }
+        return _parseMermaid(source);
       }
     }
+    final phase1 = _rblPlan(
+      () => rust_rbl.rblMermaidPhase(
+        phase: 1,
+        sourceLen: source.length,
+        rustEmpty: rustEmpty,
+        decodedIsMap: decodedIsMap,
+      ),
+      () => rustEmpty
+          ? 1
+          : decodedIsMap
+          ? 2
+          : 0,
+      2,
+    );
+    if (phase1 == 1) return null;
+    if (phase1 == 2) return rustModel;
     return _parseMermaid(source);
   });
 }
@@ -220,9 +341,40 @@ DiagramModel? _parseMermaid(String source) {
       .map((line) => line.trim())
       .where((line) => line.isNotEmpty && !line.startsWith('%%'))
       .toList();
-  if (lines.isEmpty || lines.length > mermaidMaxLines) return null;
-  final header = lines.first.toLowerCase();
-  if (header.startsWith('sequencediagram')) {
+  final lineCount = lines.length;
+  final header = (lineCount >= 1 && lineCount <= mermaidMaxLines)
+      ? lines.first.toLowerCase()
+      : '';
+  final headerSequence =
+      lineCount >= 1 &&
+      lineCount <= mermaidMaxLines &&
+      header.startsWith('sequencediagram');
+  final headerFlowchart =
+      lineCount >= 1 &&
+      lineCount <= mermaidMaxLines &&
+      header.startsWith('flowchart');
+  final headerGraph =
+      lineCount >= 1 &&
+      lineCount <= mermaidMaxLines &&
+      header.startsWith('graph');
+  final linesPlan = _rblPlan(
+    () => rust_rbl.rblMermaidLines(
+      lineCount: lineCount,
+      headerSequence: headerSequence,
+      headerFlowchart: headerFlowchart,
+      headerGraph: headerGraph,
+    ),
+    () => (lineCount < 1 || lineCount > mermaidMaxLines)
+        ? 0
+        : headerSequence
+        ? 1
+        : (headerFlowchart || headerGraph)
+        ? 2
+        : 3,
+    3,
+  );
+  if (linesPlan == 0 || linesPlan == 3) return null;
+  if (linesPlan == 1) {
     final nodes = <String, DiagramNode>{};
     final edges = <DiagramEdge>[];
     for (final line in lines.skip(1)) {
@@ -242,33 +394,68 @@ DiagramModel? _parseMermaid(String source) {
       edges: edges,
     );
   }
-  if (!header.startsWith('flowchart') && !header.startsWith('graph')) {
-    return null;
-  }
-  final direction = header.split(RegExp(r'\s+')).length > 1
-      ? header.split(RegExp(r'\s+'))[1].toUpperCase()
+  final headerParts = header.split(RegExp(r'\s+'));
+  final hasSecondToken = headerParts.length > 1;
+  final directionToken = hasSecondToken ? headerParts[1].toUpperCase() : '';
+  final directionPlan = _rblPlan(
+    () => rust_rbl.rblDirection(
+      hasSecondToken: hasSecondToken,
+      isLr: hasSecondToken && directionToken == 'LR',
+      isRl: hasSecondToken && directionToken == 'RL',
+    ),
+    () => directionToken == 'LR'
+        ? 1
+        : directionToken == 'RL'
+        ? 2
+        : 0,
+    2,
+  );
+  final direction = directionPlan == 1
+      ? 'LR'
+      : directionPlan == 2
+      ? 'RL'
       : 'TD';
   final nodes = <String, DiagramNode>{};
   final edges = <DiagramEdge>[];
   for (final line in lines.skip(1)) {
-    if (line.length > mermaidMaxLineChars) continue;
-    final link = _mermaidLink(line);
-    if (link == null) {
-      final lone = _node(line);
-      if (lone != null) nodes.putIfAbsent(lone.id, () => lone);
-      continue;
+    final link = line.length <= mermaidMaxLineChars ? _mermaidLink(line) : null;
+    final linkFound = line.length <= mermaidMaxLineChars && link != null;
+    final lone = line.length <= mermaidMaxLineChars && !linkFound
+        ? _node(line)
+        : null;
+    final loneFound =
+        line.length <= mermaidMaxLineChars && !linkFound && lone != null;
+    final from = linkFound ? _node(link.from) : null;
+    final to = linkFound ? _node(link.to) : null;
+    final plan = _rblPlan(
+      () => rust_rbl.rblFlowchartLine(
+        lineLen: line.length,
+        linkFound: linkFound,
+        loneFound: loneFound,
+        fromFound: linkFound && from != null,
+        toFound: linkFound && to != null,
+      ),
+      () => line.length > mermaidMaxLineChars
+          ? 0
+          : loneFound
+          ? 1
+          : (linkFound && from != null && to != null)
+          ? 3
+          : 2,
+      3,
+    );
+    if (plan == 1) {
+      nodes.putIfAbsent(lone!.id, () => lone);
+    } else if (plan == 3) {
+      nodes[from!.id] = from;
+      nodes[to!.id] = to;
+      edges.add(DiagramEdge(from.id, to.id, link!.label));
     }
-    final from = _node(link.from);
-    final to = _node(link.to);
-    if (from == null || to == null) continue;
-    nodes[from.id] = from;
-    nodes[to.id] = to;
-    edges.add(DiagramEdge(from.id, to.id, link.label));
   }
   if (nodes.isEmpty) return null;
   return DiagramModel(
     kind: 'flowchart',
-    direction: direction == 'LR' || direction == 'RL' ? direction : 'TD',
+    direction: direction,
     nodes: nodes.values.toList(),
     edges: edges,
   );
@@ -316,25 +503,49 @@ SvgDrawing? parseSafeSvg(String source) {
   var refused = false;
   void walk(XmlElement element) {
     final name = element.name.local.toLowerCase();
-    if (name == 'script' ||
+    final refusedTag =
+        name == 'script' ||
         name == 'foreignobject' ||
         name == 'iframe' ||
         name == 'image' ||
-        name == 'use') {
+        name == 'use';
+    var attrRefused = false;
+    if (!refusedTag) {
+      for (final attribute in element.attributes) {
+        final key = attribute.name.local.toLowerCase();
+        final value = attribute.value.trim().toLowerCase();
+        if (key.startsWith('on') ||
+            value.startsWith('javascript:') ||
+            (key == 'href' && value.contains('://'))) {
+          attrRefused = true;
+          break;
+        }
+      }
+    }
+    final allowedOp =
+        !refusedTag &&
+        !attrRefused &&
+        _svgAllowed.contains(name) &&
+        name != 'svg' &&
+        name != 'g';
+    final plan = _rblPlan(
+      () => rust_rbl.rblSvgWalk(
+        refusedTag: refusedTag,
+        attrRefused: attrRefused,
+        allowedOp: allowedOp,
+      ),
+      () => refusedTag || attrRefused
+          ? 0
+          : allowedOp
+          ? 1
+          : 2,
+      2,
+    );
+    if (plan == 0) {
       refused = true;
       return;
     }
-    for (final attribute in element.attributes) {
-      final key = attribute.name.local.toLowerCase();
-      final value = attribute.value.trim().toLowerCase();
-      if (key.startsWith('on') ||
-          value.startsWith('javascript:') ||
-          (key == 'href' && value.contains('://'))) {
-        refused = true;
-        return;
-      }
-    }
-    if (_svgAllowed.contains(name) && name != 'svg' && name != 'g') {
+    if (plan == 1) {
       ops.add(
         SvgOp(name, {
           for (final attribute in element.attributes)
@@ -443,13 +654,13 @@ SandboxDocument? parseSandboxedHtml(String source) {
   final text = StringBuffer();
 
   void walk(dom.Node node) {
-    if (node is dom.Element) {
-      final name = node.localName?.toLowerCase() ?? '';
-      if (_droppedTags.contains(name)) {
-        dropped = true;
-        return;
-      }
-      final attrs = node.attributes;
+    final element = node is dom.Element ? node : null;
+    final isElement = element != null;
+    final name = isElement ? (element.localName?.toLowerCase() ?? '') : '';
+    final droppedTag = isElement && _droppedTags.contains(name);
+    String? send;
+    if (isElement && !droppedTag) {
+      final attrs = element.attributes;
       for (final entry in attrs.entries.toList()) {
         final key = entry.key.toString().toLowerCase();
         final value = entry.value.trim().toLowerCase();
@@ -461,24 +672,54 @@ SandboxDocument? parseSandboxedHtml(String source) {
           attrs.remove(entry.key);
         }
       }
-      final send = attrs['data-hermes-send'];
-      if (send != null && send.trim().isNotEmpty) {
-        controls.add(SandboxControl(send.trim(), node.text.trim()));
-        return;
-      }
-      for (final child in node.nodes) {
-        walk(child);
-      }
-      if (name == 'p' ||
-          name == 'div' ||
-          name == 'br' ||
-          name.startsWith('h')) {
-        text.write('\n');
-      }
+      send = attrs['data-hermes-send'];
+    }
+    final sendNonempty =
+        isElement && !droppedTag && send != null && send.trim().isNotEmpty;
+    final blockTag =
+        isElement &&
+        !droppedTag &&
+        !sendNonempty &&
+        (name == 'p' || name == 'div' || name == 'br' || name.startsWith('h'));
+    final isText = !isElement && node is dom.Text;
+    final plan = _rblPlan(
+      () => rust_rbl.rblHtmlWalk(
+        isElement: isElement,
+        isText: isText,
+        droppedTag: droppedTag,
+        sendNonempty: sendNonempty,
+        blockTag: blockTag,
+      ),
+      () => droppedTag
+          ? 0
+          : sendNonempty
+          ? 1
+          : blockTag
+          ? 2
+          : isElement
+          ? 3
+          : isText
+          ? 4
+          : 5,
+      5,
+    );
+    if (plan == 0) {
+      dropped = true;
       return;
     }
-    if (node is dom.Text) {
-      text.write(node.text);
+    if (plan == 1) {
+      controls.add(SandboxControl(send!.trim(), element!.text.trim()));
+      return;
+    }
+    if (plan == 2 || plan == 3) {
+      for (final child in element!.nodes) {
+        walk(child);
+      }
+      if (plan == 2) text.write('\n');
+      return;
+    }
+    if (plan == 4) {
+      text.write((node as dom.Text).text);
     }
   }
 
@@ -529,16 +770,32 @@ Map<String, String> _directiveAttrs(String raw) {
       at++;
     }
     var next = eq + 1;
-    if (keyStart < keyEnd && at < raw.length) {
-      final quote = raw.codeUnitAt(at);
-      if (quote == 0x22 /* " */ || quote == 0x27 /* ' */ ) {
-        final close = raw.indexOf(String.fromCharCode(quote), at + 1);
-        if (close > at) {
-          attrs[raw.substring(keyStart, keyEnd)] = raw.substring(at + 1, close);
-          floor = close + 1;
-          next = close + 1;
-        }
-      }
+    final keyNonempty = keyStart < keyEnd;
+    final atInRange = keyNonempty && at < raw.length;
+    final quote = atInRange ? raw.codeUnitAt(at) : 0;
+    final quoteOk =
+        atInRange && (quote == 0x22 /* " */ || quote == 0x27 /* ' */ );
+    final close = quoteOk
+        ? raw.indexOf(String.fromCharCode(quote), at + 1)
+        : -1;
+    final closeFound = quoteOk && close > at;
+    // Hot scan guard: no closing quote is plan code 0 by construction.
+    final plan = !closeFound
+        ? 0
+        : _rblPlan(
+            () => rust_rbl.rblDirectiveAttr(
+              keyNonempty: keyNonempty,
+              atInRange: atInRange,
+              quoteOk: quoteOk,
+              closeFound: closeFound,
+            ),
+            () => closeFound ? 1 : 0,
+            1,
+          );
+    if (plan == 1) {
+      attrs[raw.substring(keyStart, keyEnd)] = raw.substring(at + 1, close);
+      floor = close + 1;
+      next = close + 1;
     }
     eq = raw.indexOf('=', next);
   }
@@ -557,35 +814,56 @@ void _directives(String text, List<_Hit> into) {
   var at = text.indexOf('::');
   while (at >= 0) {
     var i = at + 2;
-    if (i < text.length && _directiveNameStart(text.codeUnitAt(i))) {
+    final nameStartOk =
+        i < text.length && _directiveNameStart(text.codeUnitAt(i));
+    var braceFound = false;
+    var bodyClosed = false;
+    var j = i;
+    if (nameStartOk) {
       i++;
       while (i < text.length && _directiveNameChar(text.codeUnitAt(i))) {
         i++;
       }
-      if (i < text.length && text.codeUnitAt(i) == 0x7b /* { */ ) {
+      braceFound = i < text.length && text.codeUnitAt(i) == 0x7b /* { */;
+      if (braceFound) {
         final limit = i + 1 + directiveMaxBodyChars;
-        var j = i + 1;
+        j = i + 1;
         while (j < text.length && j <= limit) {
           final c = text.codeUnitAt(j);
           if (c == 0x7b || c == 0x7d) break;
           j++;
         }
-        if (j < text.length && j <= limit && text.codeUnitAt(j) == 0x7d) {
-          into.add(
-            _Hit(
-              at,
-              j + 1,
-              DirectivePiece(
-                text.substring(at + 2, i),
-                _directiveAttrs(text.substring(i + 1, j)),
-                text.substring(at, j + 1),
-              ),
-            ),
-          );
-          at = text.indexOf('::', j + 1);
-          continue;
-        }
+        bodyClosed =
+            j < text.length && j <= limit && text.codeUnitAt(j) == 0x7d;
       }
+    }
+    // Hot scan guard: an unclosed body is plan code 0 by construction.
+    final plan = !bodyClosed
+        ? 0
+        : _rblPlan(
+            () => rust_rbl.rblDirectiveHit(
+              nameStartOk: nameStartOk,
+              braceFound: braceFound,
+              bodyClosed: bodyClosed,
+              bodyLen: bodyClosed ? j - (i + 1) : 0,
+            ),
+            () => bodyClosed ? 1 : 0,
+            1,
+          );
+    if (plan == 1) {
+      into.add(
+        _Hit(
+          at,
+          j + 1,
+          DirectivePiece(
+            text.substring(at + 2, i),
+            _directiveAttrs(text.substring(i + 1, j)),
+            text.substring(at, j + 1),
+          ),
+        ),
+      );
+      at = text.indexOf('::', j + 1);
+      continue;
     }
     at = text.indexOf('::', at + 1);
   }
@@ -627,13 +905,33 @@ List<String> _cells(String line) {
 bool _separatorCell(String cell) {
   var start = 0;
   var end = cell.length;
-  if (start < end && cell.codeUnitAt(start) == 0x3a /* : */ ) start++;
-  if (end > start && cell.codeUnitAt(end - 1) == 0x3a) end--;
-  if (end - start < 3) return false;
-  for (var i = start; i < end; i++) {
-    if (cell.codeUnitAt(i) != 0x2d /* - */ ) return false;
+  final leadingColon = start < end && cell.codeUnitAt(start) == 0x3a /* : */;
+  if (leadingColon) start++;
+  final trailingColon = end > start && cell.codeUnitAt(end - 1) == 0x3a;
+  if (trailingColon) end--;
+  var allDashes = end - start >= 3;
+  if (allDashes) {
+    for (var i = start; i < end; i++) {
+      if (cell.codeUnitAt(i) != 0x2d /* - */ ) {
+        allDashes = false;
+        break;
+      }
+    }
   }
-  return true;
+  // Hot scan guard: a non-dash cell is plan code 0 by construction.
+  final plan = !allDashes
+      ? 0
+      : _rblPlan(
+          () => rust_rbl.rblSeparatorCell(
+            cellLen: cell.length,
+            leadingColon: leadingColon,
+            trailingColon: trailingColon,
+            allDashes: allDashes,
+          ),
+          () => end - start >= 3 && allDashes ? 1 : 0,
+          1,
+        );
+  return plan == 1;
 }
 
 /// A table separator row: two or more `:?-{3,}:?` cells split by `|`,
@@ -660,10 +958,26 @@ List<ListingCard> parseListings(String code) {
   } on FormatException {
     return const [];
   }
-  final entries = data is List
-      ? data
-      : data is Map && data['listings'] is List
-      ? data['listings'] as List
+  final isList = data is List;
+  final isMap = !isList && data is Map;
+  final listingsIsList = !isList && isMap && data['listings'] is List;
+  final entriesPlan = _rblPlan(
+    () => rust_rbl.rblListingsEntries(
+      isList: isList,
+      isMap: isMap,
+      listingsIsList: listingsIsList,
+    ),
+    () => isList
+        ? 0
+        : listingsIsList
+        ? 1
+        : 2,
+    2,
+  );
+  final entries = entriesPlan == 0
+      ? data as List
+      : entriesPlan == 1
+      ? (data as Map)['listings'] as List
       : [data];
   final cards = <ListingCard>[];
   for (final entry in entries.take(12)) {
@@ -678,8 +992,20 @@ List<ListingCard> parseListings(String code) {
           : value is String
           ? double.tryParse(value.trim())
           : null;
-      if (parsed == null || parsed <= 0 || parsed > 99) return null;
-      return (parsed * 10).round() / 10;
+      final hasNumber = parsed != null;
+      final positive = hasNumber && parsed > 0;
+      final within99 = positive && parsed <= 99;
+      final plan = _rblPlan(
+        () => rust_rbl.rblListingCount(
+          hasNumber: hasNumber,
+          positive: positive,
+          within99: within99,
+        ),
+        () => within99 ? 1 : 0,
+        1,
+      );
+      if (plan == 0) return null;
+      return (parsed! * 10).round() / 10;
     }
 
     List<String> strings(Object? value) => value is List
@@ -749,10 +1075,27 @@ List<TranscriptPiece> _piecesFromProse(String text, {bool tablesOnly = false}) {
   var row = 0;
   while (row < lines.length) {
     final lineStart = offset;
-    if (lines[row].contains('|') &&
-        row + 1 < lines.length &&
-        _separator(lines[row + 1]) &&
-        _cells(lines[row]).length == _cells(lines[row + 1]).length) {
+    final hasPipe = lines[row].contains('|');
+    final hasNext = row + 1 < lines.length;
+    final separatorOk = hasPipe && hasNext && _separator(lines[row + 1]);
+    final cellsEq =
+        separatorOk &&
+        _cells(lines[row]).length == _cells(lines[row + 1]).length;
+    // Hot scan: a row without a pipe is plan code 0 by construction, so
+    // the plan is only consulted for candidate table rows.
+    final tablePlan = !hasPipe
+        ? 0
+        : _rblPlan(
+            () => rust_rbl.rblTableStart(
+              hasPipe: hasPipe,
+              hasNext: hasNext,
+              separatorOk: separatorOk,
+              cellsEq: cellsEq,
+            ),
+            () => cellsEq ? 1 : 0,
+            1,
+          );
+    if (tablePlan == 1) {
       final headers = _cells(lines[row]);
       final rows = <List<String>>[];
       var end = offset + lines[row].length + 1 + lines[row + 1].length;
@@ -780,7 +1123,17 @@ List<TranscriptPiece> _piecesFromProse(String text, {bool tablesOnly = false}) {
   final kept = <_Hit>[];
   var cursor = 0;
   for (final hit in matches) {
-    if (hit.start < cursor || hit.end > text.length) continue;
+    final keepPlan = _rblPlan(
+      () => rust_rbl.rblHitKeep(
+        start: hit.start,
+        cursor: cursor,
+        end: hit.end,
+        textLen: text.length,
+      ),
+      () => hit.start >= cursor && hit.end <= text.length ? 1 : 0,
+      1,
+    );
+    if (keepPlan == 0) continue;
     kept.add(hit);
     cursor = hit.end;
   }
@@ -803,21 +1156,43 @@ final _quoteMark = RegExp(r'^>\s?');
 
 /// `> [!NOTE]` and the other alert headers, without the leading `>` marks.
 String? _alertHeader(String line) {
-  if (!line.startsWith('>')) return null;
+  final startsGt = line.startsWith('>');
   var i = 0;
-  while (i < line.length &&
-      (line.codeUnitAt(i) == 0x3e || isMarkupSpace(line.codeUnitAt(i)))) {
-    i++;
+  if (startsGt) {
+    while (i < line.length &&
+        (line.codeUnitAt(i) == 0x3e || isMarkupSpace(line.codeUnitAt(i)))) {
+      i++;
+    }
   }
-  if (!line.startsWith('[!', i)) return null;
-  final close = line.indexOf(']', i + 2);
-  if (close < 0) return null;
-  final type = line.substring(i + 2, close).toLowerCase();
-  if (!_alertTypes.contains(type)) return null;
-  for (var j = close + 1; j < line.length; j++) {
-    if (!isMarkupSpace(line.codeUnitAt(j))) return null;
+  final bracketFound = startsGt && line.startsWith('[!', i);
+  final close = bracketFound ? line.indexOf(']', i + 2) : -1;
+  final closeFound = bracketFound && close >= 0;
+  final type = closeFound ? line.substring(i + 2, close).toLowerCase() : '';
+  final typeKnown = closeFound && _alertTypes.contains(type);
+  var restSpaceOnly = typeKnown;
+  if (typeKnown) {
+    for (var j = close + 1; j < line.length; j++) {
+      if (!isMarkupSpace(line.codeUnitAt(j))) {
+        restSpaceOnly = false;
+        break;
+      }
+    }
   }
-  return type;
+  // Hot scan guard: a non-alert line is plan code 0 by construction.
+  final plan = !restSpaceOnly
+      ? 0
+      : _rblPlan(
+          () => rust_rbl.rblAlertHeader(
+            startsGt: startsGt,
+            bracketFound: bracketFound,
+            closeFound: closeFound,
+            typeKnown: typeKnown,
+            restSpaceOnly: restSpaceOnly,
+          ),
+          () => restSpaceOnly ? 1 : 0,
+          1,
+        );
+  return plan == 1 ? type : null;
 }
 
 /// GitHub-style alert blocks, read one line at a time. The old pattern

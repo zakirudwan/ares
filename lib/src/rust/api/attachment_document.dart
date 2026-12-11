@@ -40,3 +40,291 @@ PlatformInt64 adInputPlan({
   maxSharedStrings: maxSharedStrings,
   maxSections: maxSections,
 );
+
+/// 0 write whole, 1 write to remaining then throw limit,
+/// 2 write to remaining-1 (surrogate boundary) then throw.
+PlatformInt64 adocLimitedAdd({
+  required PlatformInt64 valueLen,
+  required PlatformInt64 remaining,
+  required bool surrogateAtBoundary,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocLimitedAdd(
+  valueLen: valueLen,
+  remaining: remaining,
+  surrogateAtBoundary: surrogateAtBoundary,
+);
+
+/// Mask: 1 push row cells, 2 tab before cell, 4 tc reset (and cell
+/// increment when a row is present), 8 paragraph newline,
+/// 16 run tab, 32 run break newline.
+PlatformInt64 adocWordStart({
+  required bool isTr,
+  required bool isTc,
+  required bool rowCellsNonempty,
+  required bool lastCellPositive,
+  required bool isPInTc,
+  required bool cellParaPositive,
+  required bool inRunTab,
+  required bool inRunBreak,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocWordStart(
+  isTr: isTr,
+  isTc: isTc,
+  rowCellsNonempty: rowCellsNonempty,
+  lastCellPositive: lastCellPositive,
+  isPInTc: isPInTc,
+  cellParaPositive: cellParaPositive,
+  inRunTab: inRunTab,
+  inRunBreak: inRunBreak,
+);
+
+/// Mode 0 null, 1 external, 2 internal, 3 other. Type class
+/// 0 unsupported sheet, 1 worksheet/shared/slide, 2 other.
+/// 0 ignore, 1 throw invalid, 2 external return, 3 throw mode,
+/// 4 retain type, 5 resolve and store, 6 ignore other type.
+PlatformInt64 adocRelationshipEntry({
+  required bool isRelationship,
+  required bool idOk,
+  required bool typeNonnull,
+  required bool targetNonnull,
+  required PlatformInt64 modeCode,
+  required PlatformInt64 typeClass,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocRelationshipEntry(
+  isRelationship: isRelationship,
+  idOk: idOk,
+  typeNonnull: typeNonnull,
+  targetNonnull: targetNonnull,
+  modeCode: modeCode,
+  typeClass: typeClass,
+);
+
+/// 0 throw not internal, 1 relative segments, 2 absolute segments.
+PlatformInt64 adocResolvePart({
+  required bool hasScheme,
+  required bool hasAuthority,
+  required bool hasQuery,
+  required bool hasFragment,
+  required bool hasBackslash,
+  required bool absolute,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocResolvePart(
+  hasScheme: hasScheme,
+  hasAuthority: hasAuthority,
+  hasQuery: hasQuery,
+  hasFragment: hasFragment,
+  hasBackslash: hasBackslash,
+  absolute: absolute,
+);
+
+/// Segment 0 empty/dot, 1 dot-dot, 2 normal. 0 skip, 1 throw escapes,
+/// 2 pop, 3 throw invalid name, 4 add segment.
+PlatformInt64 adocPartSegment({
+  required PlatformInt64 segmentCode,
+  required bool segmentsEmpty,
+  required bool segmentBad,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocPartSegment(
+  segmentCode: segmentCode,
+  segmentsEmpty: segmentsEmpty,
+  segmentBad: segmentBad,
+);
+
+/// 0 ignore, 1 throw too many, 2 throw missing name, 3 add sheet.
+PlatformInt64 adocWorkbookSheet({
+  required bool isSheet,
+  required PlatformInt64 sheetsLen,
+  required PlatformInt64 maxSections,
+  required bool nameNonnull,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocWorkbookSheet(
+  isSheet: isSheet,
+  sheetsLen: sheetsLen,
+  maxSections: maxSections,
+  nameNonnull: nameNonnull,
+);
+
+/// 0 skip unsupported sheet, 1 throw duplicate, 2 read sheet.
+PlatformInt64 adocSheetRoute({
+  required bool hasRel,
+  required bool unsupportedType,
+  required bool seenAdded,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocSheetRoute(
+  hasRel: hasRel,
+  unsupportedType: unsupportedType,
+  seenAdded: seenAdded,
+);
+
+/// Type 0 inlineStr, 1 shared, 2 other. 0 inline, 1 shared index,
+/// 2 raw value, 3 throw index.
+PlatformInt64 adocCellText({
+  required PlatformInt64 typeCode,
+  required bool indexValid,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocCellText(
+  typeCode: typeCode,
+  indexValid: indexValid,
+);
+
+/// 0 ignore, 1 throw nested, 2 throw coordinate, 3 start row.
+PlatformInt64 adocSheetRow({
+  required bool isRow,
+  required bool inRow,
+  required bool numberValid,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocSheetRow(
+  isRow: isRow,
+  inRow: inRow,
+  numberValid: numberValid,
+);
+
+/// 0 ignore, 1 throw outside/nested, 2 throw coordinate, 3 start cell.
+PlatformInt64 adocSheetCell({
+  required bool isC,
+  required bool inRow,
+  required bool hasCell,
+  required bool nextValid,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocSheetCell(
+  isC: isC,
+  inRow: inRow,
+  hasCell: hasCell,
+  nextValid: nextValid,
+);
+
+/// 0 suppressed return false, 1 push alternative true,
+/// 2 suppress branch false, 3 select branch true, 4 other true.
+PlatformInt64 adocCompatStart({
+  required bool suppressed,
+  required bool isAltContent,
+  required bool isBranchChild,
+  required bool alreadySelected,
+  required bool supported,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocCompatStart(
+  suppressed: suppressed,
+  isAltContent: isAltContent,
+  isBranchChild: isBranchChild,
+  alreadySelected: alreadySelected,
+  supported: supported,
+);
+
+/// Mask: 1 return true, 2 clear suppressed, 4 pop alternative.
+PlatformInt64 adocCompatEnd({
+  required bool suppressed,
+  required bool identicalSuppressed,
+  required bool alternativesNonempty,
+  required bool identicalLast,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocCompatEnd(
+  suppressed: suppressed,
+  identicalSuppressed: identicalSuppressed,
+  alternativesNonempty: alternativesNonempty,
+  identicalLast: identicalLast,
+);
+
+/// 0 throw unsupported/oversized directory, 1 continue to entries.
+PlatformInt64 adocZipDirectory({
+  required bool nonzeroDisk,
+  required PlatformInt64 count,
+  required bool countMismatch,
+  required PlatformInt64 maxEntries,
+  required bool dirSizeSentinel,
+  required bool dirSentinel,
+  required bool dirEndEq,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocZipDirectory(
+  nonzeroDisk: nonzeroDisk,
+  count: count,
+  countMismatch: countMismatch,
+  maxEntries: maxEntries,
+  dirSizeSentinel: dirSizeSentinel,
+  dirSentinel: dirSentinel,
+  dirEndEq: dirEndEq,
+);
+
+/// 0 throw unsupported/oversized entry, 1 continue declared total.
+PlatformInt64 adocZipEntryHeader({
+  required PlatformInt64 flags,
+  required PlatformInt64 method,
+  required bool diskStartNonzero,
+  required bool symlink,
+  required PlatformInt64 size,
+  required PlatformInt64 maxEntry,
+  required PlatformInt64 compressed,
+  required PlatformInt64 maxCompressed,
+  required PlatformInt64 nameLen,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocZipEntryHeader(
+  flags: flags,
+  method: method,
+  diskStartNonzero: diskStartNonzero,
+  symlink: symlink,
+  size: size,
+  maxEntry: maxEntry,
+  compressed: compressed,
+  maxCompressed: maxCompressed,
+  nameLen: nameLen,
+);
+
+/// 0 throw invalid/duplicate name, 1 throw inconsistent local header,
+/// 2 continue content range.
+PlatformInt64 adocZipNameLocal({
+  required bool nameBad,
+  required bool duplicate,
+  required bool localSigOk,
+  required bool localFlagsEq,
+  required bool localMethodEq,
+  required bool localNameLenEq,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocZipNameLocal(
+  nameBad: nameBad,
+  duplicate: duplicate,
+  localSigOk: localSigOk,
+  localFlagsEq: localFlagsEq,
+  localMethodEq: localMethodEq,
+  localNameLenEq: localNameLenEq,
+);
+
+/// 0 throw inconsistent sizes, 1 store part.
+PlatformInt64 adocZipLocalSizes({
+  required bool hasDataDescriptor,
+  required bool crcEq,
+  required bool compressedEq,
+  required bool sizeEq,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocZipLocalSizes(
+  hasDataDescriptor: hasDataDescriptor,
+  crcEq: crcEq,
+  compressedEq: compressedEq,
+  sizeEq: sizeEq,
+);
+
+/// 0 throw missing, 1 stored sink add, 2 inflate chunked.
+PlatformInt64 adocReadPart({
+  required bool hasPart,
+  required bool pathEndsSlash,
+  required PlatformInt64 method,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocReadPart(
+  hasPart: hasPart,
+  pathEndsSlash: pathEndsSlash,
+  method: method,
+);
+
+/// 0 throw integrity, 1 accept and add inflated length.
+PlatformInt64 adocReadIntegrity({
+  required PlatformInt64 sinkLen,
+  required PlatformInt64 partSize,
+  required bool crcEq,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocReadIntegrity(
+  sinkLen: sinkLen,
+  partSize: partSize,
+  crcEq: crcEq,
+);
+
+/// 0 throw complexity, 1 throw root, else 2+mask:
+/// mask 1 onStart, 2 self-closing end/onEnd, 4 push stack.
+PlatformInt64 adocWalkStart({
+  required PlatformInt64 stackLen,
+  required PlatformInt64 maxDepth,
+  required PlatformInt64 attrCount,
+  required PlatformInt64 attrUnique,
+  required bool rooted,
+  required bool rootOk,
+  required bool compatAccepts,
+  required bool selfClosing,
+}) => RustLib.instance.api.crateApiAttachmentDocumentAdocWalkStart(
+  stackLen: stackLen,
+  maxDepth: maxDepth,
+  attrCount: attrCount,
+  attrUnique: attrUnique,
+  rooted: rooted,
+  rootOk: rootOk,
+  compatAccepts: compatAccepts,
+  selfClosing: selfClosing,
+);
