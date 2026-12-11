@@ -115,3 +115,283 @@ String? journalReadRootPlan({
   maxBindings: maxBindings,
   maxEntries: maxEntries,
 );
+
+/// Poison entry gate, before scope validation: 0 throw ArgumentError,
+/// 1 proceed to scope validation.
+PlatformInt64 jrPoisonGate({required bool isFailClosed}) => RustLib.instance.api
+    .crateApiJournalJrPoisonGate(isFailClosed: isFailClosed);
+
+/// Poison record plan: 0 return (already poisoned), 1 escalate to
+/// authority-wide (count >= max, never evict), 2 insert scope poison.
+PlatformInt64 jrPoisonPlan({
+  required bool authorityPoisoned,
+  required bool scopeContains,
+  required PlatformInt64 count,
+  required PlatformInt64 max,
+}) => RustLib.instance.api.crateApiJournalJrPoisonPlan(
+  authorityPoisoned: authorityPoisoned,
+  scopeContains: scopeContains,
+  count: count,
+  max: max,
+);
+
+/// Binding factory verdict over validator flags: 0 throw, 1 construct.
+PlatformInt64 jrBindingCtor({
+  required bool connOk,
+  required bool digestOk,
+  required bool localOk,
+  required bool uuidOk,
+  required bool storedOk,
+  required PlatformInt64 version,
+  required PlatformInt64 updated,
+}) => RustLib.instance.api.crateApiJournalJrBindingCtor(
+  connOk: connOk,
+  digestOk: digestOk,
+  localOk: localOk,
+  uuidOk: uuidOk,
+  storedOk: storedOk,
+  version: version,
+  updated: updated,
+);
+
+/// Binding JSON shape: exactly 7 keys, all allowed, type mask bits
+/// 1..64 for the five strings and two ints in declaration order.
+/// 0 throw journal exception, 1 construct (factory may still throw).
+PlatformInt64 jrBindingJson({
+  required PlatformInt64 keyCount,
+  required bool keysAllAllowed,
+  required PlatformInt64 typeMask,
+}) => RustLib.instance.api.crateApiJournalJrBindingJson(
+  keyCount: keyCount,
+  keysAllAllowed: keysAllAllowed,
+  typeMask: typeMask,
+);
+
+/// Entry factory verdict: 0 throw, 1 construct. turn_bounded is
+/// guarded by has_turn.
+PlatformInt64 jrEntryCtor({
+  required bool refOk,
+  required bool uuidOk,
+  required bool hasTurn,
+  required bool turnBounded,
+  required bool invariantsOk,
+}) => RustLib.instance.api.crateApiJournalJrEntryCtor(
+  refOk: refOk,
+  uuidOk: uuidOk,
+  hasTurn: hasTurn,
+  turnBounded: turnBounded,
+  invariantsOk: invariantsOk,
+);
+
+/// Entry JSON decode: 0 throw (key set), 1 throw (terminal result
+/// shape), 2 throw (field validation), 3 construct as-is, 4 construct
+/// legacy-unrecoverable completion (ack cleared, protocol failure).
+PlatformInt64 jrEntryJson({
+  required bool keysAllAccepted,
+  required bool terminalPresent,
+  required bool terminalIsMap,
+  required PlatformInt64 terminalKeyCount,
+  required bool terminalKeysOk,
+  required bool terminalMsgString,
+  required bool terminalTextString,
+  required bool statusPresent,
+  required bool statusParsed,
+  required bool statusCompleted,
+  required bool failurePresent,
+  required bool failureParsed,
+  required bool bindingString,
+  required bool clientString,
+  required bool turnPresent,
+  required bool turnString,
+  required bool lastSeqInt,
+  required bool bytesInt,
+  required bool recordedBool,
+  required bool ackBool,
+  required bool updatedInt,
+  required bool legacyV3,
+}) => RustLib.instance.api.crateApiJournalJrEntryJson(
+  keysAllAccepted: keysAllAccepted,
+  terminalPresent: terminalPresent,
+  terminalIsMap: terminalIsMap,
+  terminalKeyCount: terminalKeyCount,
+  terminalKeysOk: terminalKeysOk,
+  terminalMsgString: terminalMsgString,
+  terminalTextString: terminalTextString,
+  statusPresent: statusPresent,
+  statusParsed: statusParsed,
+  statusCompleted: statusCompleted,
+  failurePresent: failurePresent,
+  failureParsed: failureParsed,
+  bindingString: bindingString,
+  clientString: clientString,
+  turnPresent: turnPresent,
+  turnString: turnString,
+  lastSeqInt: lastSeqInt,
+  bytesInt: bytesInt,
+  recordedBool: recordedBool,
+  ackBool: ackBool,
+  updatedInt: updatedInt,
+  legacyV3: legacyV3,
+);
+
+/// Upsert binding: 0 add, 1 throw (identity fields changed or version
+/// /updated went backwards; equal is allowed), 2 replace.
+PlatformInt64 jrUpsertBinding({
+  required bool hasIndex,
+  required bool mobileEq,
+  required bool storedEq,
+  required bool versionLt,
+  required bool updatedLt,
+}) => RustLib.instance.api.crateApiJournalJrUpsertBinding(
+  hasIndex: hasIndex,
+  mobileEq: mobileEq,
+  storedEq: storedEq,
+  versionLt: versionLt,
+  updatedLt: updatedLt,
+);
+
+/// Upsert entry: 0 throw (unknown binding), 1 validate then replace,
+/// 2 add.
+PlatformInt64 jrUpsertEntry({
+  required bool hasBinding,
+  required bool hasIndex,
+}) => RustLib.instance.api.crateApiJournalJrUpsertEntry(
+  hasBinding: hasBinding,
+  hasIndex: hasIndex,
+);
+
+/// Read loop binding row: 0 throw, 1 accept.
+PlatformInt64 jrReadDup({required bool isMap, required bool alreadyPresent}) =>
+    RustLib.instance.api.crateApiJournalJrReadDup(
+      isMap: isMap,
+      alreadyPresent: alreadyPresent,
+    );
+
+/// Read loop entry row: 0 throw, 1 accept.
+PlatformInt64 jrReadEntry({
+  required bool isMap,
+  required bool bindingKnown,
+  required bool alreadyPresent,
+}) => RustLib.instance.api.crateApiJournalJrReadEntry(
+  isMap: isMap,
+  bindingKnown: bindingKnown,
+  alreadyPresent: alreadyPresent,
+);
+
+/// Read completion: 0 return data, 1 rewrite (legacy v3) then return.
+PlatformInt64 jrReadFinal({required bool legacyV3}) =>
+    RustLib.instance.api.crateApiJournalJrReadFinal(legacyV3: legacyV3);
+
+/// Entry-update violation mask: 1 turn id changed, 2 last_seq went
+/// backwards, 4 payload bytes backwards, 8 terminal-recorded regressed,
+/// 16 terminal result changed, 32 updated backwards, 64 failure-frozen
+/// field changed, 128 status transition invalid, 256 terminal-frozen
+/// field changed. Dart throws on any nonzero mask, in original order
+/// groups; equality flags are Dart-computed and guarded.
+PlatformInt64 jrValidateUpdate({
+  required bool prevTurnPresent,
+  required bool turnEq,
+  required bool seqLt,
+  required bool bytesLt,
+  required bool prevRecorded,
+  required bool nextRecorded,
+  required bool prevResultPresent,
+  required bool nextResultPresent,
+  required bool resultSame,
+  required bool updatedLt,
+  required bool prevFailurePresent,
+  required bool statusEq,
+  required bool seqEq,
+  required bool bytesEq,
+  required bool recordedEq,
+  required bool resultSameOrBothNull,
+  required bool ackEq,
+  required bool failureEq,
+  required bool prevStatusPresent,
+  required bool nextStatusPresent,
+  required bool transitionAllowed,
+  required bool prevTerminal,
+}) => RustLib.instance.api.crateApiJournalJrValidateUpdate(
+  prevTurnPresent: prevTurnPresent,
+  turnEq: turnEq,
+  seqLt: seqLt,
+  bytesLt: bytesLt,
+  prevRecorded: prevRecorded,
+  nextRecorded: nextRecorded,
+  prevResultPresent: prevResultPresent,
+  nextResultPresent: nextResultPresent,
+  resultSame: resultSame,
+  updatedLt: updatedLt,
+  prevFailurePresent: prevFailurePresent,
+  statusEq: statusEq,
+  seqEq: seqEq,
+  bytesEq: bytesEq,
+  recordedEq: recordedEq,
+  resultSameOrBothNull: resultSameOrBothNull,
+  ackEq: ackEq,
+  failureEq: failureEq,
+  prevStatusPresent: prevStatusPresent,
+  nextStatusPresent: nextStatusPresent,
+  transitionAllowed: transitionAllowed,
+  prevTerminal: prevTerminal,
+);
+
+/// Write encode fallback: 0 delete slot (both empty), 1 write encoded,
+/// 2 throw too large.
+PlatformInt64 jrWritePlan({
+  required bool bindingsEmpty,
+  required bool entriesEmpty,
+  required PlatformInt64 encodedLen,
+  required PlatformInt64 maxBytes,
+}) => RustLib.instance.api.crateApiJournalJrWritePlan(
+  bindingsEmpty: bindingsEmpty,
+  entriesEmpty: entriesEmpty,
+  encodedLen: encodedLen,
+  maxBytes: maxBytes,
+);
+
+/// Write target: 0 delete, 1 write.
+PlatformInt64 jrWriteTarget({required bool hasEncoded}) =>
+    RustLib.instance.api.crateApiJournalJrWriteTarget(hasEncoded: hasEncoded);
+
+/// Write rollback: 0 no rollback (previous value unknown; a failed
+/// first read must not delete), 1 delete, 2 rewrite previous.
+PlatformInt64 jrWriteRollback({
+  required bool previousRead,
+  required bool previousNull,
+}) => RustLib.instance.api.crateApiJournalJrWriteRollback(
+  previousRead: previousRead,
+  previousNull: previousNull,
+);
+
+/// Legacy purge by stage (0 initial, 1 after deleteLegacy verify,
+/// 2 after delete-current verify): 0 return encoded, 1 purge legacy,
+/// 2 throw, 3 purge incompatible current, 4 throw stop-always.
+PlatformInt64 jrLegacyPurge({
+  required PlatformInt64 stage,
+  required bool encodedTooLarge,
+  required bool hasV1,
+  required bool hasIncompatible,
+  required bool stillPresent,
+}) => RustLib.instance.api.crateApiJournalJrLegacyPurge(
+  stage: stage,
+  encodedTooLarge: encodedTooLarge,
+  hasV1: hasV1,
+  hasIncompatible: hasIncompatible,
+  stillPresent: stillPresent,
+);
+
+/// Scope constructor verdict: 0 throw ArgumentError, 1 identity.
+PlatformInt64 jrScopeCtor({
+  required bool connOk,
+  required bool digestOk,
+  required bool localOk,
+}) => RustLib.instance.api.crateApiJournalJrScopeCtor(
+  connOk: connOk,
+  digestOk: digestOk,
+  localOk: localOk,
+);
+
+/// Load-binding probe result: 0 null, 1 found binding.
+PlatformInt64 jrLoadBinding({required bool found}) =>
+    RustLib.instance.api.crateApiJournalJrLoadBinding(found: found);

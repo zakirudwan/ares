@@ -24,8 +24,37 @@ import '../models/session.dart';
 import 'chat_space_store.dart';
 import 'project_folder_provisioner.dart';
 import 'projects_gateway_client.dart';
+import '../../src/rust/api/projects_repository.dart' as rust_pr;
 import '../../src/rust/api/projects_signin.dart' as rust_ps;
 import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _prNativeFailed = false;
+void _prNoteFailure(Object error) {
+  if (_prNativeFailed) return;
+  _prNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _prNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _prNativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _prPlan(Object Function() call, int Function() fallback, int max) {
+  if (_prNativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _prNoteFailure(e);
+    return fallback();
+  }
+}
 
 int? _psCode(int Function() f) {
   try {
@@ -134,7 +163,15 @@ class SpaceMigrationEntry {
     required this.sessionCount,
   });
 
-  bool get needsCreation => matchedProject == null;
+  bool get needsCreation =>
+      _prPlan(
+        () => rust_pr.prMigrationNeedsCreation(
+          hasMatched: matchedProject != null,
+        ),
+        () => matchedProject == null ? 1 : 0,
+        1,
+      ) ==
+      1;
 }
 
 /// What a completed migration actually did.
@@ -352,9 +389,21 @@ class ProjectsRepository {
     final generation = ++_refreshGeneration;
     try {
       final snapshot = await client.list();
-      if (_closed ||
-          generation != _refreshGeneration ||
-          requestRevision != _stateRevision) {
+      if (_prPlan(
+            () => rust_pr.prRefreshApply(
+              closed: _closed,
+              generationEq: generation == _refreshGeneration,
+              revisionEq: requestRevision == _stateRevision,
+            ),
+            () =>
+                !_closed &&
+                    generation == _refreshGeneration &&
+                    requestRevision == _stateRevision
+                ? 1
+                : 0,
+            1,
+          ) ==
+          0) {
         return _current;
       }
       final view = _reconcileSnapshot(snapshot, requestStart: requestStart);
@@ -362,34 +411,67 @@ class ProjectsRepository {
       await _queueCacheWrite(view);
       return view;
     } on ProjectsUnsupportedException {
-      if (_closed ||
-          generation != _refreshGeneration ||
-          requestRevision != _stateRevision) {
+      if (_prPlan(
+            () => rust_pr.prRefreshApply(
+              closed: _closed,
+              generationEq: generation == _refreshGeneration,
+              revisionEq: requestRevision == _stateRevision,
+            ),
+            () =>
+                !_closed &&
+                    generation == _refreshGeneration &&
+                    requestRevision == _stateRevision
+                ? 1
+                : 0,
+            1,
+          ) ==
+          0) {
         return _current;
       }
       // Not a failure: this gateway simply has no Projects. Keep the surface
       // calm and let the caller offer local grouping instead.
       return _emit(const ProjectsView(support: ProjectsSupport.unsupported));
     } catch (error) {
-      if (_closed ||
-          generation != _refreshGeneration ||
-          requestRevision != _stateRevision) {
+      if (_prPlan(
+            () => rust_pr.prRefreshApply(
+              closed: _closed,
+              generationEq: generation == _refreshGeneration,
+              revisionEq: requestRevision == _stateRevision,
+            ),
+            () =>
+                !_closed &&
+                    generation == _refreshGeneration &&
+                    requestRevision == _stateRevision
+                ? 1
+                : 0,
+            1,
+          ) ==
+          0) {
         return _current;
       }
       // Disk is only a bootstrap fallback. Once this repository has usable
       // state, replacing it with an older cache can undo a confirmed mutation
       // whose write is still queued behind another repository instance.
-      final fallback =
-          requestStart.support != ProjectsSupport.unknown ||
-              !requestStart.isEmpty ||
-              requestStart.activeId != null
-          ? requestStart
-          : _readCache();
+      final fallbackPlan = _prPlan(
+        () => rust_pr.prRefreshFallback(
+          supportUnknown: requestStart.support == ProjectsSupport.unknown,
+          isEmpty: requestStart.isEmpty,
+          hasActive: requestStart.activeId != null,
+          currentSupportUnknown: _current.support == ProjectsSupport.unknown,
+        ),
+        () =>
+            (requestStart.support != ProjectsSupport.unknown ||
+                    !requestStart.isEmpty ||
+                    requestStart.activeId != null
+                ? 1
+                : 0) |
+            (_current.support != ProjectsSupport.unknown ? 2 : 0),
+        3,
+      );
+      final fallback = fallbackPlan & 1 != 0 ? requestStart : _readCache();
       return _emit(
         fallback.copyWith(
-          support: _current.support == ProjectsSupport.unknown
-              ? fallback.support
-              : _current.support,
+          support: fallbackPlan & 2 != 0 ? _current.support : fallback.support,
           isStale: true,
           error: error,
         ),
@@ -405,60 +487,134 @@ class ProjectsRepository {
   /// failed, closed or superseded reads without a newer accepted snapshot
   /// throw instead: unknown membership must never classify every chat as unfiled.
   Future<ProjectsTreeOverview> overview({bool refresh = false}) async {
-    if (_closed) throw StateError('Projects repository is closed');
-    if (_current.support == ProjectsSupport.unsupported ||
-        _overviewUnsupported) {
+    final cached = _overviewCache;
+    final gate = _prPlan(
+      () => rust_pr.prOverviewGate(
+        closed: _closed,
+        supportUnsupported: _current.support == ProjectsSupport.unsupported,
+        overviewUnsupported: _overviewUnsupported,
+        refresh: refresh,
+        hasCache: cached != null,
+      ),
+      () => _closed
+          ? 0
+          : (_current.support == ProjectsSupport.unsupported ||
+                    _overviewUnsupported
+                ? 1
+                : (!refresh && cached != null ? 2 : 3)),
+      3,
+    );
+    if (gate == 0) throw StateError('Projects repository is closed');
+    if (gate == 1) {
       throw const ProjectsUnsupportedException(
         'projects.tree',
         'This Hermes gateway does not support project membership metadata',
       );
     }
-    final cached = _overviewCache;
-    if (!refresh && cached != null) return cached;
+    if (gate == 2) return cached!;
     final generation = ++_overviewGeneration;
     final placementRevision = _sessionPlacementRevision;
     try {
       final overview = await client.tree();
       // A later refresh can complete first. Never let an older tree replace
       // the shared counts/placement cache or leak back to a waiting caller.
-      if (_closed) throw StateError('Projects repository is closed');
-      if (generation != _overviewGeneration) {
-        final newer = _newerOverview(generation);
-        if (newer != null) return newer;
-        if (placementRevision != _sessionPlacementRevision) {
-          return this.overview(refresh: true);
-        }
+      final newer = _newerOverview(generation);
+      final apply = _prPlan(
+        () => rust_pr.prOverviewApply(
+          closed: _closed,
+          generationEq: generation == _overviewGeneration,
+          hasNewer: newer != null,
+          placementEq: placementRevision == _sessionPlacementRevision,
+        ),
+        () => _closed
+            ? 0
+            : (generation == _overviewGeneration
+                  ? 1
+                  : (newer != null
+                        ? 2
+                        : (placementRevision != _sessionPlacementRevision
+                              ? 3
+                              : 4))),
+        4,
+      );
+      if (apply == 0) throw StateError('Projects repository is closed');
+      if (apply == 2) return newer!;
+      if (apply == 3) return this.overview(refresh: true);
+      if (apply == 4) {
         throw StateError('Project membership read was superseded');
       }
       _overviewCache = overview;
       _overviewCacheGeneration = generation;
       return overview;
     } on ProjectsUnsupportedException {
-      if (!_closed && generation == _overviewGeneration) {
+      final newer = _newerOverview(generation);
+      final plan = _prPlan(
+        () => rust_pr.prOverviewUnsupported(
+          closed: _closed,
+          generationEq: generation == _overviewGeneration,
+          hasNewer: newer != null,
+        ),
+        () =>
+            (!_closed && generation == _overviewGeneration ? 1 : 0) |
+            (newer != null ? 2 : 0),
+        3,
+      );
+      if (plan & 1 != 0) {
         _overviewUnsupported = true;
         _overviewCache = null;
       }
-      final newer = _newerOverview(generation);
-      if (newer != null) return newer;
+      if (plan & 2 != 0 && _newerOverview(generation) != null) {
+        return _newerOverview(generation)!;
+      }
       rethrow;
     } catch (_) {
       // Stale errors have no more authority than stale successes. Only a
       // snapshot accepted after this request began can replace its result;
       // the older cached tree is not proof of current membership.
       final newer = _newerOverview(generation);
-      if (newer != null) return newer;
+      if (_prPlan(
+            () => rust_pr.prOverviewCatch(hasNewer: newer != null),
+            () => newer != null ? 1 : 0,
+            1,
+          ) ==
+          1) {
+        return newer!;
+      }
       rethrow;
     }
   }
 
   ProjectsTreeOverview? _newerOverview(int generation) =>
-      !_closed && _overviewCacheGeneration > generation ? _overviewCache : null;
+      _prPlan(
+            () => rust_pr.prNewerOverview(
+              closed: _closed,
+              cacheGeneration: _overviewCacheGeneration,
+              generation: generation,
+              hasCache: _overviewCache != null,
+            ),
+            () =>
+                !_closed &&
+                    _overviewCacheGeneration > generation &&
+                    _overviewCache != null
+                ? 1
+                : 0,
+            1,
+          ) ==
+          1
+      ? _overviewCache
+      : null;
 
   Future<HermesProject> create(
     String name, {
     bool select = false,
     String? idea,
-  }) => select
+  }) =>
+      _prPlan(
+            () => rust_pr.prCreatePlan(select: select),
+            () => select ? 1 : 0,
+            1,
+          ) ==
+          1
       ? _serializeMutation(() => _create(name, select: true, idea: idea))
       : _create(name, select: false, idea: idea);
 
@@ -481,10 +637,18 @@ class ProjectsRepository {
     bool select = false,
   }) {
     final folder = path.trim();
-    if (folder.isEmpty) {
+    final pathCode = _prPlan(
+      () => rust_pr.prAdoptPathCode(
+        trimmedEmpty: folder.isEmpty,
+        startsSlash: folder.startsWith('/'),
+      ),
+      () => folder.isEmpty ? 1 : (!folder.startsWith('/') ? 2 : 0),
+      2,
+    );
+    if (pathCode == 1) {
       throw ArgumentError.value(path, 'path', 'A folder path is required');
     }
-    if (!folder.startsWith('/')) {
+    if (pathCode == 2) {
       throw ArgumentError.value(
         path,
         'path',
@@ -527,11 +691,23 @@ class ProjectsRepository {
         folders: adoptPath == null ? const [] : [adoptPath],
         use: select,
       );
+      final folderPlan = _prPlan(
+        () => rust_pr.prCreateFolder(
+          hasAdoptPath: adoptPath != null,
+          workingDirNull: created.workingDirectory == null,
+          foldersEmpty: created.folders.isEmpty,
+          hasProvisioner: folderProvisioner != null,
+        ),
+        () => adoptPath != null
+            ? (created.workingDirectory == null ? 1 : 0)
+            : (created.folders.isEmpty && folderProvisioner != null ? 2 : 0),
+        2,
+      );
       if (adoptPath != null) {
         // Adoption: bind the existing folder, never provision a new one. Some
         // gateways accept `primary_path` without echoing a folder row back, so
         // close the gap with the existing add_folder contract.
-        if (created.workingDirectory == null) {
+        if (folderPlan == 1) {
           try {
             created = await client.addFolder(
               id: created.id,
@@ -543,8 +719,17 @@ class ProjectsRepository {
             // Reported below: the Project exists, the folder did not attach.
           }
         }
-        folderless = created.workingDirectory == null;
-      } else if (created.folders.isEmpty && folderProvisioner != null) {
+        folderless =
+            _prPlan(
+              () => rust_pr.prCreateFolderless(
+                hasAdoptPath: true,
+                workingDirNull: created.workingDirectory == null,
+              ),
+              () => created.workingDirectory == null ? 1 : 0,
+              1,
+            ) ==
+            1;
+      } else if (folderPlan == 2) {
         // Name-only create: bind the fresh, unguessable candidate only after
         // the provisioner verifies its independent marker is uncontested.
         // A provisioning or bind failure must not undo the create — the
@@ -585,8 +770,18 @@ class ProjectsRepository {
     final projects = <HermesProject>[];
     var createdAlreadyPresent = false;
     for (final project in _current.projects) {
-      if (project.id == placeholder.id) continue;
-      if (project.id == created.id) {
+      final row = _prPlan(
+        () => rust_pr.prCreateRow(
+          isPlaceholder: project.id == placeholder.id,
+          isCreated: project.id == created.id,
+        ),
+        () => project.id == placeholder.id
+            ? 0
+            : (project.id == created.id ? 1 : 2),
+        2,
+      );
+      if (row == 0) continue;
+      if (row == 1) {
         projects.add(created);
         createdAlreadyPresent = true;
       } else {
@@ -641,15 +836,35 @@ class ProjectsRepository {
       await _queueCacheWrite(view);
       return updated;
     } catch (_) {
-      if (_optimisticMutation == null) rethrow;
+      if (_prPlan(
+            () => rust_pr.prRollbackGate(
+              hasOptimistic: _optimisticMutation != null,
+            ),
+            () => _optimisticMutation != null ? 1 : 0,
+            1,
+          ) ==
+          0) {
+        rethrow;
+      }
       // Roll back only this target if our optimistic name is still visible.
       // A sibling create or a newer mutation must remain untouched.
       final original = _projectIn(previous, id);
       final latest = _current;
-      if (original != null && _projectIn(latest, id)?.name == trimmed) {
+      if (_prPlan(
+            () => rust_pr.prRenameRollback(
+              hasOriginal: original != null,
+              nameEq:
+                  original != null && _projectIn(latest, id)?.name == trimmed,
+            ),
+            () => original != null && _projectIn(latest, id)?.name == trimmed
+                ? 1
+                : 0,
+            1,
+          ) ==
+          1) {
         _emit(
           latest.copyWith(
-            projects: _replaced(latest.projects, id, original),
+            projects: _replaced(latest.projects, id, original!),
             archived: _replaced(latest.archived, id, original),
           ),
         );
@@ -685,7 +900,16 @@ class ProjectsRepository {
       _optimisticMutation = null;
       await _queueCacheWrite(view);
     } catch (_) {
-      if (_optimisticMutation == null) rethrow;
+      if (_prPlan(
+            () => rust_pr.prRollbackGate(
+              hasOptimistic: _optimisticMutation != null,
+            ),
+            () => _optimisticMutation != null ? 1 : 0,
+            1,
+          ) ==
+          0) {
+        rethrow;
+      }
       final rollback = _restoreProject(_current, previous, id);
       _emit(rollback);
       _optimisticMutation = null;
@@ -735,7 +959,16 @@ class ProjectsRepository {
       _optimisticMutation = null;
       await _queueCacheWrite(view);
     } catch (_) {
-      if (_optimisticMutation == null) rethrow;
+      if (_prPlan(
+            () => rust_pr.prRollbackGate(
+              hasOptimistic: _optimisticMutation != null,
+            ),
+            () => _optimisticMutation != null ? 1 : 0,
+            1,
+          ) ==
+          0) {
+        rethrow;
+      }
       final rollback = _restoreProject(
         _current,
         previous,
@@ -769,20 +1002,37 @@ class ProjectsRepository {
     String? storedSessionKey,
   }) async {
     _requireSupported();
-    if (projectId == null) {
+    final target = projectId == null ? null : _findProject(projectId);
+    final folder = target?.workingDirectory?.trim() ?? '';
+    final movePlan = _prPlan(
+      () => rust_pr.prMoveGate(
+        hasProjectId: projectId != null,
+        targetFound: target != null,
+        folderEmpty: folder.isEmpty,
+      ),
+      () => projectId == null ? 0 : (target == null || folder.isEmpty ? 1 : 2),
+      2,
+    );
+    if (movePlan == 0) {
       // There is no stock RPC to un-file a chat: its project is wherever
       // its cwd points. Say so instead of failing with a generic error.
       return 'This gateway files chats by working folder and cannot move a '
           'chat back to Unassigned.';
     }
-    final target = _findProject(projectId);
-    final folder = target?.workingDirectory?.trim() ?? '';
-    if (target == null || folder.isEmpty) {
+    if (movePlan == 1) {
       return 'That Project has no folder to move the chat into. Add a '
           'folder to it first.';
     }
     await client.moveSessionWorkspace(
-      sessionKey: (storedSessionKey?.trim().isNotEmpty ?? false)
+      sessionKey:
+          _prPlan(
+                () => rust_pr.prMoveKey(
+                  storedNonempty: storedSessionKey?.trim().isNotEmpty ?? false,
+                ),
+                () => (storedSessionKey?.trim().isNotEmpty ?? false) ? 1 : 0,
+                1,
+              ) ==
+              1
           ? storedSessionKey!.trim()
           : sessionId,
       cwd: folder,
@@ -861,29 +1111,42 @@ class ProjectsRepository {
       (isArchived ? archived : active).add(project);
     }
 
-    for (final project in latest.projects) {
-      if (authoritativeIds.contains(project.id)) continue;
+    // Preserve decisions keep the wasArchived asymmetry between the two
+    // lists; equality/prefix flags are computed here, guarded.
+    int preservePlan(HermesProject project, bool inArchivedList) {
       final atStart = startById[project.id];
-      final changedWhileInFlight =
-          atStart != null &&
-          (!_sameProject(atStart, project) ||
-              startArchivedIds.contains(project.id));
-      if (project.id.startsWith('pending:') ||
-          atStart == null ||
-          changedWhileInFlight) {
+      return _prPlan(
+        () => rust_pr.prReconcilePreserve(
+          authoritative: authoritativeIds.contains(project.id),
+          inArchivedList: inArchivedList,
+          pendingPrefix: project.id.startsWith('pending:'),
+          atStartPresent: atStart != null,
+          sameProject: atStart != null && _sameProject(atStart, project),
+          startArchived:
+              atStart != null && startArchivedIds.contains(project.id),
+        ),
+        () {
+          if (authoritativeIds.contains(project.id)) return 0;
+          final changed =
+              atStart != null &&
+              (!_sameProject(atStart, project) ||
+                  startArchivedIds.contains(project.id) != inArchivedList);
+          if (project.id.startsWith('pending:') || atStart == null || changed) {
+            return inArchivedList ? 2 : 1;
+          }
+          return 0;
+        },
+        2,
+      );
+    }
+
+    for (final project in latest.projects) {
+      if (preservePlan(project, false) == 1) {
         preserve(project, isArchived: false);
       }
     }
     for (final project in latest.archived) {
-      if (authoritativeIds.contains(project.id)) continue;
-      final atStart = startById[project.id];
-      final changedWhileInFlight =
-          atStart != null &&
-          (!_sameProject(atStart, project) ||
-              !startArchivedIds.contains(project.id));
-      if (project.id.startsWith('pending:') ||
-          atStart == null ||
-          changedWhileInFlight) {
+      if (preservePlan(project, true) == 2) {
         preserve(project, isArchived: true);
       }
     }
@@ -893,27 +1156,65 @@ class ProjectsRepository {
     // overlay visible until its serialized server write settles.
     final optimistic = _optimisticMutation;
     final optimisticId = optimistic?.projectId;
-    if (optimisticId != null && !authoritativeIds.contains(optimisticId)) {
-      final project = _projectIn(latest, optimisticId);
-      if (project == null) {
-        remove(optimisticId);
-      } else {
-        preserve(
-          project,
-          isArchived: latest.archived.any((item) => item.id == optimisticId),
-        );
-      }
+    final optimisticProject = optimisticId == null
+        ? null
+        : _projectIn(latest, optimisticId);
+    final optimisticPlan = _prPlan(
+      () => rust_pr.prReconcileOptimistic(
+        hasOptimisticId: optimisticId != null,
+        authoritative:
+            optimisticId != null && authoritativeIds.contains(optimisticId),
+        projectFound: optimisticProject != null,
+        inArchived:
+            optimisticId != null &&
+            latest.archived.any((item) => item.id == optimisticId),
+      ),
+      () {
+        if (optimisticId == null || authoritativeIds.contains(optimisticId)) {
+          return 0;
+        }
+        if (optimisticProject == null) return 1;
+        return latest.archived.any((item) => item.id == optimisticId) ? 3 : 2;
+      },
+      3,
+    );
+    if (optimisticPlan == 1) {
+      remove(optimisticId!);
+    } else if (optimisticPlan >= 2) {
+      preserve(optimisticProject!, isArchived: optimisticPlan == 3);
     }
     // Preserve a concurrent deletion of any project other than the target
     // owned by this response.
     for (final id in startById.keys) {
-      if (!authoritativeIds.contains(id) && !latestIds.contains(id)) remove(id);
+      if (_prPlan(
+            () => rust_pr.prReconcileRemove(
+              authoritative: authoritativeIds.contains(id),
+              latestContains: latestIds.contains(id),
+            ),
+            () => !authoritativeIds.contains(id) && !latestIds.contains(id)
+                ? 1
+                : 0,
+            1,
+          ) ==
+          1) {
+        remove(id);
+      }
     }
 
-    final activeChangedWhileInFlight =
-        optimistic?.changesActiveId == true ||
-        latest.activeId != requestStart.activeId;
-    final activeId = activeChangedWhileInFlight
+    final activeId =
+        _prPlan(
+              () => rust_pr.prActiveSource(
+                changesActiveId: optimistic?.changesActiveId == true,
+                latestActiveEqStart: latest.activeId == requestStart.activeId,
+              ),
+              () =>
+                  optimistic?.changesActiveId == true ||
+                      latest.activeId != requestStart.activeId
+                  ? 1
+                  : 0,
+              1,
+            ) ==
+            1
         ? latest.activeId
         : snapshot.activeId;
     return latest.copyWith(
@@ -947,18 +1248,31 @@ class ProjectsRepository {
     final previousArchivedIndex = previous.archived.indexWhere(
       (project) => project.id == id,
     );
-    if (previousProjectIndex >= 0) {
+    final restorePlan = _prPlan(
+      () => rust_pr.prRestorePlan(
+        previousProjectIndex: previousProjectIndex,
+        previousArchivedIndex: previousArchivedIndex,
+        restoreActiveId: restoreActiveId,
+      ),
+      () =>
+          (previousProjectIndex >= 0
+              ? 1
+              : (previousArchivedIndex >= 0 ? 2 : 0)) |
+          (restoreActiveId ? 4 : 0),
+      7,
+    );
+    if (restorePlan & 3 == 1) {
       projects.insert(
         previousProjectIndex.clamp(0, projects.length),
         previous.projects[previousProjectIndex],
       );
-    } else if (previousArchivedIndex >= 0) {
+    } else if (restorePlan & 3 == 2) {
       archived.insert(
         previousArchivedIndex.clamp(0, archived.length),
         previous.archived[previousArchivedIndex],
       );
     }
-    final activeId = restoreActiveId ? previous.activeId : latest.activeId;
+    final activeId = restorePlan & 4 != 0 ? previous.activeId : latest.activeId;
     return latest.copyWith(
       projects: projects,
       archived: archived,
@@ -981,13 +1295,25 @@ class ProjectsRepository {
 
   ProjectsView _confirmedCacheView(ProjectsView view) {
     final optimistic = _optimisticMutation;
-    if (optimistic == null) return view;
+    final plan = _prPlan(
+      () => rust_pr.prConfirmedCache(
+        hasOptimistic: optimistic != null,
+        hasProjectId: optimistic?.projectId != null,
+        changesActiveId: optimistic?.changesActiveId == true,
+      ),
+      () => optimistic == null
+          ? 0
+          : ((optimistic.projectId != null ? 1 : 0) |
+                (optimistic.changesActiveId ? 2 : 0)),
+      3,
+    );
+    if (plan == 0 && optimistic == null) return view;
     var confirmed = view;
-    final projectId = optimistic.projectId;
-    if (projectId != null) {
-      confirmed = _restoreProject(confirmed, optimistic.baseline, projectId);
+    final projectId = optimistic!.projectId;
+    if (plan & 1 != 0) {
+      confirmed = _restoreProject(confirmed, optimistic.baseline, projectId!);
     }
-    if (optimistic.changesActiveId) {
+    if (plan & 2 != 0) {
       confirmed = confirmed.copyWith(
         activeId: optimistic.baseline.activeId,
         clearActiveId: optimistic.baseline.activeId == null,
@@ -1019,10 +1345,26 @@ class ProjectsRepository {
       _optimisticMutation = null;
       await _queueCacheWrite(view);
     } catch (_) {
-      if (_optimisticMutation == null) rethrow;
+      if (_prPlan(
+            () => rust_pr.prRollbackGate(
+              hasOptimistic: _optimisticMutation != null,
+            ),
+            () => _optimisticMutation != null ? 1 : 0,
+            1,
+          ) ==
+          0) {
+        rethrow;
+      }
       final latest = _current;
       var rollback = latest;
-      if (latest.activeId == id) {
+      if (_prPlan(
+            () => rust_pr.prSetActiveRollback(
+              latestActiveEq: latest.activeId == id,
+            ),
+            () => latest.activeId == id ? 1 : 0,
+            1,
+          ) ==
+          1) {
         rollback = latest.copyWith(
           activeId: previous.activeId,
           clearActiveId: previous.activeId == null,
@@ -1097,8 +1439,17 @@ class ProjectsRepository {
 
     for (final entry in plan.entries) {
       HermesProject target;
-      if (entry.matchedProject case final existing?) {
-        target = existing;
+      if (_prPlan(
+            () => rust_pr.prMigrationEntry(
+              stage: 0,
+              hasMatched: entry.matchedProject != null,
+              folderEmpty: false,
+            ),
+            () => entry.matchedProject != null ? 1 : 0,
+            3,
+          ) ==
+          1) {
+        target = entry.matchedProject!;
         matched++;
       } else {
         try {
@@ -1123,7 +1474,16 @@ class ProjectsRepository {
         // cwd, so the move IS the assignment. No `projects.assign_session`
         // round-trip: that RPC never shipped upstream.
         final folder = target.workingDirectory?.trim() ?? '';
-        if (folder.isEmpty) {
+        if (_prPlan(
+              () => rust_pr.prMigrationEntry(
+                stage: 1,
+                hasMatched: entry.matchedProject != null,
+                folderEmpty: folder.isEmpty,
+              ),
+              () => folder.isEmpty ? 3 : 2,
+              3,
+            ) ==
+            3) {
           unlinkedSessions++;
           failures['${entry.space.name}/$sessionId'] = StateError(
             'Project ${entry.space.name} has no folder to re-home chats into.',
@@ -1160,13 +1520,28 @@ class ProjectsRepository {
     bool refresh = false,
   }) async {
     final cached = _sessionsCache[id];
-    if (!refresh && cached != null) return cached;
-
+    final inFlight = _sessionsInFlight[id];
     // A gateway already proven to lack the family, or the drill-in method
     // itself, is never probed again: the answer cannot change without a
     // reconnect, and every wasted round trip is a slower project screen.
-    if (_current.support == ProjectsSupport.unsupported ||
-        _sessionsUnsupported) {
+    final gate = _prPlan(
+      () => rust_pr.prSessionsGate(
+        hasCached: cached != null,
+        refresh: refresh,
+        supportUnsupported: _current.support == ProjectsSupport.unsupported,
+        sessionsUnsupported: _sessionsUnsupported,
+        hasInFlight: inFlight != null,
+      ),
+      () => cached != null && !refresh
+          ? 0
+          : (_current.support == ProjectsSupport.unsupported ||
+                    _sessionsUnsupported
+                ? 1
+                : (inFlight != null ? 2 : 3)),
+      3,
+    );
+    if (gate == 0) return cached!;
+    if (gate == 1) {
       return ProjectSessionsView(
         projectId: id,
         support: ProjectsSupport.unsupported,
@@ -1174,9 +1549,7 @@ class ProjectsRepository {
         tree: cached?.tree,
       );
     }
-
-    final inFlight = _sessionsInFlight[id];
-    if (inFlight != null) return inFlight;
+    if (gate == 2) return inFlight!;
 
     final request = _readProjectSessions(id, cached, _sessionPlacementRevision);
     _sessionsInFlight[id] = request;
@@ -1196,7 +1569,18 @@ class ProjectsRepository {
   ) async {
     try {
       final tree = await client.projectSessions(id);
-      if (!_closed && placementRevision != _sessionPlacementRevision) {
+      final apply = _prPlan(
+        () => rust_pr.prSessionsApply(
+          kind: 0,
+          closed: _closed,
+          placementEq: placementRevision == _sessionPlacementRevision,
+        ),
+        () => !_closed && placementRevision != _sessionPlacementRevision
+            ? 0
+            : (_closed ? 2 : 1),
+        4,
+      );
+      if (apply == 0) {
         return projectSessions(id, refresh: true);
       }
       final view = ProjectSessionsView(
@@ -1205,15 +1589,26 @@ class ProjectsRepository {
         sessions: _sessionsOf(tree),
         support: ProjectsSupport.native,
       );
-      if (!_closed) _sessionsCache[id] = view;
+      if (apply == 1) _sessionsCache[id] = view;
       return view;
     } on ProjectsUnsupportedException {
-      if (!_closed && placementRevision != _sessionPlacementRevision) {
+      final apply = _prPlan(
+        () => rust_pr.prSessionsApply(
+          kind: 1,
+          closed: _closed,
+          placementEq: placementRevision == _sessionPlacementRevision,
+        ),
+        () =>
+            !_closed && placementRevision != _sessionPlacementRevision ? 0 : 3,
+        4,
+      );
+      if (apply == 0) {
         return projectSessions(id, refresh: true);
       }
       // Only this call is missing. The Projects list stays exactly as it is:
       // flipping the whole pane into compatibility mode would hide server
-      // projects the gateway serves perfectly well.
+      // projects the gateway serves perfectly well. The unsupported mark is
+      // set even when closed, as before.
       _sessionsUnsupported = true;
       return ProjectSessionsView(
         projectId: id,
@@ -1222,7 +1617,18 @@ class ProjectsRepository {
         tree: cached?.tree,
       );
     } catch (error) {
-      if (!_closed && placementRevision != _sessionPlacementRevision) {
+      if (_prPlan(
+            () => rust_pr.prSessionsApply(
+              kind: 2,
+              closed: _closed,
+              placementEq: placementRevision == _sessionPlacementRevision,
+            ),
+            () => !_closed && placementRevision != _sessionPlacementRevision
+                ? 0
+                : 4,
+            4,
+          ) ==
+          0) {
         return projectSessions(id, refresh: true);
       }
       return ProjectSessionsView(
@@ -1243,23 +1649,49 @@ class ProjectsRepository {
   /// server still lists them in `previewSessions`. Showing "no chats yet" then
   /// would be a lie the user cannot resolve from the phone.
   static List<Session> _sessionsOf(ProjectSessionsTree? tree) {
-    if (tree == null) return const [];
-    final grouped = tree.allSessions;
-    return grouped.isNotEmpty ? grouped : tree.previewSessions;
+    final grouped = tree?.allSessions ?? const <Session>[];
+    final source = _prPlan(
+      () => rust_pr.prSessionsSource(
+        hasTree: tree != null,
+        groupedNonempty: grouped.isNotEmpty,
+      ),
+      () => tree == null ? 0 : (grouped.isNotEmpty ? 1 : 2),
+      2,
+    );
+    return switch (source) {
+      0 => const [],
+      1 => grouped,
+      _ => tree!.previewSessions,
+    };
   }
 
   Future<void> close() async {
-    if (_closed) return;
+    final pendingCacheWrite = _cacheWriteTails[_cacheKey];
+    final gate = _prPlan(
+      () => rust_pr.prCloseGate(
+        closed: _closed,
+        hasPendingWrite: pendingCacheWrite != null,
+      ),
+      () => _closed ? 0 : (pendingCacheWrite != null ? 1 : 2),
+      2,
+    );
+    if (gate == 0) return;
     _closed = true;
     _refreshGeneration++;
     _stateRevision++;
-    final pendingCacheWrite = _cacheWriteTails[_cacheKey];
-    if (pendingCacheWrite != null) await pendingCacheWrite;
+    if (gate == 1) await pendingCacheWrite;
     await _controller.close();
   }
 
   void _requireSupported() {
-    if (_current.support == ProjectsSupport.unsupported) {
+    if (_prPlan(
+          () => rust_pr.prRequireSupported(
+            supportUnsupported: _current.support == ProjectsSupport.unsupported,
+          ),
+          () => _current.support == ProjectsSupport.unsupported ? 1 : 0,
+          1,
+        ) ==
+        1) {
       throw const ProjectsUnsupportedException(
         'projects',
         'This Hermes gateway does not support server-side projects',
@@ -1298,7 +1730,12 @@ class ProjectsRepository {
     String id, {
     required bool restore,
   }) {
-    if (restore) {
+    if (_prPlan(
+          () => rust_pr.prArchivePlan(restore: restore),
+          () => restore ? 1 : 0,
+          1,
+        ) ==
+        1) {
       final restored = view.archived.where((p) => p.id == id).toList();
       return view.copyWith(
         projects: [...view.projects, ...restored],
@@ -1313,21 +1750,37 @@ class ProjectsRepository {
   }
 
   ProjectsView _emit(ProjectsView view) {
-    if (_closed) return _current;
+    final plan = _prPlan(
+      () => rust_pr.prEmitClose(
+        closed: _closed,
+        controllerClosed: _controller.isClosed,
+      ),
+      () => _closed ? 0 : (_controller.isClosed ? 2 : 1),
+      2,
+    );
+    if (plan == 0) return _current;
     _current = view;
     _stateRevision++;
-    if (!_controller.isClosed) _controller.add(view);
+    if (plan == 1) _controller.add(view);
     return view;
   }
 
   ProjectsView _readCache() {
     final raw = preferences.getString(_cacheKey);
-    if (raw == null || raw.isEmpty) {
-      return const ProjectsView(isStale: true);
-    }
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return const ProjectsView(isStale: true);
+      final decoded = raw == null || raw.isEmpty ? null : jsonDecode(raw);
+      if (_prPlan(
+            () => rust_pr.prCacheCode(
+              hasRaw: raw != null,
+              rawEmpty: raw?.isEmpty ?? false,
+              decodedIsMap: decoded is Map,
+            ),
+            () => raw != null && raw.isNotEmpty && decoded is Map ? 1 : 0,
+            1,
+          ) ==
+          0) {
+        return const ProjectsView(isStale: true);
+      }
       final map = Map<String, dynamic>.from(decoded);
       final snapshot = ProjectsSnapshot.fromJson({
         'projects': map['projects'],
@@ -1350,7 +1803,15 @@ class ProjectsRepository {
     final payload = jsonEncode({
       'projects': [
         for (final project in [...view.projects, ...view.archived])
-          if (!project.id.startsWith('pending:')) _projectToJson(project),
+          if (_prPlan(
+                () => rust_pr.prCacheRow(
+                  pendingPrefix: project.id.startsWith('pending:'),
+                ),
+                () => project.id.startsWith('pending:') ? 1 : 0,
+                1,
+              ) ==
+              0)
+            _projectToJson(project),
       ],
       'active_id': view.activeId,
     });
@@ -1358,7 +1819,14 @@ class ProjectsRepository {
   }
 
   Future<void> _queueCacheWrite(ProjectsView view) {
-    if (_closed) return Future<void>.value();
+    if (_prPlan(
+          () => rust_pr.prQueuePlan(closed: _closed),
+          () => !_closed ? 1 : 0,
+          1,
+        ) ==
+        0) {
+      return Future<void>.value();
+    }
     // Snapshot the confirmed projection now. By the time an earlier queued
     // write completes, the optimistic operation may already have settled.
     final confirmed = _confirmedCacheView(view);

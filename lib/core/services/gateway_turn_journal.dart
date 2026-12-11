@@ -17,6 +17,20 @@ void _noteRustJournalFailure() {
   }
 }
 
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+/// Flag/code/count only: ids, digests and payload text never cross.
+int _jrPlan(Object Function() call, int Function() fallback, int max) {
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (_) {
+    _noteRustJournalFailure();
+    return fallback();
+  }
+}
+
 abstract interface class GatewayTurnJournalStore {
   Future<String?> read();
 
@@ -116,13 +130,29 @@ class GatewayTurnJournalBinding {
     required int bindingVersion,
     required int updatedAtEpochMs,
   }) {
-    if (!_boundedIdentity(connectionId) ||
-        !_lowerHexDigest(endpointDigest) ||
-        !_boundedIdentity(localSessionId) ||
-        !_canonicalUuid(mobileSessionId) ||
-        !_boundedIdentity(storedSessionId) ||
-        bindingVersion <= 0 ||
-        updatedAtEpochMs <= 0) {
+    if (_jrPlan(
+          () => rust_journal.jrBindingCtor(
+            connOk: _boundedIdentity(connectionId),
+            digestOk: _lowerHexDigest(endpointDigest),
+            localOk: _boundedIdentity(localSessionId),
+            uuidOk: _canonicalUuid(mobileSessionId),
+            storedOk: _boundedIdentity(storedSessionId),
+            version: bindingVersion,
+            updated: updatedAtEpochMs,
+          ),
+          () =>
+              _boundedIdentity(connectionId) &&
+                  _lowerHexDigest(endpointDigest) &&
+                  _boundedIdentity(localSessionId) &&
+                  _canonicalUuid(mobileSessionId) &&
+                  _boundedIdentity(storedSessionId) &&
+                  bindingVersion > 0 &&
+                  updatedAtEpochMs > 0
+              ? 1
+              : 0,
+          1,
+        ) ==
+        0) {
       throw ArgumentError('Invalid recovery journal binding.');
     }
     return GatewayTurnJournalBinding._(
@@ -160,15 +190,31 @@ class GatewayTurnJournalBinding {
   };
 
   static GatewayTurnJournalBinding _fromJson(Map<String, dynamic> value) {
-    if (value.length != allowedJsonKeys.length ||
-        value.keys.any((key) => !allowedJsonKeys.contains(key)) ||
-        value['connection_id'] is! String ||
-        value['endpoint_digest'] is! String ||
-        value['local_session_id'] is! String ||
-        value['mobile_session_id'] is! String ||
-        value['stored_session_id'] is! String ||
-        value['binding_version'] is! int ||
-        value['updated_at_epoch_ms'] is! int) {
+    final typeMask =
+        (value['connection_id'] is String ? 1 : 0) |
+        (value['endpoint_digest'] is String ? 2 : 0) |
+        (value['local_session_id'] is String ? 4 : 0) |
+        (value['mobile_session_id'] is String ? 8 : 0) |
+        (value['stored_session_id'] is String ? 16 : 0) |
+        (value['binding_version'] is int ? 32 : 0) |
+        (value['updated_at_epoch_ms'] is int ? 64 : 0);
+    if (_jrPlan(
+          () => rust_journal.jrBindingJson(
+            keyCount: value.length,
+            keysAllAllowed: !value.keys.any(
+              (key) => !allowedJsonKeys.contains(key),
+            ),
+            typeMask: typeMask,
+          ),
+          () =>
+              value.length == allowedJsonKeys.length &&
+                  !value.keys.any((key) => !allowedJsonKeys.contains(key)) &&
+                  typeMask == 127
+              ? 1
+              : 0,
+          1,
+        ) ==
+        0) {
       throw const GatewayTurnJournalException();
     }
     try {
@@ -233,20 +279,35 @@ class GatewayTurnJournalEntry {
     GatewayTurnRecoveryFailure? failure,
     required int updatedAtEpochMs,
   }) {
-    if (!_boundedReference(bindingIdentity) ||
-        !_canonicalUuid(clientTurnId) ||
-        turnId != null && !_boundedIdentity(turnId) ||
-        !_journalEntryInvariantsOk(
-          status: status,
-          hasTurnId: turnId != null,
-          lastSeq: lastSeq,
-          eventPayloadBytes: eventPayloadBytes,
-          terminalEventRecorded: terminalEventRecorded,
-          hasTerminalResult: terminalResult != null,
-          ackUncertain: ackUncertain,
-          hasFailure: failure != null,
-          updatedAtEpochMs: updatedAtEpochMs,
-        )) {
+    bool invariants() => _journalEntryInvariantsOk(
+      status: status,
+      hasTurnId: turnId != null,
+      lastSeq: lastSeq,
+      eventPayloadBytes: eventPayloadBytes,
+      terminalEventRecorded: terminalEventRecorded,
+      hasTerminalResult: terminalResult != null,
+      ackUncertain: ackUncertain,
+      hasFailure: failure != null,
+      updatedAtEpochMs: updatedAtEpochMs,
+    );
+    if (_jrPlan(
+          () => rust_journal.jrEntryCtor(
+            refOk: _boundedReference(bindingIdentity),
+            uuidOk: _canonicalUuid(clientTurnId),
+            hasTurn: turnId != null,
+            turnBounded: turnId != null && _boundedIdentity(turnId),
+            invariantsOk: invariants(),
+          ),
+          () =>
+              _boundedReference(bindingIdentity) &&
+                  _canonicalUuid(clientTurnId) &&
+                  (turnId == null || _boundedIdentity(turnId)) &&
+                  invariants()
+              ? 1
+              : 0,
+          1,
+        ) ==
+        0) {
       throw ArgumentError('Invalid recovery journal entry.');
     }
     return GatewayTurnJournalEntry._(
@@ -334,9 +395,6 @@ class GatewayTurnJournalEntry {
     final acceptedKeys = legacyV3
         ? allowedJsonKeys.difference(const {'terminal_result'})
         : allowedJsonKeys;
-    if (value.keys.any((key) => !acceptedKeys.contains(key))) {
-      throw const GatewayTurnJournalException();
-    }
     final statusRaw = value['status'];
     final status = statusRaw == null
         ? null
@@ -346,45 +404,86 @@ class GatewayTurnJournalEntry {
         ? null
         : _recoveryFailureFromWire(failureRaw);
     final terminalRaw = value['terminal_result'];
+    final terminalMap = terminalRaw is Map
+        ? Map<String, dynamic>.from(terminalRaw)
+        : null;
+    final decodePlan = _jrPlan(
+      () => rust_journal.jrEntryJson(
+        keysAllAccepted: !value.keys.any((key) => !acceptedKeys.contains(key)),
+        terminalPresent: terminalRaw != null,
+        terminalIsMap: terminalRaw is Map,
+        terminalKeyCount: terminalMap?.length ?? 0,
+        terminalKeysOk:
+            terminalMap != null &&
+            terminalMap.keys.toSet().difference(const {
+              'message_id',
+              'assistant_text',
+            }).isEmpty,
+        terminalMsgString: terminalMap?['message_id'] is String,
+        terminalTextString: terminalMap?['assistant_text'] is String,
+        statusPresent: statusRaw != null,
+        statusParsed: status != null,
+        statusCompleted: status == GatewayRecoveryTurnStatus.completed,
+        failurePresent: failureRaw != null,
+        failureParsed: failure != null,
+        bindingString: value['binding_id'] is String,
+        clientString: value['client_turn_id'] is String,
+        turnPresent: value['turn_id'] != null,
+        turnString: value['turn_id'] is String,
+        lastSeqInt: value['last_seq'] is int,
+        bytesInt: value['event_payload_bytes'] is int,
+        recordedBool: value['terminal_event_recorded'] is bool,
+        ackBool: value['ack_uncertain'] is bool,
+        updatedInt: value['updated_at_epoch_ms'] is int,
+        legacyV3: legacyV3,
+      ),
+      () {
+        if (value.keys.any((key) => !acceptedKeys.contains(key))) return 0;
+        if (terminalRaw != null &&
+            (terminalRaw is! Map ||
+                terminalMap!.length != 2 ||
+                terminalMap.keys.toSet().difference(const {
+                  'message_id',
+                  'assistant_text',
+                }).isNotEmpty ||
+                terminalMap['message_id'] is! String ||
+                terminalMap['assistant_text'] is! String)) {
+          return 1;
+        }
+        if (statusRaw != null && status == null ||
+            failureRaw != null && failure == null ||
+            value['binding_id'] is! String ||
+            value['client_turn_id'] is! String ||
+            value['turn_id'] != null && value['turn_id'] is! String ||
+            value['last_seq'] is! int ||
+            value['event_payload_bytes'] is! int ||
+            value['terminal_event_recorded'] is! bool ||
+            value['ack_uncertain'] is! bool ||
+            value['updated_at_epoch_ms'] is! int) {
+          return 2;
+        }
+        return legacyV3 &&
+                status == GatewayRecoveryTurnStatus.completed &&
+                failure == null
+            ? 4
+            : 3;
+      },
+      4,
+    );
+    if (decodePlan <= 2) throw const GatewayTurnJournalException();
     GatewayTurnTerminalResult? terminalResult;
-    if (terminalRaw != null) {
-      if (terminalRaw is! Map) throw const GatewayTurnJournalException();
-      final terminal = Map<String, dynamic>.from(terminalRaw);
-      if (terminal.length != 2 ||
-          terminal.keys.toSet().difference(const {
-            'message_id',
-            'assistant_text',
-          }).isNotEmpty ||
-          terminal['message_id'] is! String ||
-          terminal['assistant_text'] is! String) {
-        throw const GatewayTurnJournalException();
-      }
+    if (terminalMap != null) {
       try {
         terminalResult = GatewayTurnTerminalResult(
-          messageId: terminal['message_id'] as String,
-          assistantText: terminal['assistant_text'] as String,
+          messageId: terminalMap['message_id'] as String,
+          assistantText: terminalMap['assistant_text'] as String,
         );
       } on ArgumentError {
         throw const GatewayTurnJournalException();
       }
     }
-    if (statusRaw != null && status == null ||
-        failureRaw != null && failure == null ||
-        value['binding_id'] is! String ||
-        value['client_turn_id'] is! String ||
-        value['turn_id'] != null && value['turn_id'] is! String ||
-        value['last_seq'] is! int ||
-        value['event_payload_bytes'] is! int ||
-        value['terminal_event_recorded'] is! bool ||
-        value['ack_uncertain'] is! bool ||
-        value['updated_at_epoch_ms'] is! int) {
-      throw const GatewayTurnJournalException();
-    }
     try {
-      final legacyUnrecoverableCompletion =
-          legacyV3 &&
-          status == GatewayRecoveryTurnStatus.completed &&
-          failure == null;
+      final legacyUnrecoverableCompletion = decodePlan == 4;
       return GatewayTurnJournalEntry(
         bindingIdentity: value['binding_id'] as String,
         clientTurnId: value['client_turn_id'] as String,
@@ -470,7 +569,12 @@ class GatewayTurnJournal {
     required String localSessionId,
     required GatewayTurnRecoveryState failure,
   }) {
-    if (!failure.isFailClosed) {
+    if (_jrPlan(
+          () => rust_journal.jrPoisonGate(isFailClosed: failure.isFailClosed),
+          () => failure.isFailClosed ? 1 : 0,
+          1,
+        ) ==
+        0) {
       throw ArgumentError.value(
         failure,
         'failure',
@@ -483,12 +587,23 @@ class GatewayTurnJournal {
       localSessionId,
     );
     final queue = _serializationQueue;
-    if (queue.authorityWideProcessPoison != null ||
-        queue.processPoisonedFailures.containsKey(scope)) {
-      return;
-    }
+    final poisonPlan = _jrPlan(
+      () => rust_journal.jrPoisonPlan(
+        authorityPoisoned: queue.authorityWideProcessPoison != null,
+        scopeContains: queue.processPoisonedFailures.containsKey(scope),
+        count: queue.processPoisonedFailures.length,
+        max: maxBindings,
+      ),
+      () =>
+          queue.authorityWideProcessPoison != null ||
+              queue.processPoisonedFailures.containsKey(scope)
+          ? 0
+          : (queue.processPoisonedFailures.length >= maxBindings ? 1 : 2),
+      2,
+    );
+    if (poisonPlan == 0) return;
     final released = failure.releasePayloads();
-    if (queue.processPoisonedFailures.length >= maxBindings) {
+    if (poisonPlan == 1) {
       // Never evict an absorbing scope poison. Escalation bounds memory while
       // stopping every scope that shares this physical journal authority.
       queue.authorityWideProcessPoison = released;
@@ -524,10 +639,18 @@ class GatewayTurnJournal {
         updatedAtEpochMs: 1,
       );
       final data = await _readData();
-      return data.bindings.cast<GatewayTurnJournalBinding?>().firstWhere(
+      final found = data.bindings.cast<GatewayTurnJournalBinding?>().firstWhere(
         (binding) => binding!.bindingIdentity == probe.bindingIdentity,
         orElse: () => null,
       );
+      return _jrPlan(
+                () => rust_journal.jrLoadBinding(found: found != null),
+                () => found != null ? 1 : 0,
+                1,
+              ) ==
+              1
+          ? found
+          : null;
     });
   }
 
@@ -550,14 +673,35 @@ class GatewayTurnJournal {
       final index = data.bindings.indexWhere(
         (candidate) => candidate.bindingIdentity == binding.bindingIdentity,
       );
-      if (index >= 0) {
-        final previous = data.bindings[index];
-        if (previous.mobileSessionId != binding.mobileSessionId ||
-            previous.storedSessionId != binding.storedSessionId ||
-            binding.bindingVersion < previous.bindingVersion ||
-            binding.updatedAtEpochMs < previous.updatedAtEpochMs) {
-          throw const GatewayTurnJournalException();
-        }
+      final previous = index >= 0 ? data.bindings[index] : null;
+      final upsertPlan = _jrPlan(
+        () => rust_journal.jrUpsertBinding(
+          hasIndex: index >= 0,
+          mobileEq:
+              previous != null &&
+              previous.mobileSessionId == binding.mobileSessionId,
+          storedEq:
+              previous != null &&
+              previous.storedSessionId == binding.storedSessionId,
+          versionLt:
+              previous != null &&
+              binding.bindingVersion < previous.bindingVersion,
+          updatedLt:
+              previous != null &&
+              binding.updatedAtEpochMs < previous.updatedAtEpochMs,
+        ),
+        () => index < 0
+            ? 0
+            : (previous!.mobileSessionId != binding.mobileSessionId ||
+                      previous.storedSessionId != binding.storedSessionId ||
+                      binding.bindingVersion < previous.bindingVersion ||
+                      binding.updatedAtEpochMs < previous.updatedAtEpochMs
+                  ? 1
+                  : 2),
+        2,
+      );
+      if (upsertPlan == 1) throw const GatewayTurnJournalException();
+      if (upsertPlan == 2) {
         data.bindings[index] = binding;
       } else {
         data.bindings.add(binding);
@@ -575,15 +719,26 @@ class GatewayTurnJournal {
   Future<void> upsert(GatewayTurnJournalEntry entry, {DateTime? now}) {
     return _serialized(() async {
       final data = await _readData();
-      if (!data.bindings.any(
-        (binding) => binding.bindingIdentity == entry.bindingIdentity,
-      )) {
-        throw const GatewayTurnJournalException();
-      }
       final index = data.entries.indexWhere(
         (candidate) => candidate.entryIdentity == entry.entryIdentity,
       );
-      if (index >= 0) {
+      final upsertPlan = _jrPlan(
+        () => rust_journal.jrUpsertEntry(
+          hasBinding: data.bindings.any(
+            (binding) => binding.bindingIdentity == entry.bindingIdentity,
+          ),
+          hasIndex: index >= 0,
+        ),
+        () =>
+            !data.bindings.any(
+              (binding) => binding.bindingIdentity == entry.bindingIdentity,
+            )
+            ? 0
+            : (index >= 0 ? 1 : 2),
+        2,
+      );
+      if (upsertPlan == 0) throw const GatewayTurnJournalException();
+      if (upsertPlan == 1) {
         _validateEntryUpdate(data.entries[index], entry);
         data.entries[index] = entry;
       } else {
@@ -666,31 +821,79 @@ class GatewayTurnJournal {
       final bindings = <GatewayTurnJournalBinding>[];
       final bindingIds = <String>{};
       for (final rawBinding in rawBindings) {
-        if (rawBinding is! Map) throw const GatewayTurnJournalException();
-        final binding = GatewayTurnJournalBinding._fromJson(
-          Map<String, dynamic>.from(rawBinding),
-        );
-        if (!bindingIds.add(binding.bindingIdentity)) {
+        if (_jrPlan(
+              () => rust_journal.jrReadDup(
+                isMap: rawBinding is Map,
+                alreadyPresent: false,
+              ),
+              () => rawBinding is Map ? 1 : 0,
+              1,
+            ) ==
+            0) {
           throw const GatewayTurnJournalException();
         }
+        final binding = GatewayTurnJournalBinding._fromJson(
+          Map<String, dynamic>.from(rawBinding as Map),
+        );
+        final alreadyPresent = bindingIds.contains(binding.bindingIdentity);
+        if (_jrPlan(
+              () => rust_journal.jrReadDup(
+                isMap: true,
+                alreadyPresent: alreadyPresent,
+              ),
+              () => alreadyPresent ? 0 : 1,
+              1,
+            ) ==
+            0) {
+          throw const GatewayTurnJournalException();
+        }
+        bindingIds.add(binding.bindingIdentity);
         bindings.add(binding);
       }
       final entries = <GatewayTurnJournalEntry>[];
       final entryIds = <String>{};
       for (final rawEntry in rawEntries) {
-        if (rawEntry is! Map) throw const GatewayTurnJournalException();
-        final entry = GatewayTurnJournalEntry._fromJson(
-          Map<String, dynamic>.from(rawEntry),
-          legacyV3: legacyV3,
-        );
-        if (!bindingIds.contains(entry.bindingIdentity) ||
-            !entryIds.add(entry.entryIdentity)) {
+        if (_jrPlan(
+              () => rust_journal.jrReadDup(
+                isMap: rawEntry is Map,
+                alreadyPresent: false,
+              ),
+              () => rawEntry is Map ? 1 : 0,
+              1,
+            ) ==
+            0) {
           throw const GatewayTurnJournalException();
         }
+        final entry = GatewayTurnJournalEntry._fromJson(
+          Map<String, dynamic>.from(rawEntry as Map),
+          legacyV3: legacyV3,
+        );
+        final bindingKnown = bindingIds.contains(entry.bindingIdentity);
+        final alreadyPresent = entryIds.contains(entry.entryIdentity);
+        if (_jrPlan(
+              () => rust_journal.jrReadEntry(
+                isMap: true,
+                bindingKnown: bindingKnown,
+                alreadyPresent: alreadyPresent,
+              ),
+              () => bindingKnown && !alreadyPresent ? 1 : 0,
+              1,
+            ) ==
+            0) {
+          throw const GatewayTurnJournalException();
+        }
+        entryIds.add(entry.entryIdentity);
         entries.add(entry);
       }
       final data = _JournalData(bindings: bindings, entries: entries);
-      if (legacyV3) await _writeData(data);
+      if (_jrPlan(
+            () => rust_journal.jrReadFinal(legacyV3: legacyV3),
+            () => legacyV3 ? 1 : 0,
+            1,
+          ) ==
+          1) {
+        await _writeData(data);
+      }
       return data;
     } on GatewayTurnJournalException {
       rethrow;
@@ -886,7 +1089,7 @@ class GatewayTurnJournal {
       _noteRustJournalFailure();
     }
     if (!planned) {
-      encoded = data.bindings.isEmpty && data.entries.isEmpty
+      final candidate = data.bindings.isEmpty && data.entries.isEmpty
           ? null
           : jsonEncode(<String, Object>{
               'schema': schema,
@@ -895,9 +1098,20 @@ class GatewayTurnJournal {
                   .toList(),
               'entries': data.entries.map((entry) => entry.toJson()).toList(),
             });
-      if (encoded != null && utf8.encode(encoded).length > maxEncodedBytes) {
-        throw const GatewayTurnJournalException();
-      }
+      final writePlan = _jrPlan(
+        () => rust_journal.jrWritePlan(
+          bindingsEmpty: data.bindings.isEmpty,
+          entriesEmpty: data.entries.isEmpty,
+          encodedLen: candidate == null ? 0 : utf8.encode(candidate).length,
+          maxBytes: maxEncodedBytes,
+        ),
+        () => candidate == null
+            ? 0
+            : (utf8.encode(candidate).length > maxEncodedBytes ? 2 : 1),
+        2,
+      );
+      if (writePlan == 2) throw const GatewayTurnJournalException();
+      encoded = writePlan == 0 ? null : candidate;
     }
 
     String? previous;
@@ -905,10 +1119,15 @@ class GatewayTurnJournal {
     try {
       previous = await _store.read();
       previousRead = true;
-      if (encoded == null) {
+      if (_jrPlan(
+            () => rust_journal.jrWriteTarget(hasEncoded: encoded != null),
+            () => encoded != null ? 1 : 0,
+            1,
+          ) ==
+          0) {
         await _store.delete();
       } else {
-        await _store.write(encoded);
+        await _store.write(encoded!);
       }
       final verified = await _store.read();
       if (verified != encoded) throw const GatewayTurnJournalException();
@@ -916,9 +1135,17 @@ class GatewayTurnJournal {
       try {
         // Roll back only when the previous value is known. A failed first
         // read leaves previous == null, which must not delete the journal.
-        if (previousRead && previous == null) {
+        final rollback = _jrPlan(
+          () => rust_journal.jrWriteRollback(
+            previousRead: previousRead,
+            previousNull: previous == null,
+          ),
+          () => !previousRead ? 0 : (previous == null ? 1 : 2),
+          2,
+        );
+        if (rollback == 1) {
           await _store.delete();
-        } else if (previousRead) {
+        } else if (rollback == 2) {
           await _store.write(previous!);
         }
       } catch (_) {
@@ -939,23 +1166,39 @@ class GatewayTurnJournal {
     try {
       final hasV1 = await _store.readLegacy() != null;
       final encoded = await _store.read();
-      if (encoded != null && utf8.encode(encoded).length > maxEncodedBytes) {
-        throw const GatewayTurnJournalException();
-      }
+      final tooLarge =
+          encoded != null && utf8.encode(encoded).length > maxEncodedBytes;
       final hasIncompatibleCurrent = _hasLegacySchema(encoded);
-      if (!hasV1 && !hasIncompatibleCurrent) return encoded;
-
-      if (hasV1) {
+      int purgePlan(int stage, bool stillPresent) => _jrPlan(
+        () => rust_journal.jrLegacyPurge(
+          stage: stage,
+          encodedTooLarge: tooLarge,
+          hasV1: hasV1,
+          hasIncompatible: hasIncompatibleCurrent,
+          stillPresent: stillPresent,
+        ),
+        () => switch (stage) {
+          0 =>
+            tooLarge
+                ? 2
+                : (!hasV1 && !hasIncompatibleCurrent ? 0 : (hasV1 ? 1 : 3)),
+          1 => stillPresent ? 2 : (hasIncompatibleCurrent ? 3 : 4),
+          _ => stillPresent ? 2 : 4,
+        },
+        4,
+      );
+      var plan = purgePlan(0, false);
+      if (plan == 2) throw const GatewayTurnJournalException();
+      if (plan == 0) return encoded;
+      if (plan == 1) {
         await _store.deleteLegacy();
-        if (await _store.readLegacy() != null) {
-          throw const GatewayTurnJournalException();
-        }
+        plan = purgePlan(1, await _store.readLegacy() != null);
+        if (plan == 2) throw const GatewayTurnJournalException();
       }
-      if (hasIncompatibleCurrent) {
+      if (plan == 3) {
         await _store.delete();
-        if (await _store.read() != null) {
-          throw const GatewayTurnJournalException();
-        }
+        plan = purgePlan(2, await _store.read() != null);
+        if (plan == 2) throw const GatewayTurnJournalException();
       }
     } catch (_) {
       throw const GatewayTurnJournalException();
@@ -1005,9 +1248,21 @@ String _validatedJournalScope(
   String endpointDigest,
   String localSessionId,
 ) {
-  if (!_boundedIdentity(connectionId) ||
-      !_lowerHexDigest(endpointDigest) ||
-      !_boundedIdentity(localSessionId)) {
+  if (_jrPlan(
+        () => rust_journal.jrScopeCtor(
+          connOk: _boundedIdentity(connectionId),
+          digestOk: _lowerHexDigest(endpointDigest),
+          localOk: _boundedIdentity(localSessionId),
+        ),
+        () =>
+            _boundedIdentity(connectionId) &&
+                _lowerHexDigest(endpointDigest) &&
+                _boundedIdentity(localSessionId)
+            ? 1
+            : 0,
+        1,
+      ) ==
+      0) {
     throw ArgumentError('Invalid recovery journal scope.');
   }
   return _journalScopeIdentity(connectionId, endpointDigest, localSessionId);
@@ -1035,50 +1290,97 @@ void _validateEntryUpdate(
   GatewayTurnJournalEntry previous,
   GatewayTurnJournalEntry next,
 ) {
-  final previousTurnId = previous.turnId;
-  if (previousTurnId != null && next.turnId != previousTurnId ||
-      next.lastSeq < previous.lastSeq ||
-      next.eventPayloadBytes < previous.eventPayloadBytes ||
-      previous.terminalEventRecorded && !next.terminalEventRecorded ||
-      previous.terminalResult != null &&
+  // Violation mask from Rust over Dart-computed equality flags; any
+  // nonzero mask throws the same fail-closed exception as the original
+  // grouped checks.
+  final mask = _jrPlan(
+    () => rust_journal.jrValidateUpdate(
+      prevTurnPresent: previous.turnId != null,
+      turnEq: next.turnId == previous.turnId,
+      seqLt: next.lastSeq < previous.lastSeq,
+      bytesLt: next.eventPayloadBytes < previous.eventPayloadBytes,
+      prevRecorded: previous.terminalEventRecorded,
+      nextRecorded: next.terminalEventRecorded,
+      prevResultPresent: previous.terminalResult != null,
+      nextResultPresent: next.terminalResult != null,
+      resultSame:
+          previous.terminalResult != null &&
+          next.terminalResult != null &&
+          previous.terminalResult!.sameResult(next.terminalResult!),
+      updatedLt: next.updatedAtEpochMs < previous.updatedAtEpochMs,
+      prevFailurePresent: previous.failure != null,
+      statusEq: next.status == previous.status,
+      seqEq: next.lastSeq == previous.lastSeq,
+      bytesEq: next.eventPayloadBytes == previous.eventPayloadBytes,
+      recordedEq: next.terminalEventRecorded == previous.terminalEventRecorded,
+      resultSameOrBothNull: _sameTerminalResult(
+        next.terminalResult,
+        previous.terminalResult,
+      ),
+      ackEq: next.ackUncertain == previous.ackUncertain,
+      failureEq: next.failure == previous.failure,
+      prevStatusPresent: previous.status != null,
+      nextStatusPresent: next.status != null,
+      transitionAllowed:
+          previous.status != null &&
+          next.status != null &&
+          _journalTransitionAllowed(previous.status!, next.status!),
+      prevTerminal: previous.isTerminal,
+    ),
+    () {
+      var mask = 0;
+      if (previous.turnId != null && next.turnId != previous.turnId) {
+        mask |= 1;
+      }
+      if (next.lastSeq < previous.lastSeq) mask |= 2;
+      if (next.eventPayloadBytes < previous.eventPayloadBytes) mask |= 4;
+      if (previous.terminalEventRecorded && !next.terminalEventRecorded) {
+        mask |= 8;
+      }
+      if (previous.terminalResult != null &&
           (next.terminalResult == null ||
-              !previous.terminalResult!.sameResult(next.terminalResult!)) ||
-      next.updatedAtEpochMs < previous.updatedAtEpochMs) {
-    throw const GatewayTurnJournalException();
-  }
-
-  final previousFailure = previous.failure;
-  final nextFailure = next.failure;
-  if (previousFailure != null &&
-      (next.turnId != previous.turnId ||
-          next.status != previous.status ||
-          next.lastSeq != previous.lastSeq ||
-          next.eventPayloadBytes != previous.eventPayloadBytes ||
-          next.terminalEventRecorded != previous.terminalEventRecorded ||
-          !_sameTerminalResult(next.terminalResult, previous.terminalResult) ||
-          next.ackUncertain != previous.ackUncertain ||
-          nextFailure != previousFailure)) {
-    throw const GatewayTurnJournalException();
-  }
-
-  final previousStatus = previous.status;
-  final nextStatus = next.status;
-  if (previousStatus != null &&
-      (nextStatus == null ||
-          !_journalTransitionAllowed(previousStatus, nextStatus))) {
-    throw const GatewayTurnJournalException();
-  }
-  if (previous.isTerminal &&
-      (next.turnId != previous.turnId ||
-          next.status != previous.status ||
-          next.lastSeq != previous.lastSeq ||
-          next.eventPayloadBytes != previous.eventPayloadBytes ||
-          next.terminalEventRecorded != previous.terminalEventRecorded ||
-          !_sameTerminalResult(next.terminalResult, previous.terminalResult) ||
-          next.ackUncertain != previous.ackUncertain ||
-          previousFailure != null && nextFailure != previousFailure)) {
-    throw const GatewayTurnJournalException();
-  }
+              !previous.terminalResult!.sameResult(next.terminalResult!))) {
+        mask |= 16;
+      }
+      if (next.updatedAtEpochMs < previous.updatedAtEpochMs) mask |= 32;
+      if (previous.failure != null &&
+          (next.turnId != previous.turnId ||
+              next.status != previous.status ||
+              next.lastSeq != previous.lastSeq ||
+              next.eventPayloadBytes != previous.eventPayloadBytes ||
+              next.terminalEventRecorded != previous.terminalEventRecorded ||
+              !_sameTerminalResult(
+                next.terminalResult,
+                previous.terminalResult,
+              ) ||
+              next.ackUncertain != previous.ackUncertain ||
+              next.failure != previous.failure)) {
+        mask |= 64;
+      }
+      if (previous.status != null &&
+          (next.status == null ||
+              !_journalTransitionAllowed(previous.status!, next.status!))) {
+        mask |= 128;
+      }
+      if (previous.isTerminal &&
+          (next.turnId != previous.turnId ||
+              next.status != previous.status ||
+              next.lastSeq != previous.lastSeq ||
+              next.eventPayloadBytes != previous.eventPayloadBytes ||
+              next.terminalEventRecorded != previous.terminalEventRecorded ||
+              !_sameTerminalResult(
+                next.terminalResult,
+                previous.terminalResult,
+              ) ||
+              next.ackUncertain != previous.ackUncertain ||
+              previous.failure != null && next.failure != previous.failure)) {
+        mask |= 256;
+      }
+      return mask;
+    },
+    511,
+  );
+  if (mask != 0) throw const GatewayTurnJournalException();
 }
 
 bool _sameTerminalResult(

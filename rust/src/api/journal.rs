@@ -311,6 +311,200 @@ pub fn journal_read_root_plan(
     Some(format!(r#"{{"legacy_v3":{legacy}}}"#))
 }
 
+
+// ---- jr_* stateful plans (flag/code/count only) ----
+// Ids, digests, hashes, paths and payload text never cross; Dart computes
+// equality/cast/contains flags guarded and executes side effects.
+// -1 declines to the Dart original.
+
+macro_rules! jr_plan {
+    ($(#[$m:meta])* $name:ident($($arg:ident: $ty:ty),*) $body:block) => {
+        $(#[$m])*
+        #[flutter_rust_bridge::frb(sync)]
+        #[allow(clippy::too_many_arguments)]
+        pub fn $name($($arg: $ty),*) -> i64 $body
+    };
+}
+
+jr_plan!(
+    /// Poison entry gate, before scope validation: 0 throw ArgumentError,
+    /// 1 proceed to scope validation.
+    jr_poison_gate(is_fail_closed: bool) { i64::from(is_fail_closed) }
+);
+jr_plan!(
+    /// Poison record plan: 0 return (already poisoned), 1 escalate to
+    /// authority-wide (count >= max, never evict), 2 insert scope poison.
+    jr_poison_plan(authority_poisoned: bool, scope_contains: bool, count: i64, max: i64) {
+        if count < 0 || max <= 0 { return -1; }
+        if authority_poisoned || scope_contains { 0 }
+        else if count >= max { 1 } else { 2 }
+    }
+);
+jr_plan!(
+    /// Binding factory verdict over validator flags: 0 throw, 1 construct.
+    jr_binding_ctor(conn_ok: bool, digest_ok: bool, local_ok: bool, uuid_ok: bool, stored_ok: bool, version: i64, updated: i64) {
+        i64::from(conn_ok && digest_ok && local_ok && uuid_ok && stored_ok
+            && version > 0 && updated > 0)
+    }
+);
+jr_plan!(
+    /// Binding JSON shape: exactly 7 keys, all allowed, type mask bits
+    /// 1..64 for the five strings and two ints in declaration order.
+    /// 0 throw journal exception, 1 construct (factory may still throw).
+    jr_binding_json(key_count: i64, keys_all_allowed: bool, type_mask: i64) {
+        if key_count < 0 || !(0..=127).contains(&type_mask) { return -1; }
+        i64::from(key_count == 7 && keys_all_allowed && type_mask == 127)
+    }
+);
+jr_plan!(
+    /// Entry factory verdict: 0 throw, 1 construct. turn_bounded is
+    /// guarded by has_turn.
+    jr_entry_ctor(ref_ok: bool, uuid_ok: bool, has_turn: bool, turn_bounded: bool, invariants_ok: bool) {
+        if turn_bounded && !has_turn { return -1; }
+        i64::from(ref_ok && uuid_ok && (!has_turn || turn_bounded) && invariants_ok)
+    }
+);
+jr_plan!(
+    /// Entry JSON decode: 0 throw (key set), 1 throw (terminal result
+    /// shape), 2 throw (field validation), 3 construct as-is, 4 construct
+    /// legacy-unrecoverable completion (ack cleared, protocol failure).
+    jr_entry_json(keys_all_accepted: bool, terminal_present: bool, terminal_is_map: bool, terminal_key_count: i64, terminal_keys_ok: bool, terminal_msg_string: bool, terminal_text_string: bool, status_present: bool, status_parsed: bool, status_completed: bool, failure_present: bool, failure_parsed: bool, binding_string: bool, client_string: bool, turn_present: bool, turn_string: bool, last_seq_int: bool, bytes_int: bool, recorded_bool: bool, ack_bool: bool, updated_int: bool, legacy_v3: bool) {
+        if terminal_key_count < 0 { return -1; }
+        if (status_parsed || status_completed) && !status_present { return -1; }
+        if failure_parsed && !failure_present { return -1; }
+        if turn_string && !turn_present { return -1; }
+        if !keys_all_accepted { return 0; }
+        if terminal_present && (!terminal_is_map || terminal_key_count != 2
+            || !terminal_keys_ok || !terminal_msg_string || !terminal_text_string) {
+            return 1;
+        }
+        if (status_present && !status_parsed)
+            || (failure_present && !failure_parsed)
+            || !binding_string || !client_string
+            || (turn_present && !turn_string)
+            || !last_seq_int || !bytes_int || !recorded_bool || !ack_bool
+            || !updated_int {
+            return 2;
+        }
+        if legacy_v3 && status_completed && !failure_present { 4 } else { 3 }
+    }
+);
+jr_plan!(
+    /// Upsert binding: 0 add, 1 throw (identity fields changed or version
+    /// /updated went backwards; equal is allowed), 2 replace.
+    jr_upsert_binding(has_index: bool, mobile_eq: bool, stored_eq: bool, version_lt: bool, updated_lt: bool) {
+        if !has_index && (mobile_eq || stored_eq || version_lt || updated_lt) { return -1; }
+        if !has_index { 0 }
+        else if !mobile_eq || !stored_eq || version_lt || updated_lt { 1 } else { 2 }
+    }
+);
+jr_plan!(
+    /// Upsert entry: 0 throw (unknown binding), 1 validate then replace,
+    /// 2 add.
+    jr_upsert_entry(has_binding: bool, has_index: bool) {
+        if !has_binding { 0 } else if has_index { 1 } else { 2 }
+    }
+);
+jr_plan!(
+    /// Read loop binding row: 0 throw, 1 accept.
+    jr_read_dup(is_map: bool, already_present: bool) {
+        if already_present && !is_map { return -1; }
+        i64::from(is_map && !already_present)
+    }
+);
+jr_plan!(
+    /// Read loop entry row: 0 throw, 1 accept.
+    jr_read_entry(is_map: bool, binding_known: bool, already_present: bool) {
+        if (binding_known || already_present) && !is_map { return -1; }
+        i64::from(is_map && binding_known && !already_present)
+    }
+);
+jr_plan!(
+    /// Read completion: 0 return data, 1 rewrite (legacy v3) then return.
+    jr_read_final(legacy_v3: bool) { i64::from(legacy_v3) }
+);
+jr_plan!(
+    /// Entry-update violation mask: 1 turn id changed, 2 last_seq went
+    /// backwards, 4 payload bytes backwards, 8 terminal-recorded regressed,
+    /// 16 terminal result changed, 32 updated backwards, 64 failure-frozen
+    /// field changed, 128 status transition invalid, 256 terminal-frozen
+    /// field changed. Dart throws on any nonzero mask, in original order
+    /// groups; equality flags are Dart-computed and guarded.
+    jr_validate_update(prev_turn_present: bool, turn_eq: bool, seq_lt: bool, bytes_lt: bool, prev_recorded: bool, next_recorded: bool, prev_result_present: bool, next_result_present: bool, result_same: bool, updated_lt: bool, prev_failure_present: bool, status_eq: bool, seq_eq: bool, bytes_eq: bool, recorded_eq: bool, result_same_or_both_null: bool, ack_eq: bool, failure_eq: bool, prev_status_present: bool, next_status_present: bool, transition_allowed: bool, prev_terminal: bool) {
+        if result_same && !(prev_result_present && next_result_present) { return -1; }
+        if transition_allowed && !(prev_status_present && next_status_present) { return -1; }
+        if prev_terminal && !prev_status_present { return -1; }
+        let mut mask = 0i64;
+        if prev_turn_present && !turn_eq { mask |= 1; }
+        if seq_lt { mask |= 2; }
+        if bytes_lt { mask |= 4; }
+        if prev_recorded && !next_recorded { mask |= 8; }
+        if prev_result_present && (!next_result_present || !result_same) { mask |= 16; }
+        if updated_lt { mask |= 32; }
+        if prev_failure_present && !(turn_eq && status_eq && seq_eq && bytes_eq
+            && recorded_eq && result_same_or_both_null && ack_eq && failure_eq) {
+            mask |= 64;
+        }
+        if prev_status_present && (!next_status_present || !transition_allowed) {
+            mask |= 128;
+        }
+        if prev_terminal && !(turn_eq && status_eq && seq_eq && bytes_eq
+            && recorded_eq && result_same_or_both_null && ack_eq
+            && (!prev_failure_present || failure_eq)) {
+            mask |= 256;
+        }
+        mask
+    }
+);
+jr_plan!(
+    /// Write encode fallback: 0 delete slot (both empty), 1 write encoded,
+    /// 2 throw too large.
+    jr_write_plan(bindings_empty: bool, entries_empty: bool, encoded_len: i64, max_bytes: i64) {
+        if encoded_len < 0 || max_bytes < 0 { return -1; }
+        if bindings_empty && entries_empty { 0 }
+        else if encoded_len > max_bytes { 2 } else { 1 }
+    }
+);
+jr_plan!(
+    /// Write target: 0 delete, 1 write.
+    jr_write_target(has_encoded: bool) { i64::from(has_encoded) }
+);
+jr_plan!(
+    /// Write rollback: 0 no rollback (previous value unknown; a failed
+    /// first read must not delete), 1 delete, 2 rewrite previous.
+    jr_write_rollback(previous_read: bool, previous_null: bool) {
+        if !previous_read { 0 } else if previous_null { 1 } else { 2 }
+    }
+);
+jr_plan!(
+    /// Legacy purge by stage (0 initial, 1 after deleteLegacy verify,
+    /// 2 after delete-current verify): 0 return encoded, 1 purge legacy,
+    /// 2 throw, 3 purge incompatible current, 4 throw stop-always.
+    jr_legacy_purge(stage: i64, encoded_too_large: bool, has_v1: bool, has_incompatible: bool, still_present: bool) {
+        if !(0..=2).contains(&stage) { return -1; }
+        match stage {
+            0 => {
+                if still_present { return -1; }
+                if encoded_too_large { 2 }
+                else if !has_v1 && !has_incompatible { 0 }
+                else if has_v1 { 1 } else { 3 }
+            }
+            1 => if still_present { 2 } else if has_incompatible { 3 } else { 4 },
+            _ => if still_present { 2 } else { 4 },
+        }
+    }
+);
+jr_plan!(
+    /// Scope constructor verdict: 0 throw ArgumentError, 1 identity.
+    jr_scope_ctor(conn_ok: bool, digest_ok: bool, local_ok: bool) {
+        i64::from(conn_ok && digest_ok && local_ok)
+    }
+);
+jr_plan!(
+    /// Load-binding probe result: 0 null, 1 found binding.
+    jr_load_binding(found: bool) { i64::from(found) }
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,5 +602,40 @@ mod tests {
         assert_eq!(journal_read_root_plan(r#"{"schema":"v9","bindings":[],"entries":[]}"#.into(), "v4".into(), "v3".into(), 1024, 64, 64).as_deref(), Some("invalid"));
         assert_eq!(journal_read_root_plan("[]".into(), "v4".into(), "v3".into(), 1024, 64, 64).as_deref(), Some("invalid"));
         assert_eq!(journal_read_root_plan("not json".into(), "v4".into(), "v3".into(), 1024, 64, 64).as_deref(), Some("invalid"));
+    }
+
+    #[test]
+    fn jr_plans_match_dart() {
+        assert_eq!(jr_poison_gate(false), 0);
+        assert_eq!(jr_poison_plan(false, false, 64, 64), 1);
+        assert_eq!(jr_poison_plan(false, false, 63, 64), 2);
+        assert_eq!(jr_poison_plan(true, false, 0, 64), 0);
+        assert_eq!(jr_binding_ctor(true, true, true, true, true, 1, 1), 1);
+        assert_eq!(jr_binding_json(7, true, 127), 1);
+        assert_eq!(jr_binding_json(6, true, 127), 0);
+        assert_eq!(jr_entry_ctor(true, true, false, false, true), 1);
+        // Legacy completed without failure -> unrecoverable construction.
+        assert_eq!(jr_entry_json(true, false, false, 0, false, false, false, true, true, true, false, false, true, true, false, false, true, true, true, true, true, true), 4);
+        assert_eq!(jr_entry_json(false, false, false, 0, false, false, false, false, false, false, false, false, true, true, false, false, true, true, true, true, true, false), 0);
+        // Equal version/updated upsert is allowed.
+        assert_eq!(jr_upsert_binding(true, true, true, false, false), 2);
+        assert_eq!(jr_upsert_binding(true, true, true, true, false), 1);
+        assert_eq!(jr_upsert_entry(false, true), 0);
+        assert_eq!(jr_read_dup(true, true), 0);
+        assert_eq!(jr_read_entry(true, false, false), 0);
+        // Clean update mask 0; seq regression bit 2; failure-frozen bit 64.
+        assert_eq!(jr_validate_update(true, true, false, false, false, false, false, false, false, false, false, true, true, true, true, true, true, true, true, true, true, false), 0);
+        assert_eq!(jr_validate_update(false, true, true, false, false, false, false, false, false, false, false, true, false, true, true, true, true, true, false, false, false, false), 2);
+        assert_eq!(jr_validate_update(false, true, false, false, false, false, false, false, false, false, true, true, true, true, true, true, false, true, false, false, false, false), 64);
+        assert_eq!(jr_write_plan(true, true, 0, 10), 0);
+        assert_eq!(jr_write_plan(false, true, 11, 10), 2);
+        // Failed first read: no rollback delete.
+        assert_eq!(jr_write_rollback(false, true), 0);
+        assert_eq!(jr_write_rollback(true, true), 1);
+        assert_eq!(jr_legacy_purge(0, false, false, false, false), 0);
+        assert_eq!(jr_legacy_purge(0, false, true, true, false), 1);
+        assert_eq!(jr_legacy_purge(1, false, true, true, false), 3);
+        assert_eq!(jr_legacy_purge(2, false, true, true, false), 4);
+        assert_eq!(jr_scope_ctor(true, false, true), 0);
     }
 }
