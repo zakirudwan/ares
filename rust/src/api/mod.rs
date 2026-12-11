@@ -234,6 +234,7 @@ pub mod session_control;
 pub mod session_dock;
 pub mod session_files;
 pub mod session_history;
+pub mod session_name_dialog;
 pub mod session_search_mode_menu;
 pub mod session_sort;
 pub mod session_sources;
