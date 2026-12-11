@@ -4548,11 +4548,14 @@ abstract class RustLibApi extends BaseApi {
     required bool okIsFalse,
   });
 
-  int crateApiConnectionManagerCmOauthIdValidCode({required String value});
+  int crateApiConnectionManagerCmOauthIdValidCode({
+    required int length,
+    required bool allTokenChars,
+  });
 
   int crateApiConnectionManagerCmOauthUnavailableCode({
-    required String scheme,
-    required String host,
+    required bool schemeIsHttps,
+    required bool loopback,
     required bool proxied,
     required bool usesPasswordAuth,
     required bool usesBrowserSignIn,
@@ -52755,12 +52758,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  int crateApiConnectionManagerCmOauthIdValidCode({required String value}) {
+  int crateApiConnectionManagerCmOauthIdValidCode({
+    required int length,
+    required bool allTokenChars,
+  }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(value, serializer);
+          sse_encode_i_32(length, serializer);
+          sse_encode_bool(allTokenChars, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -52772,7 +52779,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiConnectionManagerCmOauthIdValidCodeConstMeta,
-        argValues: [value],
+        argValues: [length, allTokenChars],
         apiImpl: this,
       ),
     );
@@ -52781,13 +52788,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiConnectionManagerCmOauthIdValidCodeConstMeta =>
       const TaskConstMeta(
         debugName: "cm_oauth_id_valid_code",
-        argNames: ["value"],
+        argNames: ["length", "allTokenChars"],
       );
 
   @override
   int crateApiConnectionManagerCmOauthUnavailableCode({
-    required String scheme,
-    required String host,
+    required bool schemeIsHttps,
+    required bool loopback,
     required bool proxied,
     required bool usesPasswordAuth,
     required bool usesBrowserSignIn,
@@ -52797,8 +52804,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(scheme, serializer);
-          sse_encode_String(host, serializer);
+          sse_encode_bool(schemeIsHttps, serializer);
+          sse_encode_bool(loopback, serializer);
           sse_encode_bool(proxied, serializer);
           sse_encode_bool(usesPasswordAuth, serializer);
           sse_encode_bool(usesBrowserSignIn, serializer);
@@ -52815,8 +52822,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         ),
         constMeta: kCrateApiConnectionManagerCmOauthUnavailableCodeConstMeta,
         argValues: [
-          scheme,
-          host,
+          schemeIsHttps,
+          loopback,
           proxied,
           usesPasswordAuth,
           usesBrowserSignIn,
@@ -52831,8 +52838,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "cm_oauth_unavailable_code",
         argNames: [
-          "scheme",
-          "host",
+          "schemeIsHttps",
+          "loopback",
           "proxied",
           "usesPasswordAuth",
           "usesBrowserSignIn",

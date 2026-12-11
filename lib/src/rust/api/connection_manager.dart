@@ -963,26 +963,32 @@ Int32List cmArchivedWindowPlan({
 );
 
 /// Provider OAuth unavailable route: 0 available, 1 https required,
-/// 2 authentication required. Credential presence flags only.
+/// 2 authentication required. Scheme/host equality and credential
+/// presence flags only; scheme and host text stay in Dart.
 int cmOauthUnavailableCode({
-  required String scheme,
-  required String host,
+  required bool schemeIsHttps,
+  required bool loopback,
   required bool proxied,
   required bool usesPasswordAuth,
   required bool usesBrowserSignIn,
   required bool hasDeploymentToken,
 }) => RustLib.instance.api.crateApiConnectionManagerCmOauthUnavailableCode(
-  scheme: scheme,
-  host: host,
+  schemeIsHttps: schemeIsHttps,
+  loopback: loopback,
   proxied: proxied,
   usesPasswordAuth: usesPasswordAuth,
   usesBrowserSignIn: usesBrowserSignIn,
   hasDeploymentToken: hasDeploymentToken,
 );
 
-/// OAuth identifier valid: 1 valid. Identifier only, never a code/token.
-int cmOauthIdValidCode({required String value}) => RustLib.instance.api
-    .crateApiConnectionManagerCmOauthIdValidCode(value: value);
+/// OAuth identifier valid: 1 valid, 0 not, -1 decline impossible
+/// flags. Dart guards the character-class check behind the length
+/// bound; the identifier itself never crosses.
+int cmOauthIdValidCode({required int length, required bool allTokenChars}) =>
+    RustLib.instance.api.crateApiConnectionManagerCmOauthIdValidCode(
+      length: length,
+      allTokenChars: allTokenChars,
+    );
 
 /// OAuth callback invalid: 1 throw. Length only; content never crosses.
 int cmOauthCallbackInvalidCode({required int length}) => RustLib.instance.api

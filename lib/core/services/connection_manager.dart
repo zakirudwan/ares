@@ -5678,27 +5678,28 @@ class DashboardClient {
   /// Remote authorization management requires TLS; loopback is for local hosts.
   OAuthTransportUnavailableReason? get providerOAuthUnavailableReason {
     final uri = Uri.parse(_baseUrl);
-    final code =
-        _cm(
-          () => rust_cm.cmOauthUnavailableCode(
-            scheme: uri.scheme,
-            host: uri.host,
-            proxied: _proxied,
-            usesPasswordAuth: _usesPasswordAuth,
-            usesBrowserSignIn: usesBrowserSignIn,
-            hasDeploymentToken: _deploymentToken != null,
-          ),
-        ) ??
-        ((uri.scheme != 'https' &&
-                !{'localhost', '127.0.0.1', '::1'}.contains(uri.host))
-            ? 1
-            : (!_proxied &&
-                  !_usesPasswordAuth &&
-                  !usesBrowserSignIn &&
-                  _deploymentToken == null &&
+    final rustCode = _cm(
+      () => rust_cm.cmOauthUnavailableCode(
+        schemeIsHttps: uri.scheme == 'https',
+        loopback: const {'localhost', '127.0.0.1', '::1'}.contains(uri.host),
+        proxied: _proxied,
+        usesPasswordAuth: _usesPasswordAuth,
+        usesBrowserSignIn: usesBrowserSignIn,
+        hasDeploymentToken: _deploymentToken != null,
+      ),
+    );
+    final code = (rustCode == null || rustCode < 0 || rustCode > 2)
+        ? ((uri.scheme != 'https' &&
                   !{'localhost', '127.0.0.1', '::1'}.contains(uri.host))
-            ? 2
-            : 0);
+              ? 1
+              : (!_proxied &&
+                    !_usesPasswordAuth &&
+                    !usesBrowserSignIn &&
+                    _deploymentToken == null &&
+                    !{'localhost', '127.0.0.1', '::1'}.contains(uri.host))
+              ? 2
+              : 0)
+        : rustCode;
     return switch (code) {
       1 => OAuthTransportUnavailableReason.httpsRequired,
       2 => OAuthTransportUnavailableReason.authenticationRequired,
@@ -5852,8 +5853,16 @@ class DashboardClient {
   }
 
   static void _validateOAuthId(String value) {
-    if ((_cm(() => rust_cm.cmOauthIdValidCode(value: value)) ??
-            (RegExp(r'^[a-zA-Z0-9_-]{1,256}$').hasMatch(value) ? 1 : 0)) !=
+    final rustCode = _cm(
+      () => rust_cm.cmOauthIdValidCode(
+        length: value.length,
+        allTokenChars:
+            value.length <= 256 && !value.contains(RegExp(r'[^a-zA-Z0-9_-]')),
+      ),
+    );
+    if (((rustCode == null || rustCode < 0 || rustCode > 1)
+            ? (RegExp(r'^[a-zA-Z0-9_-]{1,256}$').hasMatch(value) ? 1 : 0)
+            : rustCode) !=
         1) {
       throw ArgumentError('Invalid OAuth identifier');
     }

@@ -1071,18 +1071,18 @@ pub fn cm_archived_window_plan(
 }
 
 /// Provider OAuth unavailable route: 0 available, 1 https required,
-/// 2 authentication required. Credential presence flags only.
+/// 2 authentication required. Scheme/host equality and credential
+/// presence flags only; scheme and host text stay in Dart.
 #[flutter_rust_bridge::frb(sync)]
 pub fn cm_oauth_unavailable_code(
-    scheme: String,
-    host: String,
+    scheme_is_https: bool,
+    loopback: bool,
     proxied: bool,
     uses_password_auth: bool,
     uses_browser_sign_in: bool,
     has_deployment_token: bool,
 ) -> i32 {
-    let loopback = matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1");
-    if scheme != "https" && !loopback {
+    if !scheme_is_https && !loopback {
         1
     } else if !proxied
         && !uses_password_auth
@@ -1096,14 +1096,15 @@ pub fn cm_oauth_unavailable_code(
     }
 }
 
-/// OAuth identifier valid: 1 valid. Identifier only, never a code/token.
+/// OAuth identifier valid: 1 valid, 0 not, -1 decline impossible
+/// flags. Dart guards the character-class check behind the length
+/// bound; the identifier itself never crosses.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_oauth_id_valid_code(value: String) -> i32 {
-    b(!value.is_empty()
-        && value.len() <= 256
-        && value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+pub fn cm_oauth_id_valid_code(length: i32, all_token_chars: bool) -> i32 {
+    if length < 0 || (length > 256 && all_token_chars) {
+        return -1;
+    }
+    b((1..=256).contains(&length) && all_token_chars)
 }
 
 /// OAuth callback invalid: 1 throw. Length only; content never crosses.
@@ -1233,18 +1234,28 @@ mod tests {
             vec![200, 1]
         );
         assert_eq!(
-            cm_oauth_unavailable_code(
-                "http".into(),
-                "example.com".into(),
-                false,
-                false,
-                false,
-                false
-            ),
+            cm_oauth_unavailable_code(false, false, false, false, false, false),
             1
         );
-        assert_eq!(cm_oauth_id_valid_code("a_b-1".into()), 1);
-        assert_eq!(cm_oauth_id_valid_code("a/b".into()), 0);
+        assert_eq!(
+            cm_oauth_unavailable_code(false, true, false, false, false, false),
+            0
+        );
+        assert_eq!(
+            cm_oauth_unavailable_code(true, false, false, false, false, false),
+            2
+        );
+        assert_eq!(
+            cm_oauth_unavailable_code(true, false, true, false, false, false),
+            0
+        );
+        assert_eq!(cm_oauth_id_valid_code(5, true), 1);
+        assert_eq!(cm_oauth_id_valid_code(3, false), 0);
+        assert_eq!(cm_oauth_id_valid_code(0, true), 0);
+        assert_eq!(cm_oauth_id_valid_code(256, true), 1);
+        assert_eq!(cm_oauth_id_valid_code(257, false), 0);
+        assert_eq!(cm_oauth_id_valid_code(257, true), -1);
+        assert_eq!(cm_oauth_id_valid_code(-1, false), -1);
         assert_eq!(cm_analytics_wait_seconds(90), 100);
     }
 }

@@ -29880,12 +29880,15 @@ fn wire__crate__api__connection_manager__cm_oauth_id_valid_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_value = <String>::sse_decode(&mut deserializer);
+            let api_length = <i32>::sse_decode(&mut deserializer);
+            let api_all_token_chars = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(
-                    crate::api::connection_manager::cm_oauth_id_valid_code(api_value),
-                )?;
+                let output_ok =
+                    Ok::<_, ()>(crate::api::connection_manager::cm_oauth_id_valid_code(
+                        api_length,
+                        api_all_token_chars,
+                    ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -29912,8 +29915,8 @@ fn wire__crate__api__connection_manager__cm_oauth_unavailable_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_scheme = <String>::sse_decode(&mut deserializer);
-            let api_host = <String>::sse_decode(&mut deserializer);
+            let api_scheme_is_https = <bool>::sse_decode(&mut deserializer);
+            let api_loopback = <bool>::sse_decode(&mut deserializer);
             let api_proxied = <bool>::sse_decode(&mut deserializer);
             let api_uses_password_auth = <bool>::sse_decode(&mut deserializer);
             let api_uses_browser_sign_in = <bool>::sse_decode(&mut deserializer);
@@ -29922,8 +29925,8 @@ fn wire__crate__api__connection_manager__cm_oauth_unavailable_code_impl(
             transform_result_sse::<_, ()>((move || {
                 let output_ok =
                     Ok::<_, ()>(crate::api::connection_manager::cm_oauth_unavailable_code(
-                        api_scheme,
-                        api_host,
+                        api_scheme_is_https,
+                        api_loopback,
                         api_proxied,
                         api_uses_password_auth,
                         api_uses_browser_sign_in,
