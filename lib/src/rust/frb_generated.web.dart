@@ -90,6 +90,7 @@ import 'api/delegated_labels.dart';
 import 'api/delegated_task_timeline.dart';
 import 'api/delivered.dart';
 import 'api/desktop_gateway.dart';
+import 'api/desktop_integration_card.dart';
 import 'api/desktop_os.dart';
 import 'api/discovery_search.dart';
 import 'api/draft_pet.dart';

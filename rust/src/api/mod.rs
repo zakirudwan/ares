@@ -78,6 +78,7 @@ pub mod delegated_labels;
 pub mod delegated_task_timeline;
 pub mod delivered;
 pub mod desktop_gateway;
+pub mod desktop_integration_card;
 pub mod desktop_os;
 pub mod discovery_search;
 pub mod draft_pet;
