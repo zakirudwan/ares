@@ -117,7 +117,7 @@ class ChatContextHeader extends StatelessWidget {
                     trailingLabel:
                         _cchInt(
                               () => rust_cch.cchTrailingLabelCode(
-                                statusIndex: connectionStatus.index,
+                                statusIndex: _cchStatusIndex,
                               ),
                               () =>
                                   connectionStatus ==
@@ -138,9 +138,18 @@ class ChatContextHeader extends StatelessWidget {
     );
   }
 
+  // Canonical code for Rust: connected=0, connecting=1, reconnecting=2,
+  // offline=3. Enum index differs (connecting=0, connected=1); do not pass it.
+  int get _cchStatusIndex => switch (connectionStatus) {
+    ChatConnectionStatus.connected => 0,
+    ChatConnectionStatus.connecting => 1,
+    ChatConnectionStatus.reconnecting => 2,
+    ChatConnectionStatus.offline => 3,
+  };
+
   IconData _connectionIcon() {
     return switch (_cchInt(
-      () => rust_cch.cchConnectionIconCode(statusIndex: connectionStatus.index),
+      () => rust_cch.cchConnectionIconCode(statusIndex: _cchStatusIndex),
       () => switch (connectionStatus) {
         ChatConnectionStatus.connected => 0,
         ChatConnectionStatus.connecting ||
@@ -157,8 +166,7 @@ class ChatContextHeader extends StatelessWidget {
   Color _connectionColor(BuildContext context) {
     final tokens = HermesTokens.of(context);
     return switch (_cchInt(
-      () =>
-          rust_cch.cchConnectionColorCode(statusIndex: connectionStatus.index),
+      () => rust_cch.cchConnectionColorCode(statusIndex: _cchStatusIndex),
       () => switch (connectionStatus) {
         ChatConnectionStatus.connected => 0,
         ChatConnectionStatus.connecting ||

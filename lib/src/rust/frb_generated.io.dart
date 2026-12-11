@@ -218,6 +218,7 @@ import 'api/push_root_scan.dart';
 import 'api/radio_quick.dart';
 import 'api/reading_controls.dart';
 import 'api/receipt.dart';
+import 'api/received_recovery_inspector.dart';
 import 'api/recovery_operational.dart';
 import 'api/redaction.dart';
 import 'api/reference_completion.dart';

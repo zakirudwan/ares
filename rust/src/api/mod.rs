@@ -198,6 +198,7 @@ pub mod push_root_scan;
 pub mod radio_quick;
 pub mod reading_controls;
 pub mod receipt;
+pub mod received_recovery_inspector;
 pub mod recovery_operational;
 pub mod redaction;
 pub mod reference_completion;

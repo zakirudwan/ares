@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
 import '../models/background_report.dart';
-import '../models/received_scope_outcome.dart';
 import '../services/remote_files_client.dart';
 import '../services/tool_activity_group_pins.dart';
 import '../utils/chat_display_items.dart';
@@ -10,6 +9,26 @@ import 'background_report_card.dart';
 import 'gateway_activity_card.dart';
 import 'gateway_insight_card.dart';
 import 'media_artifact_card.dart';
+
+import '../../src/rust/api/received_recovery_inspector.dart' as rust_rri;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _rriInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteRri();
+    return f();
+  }
+}
+
+bool _rriInit = false;
+void _noteRri() {
+  if (!_rriInit) {
+    _rriInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 typedef RecoveryMessageBuilder =
     Widget Function(
@@ -54,35 +73,64 @@ class _ReceivedRecoveryInspectorState extends State<ReceivedRecoveryInspector> {
   void _pin(Object identity, bool expanded) => setState(() {
     _pins.remove(identity);
     _pins[identity] = expanded;
-    if (_pins.length > ToolActivityGroupPins.maxPins) {
+    if (_rriInt(
+          () => rust_rri.rriPinEvictCode(
+            pinsCount: _pins.length,
+            maxPins: ToolActivityGroupPins.maxPins,
+          ),
+          () => _pins.length > ToolActivityGroupPins.maxPins ? 1 : 0,
+        ) ==
+        1) {
       _pins.remove(_pins.keys.first);
     }
   });
 
   Widget _item(dynamic item) {
     final identity = chatDisplayItemIdentity(item);
-    final expanded = _pins[identity] ?? false;
+    final expanded =
+        _rriInt(
+          () => rust_rri.rriExpandedCode(
+            pinIsMissing: !_pins.containsKey(identity),
+            pinnedExpanded: _pins[identity] ?? false,
+          ),
+          () => (_pins[identity] ?? false) ? 1 : 0,
+        ) ==
+        1;
     void pin(bool value) => _pin(identity, value);
     Widget child;
-    if (item is ChatToolActivityGroup) {
+    final kind = _rriInt(
+      () => rust_rri.rriItemKindCode(
+        isToolGroup: item is ChatToolActivityGroup,
+        isReasoning: item is ChatReasoningItem,
+        isAttachment: item is ChatAttachmentItem,
+      ),
+      () => item is ChatToolActivityGroup
+          ? 0
+          : item is ChatReasoningItem
+          ? 1
+          : item is ChatAttachmentItem
+          ? 2
+          : 3,
+    );
+    if (kind == 0) {
       child = GatewayActivityCard(
-        activities: item.activities,
+        activities: (item as ChatToolActivityGroup).activities,
         verbose: widget.verbose,
         pinnedExpansion: expanded,
         onPinChanged: pin,
       );
-    } else if (item is ChatReasoningItem) {
+    } else if (kind == 1) {
       child = GatewayReasoningCard(
-        id: item.id,
+        id: (item as ChatReasoningItem).id,
         text: item.text,
         pinnedExpansion: expanded,
         onPinChanged: pin,
       );
-    } else if (item is ChatAttachmentItem) {
+    } else if (kind == 2) {
       child = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: MediaArtifactCard(
-          ref: item.ref,
+          ref: (item as ChatAttachmentItem).ref,
           filesClient: widget.filesClient,
           sourceIdentity: widget.sourceIdentity,
         ),
@@ -90,31 +138,54 @@ class _ReceivedRecoveryInspectorState extends State<ReceivedRecoveryInspector> {
     } else {
       final message = item as Map<String, dynamic>;
       final report = BackgroundReport.fromMessage(message);
-      child = report == null
+      child =
+          _rriInt(
+                () => rust_rri.rriMessageKindCode(reportIsNull: report == null),
+                () => report == null ? 0 : 1,
+              ) ==
+              0
           ? widget.messageBuilder(message, expanded, pin)
           : BackgroundReportCard(
-              report: report,
+              report: report!,
               initiallyExpanded: expanded,
               onExpansionChanged: pin,
             );
     }
     final fact = widget.section.outcomes[identity];
-    final localPrompt = item is Map<String, dynamic> && item['role'] == 'user';
+    final localPrompt =
+        _rriInt(
+          () => rust_rri.rriProvenanceCode(
+            isMap: item is Map<String, dynamic>,
+            roleIsUser: item is Map<String, dynamic> && item['role'] == 'user',
+          ),
+          () => item is Map<String, dynamic> && item['role'] == 'user' ? 1 : 0,
+        ) ==
+        1;
     final provenance = localPrompt
         ? context.l10n.local_prompt_context
         : context.l10n.received_output_badge;
-    final outcome = switch (fact?.outcome) {
-      ReceivedLifecycleOutcome.completed => context.l10n.turn_completed,
-      ReceivedLifecycleOutcome.failed => context.l10n.turn_failed,
-      ReceivedLifecycleOutcome.unknown => context.l10n.received_outcome_unknown,
-      null => null,
+    final outcome = switch (_rriInt(
+      () => rust_rri.rriOutcomeCode(outcomeIndex: fact?.outcome.index ?? -1),
+      () => fact?.outcome.index ?? -1,
+    )) {
+      0 => context.l10n.turn_completed,
+      1 => context.l10n.turn_failed,
+      2 => context.l10n.received_outcome_unknown,
+      _ => null,
     };
     return KeyedSubtree(
       key: ValueKey(identity),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.verbose)
+          if (_rriInt(
+                () => rust_rri.rriHeaderCode(
+                  verbose: widget.verbose,
+                  outcomeIsNull: outcome == null,
+                ),
+                () => !widget.verbose ? 0 : (outcome == null ? 1 : 2),
+              ) !=
+              0)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
               child: Text(
@@ -159,8 +230,18 @@ class _ReceivedRecoveryInspectorState extends State<ReceivedRecoveryInspector> {
                 // unkeyed ExpansionTile's bool. Keep storage/pins explicit instead.
                 key: const Key('retained-recovery-inspector'),
                 controller: _scroll,
-                itemCount: widget.section.items.length + 1,
-                itemBuilder: (context, index) => index == 0
+                itemCount: _rriInt(
+                  () => rust_rri.rriItemCountCode(
+                    itemsCount: widget.section.items.length,
+                  ),
+                  () => widget.section.items.length + 1,
+                ),
+                itemBuilder: (context, index) =>
+                    _rriInt(
+                          () => rust_rri.rriRowKindCode(index: index),
+                          () => index == 0 ? 0 : 1,
+                        ) ==
+                        0
                     ? Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: Column(
