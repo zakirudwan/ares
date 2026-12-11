@@ -2001,10 +2001,15 @@ class GatewayTurnCoordinator {
       final maxTurnBytes = capability.maxTurnBytes!;
       bool snapshotOk;
       try {
-        snapshotOk = rust_gateway.gatewayBoundedSnapshotOk(
-          assistantText: snapshot?.assistant.text,
+        final code = rust_gateway.gatewayBoundedSnapshotOk(
+          hasSnapshot: snapshot != null,
+          textUtf8Len: snapshot == null
+              ? -1
+              : utf8.encode(snapshot.assistant.text).length,
           maxTurnBytes: maxTurnBytes,
         );
+        if (code != 0 && code != 1) throw StateError('snapshot plan declined');
+        snapshotOk = code == 1;
       } catch (_) {
         _noteRustGatewayBoundedFailure();
         snapshotOk =
@@ -2234,13 +2239,15 @@ class GatewayTurnCoordinator {
     _settledTombstones.remove(state.clientTurnId);
     _settledTombstones[state.clientTurnId] = state.releasePayloads();
     try {
-      final plan = rust_gateway.gatewayTombstoneEvictPlan(
-        keysJson: jsonEncode(_settledTombstones.keys.toList()),
+      final evict = rust_gateway.gatewayTombstoneEvictPlan(
+        count: _settledTombstones.length,
         maxTombstones: maxSettledTombstones,
       );
-      if (plan == null) throw StateError('evict plan unavailable');
-      for (final key in jsonDecode(plan) as List) {
-        _settledTombstones.remove(key);
+      if (evict < 0 || evict > _settledTombstones.length) {
+        throw StateError('evict plan declined');
+      }
+      for (var i = 0; i < evict; i++) {
+        _settledTombstones.remove(_settledTombstones.keys.first);
       }
     } catch (_) {
       _noteRustGatewayBoundedFailure();
@@ -2303,15 +2310,29 @@ class GatewayTurnCoordinator {
 
   String? _clientTurnIdForTurnId(Object? rawTurnId) {
     try {
-      final found = rust_gateway.gatewayClientTurnLookupPlan(
-        activeJson: jsonEncode(_clientTurnByTurnId),
-        tombstonesJson: jsonEncode([
-          for (final entry in _settledTombstones.entries)
-            {'key': entry.key, 'turn_id': entry.value.turnId},
-        ]),
-        rawTurnIdJson: jsonEncode(rawTurnId),
+      final entries = _settledTombstones.entries.toList(growable: false);
+      final hasActive =
+          rawTurnId is String && _clientTurnByTurnId.containsKey(rawTurnId);
+      var tombstoneIndex = -1;
+      if (rawTurnId is String && !hasActive) {
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i].value.turnId == rawTurnId) {
+            tombstoneIndex = i;
+            break;
+          }
+        }
+      }
+      final plan = rust_gateway.gatewayClientTurnLookupPlan(
+        rawIsString: rawTurnId is String,
+        hasActive: hasActive,
+        tombstoneMatchIndex: tombstoneIndex,
       );
-      if (found != null) return found.isEmpty ? null : found;
+      if (plan == 0) return null;
+      if (plan == 1 && hasActive) return _clientTurnByTurnId[rawTurnId];
+      if (plan >= 2 && plan - 2 == tombstoneIndex) {
+        return entries[tombstoneIndex].key;
+      }
+      throw StateError('lookup plan declined');
     } catch (_) {
       _noteRustGatewayBoundedFailure();
     }
@@ -2343,30 +2364,44 @@ class GatewayTurnCoordinator {
     final capability = runtime.capability;
     if (snapshot.isEmpty) return const [];
     try {
+      bool fitsI32(int? value) =>
+          value == null || (value >= -2147483648 && value <= 2147483647);
+      if (!fitsI32(capability.maxAttachments) ||
+          !fitsI32(capability.maxImageAttachmentBytes) ||
+          !fitsI32(capability.maxFileAttachmentBytes) ||
+          !fitsI32(capability.maxAttachmentRegistryBytes) ||
+          snapshot.any((receipt) => !fitsI32(receipt.byteLength))) {
+        throw StateError('attachment plan out of range');
+      }
+      final seenIds = <String>{};
       final code = rust_gateway.gatewayValidatedAttachmentsPlan(
-        inputJson: jsonEncode({
-          'rows': [
-            for (final receipt in snapshot)
-              {
-                'id': receipt.attachmentId,
-                'kind': receipt.kind.name,
-                'byte_length': receipt.byteLength,
-                'staged_identical': identical(
-                  _stagedAttachments[receipt.attachmentId],
-                  receipt,
-                ),
-                'generation': receipt._transportGeneration,
-              },
-          ],
-          'transport_generation': _transportGeneration,
-          'supported': capability.attachmentsSupported,
-          'max_attachments': capability.maxAttachments,
-          'max_image_bytes': capability.maxImageAttachmentBytes,
-          'max_file_bytes': capability.maxFileAttachmentBytes,
-          'max_registry_bytes': capability.maxAttachmentRegistryBytes,
-        }),
+        supported: capability.attachmentsSupported,
+        hasMaxAttachments: capability.maxAttachments != null,
+        maxAttachments: capability.maxAttachments ?? 0,
+        hasMaxImageBytes: capability.maxImageAttachmentBytes != null,
+        maxImageBytes: capability.maxImageAttachmentBytes ?? 0,
+        hasMaxFileBytes: capability.maxFileAttachmentBytes != null,
+        maxFileBytes: capability.maxFileAttachmentBytes ?? 0,
+        hasMaxRegistryBytes: capability.maxAttachmentRegistryBytes != null,
+        maxRegistryBytes: capability.maxAttachmentRegistryBytes ?? 0,
+        rowIsImage: [
+          for (final receipt in snapshot)
+            receipt.kind == GatewayTurnAttachmentKind.image,
+        ],
+        rowByteLength: [for (final receipt in snapshot) receipt.byteLength],
+        rowStagedIdentical: [
+          for (final receipt in snapshot)
+            identical(_stagedAttachments[receipt.attachmentId], receipt),
+        ],
+        rowGenerationMatches: [
+          for (final receipt in snapshot)
+            receipt._transportGeneration == _transportGeneration,
+        ],
+        rowDuplicate: [
+          for (final receipt in snapshot) !seenIds.add(receipt.attachmentId),
+        ],
       );
-      if (code != null) {
+      if (code >= 0 && code <= 3) {
         switch (code) {
           case 0:
             return List<Map<String, Object>>.unmodifiable(
@@ -2431,27 +2466,43 @@ class GatewayTurnCoordinator {
     required GatewayTurnAttachmentKind kind,
   }) {
     try {
+      final attachmentId = result['attachment_id'];
+      final digest = result['sha256'];
+      final byteLength = result['byte_length'];
+      final mediaType = result['media_type'];
       final plan = rust_gateway.gatewayAttachmentReceiptPlan(
-        resultJson: jsonEncode(result),
-        expectedByteLength: expectedByteLength,
+        attachedTrue: result['attached'] == true,
+        hasForbiddenKey: result.keys.any(
+          const {'path', 'ref_path', 'ref_text'}.contains,
+        ),
+        attachmentIdIsString: attachmentId is String,
+        attachmentIdOk:
+            attachmentId is String && _boundedIdentity(attachmentId),
+        digestIsString: digest is String,
+        digestOk: digest is String && _lowerHexDigest(digest),
+        byteLengthIsInt: byteLength is int,
+        byteLengthMatches:
+            byteLength is int && byteLength == expectedByteLength,
+        mediaTypeIsString: mediaType is String,
+        mediaTypeOk: mediaType is String && _validMediaType(mediaType),
       );
-      if (plan != null) {
-        if (plan == 'invalid') {
-          throw const GatewayTurnCoordinatorException(
-            GatewayTurnCoordinatorFailure.invalidResponse,
-          );
-        }
-        final row = Map<String, dynamic>.from(jsonDecode(plan) as Map);
+      if (plan == 0) {
+        throw const GatewayTurnCoordinatorException(
+          GatewayTurnCoordinatorFailure.invalidResponse,
+        );
+      }
+      if (plan == 1) {
         return GatewayTurnAttachmentReceipt._(
-          attachmentId: row['attachment_id'] as String,
+          attachmentId: attachmentId as String,
           clientAttachmentId: clientAttachmentId,
-          sha256: row['sha256'] as String,
-          byteLength: row['byte_length'] as int,
-          mediaType: row['media_type'] as String,
+          sha256: digest as String,
+          byteLength: byteLength as int,
+          mediaType: mediaType as String,
           kind: kind,
           transportGeneration: _transportGeneration,
         );
       }
+      throw StateError('receipt plan declined');
     } on GatewayTurnCoordinatorException {
       rethrow;
     } catch (_) {
@@ -2623,13 +2674,18 @@ bool _interruptResultOk(
   GatewayTurnRecoveryState state,
 ) {
   try {
-    final ok = rust_gateway.gatewayInterruptResultOk(
-      resultJson: jsonEncode(result),
-      clientTurnId: clientTurnId,
-      turnId: state.turnId,
-      lastSeq: state.lastSeq,
+    final lastSeq = result['last_seq'];
+    final code = rust_gateway.gatewayInterruptResultOk(
+      automaticResubmitFalse: result['automatic_resubmit'] == false,
+      clientMatches: result['client_turn_id'] == clientTurnId,
+      hasTurnId: state.turnId != null,
+      turnMatches: state.turnId != null && result['turn_id'] == state.turnId,
+      statusKnown: GatewayRecoveryTurnStatus.fromWire(result['status']) != null,
+      lastSeqIsInt: lastSeq is int,
+      lastSeqNotBehind: lastSeq is int && lastSeq >= state.lastSeq,
     );
-    if (ok != null) return ok;
+    if (code == 0 || code == 1) return code == 1;
+    throw StateError('interrupt plan declined');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -2648,9 +2704,39 @@ bool _interruptResultOkDart(
     result['last_seq'] is int &&
     (result['last_seq'] as int) >= state.lastSeq;
 
+bool _uuidHyphensOk(String value) =>
+    value.length == 36 &&
+    value.codeUnitAt(8) == 0x2d &&
+    value.codeUnitAt(13) == 0x2d &&
+    value.codeUnitAt(18) == 0x2d &&
+    value.codeUnitAt(23) == 0x2d;
+
+bool _uuidHexOk(String value) {
+  if (value.length != 36) return false;
+  for (var i = 0; i < 36; i++) {
+    if (i == 8 || i == 13 || i == 18 || i == 23) continue;
+    final unit = value.codeUnitAt(i);
+    final digit = unit >= 0x30 && unit <= 0x39;
+    final lowerHex = unit >= 0x61 && unit <= 0x66;
+    if (!digit && !lowerHex) return false;
+  }
+  return true;
+}
+
+bool _uuidVariantOk(String value) =>
+    value.length == 36 && const {'8', '9', 'a', 'b'}.contains(value[19]);
+
 bool _canonicalV4Uuid(String value) {
   try {
-    return rust_gateway.gatewayCanonicalV4Uuid(value: value);
+    final code = rust_gateway.gatewayCanonicalV4Uuid(
+      lenIs36: value.length == 36,
+      hyphensOk: _uuidHyphensOk(value),
+      hexOk: _uuidHexOk(value),
+      versionIs4: value.length == 36 && value[14] == '4',
+      variantOk: _uuidVariantOk(value),
+    );
+    if (code == 0 || code == 1) return code == 1;
+    throw StateError('uuid plan declined');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -2663,7 +2749,17 @@ bool _canonicalV4UuidDart(String value) => RegExp(
 
 bool _canonicalPersistedUuid(String value) {
   try {
-    return rust_gateway.gatewayCanonicalPersistedUuid(value: value);
+    final version = value.length == 36 ? value.codeUnitAt(14) : 0;
+    final code = rust_gateway.gatewayCanonicalPersistedUuid(
+      lenIs36: value.length == 36,
+      hyphensOk: _uuidHyphensOk(value),
+      hexOk: _uuidHexOk(value),
+      version1To8: version >= 0x31 && version <= 0x38,
+      variantOk: _uuidVariantOk(value),
+      isNil: value == '00000000-0000-0000-0000-000000000000',
+    );
+    if (code == 0 || code == 1) return code == 1;
+    throw StateError('uuid plan declined');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -2679,8 +2775,14 @@ bool _canonicalPersistedUuidDart(String value) =>
 bool _ambiguousJsonRpcFailure(JsonRpcError error) {
   try {
     return rust_gateway.gatewayAmbiguousFailure(
-      message: error.message,
-      reason: error.reason,
+      messageIsTimeout: error.message == 'Timeout',
+      reasonInSet: const <String>{
+        'connection_closed',
+        'transport_closed',
+        'transport_error',
+        'websocket_error',
+        'socket_error',
+      }.contains(error.reason),
     );
   } catch (_) {
     _noteRustGatewayBoundedFailure();
@@ -2735,15 +2837,53 @@ bool _coordinatorCapabilitySupportedDart(
       terminalReserveBytes <= maxTurnBytes;
 }
 
+int _capabilityFailureCode(GatewayTurnCapabilityFailure failure) =>
+    switch (failure) {
+      GatewayTurnCapabilityFailure.none => 0,
+      GatewayTurnCapabilityFailure.notGatewayReady => 1,
+      GatewayTurnCapabilityFailure.missingProtocol => 2,
+      GatewayTurnCapabilityFailure.unsupportedProtocol => 3,
+      GatewayTurnCapabilityFailure.missingCapability => 4,
+      GatewayTurnCapabilityFailure.unsupportedCapabilityVersion => 5,
+      GatewayTurnCapabilityFailure.unsupportedCapability => 6,
+      GatewayTurnCapabilityFailure.unsafeShadowCapability => 7,
+      GatewayTurnCapabilityFailure.automaticResubmitNotDisabled => 8,
+      GatewayTurnCapabilityFailure.invalidRetention => 9,
+      GatewayTurnCapabilityFailure.invalidLimits => 10,
+    };
+
 bool _readyFailureAllowsLegacy(
   GatewayTurnCapabilityFailure failure,
   Map<String, dynamic> frame,
 ) {
   try {
-    return rust_gateway.gatewayReadyFailureAllowsLegacy(
-      failure: failure.name,
-      frameJson: jsonEncode(frame),
+    final params = frame['params'];
+    final paramsReady =
+        params is Map<String, dynamic> && params['type'] == 'gateway.ready';
+    final payload = paramsReady ? params['payload'] : null;
+    final payloadIsMap = payload is Map<String, dynamic>;
+    final protocol = payloadIsMap ? payload['protocol'] : null;
+    final protocolIsMap = protocol is Map<String, dynamic>;
+    final capabilities = payloadIsMap ? payload['capabilities'] : null;
+    final capabilitiesIsMap = capabilities is Map<String, dynamic>;
+    final code = rust_gateway.gatewayReadyFailureAllowsLegacy(
+      failureCode: _capabilityFailureCode(failure),
+      paramsReady: paramsReady,
+      payloadIsMap: payloadIsMap,
+      hasProtocol: payloadIsMap && payload.containsKey('protocol'),
+      protocolIsMap: protocolIsMap,
+      protocolNameIsString: protocolIsMap && protocol['name'] is String,
+      protocolMajorIsInt: protocolIsMap && protocol['major'] is int,
+      hasCapabilities: payloadIsMap && payload.containsKey('capabilities'),
+      capabilitiesIsMap: capabilitiesIsMap,
+      capabilitiesHasTurnRecovery:
+          capabilitiesIsMap && capabilities.containsKey('turn_recovery'),
+      turnRecoveryIsMap:
+          capabilitiesIsMap &&
+          capabilities['turn_recovery'] is Map<String, dynamic>,
     );
+    if (code == 0 || code == 1) return code == 1;
+    throw StateError('ready plan declined');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -2805,10 +2945,24 @@ bool _readyLacksRecoveryContractCleanly(
   Map<String, dynamic> frame,
 ) {
   try {
-    return rust_gateway.gatewayReadyLacksRecoveryCleanly(
-      failure: failure.name,
-      frameJson: jsonEncode(frame),
+    final params = frame['params'];
+    final paramsReady =
+        params is Map<String, dynamic> && params['type'] == 'gateway.ready';
+    final payload = paramsReady ? params['payload'] : null;
+    final payloadIsMap = payload is Map<String, dynamic>;
+    final capabilities = payloadIsMap ? payload['capabilities'] : null;
+    final capabilitiesIsMap = capabilities is Map<String, dynamic>;
+    final code = rust_gateway.gatewayReadyLacksRecoveryCleanly(
+      failureCode: _capabilityFailureCode(failure),
+      paramsReady: paramsReady,
+      payloadIsMap: payloadIsMap,
+      hasProtocol: payloadIsMap && payload.containsKey('protocol'),
+      capabilitiesIsMap: capabilitiesIsMap,
+      capabilitiesHasTurnRecovery:
+          capabilitiesIsMap && capabilities.containsKey('turn_recovery'),
     );
+    if (code == 0 || code == 1) return code == 1;
+    throw StateError('ready plan declined');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -2845,8 +2999,16 @@ int _causalTimestamp(int? durablePrior, int current) => _gatewayTurnCode(
 
 bool _boundedIdentity(String value) {
   try {
-    final ok = rust_gateway.gatewayBoundedIdentity(value: value);
-    if (ok != null) return ok;
+    final code = rust_gateway.gatewayBoundedIdentity(
+      nonempty: value.isNotEmpty,
+      lenLe256: value.length <= 256,
+      trimEq: value.trim() == value,
+      noControl: !value.codeUnits.any(
+        (unit) => unit < 32 || unit >= 127 && unit <= 159,
+      ),
+    );
+    if (code == 0 || code == 1) return code == 1;
+    throw StateError('identity plan declined');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -2861,7 +3023,17 @@ bool _boundedIdentityDart(String value) =>
 
 bool _lowerHexDigest(String value) {
   try {
-    return rust_gateway.gatewayLowerHexDigest(value: value);
+    final code = rust_gateway.gatewayLowerHexDigest(
+      lenIs64: value.length == 64,
+      allLowerHex:
+          value.length == 64 &&
+          value.codeUnits.every(
+            (unit) =>
+                unit >= 0x30 && unit <= 0x39 || unit >= 0x61 && unit <= 0x66,
+          ),
+    );
+    if (code == 0 || code == 1) return code == 1;
+    throw StateError('digest plan declined');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -2873,8 +3045,16 @@ bool _lowerHexDigestDart(String value) =>
 
 bool _validMediaType(String value) {
   try {
-    final ok = rust_gateway.gatewayValidMediaType(value: value);
-    if (ok != null) return ok;
+    final code = rust_gateway.gatewayValidMediaType(
+      nonempty: value.isNotEmpty,
+      lenLe256: value.length <= 256,
+      trimEq: value.trim() == value,
+      shapeOk: RegExp(
+        r'^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$',
+      ).hasMatch(value),
+    );
+    if (code == 0 || code == 1) return code == 1;
+    throw StateError('media plan declined');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }

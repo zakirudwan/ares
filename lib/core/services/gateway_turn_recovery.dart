@@ -156,20 +156,22 @@ class GatewayTurnRecoveryState {
             !(status?.isTerminal == true && ackUncertain));
     bool validCombination;
     try {
-      validCombination =
-          rust_gateway.gatewayRecoveryRehydrateOk(
-            canonicalClientId: _canonicalRecoveryUuid(clientTurnId),
-            validTurnId: validTurnId,
-            hasTurnId: hasServerState,
-            status: status?.wireValue ?? '',
-            lastSeq: lastSeq,
-            eventPayloadBytes: eventPayloadBytes,
-            terminalEventRecorded: terminalEventRecorded,
-            hasTerminalResult: terminalResult != null,
-            hasFailure: failure != null,
-            ackUncertain: ackUncertain,
-          ) ??
-          (structurallyValid && activeCombination);
+      final rehydrateCode = rust_gateway.gatewayRecoveryRehydrateOk(
+        canonicalClientId: _canonicalRecoveryUuid(clientTurnId),
+        validTurnId: validTurnId,
+        hasTurnId: hasServerState,
+        statusCode: status == null ? -1 : _recoveryStatusCode(status),
+        lastSeq: lastSeq,
+        eventPayloadBytes: eventPayloadBytes,
+        terminalEventRecorded: terminalEventRecorded,
+        hasTerminalResult: terminalResult != null,
+        hasFailure: failure != null,
+        ackUncertain: ackUncertain,
+      );
+      if (rehydrateCode != 0 && rehydrateCode != 1) {
+        throw StateError('rehydrate plan declined');
+      }
+      validCombination = rehydrateCode == 1;
     } catch (_) {
       _noteRustRecoveryFailure();
       validCombination = structurallyValid && activeCombination;
@@ -254,6 +256,7 @@ class GatewayTurnRecoveryState {
   }
 
   GatewayTurnRecoveryState applyAck(GatewayTurnAck ack) {
+    final currentStatus = status;
     try {
       final plan = rust_gateway.gatewayRecoveryAckPlan(
         hasFailure: failure != null,
@@ -261,11 +264,13 @@ class GatewayTurnRecoveryState {
         turnMatches: turnId == null || turnId == ack.turnId,
         ackLastSeq: ack.lastSeq,
         lastSeq: lastSeq,
-        status: status?.wireValue,
-        ackStatus: ack.status.wireValue,
+        statusCode: currentStatus == null
+            ? -1
+            : _recoveryStatusCode(currentStatus),
+        ackStatusCode: _recoveryStatusCode(ack.status),
         hasTerminalResult: terminalResult != null,
       );
-      if (plan != null) {
+      if (plan >= 0 && plan <= 7) {
         switch (plan) {
           case 0:
             return this;
@@ -573,25 +578,47 @@ GatewayTurnTerminalResult? _terminalResultFromEvents(
   Iterable<GatewayTurnEvent> events,
 ) {
   try {
-    final plan = rust_gateway.gatewayTerminalResultPlan(
-      eventsJson: jsonEncode([
-        for (final event in events)
-          {
-            'seq': event.seq,
-            'type': event.type,
-            'message_id': event.messageId,
-            if (event.payload['text'] is String) 'text': event.payload['text'],
-          },
-      ]),
-    );
-    if (plan != null) {
-      if (plan.isEmpty) return null;
-      final decoded = jsonDecode(plan) as Map<String, dynamic>;
-      return GatewayTurnTerminalResult.tryCreate(
-        messageId: decoded['message_id'] as String,
-        assistantText: decoded['text'] as String,
-      );
+    final list = events.toList(growable: false);
+    final firstIndexByMessage = <String, int>{};
+    for (var i = 0; i < list.length; i++) {
+      firstIndexByMessage.putIfAbsent(list[i].messageId, () => i);
     }
+    final plan = rust_gateway.gatewayTerminalResultPlan(
+      seqs: [for (final event in list) event.seq],
+      typeCodes: [
+        for (final event in list)
+          switch (event.type) {
+            'message.start' => 0,
+            'message.delta' => 1,
+            'message.complete' => 2,
+            'turn.status' => 3,
+            _ => -1,
+          },
+      ],
+      textIsString: [for (final event in list) event.payload['text'] is String],
+      messageFirstIndex: [
+        for (final event in list) firstIndexByMessage[event.messageId]!,
+      ],
+    );
+    if (plan.isEmpty) return null;
+    final messageIndex = plan.first;
+    final segments = plan.skip(1).toList(growable: false);
+    if (messageIndex < 0 ||
+        messageIndex >= list.length ||
+        segments.any(
+          (index) =>
+              index < 0 ||
+              index >= list.length ||
+              list[index].payload['text'] is! String,
+        )) {
+      throw StateError('terminal plan declined');
+    }
+    return GatewayTurnTerminalResult.tryCreate(
+      messageId: list[messageIndex].messageId,
+      assistantText: [
+        for (final index in segments) list[index].payload['text'] as String,
+      ].join(),
+    );
   } catch (_) {
     _noteRustRecoveryFailure();
   }
@@ -639,16 +666,26 @@ bool _validRecoveryReference(String value) =>
     value.trim() == value &&
     !value.codeUnits.any((unit) => unit < 32 || unit >= 127 && unit <= 159);
 
+int _recoveryStatusCode(GatewayRecoveryTurnStatus status) => switch (status) {
+  GatewayRecoveryTurnStatus.accepted => 0,
+  GatewayRecoveryTurnStatus.running => 1,
+  GatewayRecoveryTurnStatus.waitingInput => 2,
+  GatewayRecoveryTurnStatus.completed => 3,
+  GatewayRecoveryTurnStatus.failed => 4,
+  GatewayRecoveryTurnStatus.interrupted => 5,
+};
+
 bool _transitionAllowed(
   GatewayRecoveryTurnStatus from,
   GatewayRecoveryTurnStatus to,
 ) {
   try {
-    final allowed = rust_gateway.gatewayRecoveryTransitionAllowed(
-      from: from.wireValue,
-      to: to.wireValue,
+    final code = rust_gateway.gatewayRecoveryTransitionAllowed(
+      fromCode: _recoveryStatusCode(from),
+      toCode: _recoveryStatusCode(to),
     );
-    if (allowed != null) return allowed;
+    if (code == 0 || code == 1) return code == 1;
+    throw StateError('transition plan declined');
   } catch (_) {
     _noteRustRecoveryFailure();
   }

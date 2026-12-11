@@ -1,13 +1,15 @@
 //! Bounded-apply decisions from
-//! `lib/core/services/gateway_turn_coordinator.dart`
-//! (`_applyBoundedEvent`, `_applyBoundedReconcilePage`,
-//! `_stateBytesWithinCapability`), ported as pure functions.
+//! `lib/core/services/gateway_turn_coordinator.dart` and
+//! `lib/core/services/gateway_turn_recovery.dart`, ported as pure
+//! flag/code/count functions.
 //!
-//! The reducer itself (`GatewayTurnRecoveryState.applyEvent` /
-//! `applyReconcilePage`), journal entry construction (`_entryFromState`),
-//! persistence, and observers stay Dart; only the capability arithmetic
-//! that decides fail-closed vs accept moves here. Dart keeps the original
-//! arithmetic as fallback when the native library is unavailable.
+//! No text, id, hash, frame, or payload crosses into Rust: Dart computes
+//! equality, trim, regex/shape, type, and length flags on the original
+//! values and only those flags (plus counts and indexes) cross. Rust
+//! declines impossible flag combinations with `-1` (or a plan starting
+//! `-1`); Dart validates every code before trusting it and falls back to
+//! the original Dart expression on decline or native failure. The
+//! reducer, journal construction, persistence, and observers stay Dart.
 
 /// Dart `_stateBytesWithinCapability`: the retained event payload bytes fit
 /// the turn budget, holding back the terminal-event reserve until a
@@ -67,48 +69,65 @@ pub fn gateway_bounded_event_outcome(
     }
 }
 
-/// Dart `_applyBoundedReconcilePage` snapshot guard: a snapshot page is
-/// applied only when the snapshot exists and its assistant text fits the
-/// whole turn budget (UTF-8 bytes). `None` is a missing snapshot.
+/// Dart `_applyBoundedReconcilePage` snapshot guard. Dart sends whether a
+/// snapshot exists and its assistant text UTF-8 byte length (`-1` when
+/// there is no snapshot); the text itself stays Dart. `1` = apply,
+/// `0` = fail closed, `-1` = impossible flags, Dart fallback decides.
 #[flutter_rust_bridge::frb(sync)]
-pub fn gateway_bounded_snapshot_ok(assistant_text: Option<String>, max_turn_bytes: i32) -> bool {
-    match assistant_text {
-        Some(text) => (text.len() as i32) <= max_turn_bytes,
-        None => false,
+pub fn gateway_bounded_snapshot_ok(
+    has_snapshot: bool,
+    text_utf8_len: i32,
+    max_turn_bytes: i32,
+) -> i32 {
+    if has_snapshot != (text_utf8_len >= 0) {
+        return -1;
     }
+    i32::from(has_snapshot && text_utf8_len <= max_turn_bytes)
 }
 
-
-fn uuid_shape(value: &str, version: fn(u8) -> bool) -> bool {
-    if value.len() != 36 { return false; }
-    let b = value.as_bytes();
-    let hex = |i: usize| b[i].is_ascii_digit() || (b'a'..=b'f').contains(&b[i]);
-    [8,13,18,23].iter().all(|&i| b[i]==b'-')
-        && (0..36).filter(|i| ![8,13,18,23].contains(i)).all(hex)
-        && version(b[14]) && matches!(b[19], b'8'|b'9'|b'a'|b'b')
-}
-
-/// Dart `_canonicalV4Uuid`.
+/// Dart `_canonicalV4Uuid` shape flags, each computed by Dart only when
+/// the length is 36 (guarded chain). `1` = canonical, `0` = not,
+/// `-1` = impossible flags.
 #[flutter_rust_bridge::frb(sync)]
-pub fn gateway_canonical_v4_uuid(value: String) -> bool {
-    uuid_shape(&value, |v| v == b'4')
+pub fn gateway_canonical_v4_uuid(
+    len_is_36: bool,
+    hyphens_ok: bool,
+    hex_ok: bool,
+    version_is_4: bool,
+    variant_ok: bool,
+) -> i32 {
+    if !len_is_36 && (hyphens_ok || hex_ok || version_is_4 || variant_ok) {
+        return -1;
+    }
+    i32::from(len_is_36 && hyphens_ok && hex_ok && version_is_4 && variant_ok)
 }
 
-/// Dart `_canonicalPersistedUuid`.
+/// Dart `_canonicalPersistedUuid` shape flags (guarded chain as above).
+/// The nil UUID has hyphens and hex but version `0` and variant `0`, so
+/// `is_nil` combined with a version/variant flag, or without
+/// length/hyphens/hex, is impossible.
 #[flutter_rust_bridge::frb(sync)]
-pub fn gateway_canonical_persisted_uuid(value: String) -> bool {
-    value != "00000000-0000-0000-0000-000000000000"
-        && uuid_shape(&value, |v| (b'1'..=b'8').contains(&v))
+pub fn gateway_canonical_persisted_uuid(
+    len_is_36: bool,
+    hyphens_ok: bool,
+    hex_ok: bool,
+    version_1_to_8: bool,
+    variant_ok: bool,
+    is_nil: bool,
+) -> i32 {
+    if (!len_is_36 && (hyphens_ok || hex_ok || version_1_to_8 || variant_ok))
+        || (is_nil && (!len_is_36 || !hyphens_ok || !hex_ok || version_1_to_8 || variant_ok))
+    {
+        return -1;
+    }
+    i32::from(len_is_36 && hyphens_ok && hex_ok && version_1_to_8 && variant_ok && !is_nil)
 }
 
-/// Dart `_ambiguousJsonRpcFailure` on message + reason.
+/// Dart `_ambiguousJsonRpcFailure`: message equality and reason set
+/// membership are computed in Dart; only the two flags cross.
 #[flutter_rust_bridge::frb(sync)]
-pub fn gateway_ambiguous_failure(message: String, reason: Option<String>) -> bool {
-    message == "Timeout"
-        || matches!(
-            reason.as_deref(),
-            Some("connection_closed"|"transport_closed"|"transport_error"|"websocket_error"|"socket_error")
-        )
+pub fn gateway_ambiguous_failure(message_is_timeout: bool, reason_in_set: bool) -> bool {
+    message_is_timeout || reason_in_set
 }
 
 /// Dart `_coordinatorCapabilitySupported`.
@@ -122,106 +141,155 @@ pub fn gateway_capability_supported(
         && matches!((max_turn_bytes, terminal_reserve_bytes), (Some(m), Some(r)) if r <= m)
 }
 
-/// Dart coordinator `_boundedIdentity` (also rejects 127..=159).
-/// None = non-ASCII edge, Dart trim decides.
+/// Dart coordinator `_boundedIdentity` flags. Dart computes non-empty,
+/// UTF-16 length, Unicode trim equality, and the control-unit scan
+/// (rejects below 32 and 127..=159). An empty value has length within
+/// bounds, trims to itself, and has no control units, so any other flag
+/// combination with `nonempty == false` is impossible.
 #[flutter_rust_bridge::frb(sync)]
-pub fn gateway_bounded_identity(value: String) -> Option<bool> {
-    let first = value.chars().next();
-    let last = value.chars().next_back();
-    if first.is_some_and(|c| !c.is_ascii()) || last.is_some_and(|c| !c.is_ascii()) {
-        return None;
+pub fn gateway_bounded_identity(
+    nonempty: bool,
+    len_le_256: bool,
+    trim_eq: bool,
+    no_control: bool,
+) -> i32 {
+    if !nonempty && (!len_le_256 || !trim_eq || !no_control) {
+        return -1;
     }
-    Some(
-        !value.is_empty()
-            && value.encode_utf16().count() <= 256
-            && value.trim_matches(|c: char| c.is_ascii_whitespace()) == value
-            && !value.encode_utf16().any(|u| u < 32 || (127..=159).contains(&u)),
-    )
+    i32::from(nonempty && len_le_256 && trim_eq && no_control)
 }
 
-/// Dart coordinator `_lowerHexDigest`.
+/// Dart coordinator `_lowerHexDigest` flags; `all_lower_hex` is computed
+/// by Dart only when the length is 64 (guarded chain).
 #[flutter_rust_bridge::frb(sync)]
-pub fn gateway_lower_hex_digest(value: String) -> bool {
-    value.len() == 64
-        && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-/// Dart `_validMediaType`.
-#[flutter_rust_bridge::frb(sync)]
-pub fn gateway_valid_media_type(value: String) -> Option<bool> {
-    let first = value.chars().next();
-    let last = value.chars().next_back();
-    if first.is_some_and(|c| !c.is_ascii()) || last.is_some_and(|c| !c.is_ascii()) {
-        return None;
+pub fn gateway_lower_hex_digest(len_is_64: bool, all_lower_hex: bool) -> i32 {
+    if !len_is_64 && all_lower_hex {
+        return -1;
     }
-    let token = |t: &str| {
-        !t.is_empty()
-            && t.bytes().all(|b| {
-                b.is_ascii_lowercase() || b.is_ascii_digit()
-                    || matches!(b, b'!'|b'#'|b'$'|b'&'|b'^'|b'_'|b'.'|b'+'|b'-')
-            })
-    };
-    let parts: Vec<&str> = value.split('/').collect();
-    Some(
-        !value.is_empty()
-            && value.encode_utf16().count() <= 256
-            && value.trim_matches(|c: char| c.is_ascii_whitespace()) == value
-            && parts.len() == 2
-            && token(parts[0])
-            && token(parts[1]),
-    )
+    i32::from(len_is_64 && all_lower_hex)
 }
 
-fn ready_payload(frame_json: &str) -> Option<serde_json::Map<String, serde_json::Value>> {
-    let frame: serde_json::Value = serde_json::from_str(frame_json).ok()?;
-    let params = frame.get("params")?.as_object()?;
-    if params.get("type").and_then(|t| t.as_str()) != Some("gateway.ready") {
-        return None;
-    }
-    params.get("payload")?.as_object().cloned()
-}
-
-/// Dart `_readyFailureAllowsLegacy` on failure name + frame JSON.
-/// None = frame does not parse as JSON object shape Dart would read.
+/// Dart `_validMediaType` flags. Dart computes non-empty, UTF-16 length,
+/// Unicode trim equality, and the token/token shape. An empty value is
+/// within length and trims to itself but has no valid shape.
 #[flutter_rust_bridge::frb(sync)]
-pub fn gateway_ready_failure_allows_legacy(failure: String, frame_json: String) -> bool {
-    let Some(payload) = ready_payload(&frame_json) else { return false };
-    let protocol = payload.get("protocol").and_then(|p| p.as_object());
-    match failure.as_str() {
-        "missingProtocol" => !payload.contains_key("protocol"),
-        "unsupportedProtocol" => protocol.is_some_and(|p| {
-            p.get("name").is_some_and(|n| n.is_string())
-                && p.get("major").and_then(|m| m.as_i64()).is_some()
-        }),
-        "missingCapability" => {
-            if protocol.is_none() { return false; }
-            if !payload.contains_key("capabilities") { return true; }
-            payload.get("capabilities").and_then(|c| c.as_object())
-                .is_some_and(|c| !c.contains_key("turn_recovery"))
+pub fn gateway_valid_media_type(
+    nonempty: bool,
+    len_le_256: bool,
+    trim_eq: bool,
+    shape_ok: bool,
+) -> i32 {
+    if !nonempty && (!len_le_256 || !trim_eq || shape_ok) {
+        return -1;
+    }
+    i32::from(nonempty && len_le_256 && trim_eq && shape_ok)
+}
+
+/// Guarded-chain consistency for the ready-frame flags: a nested flag may
+/// only be set when every ancestor shape flag is set, because Dart only
+/// reads nested fields through map-typed parents.
+#[allow(clippy::too_many_arguments)]
+fn ready_flags_consistent(
+    params_ready: bool,
+    payload_is_map: bool,
+    has_protocol: bool,
+    protocol_is_map: bool,
+    protocol_name_is_string: bool,
+    protocol_major_is_int: bool,
+    has_capabilities: bool,
+    capabilities_is_map: bool,
+    capabilities_has_turn_recovery: bool,
+    turn_recovery_is_map: bool,
+) -> bool {
+    (!payload_is_map || params_ready)
+        && (!has_protocol || payload_is_map)
+        && (!protocol_is_map || has_protocol)
+        && (!protocol_name_is_string || protocol_is_map)
+        && (!protocol_major_is_int || protocol_is_map)
+        && (!has_capabilities || payload_is_map)
+        && (!capabilities_is_map || has_capabilities)
+        && (!capabilities_has_turn_recovery || capabilities_is_map)
+        && (!turn_recovery_is_map || capabilities_has_turn_recovery)
+}
+
+/// Dart `_readyFailureAllowsLegacy`. Failure codes are Dart's explicit
+/// switch over `GatewayTurnCapabilityFailure`: 0 none, 1 notGatewayReady,
+/// 2 missingProtocol, 3 unsupportedProtocol, 4 missingCapability,
+/// 5 unsupportedCapabilityVersion, 6 unsupportedCapability,
+/// 7 unsafeShadowCapability, 8 automaticResubmitNotDisabled,
+/// 9 invalidRetention, 10 invalidLimits. The frame stays Dart; only
+/// shape flags cross. `-1` = unknown code or impossible flags.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn gateway_ready_failure_allows_legacy(
+    failure_code: i32,
+    params_ready: bool,
+    payload_is_map: bool,
+    has_protocol: bool,
+    protocol_is_map: bool,
+    protocol_name_is_string: bool,
+    protocol_major_is_int: bool,
+    has_capabilities: bool,
+    capabilities_is_map: bool,
+    capabilities_has_turn_recovery: bool,
+    turn_recovery_is_map: bool,
+) -> i32 {
+    if !(0..=10).contains(&failure_code)
+        || !ready_flags_consistent(
+            params_ready,
+            payload_is_map,
+            has_protocol,
+            protocol_is_map,
+            protocol_name_is_string,
+            protocol_major_is_int,
+            has_capabilities,
+            capabilities_is_map,
+            capabilities_has_turn_recovery,
+            turn_recovery_is_map,
+        )
+    {
+        return -1;
+    }
+    if !params_ready || !payload_is_map {
+        return 0;
+    }
+    i32::from(match failure_code {
+        2 => !has_protocol,
+        3 => protocol_is_map && protocol_name_is_string && protocol_major_is_int,
+        4 => {
+            protocol_is_map
+                && (!has_capabilities
+                    || (capabilities_is_map && !capabilities_has_turn_recovery))
         }
-        "unsupportedCapabilityVersion" => {
-            protocol.is_some()
-                && payload.get("capabilities").and_then(|c| c.as_object())
-                    .is_some_and(|c| c.get("turn_recovery").is_some_and(|t| t.is_object()))
-        }
+        5 => protocol_is_map && capabilities_is_map && turn_recovery_is_map,
         _ => false,
-    }
+    })
 }
 
-/// Dart `_readyLacksRecoveryContractCleanly`.
+/// Dart `_readyLacksRecoveryContractCleanly`, same failure codes and
+/// guarded shape flags as above.
 #[flutter_rust_bridge::frb(sync)]
-pub fn gateway_ready_lacks_recovery_cleanly(failure: String, frame_json: String) -> bool {
-    if !matches!(failure.as_str(), "missingProtocol" | "missingCapability") {
-        return false;
+pub fn gateway_ready_lacks_recovery_cleanly(
+    failure_code: i32,
+    params_ready: bool,
+    payload_is_map: bool,
+    has_protocol: bool,
+    capabilities_is_map: bool,
+    capabilities_has_turn_recovery: bool,
+) -> i32 {
+    if !(0..=10).contains(&failure_code)
+        || (payload_is_map && !params_ready)
+        || (has_protocol && !payload_is_map)
+        || (capabilities_is_map && !payload_is_map)
+        || (capabilities_has_turn_recovery && !capabilities_is_map)
+    {
+        return -1;
     }
-    let Some(payload) = ready_payload(&frame_json) else { return false };
-    if !payload.contains_key("protocol") {
-        return true;
+    if !matches!(failure_code, 2 | 4) || !params_ready || !payload_is_map {
+        return 0;
     }
-    payload.get("capabilities").and_then(|c| c.as_object())
-        .is_some_and(|c| !c.contains_key("turn_recovery"))
+    i32::from(!has_protocol || (capabilities_is_map && !capabilities_has_turn_recovery))
 }
-
 
 /// Dart `_settleIfDone` decision (TurnCore slice): a fail-closed turn
 /// settles, and so does a terminal turn with no required action.
@@ -234,197 +302,222 @@ pub fn gateway_settle_decision(
     is_fail_closed || (is_terminal && required_action_none)
 }
 
-/// Dart `_settleState` tombstone eviction plan: the oldest keys to drop so
-/// at most max_tombstones remain, in insertion order.
+/// Dart `_settleState` tombstone eviction count: how many oldest keys to
+/// drop so at most `max_tombstones` remain. Keys stay Dart. `-1` =
+/// impossible counts (Dart fallback keeps the original failure surface
+/// for a negative cap).
 #[flutter_rust_bridge::frb(sync)]
-pub fn gateway_tombstone_evict_plan(keys_json: String, max_tombstones: i32) -> Option<String> {
-    let keys: serde_json::Value = serde_json::from_str(&keys_json).ok()?;
-    let keys = keys.as_array()?;
-    let excess = keys.len().saturating_sub(max_tombstones.max(0) as usize);
-    let out: Vec<serde_json::Value> = keys.iter().take(excess).cloned().collect();
-    Some(serde_json::Value::Array(out).to_string())
+pub fn gateway_tombstone_evict_plan(count: i32, max_tombstones: i32) -> i32 {
+    if count < 0 || max_tombstones < 0 {
+        return -1;
+    }
+    (count - max_tombstones).max(0)
 }
 
-/// Dart `_clientTurnIdForTurnId` lookup plan: active mapping first, then
-/// settled tombstones in insertion order. Empty string means no match;
-/// a non-string raw turn id never matches.
+/// Dart `_clientTurnIdForTurnId` lookup plan. Dart computes raw-id type,
+/// active-map membership, and the first settled-tombstone index whose
+/// turn id equals the raw id (searched only when there is no active hit,
+/// `-1` for none); ids stay Dart. Codes: `0` = no match, `1` = active
+/// mapping, `2 + index` = that tombstone entry, `-1` = impossible flags.
 #[flutter_rust_bridge::frb(sync)]
 pub fn gateway_client_turn_lookup_plan(
-    active_json: String,
-    tombstones_json: String,
-    raw_turn_id_json: String,
-) -> Option<String> {
-    let raw: serde_json::Value = serde_json::from_str(&raw_turn_id_json).ok()?;
-    let Some(raw) = raw.as_str() else {
-        return Some(String::new());
-    };
-    let active: serde_json::Value = serde_json::from_str(&active_json).ok()?;
-    if let Some(found) = active.get(raw).and_then(|v| v.as_str()) {
-        return Some(found.to_string());
+    raw_is_string: bool,
+    has_active: bool,
+    tombstone_match_index: i32,
+) -> i32 {
+    if tombstone_match_index < -1
+        || (!raw_is_string && (has_active || tombstone_match_index >= 0))
+        || (has_active && tombstone_match_index >= 0)
+    {
+        return -1;
     }
-    let tombstones: serde_json::Value = serde_json::from_str(&tombstones_json).ok()?;
-    for row in tombstones.as_array()? {
-        if row.get("turn_id").and_then(|v| v.as_str()) == Some(raw) {
-            return Some(row.get("key")?.as_str()?.to_string());
-        }
+    if has_active {
+        1
+    } else if tombstone_match_index >= 0 {
+        2 + tombstone_match_index
+    } else {
+        0
     }
-    Some(String::new())
 }
 
-/// Dart `_attachmentReceiptFromWire` validation plan: the receipt fields
-/// as JSON, or the string invalid. Non-ASCII identity/media edges return
-/// None so Dart validators decide.
+/// Dart `_attachmentReceiptFromWire` validation flags. Dart computes type
+/// checks and runs its identity/digest/media validators (guarded: an
+/// `*_ok` flag is only set when the field is a string). Receipt fields
+/// stay Dart. `1` = valid, `0` = invalid, `-1` = impossible flags.
 #[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
 pub fn gateway_attachment_receipt_plan(
-    result_json: String,
-    expected_byte_length: i32,
-) -> Option<String> {
-    let result: serde_json::Value = serde_json::from_str(&result_json).ok()?;
-    let result = result.as_object()?;
-    let invalid = || Some("invalid".to_string());
-    if result.get("attached") != Some(&serde_json::Value::Bool(true))
-        || ["path", "ref_path", "ref_text"]
-            .iter()
-            .any(|k| result.contains_key(*k))
+    attached_true: bool,
+    has_forbidden_key: bool,
+    attachment_id_is_string: bool,
+    attachment_id_ok: bool,
+    digest_is_string: bool,
+    digest_ok: bool,
+    byte_length_is_int: bool,
+    byte_length_matches: bool,
+    media_type_is_string: bool,
+    media_type_ok: bool,
+) -> i32 {
+    if (attachment_id_ok && !attachment_id_is_string)
+        || (digest_ok && !digest_is_string)
+        || (byte_length_matches && !byte_length_is_int)
+        || (media_type_ok && !media_type_is_string)
     {
-        return invalid();
+        return -1;
     }
-    let attachment_id = result.get("attachment_id").and_then(|v| v.as_str());
-    let digest = result.get("sha256").and_then(|v| v.as_str());
-    let byte_length = result.get("byte_length").and_then(|v| v.as_i64());
-    let media_type = result.get("media_type").and_then(|v| v.as_str());
-    let (Some(attachment_id), Some(digest), Some(byte_length), Some(media_type)) =
-        (attachment_id, digest, byte_length, media_type)
-    else {
-        return invalid();
-    };
-    match gateway_bounded_identity(attachment_id.to_string()) {
-        Some(true) => {}
-        Some(false) => return invalid(),
-        None => return None,
-    }
-    match gateway_valid_media_type(media_type.to_string()) {
-        Some(true) => {}
-        Some(false) => return invalid(),
-        None => return None,
-    }
-    if !gateway_lower_hex_digest(digest.to_string())
-        || byte_length != i64::from(expected_byte_length)
-    {
-        return invalid();
-    }
-    let mut out = serde_json::Map::new();
-    out.insert("attachment_id".into(), attachment_id.into());
-    out.insert("sha256".into(), digest.into());
-    out.insert("byte_length".into(), byte_length.into());
-    out.insert("media_type".into(), media_type.into());
-    Some(serde_json::Value::Object(out).to_string())
-}
-
-/// Dart `_validatedAttachments` decision plan. Input JSON: rows (id, kind,
-/// byte_length, staged_identical, generation), transport_generation,
-/// supported, and the capability limits (null where Dart would deref and
-/// throw, which returns None so Dart throws the original). Output code:
-/// 0 ok, 1 unsupported capability, 2 invalid response, 3 aggregate limit.
-#[flutter_rust_bridge::frb(sync)]
-pub fn gateway_validated_attachments_plan(input_json: String) -> Option<i32> {
-    let input: serde_json::Value = serde_json::from_str(&input_json).ok()?;
-    let rows = input.get("rows")?.as_array()?;
-    if rows.is_empty() {
-        return Some(0);
-    }
-    let supported = input.get("supported")?.as_bool()?;
-    if !supported {
-        return Some(1);
-    }
-    let max_attachments = input.get("max_attachments")?.as_i64()?;
-    if rows.len() as i64 > max_attachments {
-        return Some(1);
-    }
-    let generation = input.get("transport_generation")?.as_i64()?;
-    let mut seen: Vec<&str> = Vec::new();
-    let mut total: i64 = 0;
-    for row in rows {
-        let limit = if row.get("kind").and_then(|v| v.as_str()) == Some("image") {
-            input.get("max_image_bytes")?.as_i64()?
-        } else {
-            input.get("max_file_bytes")?.as_i64()?
-        };
-        let id = row.get("id")?.as_str()?;
-        let byte_length = row.get("byte_length")?.as_i64()?;
-        if row.get("staged_identical").and_then(|v| v.as_bool()) != Some(true)
-            || row.get("generation").and_then(|v| v.as_i64()) != Some(generation)
-            || seen.contains(&id)
-            || byte_length > limit
-        {
-            return Some(2);
-        }
-        seen.push(id);
-        total += byte_length;
-    }
-    let registry = input.get("max_registry_bytes")?.as_i64()?;
-    Some(if total > registry { 3 } else { 0 })
-}
-
-/// Dart interrupt result validation (TurnCore recovery slice): automatic
-/// resubmit off, ids match, status is a known recovery status, last_seq is
-/// an int not behind the known cursor. None = Dart fallback.
-#[flutter_rust_bridge::frb(sync)]
-pub fn gateway_interrupt_result_ok(
-    result_json: String,
-    client_turn_id: String,
-    turn_id: Option<String>,
-    last_seq: i32,
-) -> Option<bool> {
-    let result: serde_json::Value = serde_json::from_str(&result_json).ok()?;
-    let status_ok = matches!(
-        result.get("status").and_then(|v| v.as_str()),
-        Some("accepted"|"running"|"waiting_input"|"completed"|"failed"|"interrupted")
-    );
-    let seq = result.get("last_seq").and_then(|v| v.as_i64());
-    Some(
-        result.get("automatic_resubmit").and_then(|v| v.as_bool()) == Some(false)
-            && result.get("client_turn_id").and_then(|v| v.as_str()) == Some(client_turn_id.as_str())
-            && turn_id.as_deref().is_none_or(|t| result.get("turn_id").and_then(|v| v.as_str()) == Some(t))
-            && status_ok
-            && seq.is_some_and(|v| v >= i64::from(last_seq)),
+    i32::from(
+        attached_true
+            && !has_forbidden_key
+            && attachment_id_ok
+            && digest_ok
+            && byte_length_matches
+            && media_type_ok,
     )
 }
 
-fn recovery_status_terminal(status: &str) -> Option<bool> {
-    match status {
-        "accepted" | "running" | "waiting_input" => Some(false),
-        "completed" | "failed" | "interrupted" => Some(true),
+/// Dart `_validatedAttachments` decision plan. Dart computes per-row kind,
+/// staged identity, generation equality, and duplicate-id flags (ids stay
+/// Dart) and sends capability limits with presence flags, because a
+/// missing limit is where the Dart original dereferences and throws:
+/// that case declines (`-1`) so Dart throws the original. Codes: `0` ok,
+/// `1` unsupported capability, `2` invalid response, `3` aggregate limit,
+/// `-1` decline (missing needed limit, ragged rows, or a first row
+/// flagged duplicate, which cannot happen).
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn gateway_validated_attachments_plan(
+    supported: bool,
+    has_max_attachments: bool,
+    max_attachments: i32,
+    has_max_image_bytes: bool,
+    max_image_bytes: i32,
+    has_max_file_bytes: bool,
+    max_file_bytes: i32,
+    has_max_registry_bytes: bool,
+    max_registry_bytes: i32,
+    row_is_image: Vec<bool>,
+    row_byte_length: Vec<i32>,
+    row_staged_identical: Vec<bool>,
+    row_generation_matches: Vec<bool>,
+    row_duplicate: Vec<bool>,
+) -> i32 {
+    let rows = row_is_image.len();
+    if row_byte_length.len() != rows
+        || row_staged_identical.len() != rows
+        || row_generation_matches.len() != rows
+        || row_duplicate.len() != rows
+        || row_duplicate.first() == Some(&true)
+    {
+        return -1;
+    }
+    if rows == 0 {
+        return 0;
+    }
+    if !supported {
+        return 1;
+    }
+    if !has_max_attachments {
+        return -1;
+    }
+    if rows as i64 > i64::from(max_attachments) {
+        return 1;
+    }
+    let mut total: i64 = 0;
+    for i in 0..rows {
+        let (has_limit, limit) = if row_is_image[i] {
+            (has_max_image_bytes, max_image_bytes)
+        } else {
+            (has_max_file_bytes, max_file_bytes)
+        };
+        if !has_limit {
+            return -1;
+        }
+        if !row_staged_identical[i]
+            || !row_generation_matches[i]
+            || row_duplicate[i]
+            || row_byte_length[i] > limit
+        {
+            return 2;
+        }
+        total += i64::from(row_byte_length[i]);
+    }
+    if !has_max_registry_bytes {
+        return -1;
+    }
+    if total > i64::from(max_registry_bytes) {
+        3
+    } else {
+        0
+    }
+}
+
+/// Dart interrupt result validation flags. Dart computes id equality,
+/// status membership, and the sequence comparison (guarded: match/compare
+/// flags only set when the compared field exists). `1` = ok, `0` = not,
+/// `-1` = impossible flags.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_interrupt_result_ok(
+    automatic_resubmit_false: bool,
+    client_matches: bool,
+    has_turn_id: bool,
+    turn_matches: bool,
+    status_known: bool,
+    last_seq_is_int: bool,
+    last_seq_not_behind: bool,
+) -> i32 {
+    if (turn_matches && !has_turn_id) || (last_seq_not_behind && !last_seq_is_int) {
+        return -1;
+    }
+    i32::from(
+        automatic_resubmit_false
+            && client_matches
+            && (!has_turn_id || turn_matches)
+            && status_known
+            && last_seq_not_behind,
+    )
+}
+
+/// Recovery status codes are Dart's explicit switch: 0 accepted,
+/// 1 running, 2 waitingInput, 3 completed, 4 failed, 5 interrupted.
+fn recovery_status_terminal(code: i32) -> Option<bool> {
+    match code {
+        0..=2 => Some(false),
+        3..=5 => Some(true),
         _ => None,
     }
 }
 
-/// Dart `_transitionAllowed` for recovery statuses. None = unknown status,
-/// Dart fallback keeps the original semantics.
-#[flutter_rust_bridge::frb(sync)]
-pub fn gateway_recovery_transition_allowed(from: String, to: String) -> Option<bool> {
-    let from_terminal = recovery_status_terminal(&from)?;
-    recovery_status_terminal(&to)?;
+fn transition_allowed(from: i32, to: i32) -> Option<bool> {
+    let from_terminal = recovery_status_terminal(from)?;
+    recovery_status_terminal(to)?;
     if from == to {
         return Some(true);
     }
     if from_terminal {
         return Some(false);
     }
-    Some(match from.as_str() {
-        "accepted" => matches!(to.as_str(), "running" | "failed" | "interrupted"),
-        "running" => matches!(
-            to.as_str(),
-            "waiting_input" | "completed" | "failed" | "interrupted"
-        ),
-        "waiting_input" => matches!(to.as_str(), "running" | "failed" | "interrupted"),
+    Some(match from {
+        0 => matches!(to, 1 | 4 | 5),
+        1 => matches!(to, 2..=5),
+        2 => matches!(to, 1 | 4 | 5),
         _ => false,
     })
 }
 
-/// Dart `applyAck` decision plan. Codes: 0 keep, 1 fail client mismatch,
-/// 2 fail turn mismatch, 3 fail protocol, 4 ahead-reconcile, 5 fail invalid
-/// transition, 6 apply, 7 apply completed-without-material. None = fallback.
+/// Dart `_transitionAllowed` for recovery status codes. `1` = allowed,
+/// `0` = not, `-1` = unknown code, Dart fallback decides.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gateway_recovery_transition_allowed(from_code: i32, to_code: i32) -> i32 {
+    match transition_allowed(from_code, to_code) {
+        Some(allowed) => i32::from(allowed),
+        None => -1,
+    }
+}
+
+/// Dart `applyAck` decision plan. `status_code` is `-1` for no status.
+/// Codes: 0 keep, 1 fail client mismatch, 2 fail turn mismatch, 3 fail
+/// protocol, 4 ahead-reconcile, 5 fail invalid transition, 6 apply,
+/// 7 apply completed-without-material, `-1` decline.
 #[flutter_rust_bridge::frb(sync)]
 #[allow(clippy::too_many_arguments)]
 pub fn gateway_recovery_ack_plan(
@@ -433,39 +526,38 @@ pub fn gateway_recovery_ack_plan(
     turn_matches: bool,
     ack_last_seq: i32,
     last_seq: i32,
-    status: Option<String>,
-    ack_status: String,
+    status_code: i32,
+    ack_status_code: i32,
     has_terminal_result: bool,
-) -> Option<i32> {
-    recovery_status_terminal(&ack_status)?;
-    if let Some(s) = &status {
-        recovery_status_terminal(s)?;
+) -> i32 {
+    if recovery_status_terminal(ack_status_code).is_none()
+        || (status_code != -1 && recovery_status_terminal(status_code).is_none())
+    {
+        return -1;
     }
     if has_failure {
-        return Some(0);
+        return 0;
     }
     if !client_matches {
-        return Some(1);
+        return 1;
     }
     if !turn_matches {
-        return Some(2);
+        return 2;
     }
     if ack_last_seq < last_seq {
-        return Some(3);
+        return 3;
     }
     if ack_last_seq > last_seq {
-        return Some(4);
+        return 4;
     }
-    if let Some(s) = &status {
-        if gateway_recovery_transition_allowed(s.clone(), ack_status.clone()) != Some(true) {
-            return Some(5);
-        }
+    if status_code != -1 && transition_allowed(status_code, ack_status_code) != Some(true) {
+        return 5;
     }
-    Some(if ack_status == "completed" && !has_terminal_result {
+    if ack_status_code == 3 && !has_terminal_result {
         7
     } else {
         6
-    })
+    }
 }
 
 /// Dart `applyEvent` pre-accept decision plan. duplicate: 0 none, 1 same,
@@ -508,27 +600,32 @@ pub fn gateway_recovery_event_plan(
     6
 }
 
-/// Dart `rehydrate` combination validity. Status is the wire value or empty
-/// for null; unknown status returns None for Dart fallback.
+/// Dart `rehydrate` combination validity. `status_code` is `-1` for no
+/// status, else a recovery status code. `1` = valid, `0` = not,
+/// `-1` = unknown code, Dart fallback decides.
 #[flutter_rust_bridge::frb(sync)]
 #[allow(clippy::too_many_arguments)]
 pub fn gateway_recovery_rehydrate_ok(
     canonical_client_id: bool,
     valid_turn_id: bool,
     has_turn_id: bool,
-    status: String,
+    status_code: i32,
     last_seq: i32,
     event_payload_bytes: i32,
     terminal_event_recorded: bool,
     has_terminal_result: bool,
     has_failure: bool,
     ack_uncertain: bool,
-) -> Option<bool> {
-    let terminal = if status.is_empty() {
+) -> i32 {
+    let terminal = if status_code == -1 {
         None
     } else {
-        Some(recovery_status_terminal(&status)?)
+        match recovery_status_terminal(status_code) {
+            Some(t) => Some(t),
+            None => return -1,
+        }
     };
+    let has_status = status_code != -1;
     let is_terminal = terminal == Some(true);
     let structurally_valid = canonical_client_id
         && valid_turn_id
@@ -537,56 +634,90 @@ pub fn gateway_recovery_rehydrate_ok(
         && (!terminal_event_recorded || (is_terminal && has_turn_id && last_seq > 0))
         && (!has_terminal_result
             || (is_terminal && has_turn_id && last_seq > 0 && !has_failure))
-        && (status != "completed" || has_failure || has_terminal_result)
-        && (has_turn_id || (status.is_empty() && last_seq == 0))
-        && (!status.is_empty() || last_seq == 0)
+        && (status_code != 3 || has_failure || has_terminal_result)
+        && (has_turn_id || (!has_status && last_seq == 0))
+        && (has_status || last_seq == 0)
         && (!has_failure || !ack_uncertain);
     let active_combination = has_failure
         || ((has_turn_id || ack_uncertain)
-            && (!status.is_empty() || ack_uncertain)
+            && (has_status || ack_uncertain)
             && !(is_terminal && ack_uncertain));
-    Some(structurally_valid && active_combination)
+    i32::from(structurally_valid && active_combination)
 }
 
-/// Dart `_terminalResultFromEvents`: fold ordered message events into the
-/// terminal assistant text. Returns JSON object, empty string for none,
-/// None for Dart fallback on unexpected shapes.
+/// Dart `_terminalResultFromEvents` fold plan. Dart sends, per event in
+/// original order: seq, type code (0 message.start, 1 message.delta,
+/// 2 message.complete, 3 turn.status, `-1` anything else), whether the
+/// payload text is a string, and the index of the first event sharing
+/// its message id (id equality stays Dart). The plan is
+/// `[message_event_index, segment_event_index...]`: Dart concatenates
+/// those events' payload texts in order. Empty plan = no terminal
+/// result; `[-1]` = decline (unknown type, missing text where the Dart
+/// original would cast, ragged rows, or an impossible first-index), so
+/// Dart fallback keeps the original behavior including its throws.
 #[flutter_rust_bridge::frb(sync)]
-pub fn gateway_terminal_result_plan(events_json: String) -> Option<String> {
-    let mut events: Vec<serde_json::Value> = serde_json::from_str(&events_json).ok()?;
-    events.sort_by_key(|e| e.get("seq").and_then(|v| v.as_i64()).unwrap_or(0));
-    let mut message_id: Option<String> = None;
-    let mut text = String::new();
-    for event in &events {
-        let kind = event.get("type").and_then(|v| v.as_str())?;
-        let mid = event.get("message_id").and_then(|v| v.as_str())?;
-        match kind {
-            "message.start" => {
-                if message_id.as_deref() != Some(mid) {
-                    text.clear();
-                }
-                message_id = Some(mid.to_string());
-            }
-            "message.delta" => {
-                if message_id.as_deref() != Some(mid) {
-                    message_id = Some(mid.to_string());
-                    text.clear();
-                }
-                text.push_str(event.get("text").and_then(|v| v.as_str())?);
-            }
-            "message.complete" => {
-                message_id = Some(mid.to_string());
-                text = event.get("text").and_then(|v| v.as_str())?.to_string();
-            }
-            "turn.status" => {}
-            _ => return None,
+pub fn gateway_terminal_result_plan(
+    seqs: Vec<i32>,
+    type_codes: Vec<i32>,
+    text_is_string: Vec<bool>,
+    message_first_index: Vec<i32>,
+) -> Vec<i32> {
+    let rows = seqs.len();
+    if type_codes.len() != rows || text_is_string.len() != rows || message_first_index.len() != rows
+    {
+        return vec![-1];
+    }
+    for i in 0..rows {
+        let first = message_first_index[i];
+        if first < 0
+            || first as usize > i
+            || message_first_index[first as usize] != first
+            || !(-1..=3).contains(&type_codes[i])
+        {
+            return vec![-1];
         }
     }
-    match message_id {
-        None => Some(String::new()),
-        Some(mid) => Some(
-            serde_json::json!({"message_id": mid, "text": text}).to_string(),
-        ),
+    let mut order: Vec<usize> = (0..rows).collect();
+    order.sort_by_key(|&i| seqs[i]);
+    let mut current_group: Option<i32> = None;
+    let mut segments: Vec<i32> = Vec::new();
+    for &i in &order {
+        let group = message_first_index[i];
+        match type_codes[i] {
+            0 => {
+                if current_group != Some(group) {
+                    segments.clear();
+                }
+                current_group = Some(group);
+            }
+            1 => {
+                if !text_is_string[i] {
+                    return vec![-1];
+                }
+                if current_group != Some(group) {
+                    current_group = Some(group);
+                    segments.clear();
+                }
+                segments.push(i as i32);
+            }
+            2 => {
+                if !text_is_string[i] {
+                    return vec![-1];
+                }
+                current_group = Some(group);
+                segments = vec![i as i32];
+            }
+            3 => {}
+            _ => return vec![-1],
+        }
+    }
+    match current_group {
+        None => Vec::new(),
+        Some(group) => {
+            let mut plan = vec![group];
+            plan.extend(segments);
+            plan
+        }
     }
 }
 
@@ -594,83 +725,144 @@ pub fn gateway_terminal_result_plan(events_json: String) -> Option<String> {
 mod tests {
     use super::*;
 
-
-
     #[test]
     fn terminal_result_plan_matches_dart() {
-        let ev = r#"[{"seq":2,"type":"message.delta","message_id":"m1","text":"lo"},{"seq":1,"type":"message.start","message_id":"m1"},{"seq":3,"type":"turn.status","message_id":"m1"}]"#;
-        assert_eq!(gateway_terminal_result_plan(ev.into()).unwrap(), r#"{"message_id":"m1","text":"lo"}"#);
-        assert_eq!(gateway_terminal_result_plan("[]".into()), Some(String::new()));
-        assert_eq!(gateway_terminal_result_plan(r#"[{"seq":1,"type":"x","message_id":"m"}]"#.into()), None);
+        // delta seq2, start seq1, turn.status seq3, all one message group.
+        assert_eq!(
+            gateway_terminal_result_plan(
+                vec![2, 1, 3],
+                vec![1, 0, 3],
+                vec![true, false, false],
+                vec![0, 0, 0],
+            ),
+            vec![0, 0]
+        );
+        assert_eq!(
+            gateway_terminal_result_plan(vec![], vec![], vec![], vec![]),
+            Vec::<i32>::new()
+        );
+        // Unknown type declines to the Dart original.
+        assert_eq!(
+            gateway_terminal_result_plan(vec![1], vec![-1], vec![false], vec![0]),
+            vec![-1]
+        );
+        // Complete replaces accumulated deltas; a new message resets.
+        assert_eq!(
+            gateway_terminal_result_plan(
+                vec![1, 2, 3, 4],
+                vec![1, 1, 2, 1],
+                vec![true, true, true, true],
+                vec![0, 0, 0, 3],
+            ),
+            vec![3, 3]
+        );
+        // Delta without string text declines (Dart cast throws there).
+        assert_eq!(
+            gateway_terminal_result_plan(vec![1], vec![1], vec![false], vec![0]),
+            vec![-1]
+        );
+        // Impossible first-index declines.
+        assert_eq!(
+            gateway_terminal_result_plan(vec![1], vec![0], vec![false], vec![1]),
+            vec![-1]
+        );
     }
 
     #[test]
     fn recovery_plans_match_dart() {
-        assert_eq!(gateway_recovery_transition_allowed("accepted".into(), "running".into()), Some(true));
-        assert_eq!(gateway_recovery_transition_allowed("accepted".into(), "completed".into()), Some(false));
-        assert_eq!(gateway_recovery_transition_allowed("completed".into(), "completed".into()), Some(true));
-        assert_eq!(gateway_recovery_transition_allowed("x".into(), "running".into()), None);
-        assert_eq!(gateway_recovery_ack_plan(false, true, true, 5, 5, Some("running".into()), "completed".into(), false), Some(7));
-        assert_eq!(gateway_recovery_ack_plan(false, true, true, 6, 5, None, "running".into(), false), Some(4));
-        assert_eq!(gateway_recovery_ack_plan(true, false, false, 0, 9, None, "running".into(), false), Some(0));
+        assert_eq!(gateway_recovery_transition_allowed(0, 1), 1);
+        assert_eq!(gateway_recovery_transition_allowed(0, 3), 0);
+        assert_eq!(gateway_recovery_transition_allowed(3, 3), 1);
+        assert_eq!(gateway_recovery_transition_allowed(9, 1), -1);
+        assert_eq!(
+            gateway_recovery_ack_plan(false, true, true, 5, 5, 1, 3, false),
+            7
+        );
+        assert_eq!(
+            gateway_recovery_ack_plan(false, true, true, 6, 5, -1, 1, false),
+            4
+        );
+        assert_eq!(
+            gateway_recovery_ack_plan(true, false, false, 0, 9, -1, 1, false),
+            0
+        );
         assert_eq!(gateway_recovery_event_plan(false, true, 0, false, 3, 1, false), 4);
         assert_eq!(gateway_recovery_event_plan(false, true, 1, true, 3, 1, false), 0);
         assert_eq!(gateway_recovery_event_plan(false, true, 0, false, 2, 1, true), 5);
-        assert_eq!(gateway_recovery_rehydrate_ok(true, true, true, "running".into(), 2, 0, false, false, false, false), Some(true));
-        assert_eq!(gateway_recovery_rehydrate_ok(true, true, false, "".into(), 0, 0, false, false, false, true), Some(true));
-        assert_eq!(gateway_recovery_rehydrate_ok(true, true, false, "running".into(), 0, 0, false, false, false, false), Some(false));
+        assert_eq!(
+            gateway_recovery_rehydrate_ok(true, true, true, 1, 2, 0, false, false, false, false),
+            1
+        );
+        assert_eq!(
+            gateway_recovery_rehydrate_ok(true, true, false, -1, 0, 0, false, false, false, true),
+            1
+        );
+        assert_eq!(
+            gateway_recovery_rehydrate_ok(true, true, false, 1, 0, 0, false, false, false, false),
+            0
+        );
+        assert_eq!(
+            gateway_recovery_rehydrate_ok(true, true, true, 9, 2, 0, false, false, false, false),
+            -1
+        );
     }
 
     #[test]
     fn interrupt_result_ok_matches_dart() {
-        let ok = r#"{"automatic_resubmit":false,"client_turn_id":"c1","turn_id":"t1","status":"interrupted","last_seq":5}"#;
-        assert_eq!(gateway_interrupt_result_ok(ok.into(), "c1".into(), Some("t1".into()), 5), Some(true));
-        assert_eq!(gateway_interrupt_result_ok(ok.into(), "c1".into(), None, 6), Some(false));
-        assert_eq!(gateway_interrupt_result_ok(r#"{"automatic_resubmit":true}"#.into(), "c1".into(), None, 0), Some(false));
+        assert_eq!(
+            gateway_interrupt_result_ok(true, true, true, true, true, true, true),
+            1
+        );
+        assert_eq!(
+            gateway_interrupt_result_ok(true, true, false, false, true, true, false),
+            0
+        );
+        assert_eq!(
+            gateway_interrupt_result_ok(false, false, false, false, false, false, false),
+            0
+        );
+        // Guarded flags set without their parent decline.
+        assert_eq!(
+            gateway_interrupt_result_ok(true, true, false, true, true, true, true),
+            -1
+        );
+        assert_eq!(
+            gateway_interrupt_result_ok(true, true, true, true, true, false, true),
+            -1
+        );
     }
 
     #[test]
     fn state_bytes_within_capability_matches_dart() {
-        // Reserve held back before a terminal event.
         assert!(gateway_state_bytes_within_capability(80, false, 100, 20));
         assert!(!gateway_state_bytes_within_capability(81, false, 100, 20));
-        // Full budget once terminal is recorded.
         assert!(gateway_state_bytes_within_capability(100, true, 100, 20));
         assert!(!gateway_state_bytes_within_capability(101, true, 100, 20));
-        // Reserve larger than the budget allows nothing, not even zero bytes
-        // past the negative allowance check.
         assert!(!gateway_state_bytes_within_capability(0, false, 10, 20));
     }
 
     #[test]
     fn bounded_event_outcome_matches_dart() {
-        // Oversized single event fails closed regardless of sequence.
         assert_eq!(
             gateway_bounded_event_outcome(101, 1, 0, 101, false, false, 100, 1000, 0),
             0
         );
-        // Newly accepted within budget.
         assert_eq!(
             gateway_bounded_event_outcome(50, 1, 0, 50, false, false, 100, 100, 20),
             1
         );
-        // Newly accepted over the reserve-adjusted budget fails closed.
         assert_eq!(
             gateway_bounded_event_outcome(50, 2, 1, 81, false, false, 100, 100, 20),
             0
         );
-        // Terminal event recorded: reserve released.
         assert_eq!(
             gateway_bounded_event_outcome(50, 2, 1, 100, true, false, 100, 100, 20),
             1
         );
-        // Duplicate/gap (not newly accepted) returns the applied state even
-        // over budget; Dart charges it zero payload bytes.
         assert_eq!(
             gateway_bounded_event_outcome(50, 1, 5, 999, false, false, 100, 100, 20),
             1
         );
-        // Already fail-closed result is returned as-is.
         assert_eq!(
             gateway_bounded_event_outcome(50, 6, 5, 999, false, true, 100, 100, 20),
             1
@@ -679,31 +871,76 @@ mod tests {
 
     #[test]
     fn bounded_snapshot_ok_matches_dart() {
-        assert!(gateway_bounded_snapshot_ok(Some("halo".into()), 4));
-        // UTF-8 bytes, not characters: é is two bytes.
-        assert!(!gateway_bounded_snapshot_ok(Some("hé".into()), 2));
-        assert!(gateway_bounded_snapshot_ok(Some("hé".into()), 3));
-        assert!(!gateway_bounded_snapshot_ok(None, 100));
+        assert_eq!(gateway_bounded_snapshot_ok(true, 4, 4), 1);
+        assert_eq!(gateway_bounded_snapshot_ok(true, 3, 2), 0);
+        assert_eq!(gateway_bounded_snapshot_ok(false, -1, 100), 0);
+        assert_eq!(gateway_bounded_snapshot_ok(false, 0, 100), -1);
+        assert_eq!(gateway_bounded_snapshot_ok(true, -1, 100), -1);
     }
+
     #[test]
     fn coordinator_validators_match_dart() {
-        assert!(gateway_canonical_v4_uuid("00000000-0000-4000-8000-000000000001".into()));
-        assert!(!gateway_canonical_v4_uuid("00000000-0000-1000-8000-000000000001".into()));
-        assert!(gateway_canonical_persisted_uuid("00000000-0000-1000-8000-000000000001".into()));
-        assert!(gateway_ambiguous_failure("Timeout".into(), None));
-        assert!(gateway_ambiguous_failure("x".into(), Some("socket_error".into())));
-        assert!(!gateway_ambiguous_failure("x".into(), Some("invalid".into())));
+        assert_eq!(gateway_canonical_v4_uuid(true, true, true, true, true), 1);
+        assert_eq!(gateway_canonical_v4_uuid(true, true, true, false, true), 0);
+        assert_eq!(gateway_canonical_v4_uuid(false, true, false, false, false), -1);
+        assert_eq!(
+            gateway_canonical_persisted_uuid(true, true, true, true, true, false),
+            1
+        );
+        // Nil UUID: shape flags set, version/variant clear, is_nil set.
+        assert_eq!(
+            gateway_canonical_persisted_uuid(true, true, true, false, false, true),
+            0
+        );
+        assert_eq!(
+            gateway_canonical_persisted_uuid(true, true, true, true, true, true),
+            -1
+        );
+        assert!(gateway_ambiguous_failure(true, false));
+        assert!(gateway_ambiguous_failure(false, true));
+        assert!(!gateway_ambiguous_failure(false, false));
         assert!(gateway_capability_supported(true, Some(100), Some(20)));
         assert!(!gateway_capability_supported(true, Some(100), None));
-        assert_eq!(gateway_bounded_identity("abc".into()), Some(true));
-        assert_eq!(gateway_bounded_identity("a\u{7f}b".into()), Some(false));
-        assert!(gateway_lower_hex_digest("a".repeat(64)));
-        assert_eq!(gateway_valid_media_type("image/png".into()), Some(true));
-        assert_eq!(gateway_valid_media_type("image/PNG".into()), Some(false));
-        let frame = r#"{"params":{"type":"gateway.ready","payload":{}}}"#;
-        assert!(gateway_ready_failure_allows_legacy("missingProtocol".into(), frame.into()));
-        assert!(gateway_ready_lacks_recovery_cleanly("missingCapability".into(), frame.into()));
-        assert!(!gateway_ready_failure_allows_legacy("none".into(), frame.into()));
+        assert_eq!(gateway_bounded_identity(true, true, true, true), 1);
+        assert_eq!(gateway_bounded_identity(true, true, true, false), 0);
+        assert_eq!(gateway_bounded_identity(false, true, true, true), 0);
+        assert_eq!(gateway_bounded_identity(false, false, true, true), -1);
+        assert_eq!(gateway_lower_hex_digest(true, true), 1);
+        assert_eq!(gateway_lower_hex_digest(false, true), -1);
+        assert_eq!(gateway_valid_media_type(true, true, true, true), 1);
+        assert_eq!(gateway_valid_media_type(true, true, true, false), 0);
+        assert_eq!(gateway_valid_media_type(false, true, true, false), 0);
+        assert_eq!(gateway_valid_media_type(false, true, true, true), -1);
+        // missingProtocol with a ready frame carrying no protocol key.
+        assert_eq!(
+            gateway_ready_failure_allows_legacy(
+                2, true, true, false, false, false, false, false, false, false, false
+            ),
+            1
+        );
+        // missingCapability: protocol map present, no capabilities key.
+        assert_eq!(
+            gateway_ready_failure_allows_legacy(
+                4, true, true, true, true, true, true, false, false, false, false
+            ),
+            1
+        );
+        assert_eq!(
+            gateway_ready_failure_allows_legacy(
+                0, true, true, false, false, false, false, false, false, false, false
+            ),
+            0
+        );
+        // Nested flag without its parent declines.
+        assert_eq!(
+            gateway_ready_failure_allows_legacy(
+                2, true, true, false, true, false, false, false, false, false, false
+            ),
+            -1
+        );
+        assert_eq!(gateway_ready_lacks_recovery_cleanly(4, true, true, false, false, false), 1);
+        assert_eq!(gateway_ready_lacks_recovery_cleanly(2, true, true, true, true, true), 0);
+        assert_eq!(gateway_ready_lacks_recovery_cleanly(3, true, true, false, false, false), 0);
     }
 
     #[test]
@@ -712,23 +949,110 @@ mod tests {
         assert!(gateway_settle_decision(false, true, true));
         assert!(!gateway_settle_decision(false, true, false));
         assert!(!gateway_settle_decision(false, false, true));
-        assert_eq!(gateway_tombstone_evict_plan(r#"["a","b","c"]"#.into(), 2).as_deref(), Some(r#"["a"]"#));
-        assert_eq!(gateway_tombstone_evict_plan(r#"["a"]"#.into(), 2).as_deref(), Some("[]"));
-        let tomb = r#"[{"key":"c1","turn_id":"t1"},{"key":"c2","turn_id":"t2"}]"#;
-        assert_eq!(gateway_client_turn_lookup_plan(r#"{"t2":"cx"}"#.into(), tomb.into(), r#""t2""#.into()).as_deref(), Some("cx"));
-        assert_eq!(gateway_client_turn_lookup_plan("{}".into(), tomb.into(), r#""t1""#.into()).as_deref(), Some("c1"));
-        assert_eq!(gateway_client_turn_lookup_plan("{}".into(), tomb.into(), "7".into()).as_deref(), Some(""));
-        let digest = "a".repeat(64);
-        let ok = format!(r#"{{"attached":true,"attachment_id":"att1","sha256":"{digest}","byte_length":5,"media_type":"image/png"}}"#);
-        assert!(gateway_attachment_receipt_plan(ok, 5).unwrap().contains("att1"));
-        assert_eq!(gateway_attachment_receipt_plan(r#"{"attached":true,"path":"x"}"#.into(), 5).as_deref(), Some("invalid"));
-        assert_eq!(gateway_attachment_receipt_plan(r#"{"attached":false}"#.into(), 5).as_deref(), Some("invalid"));
-        let input = r#"{"rows":[{"id":"a","kind":"image","byte_length":10,"staged_identical":true,"generation":3}],"transport_generation":3,"supported":true,"max_attachments":4,"max_image_bytes":20,"max_file_bytes":20,"max_registry_bytes":15}"#;
-        assert_eq!(gateway_validated_attachments_plan(input.into()), Some(0));
-        let dup = r#"{"rows":[{"id":"a","kind":"file","byte_length":1,"staged_identical":true,"generation":3},{"id":"a","kind":"file","byte_length":1,"staged_identical":true,"generation":3}],"transport_generation":3,"supported":true,"max_attachments":4,"max_image_bytes":20,"max_file_bytes":20,"max_registry_bytes":15}"#;
-        assert_eq!(gateway_validated_attachments_plan(dup.into()), Some(2));
-        let over = r#"{"rows":[{"id":"a","kind":"file","byte_length":10,"staged_identical":true,"generation":3},{"id":"b","kind":"file","byte_length":10,"staged_identical":true,"generation":3}],"transport_generation":3,"supported":true,"max_attachments":4,"max_image_bytes":20,"max_file_bytes":20,"max_registry_bytes":15}"#;
-        assert_eq!(gateway_validated_attachments_plan(over.into()), Some(3));
-        assert_eq!(gateway_validated_attachments_plan(r#"{"rows":[],"supported":false}"#.into()), Some(0));
+        assert_eq!(gateway_tombstone_evict_plan(3, 2), 1);
+        assert_eq!(gateway_tombstone_evict_plan(1, 2), 0);
+        assert_eq!(gateway_tombstone_evict_plan(1, -1), -1);
+        assert_eq!(gateway_client_turn_lookup_plan(true, true, -1), 1);
+        assert_eq!(gateway_client_turn_lookup_plan(true, false, 0), 2);
+        assert_eq!(gateway_client_turn_lookup_plan(false, false, -1), 0);
+        assert_eq!(gateway_client_turn_lookup_plan(true, true, 0), -1);
+        assert_eq!(
+            gateway_attachment_receipt_plan(
+                true, false, true, true, true, true, true, true, true, true
+            ),
+            1
+        );
+        assert_eq!(
+            gateway_attachment_receipt_plan(
+                true, true, false, false, false, false, false, false, false, false
+            ),
+            0
+        );
+        assert_eq!(
+            gateway_attachment_receipt_plan(
+                false, false, false, false, false, false, false, false, false, false
+            ),
+            0
+        );
+        assert_eq!(
+            gateway_attachment_receipt_plan(
+                true, false, false, true, true, true, true, true, true, true
+            ),
+            -1
+        );
+        let plan = |rows: Vec<(bool, i32, bool, bool, bool)>| {
+            gateway_validated_attachments_plan(
+                true,
+                true,
+                4,
+                true,
+                20,
+                true,
+                20,
+                true,
+                15,
+                rows.iter().map(|r| r.0).collect(),
+                rows.iter().map(|r| r.1).collect(),
+                rows.iter().map(|r| r.2).collect(),
+                rows.iter().map(|r| r.3).collect(),
+                rows.iter().map(|r| r.4).collect(),
+            )
+        };
+        assert_eq!(plan(vec![(true, 10, true, true, false)]), 0);
+        assert_eq!(
+            plan(vec![
+                (false, 1, true, true, false),
+                (false, 1, true, true, true)
+            ]),
+            2
+        );
+        assert_eq!(
+            plan(vec![
+                (false, 10, true, true, false),
+                (false, 10, true, true, false)
+            ]),
+            3
+        );
+        assert_eq!(plan(vec![]), 0);
+        // Missing needed limit declines so Dart dereferences as before.
+        assert_eq!(
+            gateway_validated_attachments_plan(
+                true,
+                true,
+                4,
+                false,
+                0,
+                true,
+                20,
+                true,
+                15,
+                vec![true],
+                vec![1],
+                vec![true],
+                vec![true],
+                vec![false],
+            ),
+            -1
+        );
+        // Unsupported short-circuits before any limit is needed.
+        assert_eq!(
+            gateway_validated_attachments_plan(
+                false,
+                false,
+                0,
+                false,
+                0,
+                false,
+                0,
+                false,
+                0,
+                vec![true],
+                vec![1],
+                vec![true],
+                vec![true],
+                vec![false],
+            ),
+            1
+        );
     }
 }

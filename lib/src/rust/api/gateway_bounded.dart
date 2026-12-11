@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `ready_payload`, `recovery_status_terminal`, `uuid_shape`
+// These functions are ignored because they are not marked as `pub`: `ready_flags_consistent`, `recovery_status_terminal`, `transition_allowed`
 
 /// Dart `_stateBytesWithinCapability`: the retained event payload bytes fit
 /// the turn budget, holding back the terminal-event reserve until a
@@ -54,33 +54,66 @@ int gatewayBoundedEventOutcome({
   terminalEventReserveBytes: terminalEventReserveBytes,
 );
 
-/// Dart `_applyBoundedReconcilePage` snapshot guard: a snapshot page is
-/// applied only when the snapshot exists and its assistant text fits the
-/// whole turn budget (UTF-8 bytes). `None` is a missing snapshot.
-bool gatewayBoundedSnapshotOk({
-  String? assistantText,
+/// Dart `_applyBoundedReconcilePage` snapshot guard. Dart sends whether a
+/// snapshot exists and its assistant text UTF-8 byte length (`-1` when
+/// there is no snapshot); the text itself stays Dart. `1` = apply,
+/// `0` = fail closed, `-1` = impossible flags, Dart fallback decides.
+int gatewayBoundedSnapshotOk({
+  required bool hasSnapshot,
+  required int textUtf8Len,
   required int maxTurnBytes,
 }) => RustLib.instance.api.crateApiGatewayBoundedGatewayBoundedSnapshotOk(
-  assistantText: assistantText,
+  hasSnapshot: hasSnapshot,
+  textUtf8Len: textUtf8Len,
   maxTurnBytes: maxTurnBytes,
 );
 
-/// Dart `_canonicalV4Uuid`.
-bool gatewayCanonicalV4Uuid({required String value}) => RustLib.instance.api
-    .crateApiGatewayBoundedGatewayCanonicalV4Uuid(value: value);
+/// Dart `_canonicalV4Uuid` shape flags, each computed by Dart only when
+/// the length is 36 (guarded chain). `1` = canonical, `0` = not,
+/// `-1` = impossible flags.
+int gatewayCanonicalV4Uuid({
+  required bool lenIs36,
+  required bool hyphensOk,
+  required bool hexOk,
+  required bool versionIs4,
+  required bool variantOk,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayCanonicalV4Uuid(
+  lenIs36: lenIs36,
+  hyphensOk: hyphensOk,
+  hexOk: hexOk,
+  versionIs4: versionIs4,
+  variantOk: variantOk,
+);
 
-/// Dart `_canonicalPersistedUuid`.
-bool gatewayCanonicalPersistedUuid({required String value}) => RustLib
-    .instance
-    .api
-    .crateApiGatewayBoundedGatewayCanonicalPersistedUuid(value: value);
+/// Dart `_canonicalPersistedUuid` shape flags (guarded chain as above).
+/// The nil UUID has hyphens and hex but version `0` and variant `0`, so
+/// `is_nil` combined with a version/variant flag, or without
+/// length/hyphens/hex, is impossible.
+int gatewayCanonicalPersistedUuid({
+  required bool lenIs36,
+  required bool hyphensOk,
+  required bool hexOk,
+  required bool version1To8,
+  required bool variantOk,
+  required bool isNil,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayCanonicalPersistedUuid(
+  lenIs36: lenIs36,
+  hyphensOk: hyphensOk,
+  hexOk: hexOk,
+  version1To8: version1To8,
+  variantOk: variantOk,
+  isNil: isNil,
+);
 
-/// Dart `_ambiguousJsonRpcFailure` on message + reason.
-bool gatewayAmbiguousFailure({required String message, String? reason}) =>
-    RustLib.instance.api.crateApiGatewayBoundedGatewayAmbiguousFailure(
-      message: message,
-      reason: reason,
-    );
+/// Dart `_ambiguousJsonRpcFailure`: message equality and reason set
+/// membership are computed in Dart; only the two flags cross.
+bool gatewayAmbiguousFailure({
+  required bool messageIsTimeout,
+  required bool reasonInSet,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayAmbiguousFailure(
+  messageIsTimeout: messageIsTimeout,
+  reasonInSet: reasonInSet,
+);
 
 /// Dart `_coordinatorCapabilitySupported`.
 bool gatewayCapabilitySupported({
@@ -93,38 +126,97 @@ bool gatewayCapabilitySupported({
   terminalReserveBytes: terminalReserveBytes,
 );
 
-/// Dart coordinator `_boundedIdentity` (also rejects 127..=159).
-/// None = non-ASCII edge, Dart trim decides.
-bool? gatewayBoundedIdentity({required String value}) => RustLib.instance.api
-    .crateApiGatewayBoundedGatewayBoundedIdentity(value: value);
+/// Dart coordinator `_boundedIdentity` flags. Dart computes non-empty,
+/// UTF-16 length, Unicode trim equality, and the control-unit scan
+/// (rejects below 32 and 127..=159). An empty value has length within
+/// bounds, trims to itself, and has no control units, so any other flag
+/// combination with `nonempty == false` is impossible.
+int gatewayBoundedIdentity({
+  required bool nonempty,
+  required bool lenLe256,
+  required bool trimEq,
+  required bool noControl,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayBoundedIdentity(
+  nonempty: nonempty,
+  lenLe256: lenLe256,
+  trimEq: trimEq,
+  noControl: noControl,
+);
 
-/// Dart coordinator `_lowerHexDigest`.
-bool gatewayLowerHexDigest({required String value}) => RustLib.instance.api
-    .crateApiGatewayBoundedGatewayLowerHexDigest(value: value);
-
-/// Dart `_validMediaType`.
-bool? gatewayValidMediaType({required String value}) => RustLib.instance.api
-    .crateApiGatewayBoundedGatewayValidMediaType(value: value);
-
-/// Dart `_readyFailureAllowsLegacy` on failure name + frame JSON.
-/// None = frame does not parse as JSON object shape Dart would read.
-bool gatewayReadyFailureAllowsLegacy({
-  required String failure,
-  required String frameJson,
-}) =>
-    RustLib.instance.api.crateApiGatewayBoundedGatewayReadyFailureAllowsLegacy(
-      failure: failure,
-      frameJson: frameJson,
+/// Dart coordinator `_lowerHexDigest` flags; `all_lower_hex` is computed
+/// by Dart only when the length is 64 (guarded chain).
+int gatewayLowerHexDigest({required bool lenIs64, required bool allLowerHex}) =>
+    RustLib.instance.api.crateApiGatewayBoundedGatewayLowerHexDigest(
+      lenIs64: lenIs64,
+      allLowerHex: allLowerHex,
     );
 
-/// Dart `_readyLacksRecoveryContractCleanly`.
-bool gatewayReadyLacksRecoveryCleanly({
-  required String failure,
-  required String frameJson,
+/// Dart `_validMediaType` flags. Dart computes non-empty, UTF-16 length,
+/// Unicode trim equality, and the token/token shape. An empty value is
+/// within length and trims to itself but has no valid shape.
+int gatewayValidMediaType({
+  required bool nonempty,
+  required bool lenLe256,
+  required bool trimEq,
+  required bool shapeOk,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayValidMediaType(
+  nonempty: nonempty,
+  lenLe256: lenLe256,
+  trimEq: trimEq,
+  shapeOk: shapeOk,
+);
+
+/// Dart `_readyFailureAllowsLegacy`. Failure codes are Dart's explicit
+/// switch over `GatewayTurnCapabilityFailure`: 0 none, 1 notGatewayReady,
+/// 2 missingProtocol, 3 unsupportedProtocol, 4 missingCapability,
+/// 5 unsupportedCapabilityVersion, 6 unsupportedCapability,
+/// 7 unsafeShadowCapability, 8 automaticResubmitNotDisabled,
+/// 9 invalidRetention, 10 invalidLimits. The frame stays Dart; only
+/// shape flags cross. `-1` = unknown code or impossible flags.
+int gatewayReadyFailureAllowsLegacy({
+  required int failureCode,
+  required bool paramsReady,
+  required bool payloadIsMap,
+  required bool hasProtocol,
+  required bool protocolIsMap,
+  required bool protocolNameIsString,
+  required bool protocolMajorIsInt,
+  required bool hasCapabilities,
+  required bool capabilitiesIsMap,
+  required bool capabilitiesHasTurnRecovery,
+  required bool turnRecoveryIsMap,
+}) =>
+    RustLib.instance.api.crateApiGatewayBoundedGatewayReadyFailureAllowsLegacy(
+      failureCode: failureCode,
+      paramsReady: paramsReady,
+      payloadIsMap: payloadIsMap,
+      hasProtocol: hasProtocol,
+      protocolIsMap: protocolIsMap,
+      protocolNameIsString: protocolNameIsString,
+      protocolMajorIsInt: protocolMajorIsInt,
+      hasCapabilities: hasCapabilities,
+      capabilitiesIsMap: capabilitiesIsMap,
+      capabilitiesHasTurnRecovery: capabilitiesHasTurnRecovery,
+      turnRecoveryIsMap: turnRecoveryIsMap,
+    );
+
+/// Dart `_readyLacksRecoveryContractCleanly`, same failure codes and
+/// guarded shape flags as above.
+int gatewayReadyLacksRecoveryCleanly({
+  required int failureCode,
+  required bool paramsReady,
+  required bool payloadIsMap,
+  required bool hasProtocol,
+  required bool capabilitiesIsMap,
+  required bool capabilitiesHasTurnRecovery,
 }) =>
     RustLib.instance.api.crateApiGatewayBoundedGatewayReadyLacksRecoveryCleanly(
-      failure: failure,
-      frameJson: frameJson,
+      failureCode: failureCode,
+      paramsReady: paramsReady,
+      payloadIsMap: payloadIsMap,
+      hasProtocol: hasProtocol,
+      capabilitiesIsMap: capabilitiesIsMap,
+      capabilitiesHasTurnRecovery: capabilitiesHasTurnRecovery,
     );
 
 /// Dart `_settleIfDone` decision (TurnCore slice): a fail-closed turn
@@ -139,84 +231,147 @@ bool gatewaySettleDecision({
   requiredActionNone: requiredActionNone,
 );
 
-/// Dart `_settleState` tombstone eviction plan: the oldest keys to drop so
-/// at most max_tombstones remain, in insertion order.
-String? gatewayTombstoneEvictPlan({
-  required String keysJson,
+/// Dart `_settleState` tombstone eviction count: how many oldest keys to
+/// drop so at most `max_tombstones` remain. Keys stay Dart. `-1` =
+/// impossible counts (Dart fallback keeps the original failure surface
+/// for a negative cap).
+int gatewayTombstoneEvictPlan({
+  required int count,
   required int maxTombstones,
 }) => RustLib.instance.api.crateApiGatewayBoundedGatewayTombstoneEvictPlan(
-  keysJson: keysJson,
+  count: count,
   maxTombstones: maxTombstones,
 );
 
-/// Dart `_clientTurnIdForTurnId` lookup plan: active mapping first, then
-/// settled tombstones in insertion order. Empty string means no match;
-/// a non-string raw turn id never matches.
-String? gatewayClientTurnLookupPlan({
-  required String activeJson,
-  required String tombstonesJson,
-  required String rawTurnIdJson,
+/// Dart `_clientTurnIdForTurnId` lookup plan. Dart computes raw-id type,
+/// active-map membership, and the first settled-tombstone index whose
+/// turn id equals the raw id (searched only when there is no active hit,
+/// `-1` for none); ids stay Dart. Codes: `0` = no match, `1` = active
+/// mapping, `2 + index` = that tombstone entry, `-1` = impossible flags.
+int gatewayClientTurnLookupPlan({
+  required bool rawIsString,
+  required bool hasActive,
+  required int tombstoneMatchIndex,
 }) => RustLib.instance.api.crateApiGatewayBoundedGatewayClientTurnLookupPlan(
-  activeJson: activeJson,
-  tombstonesJson: tombstonesJson,
-  rawTurnIdJson: rawTurnIdJson,
+  rawIsString: rawIsString,
+  hasActive: hasActive,
+  tombstoneMatchIndex: tombstoneMatchIndex,
 );
 
-/// Dart `_attachmentReceiptFromWire` validation plan: the receipt fields
-/// as JSON, or the string invalid. Non-ASCII identity/media edges return
-/// None so Dart validators decide.
-String? gatewayAttachmentReceiptPlan({
-  required String resultJson,
-  required int expectedByteLength,
+/// Dart `_attachmentReceiptFromWire` validation flags. Dart computes type
+/// checks and runs its identity/digest/media validators (guarded: an
+/// `*_ok` flag is only set when the field is a string). Receipt fields
+/// stay Dart. `1` = valid, `0` = invalid, `-1` = impossible flags.
+int gatewayAttachmentReceiptPlan({
+  required bool attachedTrue,
+  required bool hasForbiddenKey,
+  required bool attachmentIdIsString,
+  required bool attachmentIdOk,
+  required bool digestIsString,
+  required bool digestOk,
+  required bool byteLengthIsInt,
+  required bool byteLengthMatches,
+  required bool mediaTypeIsString,
+  required bool mediaTypeOk,
 }) => RustLib.instance.api.crateApiGatewayBoundedGatewayAttachmentReceiptPlan(
-  resultJson: resultJson,
-  expectedByteLength: expectedByteLength,
+  attachedTrue: attachedTrue,
+  hasForbiddenKey: hasForbiddenKey,
+  attachmentIdIsString: attachmentIdIsString,
+  attachmentIdOk: attachmentIdOk,
+  digestIsString: digestIsString,
+  digestOk: digestOk,
+  byteLengthIsInt: byteLengthIsInt,
+  byteLengthMatches: byteLengthMatches,
+  mediaTypeIsString: mediaTypeIsString,
+  mediaTypeOk: mediaTypeOk,
 );
 
-/// Dart `_validatedAttachments` decision plan. Input JSON: rows (id, kind,
-/// byte_length, staged_identical, generation), transport_generation,
-/// supported, and the capability limits (null where Dart would deref and
-/// throw, which returns None so Dart throws the original). Output code:
-/// 0 ok, 1 unsupported capability, 2 invalid response, 3 aggregate limit.
-int? gatewayValidatedAttachmentsPlan({required String inputJson}) =>
+/// Dart `_validatedAttachments` decision plan. Dart computes per-row kind,
+/// staged identity, generation equality, and duplicate-id flags (ids stay
+/// Dart) and sends capability limits with presence flags, because a
+/// missing limit is where the Dart original dereferences and throws:
+/// that case declines (`-1`) so Dart throws the original. Codes: `0` ok,
+/// `1` unsupported capability, `2` invalid response, `3` aggregate limit,
+/// `-1` decline (missing needed limit, ragged rows, or a first row
+/// flagged duplicate, which cannot happen).
+int gatewayValidatedAttachmentsPlan({
+  required bool supported,
+  required bool hasMaxAttachments,
+  required int maxAttachments,
+  required bool hasMaxImageBytes,
+  required int maxImageBytes,
+  required bool hasMaxFileBytes,
+  required int maxFileBytes,
+  required bool hasMaxRegistryBytes,
+  required int maxRegistryBytes,
+  required List<bool> rowIsImage,
+  required List<int> rowByteLength,
+  required List<bool> rowStagedIdentical,
+  required List<bool> rowGenerationMatches,
+  required List<bool> rowDuplicate,
+}) =>
     RustLib.instance.api.crateApiGatewayBoundedGatewayValidatedAttachmentsPlan(
-      inputJson: inputJson,
+      supported: supported,
+      hasMaxAttachments: hasMaxAttachments,
+      maxAttachments: maxAttachments,
+      hasMaxImageBytes: hasMaxImageBytes,
+      maxImageBytes: maxImageBytes,
+      hasMaxFileBytes: hasMaxFileBytes,
+      maxFileBytes: maxFileBytes,
+      hasMaxRegistryBytes: hasMaxRegistryBytes,
+      maxRegistryBytes: maxRegistryBytes,
+      rowIsImage: rowIsImage,
+      rowByteLength: rowByteLength,
+      rowStagedIdentical: rowStagedIdentical,
+      rowGenerationMatches: rowGenerationMatches,
+      rowDuplicate: rowDuplicate,
     );
 
-/// Dart interrupt result validation (TurnCore recovery slice): automatic
-/// resubmit off, ids match, status is a known recovery status, last_seq is
-/// an int not behind the known cursor. None = Dart fallback.
-bool? gatewayInterruptResultOk({
-  required String resultJson,
-  required String clientTurnId,
-  String? turnId,
-  required int lastSeq,
+/// Dart interrupt result validation flags. Dart computes id equality,
+/// status membership, and the sequence comparison (guarded: match/compare
+/// flags only set when the compared field exists). `1` = ok, `0` = not,
+/// `-1` = impossible flags.
+int gatewayInterruptResultOk({
+  required bool automaticResubmitFalse,
+  required bool clientMatches,
+  required bool hasTurnId,
+  required bool turnMatches,
+  required bool statusKnown,
+  required bool lastSeqIsInt,
+  required bool lastSeqNotBehind,
 }) => RustLib.instance.api.crateApiGatewayBoundedGatewayInterruptResultOk(
-  resultJson: resultJson,
-  clientTurnId: clientTurnId,
-  turnId: turnId,
-  lastSeq: lastSeq,
+  automaticResubmitFalse: automaticResubmitFalse,
+  clientMatches: clientMatches,
+  hasTurnId: hasTurnId,
+  turnMatches: turnMatches,
+  statusKnown: statusKnown,
+  lastSeqIsInt: lastSeqIsInt,
+  lastSeqNotBehind: lastSeqNotBehind,
 );
 
-/// Dart `_transitionAllowed` for recovery statuses. None = unknown status,
-/// Dart fallback keeps the original semantics.
-bool? gatewayRecoveryTransitionAllowed({
-  required String from,
-  required String to,
-}) => RustLib.instance.api
-    .crateApiGatewayBoundedGatewayRecoveryTransitionAllowed(from: from, to: to);
+/// Dart `_transitionAllowed` for recovery status codes. `1` = allowed,
+/// `0` = not, `-1` = unknown code, Dart fallback decides.
+int gatewayRecoveryTransitionAllowed({
+  required int fromCode,
+  required int toCode,
+}) =>
+    RustLib.instance.api.crateApiGatewayBoundedGatewayRecoveryTransitionAllowed(
+      fromCode: fromCode,
+      toCode: toCode,
+    );
 
-/// Dart `applyAck` decision plan. Codes: 0 keep, 1 fail client mismatch,
-/// 2 fail turn mismatch, 3 fail protocol, 4 ahead-reconcile, 5 fail invalid
-/// transition, 6 apply, 7 apply completed-without-material. None = fallback.
-int? gatewayRecoveryAckPlan({
+/// Dart `applyAck` decision plan. `status_code` is `-1` for no status.
+/// Codes: 0 keep, 1 fail client mismatch, 2 fail turn mismatch, 3 fail
+/// protocol, 4 ahead-reconcile, 5 fail invalid transition, 6 apply,
+/// 7 apply completed-without-material, `-1` decline.
+int gatewayRecoveryAckPlan({
   required bool hasFailure,
   required bool clientMatches,
   required bool turnMatches,
   required int ackLastSeq,
   required int lastSeq,
-  String? status,
-  required String ackStatus,
+  required int statusCode,
+  required int ackStatusCode,
   required bool hasTerminalResult,
 }) => RustLib.instance.api.crateApiGatewayBoundedGatewayRecoveryAckPlan(
   hasFailure: hasFailure,
@@ -224,8 +379,8 @@ int? gatewayRecoveryAckPlan({
   turnMatches: turnMatches,
   ackLastSeq: ackLastSeq,
   lastSeq: lastSeq,
-  status: status,
-  ackStatus: ackStatus,
+  statusCode: statusCode,
+  ackStatusCode: ackStatusCode,
   hasTerminalResult: hasTerminalResult,
 );
 
@@ -251,13 +406,14 @@ int gatewayRecoveryEventPlan({
   payloadNegative: payloadNegative,
 );
 
-/// Dart `rehydrate` combination validity. Status is the wire value or empty
-/// for null; unknown status returns None for Dart fallback.
-bool? gatewayRecoveryRehydrateOk({
+/// Dart `rehydrate` combination validity. `status_code` is `-1` for no
+/// status, else a recovery status code. `1` = valid, `0` = not,
+/// `-1` = unknown code, Dart fallback decides.
+int gatewayRecoveryRehydrateOk({
   required bool canonicalClientId,
   required bool validTurnId,
   required bool hasTurnId,
-  required String status,
+  required int statusCode,
   required int lastSeq,
   required int eventPayloadBytes,
   required bool terminalEventRecorded,
@@ -268,7 +424,7 @@ bool? gatewayRecoveryRehydrateOk({
   canonicalClientId: canonicalClientId,
   validTurnId: validTurnId,
   hasTurnId: hasTurnId,
-  status: status,
+  statusCode: statusCode,
   lastSeq: lastSeq,
   eventPayloadBytes: eventPayloadBytes,
   terminalEventRecorded: terminalEventRecorded,
@@ -277,10 +433,24 @@ bool? gatewayRecoveryRehydrateOk({
   ackUncertain: ackUncertain,
 );
 
-/// Dart `_terminalResultFromEvents`: fold ordered message events into the
-/// terminal assistant text. Returns JSON object, empty string for none,
-/// None for Dart fallback on unexpected shapes.
-String? gatewayTerminalResultPlan({required String eventsJson}) => RustLib
-    .instance
-    .api
-    .crateApiGatewayBoundedGatewayTerminalResultPlan(eventsJson: eventsJson);
+/// Dart `_terminalResultFromEvents` fold plan. Dart sends, per event in
+/// original order: seq, type code (0 message.start, 1 message.delta,
+/// 2 message.complete, 3 turn.status, `-1` anything else), whether the
+/// payload text is a string, and the index of the first event sharing
+/// its message id (id equality stays Dart). The plan is
+/// `[message_event_index, segment_event_index...]`: Dart concatenates
+/// those events' payload texts in order. Empty plan = no terminal
+/// result; `[-1]` = decline (unknown type, missing text where the Dart
+/// original would cast, ragged rows, or an impossible first-index), so
+/// Dart fallback keeps the original behavior including its throws.
+Int32List gatewayTerminalResultPlan({
+  required List<int> seqs,
+  required List<int> typeCodes,
+  required List<bool> textIsString,
+  required List<int> messageFirstIndex,
+}) => RustLib.instance.api.crateApiGatewayBoundedGatewayTerminalResultPlan(
+  seqs: seqs,
+  typeCodes: typeCodes,
+  textIsString: textIsString,
+  messageFirstIndex: messageFirstIndex,
+);

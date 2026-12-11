@@ -52622,13 +52622,15 @@ fn wire__crate__api__gateway_bounded__gateway_ambiguous_failure_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_message = <String>::sse_decode(&mut deserializer);
-            let api_reason = <Option<String>>::sse_decode(&mut deserializer);
+            let api_message_is_timeout = <bool>::sse_decode(&mut deserializer);
+            let api_reason_in_set = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(
-                    crate::api::gateway_bounded::gateway_ambiguous_failure(api_message, api_reason),
-                )?;
+                let output_ok =
+                    Ok::<_, ()>(crate::api::gateway_bounded::gateway_ambiguous_failure(
+                        api_message_is_timeout,
+                        api_reason_in_set,
+                    ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -52655,14 +52657,30 @@ fn wire__crate__api__gateway_bounded__gateway_attachment_receipt_plan_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_result_json = <String>::sse_decode(&mut deserializer);
-            let api_expected_byte_length = <i32>::sse_decode(&mut deserializer);
+            let api_attached_true = <bool>::sse_decode(&mut deserializer);
+            let api_has_forbidden_key = <bool>::sse_decode(&mut deserializer);
+            let api_attachment_id_is_string = <bool>::sse_decode(&mut deserializer);
+            let api_attachment_id_ok = <bool>::sse_decode(&mut deserializer);
+            let api_digest_is_string = <bool>::sse_decode(&mut deserializer);
+            let api_digest_ok = <bool>::sse_decode(&mut deserializer);
+            let api_byte_length_is_int = <bool>::sse_decode(&mut deserializer);
+            let api_byte_length_matches = <bool>::sse_decode(&mut deserializer);
+            let api_media_type_is_string = <bool>::sse_decode(&mut deserializer);
+            let api_media_type_ok = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(
                     crate::api::gateway_bounded::gateway_attachment_receipt_plan(
-                        api_result_json,
-                        api_expected_byte_length,
+                        api_attached_true,
+                        api_has_forbidden_key,
+                        api_attachment_id_is_string,
+                        api_attachment_id_ok,
+                        api_digest_is_string,
+                        api_digest_ok,
+                        api_byte_length_is_int,
+                        api_byte_length_matches,
+                        api_media_type_is_string,
+                        api_media_type_ok,
                     ),
                 )?;
                 std::result::Result::Ok(output_ok)
@@ -52740,12 +52758,19 @@ fn wire__crate__api__gateway_bounded__gateway_bounded_identity_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_value = <String>::sse_decode(&mut deserializer);
+            let api_nonempty = <bool>::sse_decode(&mut deserializer);
+            let api_len_le_256 = <bool>::sse_decode(&mut deserializer);
+            let api_trim_eq = <bool>::sse_decode(&mut deserializer);
+            let api_no_control = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(
-                    crate::api::gateway_bounded::gateway_bounded_identity(api_value),
-                )?;
+                let output_ok =
+                    Ok::<_, ()>(crate::api::gateway_bounded::gateway_bounded_identity(
+                        api_nonempty,
+                        api_len_le_256,
+                        api_trim_eq,
+                        api_no_control,
+                    ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -52772,13 +52797,15 @@ fn wire__crate__api__gateway_bounded__gateway_bounded_snapshot_ok_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_assistant_text = <Option<String>>::sse_decode(&mut deserializer);
+            let api_has_snapshot = <bool>::sse_decode(&mut deserializer);
+            let api_text_utf8_len = <i32>::sse_decode(&mut deserializer);
             let api_max_turn_bytes = <i32>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok =
                     Ok::<_, ()>(crate::api::gateway_bounded::gateway_bounded_snapshot_ok(
-                        api_assistant_text,
+                        api_has_snapshot,
+                        api_text_utf8_len,
                         api_max_turn_bytes,
                     ))?;
                 std::result::Result::Ok(output_ok)
@@ -52807,11 +52834,23 @@ fn wire__crate__api__gateway_bounded__gateway_canonical_persisted_uuid_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_value = <String>::sse_decode(&mut deserializer);
+            let api_len_is_36 = <bool>::sse_decode(&mut deserializer);
+            let api_hyphens_ok = <bool>::sse_decode(&mut deserializer);
+            let api_hex_ok = <bool>::sse_decode(&mut deserializer);
+            let api_version_1_to_8 = <bool>::sse_decode(&mut deserializer);
+            let api_variant_ok = <bool>::sse_decode(&mut deserializer);
+            let api_is_nil = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(
-                    crate::api::gateway_bounded::gateway_canonical_persisted_uuid(api_value),
+                    crate::api::gateway_bounded::gateway_canonical_persisted_uuid(
+                        api_len_is_36,
+                        api_hyphens_ok,
+                        api_hex_ok,
+                        api_version_1_to_8,
+                        api_variant_ok,
+                        api_is_nil,
+                    ),
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -52839,12 +52878,21 @@ fn wire__crate__api__gateway_bounded__gateway_canonical_v4_uuid_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_value = <String>::sse_decode(&mut deserializer);
+            let api_len_is_36 = <bool>::sse_decode(&mut deserializer);
+            let api_hyphens_ok = <bool>::sse_decode(&mut deserializer);
+            let api_hex_ok = <bool>::sse_decode(&mut deserializer);
+            let api_version_is_4 = <bool>::sse_decode(&mut deserializer);
+            let api_variant_ok = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(
-                    crate::api::gateway_bounded::gateway_canonical_v4_uuid(api_value),
-                )?;
+                let output_ok =
+                    Ok::<_, ()>(crate::api::gateway_bounded::gateway_canonical_v4_uuid(
+                        api_len_is_36,
+                        api_hyphens_ok,
+                        api_hex_ok,
+                        api_version_is_4,
+                        api_variant_ok,
+                    ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -52908,16 +52956,16 @@ fn wire__crate__api__gateway_bounded__gateway_client_turn_lookup_plan_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_active_json = <String>::sse_decode(&mut deserializer);
-            let api_tombstones_json = <String>::sse_decode(&mut deserializer);
-            let api_raw_turn_id_json = <String>::sse_decode(&mut deserializer);
+            let api_raw_is_string = <bool>::sse_decode(&mut deserializer);
+            let api_has_active = <bool>::sse_decode(&mut deserializer);
+            let api_tombstone_match_index = <i32>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(
                     crate::api::gateway_bounded::gateway_client_turn_lookup_plan(
-                        api_active_json,
-                        api_tombstones_json,
-                        api_raw_turn_id_json,
+                        api_raw_is_string,
+                        api_has_active,
+                        api_tombstone_match_index,
                     ),
                 )?;
                 std::result::Result::Ok(output_ok)
@@ -52980,18 +53028,24 @@ fn wire__crate__api__gateway_bounded__gateway_interrupt_result_ok_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_result_json = <String>::sse_decode(&mut deserializer);
-            let api_client_turn_id = <String>::sse_decode(&mut deserializer);
-            let api_turn_id = <Option<String>>::sse_decode(&mut deserializer);
-            let api_last_seq = <i32>::sse_decode(&mut deserializer);
+            let api_automatic_resubmit_false = <bool>::sse_decode(&mut deserializer);
+            let api_client_matches = <bool>::sse_decode(&mut deserializer);
+            let api_has_turn_id = <bool>::sse_decode(&mut deserializer);
+            let api_turn_matches = <bool>::sse_decode(&mut deserializer);
+            let api_status_known = <bool>::sse_decode(&mut deserializer);
+            let api_last_seq_is_int = <bool>::sse_decode(&mut deserializer);
+            let api_last_seq_not_behind = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok =
                     Ok::<_, ()>(crate::api::gateway_bounded::gateway_interrupt_result_ok(
-                        api_result_json,
-                        api_client_turn_id,
-                        api_turn_id,
-                        api_last_seq,
+                        api_automatic_resubmit_false,
+                        api_client_matches,
+                        api_has_turn_id,
+                        api_turn_matches,
+                        api_status_known,
+                        api_last_seq_is_int,
+                        api_last_seq_not_behind,
                     ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -53019,12 +53073,15 @@ fn wire__crate__api__gateway_bounded__gateway_lower_hex_digest_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_value = <String>::sse_decode(&mut deserializer);
+            let api_len_is_64 = <bool>::sse_decode(&mut deserializer);
+            let api_all_lower_hex = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(
-                    crate::api::gateway_bounded::gateway_lower_hex_digest(api_value),
-                )?;
+                let output_ok =
+                    Ok::<_, ()>(crate::api::gateway_bounded::gateway_lower_hex_digest(
+                        api_len_is_64,
+                        api_all_lower_hex,
+                    ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -53124,14 +53181,32 @@ fn wire__crate__api__gateway_bounded__gateway_ready_failure_allows_legacy_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_failure = <String>::sse_decode(&mut deserializer);
-            let api_frame_json = <String>::sse_decode(&mut deserializer);
+            let api_failure_code = <i32>::sse_decode(&mut deserializer);
+            let api_params_ready = <bool>::sse_decode(&mut deserializer);
+            let api_payload_is_map = <bool>::sse_decode(&mut deserializer);
+            let api_has_protocol = <bool>::sse_decode(&mut deserializer);
+            let api_protocol_is_map = <bool>::sse_decode(&mut deserializer);
+            let api_protocol_name_is_string = <bool>::sse_decode(&mut deserializer);
+            let api_protocol_major_is_int = <bool>::sse_decode(&mut deserializer);
+            let api_has_capabilities = <bool>::sse_decode(&mut deserializer);
+            let api_capabilities_is_map = <bool>::sse_decode(&mut deserializer);
+            let api_capabilities_has_turn_recovery = <bool>::sse_decode(&mut deserializer);
+            let api_turn_recovery_is_map = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(
                     crate::api::gateway_bounded::gateway_ready_failure_allows_legacy(
-                        api_failure,
-                        api_frame_json,
+                        api_failure_code,
+                        api_params_ready,
+                        api_payload_is_map,
+                        api_has_protocol,
+                        api_protocol_is_map,
+                        api_protocol_name_is_string,
+                        api_protocol_major_is_int,
+                        api_has_capabilities,
+                        api_capabilities_is_map,
+                        api_capabilities_has_turn_recovery,
+                        api_turn_recovery_is_map,
                     ),
                 )?;
                 std::result::Result::Ok(output_ok)
@@ -53160,14 +53235,22 @@ fn wire__crate__api__gateway_bounded__gateway_ready_lacks_recovery_cleanly_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_failure = <String>::sse_decode(&mut deserializer);
-            let api_frame_json = <String>::sse_decode(&mut deserializer);
+            let api_failure_code = <i32>::sse_decode(&mut deserializer);
+            let api_params_ready = <bool>::sse_decode(&mut deserializer);
+            let api_payload_is_map = <bool>::sse_decode(&mut deserializer);
+            let api_has_protocol = <bool>::sse_decode(&mut deserializer);
+            let api_capabilities_is_map = <bool>::sse_decode(&mut deserializer);
+            let api_capabilities_has_turn_recovery = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(
                     crate::api::gateway_bounded::gateway_ready_lacks_recovery_cleanly(
-                        api_failure,
-                        api_frame_json,
+                        api_failure_code,
+                        api_params_ready,
+                        api_payload_is_map,
+                        api_has_protocol,
+                        api_capabilities_is_map,
+                        api_capabilities_has_turn_recovery,
                     ),
                 )?;
                 std::result::Result::Ok(output_ok)
@@ -53201,8 +53284,8 @@ fn wire__crate__api__gateway_bounded__gateway_recovery_ack_plan_impl(
             let api_turn_matches = <bool>::sse_decode(&mut deserializer);
             let api_ack_last_seq = <i32>::sse_decode(&mut deserializer);
             let api_last_seq = <i32>::sse_decode(&mut deserializer);
-            let api_status = <Option<String>>::sse_decode(&mut deserializer);
-            let api_ack_status = <String>::sse_decode(&mut deserializer);
+            let api_status_code = <i32>::sse_decode(&mut deserializer);
+            let api_ack_status_code = <i32>::sse_decode(&mut deserializer);
             let api_has_terminal_result = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
@@ -53213,8 +53296,8 @@ fn wire__crate__api__gateway_bounded__gateway_recovery_ack_plan_impl(
                         api_turn_matches,
                         api_ack_last_seq,
                         api_last_seq,
-                        api_status,
-                        api_ack_status,
+                        api_status_code,
+                        api_ack_status_code,
                         api_has_terminal_result,
                     ))?;
                 std::result::Result::Ok(output_ok)
@@ -53291,7 +53374,7 @@ fn wire__crate__api__gateway_bounded__gateway_recovery_rehydrate_ok_impl(
             let api_canonical_client_id = <bool>::sse_decode(&mut deserializer);
             let api_valid_turn_id = <bool>::sse_decode(&mut deserializer);
             let api_has_turn_id = <bool>::sse_decode(&mut deserializer);
-            let api_status = <String>::sse_decode(&mut deserializer);
+            let api_status_code = <i32>::sse_decode(&mut deserializer);
             let api_last_seq = <i32>::sse_decode(&mut deserializer);
             let api_event_payload_bytes = <i32>::sse_decode(&mut deserializer);
             let api_terminal_event_recorded = <bool>::sse_decode(&mut deserializer);
@@ -53305,7 +53388,7 @@ fn wire__crate__api__gateway_bounded__gateway_recovery_rehydrate_ok_impl(
                         api_canonical_client_id,
                         api_valid_turn_id,
                         api_has_turn_id,
-                        api_status,
+                        api_status_code,
                         api_last_seq,
                         api_event_payload_bytes,
                         api_terminal_event_recorded,
@@ -53339,13 +53422,14 @@ fn wire__crate__api__gateway_bounded__gateway_recovery_transition_allowed_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_from = <String>::sse_decode(&mut deserializer);
-            let api_to = <String>::sse_decode(&mut deserializer);
+            let api_from_code = <i32>::sse_decode(&mut deserializer);
+            let api_to_code = <i32>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(
                     crate::api::gateway_bounded::gateway_recovery_transition_allowed(
-                        api_from, api_to,
+                        api_from_code,
+                        api_to_code,
                     ),
                 )?;
                 std::result::Result::Ok(output_ok)
@@ -53450,12 +53534,19 @@ fn wire__crate__api__gateway_bounded__gateway_terminal_result_plan_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_events_json = <String>::sse_decode(&mut deserializer);
+            let api_seqs = <Vec<i32>>::sse_decode(&mut deserializer);
+            let api_type_codes = <Vec<i32>>::sse_decode(&mut deserializer);
+            let api_text_is_string = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_message_first_index = <Vec<i32>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(
-                    crate::api::gateway_bounded::gateway_terminal_result_plan(api_events_json),
-                )?;
+                let output_ok =
+                    Ok::<_, ()>(crate::api::gateway_bounded::gateway_terminal_result_plan(
+                        api_seqs,
+                        api_type_codes,
+                        api_text_is_string,
+                        api_message_first_index,
+                    ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -53482,13 +53573,13 @@ fn wire__crate__api__gateway_bounded__gateway_tombstone_evict_plan_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_keys_json = <String>::sse_decode(&mut deserializer);
+            let api_count = <i32>::sse_decode(&mut deserializer);
             let api_max_tombstones = <i32>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok =
                     Ok::<_, ()>(crate::api::gateway_bounded::gateway_tombstone_evict_plan(
-                        api_keys_json,
+                        api_count,
                         api_max_tombstones,
                     ))?;
                 std::result::Result::Ok(output_ok)
@@ -55220,12 +55311,19 @@ fn wire__crate__api__gateway_bounded__gateway_valid_media_type_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_value = <String>::sse_decode(&mut deserializer);
+            let api_nonempty = <bool>::sse_decode(&mut deserializer);
+            let api_len_le_256 = <bool>::sse_decode(&mut deserializer);
+            let api_trim_eq = <bool>::sse_decode(&mut deserializer);
+            let api_shape_ok = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(
-                    crate::api::gateway_bounded::gateway_valid_media_type(api_value),
-                )?;
+                let output_ok =
+                    Ok::<_, ()>(crate::api::gateway_bounded::gateway_valid_media_type(
+                        api_nonempty,
+                        api_len_le_256,
+                        api_trim_eq,
+                        api_shape_ok,
+                    ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -55252,11 +55350,39 @@ fn wire__crate__api__gateway_bounded__gateway_validated_attachments_plan_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_input_json = <String>::sse_decode(&mut deserializer);
+            let api_supported = <bool>::sse_decode(&mut deserializer);
+            let api_has_max_attachments = <bool>::sse_decode(&mut deserializer);
+            let api_max_attachments = <i32>::sse_decode(&mut deserializer);
+            let api_has_max_image_bytes = <bool>::sse_decode(&mut deserializer);
+            let api_max_image_bytes = <i32>::sse_decode(&mut deserializer);
+            let api_has_max_file_bytes = <bool>::sse_decode(&mut deserializer);
+            let api_max_file_bytes = <i32>::sse_decode(&mut deserializer);
+            let api_has_max_registry_bytes = <bool>::sse_decode(&mut deserializer);
+            let api_max_registry_bytes = <i32>::sse_decode(&mut deserializer);
+            let api_row_is_image = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_row_byte_length = <Vec<i32>>::sse_decode(&mut deserializer);
+            let api_row_staged_identical = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_row_generation_matches = <Vec<bool>>::sse_decode(&mut deserializer);
+            let api_row_duplicate = <Vec<bool>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(
-                    crate::api::gateway_bounded::gateway_validated_attachments_plan(api_input_json),
+                    crate::api::gateway_bounded::gateway_validated_attachments_plan(
+                        api_supported,
+                        api_has_max_attachments,
+                        api_max_attachments,
+                        api_has_max_image_bytes,
+                        api_max_image_bytes,
+                        api_has_max_file_bytes,
+                        api_max_file_bytes,
+                        api_has_max_registry_bytes,
+                        api_max_registry_bytes,
+                        api_row_is_image,
+                        api_row_byte_length,
+                        api_row_staged_identical,
+                        api_row_generation_matches,
+                        api_row_duplicate,
+                    ),
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
