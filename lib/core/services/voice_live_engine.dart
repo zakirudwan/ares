@@ -8,6 +8,36 @@ import '../utils/speech_text.dart';
 import '../utils/voice_stop_word.dart';
 import 'connection_mutation_barrier.dart';
 import 'gpt_live_conversation.dart';
+import '../../src/rust/api/voice_live_engine.dart' as rust_vle;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _vleNativeFailed = false;
+void _vleNoteFailure(Object error) {
+  if (_vleNativeFailed) return;
+  _vleNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _vleNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _vleNativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _vlePlan(Object Function() call, int Function() fallback, int max) {
+  if (_vleNativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _vleNoteFailure(e);
+    return fallback();
+  }
+}
 
 /// Live conversation state, surfaced by the composer UI.
 enum VoiceLiveState { idle, listening, thinking, speaking }
@@ -80,9 +110,26 @@ class VoiceLiveEngine extends ChangeNotifier {
   LiveConversation get conversation => _conversation;
 
   GptLiveStatus? get status => _status;
-  bool get isLive => _status?.isLive == true;
-  bool get available => _status?.available == true;
-  bool get startable => isLive && available;
+
+  int get _statusMask {
+    final status = _status;
+    return _vlePlan(
+      () => rust_vle.vleStatusMask(
+        hasStatus: status != null,
+        isLive: status != null && status.isLive,
+        available: status != null && status.available,
+      ),
+      () =>
+          (_status?.isLive == true ? 1 : 0) |
+          (_status?.available == true ? 2 : 0) |
+          (_status?.isLive == true && _status?.available == true ? 4 : 0),
+      7,
+    );
+  }
+
+  bool get isLive => _statusMask & 1 != 0;
+  bool get available => _statusMask & 2 != 0;
+  bool get startable => _statusMask & 4 != 0;
   VoiceLiveState get state => _state;
   bool get active => _conversation.active;
   bool get muted => _muted;
@@ -93,14 +140,42 @@ class VoiceLiveEngine extends ChangeNotifier {
   /// capture stays paused until this is false.
   bool get holdsMicrophone {
     final Object conversation = _conversation;
-    return conversation is LiveMicrophoneOwner
+    final isOwner = conversation is LiveMicrophoneOwner;
+    final ownerHolds = conversation is LiveMicrophoneOwner
         ? conversation.holdsMicrophone
-        : _conversation.active;
+        : false;
+    final active = !isOwner && _conversation.active;
+    return _vlePlan(
+          () => rust_vle.vleHoldsMic(
+            isOwner: isOwner,
+            ownerHolds: ownerHolds,
+            active: active,
+          ),
+          () => conversation is LiveMicrophoneOwner
+              ? (conversation.holdsMicrophone ? 1 : 0)
+              : (_conversation.active ? 1 : 0),
+          1,
+        ) ==
+        1;
   }
 
   /// Something to tear down: a session that is live, starting, or closing.
-  bool get engaged =>
-      _conversation.active || holdsMicrophone || _startFlight != null;
+  bool get engaged {
+    final active = _conversation.active;
+    final holds = !active && holdsMicrophone;
+    return _vlePlan(
+          () => rust_vle.vleEngaged(
+            active: active,
+            holds: holds,
+            hasFlight: !active && !holds && _startFlight != null,
+          ),
+          () => _conversation.active || holdsMicrophone || _startFlight != null
+              ? 1
+              : 0,
+          1,
+        ) ==
+        1;
+  }
 
   String? get delegationId => _delegationId;
   int get startEpoch => _startEpoch;
@@ -112,11 +187,23 @@ class VoiceLiveEngine extends ChangeNotifier {
   /// The host's reason the live engine cannot start, if any.
   String? get reason {
     final status = _status;
-    if (status == null) return null;
-    if (!status.available && status.reason != null) return status.reason;
-    if (status.available && !status.isLive) {
-      return serviceStrings.voice_live_not_enabled;
-    }
+    final available = status != null && status.available;
+    final plan = _vlePlan(
+      () => rust_vle.vleReasonPlan(
+        hasStatus: status != null,
+        available: available,
+        hasReason: status != null && !available && status.reason != null,
+        isLive: available && status.isLive,
+      ),
+      () => status == null
+          ? 0
+          : (!status.available && status.reason != null
+                ? 1
+                : (status.available && !status.isLive ? 2 : 0)),
+      2,
+    );
+    if (plan == 1) return status!.reason;
+    if (plan == 2) return serviceStrings.voice_live_not_enabled;
     return null;
   }
 
@@ -142,7 +229,17 @@ class VoiceLiveEngine extends ChangeNotifier {
   /// The voice produced output: speaking now, and listening (or thinking)
   /// again once it goes quiet.
   void _markSpeaking() {
-    if (_state != VoiceLiveState.speaking) {
+    final stateSpeaking = _state == VoiceLiveState.speaking;
+    if (_vlePlan(
+          () => rust_vle.vleMarkQuiet(
+            phase: 0,
+            stateSpeaking: stateSpeaking,
+            audioTrue: false,
+          ),
+          () => _state != VoiceLiveState.speaking ? 1 : 0,
+          1,
+        ) ==
+        1) {
       _state = VoiceLiveState.speaking;
       notifyListeners();
     }
@@ -150,7 +247,18 @@ class VoiceLiveEngine extends ChangeNotifier {
     _speechQuietTimer = Timer(speechQuietDuration, () {
       _speechQuietTimer = null;
       // The remote track says it is still playing: it ends it.
-      if (_audioSpeaking == true) return;
+      if (_vlePlan(
+            () => rust_vle.vleMarkQuiet(
+              phase: 1,
+              stateSpeaking: false,
+              audioTrue: _audioSpeaking == true,
+            ),
+            () => _audioSpeaking == true ? 1 : 0,
+            1,
+          ) ==
+          1) {
+        return;
+      }
       _leaveSpeaking();
     });
   }
@@ -158,27 +266,53 @@ class VoiceLiveEngine extends ChangeNotifier {
   /// Back to what the session is doing once the voice stopped: thinking
   /// while a delegation is in Hermes, listening otherwise.
   void _leaveSpeaking() {
-    if (_disposing || _stopped || !_conversation.active) return;
-    if (_state != VoiceLiveState.speaking) return;
-    _state = _delegationId != null
-        ? VoiceLiveState.thinking
-        : VoiceLiveState.listening;
+    final active = !_disposing && !_stopped && _conversation.active;
+    final stateSpeaking = active && _state == VoiceLiveState.speaking;
+    final plan = _vlePlan(
+      () => rust_vle.vleLeaveSpeaking(
+        disposing: _disposing,
+        stopped: !_disposing && _stopped,
+        active: active,
+        stateSpeaking: stateSpeaking,
+        hasDelegation: stateSpeaking && _delegationId != null,
+      ),
+      () =>
+          _disposing ||
+              _stopped ||
+              !_conversation.active ||
+              _state != VoiceLiveState.speaking
+          ? 0
+          : (_delegationId != null ? 1 : 2),
+      2,
+    );
+    if (plan == 0) return;
+    _state = plan == 1 ? VoiceLiveState.thinking : VoiceLiveState.listening;
     notifyListeners();
   }
 
   void _handleSpeakingChange(bool speaking) {
-    if (_disposing || _stopped || !_conversation.active) return;
+    final active = !_disposing && !_stopped && _conversation.active;
+    final plan = _vlePlan(
+      () => rust_vle.vleSpeakingChange(
+        disposing: _disposing,
+        stopped: !_disposing && _stopped,
+        active: active,
+        speaking: speaking,
+        stateSpeaking: active && speaking && _state == VoiceLiveState.speaking,
+      ),
+      () => _disposing || _stopped || !_conversation.active
+          ? 0
+          : (speaking ? (_state != VoiceLiveState.speaking ? 1 : 2) : 3),
+      3,
+    );
+    if (plan == 0) return;
     _audioSpeaking = speaking;
-    if (speaking) {
-      _speechQuietTimer?.cancel();
-      _speechQuietTimer = null;
-      if (_state != VoiceLiveState.speaking) {
-        _state = VoiceLiveState.speaking;
-        notifyListeners();
-      }
-    } else {
-      _speechQuietTimer?.cancel();
-      _speechQuietTimer = null;
+    _speechQuietTimer?.cancel();
+    _speechQuietTimer = null;
+    if (plan == 1) {
+      _state = VoiceLiveState.speaking;
+      notifyListeners();
+    } else if (plan == 3) {
       _leaveSpeaking();
     }
   }
@@ -191,16 +325,36 @@ class VoiceLiveEngine extends ChangeNotifier {
 
   void _onAccountBarrier() {
     final id = connectionId;
-    if (_disposing || id == null) return;
-    if (!ConnectionMutationBarrier.isCurrent(id, _accountEpoch)) {
+    final hasId = !_disposing && id != null;
+    final isCurrent =
+        hasId && ConnectionMutationBarrier.isCurrent(id, _accountEpoch);
+    if (hasId && !isCurrent) {
+      // Epoch recaptured before the engaged check, as the original does;
+      // the plan below is validated before stopNow.
       _accountEpoch = ConnectionMutationBarrier.capture(id);
+    }
+    final engagedOrNonidle =
+        hasId &&
+        !isCurrent &&
+        (_conversation.active ||
+            holdsMicrophone ||
+            _state != VoiceLiveState.idle);
+    if (_vlePlan(
+          () => rust_vle.vleBarrierPlan(
+            disposing: _disposing,
+            hasId: hasId,
+            isCurrent: isCurrent,
+            engagedOrNonidle: engagedOrNonidle,
+          ),
+          () => _disposing || id == null || isCurrent
+              ? 0
+              : (engagedOrNonidle ? 2 : 1),
+          2,
+        ) ==
+        2) {
       // Sign-out or a connection edit: the session belongs to the account
       // that just changed. Close the peer and stop the tracks at once.
-      if (_conversation.active ||
-          holdsMicrophone ||
-          _state != VoiceLiveState.idle) {
-        unawaited(stopNow('signed_out'));
-      }
+      unawaited(stopNow('signed_out'));
     }
   }
 
@@ -214,7 +368,12 @@ class VoiceLiveEngine extends ChangeNotifier {
 
   Future<GptLiveStatus?> _refreshOnce() async {
     final status = parseGptLiveStatus(await transport.status());
-    if (!_disposing) {
+    if (_vlePlan(
+          () => rust_vle.vleRefreshPost(disposing: _disposing),
+          () => _disposing ? 0 : 1,
+          1,
+        ) ==
+        1) {
       _status = status;
       notifyListeners();
     }
@@ -243,11 +402,22 @@ class VoiceLiveEngine extends ChangeNotifier {
     List<Map<String, dynamic>>? history,
     GptLiveStatus? status,
   }) {
-    if (isParkedAutomotive || _disposing) return Future<bool>.value(false);
+    final parked = isParkedAutomotive;
+    final disposing = !parked && _disposing;
     // One start at a time: a second tap on Start joins the one in flight
     // instead of cancelling it (or opening a second peer and microphone).
-    final flight = _startFlight;
-    if (flight != null) return flight;
+    final flight = !parked && !disposing ? _startFlight : null;
+    final gate = _vlePlan(
+      () => rust_vle.vleStartGate(
+        parked: parked,
+        disposing: disposing,
+        hasFlight: flight != null,
+      ),
+      () => parked || _disposing ? 0 : (flight != null ? 1 : 2),
+      2,
+    );
+    if (gate == 0) return Future<bool>.value(false);
+    if (gate == 1) return flight!;
     late final Future<bool> run;
     run = _start(history: history, status: status).whenComplete(() {
       if (identical(_startFlight, run)) _startFlight = null;
@@ -266,12 +436,27 @@ class VoiceLiveEngine extends ChangeNotifier {
     } else {
       await refresh();
     }
-    if (_disposing || epoch != _startEpoch) return false;
-    if (!startable) {
+    final disposing = _disposing;
+    final epochEq = !disposing && epoch == _startEpoch;
+    final startableFlag = epochEq && startable;
+    final postRefresh = _vlePlan(
+      () => rust_vle.vleStartPostRefresh(
+        disposing: disposing,
+        epochEq: epochEq,
+        startable: startableFlag,
+        active: startableFlag && _conversation.active,
+      ),
+      () => _disposing || epoch != _startEpoch
+          ? 0
+          : (!startable ? 1 : (_conversation.active ? 2 : 3)),
+      3,
+    );
+    if (postRefresh == 0) return false;
+    if (postRefresh == 1) {
       onError?.call(reason ?? serviceStrings.voice_live_not_available);
       return false;
     }
-    if (_conversation.active) return false;
+    if (postRefresh == 2) return false;
     _stopped = false;
     _clearUtteranceTimer();
     // The conversation dials with the status just read, not a second read.
@@ -281,14 +466,28 @@ class VoiceLiveEngine extends ChangeNotifier {
       conversation.primeStatus(current);
     }
     final started = await _conversation.start(history: history);
-    if (_disposing || _stopped || epoch != _startEpoch) {
+    final dialDisposing = _disposing;
+    final dialStopped = !dialDisposing && _stopped;
+    final postDial = _vlePlan(
+      () => rust_vle.vleStartPostDial(
+        disposing: dialDisposing,
+        stopped: dialStopped,
+        epochEq: !dialDisposing && !dialStopped && epoch == _startEpoch,
+        started: started,
+      ),
+      () => _disposing || _stopped || epoch != _startEpoch
+          ? (started ? 1 : 0)
+          : (started ? 2 : 3),
+      3,
+    );
+    if (postDial <= 1) {
       // Torn down while starting. The conversation cancels its own start;
       // only a session that still came up is closed here, so a newer start
       // already in flight is left alone.
-      if (started) await _conversation.forceClose('cancelled');
+      if (postDial == 1) await _conversation.forceClose('cancelled');
       return false;
     }
-    if (started) {
+    if (postDial == 2) {
       _resetSpeaking();
       _state = VoiceLiveState.listening;
       _muted = false;
@@ -332,7 +531,14 @@ class VoiceLiveEngine extends ChangeNotifier {
     } catch (_) {
       await _conversation.forceClose('stopped');
     }
-    if (_disposing) return;
+    if (_vlePlan(
+          () => rust_vle.vleStopPost(mode: 0, disposing: _disposing),
+          () => _disposing ? 0 : 1,
+          1,
+        ) ==
+        0) {
+      return;
+    }
     _state = VoiceLiveState.idle;
     _muted = false;
     notifyListeners();
@@ -348,7 +554,14 @@ class VoiceLiveEngine extends ChangeNotifier {
     try {
       await _conversation.forceClose(reason);
     } catch (_) {}
-    if (_disposing) return;
+    if (_vlePlan(
+          () => rust_vle.vleStopPost(mode: 1, disposing: _disposing),
+          () => _disposing ? 0 : 1,
+          1,
+        ) ==
+        0) {
+      return;
+    }
     notifyListeners();
   }
 
@@ -380,10 +593,26 @@ class VoiceLiveEngine extends ChangeNotifier {
   /// [flush]. The caller passes the whole pending reply each call; the engine
   /// tracks which of it has already been sent.
   void speak(String text, {String? delegationId, bool flush = false}) {
-    if (_disposing || _stopped || !_conversation.active) return;
-    final clean = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (clean.isEmpty) return;
-    if (_spokenRaw.isNotEmpty && !clean.startsWith(_spokenRaw)) {
+    final active = !_disposing && !_stopped && _conversation.active;
+    final clean = active ? text.replaceAll(RegExp(r'\s+'), ' ').trim() : '';
+    final cleanEmpty = active && clean.isEmpty;
+    final rawNonempty = active && !cleanEmpty && _spokenRaw.isNotEmpty;
+    final pre = _vlePlan(
+      () => rust_vle.vleSpeakPre(
+        disposing: _disposing,
+        stopped: !_disposing && _stopped,
+        active: active,
+        cleanEmpty: cleanEmpty,
+        rawNonempty: rawNonempty,
+        startsWithRaw: rawNonempty && clean.startsWith(_spokenRaw),
+      ),
+      () => _disposing || _stopped || !_conversation.active || clean.isEmpty
+          ? 0
+          : (_spokenRaw.isNotEmpty && !clean.startsWith(_spokenRaw) ? 2 : 1),
+      2,
+    );
+    if (pre == 0) return;
+    if (pre == 2) {
       // The reply changed under us (new turn, re-read). Start over.
       _spokenRaw = '';
       _spokenText = '';
@@ -395,25 +624,40 @@ class VoiceLiveEngine extends ChangeNotifier {
     final sanitized = _speechSanitizer.sanitize(clean);
     if (sanitized.isEmpty) return;
     _spokenText = sanitized;
-    if (flush) {
-      if (sanitized.length > _spokenCursor) {
-        _conversation.speak(
-          sanitized.substring(_spokenCursor),
-          delegationId: delegationId ?? _delegationId,
-        );
-        _spokenCursor = sanitized.length;
-      }
-    } else if (sanitized.length >= 2) {
+    final cursor = _spokenCursor;
+    final boundary = !flush && sanitized.length >= 2
+        ? _lastSentenceBoundary(sanitized)
+        : -1;
+    final send = _vlePlan(
+      () => rust_vle.vleSpeakSend(
+        flush: flush,
+        sanitizedLen: sanitized.length,
+        cursor: cursor,
+        boundary: boundary,
+      ),
+      () => flush
+          ? (sanitized.length > cursor ? 1 : 0)
+          : (sanitized.length < 2
+                ? 0
+                : ((boundary > cursor ? boundary + 1 : cursor) > cursor
+                      ? 2
+                      : 0)),
+      2,
+    );
+    if (send == 1) {
+      _conversation.speak(
+        sanitized.substring(cursor),
+        delegationId: delegationId ?? _delegationId,
+      );
+      _spokenCursor = sanitized.length;
+    } else if (send == 2) {
       // Append only completed sentences while streaming; the tail lands on settle.
-      final boundary = _lastSentenceBoundary(sanitized);
-      final cut = boundary > _spokenCursor ? boundary + 1 : _spokenCursor;
-      if (cut > _spokenCursor) {
-        _conversation.speak(
-          sanitized.substring(_spokenCursor, cut),
-          delegationId: delegationId ?? _delegationId,
-        );
-        _spokenCursor = cut;
-      }
+      final cut = boundary > cursor ? boundary + 1 : cursor;
+      _conversation.speak(
+        sanitized.substring(cursor, cut),
+        delegationId: delegationId ?? _delegationId,
+      );
+      _spokenCursor = cut;
     }
     // The voice is about to say it; the quiet timer (or the remote track's
     // level) brings the pill back when it is done.
@@ -427,18 +671,56 @@ class VoiceLiveEngine extends ChangeNotifier {
 
   /// Surface tool progress to the voice model.
   void think(String text, {String? delegationId}) {
-    if (_disposing || _stopped || !_conversation.active) return;
-    final clean = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (clean.isEmpty || clean == _lastToolLabel) return;
+    final active = !_disposing && !_stopped && _conversation.active;
+    final clean = active ? text.replaceAll(RegExp(r'\s+'), ' ').trim() : '';
+    final cleanEmpty = active && clean.isEmpty;
+    if (_vlePlan(
+          () => rust_vle.vleFeedGate(
+            mode: 0,
+            disposing: _disposing,
+            stopped: !_disposing && _stopped,
+            active: active,
+            cleanEmpty: cleanEmpty,
+            eqLast: active && !cleanEmpty && clean == _lastToolLabel,
+          ),
+          () =>
+              _disposing ||
+                  _stopped ||
+                  !_conversation.active ||
+                  clean.isEmpty ||
+                  clean == _lastToolLabel
+              ? 0
+              : 1,
+          1,
+        ) ==
+        0) {
+      return;
+    }
     _lastToolLabel = clean;
     _conversation.think(clean, delegationId: delegationId ?? _delegationId);
   }
 
   /// Instruction to the model (e.g. "finish and respond now").
   void instruct(String text) {
-    if (_disposing || _stopped || !_conversation.active) return;
-    final clean = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (clean.isEmpty) return;
+    final active = !_disposing && !_stopped && _conversation.active;
+    final clean = active ? text.replaceAll(RegExp(r'\s+'), ' ').trim() : '';
+    if (_vlePlan(
+          () => rust_vle.vleFeedGate(
+            mode: 1,
+            disposing: _disposing,
+            stopped: !_disposing && _stopped,
+            active: active,
+            cleanEmpty: active && clean.isEmpty,
+            eqLast: false,
+          ),
+          () => _disposing || _stopped || !_conversation.active || clean.isEmpty
+              ? 0
+              : 1,
+          1,
+        ) ==
+        0) {
+      return;
+    }
     _conversation.instruct(clean);
   }
 
@@ -446,13 +728,45 @@ class VoiceLiveEngine extends ChangeNotifier {
   /// listening, unless the remote track says the voice is still playing it
   /// (Desktop's refreshStatus); the end of that audio brings it back.
   void settle() {
-    if (_disposing || _stopped) return;
+    final disposing = _disposing;
+    final stopped = !disposing && _stopped;
+    if (disposing || stopped) {
+      _vlePlan(
+        () => rust_vle.vleSettlePlan(
+          disposing: disposing,
+          stopped: stopped,
+          audioTrue: false,
+          stateSpeaking: false,
+          stateThinking: false,
+        ),
+        () => 0,
+        3,
+      );
+      return;
+    }
+    // Flush first, then branch on the post-flush audio/state, exactly
+    // as the original; the plan is validated before the branch effects.
     flushSpoken();
-    if (_audioSpeaking == true && _state == VoiceLiveState.speaking) {
+    final plan = _vlePlan(
+      () => rust_vle.vleSettlePlan(
+        disposing: disposing,
+        stopped: stopped,
+        audioTrue: _audioSpeaking == true,
+        stateSpeaking: _state == VoiceLiveState.speaking,
+        stateThinking: _state == VoiceLiveState.thinking,
+      ),
+      () => _audioSpeaking == true && _state == VoiceLiveState.speaking
+          ? 1
+          : (_state == VoiceLiveState.thinking ||
+                    _state == VoiceLiveState.speaking
+                ? 2
+                : 3),
+      3,
+    );
+    if (plan == 1) {
       _speechQuietTimer?.cancel();
       _speechQuietTimer = null;
-    } else if (_state == VoiceLiveState.thinking ||
-        _state == VoiceLiveState.speaking) {
+    } else if (plan == 2) {
       _speechQuietTimer?.cancel();
       _speechQuietTimer = null;
       _state = VoiceLiveState.listening;
@@ -468,12 +782,29 @@ class VoiceLiveEngine extends ChangeNotifier {
   // --- internal event wiring ---
 
   void _handleTranscript(LiveFragment fragment) {
-    if (_disposing || _stopped || !_conversation.active) return;
-    if (fragment.speaker == 'assistant') {
-      if (fragment.text.trim().isNotEmpty) _markSpeaking();
+    final active = !_disposing && !_stopped && _conversation.active;
+    final speakerAssistant = active && fragment.speaker == 'assistant';
+    final plan = _vlePlan(
+      () => rust_vle.vleTranscriptPlan(
+        disposing: _disposing,
+        stopped: !_disposing && _stopped,
+        active: active,
+        speakerAssistant: speakerAssistant,
+        textNonempty: speakerAssistant && fragment.text.trim().isNotEmpty,
+        speakerUser: active && !speakerAssistant && fragment.speaker == 'user',
+      ),
+      () => _disposing || _stopped || !_conversation.active
+          ? 0
+          : (fragment.speaker == 'assistant'
+                ? (fragment.text.trim().isNotEmpty ? 1 : 2)
+                : (fragment.speaker != 'user' ? 0 : 3)),
+      3,
+    );
+    if (plan == 1) {
+      _markSpeaking();
       return;
     }
-    if (fragment.speaker != 'user') return;
+    if (plan != 3) return;
     _pendingUserUtterance += fragment.text;
     _utteranceSettleTimer?.cancel();
     final epoch = _startEpoch;
@@ -481,13 +812,26 @@ class VoiceLiveEngine extends ChangeNotifier {
       _utteranceSettleTimer = null;
       final utterance = _pendingUserUtterance;
       _pendingUserUtterance = '';
-      if (_disposing ||
-          _stopped ||
-          !_conversation.active ||
-          epoch != _startEpoch) {
-        return;
-      }
-      if (isVoiceStopCommand(utterance)) {
+      final active = !_disposing && !_stopped && _conversation.active;
+      final epochEq = active && epoch == _startEpoch;
+      if (_vlePlan(
+            () => rust_vle.vleUtteranceTimer(
+              disposing: _disposing,
+              stopped: !_disposing && _stopped,
+              active: active,
+              epochEq: epochEq,
+              isStop: epochEq && isVoiceStopCommand(utterance),
+            ),
+            () =>
+                _disposing ||
+                    _stopped ||
+                    !_conversation.active ||
+                    epoch != _startEpoch
+                ? 0
+                : (isVoiceStopCommand(utterance) ? 2 : 1),
+            2,
+          ) ==
+          2) {
         unawaited(stop());
         onStopWord?.call();
       }
@@ -495,10 +839,26 @@ class VoiceLiveEngine extends ChangeNotifier {
   }
 
   void _handleDelegation(String id, Map<String, String> prompt) {
-    if (_disposing || _stopped) return;
-    _clearUtteranceTimer();
-    final utterance = (prompt['prompt'] ?? '').trim();
-    if (utterance.isNotEmpty && isVoiceStopCommand(utterance)) {
+    final disposing = _disposing;
+    final stopped = !disposing && _stopped;
+    final gateOpen = !disposing && !stopped;
+    if (gateOpen) _clearUtteranceTimer();
+    final utterance = gateOpen ? (prompt['prompt'] ?? '').trim() : '';
+    final utteranceNonempty = gateOpen && utterance.isNotEmpty;
+    final plan = _vlePlan(
+      () => rust_vle.vleDelegationPlan(
+        disposing: disposing,
+        stopped: stopped,
+        utteranceNonempty: utteranceNonempty,
+        isStop: utteranceNonempty && isVoiceStopCommand(utterance),
+      ),
+      () => disposing || stopped
+          ? 0
+          : (utterance.isNotEmpty && isVoiceStopCommand(utterance) ? 1 : 2),
+      2,
+    );
+    if (plan == 0) return;
+    if (plan == 1) {
       unawaited(stop());
       onStopWord?.call();
       return;
@@ -519,11 +879,19 @@ class VoiceLiveEngine extends ChangeNotifier {
   }
 
   void _handleClosed(String reason, int? usageSeconds) {
-    if (_disposing) return;
     // A session this engine stopped itself has now released its peer and
     // microphone: listeners re-sync (wake resumes), but only a close the
     // user did not ask for is announced.
-    final stoppedHere = _stopped;
+    final stoppedHere = !_disposing && _stopped;
+    final plan = _vlePlan(
+      () => rust_vle.vleClosedPlan(
+        disposing: _disposing,
+        stoppedHere: stoppedHere,
+      ),
+      () => _disposing ? 0 : (_stopped ? 1 : 2),
+      2,
+    );
+    if (plan == 0) return;
     _clearUtteranceTimer();
     _resetSpeaking();
     _state = VoiceLiveState.idle;
@@ -531,7 +899,7 @@ class VoiceLiveEngine extends ChangeNotifier {
     _delegationId = null;
     _spokenText = '';
     notifyListeners();
-    if (!stoppedHere) onClosed?.call(reason);
+    if (plan == 2) onClosed?.call(reason);
   }
 
   @override

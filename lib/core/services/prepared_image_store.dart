@@ -11,6 +11,36 @@ import '../models/connection.dart';
 import 'attachment_draft_service.dart';
 import 'hermes_sign_in.dart';
 import 'mobile_push_service.dart';
+import '../../src/rust/api/prepared_image_store.dart' as rust_pis;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _pisNativeFailed = false;
+void _pisNoteFailure(Object error) {
+  if (_pisNativeFailed) return;
+  _pisNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _pisNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _pisNativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _pisPlan(Object Function() call, int Function() fallback, int max) {
+  if (_pisNativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _pisNoteFailure(e);
+    return fallback();
+  }
+}
 
 /// Local journal, not an outbox. Nothing here can send to a gateway. Only the
 /// exact occurrences installed by Restore may adopt a frozen request.
@@ -38,14 +68,29 @@ final class PreparedImageTarget {
 
   static String? _principal(SavedConnection connection) {
     final url = connection.singleLoginUrl;
-    if (url == null) return null;
-    final session = HermesSignInVault.instance.sessionFor(url);
+    final session = url == null
+        ? null
+        : HermesSignInVault.instance.sessionFor(url);
+    final plan = _pisPlan(
+      () => rust_pis.pisPrincipalPlan(
+        hasUrl: url != null,
+        hasSession: url != null && session != null,
+        userIdNonempty:
+            url != null &&
+            session != null &&
+            session.userId?.isNotEmpty == true,
+        includeToken: url != null && session?.userId?.isNotEmpty != true,
+      ),
+      () => url == null ? 0 : (session?.userId?.isNotEmpty != true ? 2 : 1),
+      2,
+    );
+    if (plan == 0) return null;
     // A rotating unidentifiable login misses an old draft rather than lending
     // it to another principal. Only the outer digest is persisted.
     return jsonEncode([
       session?.provider,
       session?.userId,
-      if (session?.userId?.isNotEmpty != true) session?.accessToken,
+      if (plan == 2) session?.accessToken,
     ]);
   }
 }
@@ -89,7 +134,17 @@ class PreparedImageAttempt {
   bool _legacy = false;
 
   Future<void> beforeLegacy() async {
-    if (adopted || _legacy) throw const PreparedImageException();
+    if (_pisPlan(
+          () => rust_pis.pisBeforeLegacy(
+            adopted: adopted,
+            legacy: !adopted && _legacy,
+          ),
+          () => adopted || _legacy ? 0 : 1,
+          1,
+        ) ==
+        0) {
+      throw const PreparedImageException();
+    }
     await File('${entry._dir.path}/legacy').writeAsString('1', flush: true);
     _legacy = true;
   }
@@ -98,32 +153,106 @@ class PreparedImageAttempt {
     // The RPC id correlates this reply to this submission. Canonical Hermes
     // mints a separate admission_id; it does not echo the submission UUID.
     final ref = result is Map ? result['ref'] : null;
+    final refMap = ref is Map ? ref : null;
+    final resultMap = result is Map ? result : null;
+    final sessionEq = refMap != null && refMap['session_id'] == sessionId;
+    final profileIsString = sessionEq && refMap['profile_id'] is String;
+    final profileNonempty =
+        profileIsString && (refMap['profile_id'] as String).isNotEmpty;
+    final canonicalResultIsMap = profileNonempty && resultMap != null;
+    final admissionIsString =
+        canonicalResultIsMap && resultMap['admission_id'] is String;
+    final admissionNonempty =
+        admissionIsString && (resultMap['admission_id'] as String).isNotEmpty;
+    final sequenceIsInt = admissionNonempty && resultMap['sequence'] is int;
     final canonical =
-        ref is Map &&
-        ref['session_id'] == sessionId &&
-        ref['profile_id'] is String &&
-        (ref['profile_id'] as String).isNotEmpty &&
-        result is Map &&
-        result['admission_id'] is String &&
-        (result['admission_id'] as String).isNotEmpty &&
-        result['sequence'] is int &&
-        result['authority_epoch'] is int;
-    if (result is! Map ||
-        (ref != null && !canonical) ||
-        (result['session_id'] != null && result['session_id'] != sessionId) ||
-        (!canonical &&
-            !_legacy &&
-            (result['submission_id'] ?? result['admission_id']) != id) ||
-        !const {
-          'queued',
-          'started',
-          'terminal',
-          'unknown',
-          'streaming',
-          'steered',
-          'redirected',
-          'interrupted',
-        }.contains(result['status'])) {
+        _pisPlan(
+          () => rust_pis.pisCanonical(
+            refIsMap: refMap != null,
+            sessionEq: sessionEq,
+            profileIsString: profileIsString,
+            profileNonempty: profileNonempty,
+            resultIsMap: canonicalResultIsMap,
+            admissionIsString: admissionIsString,
+            admissionNonempty: admissionNonempty,
+            sequenceIsInt: sequenceIsInt,
+            epochIsInt: sequenceIsInt && resultMap['authority_epoch'] is int,
+          ),
+          () =>
+              ref is Map &&
+                  ref['session_id'] == sessionId &&
+                  ref['profile_id'] is String &&
+                  (ref['profile_id'] as String).isNotEmpty &&
+                  result is Map &&
+                  result['admission_id'] is String &&
+                  (result['admission_id'] as String).isNotEmpty &&
+                  result['sequence'] is int &&
+                  result['authority_epoch'] is int
+              ? 1
+              : 0,
+          1,
+        ) ==
+        1;
+    final hasRef = resultMap != null && ref != null;
+    final hasSessionId = resultMap != null && resultMap['session_id'] != null;
+    final receiptSessionEq =
+        hasSessionId && resultMap['session_id'] == sessionId;
+    final submissionEq =
+        resultMap != null &&
+        !canonical &&
+        !_legacy &&
+        (resultMap['submission_id'] ?? resultMap['admission_id']) == id;
+    final earlierPass =
+        resultMap != null &&
+        !(hasRef && !canonical) &&
+        !(hasSessionId && !receiptSessionEq) &&
+        (canonical || _legacy || submissionEq);
+    if (_pisPlan(
+          () => rust_pis.pisReceiptGate(
+            resultIsMap: resultMap != null,
+            hasRef: hasRef,
+            canonical: canonical,
+            hasSessionId: hasSessionId,
+            sessionEq: receiptSessionEq,
+            legacy: _legacy,
+            submissionEq: submissionEq,
+            statusKnown:
+                earlierPass &&
+                const {
+                  'queued',
+                  'started',
+                  'terminal',
+                  'unknown',
+                  'streaming',
+                  'steered',
+                  'redirected',
+                  'interrupted',
+                }.contains(resultMap['status']),
+          ),
+          () =>
+              result is! Map ||
+                  (ref != null && !canonical) ||
+                  (result['session_id'] != null &&
+                      result['session_id'] != sessionId) ||
+                  (!canonical &&
+                      !_legacy &&
+                      (result['submission_id'] ?? result['admission_id']) !=
+                          id) ||
+                  !const {
+                    'queued',
+                    'started',
+                    'terminal',
+                    'unknown',
+                    'streaming',
+                    'steered',
+                    'redirected',
+                    'interrupted',
+                  }.contains(result['status'])
+              ? 0
+              : 1,
+          1,
+        ) ==
+        0) {
       throw const PreparedImageException();
     }
     await PreparedImageStore.retire(entry);
@@ -163,22 +292,63 @@ class PreparedImageStore {
   // Fallback fence if storage will neither mark nor unpublish an admitted ID.
   static final _spent = <String>{};
   static final _preparing = <String>{};
-  static Future<bool> _available(Directory dir) async =>
-      !_spent.contains(dir.path) &&
-      !_preparing.contains(dir.path) &&
-      await dir.exists() &&
-      !await File('${dir.path}/spent').exists();
+  static Future<bool> _available(Directory dir) async {
+    final spentContains = _spent.contains(dir.path);
+    if (_pisPlan(
+          () => rust_pis.pisAvailable(
+            phase: 0,
+            flagA: spentContains,
+            flagB: !spentContains && _preparing.contains(dir.path),
+          ),
+          () => !_spent.contains(dir.path) && !_preparing.contains(dir.path)
+              ? 1
+              : 0,
+          1,
+        ) ==
+        0) {
+      return false;
+    }
+    final dirExists = await dir.exists();
+    final spentAbsent = dirExists && !await File('${dir.path}/spent').exists();
+    return _pisPlan(
+          () => rust_pis.pisAvailable(
+            phase: 1,
+            flagA: dirExists,
+            flagB: spentAbsent,
+          ),
+          () => dirExists && spentAbsent ? 1 : 0,
+          1,
+        ) ==
+        1;
+  }
+
   static final _origin = Expando<({PreparedImageEntry entry, int index})>();
   static final _uuid = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
   );
   static const _maxText = 1024 * 1024;
 
-  static bool supports(String text, List<AttachmentDraft> images) =>
-      images.isNotEmpty &&
-      images.length <= maxRemoteAttachmentDrafts &&
-      !text.trimLeft().startsWith('/') &&
-      images.every((d) => d.isImage);
+  static bool supports(String text, List<AttachmentDraft> images) {
+    final count = images.length;
+    final inRange = count >= 1 && count <= maxRemoteAttachmentDrafts;
+    final textSlash = inRange && text.trimLeft().startsWith('/');
+    return _pisPlan(
+          () => rust_pis.pisSupports(
+            count: count,
+            textSlash: textSlash,
+            allImages: inRange && !textSlash && images.every((d) => d.isImage),
+          ),
+          () =>
+              images.isNotEmpty &&
+                  images.length <= maxRemoteAttachmentDrafts &&
+                  !text.trimLeft().startsWith('/') &&
+                  images.every((d) => d.isImage)
+              ? 1
+              : 0,
+          1,
+        ) ==
+        1;
+  }
 
   Future<Directory> _scope(PreparedImageTarget t) async =>
       Directory('${(await support()).path}/prepared-images-v1/${t.key}');
@@ -189,11 +359,34 @@ class PreparedImageStore {
     List<AttachmentDraft> drafts, {
     ({PreparedImageTarget target, String text})? beforeUpload,
   }) async {
-    if (!supports('', drafts) ||
-        (beforeUpload?.text.length ?? 0) > _maxText ||
-        drafts.any(
-          (d) => d.byteLength <= 0 || d.byteLength > maxNextGenAttachmentBytes,
-        )) {
+    final supportsOk = supports('', drafts);
+    final textLen = supportsOk ? (beforeUpload?.text.length ?? 0) : 0;
+    if (_pisPlan(
+          () => rust_pis.pisCaptureGate(
+            supportsOk: supportsOk,
+            textLen: textLen,
+            anyBadSize:
+                supportsOk &&
+                textLen <= _maxText &&
+                drafts.any(
+                  (d) =>
+                      d.byteLength <= 0 ||
+                      d.byteLength > maxNextGenAttachmentBytes,
+                ),
+          ),
+          () =>
+              !supportsOk ||
+                  (beforeUpload?.text.length ?? 0) > _maxText ||
+                  drafts.any(
+                    (d) =>
+                        d.byteLength <= 0 ||
+                        d.byteLength > maxNextGenAttachmentBytes,
+                  )
+              ? 0
+              : 1,
+          1,
+        ) ==
+        0) {
       throw const PreparedImageException();
     }
     final root = beforeUpload == null
@@ -270,14 +463,34 @@ class PreparedImageStore {
     List<Map<String, String>> wireImages = const [],
     bool copyOnly = false,
   }) async {
-    if (text.length > _maxText || prompt.length > _maxText) {
+    if (_pisPlan(
+          () => rust_pis.pisPrepareGate(
+            textLen: text.length,
+            promptLen: prompt.length,
+          ),
+          () => text.length > _maxText || prompt.length > _maxText ? 0 : 1,
+          1,
+        ) ==
+        0) {
       throw const PreparedImageException();
     }
     final id = capture._publishedId ?? const Uuid().v4();
     final root = await _scope(target);
     await root.create(recursive: true);
     final staging = capture._staging;
-    if (capture._publishedId != null && staging.path != '${root.path}/$id') {
+    final hasPublishedId = capture._publishedId != null;
+    if (_pisPlan(
+          () => rust_pis.pisPrepareStaging(
+            hasPublishedId: hasPublishedId,
+            stagingPathEq: hasPublishedId && staging.path == '${root.path}/$id',
+          ),
+          () =>
+              capture._publishedId != null && staging.path != '${root.path}/$id'
+              ? 0
+              : 1,
+          1,
+        ) ==
+        0) {
       throw const PreparedImageException();
     }
     final metadata = {
@@ -292,7 +505,7 @@ class PreparedImageStore {
     await tmp.writeAsString(jsonEncode(metadata), flush: true);
     await tmp.rename('${staging.path}/entry.json');
     _preparing.remove(staging.path);
-    final dir = capture._publishedId != null
+    final dir = hasPublishedId
         ? staging
         : await staging.rename('${root.path}/$id');
     final attempt = PreparedImageAttempt(await _read(target, dir, id));
@@ -311,22 +524,51 @@ class PreparedImageStore {
         : File('${dir.path}/before-upload.json');
     final data = jsonDecode(await manifest.readAsString()) as Map;
     final images = (data['images'] as List).cast<Map<String, dynamic>>();
-    if (images.isEmpty || images.length > maxRemoteAttachmentDrafts) {
+    if (_pisPlan(
+          () => rust_pis.pisReadImages(count: images.length),
+          () => images.isEmpty || images.length > maxRemoteAttachmentDrafts
+              ? 0
+              : 1,
+          1,
+        ) ==
+        0) {
       throw const PreparedImageException();
+    }
+    final entryText = data['text'] as String;
+    final entryPrompt = data['prompt'] as String;
+    final wireImages = List<Map<String, String>>.unmodifiable([
+      for (final image in data['wireImages'] as List)
+        Map<String, String>.unmodifiable(image as Map),
+    ]);
+    final created = DateTime.fromMillisecondsSinceEpoch(data['created'] as int);
+    final copyOnlyData = data['copyOnly'] == true;
+    var copyOnly =
+        _pisPlan(
+          () => rust_pis.pisCopyOnly(phase: 0, flag: copyOnlyData),
+          () => copyOnlyData ? 1 : 0,
+          1,
+        ) ==
+        1;
+    if (!copyOnly) {
+      final legacyExists = await File('${dir.path}/legacy').exists();
+      copyOnly =
+          _pisPlan(
+            () => rust_pis.pisCopyOnly(phase: 1, flag: legacyExists),
+            () => legacyExists ? 1 : 0,
+            1,
+          ) ==
+          1;
     }
     return PreparedImageEntry._(
       dir,
       target,
       id,
-      data['text'] as String,
-      data['prompt'] as String,
-      List.unmodifiable([
-        for (final image in data['wireImages'] as List)
-          Map<String, String>.unmodifiable(image as Map),
-      ]),
+      entryText,
+      entryPrompt,
+      wireImages,
       images,
-      DateTime.fromMillisecondsSinceEpoch(data['created'] as int),
-      data['copyOnly'] == true || await File('${dir.path}/legacy').exists(),
+      created,
+      copyOnly,
     );
   }
 
@@ -389,7 +631,18 @@ class PreparedImageStore {
         _origin[draft] = (entry: entry, index: index);
         out.add(draft);
       }
-      if (!await _available(entry._dir) || !stillEmpty()) return null;
+      final available = await _available(entry._dir);
+      if (_pisPlan(
+            () => rust_pis.pisRestoreFinal(
+              available: available,
+              stillEmpty: available && stillEmpty(),
+            ),
+            () => !available || !stillEmpty() ? 0 : 1,
+            1,
+          ) ==
+          0) {
+        return null;
+      }
       files.clear();
       return out;
     } finally {
@@ -399,9 +652,18 @@ class PreparedImageStore {
     }
   }
 
-  static Future<bool> _matches(File file, Map<String, dynamic> image) async =>
-      await file.length() == image['size'] &&
-      (await sha256.bind(file.openRead()).single).toString() == image['sha'];
+  static Future<bool> _matches(File file, Map<String, dynamic> image) async {
+    final lengthEq = await file.length() == image['size'];
+    final hashEq =
+        lengthEq &&
+        (await sha256.bind(file.openRead()).single).toString() == image['sha'];
+    return _pisPlan(
+          () => rust_pis.pisMatches(lengthEq: lengthEq, hashEq: hashEq),
+          () => lengthEq && hashEq ? 1 : 0,
+          1,
+        ) ==
+        1;
+  }
 
   Future<PreparedImageAttempt?> adopt(
     PreparedImageTarget target,
@@ -411,32 +673,86 @@ class PreparedImageStore {
     if (drafts.isEmpty) return null;
     for (final draft in drafts) {
       final bound = _origin[draft]?.entry.target.key;
-      if (bound != null && bound != target.key) {
+      if (_pisPlan(
+            () => rust_pis.pisAdoptBound(
+              hasBound: bound != null,
+              boundEq: bound != null && bound == target.key,
+            ),
+            () => bound != null && bound != target.key ? 0 : 1,
+            1,
+          ) ==
+          0) {
         throw const PreparedImageException();
       }
     }
     final prior = _origin[drafts.first]?.entry;
-    if (prior == null ||
-        prior.target.key != target.key ||
-        text != prior.text ||
-        prior.copyOnly ||
-        drafts.length != prior.imageCount) {
+    final targetEq = prior != null && prior.target.key == target.key;
+    final textEq = targetEq && text == prior.text;
+    final priorCopyOnly = textEq && prior.copyOnly;
+    if (_pisPlan(
+          () => rust_pis.pisAdoptPrior(
+            hasPrior: prior != null,
+            targetEq: targetEq,
+            textEq: textEq,
+            copyOnly: priorCopyOnly,
+            countEq:
+                textEq && !priorCopyOnly && drafts.length == prior.imageCount,
+          ),
+          () =>
+              prior == null ||
+                  prior.target.key != target.key ||
+                  text != prior.text ||
+                  prior.copyOnly ||
+                  drafts.length != prior.imageCount
+              ? 0
+              : 1,
+          1,
+        ) ==
+        0) {
       return null;
     }
+    final priorEntry = prior!;
     for (final (i, draft) in drafts.indexed) {
       final origin = _origin[draft];
-      if (!identical(prior, origin?.entry) ||
-          origin?.index != i ||
-          !await _matches(File(draft.cachedPath), prior._images[i])) {
+      final identicalEntry = identical(priorEntry, origin?.entry);
+      final indexEq = identicalEntry && origin?.index == i;
+      final matches =
+          identicalEntry &&
+          indexEq &&
+          await _matches(File(draft.cachedPath), priorEntry._images[i]);
+      if (_pisPlan(
+            () => rust_pis.pisAdoptDraft(
+              identicalEntry: identicalEntry,
+              indexEq: indexEq,
+              matches: matches,
+            ),
+            () => identicalEntry && indexEq && matches ? 1 : 0,
+            1,
+          ) ==
+          0) {
         return null;
       }
     }
     // An unchanged but already spent retry is never turned into a fresh send.
-    if (!await _available(prior._dir) ||
-        await File('${prior._dir.path}/legacy').exists()) {
+    final available = await _available(priorEntry._dir);
+    if (_pisPlan(
+          () => rust_pis.pisAdoptFinal(phase: 0, flag: available),
+          () => available ? 1 : 0,
+          1,
+        ) ==
+        0) {
       throw const PreparedImageException();
     }
-    return PreparedImageAttempt(prior, adopted: true);
+    final legacyExists = await File('${priorEntry._dir.path}/legacy').exists();
+    if (_pisPlan(
+          () => rust_pis.pisAdoptFinal(phase: 1, flag: legacyExists),
+          () => legacyExists ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      throw const PreparedImageException();
+    }
+    return PreparedImageAttempt(priorEntry, adopted: true);
   }
 
   static Future<void> retire(PreparedImageEntry entry) async {
@@ -455,7 +771,18 @@ class PreparedImageStore {
       try {
         gone = await dir.rename('${dir.path}.retired');
       } on FileSystemException {
-        if (!await dir.exists() || await File('${dir.path}/spent').exists()) {
+        final dirExists = await dir.exists();
+        final spentExists =
+            dirExists && await File('${dir.path}/spent').exists();
+        if (_pisPlan(
+              () => rust_pis.pisRetireCatch(
+                dirExists: dirExists,
+                spentExists: spentExists,
+              ),
+              () => !dirExists || spentExists ? 0 : 1,
+              1,
+            ) ==
+            0) {
           _spent.remove(dir.path);
           return;
         }

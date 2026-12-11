@@ -2,6 +2,63 @@ import 'dart:convert';
 
 import 'connection_manager.dart';
 import 'model_admin.dart';
+import '../../src/rust/api/remote_model_admin.dart' as rust_rma;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+bool _rmaNativeFailed = false;
+void _rmaNoteFailure(Object error) {
+  if (_rmaNativeFailed) return;
+  _rmaNativeFailed = true;
+  if (!error.toString().contains('not been initialized')) return;
+  RustLib.init()
+      .then((_) {
+        _rmaNativeFailed = false;
+      })
+      .catchError((Object e) {
+        if (e.toString().contains('twice')) _rmaNativeFailed = false;
+      });
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
+int _rmaPlan(Object Function() call, int Function() fallback, int max) {
+  if (_rmaNativeFailed) return fallback();
+  try {
+    final v = call();
+    final code = v is int ? v : (v as dynamic).toInt() as int;
+    return code >= 0 && code <= max ? code : fallback();
+  } catch (e) {
+    _rmaNoteFailure(e);
+    return fallback();
+  }
+}
+
+int _rmaProfilePlan(String? profile) => _rmaPlan(
+  () => rust_rma.rmaProfileQuery(
+    hasProfile: profile != null,
+    profileEmpty: profile != null && profile.isEmpty,
+  ),
+  () => profile == null || profile.isEmpty ? 0 : 1,
+  1,
+);
+
+int _rmaOkFalsePlan(Map<String, dynamic> saved) => _rmaPlan(
+  () => rust_rma.rmaOkFalse(okIsFalse: saved['ok'] == false),
+  () => saved['ok'] == false ? 1 : 0,
+  1,
+);
+
+int _rmaOkTruePlan(Map<String, dynamic> saved) => _rmaPlan(
+  () => rust_rma.rmaOkTrue(okIsTrue: saved['ok'] == true),
+  () => saved['ok'] != true ? 0 : 1,
+  1,
+);
+
+int _rmaRegexPlan(bool regexOk) => _rmaPlan(
+  () => rust_rma.rmaRegexGate(regexOk: regexOk),
+  () => regexOk ? 1 : 0,
+  1,
+);
 
 /// Profile-scoped provider, delegation, mixture and billing calls.
 ///
@@ -19,8 +76,8 @@ class RemoteModelAdmin {
 
   Map<String, String>? get _profileQuery {
     final profile = client.gatewayProfile;
-    if (profile == null || profile.isEmpty) return null;
-    return {'profile': profile};
+    if (_rmaProfilePlan(profile) == 0) return null;
+    return {'profile': profile!};
   }
 
   Future<Map<String, dynamic>> _exchange(
@@ -35,23 +92,43 @@ class RemoteModelAdmin {
       body: body,
       queryParameters: profileQuery ? _profileQuery : null,
     );
-    if (response.statusCode < 200 || response.statusCode >= 300) {
+    if (_rmaPlan(
+          () => rust_rma.rmaExchangeStatus(statusCode: response.statusCode),
+          () => response.statusCode < 200 || response.statusCode >= 300 ? 0 : 1,
+          1,
+        ) ==
+        0) {
       throw ModelAdminException(
         ModelAdminFailure.httpError,
         statusCode: response.statusCode,
       );
     }
-    if (response.body.trim().isEmpty) return {};
+    final bodyEmpty = response.body.trim().isEmpty;
+    if (_rmaPlan(
+          () => rust_rma.rmaExchangeShape(phase: 0, flag: bodyEmpty),
+          () => response.body.trim().isEmpty ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return {};
+    }
     final Object? decoded;
     try {
       decoded = jsonDecode(response.body);
     } catch (_) {
       throw const ModelAdminException(ModelAdminFailure.responseUnreadable);
     }
-    if (decoded is! Map) {
+    if (_rmaPlan(
+          () => rust_rma.rmaExchangeShape(phase: 1, flag: decoded is Map),
+          () => decoded is! Map ? 0 : 1,
+          1,
+        ) ==
+        0) {
       throw const ModelAdminException(ModelAdminFailure.responseShape);
     }
-    return decoded.map((key, value) => MapEntry(key.toString(), value));
+    return (decoded as Map).map(
+      (key, value) => MapEntry(key.toString(), value),
+    );
   }
 
   Future<Map<String, dynamic>> _call(
@@ -64,24 +141,61 @@ class RemoteModelAdmin {
     }
     final response = await send(method, params);
     final error = response['error'];
-    final rpcError = error is Map && error['code'] != null;
-    final envelope =
-        response.containsKey('jsonrpc') ||
-        response.containsKey('result') ||
-        rpcError;
-    if (!envelope) return response;
-    if (error is Map && error['code'] == -32601) {
+    final hasJsonrpc = response.containsKey('jsonrpc');
+    final hasResult = !hasJsonrpc && response.containsKey('result');
+    if (_rmaPlan(
+          () => rust_rma.rmaEnvelope(
+            hasJsonrpc: hasJsonrpc,
+            hasResult: hasResult,
+            rpcError:
+                !hasJsonrpc &&
+                !hasResult &&
+                error is Map &&
+                error['code'] != null,
+          ),
+          () =>
+              response.containsKey('jsonrpc') ||
+                  response.containsKey('result') ||
+                  (error is Map && error['code'] != null)
+              ? 1
+              : 0,
+          1,
+        ) ==
+        0) {
+      return response;
+    }
+    final hasError = error != null;
+    final errorIsMap = hasError && error is Map;
+    final errorPlan = _rmaPlan(
+      () => rust_rma.rmaCallError(
+        hasError: hasError,
+        errorIsMap: errorIsMap,
+        codeMethodMissing: errorIsMap && error['code'] == -32601,
+      ),
+      () => error is Map && error['code'] == -32601
+          ? 1
+          : (error != null ? (error is Map ? 2 : 3) : 0),
+      3,
+    );
+    if (errorPlan == 1) {
       throw const ModelAdminException(ModelAdminFailure.operationUnavailable);
     }
-    if (error != null) {
-      if (error is Map) {
-        throw ModelAdminException.server(error['message']?.toString());
-      }
+    if (errorPlan == 2) {
+      throw ModelAdminException.server((error as Map)['message']?.toString());
+    }
+    if (errorPlan == 3) {
       throw const ModelAdminException(ModelAdminFailure.requestRefused);
     }
     final result = response['result'];
-    if (result is Map) {
-      return result.map((key, value) => MapEntry(key.toString(), value));
+    if (_rmaPlan(
+          () => rust_rma.rmaCallResult(resultIsMap: result is Map),
+          () => result is Map ? 1 : 0,
+          1,
+        ) ==
+        1) {
+      return (result as Map).map(
+        (key, value) => MapEntry(key.toString(), value),
+      );
     }
     throw const ModelAdminException(ModelAdminFailure.responseShape);
   }
@@ -92,9 +206,22 @@ class RemoteModelAdmin {
   Future<void> saveKey(String envKey, String value) async {
     final key = envKey.trim();
     final secret = value.trim();
-    if (!RegExp(r'^[A-Z][A-Z0-9_]{0,127}$').hasMatch(key) ||
-        secret.isEmpty ||
-        secret.length > 4096) {
+    final keyRegexOk = RegExp(r'^[A-Z][A-Z0-9_]{0,127}$').hasMatch(key);
+    if (_rmaPlan(
+          () => rust_rma.rmaSaveKey(
+            keyRegexOk: keyRegexOk,
+            secretEmpty: keyRegexOk && secret.isEmpty,
+            secretLen: keyRegexOk ? secret.length : 0,
+          ),
+          () =>
+              !RegExp(r'^[A-Z][A-Z0-9_]{0,127}$').hasMatch(key) ||
+                  secret.isEmpty ||
+                  secret.length > 4096
+              ? 0
+              : 1,
+          1,
+        ) ==
+        0) {
       throw const ModelAdminException(ModelAdminFailure.keyRequired);
     }
     final saved = await _exchange(
@@ -102,18 +229,18 @@ class RemoteModelAdmin {
       'env',
       body: {'key': key, 'value': secret, 'provider_setup': true},
     );
-    if (saved['ok'] == false) {
+    if (_rmaOkFalsePlan(saved) == 1) {
       throw const ModelAdminException(ModelAdminFailure.keySaveFailed);
     }
   }
 
   Future<void> clearKey(String envKey) async {
     final key = envKey.trim();
-    if (!RegExp(r'^[A-Z][A-Z0-9_]{0,127}$').hasMatch(key)) {
+    if (_rmaRegexPlan(RegExp(r'^[A-Z][A-Z0-9_]{0,127}$').hasMatch(key)) == 0) {
       throw const ModelAdminException(ModelAdminFailure.keyClearRequired);
     }
     final cleared = await _exchange('DELETE', 'env', body: {'key': key});
-    if (cleared['ok'] == false) {
+    if (_rmaOkFalsePlan(cleared) == 1) {
       throw const ModelAdminException(ModelAdminFailure.keyClearFailed);
     }
   }
@@ -136,26 +263,36 @@ class RemoteModelAdmin {
       'providers/custom-endpoints',
       body: endpointRequestBody(draft),
     );
-    if (saved['ok'] == false) {
+    if (_rmaOkFalsePlan(saved) == 1) {
       throw const ModelAdminException(ModelAdminFailure.endpointSaveFailed);
     }
   }
 
   Future<void> activateEndpoint(String id) async {
-    if (!RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(id)) {
+    if (_rmaRegexPlan(RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(id)) == 0) {
       throw const ModelAdminException(ModelAdminFailure.endpointIdInvalid);
     }
     final activated = await _exchange(
       'POST',
       'providers/custom-endpoints/${Uri.encodeComponent(id)}/activate',
     );
-    if (activated['ok'] != true || activated['model'] is! String) {
+    final activateOkTrue = activated['ok'] == true;
+    if (_rmaPlan(
+          () => rust_rma.rmaActivateResult(
+            okTrue: activateOkTrue,
+            modelIsString: activateOkTrue && activated['model'] is String,
+          ),
+          () =>
+              activated['ok'] != true || activated['model'] is! String ? 0 : 1,
+          1,
+        ) ==
+        0) {
       throw const ModelAdminException(ModelAdminFailure.endpointActivateFailed);
     }
   }
 
   Future<void> deleteEndpoint(String id) async {
-    if (!RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(id)) {
+    if (_rmaRegexPlan(RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(id)) == 0) {
       throw const ModelAdminException(ModelAdminFailure.endpointIdInvalid);
     }
     await _exchange(
@@ -204,7 +341,7 @@ class RemoteModelAdmin {
       'delegation/backend',
       body: {'backend': backend},
     );
-    if (saved['ok'] != true) {
+    if (_rmaOkTruePlan(saved) == 0) {
       throw const ModelAdminException(ModelAdminFailure.backendSaveFailed);
     }
   }
@@ -218,7 +355,7 @@ class RemoteModelAdmin {
       'delegation/backends/model_map',
       body: modelRouteBody(routes: routes, defaultRoute: defaultRoute),
     );
-    if (saved['ok'] != true) {
+    if (_rmaOkTruePlan(saved) == 0) {
       throw const ModelAdminException(ModelAdminFailure.routesSaveFailed);
     }
   }
@@ -231,19 +368,43 @@ class RemoteModelAdmin {
     final rows = <Map<String, dynamic>>[];
     for (final profile in profiles) {
       final name = profile['name']?.toString().trim() ?? '';
-      if (name.isEmpty || name.length > 128) {
+      final nameEmpty = name.isEmpty;
+      final nameLen = nameEmpty ? 0 : name.length;
+      final rowPlan = _rmaPlan(
+        () => rust_rma.rmaProfileRow(
+          nameEmpty: nameEmpty,
+          nameLen: nameLen,
+          alreadyPresent: !nameEmpty && nameLen <= 128 && names.contains(name),
+        ),
+        () => name.isEmpty || name.length > 128
+            ? 0
+            : (names.contains(name) ? 1 : 2),
+        2,
+      );
+      if (rowPlan == 0) {
         throw const ModelAdminException(ModelAdminFailure.profileRouteRequired);
       }
-      if (!names.add(name)) {
+      if (rowPlan == 1) {
         throw const ModelAdminException(ModelAdminFailure.profileRouteUnique);
       }
+      names.add(name);
       rows.add({
         ...profile,
         'name': name,
         'description': profile['description']?.toString() ?? '',
       });
     }
-    if (defaultProfile != null && !names.contains(defaultProfile)) {
+    if (_rmaPlan(
+          () => rust_rma.rmaProfileDefault(
+            hasDefault: defaultProfile != null,
+            defaultInNames:
+                defaultProfile != null && names.contains(defaultProfile),
+          ),
+          () =>
+              defaultProfile != null && !names.contains(defaultProfile) ? 0 : 1,
+          1,
+        ) ==
+        0) {
       throw const ModelAdminException(
         ModelAdminFailure.profileRouteDefaultInvalid,
       );
@@ -253,7 +414,7 @@ class RemoteModelAdmin {
       'delegation/backends/profile_routes',
       body: {'profiles': rows, 'default': defaultProfile},
     );
-    if (saved['ok'] != true) {
+    if (_rmaOkTruePlan(saved) == 0) {
       throw const ModelAdminException(
         ModelAdminFailure.profileRoutesSaveFailed,
       );
@@ -271,10 +432,10 @@ class RemoteModelAdmin {
       profileQuery: false,
       body: {
         'config': {'delegation': delegationLimitsPatch(limits)},
-        if (profile != null && profile.isNotEmpty) 'profile': profile,
+        if (_rmaProfilePlan(profile) == 1) 'profile': profile,
       },
     );
-    if (saved['ok'] == false) {
+    if (_rmaOkFalsePlan(saved) == 1) {
       throw const ModelAdminException(ModelAdminFailure.limitsSaveFailed);
     }
   }
@@ -283,7 +444,7 @@ class RemoteModelAdmin {
 
   Future<void> saveMixture(Map<String, dynamic> body) async {
     final saved = await _exchange('PUT', 'model/moa', body: body);
-    if (saved['ok'] == false) {
+    if (_rmaOkFalsePlan(saved) == 1) {
       throw const ModelAdminException(ModelAdminFailure.mixtureSaveFailed);
     }
   }
@@ -293,14 +454,22 @@ class RemoteModelAdmin {
     required ModelPreset preset,
   }) async {
     final id = checkedSessionId(sessionId);
-    if (preset.effort != null) {
+    final presetMask = _rmaPlan(
+      () => rust_rma.rmaPresetMask(
+        hasEffort: preset.effort != null,
+        hasFast: preset.fast != null,
+      ),
+      () => (preset.effort != null ? 1 : 0) | (preset.fast != null ? 2 : 0),
+      3,
+    );
+    if (presetMask & 1 != 0) {
       await _call('config.set', {
         'key': 'reasoning',
         'session_id': id,
         'value': preset.effort,
       });
     }
-    if (preset.fast != null) {
+    if (presetMask & 2 != 0) {
       await _call('config.set', {
         'key': 'fast',
         'session_id': id,
@@ -332,11 +501,20 @@ class RemoteModelAdmin {
     String? idempotencyKey,
   }) {
     final selected = amount.trim();
-    if (selected.isEmpty) {
+    final amountEmpty = selected.isEmpty;
+    final supplied = amountEmpty ? '' : (idempotencyKey?.trim() ?? '');
+    final buyPlan = _rmaPlan(
+      () => rust_rma.rmaBuyGate(
+        amountEmpty: amountEmpty,
+        suppliedEmpty: !amountEmpty && supplied.isEmpty,
+      ),
+      () => selected.isEmpty ? 0 : (supplied.isEmpty ? 1 : 2),
+      2,
+    );
+    if (buyPlan == 0) {
       throw const ModelAdminException(ModelAdminFailure.creditAmountRequired);
     }
-    final supplied = idempotencyKey?.trim() ?? '';
-    final key = supplied.isEmpty ? newIdempotencyKey() : supplied;
+    final key = buyPlan == 1 ? newIdempotencyKey() : supplied;
     return _call('billing.charge', {
       'amount_usd': selected,
       'idempotency_key': key,
@@ -368,10 +546,26 @@ class RemoteModelAdmin {
         rethrow;
       }
       final outcome = classifyChargeStatus(status);
-      if (outcome == 'settled' || outcome == 'failed' || outcome == 'unknown') {
+      final outcomeCode = outcome == 'settled'
+          ? 0
+          : (outcome == 'failed' ? 1 : (outcome == 'unknown' ? 2 : 3));
+      final watchPlan = _rmaPlan(
+        () => rust_rma.rmaWatchOutcome(
+          outcomeCode: outcomeCode,
+          capReached:
+              outcomeCode == 3 &&
+              DateTime.now().difference(started) >= chargePollCap,
+        ),
+        () =>
+            outcome == 'settled' || outcome == 'failed' || outcome == 'unknown'
+            ? 0
+            : (DateTime.now().difference(started) >= chargePollCap ? 1 : 2),
+        2,
+      );
+      if (watchPlan == 0) {
         return {...status, 'outcome': outcome};
       }
-      if (DateTime.now().difference(started) >= chargePollCap) {
+      if (watchPlan == 1) {
         return {...status, 'outcome': 'unknown'};
       }
       await Future<void>.delayed(chargeStatusWait(status));

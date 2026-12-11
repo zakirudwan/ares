@@ -317,3 +317,8 @@ pub mod voice_live_controls;
 pub mod markdown_code_block;
 pub mod voice_composer_controls;
 pub mod generation_speed_scope;
+pub mod bot_display_rfb;
+pub mod client_direct_voice;
+pub mod prepared_image_store;
+pub mod remote_model_admin;
+pub mod voice_live_engine;
