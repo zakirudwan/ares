@@ -125,6 +125,55 @@ String describeHeaderIssue(AppLocalizations l10n, HeaderIssue issue) =>
       ),
     };
 
+ParsedRemoteHeaders _parseRemoteHeadersBlockOriginal(String text) {
+  final out = <String, String>{};
+  final problems = <String>[];
+  final issues = <HeaderIssue>[];
+  final lines = text.split('\n');
+  for (var i = 0; i < lines.length; i++) {
+    final raw = lines[i];
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
+    final colon = raw.indexOf(':');
+    if (colon < 0) {
+      problems.add('Line ${i + 1}: expected "Name: Value"');
+      issues.add(HeaderIssue(HeaderIssueKind.format, i + 1));
+      continue;
+    }
+    final name = raw.substring(0, colon).trim();
+    final value = raw.substring(colon + 1).trim();
+    if (name.isEmpty) {
+      problems.add('Line ${i + 1}: missing header name');
+      issues.add(HeaderIssue(HeaderIssueKind.missingName, i + 1));
+      continue;
+    }
+    if (!remoteHeaderNameRe.hasMatch(name)) {
+      problems.add('Line ${i + 1}: invalid header name "$name"');
+      issues.add(HeaderIssue(HeaderIssueKind.invalidName, i + 1, name));
+      continue;
+    }
+    if (forbiddenRemoteHeaderNames.contains(name.toLowerCase())) {
+      problems.add(
+        'Line ${i + 1}: "$name" is reserved and cannot be passed through',
+      );
+      issues.add(HeaderIssue(HeaderIssueKind.reserved, i + 1, name));
+      continue;
+    }
+    final sanitized = _sanitizeHeaderValueOriginal(value);
+    if (sanitized.isEmpty) {
+      problems.add('Line ${i + 1}: empty header value');
+      issues.add(HeaderIssue(HeaderIssueKind.emptyValue, i + 1));
+      continue;
+    }
+    out[name] = sanitized;
+  }
+  return ParsedRemoteHeaders(
+    headers: _normalizeRemoteHeadersOriginal(out),
+    problems: problems,
+    issues: issues,
+  );
+}
+
 /// Serializes normalized headers back to the "Name: Value" block used in the
 /// settings UI. Order follows the map's insertion order.
 String _headersBlockFromMapOriginal(Map<String, String> headers) {
@@ -140,16 +189,22 @@ void _noteRustHeadersFailure() {
   }
 }
 
-/// Runs a Rust flag decision; decline (negative/unknown) or a
-/// missing native library falls back to the Dart decision.
-int _ghCode(int Function() call, int fallback, int max) {
-  try {
-    final code = call();
-    if (code >= 0 && code <= max) return code;
-  } catch (_) {
-    _noteRustHeadersFailure();
+/// Validates a Rust plan before trusting it: exact length,
+/// codes in range, keep slots introduced in order without
+/// gaps (overwrite only into an existing slot). [keepBase] is
+/// the code of slot 0; codes below it are drop/skip/issue.
+bool _planValid(List<int> plan, int length, int keepBase) {
+  if (plan.length != length) return false;
+  var slots = 0;
+  for (final code in plan) {
+    if (code < 0) return false;
+    if (code >= keepBase) {
+      final slot = code - keepBase;
+      if (slot > slots) return false;
+      if (slot == slots) slots++;
+    }
   }
-  return fallback;
+  return true;
 }
 
 /// Sanitizing is a single CR/LF strip plus trim: Dart only, the
@@ -157,111 +212,150 @@ int _ghCode(int Function() call, int fallback, int max) {
 String sanitizeHeaderValue(String value) => _sanitizeHeaderValueOriginal(value);
 
 Map<String, String> normalizeRemoteHeaders(Map<String, dynamic> raw) {
-  final out = <String, String>{};
+  // One pass capturing trimmed names, sanitized values and
+  // guarded flags; values are stringified only after the name
+  // checks pass, exactly like the original.
+  final names = <String>[];
+  final values = <String>[];
+  final nameEmpty = <bool>[];
+  final nameValid = <bool>[];
+  final nameForbidden = <bool>[];
+  final valueEmpty = <bool>[];
+  final firstSameName = <int>[];
+  final firstByName = <String, int>{};
   for (final entry in raw.entries) {
-    // Guarded flags, computed only when the original
-    // short-circuit chain reaches them.
     final name = entry.key.trim();
-    final nameEmpty = name.isEmpty;
-    final nameValid = !nameEmpty && remoteHeaderNameRe.hasMatch(name);
+    final empty = name.isEmpty;
+    final valid = !empty && remoteHeaderNameRe.hasMatch(name);
     final forbidden =
-        nameValid && forbiddenRemoteHeaderNames.contains(name.toLowerCase());
-    final passes = !nameEmpty && nameValid && !forbidden;
+        valid && forbiddenRemoteHeaderNames.contains(name.toLowerCase());
+    final passes = !empty && valid && !forbidden;
     final value = passes
         ? _sanitizeHeaderValueOriginal('${entry.value ?? ''}')
         : '';
-    final valueEmpty = passes && value.isEmpty;
-    final code = _ghCode(
-      () => rust_headers.ghEntryCode(
-        nameEmpty: nameEmpty,
-        nameValid: nameValid,
-        forbidden: forbidden,
-        valueEmpty: valueEmpty,
-      ),
-      passes && !valueEmpty ? 1 : 0,
-      1,
-    );
-    if (code == 1) out[name] = value;
+    names.add(name);
+    values.add(value);
+    nameEmpty.add(empty);
+    nameValid.add(valid);
+    nameForbidden.add(forbidden);
+    valueEmpty.add(passes && value.isEmpty);
+    firstSameName.add(firstByName.putIfAbsent(name, () => names.length - 1));
   }
-  return Map<String, String>.unmodifiable(out);
+  try {
+    final plan = rust_headers.normalizeHeadersPlan(
+      nameEmpty: nameEmpty,
+      nameValid: nameValid,
+      nameForbidden: nameForbidden,
+      valueEmpty: valueEmpty,
+      firstSameName: firstSameName,
+    );
+    if (_planValid(plan, names.length, 1)) {
+      final slots = <int, MapEntry<String, String>>{};
+      for (var i = 0; i < plan.length; i++) {
+        if (plan[i] > 0) slots[plan[i] - 1] = MapEntry(names[i], values[i]);
+      }
+      return Map<String, String>.unmodifiable({
+        for (var slot = 0; slot < slots.length; slot++)
+          slots[slot]!.key: slots[slot]!.value,
+      });
+    }
+  } catch (_) {
+    _noteRustHeadersFailure();
+  }
+  return _normalizeRemoteHeadersOriginal(raw);
 }
 
 ParsedRemoteHeaders parseRemoteHeadersBlock(String text) {
-  final out = <String, String>{};
-  final problems = <String>[];
-  final issues = <HeaderIssue>[];
   final lines = text.split('\n');
+  final names = <String>[];
+  final values = <String>[];
+  final skip = <bool>[];
+  final hasColon = <bool>[];
+  final nameEmpty = <bool>[];
+  final nameValid = <bool>[];
+  final nameForbidden = <bool>[];
+  final valueEmpty = <bool>[];
+  final firstSameName = <int>[];
+  final firstByName = <String, int>{};
   for (var i = 0; i < lines.length; i++) {
     final raw = lines[i];
     final trimmed = raw.trim();
-    final skip = trimmed.isEmpty || trimmed.startsWith('#');
-    final colon = skip ? -1 : raw.indexOf(':');
-    final hasColon = colon >= 0;
-    final name = hasColon ? raw.substring(0, colon).trim() : '';
-    final nameEmpty = hasColon && name.isEmpty;
-    final nameValid =
-        hasColon && !nameEmpty && remoteHeaderNameRe.hasMatch(name);
+    final isSkip = trimmed.isEmpty || trimmed.startsWith('#');
+    final colon = isSkip ? -1 : raw.indexOf(':');
+    final colonFound = colon >= 0;
+    final name = colonFound ? raw.substring(0, colon).trim() : '';
+    final empty = colonFound && name.isEmpty;
+    final valid = colonFound && !empty && remoteHeaderNameRe.hasMatch(name);
     final forbidden =
-        nameValid && forbiddenRemoteHeaderNames.contains(name.toLowerCase());
-    final passes = hasColon && !nameEmpty && nameValid && !forbidden;
+        valid && forbiddenRemoteHeaderNames.contains(name.toLowerCase());
+    final passes = colonFound && !empty && valid && !forbidden;
     final sanitized = passes
         ? _sanitizeHeaderValueOriginal(raw.substring(colon + 1).trim())
         : '';
-    final valueEmpty = passes && sanitized.isEmpty;
-    final fallback = skip
-        ? 0
-        : !hasColon
-        ? 1
-        : nameEmpty
-        ? 2
-        : !nameValid
-        ? 3
-        : forbidden
-        ? 4
-        : valueEmpty
-        ? 5
-        : 6;
-    final code = _ghCode(
-      () => rust_headers.ghLineCode(
-        skip: skip,
-        hasColon: hasColon,
-        nameEmpty: nameEmpty,
-        nameValid: nameValid,
-        forbidden: forbidden,
-        valueEmpty: valueEmpty,
-      ),
-      fallback,
-      6,
+    names.add(name);
+    values.add(sanitized);
+    skip.add(isSkip);
+    hasColon.add(colonFound);
+    nameEmpty.add(empty);
+    nameValid.add(valid);
+    nameForbidden.add(forbidden);
+    valueEmpty.add(passes && sanitized.isEmpty);
+    firstSameName.add(
+      colonFound && !empty ? firstByName.putIfAbsent(name, () => i) : -1,
     );
-    switch (code) {
-      case 0:
-        continue;
-      case 1:
-        problems.add('Line ${i + 1}: expected "Name: Value"');
-        issues.add(HeaderIssue(HeaderIssueKind.format, i + 1));
-      case 2:
-        problems.add('Line ${i + 1}: missing header name');
-        issues.add(HeaderIssue(HeaderIssueKind.missingName, i + 1));
-      case 3:
-        problems.add('Line ${i + 1}: invalid header name "$name"');
-        issues.add(HeaderIssue(HeaderIssueKind.invalidName, i + 1, name));
-      case 4:
-        problems.add(
-          'Line ${i + 1}: "$name" is reserved and cannot be passed through',
-        );
-        issues.add(HeaderIssue(HeaderIssueKind.reserved, i + 1, name));
-      case 5:
-        problems.add('Line ${i + 1}: empty header value');
-        issues.add(HeaderIssue(HeaderIssueKind.emptyValue, i + 1));
-      case 6:
-        out[name] = sanitized;
-    }
   }
-  return ParsedRemoteHeaders(
-    headers: _normalizeRemoteHeadersOriginal(out),
-    problems: problems,
-    issues: issues,
-  );
+  try {
+    final plan = rust_headers.parseHeadersBlockPlan(
+      skip: skip,
+      hasColon: hasColon,
+      nameEmpty: nameEmpty,
+      nameValid: nameValid,
+      nameForbidden: nameForbidden,
+      valueEmpty: valueEmpty,
+      firstSameName: firstSameName,
+    );
+    if (_planValid(plan, lines.length, 6)) {
+      final slots = <int, MapEntry<String, String>>{};
+      final problems = <String>[];
+      final issues = <HeaderIssue>[];
+      for (var i = 0; i < plan.length; i++) {
+        final code = plan[i];
+        if (code >= 6) {
+          slots[code - 6] = MapEntry(names[i], values[i]);
+        } else if (code >= 1) {
+          final kind = HeaderIssueKind.values[code - 1];
+          // The original only carries the name for invalid and
+          // reserved issues.
+          final name =
+              kind == HeaderIssueKind.invalidName ||
+                  kind == HeaderIssueKind.reserved
+              ? names[i]
+              : '';
+          issues.add(HeaderIssue(kind, i + 1, name));
+          problems.add(switch (kind) {
+            HeaderIssueKind.format => 'Line ${i + 1}: expected "Name: Value"',
+            HeaderIssueKind.missingName => 'Line ${i + 1}: missing header name',
+            HeaderIssueKind.invalidName =>
+              'Line ${i + 1}: invalid header name "$name"',
+            HeaderIssueKind.reserved =>
+              'Line ${i + 1}: "$name" is reserved and cannot be passed through',
+            HeaderIssueKind.emptyValue => 'Line ${i + 1}: empty header value',
+          });
+        }
+      }
+      return ParsedRemoteHeaders(
+        headers: _normalizeRemoteHeadersOriginal({
+          for (var slot = 0; slot < slots.length; slot++)
+            slots[slot]!.key: slots[slot]!.value,
+        }),
+        problems: problems,
+        issues: issues,
+      );
+    }
+  } catch (_) {
+    _noteRustHeadersFailure();
+  }
+  return _parseRemoteHeadersBlockOriginal(text);
 }
 
 /// Serializing is a plain join: Dart only, header values never

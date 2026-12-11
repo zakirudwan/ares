@@ -113,5 +113,20 @@ void main() {
       expect(parsed.headers, {'X-A': 'last'});
       expect(parsed.problems, isEmpty);
     });
+
+    test('dropped first duplicate: slot at second row position', () {
+      // A map literal cannot hold duplicate keys, so this is a
+      // parse-block scenario; case-different names both keep.
+      final parsed = parseRemoteHeadersBlock('X-A:\nX-B: 2\nX-A: 3\nx-a: 4\n');
+      expect(parsed.headers.keys.toList(), ['X-B', 'X-A', 'x-a']);
+      expect(parsed.headers['X-A'], '3');
+    });
+
+    test('forbidden with empty value reports reserved', () {
+      final parsed = parseRemoteHeadersBlock('Authorization:\n');
+      expect(parsed.headers, isEmpty);
+      expect(parsed.issues.single.kind, HeaderIssueKind.reserved);
+      expect(parsed.issues.single.name, 'Authorization');
+    });
   });
 }

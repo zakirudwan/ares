@@ -6,40 +6,48 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-/// Normalize decision for one entry: 1 keep, 0 drop, -1 decline.
-/// Guarded flags: `name_valid` only when the trimmed name is
-/// non-empty, `forbidden` only when valid, `value_empty` (after
-/// CR/LF stripping and trim) only when the name passes.
-int ghEntryCode({
-  required bool nameEmpty,
-  required bool nameValid,
-  required bool forbidden,
-  required bool valueEmpty,
-}) => RustLib.instance.api.crateApiGatewayHeadersGhEntryCode(
+// These functions are ignored because they are not marked as `pub`: `entry_keep`
+
+/// Per-entry normalize plan: 0 drop, otherwise slot+1 (output
+/// position, 1-based). Duplicate names (same `first_same_name`
+/// group) reuse the slot of the first kept row in the group, so
+/// the later value wins at the first kept position; a group
+/// whose first row dropped gets its slot at the first kept row.
+Int32List normalizeHeadersPlan({
+  required List<bool> nameEmpty,
+  required List<bool> nameValid,
+  required List<bool> nameForbidden,
+  required List<bool> valueEmpty,
+  required List<int> firstSameName,
+}) => RustLib.instance.api.crateApiGatewayHeadersNormalizeHeadersPlan(
   nameEmpty: nameEmpty,
   nameValid: nameValid,
-  forbidden: forbidden,
+  nameForbidden: nameForbidden,
   valueEmpty: valueEmpty,
+  firstSameName: firstSameName,
 );
 
-/// Parse decision for one block line: 0 skip (blank/comment),
-/// 1 format, 2 missing name, 3 invalid name, 4 reserved,
-/// 5 empty value, 6 keep, -1 decline. Guarded flags follow the
-/// original chain: colon search only when not skipped, name
-/// checks only with a colon, `forbidden` only when the name is
-/// valid, `value_empty` only when not reserved.
-int ghLineCode({
-  required bool skip,
-  required bool hasColon,
-  required bool nameEmpty,
-  required bool nameValid,
-  required bool forbidden,
-  required bool valueEmpty,
-}) => RustLib.instance.api.crateApiGatewayHeadersGhLineCode(
+/// Per-line parse plan: 0 skip (blank/comment), 1..=5 issue
+/// (kind = code-1, Dart enum order format/missingName/
+/// invalidName/reserved/emptyValue), >=6 keep with
+/// slot = code-6 (same duplicate-slot rule as normalize).
+/// `first_same_name` is -1 for skip, no-colon and missing-name
+/// lines, otherwise the first named line with the same trimmed
+/// name.
+Int32List parseHeadersBlockPlan({
+  required List<bool> skip,
+  required List<bool> hasColon,
+  required List<bool> nameEmpty,
+  required List<bool> nameValid,
+  required List<bool> nameForbidden,
+  required List<bool> valueEmpty,
+  required List<int> firstSameName,
+}) => RustLib.instance.api.crateApiGatewayHeadersParseHeadersBlockPlan(
   skip: skip,
   hasColon: hasColon,
   nameEmpty: nameEmpty,
   nameValid: nameValid,
-  forbidden: forbidden,
+  nameForbidden: nameForbidden,
   valueEmpty: valueEmpty,
+  firstSameName: firstSameName,
 );
