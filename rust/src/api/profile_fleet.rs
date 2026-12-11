@@ -1,7 +1,9 @@
 //! Server-profile switcher and fleet SSH decisions.
 //! Dart keeps HTTP, JSON maps, objects, files, processes, crypto and
-//! originals as fallback. No secret crosses: only profile names, host/user
-//! destination shape, a public key's public encoding and booleans/numbers.
+//! originals as fallback. Header/head decisions are flag-only: response
+//! text, header names/values and body never cross. Other String inputs
+//! (profile names, host/user shape, a public key's public encoding) still
+//! cross in older functions below.
 //! String inputs Dart trims/lowercases decline non-ASCII so Unicode
 //! semantics stay exact in the Dart fallback.
 
@@ -339,7 +341,7 @@ pub fn fs_chunk_code(current_len: i32, chunk_len: i32) -> i32 {
 /// index, -1 httpNotOk, -2 decline impossible flags.
 #[flutter_rust_bridge::frb(sync)]
 pub fn fs_http_head_plan(head_end: i32, status_ok: bool) -> i32 {
-    if head_end < -1 || (status_ok && (0..12).contains(&head_end)) {
+    if head_end < -1 || (status_ok && !(12..=8192).contains(&head_end)) {
         return -2;
     }
     if !(0..=8192).contains(&head_end) || !status_ok {
@@ -354,7 +356,11 @@ pub fn fs_http_head_plan(head_end: i32, status_ok: bool) -> i32 {
 /// -1 decline ragged flag vectors.
 #[flutter_rust_bridge::frb(sync)]
 pub fn fs_headers_encoded_code(transfer: Vec<bool>, content: Vec<bool>) -> i32 {
-    if transfer.len() != content.len() {
+    if transfer.len() != content.len()
+        || transfer.is_empty()
+        || transfer[0]
+        || content[0]
+    {
         return -1;
     }
     i32::from(transfer.iter().chain(content.iter()).any(|f| *f))
@@ -364,6 +370,9 @@ pub fn fs_headers_encoded_code(transfer: Vec<bool>, content: Vec<bool>) -> i32 {
 /// header text never crosses. 1 supported, 0 previewTypeUnsupported.
 #[flutter_rust_bridge::frb(sync)]
 pub fn fs_content_type_code(supported: Vec<bool>) -> i32 {
+    if supported.is_empty() || supported[0] {
+        return -1;
+    }
     i32::from(supported.iter().any(|f| *f))
 }
 
@@ -468,18 +477,22 @@ mod tests {
         assert_eq!(fs_http_head_plan(15, true), 15);
         assert_eq!(fs_http_head_plan(12, true), 12);
         assert_eq!(fs_http_head_plan(8192, true), 8192);
-        assert_eq!(fs_http_head_plan(8193, true), -1);
-        assert_eq!(fs_http_head_plan(-1, true), -1);
+        assert_eq!(fs_http_head_plan(8193, true), -2);
+        assert_eq!(fs_http_head_plan(8193, false), -1);
+        assert_eq!(fs_http_head_plan(-1, true), -2);
+        assert_eq!(fs_http_head_plan(-1, false), -1);
         assert_eq!(fs_http_head_plan(5, true), -2);
         assert_eq!(fs_http_head_plan(-2, false), -2);
         assert_eq!(fs_http_head_plan(12, false), -1);
-        assert_eq!(fs_headers_encoded_code(vec![false], vec![true]), 1);
-        assert_eq!(fs_headers_encoded_code(vec![false], vec![false]), 0);
-        assert_eq!(fs_headers_encoded_code(vec![], vec![]), 0);
+        assert_eq!(fs_headers_encoded_code(vec![false, false], vec![false, true]), 1);
+        assert_eq!(fs_headers_encoded_code(vec![false, false], vec![false, false]), 0);
+        assert_eq!(fs_headers_encoded_code(vec![], vec![]), -1);
+        assert_eq!(fs_headers_encoded_code(vec![true], vec![false]), -1);
         assert_eq!(fs_headers_encoded_code(vec![true], vec![]), -1);
         assert_eq!(fs_content_type_code(vec![false, true]), 1);
         assert_eq!(fs_content_type_code(vec![false]), 0);
-        assert_eq!(fs_content_type_code(vec![]), 0);
+        assert_eq!(fs_content_type_code(vec![]), -1);
+        assert_eq!(fs_content_type_code(vec![true]), -1);
         assert_eq!(fs_health_code(true, true), 1);
         assert_eq!(fs_request_path(true), "/");
     }

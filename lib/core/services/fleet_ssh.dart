@@ -424,9 +424,8 @@ class FleetSsh {
       );
       final int i;
       if (headPlan != null &&
-          headPlan >= -1 &&
-          headPlan <= 8192 &&
-          (headPlan < 0 || headPlan == headEnd)) {
+          ((headPlan == -1 && (headEnd < 0 || headEnd > 8192 || !statusOk)) ||
+              (headPlan == headEnd && statusOk && headEnd <= 8192))) {
         i = headPlan;
         if (i < 0) _refuse(FleetSshFailure.httpNotOk);
       } else {
