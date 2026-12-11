@@ -174,6 +174,7 @@ pub mod parallel_workspace;
 pub mod parallel_workspace_page;
 pub mod persisted_cron;
 pub mod more_page;
+pub mod phone_use_remote_guide;
 pub mod phone_use_settings;
 pub mod profile_admin_panel;
 pub mod pins;

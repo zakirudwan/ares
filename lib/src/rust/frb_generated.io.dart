@@ -195,6 +195,7 @@ import 'api/parallel_chat_pane.dart';
 import 'api/parallel_workspace.dart';
 import 'api/parallel_workspace_page.dart';
 import 'api/persisted_cron.dart';
+import 'api/phone_use_remote_guide.dart';
 import 'api/phone_use_settings.dart';
 import 'api/pins.dart';
 import 'api/popout.dart';

@@ -8,6 +8,26 @@ import '../../l10n/app_localizations.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
 
+import '../../src/rust/api/phone_use_remote_guide.dart' as rust_purg;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _purgInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _notePurg();
+    return f();
+  }
+}
+
+bool _purgInit = false;
+void _notePurg() {
+  if (!_purgInit) {
+    _purgInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// The bundled "phone use on a remote Hermes server" guide, rendered offline
 /// from the app's own asset (no network, nothing published needed).
 class PhoneUseRemoteGuidePage extends StatefulWidget {
@@ -21,7 +41,8 @@ class PhoneUseRemoteGuidePage extends StatefulWidget {
   );
 
   @override
-  State<PhoneUseRemoteGuidePage> createState() => _PhoneUseRemoteGuidePageState();
+  State<PhoneUseRemoteGuidePage> createState() =>
+      _PhoneUseRemoteGuidePageState();
 }
 
 class _PhoneUseRemoteGuidePageState extends State<PhoneUseRemoteGuidePage> {
@@ -31,13 +52,40 @@ class _PhoneUseRemoteGuidePageState extends State<PhoneUseRemoteGuidePage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Uncached: a tiny file, and never a Future shared across widget lifetimes.
-    _text ??= DefaultAssetBundle.of(context).loadString(PhoneUseRemoteGuidePage.assetPath, cache: false);
+    // Like ??=, the bundle lookup only happens when no future exists yet;
+    // an errored/pending/done future locks, there is no retry.
+    final hasText = _text != null;
+    if (_purgInt(
+          () => rust_purg.purgShouldLoadCode(hasTextFuture: hasText),
+          () => hasText ? 0 : 1,
+        ) ==
+        1) {
+      _text = DefaultAssetBundle.of(
+        context,
+      ).loadString(PhoneUseRemoteGuidePage.assetPath, cache: false);
+    }
   }
 
   Future<void> _openGitHub() async {
-    final ok = await launchUrl(PhoneUseRemoteGuidePage.githubUrl, mode: LaunchMode.externalApplication)
-        .catchError((_) => false);
-    if (!ok && mounted) {
+    final ok = await launchUrl(
+      PhoneUseRemoteGuidePage.githubUrl,
+      mode: LaunchMode.externalApplication,
+    ).catchError((_) => false);
+    // mounted is read after the await, once; launch exception and false
+    // are the same (catchError above), unmounted failure stays silent.
+    final isMounted = mounted;
+    final showError =
+        _purgInt(
+          () => rust_purg.purgShowBrowserErrorCode(
+            launchOk: ok,
+            mounted: isMounted,
+          ),
+          () => (!ok && isMounted) ? 1 : 0,
+        ) ==
+        1;
+    // mounted re-read synchronously (no await since isMounted) so the
+    // analyzer sees the guard; the value cannot have changed.
+    if (showError && mounted) {
       final l = AppLocalizations.of(context) ?? ngL;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l.ng_phone_use_remote_guide_browser_error)),
@@ -67,7 +115,17 @@ class _PhoneUseRemoteGuidePageState extends State<PhoneUseRemoteGuidePage> {
       body: FutureBuilder<String>(
         future: _text,
         builder: (context, snap) {
-          if (snap.hasError) {
+          // Error beats data; connectionState is ignored, as before.
+          final hasError = snap.hasError;
+          final hasData = snap.hasData;
+          final bodyCode = _purgInt(
+            () => rust_purg.purgBodyStateCode(
+              hasError: hasError,
+              hasData: hasData,
+            ),
+            () => hasError ? 2 : (!hasData ? 0 : 1),
+          );
+          if (bodyCode == 2) {
             return Center(
               child: Text(
                 l.ng_phone_use_remote_guide_load_error,
@@ -75,7 +133,9 @@ class _PhoneUseRemoteGuidePageState extends State<PhoneUseRemoteGuidePage> {
               ),
             );
           }
-          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          if (bodyCode == 0) {
+            return const Center(child: CircularProgressIndicator());
+          }
           return MarkdownFilePreview(text: snap.data!);
         },
       ),
