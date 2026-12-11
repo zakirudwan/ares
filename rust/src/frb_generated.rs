@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -955594581;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1681059746;
 
 // Section: executor
 
@@ -145659,6 +145659,517 @@ fn wire__crate__api__workspace_layout__workspace_slot_code_impl(
         },
     )
 }
+fn wire__crate__api__workspace_profiles_screen__wpr_account_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_account_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_is_current = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::workspace_profiles_screen::wpr_account_code(api_is_current),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_body_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_body_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_settings_present = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::workspace_profiles_screen::wpr_body_code(
+                    api_settings_present,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_create_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_create_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_new_name_present = <bool>::sse_decode(&mut deserializer);
+            let api_mounted = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::workspace_profiles_screen::wpr_create_code(
+                        api_new_name_present,
+                        api_mounted,
+                    ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_create_done_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_create_done_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_mounted = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::workspace_profiles_screen::wpr_create_done_code(api_mounted),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_create_error_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_create_error_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_mounted = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::workspace_profiles_screen::wpr_create_error_code(api_mounted),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_error_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_error_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_denied = <bool>::sse_decode(&mut deserializer);
+            let api_unsupported = <bool>::sse_decode(&mut deserializer);
+            let api_stale = <bool>::sse_decode(&mut deserializer);
+            let api_mismatch = <bool>::sse_decode(&mut deserializer);
+            let api_insecure = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::workspace_profiles_screen::wpr_error_code(
+                        api_denied,
+                        api_unsupported,
+                        api_stale,
+                        api_mismatch,
+                        api_insecure,
+                    ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_future_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_future_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_done = <bool>::sse_decode(&mut deserializer);
+            let api_has_error = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::workspace_profiles_screen::wpr_future_code(api_done, api_has_error),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_item_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_item_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_index = <i64>::sse_decode(&mut deserializer);
+            let api_names_len = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::workspace_profiles_screen::wpr_item_code(
+                    api_index,
+                    api_names_len,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_item_count_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_item_count",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_names_len = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::workspace_profiles_screen::wpr_item_count(api_names_len),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_profile_subtitle_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_profile_subtitle_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_description_len = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::workspace_profiles_screen::wpr_profile_subtitle_code(
+                        api_description_len,
+                    ),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_rebind_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_rebind_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_owner_equal = <bool>::sse_decode(&mut deserializer);
+            let api_route_equal = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::workspace_profiles_screen::wpr_rebind_code(
+                        api_owner_equal,
+                        api_route_equal,
+                    ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_remembered_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_remembered_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_mounted = <bool>::sse_decode(&mut deserializer);
+            let api_remembered_present = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::workspace_profiles_screen::wpr_remembered_code(
+                        api_mounted,
+                        api_remembered_present,
+                    ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_route_subtitle_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_route_subtitle_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_profile_present = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::workspace_profiles_screen::wpr_route_subtitle_code(
+                        api_profile_present,
+                    ),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_select_guard_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_select_guard_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_target_current = <bool>::sse_decode(&mut deserializer);
+            let api_connection_id_equal = <bool>::sse_decode(&mut deserializer);
+            let api_base_url_equal = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::workspace_profiles_screen::wpr_select_guard_code(
+                        api_target_current,
+                        api_connection_id_equal,
+                        api_base_url_equal,
+                    ),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__workspace_profiles_screen__wpr_styles_code_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wpr_styles_code",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_mounted = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(
+                    crate::api::workspace_profiles_screen::wpr_styles_code(api_mounted),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__ws__ws_adopt_cwd_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -161696,159 +162207,234 @@ fn pde_ffi_dispatcher_sync_impl(
             rust_vec_len,
             data_len,
         ),
-        4229 => wire__crate__api__ws__ws_adopt_cwd_impl(ptr, rust_vec_len, data_len),
-        4230 => wire__crate__api__ws__ws_advertise_gate_impl(ptr, rust_vec_len, data_len),
-        4231 => wire__crate__api__ws__ws_canonical_json_impl(ptr, rust_vec_len, data_len),
-        4232 => wire__crate__api__ws__ws_capability_reply_impl(ptr, rust_vec_len, data_len),
-        4233 => wire__crate__api__ws__ws_close_gate_impl(ptr, rust_vec_len, data_len),
-        4234 => wire__crate__api__ws__ws_connect_gate_impl(ptr, rust_vec_len, data_len),
-        4235 => wire__crate__api__ws__ws_control_generation_impl(ptr, rust_vec_len, data_len),
-        4236 => wire__crate__api__ws__ws_credential_pick_impl(ptr, rust_vec_len, data_len),
-        4237 => wire__crate__api__ws__ws_declare_gate_impl(ptr, rust_vec_len, data_len),
-        4238 => wire__crate__api__ws__ws_generation_step_impl(ptr, rust_vec_len, data_len),
-        4239 => wire__crate__api__ws__ws_heartbeat_plan_impl(ptr, rust_vec_len, data_len),
-        4240 => wire__crate__api__ws__ws_inbound_route_impl(ptr, rust_vec_len, data_len),
-        4241 => wire__crate__api__ws__ws_model_value_shape_impl(ptr, rust_vec_len, data_len),
-        4242 => wire__crate__api__ws__ws_queue_notify_impl(ptr, rust_vec_len, data_len),
-        4243 => wire__crate__api__ws__ws_ready_authority_impl(ptr, rust_vec_len, data_len),
-        4244 => wire__crate__api__ws__ws_ready_pin_impl(ptr, rust_vec_len, data_len),
-        4245 => wire__crate__api__ws__ws_reasoning_pick_impl(ptr, rust_vec_len, data_len),
-        4246 => wire__crate__api__ws__ws_rejected_submission_id_impl(ptr, rust_vec_len, data_len),
-        4247 => wire__crate__api__ws__ws_response_plan_impl(ptr, rust_vec_len, data_len),
-        4248 => wire__crate__api__ws__ws_send_gate_impl(ptr, rust_vec_len, data_len),
-        4249 => wire__crate__api__ws__ws_use_ticket_protocol_impl(ptr, rust_vec_len, data_len),
-        4250 => wire__crate__api__ws__ws_with_profile_impl(ptr, rust_vec_len, data_len),
-        4251 => wire__crate__api__workspace_workers_screen__wwrk_account_refresh_impl(
+        4229 => wire__crate__api__workspace_profiles_screen__wpr_account_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4252 => wire__crate__api__workspace_workers_screen__wwrk_bind_group_impl(
+        4230 => wire__crate__api__workspace_profiles_screen__wpr_body_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4253 => wire__crate__api__workspace_workers_screen__wwrk_empty_visible_impl(
+        4231 => wire__crate__api__workspace_profiles_screen__wpr_create_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4254 => wire__crate__api__workspace_workers_screen__wwrk_failure_label_code_impl(
+        4232 => wire__crate__api__workspace_profiles_screen__wpr_create_done_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4255 => wire__crate__api__workspace_workers_screen__wwrk_failure_reason_code_impl(
+        4233 => wire__crate__api__workspace_profiles_screen__wpr_create_error_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4256 => wire__crate__api__workspace_workers_screen__wwrk_goal_code_impl(
+        4234 => wire__crate__api__workspace_profiles_screen__wpr_error_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4257 => wire__crate__api__workspace_workers_screen__wwrk_group_openable_impl(
+        4235 => wire__crate__api__workspace_profiles_screen__wpr_future_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4258 => wire__crate__api__workspace_workers_screen__wwrk_load_groups_impl(
+        4236 => wire__crate__api__workspace_profiles_screen__wpr_item_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4259 => wire__crate__api__workspace_workers_screen__wwrk_load_workers_impl(
+        4237 => wire__crate__api__workspace_profiles_screen__wpr_item_count_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4260 => wire__crate__api__workspace_workers_screen__wwrk_notice_visible_impl(
+        4238 => wire__crate__api__workspace_profiles_screen__wpr_profile_subtitle_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4261 => wire__crate__api__workspace_workers_screen__wwrk_pop_close_impl(
+        4239 => wire__crate__api__workspace_profiles_screen__wpr_rebind_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4262 => wire__crate__api__workspace_workers_screen__wwrk_rebind_impl(
+        4240 => wire__crate__api__workspace_profiles_screen__wpr_remembered_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4263 => wire__crate__api__workspace_workers_screen__wwrk_receipt_code_impl(
+        4241 => wire__crate__api__workspace_profiles_screen__wpr_route_subtitle_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4264 => wire__crate__api__workspace_workers_screen__wwrk_reset_sending_impl(
+        4242 => wire__crate__api__workspace_profiles_screen__wpr_select_guard_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4265 => wire__crate__api__workspace_workers_screen__wwrk_roster_impl(
+        4243 => wire__crate__api__workspace_profiles_screen__wpr_styles_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4266 => wire__crate__api__workspace_workers_screen__wwrk_row_selected_impl(
+        4244 => wire__crate__api__ws__ws_adopt_cwd_impl(ptr, rust_vec_len, data_len),
+        4245 => wire__crate__api__ws__ws_advertise_gate_impl(ptr, rust_vec_len, data_len),
+        4246 => wire__crate__api__ws__ws_canonical_json_impl(ptr, rust_vec_len, data_len),
+        4247 => wire__crate__api__ws__ws_capability_reply_impl(ptr, rust_vec_len, data_len),
+        4248 => wire__crate__api__ws__ws_close_gate_impl(ptr, rust_vec_len, data_len),
+        4249 => wire__crate__api__ws__ws_connect_gate_impl(ptr, rust_vec_len, data_len),
+        4250 => wire__crate__api__ws__ws_control_generation_impl(ptr, rust_vec_len, data_len),
+        4251 => wire__crate__api__ws__ws_credential_pick_impl(ptr, rust_vec_len, data_len),
+        4252 => wire__crate__api__ws__ws_declare_gate_impl(ptr, rust_vec_len, data_len),
+        4253 => wire__crate__api__ws__ws_generation_step_impl(ptr, rust_vec_len, data_len),
+        4254 => wire__crate__api__ws__ws_heartbeat_plan_impl(ptr, rust_vec_len, data_len),
+        4255 => wire__crate__api__ws__ws_inbound_route_impl(ptr, rust_vec_len, data_len),
+        4256 => wire__crate__api__ws__ws_model_value_shape_impl(ptr, rust_vec_len, data_len),
+        4257 => wire__crate__api__ws__ws_queue_notify_impl(ptr, rust_vec_len, data_len),
+        4258 => wire__crate__api__ws__ws_ready_authority_impl(ptr, rust_vec_len, data_len),
+        4259 => wire__crate__api__ws__ws_ready_pin_impl(ptr, rust_vec_len, data_len),
+        4260 => wire__crate__api__ws__ws_reasoning_pick_impl(ptr, rust_vec_len, data_len),
+        4261 => wire__crate__api__ws__ws_rejected_submission_id_impl(ptr, rust_vec_len, data_len),
+        4262 => wire__crate__api__ws__ws_response_plan_impl(ptr, rust_vec_len, data_len),
+        4263 => wire__crate__api__ws__ws_send_gate_impl(ptr, rust_vec_len, data_len),
+        4264 => wire__crate__api__ws__ws_use_ticket_protocol_impl(ptr, rust_vec_len, data_len),
+        4265 => wire__crate__api__ws__ws_with_profile_impl(ptr, rust_vec_len, data_len),
+        4266 => wire__crate__api__workspace_workers_screen__wwrk_account_refresh_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4267 => wire__crate__api__workspace_workers_screen__wwrk_select_blocked_impl(
+        4267 => wire__crate__api__workspace_workers_screen__wwrk_bind_group_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4268 => wire__crate__api__workspace_workers_screen__wwrk_send_enabled_impl(
+        4268 => wire__crate__api__workspace_workers_screen__wwrk_empty_visible_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4269 => wire__crate__api__workspace_workers_screen__wwrk_snapshot_failure_impl(
+        4269 => wire__crate__api__workspace_workers_screen__wwrk_failure_label_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4270 => wire__crate__api__workspace_workers_screen__wwrk_snapshot_loading_impl(
+        4270 => wire__crate__api__workspace_workers_screen__wwrk_failure_reason_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4271 => wire__crate__api__workspace_workers_screen__wwrk_status_label_code_impl(
+        4271 => wire__crate__api__workspace_workers_screen__wwrk_goal_code_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4272 => wire__crate__api__workspace_workers_screen__wwrk_steer_blocked_impl(
+        4272 => wire__crate__api__workspace_workers_screen__wwrk_group_openable_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4273 => wire__crate__api__workspace_workers_screen__wwrk_steer_continue_impl(
+        4273 => wire__crate__api__workspace_workers_screen__wwrk_load_groups_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4274 => wire__crate__api__workspace_workers_screen__wwrk_steer_error_code_impl(
+        4274 => wire__crate__api__workspace_workers_screen__wwrk_load_workers_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4275 => wire__crate__api__workspace_workers_screen__wwrk_unattached_visible_impl(
+        4275 => wire__crate__api__workspace_workers_screen__wwrk_notice_visible_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4276 => wire__crate__api__workspace_workers_screen__wwrk_worker_tappable_impl(
+        4276 => wire__crate__api__workspace_workers_screen__wwrk_pop_close_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        4277 => wire__crate__api__workspace_workers_screen__wwrk_workers_visible_impl(
+        4277 => wire__crate__api__workspace_workers_screen__wwrk_rebind_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4278 => wire__crate__api__workspace_workers_screen__wwrk_receipt_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4279 => wire__crate__api__workspace_workers_screen__wwrk_reset_sending_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4280 => wire__crate__api__workspace_workers_screen__wwrk_roster_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4281 => wire__crate__api__workspace_workers_screen__wwrk_row_selected_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4282 => wire__crate__api__workspace_workers_screen__wwrk_select_blocked_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4283 => wire__crate__api__workspace_workers_screen__wwrk_send_enabled_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4284 => wire__crate__api__workspace_workers_screen__wwrk_snapshot_failure_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4285 => wire__crate__api__workspace_workers_screen__wwrk_snapshot_loading_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4286 => wire__crate__api__workspace_workers_screen__wwrk_status_label_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4287 => wire__crate__api__workspace_workers_screen__wwrk_steer_blocked_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4288 => wire__crate__api__workspace_workers_screen__wwrk_steer_continue_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4289 => wire__crate__api__workspace_workers_screen__wwrk_steer_error_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4290 => wire__crate__api__workspace_workers_screen__wwrk_unattached_visible_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4291 => wire__crate__api__workspace_workers_screen__wwrk_worker_tappable_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4292 => wire__crate__api__workspace_workers_screen__wwrk_workers_visible_impl(
             ptr,
             rust_vec_len,
             data_len,

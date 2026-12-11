@@ -270,6 +270,7 @@ import 'api/workspace.dart';
 import 'api/workspace_discovery.dart';
 import 'api/workspace_discovery_view.dart';
 import 'api/workspace_layout.dart';
+import 'api/workspace_profiles_screen.dart';
 import 'api/workspace_workers_screen.dart';
 import 'api/ws.dart';
 import 'dart:async';
@@ -332,7 +333,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -955594581;
+  int get rustContentHash => -1681059746;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -20402,6 +20403,77 @@ abstract class RustLibApi extends BaseApi {
   int crateApiWorkspaceLayoutWorkspaceSlotCode({
     required String sessionId,
     required String page,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprAccountCode({
+    required bool isCurrent,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprBodyCode({
+    required bool settingsPresent,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprCreateCode({
+    required bool newNamePresent,
+    required bool mounted,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprCreateDoneCode({
+    required bool mounted,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprCreateErrorCode({
+    required bool mounted,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprErrorCode({
+    required bool denied,
+    required bool unsupported,
+    required bool stale,
+    required bool mismatch,
+    required bool insecure,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprFutureCode({
+    required bool done,
+    required bool hasError,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprItemCode({
+    required PlatformInt64 index,
+    required PlatformInt64 namesLen,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprItemCount({
+    required PlatformInt64 namesLen,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprProfileSubtitleCode({
+    required PlatformInt64 descriptionLen,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprRebindCode({
+    required bool ownerEqual,
+    required bool routeEqual,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprRememberedCode({
+    required bool mounted,
+    required bool rememberedPresent,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprRouteSubtitleCode({
+    required bool profilePresent,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprSelectGuardCode({
+    required bool targetCurrent,
+    required bool connectionIdEqual,
+    required bool baseUrlEqual,
+  });
+
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprStylesCode({
+    required bool mounted,
   });
 
   bool crateApiWsWsAdoptCwd({required bool hasOld, required bool cwdEqual});
@@ -167217,6 +167289,510 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprAccountCode({
+    required bool isCurrent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(isCurrent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4229,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprAccountCodeConstMeta,
+        argValues: [isCurrent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceProfilesScreenWprAccountCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_account_code",
+        argNames: ["isCurrent"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprBodyCode({
+    required bool settingsPresent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(settingsPresent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4230,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprBodyCodeConstMeta,
+        argValues: [settingsPresent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceProfilesScreenWprBodyCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_body_code",
+        argNames: ["settingsPresent"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprCreateCode({
+    required bool newNamePresent,
+    required bool mounted,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(newNamePresent, serializer);
+          sse_encode_bool(mounted, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4231,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprCreateCodeConstMeta,
+        argValues: [newNamePresent, mounted],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceProfilesScreenWprCreateCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_create_code",
+        argNames: ["newNamePresent", "mounted"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprCreateDoneCode({
+    required bool mounted,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(mounted, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4232,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprCreateDoneCodeConstMeta,
+        argValues: [mounted],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceProfilesScreenWprCreateDoneCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_create_done_code",
+        argNames: ["mounted"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprCreateErrorCode({
+    required bool mounted,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(mounted, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4233,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprCreateErrorCodeConstMeta,
+        argValues: [mounted],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceProfilesScreenWprCreateErrorCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_create_error_code",
+        argNames: ["mounted"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprErrorCode({
+    required bool denied,
+    required bool unsupported,
+    required bool stale,
+    required bool mismatch,
+    required bool insecure,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(denied, serializer);
+          sse_encode_bool(unsupported, serializer);
+          sse_encode_bool(stale, serializer);
+          sse_encode_bool(mismatch, serializer);
+          sse_encode_bool(insecure, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4234,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprErrorCodeConstMeta,
+        argValues: [denied, unsupported, stale, mismatch, insecure],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceProfilesScreenWprErrorCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_error_code",
+        argNames: ["denied", "unsupported", "stale", "mismatch", "insecure"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprFutureCode({
+    required bool done,
+    required bool hasError,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(done, serializer);
+          sse_encode_bool(hasError, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4235,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprFutureCodeConstMeta,
+        argValues: [done, hasError],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceProfilesScreenWprFutureCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_future_code",
+        argNames: ["done", "hasError"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprItemCode({
+    required PlatformInt64 index,
+    required PlatformInt64 namesLen,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(index, serializer);
+          sse_encode_i_64(namesLen, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4236,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprItemCodeConstMeta,
+        argValues: [index, namesLen],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceProfilesScreenWprItemCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_item_code",
+        argNames: ["index", "namesLen"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprItemCount({
+    required PlatformInt64 namesLen,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(namesLen, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4237,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprItemCountConstMeta,
+        argValues: [namesLen],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceProfilesScreenWprItemCountConstMeta =>
+      const TaskConstMeta(debugName: "wpr_item_count", argNames: ["namesLen"]);
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprProfileSubtitleCode({
+    required PlatformInt64 descriptionLen,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(descriptionLen, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4238,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta:
+            kCrateApiWorkspaceProfilesScreenWprProfileSubtitleCodeConstMeta,
+        argValues: [descriptionLen],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceProfilesScreenWprProfileSubtitleCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_profile_subtitle_code",
+        argNames: ["descriptionLen"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprRebindCode({
+    required bool ownerEqual,
+    required bool routeEqual,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(ownerEqual, serializer);
+          sse_encode_bool(routeEqual, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4239,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprRebindCodeConstMeta,
+        argValues: [ownerEqual, routeEqual],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceProfilesScreenWprRebindCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_rebind_code",
+        argNames: ["ownerEqual", "routeEqual"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprRememberedCode({
+    required bool mounted,
+    required bool rememberedPresent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(mounted, serializer);
+          sse_encode_bool(rememberedPresent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4240,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprRememberedCodeConstMeta,
+        argValues: [mounted, rememberedPresent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceProfilesScreenWprRememberedCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_remembered_code",
+        argNames: ["mounted", "rememberedPresent"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprRouteSubtitleCode({
+    required bool profilePresent,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(profilePresent, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4241,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta:
+            kCrateApiWorkspaceProfilesScreenWprRouteSubtitleCodeConstMeta,
+        argValues: [profilePresent],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceProfilesScreenWprRouteSubtitleCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_route_subtitle_code",
+        argNames: ["profilePresent"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprSelectGuardCode({
+    required bool targetCurrent,
+    required bool connectionIdEqual,
+    required bool baseUrlEqual,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(targetCurrent, serializer);
+          sse_encode_bool(connectionIdEqual, serializer);
+          sse_encode_bool(baseUrlEqual, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4242,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprSelectGuardCodeConstMeta,
+        argValues: [targetCurrent, connectionIdEqual, baseUrlEqual],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta
+  get kCrateApiWorkspaceProfilesScreenWprSelectGuardCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "wpr_select_guard_code",
+        argNames: ["targetCurrent", "connectionIdEqual", "baseUrlEqual"],
+      );
+
+  @override
+  PlatformInt64 crateApiWorkspaceProfilesScreenWprStylesCode({
+    required bool mounted,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(mounted, serializer);
+          return pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4243,
+          )!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiWorkspaceProfilesScreenWprStylesCodeConstMeta,
+        argValues: [mounted],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiWorkspaceProfilesScreenWprStylesCodeConstMeta =>
+      const TaskConstMeta(debugName: "wpr_styles_code", argNames: ["mounted"]);
+
+  @override
   bool crateApiWsWsAdoptCwd({required bool hasOld, required bool cwdEqual}) {
     return handler.executeSync(
       SyncTask(
@@ -167227,7 +167803,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4229,
+            funcId: 4244,
           )!;
         },
         codec: SseCodec(
@@ -167262,7 +167838,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4230,
+            funcId: 4245,
           )!;
         },
         codec: SseCodec(
@@ -167291,7 +167867,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4231,
+            funcId: 4246,
           )!;
         },
         codec: SseCodec(
@@ -167326,7 +167902,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4232,
+            funcId: 4247,
           )!;
         },
         codec: SseCodec(
@@ -167360,7 +167936,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4233,
+            funcId: 4248,
           )!;
         },
         codec: SseCodec(
@@ -167393,7 +167969,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4234,
+            funcId: 4249,
           )!;
         },
         codec: SseCodec(
@@ -167426,7 +168002,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4235,
+            funcId: 4250,
           )!;
         },
         codec: SseCodec(
@@ -167460,7 +168036,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4236,
+            funcId: 4251,
           )!;
         },
         codec: SseCodec(
@@ -167493,7 +168069,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4237,
+            funcId: 4252,
           )!;
         },
         codec: SseCodec(
@@ -167530,7 +168106,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4238,
+            funcId: 4253,
           )!;
         },
         codec: SseCodec(
@@ -167569,7 +168145,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4239,
+            funcId: 4254,
           )!;
         },
         codec: SseCodec(
@@ -167622,7 +168198,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4240,
+            funcId: 4255,
           )!;
         },
         codec: SseCodec(
@@ -167669,7 +168245,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4241,
+            funcId: 4256,
           )!;
         },
         codec: SseCodec(
@@ -167703,7 +168279,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4242,
+            funcId: 4257,
           )!;
         },
         codec: SseCodec(
@@ -167740,7 +168316,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4243,
+            funcId: 4258,
           )!;
         },
         codec: SseCodec(
@@ -167775,7 +168351,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4244,
+            funcId: 4259,
           )!;
         },
         codec: SseCodec(
@@ -167804,7 +168380,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4245,
+            funcId: 4260,
           )!;
         },
         codec: SseCodec(
@@ -167832,7 +168408,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4246,
+            funcId: 4261,
           )!;
         },
         codec: SseCodec(
@@ -167866,7 +168442,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4247,
+            funcId: 4262,
           )!;
         },
         codec: SseCodec(
@@ -167899,7 +168475,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4248,
+            funcId: 4263,
           )!;
         },
         codec: SseCodec(
@@ -167932,7 +168508,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4249,
+            funcId: 4264,
           )!;
         },
         codec: SseCodec(
@@ -167966,7 +168542,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4250,
+            funcId: 4265,
           )!;
         },
         codec: SseCodec(
@@ -167997,7 +168573,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4251,
+            funcId: 4266,
           )!;
         },
         codec: SseCodec(
@@ -168030,7 +168606,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4252,
+            funcId: 4267,
           )!;
         },
         codec: SseCodec(
@@ -168064,7 +168640,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4253,
+            funcId: 4268,
           )!;
         },
         codec: SseCodec(
@@ -168096,7 +168672,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4254,
+            funcId: 4269,
           )!;
         },
         codec: SseCodec(
@@ -168131,7 +168707,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4255,
+            funcId: 4270,
           )!;
         },
         codec: SseCodec(
@@ -168165,7 +168741,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4256,
+            funcId: 4271,
           )!;
         },
         codec: SseCodec(
@@ -168199,7 +168775,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4257,
+            funcId: 4272,
           )!;
         },
         codec: SseCodec(
@@ -168229,7 +168805,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4258,
+            funcId: 4273,
           )!;
         },
         codec: SseCodec(
@@ -168256,7 +168832,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4259,
+            funcId: 4274,
           )!;
         },
         codec: SseCodec(
@@ -168285,7 +168861,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4260,
+            funcId: 4275,
           )!;
         },
         codec: SseCodec(
@@ -168315,7 +168891,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4261,
+            funcId: 4276,
           )!;
         },
         codec: SseCodec(
@@ -168348,7 +168924,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4262,
+            funcId: 4277,
           )!;
         },
         codec: SseCodec(
@@ -168380,7 +168956,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4263,
+            funcId: 4278,
           )!;
         },
         codec: SseCodec(
@@ -168410,7 +168986,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4264,
+            funcId: 4279,
           )!;
         },
         codec: SseCodec(
@@ -168442,7 +169018,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4265,
+            funcId: 4280,
           )!;
         },
         codec: SseCodec(
@@ -168474,7 +169050,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4266,
+            funcId: 4281,
           )!;
         },
         codec: SseCodec(
@@ -168508,7 +169084,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4267,
+            funcId: 4282,
           )!;
         },
         codec: SseCodec(
@@ -168542,7 +169118,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4268,
+            funcId: 4283,
           )!;
         },
         codec: SseCodec(
@@ -168576,7 +169152,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4269,
+            funcId: 4284,
           )!;
         },
         codec: SseCodec(
@@ -168609,7 +169185,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4270,
+            funcId: 4285,
           )!;
         },
         codec: SseCodec(
@@ -168642,7 +169218,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4271,
+            funcId: 4286,
           )!;
         },
         codec: SseCodec(
@@ -168679,7 +169255,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4272,
+            funcId: 4287,
           )!;
         },
         codec: SseCodec(
@@ -168711,7 +169287,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4273,
+            funcId: 4288,
           )!;
         },
         codec: SseCodec(
@@ -168743,7 +169319,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4274,
+            funcId: 4289,
           )!;
         },
         codec: SseCodec(
@@ -168778,7 +169354,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4275,
+            funcId: 4290,
           )!;
         },
         codec: SseCodec(
@@ -168814,7 +169390,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4276,
+            funcId: 4291,
           )!;
         },
         codec: SseCodec(
@@ -168847,7 +169423,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4277,
+            funcId: 4292,
           )!;
         },
         codec: SseCodec(
