@@ -462,20 +462,7 @@ class ClientCertificateService implements ClientCertificateFileStore {
       if (headerBoundary.isNotEmpty) {
         final candidate = headerBoundary.last.end;
         final headerText = text.substring(candidate, beginIndex);
-        if (headerText.trim().isNotEmpty &&
-            ((_cm(() => rust_cm.certPemHeaderCode(header: headerText)) ??
-                        (RegExp(
-                              r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$',
-                            ).hasMatch(headerText)
-                            ? 1
-                            : 0)) ==
-                    1 ||
-                ((_cm(() => rust_cm.certPemHeaderCode(header: headerText)) ??
-                            0) ==
-                        -1 &&
-                    RegExp(
-                      r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$',
-                    ).hasMatch(headerText)))) {
+        if (headerText.trim().isNotEmpty && _pemHeaderValid(headerText)) {
           blockStart = candidate;
         }
       }
@@ -510,6 +497,23 @@ class ClientCertificateService implements ClientCertificateFileStore {
     return text.substring(earliestIndex, endIndex + end.length);
   }
 
+  /// Header lines above a PEM block are all `Name: value`. Dart flags
+  /// each line; header text never crosses to Rust.
+  static bool _pemHeaderValid(String headerText) {
+    final lines = headerText.split('\n');
+    if (lines.length > 1 && lines.last.isEmpty) lines.removeLast();
+    final code = _cm(
+      () => rust_cm.certPemHeaderCode(
+        lineValid: [
+          for (final line in lines)
+            RegExp(r'^[A-Za-z0-9-]+:').hasMatch(line),
+        ],
+      ),
+    );
+    if (code != null && code >= 0 && code <= 1) return code == 1;
+    return RegExp(r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$').hasMatch(headerText);
+  }
+
   /// Returns the private-key PEM including any traditional-OpenSSL headers
   /// above its block, mirroring [_pemBlocks].
   static String _slicePemDocument(String text, String block) {
@@ -531,27 +535,7 @@ class ClientCertificateService implements ClientCertificateFileStore {
               () => rust_cm.certSliceHeadersCode(
                 hasBoundary: true,
                 headerTrimEmpty: headerText.trim().isEmpty,
-                headerValid:
-                    ((_cm(
-                              () =>
-                                  rust_cm.certPemHeaderCode(header: headerText),
-                            ) ??
-                            (RegExp(
-                                  r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$',
-                                ).hasMatch(headerText)
-                                ? 1
-                                : 0)) ==
-                        1) ||
-                    ((_cm(
-                                  () => rust_cm.certPemHeaderCode(
-                                    header: headerText,
-                                  ),
-                                ) ??
-                                0) ==
-                            -1 &&
-                        RegExp(
-                          r'^(?:[A-Za-z0-9-]+:[^\n]*\n?)+$',
-                        ).hasMatch(headerText)),
+                headerValid: _pemHeaderValid(headerText),
               ),
             ) ??
             (headerText.trim().isNotEmpty &&
@@ -963,30 +947,22 @@ class ClientCertificateService implements ClientCertificateFileStore {
   }
 
   static bool _isWithin(String candidate, String parent) {
-    final code = _cm(
-      () => rust_cm.certIsWithinCode(
-        candidate: candidate,
-        parent: parent,
-        separator: Platform.pathSeparator.codeUnitAt(0),
-      ),
-    );
-    if (code != null && code >= 0) return code == 1;
     final normalizedCandidate = _normalize(candidate);
     final normalizedParent = _normalize(parent);
-    return normalizedCandidate == normalizedParent ||
+    final equal = normalizedCandidate == normalizedParent;
+    final under =
+        !equal &&
         normalizedCandidate.startsWith(
           '$normalizedParent${Platform.pathSeparator}',
         );
+    final code = _cm(
+      () => rust_cm.certIsWithinCode(equal: equal, underParent: under),
+    );
+    if (code != null && code >= 0 && code <= 1) return code == 1;
+    return equal || under;
   }
 
   static String _normalize(String path) {
-    final planned = _cm(
-      () => rust_cm.certNormalizePathPlan(
-        path: path,
-        separator: Platform.pathSeparator.codeUnitAt(0),
-      ),
-    );
-    if (planned != null) return planned;
     var value = path;
     while (value.length > 1 && value.endsWith(Platform.pathSeparator)) {
       value = value.substring(0, value.length - 1);

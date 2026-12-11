@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `ascii_trim`, `b`, `effort_index`, `id_shape`, `is_retry_error`, `normalize_path`, `parse_dart_int`
+// These functions are ignored because they are not marked as `pub`: `ascii_trim`, `b`, `effort_index`, `id_shape`, `is_retry_error`, `parse_dart_int`
 
 /// Lease run gate: 1 throw closed.
 int certLeaseRunThrowCode({required bool closed}) =>
@@ -81,11 +81,12 @@ int certLooksPkcs12Code({
   second: second,
 );
 
-/// PEM header block valid: every line Name colon value, Dart regex
-/// anchored, optional trailing newline per line. Empty is invalid.
-/// Returns -1 decline non-ASCII so Dart stays exact.
-int certPemHeaderCode({required String header}) =>
-    RustLib.instance.api.crateApiCertModelCertPemHeaderCode(header: header);
+/// PEM header block valid: Dart splits lines (one trailing empty segment
+/// from a final newline dropped) and flags each `Name:` line by regex;
+/// header text never crosses. Empty vec declines (Dart always sends at
+/// least one line). 1 every line valid, 0 otherwise.
+int certPemHeaderCode({required List<bool> lineValid}) => RustLib.instance.api
+    .crateApiCertModelCertPemHeaderCode(lineValid: lineValid);
 
 /// Earliest PEM block index plan: index into indices of the smallest
 /// non-negative value, ties keep the first label; -1 none.
@@ -173,24 +174,13 @@ int certDeleteDirectoryCode({
   exists: exists,
 );
 
-/// Within path: equal, or candidate under parent plus separator.
-/// Separator is a single char code; -1 decline non-ASCII paths.
-int certIsWithinCode({
-  required String candidate,
-  required String parent,
-  required int separator,
-}) => RustLib.instance.api.crateApiCertModelCertIsWithinCode(
-  candidate: candidate,
-  parent: parent,
-  separator: separator,
-);
-
-/// Normalized path: strip trailing separators while length stays over 1.
-/// Empty string declines so Dart stays exact.
-String? certNormalizePathPlan({required String path, required int separator}) =>
-    RustLib.instance.api.crateApiCertModelCertNormalizePathPlan(
-      path: path,
-      separator: separator,
+/// Within path: Dart normalizes both paths and computes equality /
+/// under-parent-plus-separator; paths never cross. Both true is
+/// impossible and declines.
+int certIsWithinCode({required bool equal, required bool underParent}) =>
+    RustLib.instance.api.crateApiCertModelCertIsWithinCode(
+      equal: equal,
+      underParent: underParent,
     );
 
 /// Encrypted marker: PKCS8 label or traditional Proc-Type header flag.
@@ -238,28 +228,47 @@ int modelPresetSaveCode({
 int modelPresetMergeCode({required bool newPresent}) => RustLib.instance.api
     .crateApiCertModelModelPresetMergeCode(newPresent: newPresent);
 
-/// Env key shape: first A-Z then A-Z 0-9 underscore, max 128.
-int modelEnvKeyCode({required String key}) =>
-    RustLib.instance.api.crateApiCertModelModelEnvKeyCode(key: key);
+/// Env key shape: Dart flags length / first char A-Z / rest A-Z0-9_;
+/// the key name never crosses. Impossible flag combos decline.
+int modelEnvKeyCode({
+  required int length,
+  required bool firstUpper,
+  required bool restValid,
+}) => RustLib.instance.api.crateApiCertModelModelEnvKeyCode(
+  length: length,
+  firstUpper: firstUpper,
+  restValid: restValid,
+);
 
-/// Key var: password flag or suffix API key, token, key.
-int modelIsKeyVarCode({required String key, required bool isPassword}) =>
-    RustLib.instance.api.crateApiCertModelModelIsKeyVarCode(
-      key: key,
-      isPassword: isPassword,
-    );
+/// Key var: password flag or suffix API key, token, key. Dart computes
+/// the suffix flags; the key name never crosses. `_API_KEY` implies
+/// `_KEY`; token/key and api-key/token suffixes cannot co-occur.
+int modelIsKeyVarCode({
+  required bool isPassword,
+  required bool suffixApiKey,
+  required bool suffixToken,
+  required bool suffixKey,
+}) => RustLib.instance.api.crateApiCertModelModelIsKeyVarCode(
+  isPassword: isPassword,
+  suffixApiKey: suffixApiKey,
+  suffixToken: suffixToken,
+  suffixKey: suffixKey,
+);
 
-/// Provider group row keep: category, name, env key shape flags.
+/// Provider group row keep: Dart flags trimmed-name empty / Other and
+/// env-key shape; name and env key never cross.
 int modelProviderRowCode({
   required bool isMap,
   required bool categoryProvider,
-  required String name,
-  required String envKey,
+  required bool nameTrimmedEmpty,
+  required bool nameIsOther,
+  required bool envKeyValid,
 }) => RustLib.instance.api.crateApiCertModelModelProviderRowCode(
   isMap: isMap,
   categoryProvider: categoryProvider,
-  name: name,
-  envKey: envKey,
+  nameTrimmedEmpty: nameTrimmedEmpty,
+  nameIsOther: nameIsOther,
+  envKeyValid: envKeyValid,
 );
 
 /// Primary pick plan over flattened flags per entry:
@@ -272,25 +281,28 @@ Int32List modelPrimaryPlan({required List<bool> flags}) =>
 int modelSavedCode({required List<bool> isSet}) =>
     RustLib.instance.api.crateApiCertModelModelSavedCode(isSet: isSet);
 
-/// Query credential: names only, lowercase exact set; decode error true.
-/// Returns -1 decline non-ASCII name.
+/// Query credential: Dart flags each query name against the credential
+/// set (lowercase exact); names never cross. Decode error rejects.
 int modelQueryCredentialCode({
-  required List<String> names,
+  required List<bool> nameMatches,
   required bool decodeError,
 }) => RustLib.instance.api.crateApiCertModelModelQueryCredentialCode(
-  names: names,
+  nameMatches: nameMatches,
   decodeError: decodeError,
 );
 
 /// Endpoint draft first failure: 1 name, 2 model, 3 api mode, 4 id,
-/// 5 https, 6 key, 0 ok, -1 decline. URL and key cross as flags only.
+/// 5 https, 6 key, 0 ok, -1 decline impossible flags. Dart computes
+/// trimmed lengths / CRLF / api-mode known / id shape; name, model,
+/// api mode, id, URL and key never cross.
 /// scheme: 0 other, 1 https, 2 http.
 int modelEndpointValidateCode({
-  required String name,
-  required String model,
-  required String apiMode,
+  required int nameTrimmedLen,
+  required bool nameHasCrlf,
+  required int modelTrimmedLen,
+  required bool apiModeKnown,
   required bool idPresent,
-  required String id,
+  required bool idValid,
   required bool uriOk,
   required bool hasScheme,
   required int scheme,
@@ -302,11 +314,12 @@ int modelEndpointValidateCode({
   required int keyTrimmedLen,
   required bool keyHasLf,
 }) => RustLib.instance.api.crateApiCertModelModelEndpointValidateCode(
-  name: name,
-  model: model,
-  apiMode: apiMode,
+  nameTrimmedLen: nameTrimmedLen,
+  nameHasCrlf: nameHasCrlf,
+  modelTrimmedLen: modelTrimmedLen,
+  apiModeKnown: apiModeKnown,
   idPresent: idPresent,
-  id: id,
+  idValid: idValid,
   uriOk: uriOk,
   hasScheme: hasScheme,
   scheme: scheme,
@@ -328,9 +341,19 @@ List<bool> modelEndpointBodyPlan({
   keyTrimmedLen: keyTrimmedLen,
 );
 
-/// Api mode whitelist code: 0 empty, 1 chat, 2 codex, 3 anthropic, -1 other.
-int modelApiModeCode({required String apiMode}) =>
-    RustLib.instance.api.crateApiCertModelModelApiModeCode(apiMode: apiMode);
+/// Api mode whitelist code: Dart equality flags; 0 empty, 1 chat,
+/// 2 codex, 3 anthropic, -1 other, -2 decline impossible (two flags).
+int modelApiModeCode({
+  required bool isEmpty,
+  required bool isChat,
+  required bool isCodex,
+  required bool isAnthropic,
+}) => RustLib.instance.api.crateApiCertModelModelApiModeCode(
+  isEmpty: isEmpty,
+  isChat: isChat,
+  isCodex: isCodex,
+  isAnthropic: isAnthropic,
+);
 
 /// Named endpoint row keep flags.
 int modelNamedRowCode({
@@ -362,14 +385,14 @@ List<bool> modelEndpointTestPlan({
   messageTrimNonempty: messageTrimNonempty,
 );
 
-/// Provider account row: id shape plus name string.
+/// Provider account row: Dart flags id shape; id never crosses.
 int modelAccountRowCode({
   required bool isMap,
-  required String id,
+  required bool idValid,
   required bool nameString,
 }) => RustLib.instance.api.crateApiCertModelModelAccountRowCode(
   isMap: isMap,
-  id: id,
+  idValid: idValid,
   nameString: nameString,
 );
 

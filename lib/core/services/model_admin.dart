@@ -301,18 +301,22 @@ class ProviderKeyGroup {
   });
 }
 
-bool _isKeyVar(String key, Map<String, dynamic> info) =>
-    ((_cm(
-          () => rust_cm.modelIsKeyVarCode(
-            key: key,
-            isPassword: info['is_password'] == true,
-          ),
-        ) ??
-        (info['is_password'] == true ||
-                RegExp(r'(?:_API_KEY|_TOKEN|_KEY)$').hasMatch(key)
-            ? 1
-            : 0)) ==
-    1);
+bool _isKeyVar(String key, Map<String, dynamic> info) {
+  final isPassword = info['is_password'] == true;
+  final suffixApiKey = key.endsWith('_API_KEY');
+  final suffixToken = key.endsWith('_TOKEN');
+  final suffixKey = key.endsWith('_KEY');
+  final code = _cm(
+    () => rust_cm.modelIsKeyVarCode(
+      isPassword: isPassword,
+      suffixApiKey: suffixApiKey,
+      suffixToken: suffixToken,
+      suffixKey: suffixKey,
+    ),
+  );
+  if (code != null && code >= 0 && code <= 1) return code == 1;
+  return isPassword || suffixApiKey || suffixToken || suffixKey;
+}
 
 List<ProviderKeyGroup> providerKeyGroups(Map<String, dynamic> env) {
   final buckets = <String, List<MapEntry<String, Map<String, dynamic>>>>{};
@@ -328,8 +332,11 @@ List<ProviderKeyGroup> providerKeyGroups(Map<String, dynamic> env) {
           () => rust_cm.modelProviderRowCode(
             isMap: true,
             categoryProvider: true,
-            name: rawName,
-            envKey: entry.key,
+            nameTrimmedEmpty: name.isEmpty,
+            nameIsOther: name == 'Other',
+            envKeyValid: RegExp(
+              r'^[A-Z][A-Z0-9_]{0,127}$',
+            ).hasMatch(entry.key),
           ),
         ) ??
         -1;
@@ -446,11 +453,32 @@ const endpointCredentialQueryKeys = <String>{
 /// Query credentials are rejected the same way `user:pass@` is: the draft is
 /// not saved. A query that cannot be decoded is rejected too, because a
 /// credential could be hiding in it.
+int _apiModeCode(Object? value) {
+  final code = _cm(
+    () => rust_cm.modelApiModeCode(
+      isEmpty: value == '',
+      isChat: value == 'chat_completions',
+      isCodex: value == 'codex_responses',
+      isAnthropic: value == 'anthropic_messages',
+    ),
+  );
+  if (code != null && code >= -1 && code <= 3) return code;
+  return customEndpointApiModes.contains(value)
+      ? _apiModeNames.indexOf(value as String)
+      : -1;
+}
+
 bool endpointQueryHasCredential(Uri uri) {
   try {
     final names = uri.queryParameters.keys.toList();
     final code = _cm(
-      () => rust_cm.modelQueryCredentialCode(names: names, decodeError: false),
+      () => rust_cm.modelQueryCredentialCode(
+        nameMatches: [
+          for (final name in names)
+            endpointCredentialQueryKeys.contains(name.toLowerCase()),
+        ],
+        decodeError: false,
+      ),
     );
     if (code != null && code >= 0) return code == 1;
     for (final name in names) {
@@ -468,15 +496,19 @@ void validateEndpointDraft(EndpointDraft draft) {
   final uri0 = Uri.tryParse(draft.baseUrl.trim());
   final host0 = uri0?.host.toLowerCase() ?? '';
   final key0 = draft.apiKey?.trim();
+  final name0 = draft.name.trim();
+  final model0 = draft.model.trim();
   final validateCode =
       _cm(
         () => rust_cm.modelEndpointValidateCode(
-          name: draft.name,
-          model: draft.model,
-          apiMode: draft.apiMode,
+          nameTrimmedLen: name0.length,
+          nameHasCrlf: name0.contains(RegExp(r'[\r\n]')),
+          modelTrimmedLen: model0.length,
+          apiModeKnown: customEndpointApiModes.contains(draft.apiMode),
           idPresent: draft.id != null,
-          id: draft.id ?? '',
-          uriOk: uri0 != null,
+          idValid:
+              draft.id != null &&
+              RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(draft.id!),          uriOk: uri0 != null,
           hasScheme: uri0?.hasScheme ?? false,
           scheme: uri0?.scheme == 'https'
               ? 1
@@ -494,7 +526,7 @@ void validateEndpointDraft(EndpointDraft draft) {
         ),
       ) ??
       -1;
-  if (validateCode >= 0) {
+  if (validateCode >= 0 && validateCode <= 6) {
     if (validateCode == 0) return;
     throw ModelAdminException(switch (validateCode) {
       1 => ModelAdminFailure.endpointNameRequired,
@@ -594,15 +626,7 @@ List<NamedEndpoint> namedEndpoints(Map<String, dynamic> body) {
           baseUrl: row['base_url'] as String,
           model: row['model'] as String,
           apiMode: () {
-            final code =
-                _cm(
-                  () => rust_cm.modelApiModeCode(
-                    apiMode: row['api_mode'] is String
-                        ? row['api_mode'] as String
-                        : 'unknown',
-                  ),
-                ) ??
-                -1;
+            final code = _apiModeCode(row['api_mode']);
             if (code >= 0) return _apiModeNames[code];
             return customEndpointApiModes.contains(row['api_mode'])
                 ? row['api_mode'] as String
@@ -652,15 +676,7 @@ EndpointTestResult endpointTestResult(Map<String, dynamic> body) {
         body['reachable'] == true,
         body['message']?.toString().trim().isNotEmpty == true,
       ];
-  final transportCode =
-      _cm(
-        () => rust_cm.modelApiModeCode(
-          apiMode: body['transport_checked'] is String
-              ? body['transport_checked'] as String
-              : 'unknown',
-        ),
-      ) ??
-      -1;
+  final transportCode = _apiModeCode(body['transport_checked']);
   return EndpointTestResult(
     reachable: plan[0],
     answered: plan[1],
@@ -705,7 +721,11 @@ List<ProviderAccountRow> providerAccounts(Map<String, dynamic> body) {
           ((_cm(
                     () => rust_cm.modelAccountRowCode(
                       isMap: true,
-                      id: row['id'] is String ? row['id'] as String : '',
+                      idValid:
+                          row['id'] is String &&
+                          RegExp(
+                            r'^[a-zA-Z0-9_-]{1,128}$',
+                          ).hasMatch(row['id'] as String),
                       nameString: row['name'] is String,
                     ),
                   ) ??

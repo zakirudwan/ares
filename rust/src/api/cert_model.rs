@@ -89,37 +89,16 @@ pub fn cert_looks_pkcs12_code(len: i32, first: i32, second: i32) -> i32 {
     b(len > 2 && first == 0x30 && second == 0x82)
 }
 
-/// PEM header block valid: every line Name colon value, Dart regex
-/// anchored, optional trailing newline per line. Empty is invalid.
-/// Returns -1 decline non-ASCII so Dart stays exact.
+/// PEM header block valid: Dart splits lines (one trailing empty segment
+/// from a final newline dropped) and flags each `Name:` line by regex;
+/// header text never crosses. Empty vec declines (Dart always sends at
+/// least one line). 1 every line valid, 0 otherwise.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cert_pem_header_code(header: String) -> i32 {
-    if !header.is_ascii() {
+pub fn cert_pem_header_code(line_valid: Vec<bool>) -> i32 {
+    if line_valid.is_empty() {
         return -1;
     }
-    if header.is_empty() {
-        return 0;
-    }
-    let mut rest = header.as_str();
-    while !rest.is_empty() {
-        let (line, next) = match rest.find('\n') {
-            Some(i) => (&rest[..i], &rest[i + 1..]),
-            None => (rest, ""),
-        };
-        let Some(colon) = line.find(':') else {
-            return 0;
-        };
-        let name = &line[..colon];
-        if name.is_empty()
-            || !name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'-')
-        {
-            return 0;
-        }
-        rest = next;
-    }
-    1
+    b(line_valid.iter().all(|v| *v))
 }
 
 /// Earliest PEM block index plan: index into indices of the smallest
@@ -226,36 +205,15 @@ pub fn cert_delete_directory_code(
     b(!(unless_leased && leased) && exists)
 }
 
-/// Within path: equal, or candidate under parent plus separator.
-/// Separator is a single char code; -1 decline non-ASCII paths.
+/// Within path: Dart normalizes both paths and computes equality /
+/// under-parent-plus-separator; paths never cross. Both true is
+/// impossible and declines.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cert_is_within_code(candidate: String, parent: String, separator: i32) -> i32 {
-    if !candidate.is_ascii() || !parent.is_ascii() || !(0..=127).contains(&separator) {
+pub fn cert_is_within_code(equal: bool, under_parent: bool) -> i32 {
+    if equal && under_parent {
         return -1;
     }
-    let sep = separator as u8 as char;
-    let cand = normalize_path(&candidate, sep);
-    let par = normalize_path(&parent, sep);
-    b(cand == par || cand.starts_with(&format!("{par}{sep}")))
-}
-
-/// Normalized path: strip trailing separators while length stays over 1.
-/// Empty string declines so Dart stays exact.
-#[flutter_rust_bridge::frb(sync)]
-pub fn cert_normalize_path_plan(path: String, separator: i32) -> Option<String> {
-    if !path.is_ascii() || !(0..=127).contains(&separator) {
-        return None;
-    }
-    let sep = separator as u8 as char;
-    Some(normalize_path(&path, sep).to_string())
-}
-
-fn normalize_path(path: &str, sep: char) -> &str {
-    let mut value = path;
-    while value.len() > 1 && value.ends_with(sep) {
-        value = &value[..value.len() - 1];
-    }
-    value
+    b(equal || under_parent)
 }
 
 /// Encrypted marker: PKCS8 label or traditional Proc-Type header flag.
@@ -289,22 +247,20 @@ mod tests {
         assert_eq!(cert_identity_route_code(false, false, true, true), 4);
         assert_eq!(cert_looks_pkcs12_code(3, 0x30, 0x82), 1);
         assert_eq!(cert_looks_pkcs12_code(2, 0x30, 0x82), 0);
-        assert_eq!(cert_pem_header_code("Proc-Type: 4,ENCRYPTED\n".into()), 1);
-        assert_eq!(cert_pem_header_code("DEK-Info: AES-256-CBC,AB\n".into()), 1);
-        assert_eq!(cert_pem_header_code("no colon\n".into()), 0);
-        assert_eq!(cert_pem_header_code("".into()), 0);
-        assert_eq!(cert_pem_header_code("X: é\n".into()), -1);
+        assert_eq!(cert_pem_header_code(vec![true]), 1);
+        assert_eq!(cert_pem_header_code(vec![true, true]), 1);
+        assert_eq!(cert_pem_header_code(vec![false]), 0);
+        assert_eq!(cert_pem_header_code(vec![true, false]), 0);
+        assert_eq!(cert_pem_header_code(vec![]), -1);
         assert_eq!(cert_earliest_block_plan(vec![-1, 40, 12, 12]), 2);
         assert_eq!(cert_earliest_block_plan(vec![-1, -1]), -1);
         assert_eq!(cert_pem_pair_reject_code(false, true, true), 1);
         assert_eq!(cert_pem_pair_reject_code(true, true, false), 2);
         assert_eq!(cert_pem_pair_reject_code(true, true, true), 0);
-        assert_eq!(cert_is_within_code("/a/b/".into(), "/a".into(), 47), 1);
-        assert_eq!(cert_is_within_code("/ab".into(), "/a".into(), 47), 0);
-        assert_eq!(cert_is_within_code("/a".into(), "/a/".into(), 47), 1);
-        assert_eq!(cert_normalize_path_plan("/a//".into(), 47).unwrap(), "/a");
-        assert_eq!(cert_normalize_path_plan("/".into(), 47).unwrap(), "/");
-        assert!(cert_normalize_path_plan("/é/".into(), 47).is_none());
+        assert_eq!(cert_is_within_code(false, true), 1);
+        assert_eq!(cert_is_within_code(false, false), 0);
+        assert_eq!(cert_is_within_code(true, false), 1);
+        assert_eq!(cert_is_within_code(true, true), -1);
     }
 
     #[test]
@@ -383,44 +339,49 @@ pub fn model_preset_merge_code(new_present: bool) -> i32 {
     b(new_present)
 }
 
-/// Env key shape: first A-Z then A-Z 0-9 underscore, max 128.
+/// Env key shape: Dart flags length / first char A-Z / rest A-Z0-9_;
+/// the key name never crosses. Impossible flag combos decline.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_env_key_code(key: String) -> i32 {
-    let bytes = key.as_bytes();
-    b(!bytes.is_empty()
-        && bytes.len() <= 128
-        && bytes[0].is_ascii_uppercase()
-        && bytes[1..]
-            .iter()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_'))
+pub fn model_env_key_code(length: i32, first_upper: bool, rest_valid: bool) -> i32 {
+    if length < 0 || (length == 0 && (first_upper || !rest_valid)) {
+        return -1;
+    }
+    b((1..=128).contains(&length) && first_upper && rest_valid)
 }
 
-/// Key var: password flag or suffix API key, token, key.
+/// Key var: password flag or suffix API key, token, key. Dart computes
+/// the suffix flags; the key name never crosses. `_API_KEY` implies
+/// `_KEY`; token/key and api-key/token suffixes cannot co-occur.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_is_key_var_code(key: String, is_password: bool) -> i32 {
-    b(is_password
-        || key.ends_with("_API_KEY")
-        || key.ends_with("_TOKEN")
-        || key.ends_with("_KEY"))
+pub fn model_is_key_var_code(
+    is_password: bool,
+    suffix_api_key: bool,
+    suffix_token: bool,
+    suffix_key: bool,
+) -> i32 {
+    if (suffix_api_key && !suffix_key)
+        || (suffix_token && suffix_key)
+        || (suffix_api_key && suffix_token)
+    {
+        return -1;
+    }
+    b(is_password || suffix_api_key || suffix_token || suffix_key)
 }
 
-/// Provider group row keep: category, name, env key shape flags.
+/// Provider group row keep: Dart flags trimmed-name empty / Other and
+/// env-key shape; name and env key never cross.
 #[flutter_rust_bridge::frb(sync)]
 pub fn model_provider_row_code(
     is_map: bool,
     category_provider: bool,
-    name: String,
-    env_key: String,
+    name_trimmed_empty: bool,
+    name_is_other: bool,
+    env_key_valid: bool,
 ) -> i32 {
-    if !name.is_ascii() {
+    if name_trimmed_empty && name_is_other {
         return -1;
     }
-    let trimmed = ascii_trim(&name);
-    b(is_map
-        && category_provider
-        && !trimmed.is_empty()
-        && trimmed != "Other"
-        && model_env_key_code(env_key) == 1)
+    b(is_map && category_provider && !name_trimmed_empty && !name_is_other && env_key_valid)
 }
 
 /// Primary pick plan over flattened flags per entry:
@@ -456,36 +417,27 @@ pub fn model_saved_code(is_set: Vec<bool>) -> i32 {
     b(is_set.iter().any(|v| *v))
 }
 
-/// Query credential: names only, lowercase exact set; decode error true.
-/// Returns -1 decline non-ASCII name.
+/// Query credential: Dart flags each query name against the credential
+/// set (lowercase exact); names never cross. Decode error rejects.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_query_credential_code(names: Vec<String>, decode_error: bool) -> i32 {
-    if decode_error {
-        return 1;
-    }
-    for name in &names {
-        if !name.is_ascii() {
-            return -1;
-        }
-        let lower = name.to_ascii_lowercase();
-        if matches!(lower.as_str(), "api_key" | "token" | "key" | "secret" | "password") {
-            return 1;
-        }
-    }
-    0
+pub fn model_query_credential_code(name_matches: Vec<bool>, decode_error: bool) -> i32 {
+    b(decode_error || name_matches.iter().any(|v| *v))
 }
 
 /// Endpoint draft first failure: 1 name, 2 model, 3 api mode, 4 id,
-/// 5 https, 6 key, 0 ok, -1 decline. URL and key cross as flags only.
+/// 5 https, 6 key, 0 ok, -1 decline impossible flags. Dart computes
+/// trimmed lengths / CRLF / api-mode known / id shape; name, model,
+/// api mode, id, URL and key never cross.
 /// scheme: 0 other, 1 https, 2 http.
 #[flutter_rust_bridge::frb(sync)]
 #[allow(clippy::too_many_arguments)]
 pub fn model_endpoint_validate_code(
-    name: String,
-    model: String,
-    api_mode: String,
+    name_trimmed_len: i32,
+    name_has_crlf: bool,
+    model_trimmed_len: i32,
+    api_mode_known: bool,
     id_present: bool,
-    id: String,
+    id_valid: bool,
     uri_ok: bool,
     has_scheme: bool,
     scheme: i32,
@@ -497,24 +449,26 @@ pub fn model_endpoint_validate_code(
     key_trimmed_len: i32,
     key_has_lf: bool,
 ) -> i32 {
-    if !name.is_ascii() || !model.is_ascii() {
+    if name_trimmed_len < 0
+        || model_trimmed_len < 0
+        || key_trimmed_len < 0
+        || !(0..=2).contains(&scheme)
+        || (name_trimmed_len == 0 && name_has_crlf)
+        || (!id_present && id_valid)
+        || (!key_present && (key_trimmed_len > 0 || key_has_lf))
+    {
         return -1;
     }
-    let name = ascii_trim(&name);
-    let model = ascii_trim(&model);
-    if name.is_empty() || name.len() > 128 || name.contains(['\r', '\n']) {
+    if name_trimmed_len == 0 || name_trimmed_len > 128 || name_has_crlf {
         return 1;
     }
-    if model.is_empty() || model.len() > 256 {
+    if model_trimmed_len == 0 || model_trimmed_len > 256 {
         return 2;
     }
-    if !matches!(
-        api_mode.as_str(),
-        "" | "chat_completions" | "codex_responses" | "anthropic_messages"
-    ) {
+    if !api_mode_known {
         return 3;
     }
-    if id_present && !id_shape(&id, 128) {
+    if id_present && !id_valid {
         return 4;
     }
     if !uri_ok
@@ -545,16 +499,24 @@ pub fn model_endpoint_body_plan(id_present: bool, key_trimmed_len: i32) -> Vec<b
     vec![id_present, key_trimmed_len > 0]
 }
 
-/// Api mode whitelist code: 0 empty, 1 chat, 2 codex, 3 anthropic, -1 other.
+/// Api mode whitelist code: Dart equality flags; 0 empty, 1 chat,
+/// 2 codex, 3 anthropic, -1 other, -2 decline impossible (two flags).
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_api_mode_code(api_mode: String) -> i32 {
-    match api_mode.as_str() {
-        "" => 0,
-        "chat_completions" => 1,
-        "codex_responses" => 2,
-        "anthropic_messages" => 3,
-        _ => -1,
+pub fn model_api_mode_code(
+    is_empty: bool,
+    is_chat: bool,
+    is_codex: bool,
+    is_anthropic: bool,
+) -> i32 {
+    let flags = [is_empty, is_chat, is_codex, is_anthropic];
+    let hits = flags.iter().filter(|v| **v).count();
+    if hits > 1 {
+        return -2;
     }
+    if hits == 0 {
+        return -1;
+    }
+    flags.iter().position(|v| *v).unwrap() as i32
 }
 
 /// Named endpoint row keep flags.
@@ -585,14 +547,10 @@ pub fn model_endpoint_test_plan(
     vec![reachable_true && !ok_false, reachable_true, message_trim_nonempty]
 }
 
-/// Provider account row: id shape plus name string.
+/// Provider account row: Dart flags id shape; id never crosses.
 #[flutter_rust_bridge::frb(sync)]
-pub fn model_account_row_code(is_map: bool, id: String, name_string: bool) -> i32 {
-    let id_ok = !id.is_empty()
-        && id.len() <= 128
-        && id.bytes()
-            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-');
-    b(is_map && id_ok && name_string)
+pub fn model_account_row_code(is_map: bool, id_valid: bool, name_string: bool) -> i32 {
+    b(is_map && id_valid && name_string)
 }
 
 /// Logged in flag.
@@ -881,10 +839,17 @@ mod model_tests {
         assert_eq!(model_effort_clamp_plan("high".into(), "".into()), vec![0]);
         assert!(model_effort_clamp_plan("é".into(), "low".into()).is_empty());
         assert_eq!(model_preset_save_code("p".into(), "m".into(), true, " HIGH".into()), 2);
-        assert_eq!(model_env_key_code("OPENAI_API_KEY".into()), 1);
-        assert_eq!(model_env_key_code("openai".into()), 0);
+        assert_eq!(model_env_key_code(14, true, true), 1);
+        assert_eq!(model_env_key_code(6, false, false), 0);
+        assert_eq!(model_env_key_code(0, true, true), -1);
+        assert_eq!(model_is_key_var_code(false, true, false, true), 1);
+        assert_eq!(model_is_key_var_code(false, true, false, false), -1);
+        assert_eq!(model_is_key_var_code(false, false, true, true), -1);
+        assert_eq!(model_provider_row_code(true, true, false, false, true), 1);
+        assert_eq!(model_provider_row_code(true, true, true, true, true), -1);
         assert_eq!(model_primary_plan(vec![false, true, true, false, false, true]), vec![1]);
-        assert_eq!(model_query_credential_code(vec!["API_KEY".into()], false), 1);
+        assert_eq!(model_query_credential_code(vec![false, true], false), 1);
+        assert_eq!(model_query_credential_code(vec![], true), 1);
         assert_eq!(model_bounded_int_plan(" 0x10 ".into(), 10000), vec![1, 16]);
         assert_eq!(model_bounded_int_plan("0".into(), 10000), vec![0]);
         assert_eq!(model_charge_status_code(true, "rate_limited".into(), "".into()), 1);
@@ -896,19 +861,23 @@ mod model_tests {
     fn model_endpoint() {
         assert_eq!(
             model_endpoint_validate_code(
-                "n".into(), "m".into(), "".into(), false, "".into(),
+                1, false, 1, true, false, false,
                 true, true, 1, false, false, false, false, false, 0, false,
             ),
             0
         );
         assert_eq!(
             model_endpoint_validate_code(
-                "n".into(), "m".into(), "".into(), false, "".into(),
+                1, false, 1, true, false, false,
                 true, true, 2, false, false, false, false, false, 0, false,
             ),
             5
         );
         assert_eq!(model_route_row_code("r1".into(), "m".into(), " HIGH ".into(), true), 0);
         assert_eq!(model_mixture_code("loud".into(), true, true, true, true, false, false), 0);
+        assert_eq!(model_api_mode_code(true, false, false, false), 0);
+        assert_eq!(model_api_mode_code(false, false, false, false), -1);
+        assert_eq!(model_api_mode_code(true, true, false, false), -2);
+        assert_eq!(model_account_row_code(true, true, true), 1);
     }
 }
