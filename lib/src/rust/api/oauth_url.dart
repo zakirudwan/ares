@@ -6,39 +6,47 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-/// 1 usable token id, 0 not, -1 decline impossible counts. Dart
-/// computes the UTF-16 length and the character-class check
-/// (`^[a-zA-Z0-9_-]*$`); Rust owns the 1..=max bound (128 provider
-/// id, 256 session id).
-int oauthTokenCode({
-  required int len,
-  required bool allValid,
-  required int max,
-}) => RustLib.instance.api.crateApiOauthUrlOauthTokenCode(
-  len: len,
-  allValid: allValid,
-  max: max,
+// These functions are ignored because they are not marked as `pub`: `token_code`
+
+/// 1 usable provider id, 0 not, -1 decline impossible flags. Dart
+/// guards the character-class check behind the length bound.
+int oauthValidIdCode({required int length, required bool allTokenChars}) =>
+    RustLib.instance.api.crateApiOauthUrlOauthValidIdCode(
+      length: length,
+      allTokenChars: allTokenChars,
+    );
+
+/// 1 usable session id, 0 not, -1 decline impossible flags.
+int oauthValidSessionIdCode({
+  required int length,
+  required bool allTokenChars,
+}) => RustLib.instance.api.crateApiOauthUrlOauthValidSessionIdCode(
+  length: length,
+  allTokenChars: allTokenChars,
 );
 
-/// 1 usable CLI command, 0 not, -1 decline impossible counts. Dart
-/// computes the UTF-16 length and the control-character check.
-int oauthCliCommandCode({required int len, required bool hasControl}) => RustLib
-    .instance
-    .api
-    .crateApiOauthUrlOauthCliCommandCode(len: len, hasControl: hasControl);
+/// 1 usable CLI command, 0 not, -1 decline impossible flags. Dart
+/// guards the control-character check behind the length bound, so
+/// has_control outside 1..=512 cannot occur.
+int oauthCliCommandCode({required int length, required bool hasControl}) =>
+    RustLib.instance.api.crateApiOauthUrlOauthCliCommandCode(
+      length: length,
+      hasControl: hasControl,
+    );
 
-/// 1 accept URL, 0 reject, -1 decline unknown scheme code. Dart
-/// parses the Uri and reports flags only: scheme_code 0 other,
-/// 1 http, 2 https; loopback/host_empty from the parsed host.
-/// value_len 0 means the caller variant has no length limit.
+/// 1 accept URL, 0 reject, -1 decline impossible flags. Dart parses
+/// the Uri and reports equality flags only; value_len -1 means the
+/// caller variant has no length limit. A default scheme port with
+/// has_port false is normal Dart Uri behavior, never declined.
 int oauthUrlCode({
   required bool allowHttpLoopback,
   required int valueLen,
   required bool hasBadChars,
   required bool parsed,
-  required int schemeCode,
-  required bool loopback,
+  required bool schemeIsHttp,
+  required bool schemeIsHttps,
   required bool hostEmpty,
+  required bool hostIsLoopback,
   required bool hasAuthority,
   required bool userInfoEmpty,
   required bool hasFragment,
@@ -49,9 +57,10 @@ int oauthUrlCode({
   valueLen: valueLen,
   hasBadChars: hasBadChars,
   parsed: parsed,
-  schemeCode: schemeCode,
-  loopback: loopback,
+  schemeIsHttp: schemeIsHttp,
+  schemeIsHttps: schemeIsHttps,
   hostEmpty: hostEmpty,
+  hostIsLoopback: hostIsLoopback,
   hasAuthority: hasAuthority,
   userInfoEmpty: userInfoEmpty,
   hasFragment: hasFragment,

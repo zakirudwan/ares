@@ -35,10 +35,10 @@ class OAuthProvider {
 
   static bool validId(String value) {
     try {
-      final code = rust_oauth.oauthTokenCode(
-        len: value.length,
-        allValid: RegExp(r'^[a-zA-Z0-9_-]*$').hasMatch(value),
-        max: 128,
+      final code = rust_oauth.oauthValidIdCode(
+        length: value.length,
+        allTokenChars:
+            value.length <= 128 && !value.contains(RegExp(r'[^a-zA-Z0-9_-]')),
       );
       if (code >= 0) return code == 1;
     } catch (_) {
@@ -80,8 +80,11 @@ class OAuthProvider {
 bool _oauthCliCommandOk(String value) {
   try {
     final code = rust_oauth.oauthCliCommandCode(
-      len: value.length,
-      hasControl: value.contains(RegExp(r'[\x00-\x1f\x7f]')),
+      length: value.length,
+      hasControl:
+          value.isNotEmpty &&
+          value.length <= 512 &&
+          value.contains(RegExp(r'[\x00-\x1f\x7f]')),
     );
     if (code >= 0) return code == 1;
   } catch (_) {
@@ -98,20 +101,17 @@ Uri? safeProviderOAuthUrl(String value) {
     final code = rust_oauth.oauthUrlCode(
       allowHttpLoopback: false,
       // This variant has no length limit in Dart; the browser one does.
-      valueLen: 0,
+      valueLen: -1,
       hasBadChars: value.contains(RegExp(r'[\s\x00-\x1f\x7f\\]')),
       parsed: uri != null,
-      schemeCode: switch (uri?.scheme) {
-        'http' => 1,
-        'https' => 2,
-        _ => 0,
-      },
-      loopback: const {
+      schemeIsHttp: uri?.scheme == 'http',
+      schemeIsHttps: uri?.scheme == 'https',
+      hostEmpty: uri?.host.isEmpty ?? true,
+      hostIsLoopback: const {
         'localhost',
         '127.0.0.1',
         '::1',
       }.contains(uri?.host.toLowerCase()),
-      hostEmpty: uri?.host.isEmpty ?? true,
       hasAuthority: uri?.hasAuthority ?? false,
       userInfoEmpty: uri?.userInfo.isEmpty ?? false,
       hasFragment: uri?.hasFragment ?? false,
@@ -190,10 +190,10 @@ class OAuthDeviceSession {
 
   static bool validSessionId(String id) {
     try {
-      final code = rust_oauth.oauthTokenCode(
-        len: id.length,
-        allValid: RegExp(r'^[a-zA-Z0-9_-]*$').hasMatch(id),
-        max: 256,
+      final code = rust_oauth.oauthValidSessionIdCode(
+        length: id.length,
+        allTokenChars:
+            id.length <= 256 && !id.contains(RegExp(r'[^a-zA-Z0-9_-]')),
       );
       if (code >= 0) return code == 1;
     } catch (_) {
