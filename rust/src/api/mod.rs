@@ -237,6 +237,7 @@ pub mod share_text_review_sheet;
 pub mod shortcuts;
 pub mod slash;
 pub mod slash_catalog;
+pub mod slash_command_info;
 pub mod slash_exec;
 pub mod slash_highlight;
 pub mod slash_suggestions;

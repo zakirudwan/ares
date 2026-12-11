@@ -262,6 +262,7 @@ import 'api/share_text_review_sheet.dart';
 import 'api/shortcuts.dart';
 import 'api/slash.dart';
 import 'api/slash_catalog.dart';
+import 'api/slash_command_info.dart';
 import 'api/slash_exec.dart';
 import 'api/slash_highlight.dart';
 import 'api/slash_suggestions.dart';

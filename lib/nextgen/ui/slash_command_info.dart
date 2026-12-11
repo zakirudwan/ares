@@ -11,6 +11,26 @@ import '../data/slash_catalog.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
 
+import '../../src/rust/api/slash_command_info.dart' as rust_ngsci;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _ngsciInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteNgsci();
+    return f();
+  }
+}
+
+bool _ngsciInit = false;
+void _noteNgsci() {
+  if (!_ngsciInit) {
+    _ngsciInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 class NgSlashCommandInfo extends StatefulWidget {
   const NgSlashCommandInfo({
     super.key,
@@ -45,7 +65,16 @@ class NgSlashCommandInfo extends StatefulWidget {
 }
 
 class _NgSlashCommandInfoState extends State<NgSlashCommandInfo> {
-  late final NgSlashCatalog _catalog = widget.catalog ?? NgSlashCatalog();
+  late final NgSlashCatalog _catalog =
+      _ngsciInt(
+            () => rust_ngsci.ngsciCatalogOwnerCode(
+              hasCustomCatalog: widget.catalog != null,
+            ),
+            () => widget.catalog != null ? 0 : 1,
+          ) ==
+          0
+      ? widget.catalog!
+      : NgSlashCatalog();
 
   @override
   void initState() {
@@ -66,7 +95,16 @@ class _NgSlashCommandInfoState extends State<NgSlashCommandInfo> {
 
   @override
   void dispose() {
-    if (widget.catalog == null) _catalog.dispose();
+    // Reads the current widget.catalog, not ownership at init (kept as-is).
+    if (_ngsciInt(
+          () => rust_ngsci.ngsciCatalogOwnerCode(
+            hasCustomCatalog: widget.catalog != null,
+          ),
+          () => widget.catalog != null ? 0 : 1,
+        ) ==
+        1) {
+      _catalog.dispose();
+    }
     super.dispose();
   }
 
@@ -105,7 +143,14 @@ class _NgSlashCommandInfoState extends State<NgSlashCommandInfo> {
         textStyle: NgType.bodySmall,
         radius: NgRadii.md,
       ),
-      note: widget.showsSentAsMessageNote
+      note:
+          _ngsciInt(
+                () => rust_ngsci.ngsciNoteCode(
+                  showsSentAsMessageNote: widget.showsSentAsMessageNote,
+                ),
+                () => widget.showsSentAsMessageNote ? 1 : 0,
+              ) ==
+              1
           ? ngL.ng_slash_command_sent_as_message
           : null,
       scope: widget.chat,
