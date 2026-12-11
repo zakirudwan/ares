@@ -20,12 +20,28 @@ extension FleetUpdates on GatewayFleet {
     };
     List<int>? dedupe;
     try {
+      // Equality stays in Dart: only flags and the first-startable
+      // index per installation cross to Rust.
+      final canStart = [for (final r in rows) r.canStart];
+      final firstCanStart = <String, int>{};
+      for (var i = 0; i < rows.length; i++) {
+        if (canStart[i]) {
+          firstCanStart.putIfAbsent(rows[i]._offer!.install, () => i);
+        }
+      }
       dedupe = rust_fleet.fleetDedupePlan(
-        seen: seen.toList(),
-        installs: [for (final r in rows) r._offer?.install ?? ''],
-        canStart: [for (final r in rows) r.canStart ? 1 : 0],
+        seenInitial: [
+          for (final r in rows) seen.contains(r._offer?.install ?? ''),
+        ],
+        firstCanStart: [
+          for (var i = 0; i < rows.length; i++)
+            canStart[i] ? firstCanStart[rows[i]._offer!.install]! : -1,
+        ],
+        canStart: [for (final start in canStart) start ? 1 : 0],
       );
-      if (dedupe.length != rows.length) dedupe = null;
+      if (dedupe.length != rows.length || dedupe.any((v) => v != 0 && v != 1)) {
+        dedupe = null;
+      }
     } catch (_) {
       _noteRustFleetFailure();
     }
@@ -90,19 +106,11 @@ final class FleetUpdateRow {
   String get description =>
       '${host.gateway.connection.label} · ${host.gateway.url.display}';
   Future<void> _check() async {
-    int kindSkip;
-    try {
-      kindSkip = rust_fleet.fleetKindSkipCode(
-        kind: host.gateway.connection.fleetKind ?? '',
-      );
-    } catch (_) {
-      _noteRustFleetFailure();
-      kindSkip = host.gateway.connection.fleetKind == 'direct'
-          ? 0
-          : host.gateway.connection.fleetKind == 'cloud'
-          ? 1
-          : 2;
-    }
+    final kindSkip = host.gateway.connection.fleetKind == 'direct'
+        ? 0
+        : host.gateway.connection.fleetKind == 'cloud'
+        ? 1
+        : 2;
     if (kindSkip != 0) {
       state = kindSkip == 1
           ? 'Skipped: Cloud-managed'
@@ -168,13 +176,7 @@ final class FleetUpdateRow {
         return;
       }
       state = await t.fleetUpdateOutcome(_action!, _offer!.install);
-      bool terminal;
-      try {
-        terminal = rust_fleet.fleetTerminalCode(state: state) == 1;
-      } catch (_) {
-        _noteRustFleetFailure();
-        terminal = fleetUpdateTerminalStates.contains(state);
-      }
+      final terminal = fleetUpdateTerminalStates.contains(state);
       if (terminal) _release();
     } catch (_) {
       state = 'Receipt unavailable';

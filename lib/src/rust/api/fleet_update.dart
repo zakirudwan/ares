@@ -6,10 +6,6 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-/// 1 when a receipt state ends an update request.
-int fleetTerminalCode({required String state}) =>
-    RustLib.instance.api.crateApiFleetUpdateFleetTerminalCode(state: state);
-
 /// 1 when a row may start: eligible offer, not handed off, target
 /// current, host not busy installing, installation not busy.
 int fleetCanStartCode({
@@ -26,20 +22,20 @@ int fleetCanStartCode({
   busyOffer: busyOffer,
 );
 
-/// 0 direct gateway proceeds, 1 cloud-managed skip, 2 other skip.
-int fleetKindSkipCode({required String kind}) =>
-    RustLib.instance.api.crateApiFleetUpdateFleetKindSkipCode(kind: kind);
-
 /// Per-row 1 when the row can start but its installation was already
 /// seen (seeded from pending offers, then earlier startable rows).
-/// Rows that cannot start never add to the seen set, matching the
-/// Dart short-circuit. Ragged inputs decline with [-1].
+/// Dart computes the equality: `seen_initial` says the row's
+/// installation was in the seeded set, `first_can_start` is the
+/// index of the first startable row with the same installation
+/// (-1 for rows that cannot start). Rows that cannot start never
+/// add to the seen set, matching the Dart short-circuit. Ragged
+/// or impossible inputs decline with [-1].
 Int32List fleetDedupePlan({
-  required List<String> seen,
-  required List<String> installs,
+  required List<bool> seenInitial,
+  required List<int> firstCanStart,
   required List<int> canStart,
 }) => RustLib.instance.api.crateApiFleetUpdateFleetDedupePlan(
-  seen: seen,
-  installs: installs,
+  seenInitial: seenInitial,
+  firstCanStart: firstCanStart,
   canStart: canStart,
 );

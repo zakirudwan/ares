@@ -1,26 +1,10 @@
 //! Fleet update decisions.
 //!
-//! Dart keeps hosts, targets, offers, reservations and the original
-//! logic as fallback. Only terminal-state, eligibility, skip-kind
-//! and duplicate-installation decisions move.
-
-const TERMINAL_STATES: [&str; 5] = [
-    "Updated",
-    "Updated; follow-up required",
-    "Partially updated",
-    "Update failed",
-    "Update refused",
-];
-
-/// 1 when a receipt state ends an update request.
-#[flutter_rust_bridge::frb(sync)]
-pub fn fleet_terminal_code(state: String) -> i32 {
-    if TERMINAL_STATES.contains(&state.as_str()) {
-        1
-    } else {
-        0
-    }
-}
+//! Dart keeps hosts, targets, offers, reservations, installation
+//! ids, receipt states and the original logic as fallback. Only
+//! eligibility and duplicate-installation decisions move, as
+//! flags and indexes. Terminal-state and kind classification are
+//! single string comparisons and stay in Dart.
 
 /// 1 when a row may start: eligible offer, not handed off, target
 /// current, host not busy installing, installation not busy.
@@ -39,41 +23,49 @@ pub fn fleet_can_start_code(
     }
 }
 
-/// 0 direct gateway proceeds, 1 cloud-managed skip, 2 other skip.
-#[flutter_rust_bridge::frb(sync)]
-pub fn fleet_kind_skip_code(kind: String) -> i32 {
-    match kind.as_str() {
-        "direct" => 0,
-        "cloud" => 1,
-        _ => 2,
-    }
-}
-
 /// Per-row 1 when the row can start but its installation was already
 /// seen (seeded from pending offers, then earlier startable rows).
-/// Rows that cannot start never add to the seen set, matching the
-/// Dart short-circuit. Ragged inputs decline with [-1].
+/// Dart computes the equality: `seen_initial` says the row's
+/// installation was in the seeded set, `first_can_start` is the
+/// index of the first startable row with the same installation
+/// (-1 for rows that cannot start). Rows that cannot start never
+/// add to the seen set, matching the Dart short-circuit. Ragged
+/// or impossible inputs decline with [-1].
 #[flutter_rust_bridge::frb(sync)]
 pub fn fleet_dedupe_plan(
-    seen: Vec<String>,
-    installs: Vec<String>,
+    seen_initial: Vec<bool>,
+    first_can_start: Vec<i32>,
     can_start: Vec<i32>,
 ) -> Vec<i32> {
-    if installs.len() != can_start.len() {
+    if seen_initial.len() != can_start.len() || first_can_start.len() != can_start.len() {
         return vec![-1];
     }
-    let mut seen: Vec<String> = seen;
-    installs
-        .iter()
-        .zip(can_start.iter())
-        .map(|(install, start)| {
-            if *start == 1 {
-                if seen.iter().any(|item| item == install) {
-                    1
-                } else {
-                    seen.push(install.clone());
-                    0
+    for (i, start) in can_start.iter().enumerate() {
+        let first = first_can_start[i];
+        match start {
+            0 => {
+                if first != -1 {
+                    return vec![-1];
                 }
+            }
+            1 => {
+                if first < 0 || first as usize > i {
+                    return vec![-1];
+                }
+                let f = first as usize;
+                if can_start[f] != 1 || first_can_start[f] != first {
+                    return vec![-1];
+                }
+            }
+            _ => return vec![-1],
+        }
+    }
+    can_start
+        .iter()
+        .enumerate()
+        .map(|(i, start)| {
+            if *start == 1 && (seen_initial[i] || first_can_start[i] < i as i32) {
+                1
             } else {
                 0
             }
@@ -87,29 +79,41 @@ mod tests {
 
     #[test]
     fn fleet_decisions() {
-        assert_eq!(fleet_terminal_code("Updated".into()), 1);
-        assert_eq!(fleet_terminal_code("Update refused".into()), 1);
-        assert_eq!(fleet_terminal_code("Accepted; awaiting receipt".into()), 0);
         assert_eq!(fleet_can_start_code(true, false, true, false, false), 1);
         assert_eq!(fleet_can_start_code(true, true, true, false, false), 0);
         assert_eq!(fleet_can_start_code(false, false, true, false, false), 0);
         assert_eq!(fleet_can_start_code(true, false, false, false, false), 0);
         assert_eq!(fleet_can_start_code(true, false, true, true, false), 0);
         assert_eq!(fleet_can_start_code(true, false, true, false, true), 0);
-        assert_eq!(fleet_kind_skip_code("direct".into()), 0);
-        assert_eq!(fleet_kind_skip_code("cloud".into()), 1);
-        assert_eq!(fleet_kind_skip_code("relay".into()), 2);
+        // Seeded "a"; rows a, b, b, c(not startable), c.
         assert_eq!(
             fleet_dedupe_plan(
-                vec!["a".into()],
-                vec!["a".into(), "b".into(), "b".into(), "c".into(), "c".into()],
+                vec![true, false, false, false, false],
+                vec![0, 1, 1, -1, 4],
                 vec![1, 1, 1, 0, 1],
             ),
             vec![1, 0, 1, 0, 0]
         );
+        // Seeded duplicate also blocks the later same-install row.
         assert_eq!(
-            fleet_dedupe_plan(vec![], vec!["a".into()], vec![]),
+            fleet_dedupe_plan(vec![true, true], vec![0, 0], vec![1, 1]),
+            vec![1, 1]
+        );
+        assert_eq!(fleet_dedupe_plan(vec![], vec![], vec![]), Vec::<i32>::new());
+        // Declines: ragged, bad can_start, first out of range,
+        // first pointing at a non-startable or non-first row,
+        // non-startable row carrying a first index.
+        assert_eq!(fleet_dedupe_plan(vec![false], vec![0], vec![]), vec![-1]);
+        assert_eq!(fleet_dedupe_plan(vec![false], vec![0], vec![2]), vec![-1]);
+        assert_eq!(fleet_dedupe_plan(vec![false], vec![1], vec![1]), vec![-1]);
+        assert_eq!(
+            fleet_dedupe_plan(vec![false, false], vec![-1, 0], vec![0, 1]),
             vec![-1]
         );
+        assert_eq!(
+            fleet_dedupe_plan(vec![false, false, false], vec![0, 0, 1], vec![1, 1, 1]),
+            vec![-1]
+        );
+        assert_eq!(fleet_dedupe_plan(vec![false], vec![0], vec![0]), vec![-1]);
     }
 }
