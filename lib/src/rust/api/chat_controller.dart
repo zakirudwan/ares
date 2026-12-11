@@ -667,3 +667,165 @@ PlatformInt64 ccSendReceiptMask({
   sentTextPresent: sentTextPresent,
   attachmentsNonempty: attachmentsNonempty,
 );
+
+/// History rows batch plan: one FFI for a whole page instead of a
+/// per-row hidden check. Role codes: user 0, assistant 1, agent 2,
+/// tool 3, other/null 4. Flag bits: 0 display_hidden, 1 metadata_is_map,
+/// 2 model_only_true, 3 system_present, 4 envelope_present,
+/// 5 display_kind_other, 6 display_kind_steer, 7 text_system_prefix,
+/// 8 reasoning_trim_nonempty, 9 text_trim_nonempty, 10 calls_is_list,
+/// 11 row_id_valid, 12 tool_id_present, 13 is_lcm, 14 is_process.
+/// Output per row is `route | mask << 8`: 0 hidden-skip, 1 system-card
+/// (mask = kind index), 2 envelope+user-tail, 3 envelope+assistant-tail,
+/// 4 user-notice, 5 user system-prefix skip, 6 user item (mask bit0
+/// steered, bit1 row_id_valid), 7 assistant merge (mask bit0 reasoning,
+/// bit1 text, bit2 calls), 8 tool attach-or-drop, 9 drop other.
+/// Decline is `vec![-1]` for ragged inputs or flag combinations the
+/// guarded Dart pre-pass can never produce.
+Int64List ccHistoryRowPlan({
+  required Int64List roleCodes,
+  required Int64List flags,
+}) => RustLib.instance.api.crateApiChatControllerCcHistoryRowPlan(
+  roleCodes: roleCodes,
+  flags: flags,
+);
+
+/// Live-event cursor: 0 ignore, 1 cursor authority, 2 legacy last seq.
+/// Epoch is only read in the authority branch.
+PlatformInt64 ccEventCursorCode({
+  required bool seqPresent,
+  required bool sessionAuthority,
+  required bool epochPresent,
+}) => RustLib.instance.api.crateApiChatControllerCcEventCursorCode(
+  seqPresent: seqPresent,
+  sessionAuthority: sessionAuthority,
+  epochPresent: epochPresent,
+);
+
+/// Delta kinds: message.delta 0, interim 1, reasoning 2, thinking 3.
+/// Bit0 append plain, bit1 append with blank line, bit2 running on and
+/// thinking frame cleared, bit3 set thinking frame.
+PlatformInt64 ccDeltaMask({
+  required PlatformInt64 kindCode,
+  required bool textPresent,
+  required bool textNonempty,
+  required bool alreadyStreamedTrue,
+  required bool trimNonempty,
+}) => RustLib.instance.api.crateApiChatControllerCcDeltaMask(
+  kindCode: kindCode,
+  textPresent: textPresent,
+  textNonempty: textNonempty,
+  alreadyStreamedTrue: alreadyStreamedTrue,
+  trimNonempty: trimNonempty,
+);
+
+/// Tool start: bit0 return without notify, bit1 detail from context,
+/// bit2 detail from preview, bit3 detail from args preview.
+PlatformInt64 ccToolStartMask({
+  required bool idPresent,
+  required bool contextPresent,
+  required bool previewPresent,
+}) => RustLib.instance.api.crateApiChatControllerCcToolStartMask(
+  idPresent: idPresent,
+  contextPresent: contextPresent,
+  previewPresent: previewPresent,
+);
+
+/// Subagent batch start: bit0 stamp the batch start.
+PlatformInt64 ccSubagentBatchMask({
+  required bool wasLive,
+  required bool agentPresent,
+  required bool agentLive,
+}) => RustLib.instance.api.crateApiChatControllerCcSubagentBatchMask(
+  wasLive: wasLive,
+  agentPresent: agentPresent,
+  agentLive: agentLive,
+);
+
+/// Request cancel: bit0 forget the request, bit1 clear the open request.
+PlatformInt64 ccRequestCancelMask({
+  required bool idPresent,
+  required bool requestPresent,
+  required bool idEqual,
+}) => RustLib.instance.api.crateApiChatControllerCcRequestCancelMask(
+  idPresent: idPresent,
+  requestPresent: requestPresent,
+  idEqual: idEqual,
+);
+
+/// Side answer: 0 return without notify, 1 add the card.
+PlatformInt64 ccSideAnswerCode({
+  required bool answerPresent,
+  required bool identityNew,
+}) => RustLib.instance.api.crateApiChatControllerCcSideAnswerCode(
+  answerPresent: answerPresent,
+  identityNew: identityNew,
+);
+
+/// Catalog merge: 0 return without notify, 1 assign the merged catalog.
+PlatformInt64 ccCatalogMergeCode({
+  required bool opens,
+  required bool identicalResult,
+}) => RustLib.instance.api.crateApiChatControllerCcCatalogMergeCode(
+  opens: opens,
+  identicalResult: identicalResult,
+);
+
+/// Todos: 0 ignore, 1 clear, 2 take; bit2 (4) carries todosLive=running
+/// on codes 1 and 2 only.
+PlatformInt64 ccTodosCode({
+  required bool listPresent,
+  required bool currentPresent,
+  required bool revisionLess,
+  required bool itemsEmpty,
+  required bool running,
+}) => RustLib.instance.api.crateApiChatControllerCcTodosCode(
+  listPresent: listPresent,
+  currentPresent: currentPresent,
+  revisionLess: revisionLess,
+  itemsEmpty: itemsEmpty,
+  running: running,
+);
+
+/// Control snapshot: 0 ignore (same revision), 1 assign (null assigns).
+PlatformInt64 ccControlCode({
+  required bool nextPresent,
+  required bool currentPresent,
+  required bool revisionNonempty,
+  required bool revisionEqual,
+}) => RustLib.instance.api.crateApiChatControllerCcControlCode(
+  nextPresent: nextPresent,
+  currentPresent: currentPresent,
+  revisionNonempty: revisionNonempty,
+  revisionEqual: revisionEqual,
+);
+
+/// Finish turn: bit0 drop trailing empty reply, bit1 refresh control,
+/// bit2 pause the local queue.
+PlatformInt64 ccFinishTurnMask({
+  required bool failed,
+  required bool queuedNonempty,
+  required bool lastIsAssistant,
+  required bool lastEmpty,
+  required bool goalPresent,
+}) => RustLib.instance.api.crateApiChatControllerCcFinishTurnMask(
+  failed: failed,
+  queuedNonempty: queuedNonempty,
+  lastIsAssistant: lastIsAssistant,
+  lastEmpty: lastEmpty,
+  goalPresent: goalPresent,
+);
+
+/// Finished subagents to drop: keep the newest 100 finished.
+PlatformInt64 ccTrimSubagentsCount({required PlatformInt64 finishedCount}) =>
+    RustLib.instance.api.crateApiChatControllerCcTrimSubagentsCount(
+      finishedCount: finishedCount,
+    );
+
+/// Event notify: type codes 0..13 are the immediate-notify types in
+/// Dart switch order, 14 is any other known type (coalesce). Unknown
+/// codes decline so Dart's own switch decides.
+PlatformInt64 ccEventNotifyCode({required PlatformInt64 typeCode}) => RustLib
+    .instance
+    .api
+    .crateApiChatControllerCcEventNotifyCode(typeCode: typeCode);

@@ -6,6 +6,8 @@ import 'dart:io';
 import 'dart:math' show Random, max;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show Int64List;
 import 'package:flutter/scheduler.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
@@ -1662,7 +1664,239 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     }
   }
 
+  /// History page classification as one batch plan in Rust
+  /// (`cc_history_row_plan`): the pre-pass computes guarded flags only
+  /// where the original reaches them and consumes no keys, so a decline
+  /// falls back to [_itemsFromDart] with identical keys and order.
   List<NgItem> _itemsFrom(List<Map<String, dynamic>> messages) {
+    if (messages.isEmpty) return <NgItem>[];
+    final roles = <int>[];
+    final flags = <int>[];
+    final texts = <String>[];
+    final reports = <BackgroundReport?>[];
+    final splits = <(String, String)?>[];
+    for (final m in messages) {
+      final role = m['role']?.toString();
+      final displayKind = m['display_kind']?.toString();
+      final text = _plain(m['display_content'] ?? m['content']);
+      final metadata = m['display_metadata'];
+      var f = 0;
+      if (displayKind == 'hidden') f |= 1;
+      if (metadata is Map) f |= 2;
+      if (metadata is Map && metadata['model_only'] == true) f |= 4;
+      final hidden = f & 1 != 0 || f & 4 != 0;
+      BackgroundReport? report;
+      (String, String)? split;
+      if (!hidden) {
+        report = BackgroundReport.fromMessage(m);
+        if (report != null) {
+          f |= 8;
+          if (report.kind == BackgroundReportKind.task &&
+              LegacyLcmSummary.matches(report.body)) {
+            f |= 8192;
+          }
+          if (report.kind == BackgroundReportKind.process) f |= 16384;
+        } else if (role == 'assistant' || role == 'agent' || role == 'user') {
+          split = LegacyLcmSummary.splitEnvelope(text);
+          if (split != null) f |= 16;
+        }
+        if (report == null && split == null) {
+          if (role == 'user') {
+            if (displayKind != null &&
+                displayKind.isNotEmpty &&
+                displayKind != 'steer') {
+              f |= 32;
+            }
+            if (displayKind == 'steer') f |= 64;
+            if (text.startsWith('[System:')) f |= 128;
+            final rawId = m['id'];
+            if (rawId is int && rawId > 0) f |= 2048;
+          } else if (role == 'assistant') {
+            final reasoning =
+                (m['display_reasoning'] ?? m['reasoning'])?.toString() ?? '';
+            if (reasoning.trim().isNotEmpty) f |= 256;
+            if (text.trim().isNotEmpty) f |= 512;
+            if (m['tool_calls'] is List) f |= 1024;
+          } else if (role == 'tool') {
+            if (m['tool_call_id']?.toString() != null) f |= 4096;
+          }
+        }
+      }
+      roles.add(switch (role) {
+        'user' => 0,
+        'assistant' => 1,
+        'agent' => 2,
+        'tool' => 3,
+        _ => 4,
+      });
+      flags.add(f);
+      texts.add(text);
+      reports.add(report);
+      splits.add(split);
+    }
+    final List<int> plan;
+    try {
+      plan = rust_cc
+          .ccHistoryRowPlan(
+            roleCodes: Int64List.fromList(roles),
+            flags: Int64List.fromList(flags),
+          )
+          .map((e) => e.toInt())
+          .toList();
+    } catch (_) {
+      _noteRustChatFailure();
+      return _itemsFromDart(messages);
+    }
+    var valid = plan.length == messages.length;
+    if (valid) {
+      for (final entry in plan) {
+        final route = entry & 0xff;
+        final mask = entry >> 8;
+        if (entry < 0 ||
+            route > 9 ||
+            mask < 0 ||
+            (route == 1 && mask > 3) ||
+            (route == 6 && mask > 3) ||
+            (route == 7 && mask > 7) ||
+            (route != 1 && route != 6 && route != 7 && mask != 0)) {
+          valid = false;
+          break;
+        }
+      }
+    }
+    if (!valid) return _itemsFromDart(messages);
+    final items = <NgItem>[];
+    NgAssistantItem? reply;
+    final toolsById = <String, NgTool>{};
+    for (var i = 0; i < messages.length; i++) {
+      final m = messages[i];
+      final text = texts[i];
+      final route = plan[i] & 0xff;
+      final mask = plan[i] >> 8;
+      if (route == 0) continue;
+      // The original evaluates `_key('s')` for every non-hidden row.
+      final systemKey = _key('s');
+      switch (route) {
+        case 1:
+          final report = reports[i]!;
+          reply?.open = false;
+          reply = null;
+          items.add(
+            NgSystemItem(
+              systemKey,
+              kind: NgSystemKind.values[mask],
+              body: report.body,
+              summary: report.summary,
+              hasIssues: report.hasIssues,
+            )..time = _time(m['timestamp']),
+          );
+        case 2 || 3:
+          final split = splits[i]!;
+          reply?.open = false;
+          reply = null;
+          items.add(
+            NgSystemItem(_key('s'), kind: NgSystemKind.summary, body: split.$1)
+              ..time = _time(m['timestamp']),
+          );
+          if (route == 2) {
+            final (body, files) = splitFileRefs(split.$2);
+            items.add(
+              NgUserItem(
+                _key('u'),
+                body,
+                time: _time(m['timestamp']),
+                files: files,
+                fileReferenceText: split.$2,
+              ),
+            );
+          } else {
+            reply = NgAssistantItem(_key('a'), open: false);
+            reply.text = split.$2;
+            items.add(reply);
+          }
+        case 4:
+          reply?.open = false;
+          reply = null;
+          _addNotice(text, time: _time(m['timestamp']), into: items);
+        case 5:
+          continue;
+        case 6:
+          reply?.open = false;
+          reply = null;
+          final (body, files) = splitFileRefs(text);
+          final rawId = m['id'];
+          items.add(
+            NgUserItem(
+              _key('u'),
+              body,
+              rowId: mask & 2 != 0 ? rawId as int : null,
+              time: _time(m['timestamp']),
+              steered: mask & 1 != 0,
+              files: files,
+              fileReferenceText: text,
+            ),
+          );
+        case 7:
+          reply ??= () {
+            final r = NgAssistantItem(_key('a'), open: false);
+            items.add(r);
+            return r;
+          }();
+          final reasoning =
+              (m['display_reasoning'] ?? m['reasoning'])?.toString() ?? '';
+          if (mask & 1 != 0) {
+            reply.reasoning = reply.reasoning.isEmpty
+                ? reasoning
+                : '${reply.reasoning}\n\n$reasoning';
+          }
+          if (mask & 2 != 0) {
+            reply.text = reply.text.isEmpty ? text : '${reply.text}\n\n$text';
+          }
+          reply.time = _time(m['timestamp']) ?? reply.time;
+          final calls = m['tool_calls'];
+          if (mask & 4 != 0 && calls is List) {
+            for (final call in calls) {
+              if (call is! Map) continue;
+              final fn = call['function'];
+              final id = call['id']?.toString() ?? _key('t');
+              final name =
+                  (fn is Map ? fn['name'] : call['name'])?.toString() ?? 'tool';
+              final args = fn is Map ? fn['arguments'] : call['arguments'];
+              final tool = NgTool(
+                id: id,
+                name: name,
+                detail:
+                    call['label']?.toString() ??
+                    (call.containsKey('ng_args_preview')
+                        ? call['ng_args_preview']?.toString()
+                        : ngArgsPreview(args)),
+                input: ngCapStored(
+                  args is String
+                      ? args
+                      : (args == null ? null : jsonEncode(args)),
+                ),
+                startedAt: _time(m['timestamp']),
+              );
+              toolsById[id] = tool;
+              reply.tools.add(tool);
+            }
+          }
+        case 8:
+          final id = m['tool_call_id']?.toString();
+          final tool = id == null ? null : toolsById[id];
+          if (tool != null) {
+            tool.output = ngCapStored(text);
+            tool.summary = _firstLine(text);
+            tool.finishedAt = _time(m['timestamp']);
+          }
+        default:
+          break;
+      }
+    }
+    return items;
+  }
+
+  List<NgItem> _itemsFromDart(List<Map<String, dynamic>> messages) {
     final items = <NgItem>[];
     NgAssistantItem? reply;
     final toolsById = <String, NgTool>{};
@@ -2350,14 +2584,22 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
 
   void _applyEvent(StreamEvent event) {
     final seq = event.seq;
-    if (seq != null) {
-      if (gateway.sessionAuthority) {
-        final epoch = _frameEpoch(event);
-        if (epoch != null) _cursor = NgReplayCursor(epoch, seq);
-      } else {
-        _lastSeq = seq;
-        _seqEpoch = _readyEpoch();
-      }
+    final authority = gateway.sessionAuthority;
+    final epoch = seq != null && authority ? _frameEpoch(event) : null;
+    final cursorCode = _ccCode(() {
+      final code = rust_cc.ccEventCursorCode(
+        seqPresent: seq != null,
+        sessionAuthority: authority,
+        epochPresent: epoch != null,
+      );
+      if (code < 0) throw StateError('decline');
+      return code;
+    }, () => seq == null ? 0 : (authority ? 1 : 2));
+    if (cursorCode == 1) {
+      if (epoch != null) _cursor = NgReplayCursor(epoch, seq!);
+    } else if (cursorCode == 2) {
+      _lastSeq = seq!;
+      _seqEpoch = _readyEpoch();
     }
     final p = event.data;
     _adoptExecutionGeneration(
@@ -2386,34 +2628,99 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         _openReply();
       case 'message.delta':
         final chunk = s('text');
-        if (chunk != null && chunk.isNotEmpty) {
-          _openReply().text += chunk;
+        final mask = _ccCode(() {
+          final code = rust_cc.ccDeltaMask(
+            kindCode: 0,
+            textPresent: chunk != null,
+            textNonempty: chunk != null && chunk.isNotEmpty,
+            alreadyStreamedTrue: false,
+            trimNonempty: false,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, () => chunk != null && chunk.isNotEmpty ? 1 | 4 : 0);
+        if (mask & 1 != 0) _openReply().text += chunk!;
+        if (mask & 4 != 0) {
           running = true;
           thinkingFrame = null;
         }
       case 'message.interim':
-        if (p['already_streamed'] != true) {
-          final chunk = s('text');
-          if (chunk != null && chunk.isNotEmpty) {
-            _openReply().text += '$chunk\n\n';
-          }
-        }
+        final streamed = p['already_streamed'] == true;
+        final chunk = streamed ? null : s('text');
+        final mask = _ccCode(() {
+          final code = rust_cc.ccDeltaMask(
+            kindCode: 1,
+            textPresent: chunk != null,
+            textNonempty: chunk != null && chunk.isNotEmpty,
+            alreadyStreamedTrue: streamed,
+            trimNonempty: false,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, () => !streamed && chunk != null && chunk.isNotEmpty ? 2 : 0);
+        if (mask & 2 != 0) _openReply().text += '$chunk\n\n';
       case 'reasoning.delta' || 'reasoning.available':
         final chunk = s('text');
-        if (chunk != null) _openReply().reasoning += chunk;
+        final mask = _ccCode(() {
+          final code = rust_cc.ccDeltaMask(
+            kindCode: 2,
+            textPresent: chunk != null,
+            textNonempty: chunk != null && chunk.isNotEmpty,
+            alreadyStreamedTrue: false,
+            trimNonempty: false,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, () => chunk != null ? 1 : 0);
+        if (mask & 1 != 0) _openReply().reasoning += chunk!;
       case 'thinking.delta':
         final frame = s('text')?.trim();
-        if (frame != null && frame.isNotEmpty) thinkingFrame = frame;
+        final mask = _ccCode(() {
+          final code = rust_cc.ccDeltaMask(
+            kindCode: 3,
+            textPresent: frame != null,
+            textNonempty: frame != null && frame.isNotEmpty,
+            alreadyStreamedTrue: false,
+            trimNonempty: frame != null && frame.isNotEmpty,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, () => frame != null && frame.isNotEmpty ? 8 : 0);
+        if (mask & 8 != 0) thinkingFrame = frame;
       case 'tool.start':
         final id = s('tool_id');
-        if (id == null) return;
+        final context = id == null ? null : s('context');
+        final preview = id == null || context != null ? null : s('preview');
+        final startMask = _ccCode(
+          () {
+            final code = rust_cc.ccToolStartMask(
+              idPresent: id != null,
+              contextPresent: context != null,
+              previewPresent: preview != null,
+            );
+            if (code < 0) throw StateError('decline');
+            return code;
+          },
+          () => id == null
+              ? 1
+              : context != null
+              ? 2
+              : preview != null
+              ? 4
+              : 8,
+        );
+        if (startMask & 1 != 0) return;
         final reply = _openReply();
         reply.tools.removeWhere((t) => t.id == id);
         reply.tools.add(
           NgTool(
-            id: id,
+            id: id!,
             name: s('name') ?? 'tool',
-            detail: s('context') ?? s('preview') ?? ngArgsPreview(p['args']),
+            detail: startMask & 2 != 0
+                ? context
+                : startMask & 4 != 0
+                ? preview
+                : ngArgsPreview(p['args']),
             running: true,
             input: ngCapStored(ngBoundedToolJson(s('args_text'), p['args'])),
             startedAt: DateTime.now(),
@@ -2502,9 +2809,16 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           'subagent.complete':
         final wasLive = subagents.any((a) => a.status.live);
         final agent = ngApplySubagentEvent(subagents, event.type, p);
-        if (!wasLive && agent != null && agent.status.live) {
-          subagentBatchStart = agent.startedAt;
-        }
+        final batchMask = _ccCode(() {
+          final code = rust_cc.ccSubagentBatchMask(
+            wasLive: wasLive,
+            agentPresent: agent != null,
+            agentLive: agent != null && agent.status.live,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, () => !wasLive && agent != null && agent.status.live ? 1 : 0);
+        if (batchMask & 1 != 0) subagentBatchStart = agent!.startedAt;
         _trimSubagents();
       case 'session.control.update':
         if (p.containsKey('control')) {
@@ -2659,72 +2973,147 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         unawaited(_adoptPersistedIds());
       case 'request.cancel':
         final id = s('id') ?? s('request_id') ?? s('prompt_id');
-        if (id != null) {
-          gateway.forgetRequest(id);
-          if (request?.request.id == id) request = null;
-        }
+        final cancelMask = _ccCode(
+          () {
+            final code = rust_cc.ccRequestCancelMask(
+              idPresent: id != null,
+              requestPresent: request != null,
+              idEqual: id != null && request?.request.id == id,
+            );
+            if (code < 0) throw StateError('decline');
+            return code;
+          },
+          () => id == null
+              ? 0
+              : request?.request.id == id
+              ? 1 | 2
+              : 1,
+        );
+        if (cancelMask & 1 != 0) gateway.forgetRequest(id!);
+        if (cancelMask & 2 != 0) request = null;
       case 'btw.complete' || 'background.complete':
         // Desktop's dispatcher: the answer to /btw or /background arrives
         // only as this event on the session that asked, so it is the one
         // place it can be shown. A replay of the same answer is not another.
         final answer = SideAnswer.fromEvent(event.type, p);
-        if (answer == null || !_sideAnswers.add(answer.identity)) return;
+        final identityNew = answer != null && _sideAnswers.add(answer.identity);
+        final answerCode = _ccCode(() {
+          final code = rust_cc.ccSideAnswerCode(
+            answerPresent: answer != null,
+            identityNew: identityNew,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, () => answer != null && identityNew ? 1 : 0);
+        if (answerCode == 0) return;
         items.add(
-          NgCommandItem(_key('c'), answer.header, time: DateTime.now())
+          NgCommandItem(_key('c'), answer!.header, time: DateTime.now())
             ..output = answer.text
             ..running = false,
         );
       case 'connection.request' || 'connection.update':
-        final next = CatalogOperation.merge(
-          catalog,
-          p,
-          opens: event.type == 'connection.request',
-        );
-        if (identical(next, catalog)) return;
+        final opens = event.type == 'connection.request';
+        final next = CatalogOperation.merge(catalog, p, opens: opens);
+        final mergeCode = _ccCode(() {
+          final code = rust_cc.ccCatalogMergeCode(
+            opens: opens,
+            identicalResult: identical(next, catalog),
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, () => identical(next, catalog) ? 0 : 1);
+        if (mergeCode == 0) return;
         catalog = next;
       default:
         return;
     }
     // Terminal/lifecycle events notify immediately; streaming deltas coalesce.
-    switch (event.type) {
-      case 'message.complete' ||
-          'turn.end' ||
-          'error' ||
-          'turn.error' ||
-          'request.cancel' ||
-          'connection.request' ||
-          'connection.update' ||
-          'message.start' ||
-          'session.updated' ||
-          'session.info' ||
-          'session.title' ||
-          'btw.complete' ||
-          'background.complete' ||
-          'notice':
-        _changedNow();
-      default:
-        _changed();
+    const immediate = [
+      'message.complete',
+      'turn.end',
+      'error',
+      'turn.error',
+      'request.cancel',
+      'connection.request',
+      'connection.update',
+      'message.start',
+      'session.updated',
+      'session.info',
+      'session.title',
+      'btw.complete',
+      'background.complete',
+      'notice',
+    ];
+    final typeIndex = immediate.indexOf(event.type);
+    final notifyCode = _ccCode(() {
+      final code = rust_cc.ccEventNotifyCode(
+        typeCode: typeIndex >= 0 ? typeIndex : 14,
+      );
+      if (code < 0) throw StateError('decline');
+      return code;
+    }, () => typeIndex >= 0 ? 1 : 0);
+    if (notifyCode == 1) {
+      _changedNow();
+    } else {
+      _changed();
     }
   }
 
   /// Takes a plan snapshot unless an older one arrived late.
   void _withTodos(NgTodoList? list) {
-    if (list == null) return;
     final current = todos;
-    if (current != null && list.revision < current.revision) return;
-    todos = list.items.isEmpty ? null : list;
-    todosLive = running;
+    final code = _ccCode(
+      () {
+        final c = rust_cc.ccTodosCode(
+          listPresent: list != null,
+          currentPresent: current != null,
+          revisionLess:
+              list != null &&
+              current != null &&
+              list.revision < current.revision,
+          itemsEmpty: list != null && list.items.isEmpty,
+          running: running,
+        );
+        if (c < 0) throw StateError('decline');
+        return c;
+      },
+      () =>
+          list == null || (current != null && list.revision < current.revision)
+          ? 0
+          : (list.items.isEmpty ? 1 : 2) | (running ? 4 : 0),
+    );
+    if (code == 0) return;
+    todos = code & 3 == 1 ? null : list;
+    todosLive = code & 4 != 0;
   }
 
   /// Takes a control snapshot; an unchanged revision changes nothing.
   void _withControl(NgSessionControl? next) {
     final current = control;
-    if (next != null &&
-        current != null &&
-        next.revision.isNotEmpty &&
-        next.revision == current.revision) {
-      return;
-    }
+    final code = _ccCode(
+      () {
+        final c = rust_cc.ccControlCode(
+          nextPresent: next != null,
+          currentPresent: current != null,
+          revisionNonempty: next != null && next.revision.isNotEmpty,
+          revisionEqual:
+              next != null &&
+              current != null &&
+              next.revision.isNotEmpty &&
+              next.revision == current.revision,
+        );
+        if (c < 0) throw StateError('decline');
+        return c;
+      },
+      () =>
+          next != null &&
+              current != null &&
+              next.revision.isNotEmpty &&
+              next.revision == current.revision
+          ? 0
+          : 1,
+    );
+    if (code == 0) return;
     control = next;
   }
 
@@ -2753,10 +3142,15 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
 
   /// Finished subagents beyond the newest 100 go; live ones stay.
   void _trimSubagents() {
-    var finished = subagents.where((a) => !a.status.live).length;
-    while (finished > 100) {
+    final finished = subagents.where((a) => !a.status.live).length;
+    var drop = _ccCode(() {
+      final c = rust_cc.ccTrimSubagentsCount(finishedCount: finished);
+      if (c < 0) throw StateError('decline');
+      return c;
+    }, () => finished > 100 ? finished - 100 : 0);
+    while (drop > 0) {
       subagents.remove(subagents.firstWhere((a) => !a.status.live));
-      finished--;
+      drop--;
     }
   }
 
@@ -2859,7 +3253,24 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     }
     // Drop the empty reply a cancelled turn leaves behind.
     final last = _lastTurnItem;
-    if (last is NgAssistantItem && last.isEmpty) items.remove(last);
+    final finishMask = _ccCode(
+      () {
+        final c = rust_cc.ccFinishTurnMask(
+          failed: failed,
+          queuedNonempty: queued.isNotEmpty,
+          lastIsAssistant: last is NgAssistantItem,
+          lastEmpty: last is NgAssistantItem && last.isEmpty,
+          goalPresent: control?.goal != null,
+        );
+        if (c < 0) throw StateError('decline');
+        return c;
+      },
+      () =>
+          (last is NgAssistantItem && last.isEmpty ? 1 : 0) |
+          (control?.goal != null ? 2 : 0) |
+          (failed && queued.isNotEmpty ? 4 : 0),
+    );
+    if (finishMask & 1 != 0) items.remove(last);
     running = false;
     _replyGap = false;
     todosLive = false;
@@ -2869,9 +3280,27 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     request = null;
     kanban.turnEnded();
     onTurnFinished?.call();
-    // The goal's judge runs after the turn; pick up its verdict.
-    if (control?.goal != null) unawaited(refreshControl());
-    if (failed && queued.isNotEmpty) localQueuePaused = true;
+    // The goal's judge runs after the turn; pick up its verdict. Re-read
+    // the mask here: onTurnFinished above may have changed goal/queue.
+    final settleMask = _ccCode(
+      () {
+        final c = rust_cc.ccFinishTurnMask(
+          failed: failed,
+          queuedNonempty: queued.isNotEmpty,
+          lastIsAssistant: last is NgAssistantItem,
+          lastEmpty: last is NgAssistantItem && last.isEmpty,
+          goalPresent: control?.goal != null,
+        );
+        if (c < 0) throw StateError('decline');
+        return c;
+      },
+      () =>
+          (last is NgAssistantItem && last.isEmpty ? 1 : 0) |
+          (control?.goal != null ? 2 : 0) |
+          (failed && queued.isNotEmpty ? 4 : 0),
+    );
+    if (settleMask & 2 != 0) unawaited(refreshControl());
+    if (settleMask & 4 != 0) localQueuePaused = true;
     _scheduleLocalDrain();
   }
 

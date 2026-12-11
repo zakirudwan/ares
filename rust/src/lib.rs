@@ -90,3 +90,11 @@ pub fn bench_home_digest_plan(n: usize) -> Vec<i64> {
         5,
     )
 }
+
+/// Bench harness entries (example only, history row plan).
+pub fn bench_cc_history_row_plan(roles: Vec<i64>, flags: Vec<i64>) -> Vec<i64> {
+    api::chat_controller::cc_history_row_plan(roles, flags)
+}
+pub fn bench_cc_history_row_hidden(a: bool, b: bool, c: bool) -> bool {
+    api::chat_controller::cc_history_row_hidden(a, b, c)
+}

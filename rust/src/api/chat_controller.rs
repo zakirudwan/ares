@@ -322,7 +322,6 @@ pub fn cc_canonical_replay_header_rejected(
         || latest < from
 }
 
-
 /// Transcript reload is refused.
 #[flutter_rust_bridge::frb(sync)]
 pub fn cc_reload_refused(id_null: bool, disposed: bool) -> bool {
@@ -371,12 +370,7 @@ pub fn cc_older_shift_after(shift: i64, page_len: i64, unknown_len: i64) -> i64 
 
 /// Persisted-id adoption is refused.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cc_adopt_refused(
-    id_null: bool,
-    disposed: bool,
-    adopting: bool,
-    row_empty: bool,
-) -> bool {
+pub fn cc_adopt_refused(id_null: bool, disposed: bool, adopting: bool, row_empty: bool) -> bool {
     id_null || disposed || adopting || row_empty
 }
 
@@ -481,8 +475,6 @@ pub fn cc_canonical_seq_code(
     }
 }
 
-
-
 /// Reattach plan: 0 nothing, 1 attach, 2 catch up resubscribe, 3 attach then catch up.
 #[flutter_rust_bridge::frb(sync)]
 pub fn cc_reattach_code(
@@ -558,8 +550,6 @@ pub fn cc_replay_frame_code(
     }
 }
 
-
-
 /// Message-complete mask: bit0 replace text, bit1 adopt usage,
 /// bit2 last failed, bit3 last interrupted, bit4 live cue,
 /// -1 decline. Outcome code is 0 other, 1 error, 2 interrupted.
@@ -577,11 +567,21 @@ pub fn cc_message_complete_mask(
         return -1;
     }
     let mut mask = 0;
-    if text_present && (reply_empty || (reply_gap && text_trim_nonempty)) { mask |= 1; }
-    if usage_present { mask |= 2; }
-    if outcome_code == 1 { mask |= 4; }
-    if outcome_code == 2 { mask |= 8; }
-    if live && outcome_code == 0 { mask |= 16; }
+    if text_present && (reply_empty || (reply_gap && text_trim_nonempty)) {
+        mask |= 1;
+    }
+    if usage_present {
+        mask |= 2;
+    }
+    if outcome_code == 1 {
+        mask |= 4;
+    }
+    if outcome_code == 2 {
+        mask |= 8;
+    }
+    if live && outcome_code == 0 {
+        mask |= 16;
+    }
     mask
 }
 
@@ -604,10 +604,18 @@ pub fn cc_tool_complete_mask(
         return 1;
     }
     let mut mask = 0;
-    if !tool_found { mask |= 2; }
-    if result_is_map && (success_false || error_present) { mask |= 4; }
-    if duration_is_num { mask |= 8; }
-    if summary_present { mask |= 16; }
+    if !tool_found {
+        mask |= 2;
+    }
+    if result_is_map && (success_false || error_present) {
+        mask |= 4;
+    }
+    if duration_is_num {
+        mask |= 8;
+    }
+    if summary_present {
+        mask |= 16;
+    }
     mask
 }
 
@@ -628,7 +636,13 @@ pub fn cc_session_updated_code(
         return 0;
     }
     match status_code {
-        1 => if token_present && target_model_present { 2 } else { 1 },
+        1 => {
+            if token_present && target_model_present {
+                2
+            } else {
+                1
+            }
+        }
         2 => 3,
         _ => 0,
     }
@@ -719,6 +733,325 @@ pub fn cc_send_receipt_mask(
     mask
 }
 
+/// History rows batch plan: one FFI for a whole page instead of a
+/// per-row hidden check. Role codes: user 0, assistant 1, agent 2,
+/// tool 3, other/null 4. Flag bits: 0 display_hidden, 1 metadata_is_map,
+/// 2 model_only_true, 3 system_present, 4 envelope_present,
+/// 5 display_kind_other, 6 display_kind_steer, 7 text_system_prefix,
+/// 8 reasoning_trim_nonempty, 9 text_trim_nonempty, 10 calls_is_list,
+/// 11 row_id_valid, 12 tool_id_present, 13 is_lcm, 14 is_process.
+/// Output per row is `route | mask << 8`: 0 hidden-skip, 1 system-card
+/// (mask = kind index), 2 envelope+user-tail, 3 envelope+assistant-tail,
+/// 4 user-notice, 5 user system-prefix skip, 6 user item (mask bit0
+/// steered, bit1 row_id_valid), 7 assistant merge (mask bit0 reasoning,
+/// bit1 text, bit2 calls), 8 tool attach-or-drop, 9 drop other.
+/// Decline is `vec![-1]` for ragged inputs or flag combinations the
+/// guarded Dart pre-pass can never produce.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_history_row_plan(role_codes: Vec<i64>, flags: Vec<i64>) -> Vec<i64> {
+    if role_codes.len() != flags.len() {
+        return vec![-1];
+    }
+    let mut out = Vec::with_capacity(role_codes.len());
+    for (role, f) in role_codes.iter().zip(flags.iter()) {
+        let (role, f) = (*role, *f);
+        if !(0..=4).contains(&role) || f < 0 || f >> 15 != 0 {
+            return vec![-1];
+        }
+        let bit = |b: i64| f & (1 << b) != 0;
+        if bit(2) && !bit(1) {
+            return vec![-1];
+        }
+        if bit(5) && bit(6) {
+            return vec![-1];
+        }
+        if (bit(13) || bit(14)) && !bit(3) {
+            return vec![-1];
+        }
+        if bit(13) && bit(14) {
+            return vec![-1];
+        }
+        let hidden = bit(0) || (bit(1) && bit(2));
+        let route_mask: i64 = if hidden {
+            if bit(3) || bit(4) {
+                return vec![-1];
+            }
+            0
+        } else if bit(3) {
+            if bit(4) {
+                return vec![-1];
+            }
+            let kind = if bit(13) {
+                3
+            } else if bit(14) {
+                1
+            } else {
+                0
+            };
+            1 | (kind << 8)
+        } else if bit(4) {
+            match role {
+                0 => 2,
+                1 | 2 => 3,
+                _ => return vec![-1],
+            }
+        } else {
+            match role {
+                0 => {
+                    if bit(5) {
+                        4
+                    } else if bit(7) {
+                        5
+                    } else {
+                        6 | (((bit(6) as i64) | ((bit(11) as i64) << 1)) << 8)
+                    }
+                }
+                1 => {
+                    7 | (((bit(8) as i64) | ((bit(9) as i64) << 1) | ((bit(10) as i64) << 2)) << 8)
+                }
+                3 => 8,
+                _ => 9,
+            }
+        };
+        out.push(route_mask);
+    }
+    out
+}
+
+/// Live-event cursor: 0 ignore, 1 cursor authority, 2 legacy last seq.
+/// Epoch is only read in the authority branch.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_event_cursor_code(
+    seq_present: bool,
+    session_authority: bool,
+    epoch_present: bool,
+) -> i64 {
+    if epoch_present && !(seq_present && session_authority) {
+        return -1;
+    }
+    if !seq_present {
+        0
+    } else if session_authority {
+        1
+    } else {
+        2
+    }
+}
+
+/// Delta kinds: message.delta 0, interim 1, reasoning 2, thinking 3.
+/// Bit0 append plain, bit1 append with blank line, bit2 running on and
+/// thinking frame cleared, bit3 set thinking frame.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_delta_mask(
+    kind_code: i64,
+    text_present: bool,
+    text_nonempty: bool,
+    already_streamed_true: bool,
+    trim_nonempty: bool,
+) -> i64 {
+    if (text_nonempty || trim_nonempty) && !text_present {
+        return -1;
+    }
+    match kind_code {
+        0 => {
+            if already_streamed_true || trim_nonempty {
+                -1
+            } else if text_present && text_nonempty {
+                1 | 4
+            } else {
+                0
+            }
+        }
+        1 => {
+            if trim_nonempty {
+                -1
+            } else if !already_streamed_true && text_present && text_nonempty {
+                2
+            } else {
+                0
+            }
+        }
+        2 => {
+            if already_streamed_true || trim_nonempty {
+                -1
+            } else if text_present {
+                1
+            } else {
+                0
+            }
+        }
+        3 => {
+            if already_streamed_true {
+                -1
+            } else if trim_nonempty {
+                8
+            } else {
+                0
+            }
+        }
+        _ => -1,
+    }
+}
+
+/// Tool start: bit0 return without notify, bit1 detail from context,
+/// bit2 detail from preview, bit3 detail from args preview.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_tool_start_mask(id_present: bool, context_present: bool, preview_present: bool) -> i64 {
+    if !id_present {
+        if context_present || preview_present {
+            -1
+        } else {
+            1
+        }
+    } else if context_present {
+        2
+    } else if preview_present {
+        4
+    } else {
+        8
+    }
+}
+
+/// Subagent batch start: bit0 stamp the batch start.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_subagent_batch_mask(was_live: bool, agent_present: bool, agent_live: bool) -> i64 {
+    if agent_live && !agent_present {
+        -1
+    } else if !was_live && agent_present && agent_live {
+        1
+    } else {
+        0
+    }
+}
+
+/// Request cancel: bit0 forget the request, bit1 clear the open request.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_request_cancel_mask(id_present: bool, request_present: bool, id_equal: bool) -> i64 {
+    if id_equal && !(id_present && request_present) {
+        -1
+    } else if !id_present {
+        0
+    } else if id_equal {
+        1 | 2
+    } else {
+        1
+    }
+}
+
+/// Side answer: 0 return without notify, 1 add the card.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_side_answer_code(answer_present: bool, identity_new: bool) -> i64 {
+    if identity_new && !answer_present {
+        -1
+    } else if answer_present && identity_new {
+        1
+    } else {
+        0
+    }
+}
+
+/// Catalog merge: 0 return without notify, 1 assign the merged catalog.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_catalog_merge_code(opens: bool, identical_result: bool) -> i64 {
+    let _ = opens;
+    if identical_result {
+        0
+    } else {
+        1
+    }
+}
+
+/// Todos: 0 ignore, 1 clear, 2 take; bit2 (4) carries todosLive=running
+/// on codes 1 and 2 only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_todos_code(
+    list_present: bool,
+    current_present: bool,
+    revision_less: bool,
+    items_empty: bool,
+    running: bool,
+) -> i64 {
+    if revision_less && !(list_present && current_present) {
+        return -1;
+    }
+    if !list_present || revision_less {
+        return 0;
+    }
+    let code = if items_empty { 1 } else { 2 };
+    if running {
+        code | 4
+    } else {
+        code
+    }
+}
+
+/// Control snapshot: 0 ignore (same revision), 1 assign (null assigns).
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_control_code(
+    next_present: bool,
+    current_present: bool,
+    revision_nonempty: bool,
+    revision_equal: bool,
+) -> i64 {
+    if revision_equal && !(next_present && current_present && revision_nonempty) {
+        -1
+    } else if revision_equal {
+        0
+    } else {
+        1
+    }
+}
+
+/// Finish turn: bit0 drop trailing empty reply, bit1 refresh control,
+/// bit2 pause the local queue.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_finish_turn_mask(
+    failed: bool,
+    queued_nonempty: bool,
+    last_is_assistant: bool,
+    last_empty: bool,
+    goal_present: bool,
+) -> i64 {
+    if last_empty && !last_is_assistant {
+        return -1;
+    }
+    let mut mask = 0;
+    if last_is_assistant && last_empty {
+        mask |= 1;
+    }
+    if goal_present {
+        mask |= 2;
+    }
+    if failed && queued_nonempty {
+        mask |= 4;
+    }
+    mask
+}
+
+/// Finished subagents to drop: keep the newest 100 finished.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_trim_subagents_count(finished_count: i64) -> i64 {
+    if finished_count < 0 {
+        -1
+    } else if finished_count > 100 {
+        finished_count - 100
+    } else {
+        0
+    }
+}
+
+/// Event notify: type codes 0..13 are the immediate-notify types in
+/// Dart switch order, 14 is any other known type (coalesce). Unknown
+/// codes decline so Dart's own switch decides.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_event_notify_code(type_code: i64) -> i64 {
+    match type_code {
+        0..=13 => 1,
+        14 => 0,
+        _ => -1,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -773,8 +1106,12 @@ mod tests {
         assert_eq!(cc_catchup_source_code(true, true, true, false, false), 1);
         assert_eq!(cc_catchup_source_code(true, false, false, true, true), 2);
         assert_eq!(cc_catchup_source_code(true, false, false, true, false), 0);
-        assert!(cc_legacy_replay_header_rejected(true, true, true, true, false, false));
-        assert!(!cc_legacy_replay_header_rejected(true, true, true, false, false, false));
+        assert!(cc_legacy_replay_header_rejected(
+            true, true, true, true, false, false
+        ));
+        assert!(!cc_legacy_replay_header_rejected(
+            true, true, true, false, false, false
+        ));
         assert_eq!(cc_replay_frame_code(true, true, true, true, 5, 4), 0);
         assert_eq!(cc_replay_frame_code(true, true, true, true, 4, 4), 1);
         assert_eq!(cc_replay_frame_code(true, true, true, true, 6, 4), 2);
@@ -870,25 +1207,67 @@ mod tests {
 
     #[test]
     fn turn_lifecycle_plans() {
-        assert_eq!(cc_message_complete_mask(true, true, false, false, true, 0, true), 1 | 2 | 16);
-        assert_eq!(cc_message_complete_mask(true, false, true, true, false, 1, true), 1 | 4);
-        assert_eq!(cc_message_complete_mask(true, false, true, false, false, 2, true), 8);
-        assert_eq!(cc_message_complete_mask(false, true, true, true, false, 3, true), -1);
-        assert_eq!(cc_tool_complete_mask(false, false, false, false, false, false, false), 1);
-        assert_eq!(cc_tool_complete_mask(true, false, true, true, false, true, true), 2 | 4 | 8 | 16);
-        assert_eq!(cc_tool_complete_mask(true, true, false, false, false, false, false), 0);
-        assert_eq!(cc_tool_complete_mask(true, true, false, true, false, false, false), -1);
+        assert_eq!(
+            cc_message_complete_mask(true, true, false, false, true, 0, true),
+            1 | 2 | 16
+        );
+        assert_eq!(
+            cc_message_complete_mask(true, false, true, true, false, 1, true),
+            1 | 4
+        );
+        assert_eq!(
+            cc_message_complete_mask(true, false, true, false, false, 2, true),
+            8
+        );
+        assert_eq!(
+            cc_message_complete_mask(false, true, true, true, false, 3, true),
+            -1
+        );
+        assert_eq!(
+            cc_tool_complete_mask(false, false, false, false, false, false, false),
+            1
+        );
+        assert_eq!(
+            cc_tool_complete_mask(true, false, true, true, false, true, true),
+            2 | 4 | 8 | 16
+        );
+        assert_eq!(
+            cc_tool_complete_mask(true, true, false, false, false, false, false),
+            0
+        );
+        assert_eq!(
+            cc_tool_complete_mask(true, true, false, true, false, false, false),
+            -1
+        );
         assert_eq!(cc_session_updated_code(false, 1, true, true), 0);
         assert_eq!(cc_session_updated_code(true, 1, false, true), 1);
         assert_eq!(cc_session_updated_code(true, 1, true, true), 2);
         assert_eq!(cc_session_updated_code(true, 2, false, false), 3);
         assert_eq!(cc_session_updated_code(true, 3, false, false), -1);
-        assert_eq!(cc_send_gate_code(true, true, true, true, false, false, false, true, false), 1);
-        assert_eq!(cc_send_gate_code(false, false, true, true, false, false, false, true, false), 2);
-        assert_eq!(cc_send_gate_code(false, false, false, true, true, true, false, true, false), 3);
-        assert_eq!(cc_send_gate_code(false, false, false, true, false, false, true, false, false), 4);
-        assert_eq!(cc_send_gate_code(false, false, false, true, false, false, false, true, false), 0);
-        assert_eq!(cc_send_gate_code(false, false, false, true, false, false, false, false, false), -1);
+        assert_eq!(
+            cc_send_gate_code(true, true, true, true, false, false, false, true, false),
+            1
+        );
+        assert_eq!(
+            cc_send_gate_code(false, false, true, true, false, false, false, true, false),
+            2
+        );
+        assert_eq!(
+            cc_send_gate_code(false, false, false, true, true, true, false, true, false),
+            3
+        );
+        assert_eq!(
+            cc_send_gate_code(false, false, false, true, false, false, true, false, false),
+            4
+        );
+        assert_eq!(
+            cc_send_gate_code(false, false, false, true, false, false, false, true, false),
+            0
+        );
+        assert_eq!(
+            cc_send_gate_code(false, false, false, true, false, false, false, false, false),
+            -1
+        );
         assert_eq!(cc_send_catch_mask(true, false, 1, true), 1 | 2 | 4);
         assert_eq!(cc_send_catch_mask(true, true, 1, false), 4);
         assert_eq!(cc_send_catch_mask(true, false, -1, false), 4);
@@ -901,5 +1280,112 @@ mod tests {
         assert_eq!(cc_send_receipt_mask(true, false, false, true), 2);
         assert_eq!(cc_send_receipt_mask(false, true, false, false), 0);
         assert_eq!(cc_send_receipt_mask(false, false, true, false), -1);
+    }
+
+    #[test]
+    fn history_row_plan_routes() {
+        // hidden, system task, system lcm, envelope user, envelope asst,
+        // notice, system-prefix skip, user item steered+rowid,
+        // assistant merge all, tool, agent drop, other drop
+        let roles = vec![0, 0, 1, 0, 2, 0, 0, 0, 1, 3, 2, 4];
+        let flags = vec![
+            1,
+            1 << 3,
+            (1 << 3) | (1 << 13),
+            1 << 4,
+            1 << 4,
+            1 << 5,
+            1 << 7,
+            (1 << 6) | (1 << 11),
+            (1 << 8) | (1 << 9) | (1 << 10),
+            1 << 12,
+            0,
+            0,
+        ];
+        assert_eq!(
+            cc_history_row_plan(roles, flags),
+            vec![
+                0,
+                1,
+                1 | (3 << 8),
+                2,
+                3,
+                4,
+                5,
+                6 | (3 << 8),
+                7 | (7 << 8),
+                8,
+                9,
+                9
+            ]
+        );
+        assert_eq!(cc_history_row_plan(vec![0], vec![1, 2]), vec![-1]);
+        assert_eq!(cc_history_row_plan(vec![5], vec![0]), vec![-1]);
+        assert_eq!(cc_history_row_plan(vec![0], vec![1 << 15]), vec![-1]);
+        assert_eq!(cc_history_row_plan(vec![0], vec![1 << 2]), vec![-1]);
+        assert_eq!(cc_history_row_plan(vec![0], vec![1 | (1 << 3)]), vec![-1]);
+        assert_eq!(cc_history_row_plan(vec![3], vec![1 << 4]), vec![-1]);
+        assert_eq!(
+            cc_history_row_plan(vec![0], vec![(1 << 13) | (1 << 14) | (1 << 3)]),
+            vec![-1]
+        );
+        assert_eq!(cc_history_row_plan(vec![], vec![]), Vec::<i64>::new());
+        // model-only hidden via metadata
+        assert_eq!(
+            cc_history_row_plan(vec![1], vec![(1 << 1) | (1 << 2)]),
+            vec![0]
+        );
+    }
+
+    #[test]
+    fn live_event_plans() {
+        assert_eq!(cc_event_cursor_code(false, true, false), 0);
+        assert_eq!(cc_event_cursor_code(true, true, true), 1);
+        assert_eq!(cc_event_cursor_code(true, true, false), 1);
+        assert_eq!(cc_event_cursor_code(true, false, false), 2);
+        assert_eq!(cc_event_cursor_code(true, false, true), -1);
+        assert_eq!(cc_delta_mask(0, true, true, false, false), 1 | 4);
+        assert_eq!(cc_delta_mask(0, true, false, false, false), 0);
+        assert_eq!(cc_delta_mask(1, true, true, false, false), 2);
+        assert_eq!(cc_delta_mask(1, true, true, true, false), 0);
+        assert_eq!(cc_delta_mask(2, true, false, false, false), 1);
+        assert_eq!(cc_delta_mask(3, true, true, false, true), 8);
+        assert_eq!(cc_delta_mask(3, false, false, false, true), -1);
+        assert_eq!(cc_delta_mask(4, true, true, false, false), -1);
+        assert_eq!(cc_tool_start_mask(false, false, false), 1);
+        assert_eq!(cc_tool_start_mask(false, true, false), -1);
+        assert_eq!(cc_tool_start_mask(true, true, true), 2);
+        assert_eq!(cc_tool_start_mask(true, false, true), 4);
+        assert_eq!(cc_tool_start_mask(true, false, false), 8);
+        assert_eq!(cc_subagent_batch_mask(false, true, true), 1);
+        assert_eq!(cc_subagent_batch_mask(true, true, true), 0);
+        assert_eq!(cc_subagent_batch_mask(false, false, true), -1);
+        assert_eq!(cc_request_cancel_mask(true, true, true), 3);
+        assert_eq!(cc_request_cancel_mask(true, true, false), 1);
+        assert_eq!(cc_request_cancel_mask(false, false, false), 0);
+        assert_eq!(cc_request_cancel_mask(false, true, true), -1);
+        assert_eq!(cc_side_answer_code(true, true), 1);
+        assert_eq!(cc_side_answer_code(true, false), 0);
+        assert_eq!(cc_side_answer_code(false, true), -1);
+        assert_eq!(cc_catalog_merge_code(true, true), 0);
+        assert_eq!(cc_catalog_merge_code(false, false), 1);
+        assert_eq!(cc_todos_code(false, true, false, false, true), 0);
+        assert_eq!(cc_todos_code(true, true, true, false, true), 0);
+        assert_eq!(cc_todos_code(true, false, false, true, true), 1 | 4);
+        assert_eq!(cc_todos_code(true, false, false, false, false), 2);
+        assert_eq!(cc_todos_code(true, false, true, false, false), -1);
+        assert_eq!(cc_control_code(true, true, true, true), 0);
+        assert_eq!(cc_control_code(false, true, false, false), 1);
+        assert_eq!(cc_control_code(true, true, false, true), -1);
+        assert_eq!(cc_finish_turn_mask(true, true, true, true, true), 7);
+        assert_eq!(cc_finish_turn_mask(false, true, true, false, false), 0);
+        assert_eq!(cc_finish_turn_mask(true, false, false, true, false), -1);
+        assert_eq!(cc_trim_subagents_count(100), 0);
+        assert_eq!(cc_trim_subagents_count(137), 37);
+        assert_eq!(cc_trim_subagents_count(-1), -1);
+        assert_eq!(cc_event_notify_code(0), 1);
+        assert_eq!(cc_event_notify_code(13), 1);
+        assert_eq!(cc_event_notify_code(14), 0);
+        assert_eq!(cc_event_notify_code(15), -1);
     }
 }
