@@ -65,23 +65,20 @@ class AttachmentDraftTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final statusCode = _adtStatusCode(draft.status);
-    final subtitleCode = _adtCode(
-      () => rust_adt.adtSubtitleCode(statusCode: statusCode).toInt(),
-      () => draft.status == AttachmentDraftStatus.failed ? 1 : 0,
-    );
-    final trailingCode = _adtCode(
+    final trailingMask = _adtCode(
       () => rust_adt
-          .adtTrailingActionCode(statusCode: statusCode, busy: busy)
+          .adtTrailingMask(
+            busy: busy,
+            index: index,
+            total: total,
+            statusCode: _adtStatusCode(draft.status),
+          )
           .toInt(),
-      () => draft.status == AttachmentDraftStatus.failed
-          ? (busy ? 1 : 0)
-          : (busy ? 3 : 2),
-    );
-    final moveMask = _adtCode(
       () =>
-          rust_adt.adtMoveMask(busy: busy, index: index, total: total).toInt(),
-      () => (busy || index == 0 ? 0 : 1) | (busy || index == total - 1 ? 0 : 2),
+          (busy || index == 0 ? 0 : 1) |
+          (busy || index == total - 1 ? 0 : 2) |
+          (draft.status == AttachmentDraftStatus.failed ? 4 : 0) |
+          (busy ? 0 : 8),
     );
     return Semantics(
       container: true,
@@ -104,15 +101,9 @@ class AttachmentDraftTile extends StatelessWidget {
               ),
               subtitle: ExcludeSemantics(
                 child: Text(
-                  switch (subtitleCode) {
-                    1 => context.l10n.upload_failed_tap_retry,
-                    0 =>
-                      '${_formatFileSize(draft.byteLength)} • ${_statusLabel(context)}',
-                    _ =>
-                      draft.status == AttachmentDraftStatus.failed
-                          ? context.l10n.upload_failed_tap_retry
-                          : '${_formatFileSize(draft.byteLength)} • ${_statusLabel(context)}',
-                  },
+                  draft.status == AttachmentDraftStatus.failed
+                      ? context.l10n.upload_failed_tap_retry
+                      : '${_formatFileSize(draft.byteLength)} • ${_statusLabel(context)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -123,37 +114,25 @@ class AttachmentDraftTile extends StatelessWidget {
                   _semanticIconButton(
                     icon: Icons.arrow_upward,
                     label: context.l10n.move_attachment_previous,
-                    onPressed: moveMask & 1 == 0 ? null : onMovePrevious,
+                    onPressed: trailingMask & 1 == 0 ? null : onMovePrevious,
                   ),
                   _semanticIconButton(
                     icon: Icons.arrow_downward,
                     label: context.l10n.move_attachment_next,
-                    onPressed: moveMask & 2 == 0 ? null : onMoveNext,
+                    onPressed: trailingMask & 2 == 0 ? null : onMoveNext,
                   ),
-                  switch (trailingCode) {
-                    0 || 1 => _semanticIconButton(
+                  if (trailingMask & 4 != 0)
+                    _semanticIconButton(
                       icon: Icons.refresh,
                       label: context.l10n.retry_upload,
-                      onPressed: trailingCode == 1 ? null : onRetry,
-                    ),
-                    2 || 3 => _semanticIconButton(
+                      onPressed: trailingMask & 8 == 0 ? null : onRetry,
+                    )
+                  else
+                    _semanticIconButton(
                       icon: Icons.close,
                       label: context.l10n.remove_attachment,
-                      onPressed: trailingCode == 3 ? null : onRemove,
+                      onPressed: trailingMask & 8 == 0 ? null : onRemove,
                     ),
-                    _ =>
-                      draft.status == AttachmentDraftStatus.failed
-                          ? _semanticIconButton(
-                              icon: Icons.refresh,
-                              label: context.l10n.retry_upload,
-                              onPressed: busy ? null : onRetry,
-                            )
-                          : _semanticIconButton(
-                              icon: Icons.close,
-                              label: context.l10n.remove_attachment,
-                              onPressed: busy ? null : onRemove,
-                            ),
-                  },
                 ],
               ),
             ),
@@ -164,33 +143,22 @@ class AttachmentDraftTile extends StatelessWidget {
     );
   }
 
-  String _statusLabel(BuildContext context) {
-    final code = _adtCode(
-      () => rust_adt
-          .adtStatusLabelCode(statusCode: _adtStatusCode(draft.status))
-          .toInt(),
-      () => _adtStatusCode(draft.status),
-    );
-    return switch (code) {
-      0 => context.l10n.ready_to_upload,
-      1 => context.l10n.upload_status_uploading,
-      2 => context.l10n.upload_status_uploaded,
-      3 => context.l10n.upload_failed,
-      _ => switch (draft.status) {
-        AttachmentDraftStatus.ready => context.l10n.ready_to_upload,
-        AttachmentDraftStatus.uploading => context.l10n.upload_status_uploading,
-        AttachmentDraftStatus.attached => context.l10n.upload_status_uploaded,
-        AttachmentDraftStatus.failed => context.l10n.upload_failed,
-      },
-    };
-  }
+  String _statusLabel(BuildContext context) => switch (draft.status) {
+    AttachmentDraftStatus.ready => context.l10n.ready_to_upload,
+    AttachmentDraftStatus.uploading => context.l10n.upload_status_uploading,
+    AttachmentDraftStatus.attached => context.l10n.upload_status_uploaded,
+    AttachmentDraftStatus.failed => context.l10n.upload_failed,
+  };
 
   Widget _leading(BuildContext context) {
     final code = _adtCode(
       () => rust_adt
           .adtLeadingCode(
             statusCode: _adtStatusCode(draft.status),
-            isImage: draft.isImage,
+            // Short-circuit: the image flag is only evaluated for
+            // the ready status, as the original guard did.
+            isImage:
+                draft.status == AttachmentDraftStatus.ready && draft.isImage,
           )
           .toInt(),
       () => switch (draft.status) {
@@ -277,19 +245,24 @@ class AttachmentDraftTile extends StatelessWidget {
 
   String _formatFileSize(int bytes) {
     final code = _adtCode(
-      () => rust_adt.adtSizeUnitCode(byteLength: bytes).toInt(),
-      () => bytes < 1024 ? 0 : (bytes < 1024 * 1024 ? 1 : 2),
+      () => rust_adt.adtSizeCode(bytes: bytes).toInt(),
+      () => -1,
     );
-    return switch (code) {
+    if (code < 0) return _formatFileSizeDart(bytes);
+    final tenths = code ~/ 4;
+    return switch (code % 4) {
       0 => '$bytes B',
-      1 => '${(bytes / 1024).toStringAsFixed(1)} KiB',
-      2 => '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB',
-      _ =>
-        bytes < 1024
-            ? '$bytes B'
-            : bytes < 1024 * 1024
-            ? '${(bytes / 1024).toStringAsFixed(1)} KiB'
-            : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB',
+      1 => '${tenths ~/ 10}.${tenths % 10} KiB',
+      2 => '${tenths ~/ 10}.${tenths % 10} MiB',
+      _ => _formatFileSizeDart(bytes),
     };
+  }
+
+  String _formatFileSizeDart(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KiB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
   }
 }

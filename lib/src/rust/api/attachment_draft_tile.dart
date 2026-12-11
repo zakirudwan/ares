@@ -6,23 +6,10 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `valid_status`
-
-/// Status label: the status code itself, validated.
-PlatformInt64 adtStatusLabelCode({required PlatformInt64 statusCode}) => RustLib
-    .instance
-    .api
-    .crateApiAttachmentDraftTileAdtStatusLabelCode(statusCode: statusCode);
-
-/// Subtitle: 1 = upload-failed retry text, 0 = size plus status.
-PlatformInt64 adtSubtitleCode({required PlatformInt64 statusCode}) => RustLib
-    .instance
-    .api
-    .crateApiAttachmentDraftTileAdtSubtitleCode(statusCode: statusCode);
-
 /// Leading widget: 0 spinner (uploading), 1 check (attached),
 /// 2 error (failed), 3 image thumbnail (ready image),
-/// 4 document icon (ready non-image).
+/// 4 document icon (ready non-image). The caller only evaluates
+/// the image flag for the ready status, as the original guard did.
 PlatformInt64 adtLeadingCode({
   required PlatformInt64 statusCode,
   required bool isImage,
@@ -31,32 +18,26 @@ PlatformInt64 adtLeadingCode({
   isImage: isImage,
 );
 
-/// Trailing action: 0 retry enabled, 1 retry disabled,
-/// 2 remove enabled, 3 remove disabled.
-PlatformInt64 adtTrailingActionCode({
-  required PlatformInt64 statusCode,
-  required bool busy,
-}) => RustLib.instance.api.crateApiAttachmentDraftTileAdtTrailingActionCode(
-  statusCode: statusCode,
-  busy: busy,
-);
-
-/// Move buttons bitmask: bit 0 previous enabled, bit 1 next
-/// enabled. Previous is disabled while busy or at index 0; next
-/// while busy or at the last index. Impossible counts decline.
-PlatformInt64 adtMoveMask({
+/// Trailing buttons bitmask, computed once per build: bit 1
+/// previous enabled, bit 2 next enabled, bit 4 third button is
+/// retry (failed) instead of remove, bit 8 third button enabled.
+/// Impossible positions decline so the Dart fallback reproduces
+/// the original unvalidated formula exactly.
+PlatformInt64 adtTrailingMask({
   required bool busy,
   required PlatformInt64 index,
   required PlatformInt64 total,
-}) => RustLib.instance.api.crateApiAttachmentDraftTileAdtMoveMask(
+  required PlatformInt64 statusCode,
+}) => RustLib.instance.api.crateApiAttachmentDraftTileAdtTrailingMask(
   busy: busy,
   index: index,
   total: total,
+  statusCode: statusCode,
 );
 
-/// Size unit: 0 bytes, 1 KiB, 2 MiB. Negative lengths keep the
-/// original Dart behaviour and land in bytes.
-PlatformInt64 adtSizeUnitCode({required PlatformInt64 byteLength}) => RustLib
-    .instance
-    .api
-    .crateApiAttachmentDraftTileAdtSizeUnitCode(byteLength: byteLength);
+/// File size packed as tenths * 4 + unit (0 bytes, 1 KiB, 2 MiB),
+/// half-up like Dart toStringAsFixed(1) at the verified ties.
+/// Negative or beyond-exact-double counts decline to the Dart
+/// original.
+PlatformInt64 adtSizeCode({required PlatformInt64 bytes}) =>
+    RustLib.instance.api.crateApiAttachmentDraftTileAdtSizeCode(bytes: bytes);

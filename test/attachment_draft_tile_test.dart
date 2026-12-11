@@ -250,4 +250,40 @@ void main() {
       );
     }
   });
+
+  testWidgets('subtitle size rounding pins KiB ties', (tester) async {
+    for (final (bytes, label) in [
+      (1024, '1.0 KiB'),
+      (1280, '1.3 KiB'),
+      (1048575, '1024.0 KiB'),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: AttachmentDraftTile(
+              draft: AttachmentDraft(
+                id: 'size-$bytes',
+                cachedPath: 'size.bin',
+                name: 'size.bin',
+                byteLength: bytes,
+                mediaType: 'application/octet-stream',
+                kind: AttachmentDraftKind.genericFile,
+              ),
+              index: 0,
+              total: 1,
+              busy: false,
+              onMovePrevious: () {},
+              onMoveNext: () {},
+              onRetry: () {},
+              onRemove: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.textContaining(label), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
 }
