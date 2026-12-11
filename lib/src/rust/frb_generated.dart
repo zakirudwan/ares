@@ -4212,13 +4212,15 @@ abstract class RustLibApi extends BaseApi {
     required bool canonical,
     required bool runMatches,
     required bool promptMatches,
-    String? status,
+    required bool statusIsResolved,
+    required bool statusIsAlreadyResolved,
     required bool objectMatches,
   });
 
   int crateApiConnectionManagerCmApprovalConflictCode({
     required int statusCode,
-    String? errorCode,
+    required bool errorIsStaleGeneration,
+    required bool errorIsApprovalNotPending,
   });
 
   int crateApiConnectionManagerCmApprovalDetectCode({
@@ -4327,7 +4329,10 @@ abstract class RustLibApi extends BaseApi {
     required bool contentIsEmptyString,
   });
 
-  int crateApiConnectionManagerCmChatRoleCode({String? role});
+  int crateApiConnectionManagerCmChatRoleCode({
+    required bool roleIsAgent,
+    required bool roleIsAssistant,
+  });
 
   int crateApiConnectionManagerCmClearFieldCode({
     required bool hasValue,
@@ -4411,7 +4416,7 @@ abstract class RustLibApi extends BaseApi {
 
   int crateApiConnectionManagerCmFileWriteInvalidCode({
     required bool fileWrite,
-    required String route,
+    required bool routeIsFsReplaceText,
     required bool patchDirection,
     required bool makeWebappPrimary,
     required bool startFleetUpdate,
@@ -4426,7 +4431,7 @@ abstract class RustLibApi extends BaseApi {
 
   int crateApiConnectionManagerCmFleetUpdateInvalidCode({
     required bool startFleetUpdate,
-    required String route,
+    required bool routeIsHermesUpdate,
     required bool queryEmpty,
     required bool patchDirection,
     required bool makeWebappPrimary,
@@ -4446,8 +4451,9 @@ abstract class RustLibApi extends BaseApi {
   });
 
   int crateApiConnectionManagerCmGitOperationInvalidCode({
-    required String operation,
     required bool fieldsPresent,
+    required int segmentCount,
+    required bool anySegmentInvalid,
     required bool pathIsString,
     required bool pathEmpty,
     required bool hasUnknownKey,
@@ -4517,7 +4523,7 @@ abstract class RustLibApi extends BaseApi {
   });
 
   int crateApiConnectionManagerCmManagedSshInvalidCode({
-    required String method,
+    required int methodCode,
     required bool hasConnectionId,
   });
 
@@ -4585,7 +4591,8 @@ abstract class RustLibApi extends BaseApi {
 
   int crateApiConnectionManagerCmPinErrorCode({
     required int statusCode,
-    String? errorCode,
+    required bool errorIsSessionNotFound,
+    required bool errorIsUnsupportedField,
   });
 
   int crateApiConnectionManagerCmPinSavedInvalidCode({
@@ -4601,7 +4608,7 @@ abstract class RustLibApi extends BaseApi {
 
   int crateApiConnectionManagerCmProfileMethodInvalidCode({
     required bool hasProfileMethod,
-    String? method,
+    required int methodCode,
     required bool fileWrite,
     required bool patchDirection,
     required bool makeWebappPrimary,
@@ -4657,18 +4664,18 @@ abstract class RustLibApi extends BaseApi {
 
   int crateApiConnectionManagerCmSessionNotFoundCode({
     required int statusCode,
-    String? errorCode,
+    required bool errorIsSessionNotFound,
   });
 
   int crateApiConnectionManagerCmSetSessionModelCode({required int statusCode});
 
   int crateApiConnectionManagerCmSigninFieldCode({
-    required String signInMethod,
+    required bool isPasswordMethod,
     required bool fieldPresent,
   });
 
   int crateApiConnectionManagerCmSingleLoginRejectCode({
-    required String signInMethod,
+    required bool isLocalDevice,
   });
 
   int crateApiConnectionManagerCmSseBatchCode({
@@ -4745,12 +4752,12 @@ abstract class RustLibApi extends BaseApi {
 
   int crateApiConnectionManagerCmWebappInvalidCode({
     required bool patchDirection,
-    required String route,
-    String? direction,
+    required bool routeIsUiPreferences,
+    required int directionCode,
     required bool makeWebappPrimary,
     required int segmentCount,
-    required String firstSegment,
-    required String lastSegment,
+    required bool firstIsGatewayConnections,
+    required bool lastIsPrimary,
     required bool queryEmpty,
     required bool mintTicket,
   });
@@ -4772,7 +4779,8 @@ abstract class RustLibApi extends BaseApi {
   });
 
   int crateApiConnectionManagerCmWorkspaceRouteInvalidCode({
-    required List<String> segments,
+    required int segmentCount,
+    required bool anySegmentInvalid,
   });
 
   int crateApiConnectionManagerCmWorkspaceTimeoutSeconds({
@@ -50443,7 +50451,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required bool canonical,
     required bool runMatches,
     required bool promptMatches,
-    String? status,
+    required bool statusIsResolved,
+    required bool statusIsAlreadyResolved,
     required bool objectMatches,
   }) {
     return handler.executeSync(
@@ -50454,7 +50463,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_bool(canonical, serializer);
           sse_encode_bool(runMatches, serializer);
           sse_encode_bool(promptMatches, serializer);
-          sse_encode_opt_String(status, serializer);
+          sse_encode_bool(statusIsResolved, serializer);
+          sse_encode_bool(statusIsAlreadyResolved, serializer);
           sse_encode_bool(objectMatches, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
@@ -50472,7 +50482,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           canonical,
           runMatches,
           promptMatches,
-          status,
+          statusIsResolved,
+          statusIsAlreadyResolved,
           objectMatches,
         ],
         apiImpl: this,
@@ -50489,7 +50500,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "canonical",
           "runMatches",
           "promptMatches",
-          "status",
+          "statusIsResolved",
+          "statusIsAlreadyResolved",
           "objectMatches",
         ],
       );
@@ -50497,14 +50509,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   int crateApiConnectionManagerCmApprovalConflictCode({
     required int statusCode,
-    String? errorCode,
+    required bool errorIsStaleGeneration,
+    required bool errorIsApprovalNotPending,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_i_32(statusCode, serializer);
-          sse_encode_opt_String(errorCode, serializer);
+          sse_encode_bool(errorIsStaleGeneration, serializer);
+          sse_encode_bool(errorIsApprovalNotPending, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -50516,7 +50530,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiConnectionManagerCmApprovalConflictCodeConstMeta,
-        argValues: [statusCode, errorCode],
+        argValues: [
+          statusCode,
+          errorIsStaleGeneration,
+          errorIsApprovalNotPending,
+        ],
         apiImpl: this,
       ),
     );
@@ -50525,7 +50543,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiConnectionManagerCmApprovalConflictCodeConstMeta =>
       const TaskConstMeta(
         debugName: "cm_approval_conflict_code",
-        argNames: ["statusCode", "errorCode"],
+        argNames: [
+          "statusCode",
+          "errorIsStaleGeneration",
+          "errorIsApprovalNotPending",
+        ],
       );
 
   @override
@@ -51231,12 +51253,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  int crateApiConnectionManagerCmChatRoleCode({String? role}) {
+  int crateApiConnectionManagerCmChatRoleCode({
+    required bool roleIsAgent,
+    required bool roleIsAssistant,
+  }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_opt_String(role, serializer);
+          sse_encode_bool(roleIsAgent, serializer);
+          sse_encode_bool(roleIsAssistant, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -51248,14 +51274,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiConnectionManagerCmChatRoleCodeConstMeta,
-        argValues: [role],
+        argValues: [roleIsAgent, roleIsAssistant],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiConnectionManagerCmChatRoleCodeConstMeta =>
-      const TaskConstMeta(debugName: "cm_chat_role_code", argNames: ["role"]);
+      const TaskConstMeta(
+        debugName: "cm_chat_role_code",
+        argNames: ["roleIsAgent", "roleIsAssistant"],
+      );
 
   @override
   int crateApiConnectionManagerCmClearFieldCode({
@@ -51817,7 +51846,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   int crateApiConnectionManagerCmFileWriteInvalidCode({
     required bool fileWrite,
-    required String route,
+    required bool routeIsFsReplaceText,
     required bool patchDirection,
     required bool makeWebappPrimary,
     required bool startFleetUpdate,
@@ -51828,7 +51857,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(fileWrite, serializer);
-          sse_encode_String(route, serializer);
+          sse_encode_bool(routeIsFsReplaceText, serializer);
           sse_encode_bool(patchDirection, serializer);
           sse_encode_bool(makeWebappPrimary, serializer);
           sse_encode_bool(startFleetUpdate, serializer);
@@ -51846,7 +51875,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         constMeta: kCrateApiConnectionManagerCmFileWriteInvalidCodeConstMeta,
         argValues: [
           fileWrite,
-          route,
+          routeIsFsReplaceText,
           patchDirection,
           makeWebappPrimary,
           startFleetUpdate,
@@ -51862,7 +51891,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "cm_file_write_invalid_code",
         argNames: [
           "fileWrite",
-          "route",
+          "routeIsFsReplaceText",
           "patchDirection",
           "makeWebappPrimary",
           "startFleetUpdate",
@@ -51909,7 +51938,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   int crateApiConnectionManagerCmFleetUpdateInvalidCode({
     required bool startFleetUpdate,
-    required String route,
+    required bool routeIsHermesUpdate,
     required bool queryEmpty,
     required bool patchDirection,
     required bool makeWebappPrimary,
@@ -51920,7 +51949,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(startFleetUpdate, serializer);
-          sse_encode_String(route, serializer);
+          sse_encode_bool(routeIsHermesUpdate, serializer);
           sse_encode_bool(queryEmpty, serializer);
           sse_encode_bool(patchDirection, serializer);
           sse_encode_bool(makeWebappPrimary, serializer);
@@ -51938,7 +51967,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         constMeta: kCrateApiConnectionManagerCmFleetUpdateInvalidCodeConstMeta,
         argValues: [
           startFleetUpdate,
-          route,
+          routeIsHermesUpdate,
           queryEmpty,
           patchDirection,
           makeWebappPrimary,
@@ -51955,7 +51984,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "cm_fleet_update_invalid_code",
         argNames: [
           "startFleetUpdate",
-          "route",
+          "routeIsHermesUpdate",
           "queryEmpty",
           "patchDirection",
           "makeWebappPrimary",
@@ -52061,8 +52090,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   int crateApiConnectionManagerCmGitOperationInvalidCode({
-    required String operation,
     required bool fieldsPresent,
+    required int segmentCount,
+    required bool anySegmentInvalid,
     required bool pathIsString,
     required bool pathEmpty,
     required bool hasUnknownKey,
@@ -52071,8 +52101,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(operation, serializer);
           sse_encode_bool(fieldsPresent, serializer);
+          sse_encode_i_32(segmentCount, serializer);
+          sse_encode_bool(anySegmentInvalid, serializer);
           sse_encode_bool(pathIsString, serializer);
           sse_encode_bool(pathEmpty, serializer);
           sse_encode_bool(hasUnknownKey, serializer);
@@ -52088,8 +52119,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         ),
         constMeta: kCrateApiConnectionManagerCmGitOperationInvalidCodeConstMeta,
         argValues: [
-          operation,
           fieldsPresent,
+          segmentCount,
+          anySegmentInvalid,
           pathIsString,
           pathEmpty,
           hasUnknownKey,
@@ -52104,8 +52136,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "cm_git_operation_invalid_code",
         argNames: [
-          "operation",
           "fieldsPresent",
+          "segmentCount",
+          "anySegmentInvalid",
           "pathIsString",
           "pathEmpty",
           "hasUnknownKey",
@@ -52591,14 +52624,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   int crateApiConnectionManagerCmManagedSshInvalidCode({
-    required String method,
+    required int methodCode,
     required bool hasConnectionId,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(method, serializer);
+          sse_encode_i_32(methodCode, serializer);
           sse_encode_bool(hasConnectionId, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
@@ -52611,7 +52644,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiConnectionManagerCmManagedSshInvalidCodeConstMeta,
-        argValues: [method, hasConnectionId],
+        argValues: [methodCode, hasConnectionId],
         apiImpl: this,
       ),
     );
@@ -52621,7 +52654,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   get kCrateApiConnectionManagerCmManagedSshInvalidCodeConstMeta =>
       const TaskConstMeta(
         debugName: "cm_managed_ssh_invalid_code",
-        argNames: ["method", "hasConnectionId"],
+        argNames: ["methodCode", "hasConnectionId"],
       );
 
   @override
@@ -53058,14 +53091,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   int crateApiConnectionManagerCmPinErrorCode({
     required int statusCode,
-    String? errorCode,
+    required bool errorIsSessionNotFound,
+    required bool errorIsUnsupportedField,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_i_32(statusCode, serializer);
-          sse_encode_opt_String(errorCode, serializer);
+          sse_encode_bool(errorIsSessionNotFound, serializer);
+          sse_encode_bool(errorIsUnsupportedField, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -53077,7 +53112,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiConnectionManagerCmPinErrorCodeConstMeta,
-        argValues: [statusCode, errorCode],
+        argValues: [
+          statusCode,
+          errorIsSessionNotFound,
+          errorIsUnsupportedField,
+        ],
         apiImpl: this,
       ),
     );
@@ -53086,7 +53125,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiConnectionManagerCmPinErrorCodeConstMeta =>
       const TaskConstMeta(
         debugName: "cm_pin_error_code",
-        argNames: ["statusCode", "errorCode"],
+        argNames: [
+          "statusCode",
+          "errorIsSessionNotFound",
+          "errorIsUnsupportedField",
+        ],
       );
 
   @override
@@ -53162,7 +53205,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   int crateApiConnectionManagerCmProfileMethodInvalidCode({
     required bool hasProfileMethod,
-    String? method,
+    required int methodCode,
     required bool fileWrite,
     required bool patchDirection,
     required bool makeWebappPrimary,
@@ -53174,7 +53217,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(hasProfileMethod, serializer);
-          sse_encode_opt_String(method, serializer);
+          sse_encode_i_32(methodCode, serializer);
           sse_encode_bool(fileWrite, serializer);
           sse_encode_bool(patchDirection, serializer);
           sse_encode_bool(makeWebappPrimary, serializer);
@@ -53194,7 +53237,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             kCrateApiConnectionManagerCmProfileMethodInvalidCodeConstMeta,
         argValues: [
           hasProfileMethod,
-          method,
+          methodCode,
           fileWrite,
           patchDirection,
           makeWebappPrimary,
@@ -53212,7 +53255,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "cm_profile_method_invalid_code",
         argNames: [
           "hasProfileMethod",
-          "method",
+          "methodCode",
           "fileWrite",
           "patchDirection",
           "makeWebappPrimary",
@@ -53550,14 +53593,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   int crateApiConnectionManagerCmSessionNotFoundCode({
     required int statusCode,
-    String? errorCode,
+    required bool errorIsSessionNotFound,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_i_32(statusCode, serializer);
-          sse_encode_opt_String(errorCode, serializer);
+          sse_encode_bool(errorIsSessionNotFound, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -53569,7 +53612,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiConnectionManagerCmSessionNotFoundCodeConstMeta,
-        argValues: [statusCode, errorCode],
+        argValues: [statusCode, errorIsSessionNotFound],
         apiImpl: this,
       ),
     );
@@ -53578,7 +53621,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiConnectionManagerCmSessionNotFoundCodeConstMeta =>
       const TaskConstMeta(
         debugName: "cm_session_not_found_code",
-        argNames: ["statusCode", "errorCode"],
+        argNames: ["statusCode", "errorIsSessionNotFound"],
       );
 
   @override
@@ -53615,14 +53658,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   int crateApiConnectionManagerCmSigninFieldCode({
-    required String signInMethod,
+    required bool isPasswordMethod,
     required bool fieldPresent,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(signInMethod, serializer);
+          sse_encode_bool(isPasswordMethod, serializer);
           sse_encode_bool(fieldPresent, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
@@ -53635,7 +53678,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiConnectionManagerCmSigninFieldCodeConstMeta,
-        argValues: [signInMethod, fieldPresent],
+        argValues: [isPasswordMethod, fieldPresent],
         apiImpl: this,
       ),
     );
@@ -53644,18 +53687,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiConnectionManagerCmSigninFieldCodeConstMeta =>
       const TaskConstMeta(
         debugName: "cm_signin_field_code",
-        argNames: ["signInMethod", "fieldPresent"],
+        argNames: ["isPasswordMethod", "fieldPresent"],
       );
 
   @override
   int crateApiConnectionManagerCmSingleLoginRejectCode({
-    required String signInMethod,
+    required bool isLocalDevice,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(signInMethod, serializer);
+          sse_encode_bool(isLocalDevice, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -53667,7 +53710,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiConnectionManagerCmSingleLoginRejectCodeConstMeta,
-        argValues: [signInMethod],
+        argValues: [isLocalDevice],
         apiImpl: this,
       ),
     );
@@ -53677,7 +53720,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   get kCrateApiConnectionManagerCmSingleLoginRejectCodeConstMeta =>
       const TaskConstMeta(
         debugName: "cm_single_login_reject_code",
-        argNames: ["signInMethod"],
+        argNames: ["isLocalDevice"],
       );
 
   @override
@@ -54172,12 +54215,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   int crateApiConnectionManagerCmWebappInvalidCode({
     required bool patchDirection,
-    required String route,
-    String? direction,
+    required bool routeIsUiPreferences,
+    required int directionCode,
     required bool makeWebappPrimary,
     required int segmentCount,
-    required String firstSegment,
-    required String lastSegment,
+    required bool firstIsGatewayConnections,
+    required bool lastIsPrimary,
     required bool queryEmpty,
     required bool mintTicket,
   }) {
@@ -54186,12 +54229,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(patchDirection, serializer);
-          sse_encode_String(route, serializer);
-          sse_encode_opt_String(direction, serializer);
+          sse_encode_bool(routeIsUiPreferences, serializer);
+          sse_encode_i_32(directionCode, serializer);
           sse_encode_bool(makeWebappPrimary, serializer);
           sse_encode_i_32(segmentCount, serializer);
-          sse_encode_String(firstSegment, serializer);
-          sse_encode_String(lastSegment, serializer);
+          sse_encode_bool(firstIsGatewayConnections, serializer);
+          sse_encode_bool(lastIsPrimary, serializer);
           sse_encode_bool(queryEmpty, serializer);
           sse_encode_bool(mintTicket, serializer);
           return pdeCallFfi(
@@ -54207,12 +54250,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         constMeta: kCrateApiConnectionManagerCmWebappInvalidCodeConstMeta,
         argValues: [
           patchDirection,
-          route,
-          direction,
+          routeIsUiPreferences,
+          directionCode,
           makeWebappPrimary,
           segmentCount,
-          firstSegment,
-          lastSegment,
+          firstIsGatewayConnections,
+          lastIsPrimary,
           queryEmpty,
           mintTicket,
         ],
@@ -54226,12 +54269,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "cm_webapp_invalid_code",
         argNames: [
           "patchDirection",
-          "route",
-          "direction",
+          "routeIsUiPreferences",
+          "directionCode",
           "makeWebappPrimary",
           "segmentCount",
-          "firstSegment",
-          "lastSegment",
+          "firstIsGatewayConnections",
+          "lastIsPrimary",
           "queryEmpty",
           "mintTicket",
         ],
@@ -54336,13 +54379,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   int crateApiConnectionManagerCmWorkspaceRouteInvalidCode({
-    required List<String> segments,
+    required int segmentCount,
+    required bool anySegmentInvalid,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_list_String(segments, serializer);
+          sse_encode_i_32(segmentCount, serializer);
+          sse_encode_bool(anySegmentInvalid, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -54355,7 +54400,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         ),
         constMeta:
             kCrateApiConnectionManagerCmWorkspaceRouteInvalidCodeConstMeta,
-        argValues: [segments],
+        argValues: [segmentCount, anySegmentInvalid],
         apiImpl: this,
       ),
     );
@@ -54365,7 +54410,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   get kCrateApiConnectionManagerCmWorkspaceRouteInvalidCodeConstMeta =>
       const TaskConstMeta(
         debugName: "cm_workspace_route_invalid_code",
-        argNames: ["segments"],
+        argNames: ["segmentCount", "anySegmentInvalid"],
       );
 
   @override

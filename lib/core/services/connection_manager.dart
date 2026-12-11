@@ -56,6 +56,15 @@ T? _cm<T>(T Function() f) {
   }
 }
 
+/// Workspace segment shape: empty, dot segments, or separator/control
+/// characters. Segment text (which can carry connection ids) stays in
+/// Dart; only the any-invalid flag crosses to Rust.
+bool _segmentInvalid(String segment) =>
+    segment.isEmpty ||
+    segment == '.' ||
+    segment == '..' ||
+    RegExp(r'[/\\%?#\x00-\x1f]').hasMatch(segment);
+
 /// Non-secret optional trimmed value: Dart computes trim (Unicode
 /// whitespace, incl. non-ASCII) and sends flags only; Rust decides
 /// presence. Fallback is the original Dart expression.
@@ -883,13 +892,16 @@ class ConnectionManager {
     bool clearDeploymentToken = false,
     bool clearCustomHeaders = false,
   }) async {
-    if ((_cm(
-              () => rust_cm.cmSingleLoginRejectCode(signInMethod: signInMethod),
-            ) ??
-            (signInMethod == SavedConnection.localDeviceSignInMethod
-                ? 1
-                : 0)) ==
-        1) {
+    final singleLoginRejectCode = _cm(
+      () => rust_cm.cmSingleLoginRejectCode(
+        isLocalDevice: signInMethod == SavedConnection.localDeviceSignInMethod,
+      ),
+    );
+    if ((singleLoginRejectCode == null ||
+            singleLoginRejectCode < 0 ||
+            singleLoginRejectCode > 1)
+        ? signInMethod == SavedConnection.localDeviceSignInMethod
+        : singleLoginRejectCode == 1) {
       throw ArgumentError(
         'Use saveLocalDeviceConnection for native on-device Hermes accounts.',
       );
@@ -952,6 +964,18 @@ class ConnectionManager {
         2 => current[existingIndex].deploymentToken,
         _ => null,
       };
+      final usernameFieldCode = _cm(
+        () => rust_cm.cmSigninFieldCode(
+          isPasswordMethod: signInMethod == 'password',
+          fieldPresent: user != null && user.isNotEmpty,
+        ),
+      );
+      final passwordFieldCode = _cm(
+        () => rust_cm.cmSigninFieldCode(
+          isPasswordMethod: signInMethod == 'password',
+          fieldPresent: pass != null && pass.isNotEmpty,
+        ),
+      );
       final base = SavedConnection(
         id: existingIndex >= 0 ? current[existingIndex].id : _uuid.v4(),
         label: switch (_cm(
@@ -977,33 +1001,23 @@ class ConnectionManager {
         desktopGatewayUrl: url.value,
         dashboardPortOverride: url.port,
         dashboardUsername:
-            (_cm(
-                      () => rust_cm.cmSigninFieldCode(
-                        signInMethod: signInMethod,
-                        fieldPresent: user != null && user.isNotEmpty,
-                      ),
-                    ) ??
-                    ((signInMethod == 'password' &&
-                            user != null &&
-                            user.isNotEmpty)
-                        ? 1
-                        : 0)) ==
-                1
+            ((usernameFieldCode == null ||
+                    usernameFieldCode < 0 ||
+                    usernameFieldCode > 1)
+                ? (signInMethod == 'password' &&
+                      user != null &&
+                      user.isNotEmpty)
+                : usernameFieldCode == 1)
             ? user
             : null,
         dashboardPassword:
-            (_cm(
-                      () => rust_cm.cmSigninFieldCode(
-                        signInMethod: signInMethod,
-                        fieldPresent: pass != null && pass.isNotEmpty,
-                      ),
-                    ) ??
-                    ((signInMethod == 'password' &&
-                            pass != null &&
-                            pass.isNotEmpty)
-                        ? 1
-                        : 0)) ==
-                1
+            ((passwordFieldCode == null ||
+                    passwordFieldCode < 0 ||
+                    passwordFieldCode > 1)
+                ? (signInMethod == 'password' &&
+                      pass != null &&
+                      pass.isNotEmpty)
+                : passwordFieldCode == 1)
             ? pass
             : null,
         gatewayProfile: _optionalTrimmed(cleanProfile),
@@ -2385,17 +2399,21 @@ class ApiClient {
     final res = await _http
         .get(Uri.parse('$baseUrl/api/sessions/$encodedId'), headers: _headers)
         .timeout(requestTimeout);
-    if ((_cm(
-              () => rust_cm.cmSessionNotFoundCode(
-                statusCode: res.statusCode,
-                errorCode: _errorCode(res.body),
-              ),
-            ) ??
-            ((res.statusCode == 404 &&
-                    _errorCode(res.body) == 'session_not_found')
-                ? 1
-                : 0)) ==
-        1) {
+    final sessionErrorCode = res.statusCode == 404
+        ? _errorCode(res.body)
+        : null;
+    final sessionNotFoundCode = _cm(
+      () => rust_cm.cmSessionNotFoundCode(
+        statusCode: res.statusCode,
+        errorIsSessionNotFound:
+            res.statusCode == 404 && sessionErrorCode == 'session_not_found',
+      ),
+    );
+    if ((sessionNotFoundCode == null ||
+            sessionNotFoundCode < 0 ||
+            sessionNotFoundCode > 1)
+        ? (res.statusCode == 404 && sessionErrorCode == 'session_not_found')
+        : sessionNotFoundCode == 1) {
       throw SessionNotFoundException(sessionId);
     }
     if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode)) ??
@@ -2626,20 +2644,30 @@ class ApiClient {
           body: jsonEncode({'pinned': pinned}),
         )
         .timeout(requestTimeout);
+    final pinError = (response.statusCode == 404 || response.statusCode == 400)
+        ? _errorCode(response.body)
+        : null;
+    final pinErrorRustCode = _cm(
+      () => rust_cm.cmPinErrorCode(
+        statusCode: response.statusCode,
+        errorIsSessionNotFound:
+            response.statusCode == 404 && pinError == 'session_not_found',
+        errorIsUnsupportedField:
+            response.statusCode == 400 &&
+            pinError == 'unsupported_session_field',
+      ),
+    );
     final pinErrorCode =
-        _cm(
-          () => rust_cm.cmPinErrorCode(
-            statusCode: response.statusCode,
-            errorCode: _errorCode(response.body),
-          ),
-        ) ??
-        ((response.statusCode == 404 &&
-                _errorCode(response.body) == 'session_not_found')
-            ? 1
-            : (response.statusCode == 400 &&
-                  _errorCode(response.body) == 'unsupported_session_field')
-            ? 2
-            : 0);
+        (pinErrorRustCode == null ||
+            pinErrorRustCode < 0 ||
+            pinErrorRustCode > 2)
+        ? ((response.statusCode == 404 && pinError == 'session_not_found')
+              ? 1
+              : (response.statusCode == 400 &&
+                    pinError == 'unsupported_session_field')
+              ? 2
+              : 0)
+        : pinErrorRustCode;
     if (pinErrorCode == 1) {
       throw SessionNotFoundException(sessionId);
     }
@@ -2999,18 +3027,19 @@ class ApiClient {
       final code = error is Map && error['error'] is Map
           ? error['error']['code']
           : null;
-      if ((_cm(
-                () => rust_cm.cmApprovalConflictCode(
-                  statusCode: response.statusCode,
-                  errorCode: code is String ? code : null,
-                ),
-              ) ??
-              ((response.statusCode == 409 &&
-                      (code == 'stale_generation' ||
-                          code == 'approval_not_pending'))
-                  ? 1
-                  : 0)) ==
-          1) {
+      final approvalConflictCode = _cm(
+        () => rust_cm.cmApprovalConflictCode(
+          statusCode: response.statusCode,
+          errorIsStaleGeneration: code == 'stale_generation',
+          errorIsApprovalNotPending: code == 'approval_not_pending',
+        ),
+      );
+      if ((approvalConflictCode == null ||
+              approvalConflictCode < 0 ||
+              approvalConflictCode > 1)
+          ? (response.statusCode == 409 &&
+                (code == 'stale_generation' || code == 'approval_not_pending'))
+          : approvalConflictCode == 1) {
         throw StateError('This approval is no longer pending.');
       }
     }
@@ -3024,32 +3053,37 @@ class ApiClient {
       throw Exception('HTTP ${response.statusCode}');
     }
     final result = jsonDecode(response.body);
+    final approvalConfirmedCode = _cm(
+      () => rust_cm.cmApprovalConfirmedCode(
+        isMap: result is Map,
+        canonical: canonical,
+        runMatches: result is Map && canonical && result['run_id'] == runId,
+        promptMatches:
+            result is Map && canonical && result['prompt_id'] == requestId,
+        statusIsResolved:
+            result is Map && canonical && result['status'] == 'resolved',
+        statusIsAlreadyResolved:
+            result is Map &&
+            canonical &&
+            result['status'] == 'already_resolved',
+        objectMatches:
+            result is Map &&
+            !canonical &&
+            result['object'] == 'hermes.run.approval_response',
+      ),
+    );
     final confirmed =
-        (_cm(
-              () => rust_cm.cmApprovalConfirmedCode(
-                isMap: result is Map,
-                canonical: canonical,
-                runMatches: result is Map && result['run_id'] == runId,
-                promptMatches:
-                    result is Map && result['prompt_id'] == requestId,
-                status: result is Map && result['status'] is String
-                    ? result['status'] as String
-                    : null,
-                objectMatches:
-                    result is Map &&
-                    result['object'] == 'hermes.run.approval_response',
-              ),
-            ) ??
-            ((result is Map &&
-                    (canonical
-                        ? result['run_id'] == runId &&
-                              result['prompt_id'] == requestId &&
-                              (result['status'] == 'resolved' ||
-                                  result['status'] == 'already_resolved')
-                        : result['object'] == 'hermes.run.approval_response'))
-                ? 1
-                : 0)) ==
-        1;
+        (approvalConfirmedCode == null ||
+            approvalConfirmedCode < 0 ||
+            approvalConfirmedCode > 1)
+        ? (result is Map &&
+              (canonical
+                  ? result['run_id'] == runId &&
+                        result['prompt_id'] == requestId &&
+                        (result['status'] == 'resolved' ||
+                            result['status'] == 'already_resolved')
+                  : result['object'] == 'hermes.run.approval_response'))
+        : approvalConfirmedCode == 1;
     if (!confirmed) {
       throw const FormatException('Unexpected approval response');
     }
@@ -3210,18 +3244,16 @@ class GatewayChatClient {
     final messages = <Map<String, dynamic>>[];
     if (history != null && history.isNotEmpty) {
       for (final msg in history) {
+        final chatRoleCode = _cm(
+          () => rust_cm.cmChatRoleCode(
+            roleIsAgent: msg['role'] == 'agent',
+            roleIsAssistant: msg['role'] == 'assistant',
+          ),
+        );
         final role =
-            (_cm(
-                      () => rust_cm.cmChatRoleCode(
-                        role: msg['role'] is String
-                            ? msg['role'] as String
-                            : null,
-                      ),
-                    ) ??
-                    ((msg['role'] == 'agent' || msg['role'] == 'assistant')
-                        ? 1
-                        : 0)) ==
-                1
+            ((chatRoleCode == null || chatRoleCode < 0 || chatRoleCode > 1)
+                ? (msg['role'] == 'agent' || msg['role'] == 'assistant')
+                : chatRoleCode == 1)
             ? 'assistant'
             : 'user';
         final content = msg['content'];
@@ -4454,17 +4486,23 @@ class DashboardClient {
     required String method,
     required void Function() check,
   }) {
-    if ((_cm(
-              () => rust_cm.cmManagedSshInvalidCode(
-                method: method,
-                hasConnectionId: connectionId != null,
-              ),
-            ) ??
-            ((!const {'GET', 'POST', 'DELETE'}.contains(method) ||
-                    (connectionId == null && method != 'GET'))
-                ? 1
-                : 0)) ==
-        1) {
+    final managedSshInvalidCode = _cm(
+      () => rust_cm.cmManagedSshInvalidCode(
+        methodCode: switch (method) {
+          'GET' => 0,
+          'POST' => 1,
+          'DELETE' => 2,
+          _ => 3,
+        },
+        hasConnectionId: connectionId != null,
+      ),
+    );
+    if ((managedSshInvalidCode == null ||
+            managedSshInvalidCode < 0 ||
+            managedSshInvalidCode > 1)
+        ? (!const {'GET', 'POST', 'DELETE'}.contains(method) ||
+              (connectionId == null && method != 'GET'))
+        : managedSshInvalidCode == 1) {
       throw const FormatException('Invalid managed SSH operation');
     }
     return _workspaceJson(
@@ -4558,33 +4596,33 @@ class DashboardClient {
     };
     final fields = allowed[operation];
     final segments = operation.split('/');
-    if ((_cm(
-              () => rust_cm.cmGitOperationInvalidCode(
-                operation: operation,
-                fieldsPresent: fields != null,
-                pathIsString: body['path'] is String,
-                pathEmpty:
-                    body['path'] is String && (body['path'] as String).isEmpty,
-                hasUnknownKey:
-                    fields != null &&
-                    body.keys.any((key) => !fields.contains(key)),
-              ),
-            ) ??
-            ((fields == null ||
-                    segments.length < 2 ||
-                    body['path'] is! String ||
-                    (body['path'] as String).isEmpty ||
-                    body.keys.any((key) => !fields.contains(key)) ||
-                    segments.any(
-                      (segment) =>
-                          segment.isEmpty ||
-                          segment == '.' ||
-                          segment == '..' ||
-                          RegExp(r'[/\\%?#\x00-\x1f]').hasMatch(segment),
-                    ))
-                ? 1
-                : 0)) ==
-        1) {
+    final gitOperationInvalidCode = _cm(
+      () => rust_cm.cmGitOperationInvalidCode(
+        fieldsPresent: fields != null,
+        segmentCount: segments.length,
+        anySegmentInvalid: segments.any(_segmentInvalid),
+        pathIsString: body['path'] is String,
+        pathEmpty: body['path'] is String && (body['path'] as String).isEmpty,
+        hasUnknownKey:
+            fields != null && body.keys.any((key) => !fields.contains(key)),
+      ),
+    );
+    if ((gitOperationInvalidCode == null ||
+            gitOperationInvalidCode < 0 ||
+            gitOperationInvalidCode > 1)
+        ? (fields == null ||
+              segments.length < 2 ||
+              body['path'] is! String ||
+              (body['path'] as String).isEmpty ||
+              body.keys.any((key) => !fields.contains(key)) ||
+              segments.any(
+                (segment) =>
+                    segment.isEmpty ||
+                    segment == '.' ||
+                    segment == '..' ||
+                    RegExp(r'[/\\%?#\x00-\x1f]').hasMatch(segment),
+              ))
+        : gitOperationInvalidCode == 1) {
       throw const FormatException('Unsupported git operation');
     }
     return _workspaceJson(
@@ -4614,18 +4652,24 @@ class DashboardClient {
     Map<String, Object>? gitPost,
     bool managedSsh = false,
   }) async {
-    if ((_cm(() => rust_cm.cmWorkspaceRouteInvalidCode(segments: segments)) ??
-            ((segments.isEmpty ||
-                    segments.any(
-                      (s) =>
-                          s.isEmpty ||
-                          s == '.' ||
-                          s == '..' ||
-                          RegExp(r'[/\\%?#\x00-\x1f]').hasMatch(s),
-                    ))
-                ? 1
-                : 0)) ==
-        1) {
+    final workspaceRouteInvalidCode = _cm(
+      () => rust_cm.cmWorkspaceRouteInvalidCode(
+        segmentCount: segments.length,
+        anySegmentInvalid: segments.any(_segmentInvalid),
+      ),
+    );
+    if ((workspaceRouteInvalidCode == null ||
+            workspaceRouteInvalidCode < 0 ||
+            workspaceRouteInvalidCode > 1)
+        ? (segments.isEmpty ||
+              segments.any(
+                (s) =>
+                    s.isEmpty ||
+                    s == '.' ||
+                    s == '..' ||
+                    RegExp(r'[/\\%?#\x00-\x1f]').hasMatch(s),
+              ))
+        : workspaceRouteInvalidCode == 1) {
       throw const FormatException('Invalid workspace route');
     }
     if (mintHostTerminalTicket &&
@@ -4660,56 +4704,71 @@ class DashboardClient {
       queryParameters: query.isEmpty ? null : query,
     );
     final patchDirection = webappDirection != null;
-    if ((_cm(
-              () => rust_cm.cmFleetUpdateInvalidCode(
-                startFleetUpdate: startFleetUpdate,
-                route: segments.join('/'),
-                queryEmpty: query.isEmpty,
-                patchDirection: patchDirection,
-                makeWebappPrimary: makeWebappPrimary,
-                mintTicket: mintHostTerminalTicket,
-              ),
-            ) ??
-            ((startFleetUpdate &&
-                    (segments.join('/') != 'hermes/update' ||
-                        query.isNotEmpty ||
-                        patchDirection ||
-                        makeWebappPrimary ||
-                        mintHostTerminalTicket))
-                ? 1
-                : 0)) ==
-        1) {
+    final fleetUpdateInvalidCode = _cm(
+      () => rust_cm.cmFleetUpdateInvalidCode(
+        startFleetUpdate: startFleetUpdate,
+        routeIsHermesUpdate:
+            startFleetUpdate && segments.join('/') == 'hermes/update',
+        queryEmpty: query.isEmpty,
+        patchDirection: patchDirection,
+        makeWebappPrimary: makeWebappPrimary,
+        mintTicket: mintHostTerminalTicket,
+      ),
+    );
+    if ((fleetUpdateInvalidCode == null ||
+            fleetUpdateInvalidCode < 0 ||
+            fleetUpdateInvalidCode > 1)
+        ? (startFleetUpdate &&
+              (segments.join('/') != 'hermes/update' ||
+                  query.isNotEmpty ||
+                  patchDirection ||
+                  makeWebappPrimary ||
+                  mintHostTerminalTicket))
+        : fleetUpdateInvalidCode == 1) {
       throw const FormatException('Invalid remote update operation');
     }
-    if ((_cm(
-              () => rust_cm.cmWebappInvalidCode(
-                patchDirection: patchDirection,
-                route: segments.join('/'),
-                direction: webappDirection,
-                makeWebappPrimary: makeWebappPrimary,
-                segmentCount: segments.length,
-                firstSegment: segments.isEmpty ? '' : segments.first,
-                lastSegment: segments.isEmpty ? '' : segments.last,
-                queryEmpty: query.isEmpty,
-                mintTicket: mintHostTerminalTicket,
-              ),
-            ) ??
-            (((patchDirection &&
-                        (segments.join('/') != 'ui-preferences' ||
-                            !const {
-                              'auto',
-                              'ltr',
-                              'rtl',
-                            }.contains(webappDirection))) ||
-                    (makeWebappPrimary &&
-                        (segments.length != 3 ||
-                            segments.first != 'gateway-connections' ||
-                            segments.last != 'primary')) ||
-                    ((patchDirection || makeWebappPrimary) &&
-                        (query.isNotEmpty || mintHostTerminalTicket)))
-                ? 1
-                : 0)) ==
-        1) {
+    final webappInvalidCode = _cm(
+      () => rust_cm.cmWebappInvalidCode(
+        patchDirection: patchDirection,
+        routeIsUiPreferences:
+            patchDirection && segments.join('/') == 'ui-preferences',
+        directionCode: switch (webappDirection) {
+          'auto' => 0,
+          'ltr' => 1,
+          'rtl' => 2,
+          _ => 3,
+        },
+        makeWebappPrimary: makeWebappPrimary,
+        segmentCount: segments.length,
+        firstIsGatewayConnections:
+            makeWebappPrimary &&
+            segments.length == 3 &&
+            segments.first == 'gateway-connections',
+        lastIsPrimary:
+            makeWebappPrimary &&
+            segments.length == 3 &&
+            segments.last == 'primary',
+        queryEmpty: query.isEmpty,
+        mintTicket: mintHostTerminalTicket,
+      ),
+    );
+    if ((webappInvalidCode == null ||
+            webappInvalidCode < 0 ||
+            webappInvalidCode > 1)
+        ? ((patchDirection &&
+                  (segments.join('/') != 'ui-preferences' ||
+                      !const {
+                        'auto',
+                        'ltr',
+                        'rtl',
+                      }.contains(webappDirection))) ||
+              (makeWebappPrimary &&
+                  (segments.length != 3 ||
+                      segments.first != 'gateway-connections' ||
+                      segments.last != 'primary')) ||
+              ((patchDirection || makeWebappPrimary) &&
+                  (query.isNotEmpty || mintHostTerminalTicket)))
+        : webappInvalidCode == 1) {
       throw const FormatException('Invalid Webapp operation');
     }
     final fileWrite = fileReplacement != null;
@@ -4724,54 +4783,64 @@ class DashboardClient {
             profileBody != null)) {
       throw const FormatException('Invalid git operation');
     }
-    if ((_cm(
-              () => rust_cm.cmFileWriteInvalidCode(
-                fileWrite: fileWrite,
-                route: segments.join('/'),
-                patchDirection: patchDirection,
-                makeWebappPrimary: makeWebappPrimary,
-                startFleetUpdate: startFleetUpdate,
-                mintTicket: mintHostTerminalTicket,
-              ),
-            ) ??
-            ((fileWrite &&
-                    (segments.join('/') != 'fs/replace-text-v1' ||
-                        patchDirection ||
-                        makeWebappPrimary ||
-                        startFleetUpdate ||
-                        mintHostTerminalTicket))
-                ? 1
-                : 0)) ==
-        1) {
+    final fileWriteInvalidCode = _cm(
+      () => rust_cm.cmFileWriteInvalidCode(
+        fileWrite: fileWrite,
+        routeIsFsReplaceText:
+            fileWrite && segments.join('/') == 'fs/replace-text-v1',
+        patchDirection: patchDirection,
+        makeWebappPrimary: makeWebappPrimary,
+        startFleetUpdate: startFleetUpdate,
+        mintTicket: mintHostTerminalTicket,
+      ),
+    );
+    if ((fileWriteInvalidCode == null ||
+            fileWriteInvalidCode < 0 ||
+            fileWriteInvalidCode > 1)
+        ? (fileWrite &&
+              (segments.join('/') != 'fs/replace-text-v1' ||
+                  patchDirection ||
+                  makeWebappPrimary ||
+                  startFleetUpdate ||
+                  mintHostTerminalTicket))
+        : fileWriteInvalidCode == 1) {
       throw const FormatException('Invalid file replacement operation');
     }
-    if ((_cm(
-              () => rust_cm.cmProfileMethodInvalidCode(
-                hasProfileMethod: profileMethod != null,
-                method: profileMethod,
-                fileWrite: fileWrite,
-                patchDirection: patchDirection,
-                makeWebappPrimary: makeWebappPrimary,
-                startFleetUpdate: startFleetUpdate,
-                mintTicket: mintHostTerminalTicket,
-              ),
-            ) ??
-            ((profileMethod != null &&
-                    (!const {
-                          'GET',
-                          'POST',
-                          'PUT',
-                          'PATCH',
-                          'DELETE',
-                        }.contains(profileMethod) ||
-                        fileWrite ||
-                        patchDirection ||
-                        makeWebappPrimary ||
-                        startFleetUpdate ||
-                        mintHostTerminalTicket))
-                ? 1
-                : 0)) ==
-        1) {
+    final profileMethodInvalidCode = _cm(
+      () => rust_cm.cmProfileMethodInvalidCode(
+        hasProfileMethod: profileMethod != null,
+        methodCode: switch (profileMethod) {
+          'GET' => 0,
+          'POST' => 1,
+          'PUT' => 2,
+          'PATCH' => 3,
+          'DELETE' => 4,
+          _ => 5,
+        },
+        fileWrite: fileWrite,
+        patchDirection: patchDirection,
+        makeWebappPrimary: makeWebappPrimary,
+        startFleetUpdate: startFleetUpdate,
+        mintTicket: mintHostTerminalTicket,
+      ),
+    );
+    if ((profileMethodInvalidCode == null ||
+            profileMethodInvalidCode < 0 ||
+            profileMethodInvalidCode > 1)
+        ? (profileMethod != null &&
+              (!const {
+                    'GET',
+                    'POST',
+                    'PUT',
+                    'PATCH',
+                    'DELETE',
+                  }.contains(profileMethod) ||
+                  fileWrite ||
+                  patchDirection ||
+                  makeWebappPrimary ||
+                  startFleetUpdate ||
+                  mintHostTerminalTicket))
+        : profileMethodInvalidCode == 1) {
       throw const FormatException('Invalid profile operation');
     }
     final request = http.Request(switch (_cm(

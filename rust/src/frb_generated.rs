@@ -27546,7 +27546,8 @@ fn wire__crate__api__connection_manager__cm_approval_confirmed_code_impl(
             let api_canonical = <bool>::sse_decode(&mut deserializer);
             let api_run_matches = <bool>::sse_decode(&mut deserializer);
             let api_prompt_matches = <bool>::sse_decode(&mut deserializer);
-            let api_status = <Option<String>>::sse_decode(&mut deserializer);
+            let api_status_is_resolved = <bool>::sse_decode(&mut deserializer);
+            let api_status_is_already_resolved = <bool>::sse_decode(&mut deserializer);
             let api_object_matches = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
@@ -27556,7 +27557,8 @@ fn wire__crate__api__connection_manager__cm_approval_confirmed_code_impl(
                         api_canonical,
                         api_run_matches,
                         api_prompt_matches,
-                        api_status,
+                        api_status_is_resolved,
+                        api_status_is_already_resolved,
                         api_object_matches,
                     ))?;
                 std::result::Result::Ok(output_ok)
@@ -27586,13 +27588,15 @@ fn wire__crate__api__connection_manager__cm_approval_conflict_code_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_status_code = <i32>::sse_decode(&mut deserializer);
-            let api_error_code = <Option<String>>::sse_decode(&mut deserializer);
+            let api_error_is_stale_generation = <bool>::sse_decode(&mut deserializer);
+            let api_error_is_approval_not_pending = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok =
                     Ok::<_, ()>(crate::api::connection_manager::cm_approval_conflict_code(
                         api_status_code,
-                        api_error_code,
+                        api_error_is_stale_generation,
+                        api_error_is_approval_not_pending,
                     ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -28286,11 +28290,14 @@ fn wire__crate__api__connection_manager__cm_chat_role_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_role = <Option<String>>::sse_decode(&mut deserializer);
+            let api_role_is_agent = <bool>::sse_decode(&mut deserializer);
+            let api_role_is_assistant = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok =
-                    Ok::<_, ()>(crate::api::connection_manager::cm_chat_role_code(api_role))?;
+                let output_ok = Ok::<_, ()>(crate::api::connection_manager::cm_chat_role_code(
+                    api_role_is_agent,
+                    api_role_is_assistant,
+                ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -28855,7 +28862,7 @@ fn wire__crate__api__connection_manager__cm_file_write_invalid_code_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_file_write = <bool>::sse_decode(&mut deserializer);
-            let api_route = <String>::sse_decode(&mut deserializer);
+            let api_route_is_fs_replace_text = <bool>::sse_decode(&mut deserializer);
             let api_patch_direction = <bool>::sse_decode(&mut deserializer);
             let api_make_webapp_primary = <bool>::sse_decode(&mut deserializer);
             let api_start_fleet_update = <bool>::sse_decode(&mut deserializer);
@@ -28865,7 +28872,7 @@ fn wire__crate__api__connection_manager__cm_file_write_invalid_code_impl(
                 let output_ok =
                     Ok::<_, ()>(crate::api::connection_manager::cm_file_write_invalid_code(
                         api_file_write,
-                        api_route,
+                        api_route_is_fs_replace_text,
                         api_patch_direction,
                         api_make_webapp_primary,
                         api_start_fleet_update,
@@ -28935,7 +28942,7 @@ fn wire__crate__api__connection_manager__cm_fleet_update_invalid_code_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_start_fleet_update = <bool>::sse_decode(&mut deserializer);
-            let api_route = <String>::sse_decode(&mut deserializer);
+            let api_route_is_hermes_update = <bool>::sse_decode(&mut deserializer);
             let api_query_empty = <bool>::sse_decode(&mut deserializer);
             let api_patch_direction = <bool>::sse_decode(&mut deserializer);
             let api_make_webapp_primary = <bool>::sse_decode(&mut deserializer);
@@ -28945,7 +28952,7 @@ fn wire__crate__api__connection_manager__cm_fleet_update_invalid_code_impl(
                 let output_ok = Ok::<_, ()>(
                     crate::api::connection_manager::cm_fleet_update_invalid_code(
                         api_start_fleet_update,
-                        api_route,
+                        api_route_is_hermes_update,
                         api_query_empty,
                         api_patch_direction,
                         api_make_webapp_primary,
@@ -29080,8 +29087,9 @@ fn wire__crate__api__connection_manager__cm_git_operation_invalid_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_operation = <String>::sse_decode(&mut deserializer);
             let api_fields_present = <bool>::sse_decode(&mut deserializer);
+            let api_segment_count = <i32>::sse_decode(&mut deserializer);
+            let api_any_segment_invalid = <bool>::sse_decode(&mut deserializer);
             let api_path_is_string = <bool>::sse_decode(&mut deserializer);
             let api_path_empty = <bool>::sse_decode(&mut deserializer);
             let api_has_unknown_key = <bool>::sse_decode(&mut deserializer);
@@ -29089,8 +29097,9 @@ fn wire__crate__api__connection_manager__cm_git_operation_invalid_code_impl(
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(
                     crate::api::connection_manager::cm_git_operation_invalid_code(
-                        api_operation,
                         api_fields_present,
+                        api_segment_count,
+                        api_any_segment_invalid,
                         api_path_is_string,
                         api_path_empty,
                         api_has_unknown_key,
@@ -29608,13 +29617,13 @@ fn wire__crate__api__connection_manager__cm_managed_ssh_invalid_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_method = <String>::sse_decode(&mut deserializer);
+            let api_method_code = <i32>::sse_decode(&mut deserializer);
             let api_has_connection_id = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok =
                     Ok::<_, ()>(crate::api::connection_manager::cm_managed_ssh_invalid_code(
-                        api_method,
+                        api_method_code,
                         api_has_connection_id,
                     ))?;
                 std::result::Result::Ok(output_ok)
@@ -30068,12 +30077,14 @@ fn wire__crate__api__connection_manager__cm_pin_error_code_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_status_code = <i32>::sse_decode(&mut deserializer);
-            let api_error_code = <Option<String>>::sse_decode(&mut deserializer);
+            let api_error_is_session_not_found = <bool>::sse_decode(&mut deserializer);
+            let api_error_is_unsupported_field = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::connection_manager::cm_pin_error_code(
                     api_status_code,
-                    api_error_code,
+                    api_error_is_session_not_found,
+                    api_error_is_unsupported_field,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -30174,7 +30185,7 @@ fn wire__crate__api__connection_manager__cm_profile_method_invalid_code_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_has_profile_method = <bool>::sse_decode(&mut deserializer);
-            let api_method = <Option<String>>::sse_decode(&mut deserializer);
+            let api_method_code = <i32>::sse_decode(&mut deserializer);
             let api_file_write = <bool>::sse_decode(&mut deserializer);
             let api_patch_direction = <bool>::sse_decode(&mut deserializer);
             let api_make_webapp_primary = <bool>::sse_decode(&mut deserializer);
@@ -30185,7 +30196,7 @@ fn wire__crate__api__connection_manager__cm_profile_method_invalid_code_impl(
                 let output_ok = Ok::<_, ()>(
                     crate::api::connection_manager::cm_profile_method_invalid_code(
                         api_has_profile_method,
-                        api_method,
+                        api_method_code,
                         api_file_write,
                         api_patch_direction,
                         api_make_webapp_primary,
@@ -30543,13 +30554,13 @@ fn wire__crate__api__connection_manager__cm_session_not_found_code_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_status_code = <i32>::sse_decode(&mut deserializer);
-            let api_error_code = <Option<String>>::sse_decode(&mut deserializer);
+            let api_error_is_session_not_found = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok =
                     Ok::<_, ()>(crate::api::connection_manager::cm_session_not_found_code(
                         api_status_code,
-                        api_error_code,
+                        api_error_is_session_not_found,
                     ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -30609,12 +30620,12 @@ fn wire__crate__api__connection_manager__cm_signin_field_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_sign_in_method = <String>::sse_decode(&mut deserializer);
+            let api_is_password_method = <bool>::sse_decode(&mut deserializer);
             let api_field_present = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::connection_manager::cm_signin_field_code(
-                    api_sign_in_method,
+                    api_is_password_method,
                     api_field_present,
                 ))?;
                 std::result::Result::Ok(output_ok)
@@ -30643,12 +30654,13 @@ fn wire__crate__api__connection_manager__cm_single_login_reject_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_sign_in_method = <String>::sse_decode(&mut deserializer);
+            let api_is_local_device = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(
-                    crate::api::connection_manager::cm_single_login_reject_code(api_sign_in_method),
-                )?;
+                let output_ok =
+                    Ok::<_, ()>(crate::api::connection_manager::cm_single_login_reject_code(
+                        api_is_local_device,
+                    ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -31145,12 +31157,12 @@ fn wire__crate__api__connection_manager__cm_webapp_invalid_code_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_patch_direction = <bool>::sse_decode(&mut deserializer);
-            let api_route = <String>::sse_decode(&mut deserializer);
-            let api_direction = <Option<String>>::sse_decode(&mut deserializer);
+            let api_route_is_ui_preferences = <bool>::sse_decode(&mut deserializer);
+            let api_direction_code = <i32>::sse_decode(&mut deserializer);
             let api_make_webapp_primary = <bool>::sse_decode(&mut deserializer);
             let api_segment_count = <i32>::sse_decode(&mut deserializer);
-            let api_first_segment = <String>::sse_decode(&mut deserializer);
-            let api_last_segment = <String>::sse_decode(&mut deserializer);
+            let api_first_is_gateway_connections = <bool>::sse_decode(&mut deserializer);
+            let api_last_is_primary = <bool>::sse_decode(&mut deserializer);
             let api_query_empty = <bool>::sse_decode(&mut deserializer);
             let api_mint_ticket = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -31158,12 +31170,12 @@ fn wire__crate__api__connection_manager__cm_webapp_invalid_code_impl(
                 let output_ok =
                     Ok::<_, ()>(crate::api::connection_manager::cm_webapp_invalid_code(
                         api_patch_direction,
-                        api_route,
-                        api_direction,
+                        api_route_is_ui_preferences,
+                        api_direction_code,
                         api_make_webapp_primary,
                         api_segment_count,
-                        api_first_segment,
-                        api_last_segment,
+                        api_first_is_gateway_connections,
+                        api_last_is_primary,
                         api_query_empty,
                         api_mint_ticket,
                     ))?;
@@ -31275,11 +31287,15 @@ fn wire__crate__api__connection_manager__cm_workspace_route_invalid_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_segments = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_segment_count = <i32>::sse_decode(&mut deserializer);
+            let api_any_segment_invalid = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(
-                    crate::api::connection_manager::cm_workspace_route_invalid_code(api_segments),
+                    crate::api::connection_manager::cm_workspace_route_invalid_code(
+                        api_segment_count,
+                        api_any_segment_invalid,
+                    ),
                 )?;
                 std::result::Result::Ok(output_ok)
             })())

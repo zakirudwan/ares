@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `b`, `segment_invalid`
+// These functions are ignored because they are not marked as `pub`: `b`
 
 /// Credential bundle empty: 1 nothing to store. Presence flags only.
 int cmCredentialsEmptyCode({
@@ -134,9 +134,9 @@ int cmImportRemovedCode({
 );
 
 /// Single-login reject: 1 local-device method must use its own save path.
-int cmSingleLoginRejectCode({required String signInMethod}) =>
+int cmSingleLoginRejectCode({required bool isLocalDevice}) =>
     RustLib.instance.api.crateApiConnectionManagerCmSingleLoginRejectCode(
-      signInMethod: signInMethod,
+      isLocalDevice: isLocalDevice,
     );
 
 /// Index found: 1 index is valid.
@@ -178,10 +178,10 @@ int cmLabelRouteCode({required bool hasLabel, required bool hasExisting}) =>
 
 /// Password sign-in field keep: 1 keep the field. Field presence only.
 int cmSigninFieldCode({
-  required String signInMethod,
+  required bool isPasswordMethod,
   required bool fieldPresent,
 }) => RustLib.instance.api.crateApiConnectionManagerCmSigninFieldCode(
-  signInMethod: signInMethod,
+  isPasswordMethod: isPasswordMethod,
   fieldPresent: fieldPresent,
 );
 
@@ -372,11 +372,13 @@ int cmLookupDoneCode({
 );
 
 /// Session not found: 1 authoritative session_not_found error.
-int cmSessionNotFoundCode({required int statusCode, String? errorCode}) =>
-    RustLib.instance.api.crateApiConnectionManagerCmSessionNotFoundCode(
-      statusCode: statusCode,
-      errorCode: errorCode,
-    );
+int cmSessionNotFoundCode({
+  required int statusCode,
+  required bool errorIsSessionNotFound,
+}) => RustLib.instance.api.crateApiConnectionManagerCmSessionNotFoundCode(
+  statusCode: statusCode,
+  errorIsSessionNotFound: errorIsSessionNotFound,
+);
 
 /// Rename saved-title invalid: 1 throw.
 int cmRenameSavedInvalidCode({
@@ -433,11 +435,15 @@ int cmArchiveFollowupUnpinCode({
 );
 
 /// Pin error route: 0 none, 1 session not found, 2 unsupported field.
-int cmPinErrorCode({required int statusCode, String? errorCode}) =>
-    RustLib.instance.api.crateApiConnectionManagerCmPinErrorCode(
-      statusCode: statusCode,
-      errorCode: errorCode,
-    );
+int cmPinErrorCode({
+  required int statusCode,
+  required bool errorIsSessionNotFound,
+  required bool errorIsUnsupportedField,
+}) => RustLib.instance.api.crateApiConnectionManagerCmPinErrorCode(
+  statusCode: statusCode,
+  errorIsSessionNotFound: errorIsSessionNotFound,
+  errorIsUnsupportedField: errorIsUnsupportedField,
+);
 
 /// Pin saved-state invalid: 1 throw.
 int cmPinSavedInvalidCode({
@@ -536,11 +542,15 @@ int cmApprovalIdentityCode({
 );
 
 /// Approval conflict: 1 stale or no longer pending.
-int cmApprovalConflictCode({required int statusCode, String? errorCode}) =>
-    RustLib.instance.api.crateApiConnectionManagerCmApprovalConflictCode(
-      statusCode: statusCode,
-      errorCode: errorCode,
-    );
+int cmApprovalConflictCode({
+  required int statusCode,
+  required bool errorIsStaleGeneration,
+  required bool errorIsApprovalNotPending,
+}) => RustLib.instance.api.crateApiConnectionManagerCmApprovalConflictCode(
+  statusCode: statusCode,
+  errorIsStaleGeneration: errorIsStaleGeneration,
+  errorIsApprovalNotPending: errorIsApprovalNotPending,
+);
 
 /// Approval confirmed: 1 the response confirms the answer.
 int cmApprovalConfirmedCode({
@@ -548,14 +558,16 @@ int cmApprovalConfirmedCode({
   required bool canonical,
   required bool runMatches,
   required bool promptMatches,
-  String? status,
+  required bool statusIsResolved,
+  required bool statusIsAlreadyResolved,
   required bool objectMatches,
 }) => RustLib.instance.api.crateApiConnectionManagerCmApprovalConfirmedCode(
   isMap: isMap,
   canonical: canonical,
   runMatches: runMatches,
   promptMatches: promptMatches,
-  status: status,
+  statusIsResolved: statusIsResolved,
+  statusIsAlreadyResolved: statusIsAlreadyResolved,
   objectMatches: objectMatches,
 );
 
@@ -563,9 +575,14 @@ int cmApprovalConfirmedCode({
 int cmSetSessionModelCode({required int statusCode}) => RustLib.instance.api
     .crateApiConnectionManagerCmSetSessionModelCode(statusCode: statusCode);
 
-/// Chat history role: 1 assistant, 0 user. Role name only.
-int cmChatRoleCode({String? role}) =>
-    RustLib.instance.api.crateApiConnectionManagerCmChatRoleCode(role: role);
+/// Chat history role: 1 assistant, 0 user. Equality flags only.
+int cmChatRoleCode({
+  required bool roleIsAgent,
+  required bool roleIsAssistant,
+}) => RustLib.instance.api.crateApiConnectionManagerCmChatRoleCode(
+  roleIsAgent: roleIsAgent,
+  roleIsAssistant: roleIsAssistant,
+);
 
 /// Chat history content skip: 1 skip the row. Content never crosses.
 int cmChatContentSkipCode({
@@ -741,30 +758,38 @@ int cmRetry401Code({
 
 /// Managed SSH operation invalid: 1 throw.
 int cmManagedSshInvalidCode({
-  required String method,
+  required int methodCode,
   required bool hasConnectionId,
 }) => RustLib.instance.api.crateApiConnectionManagerCmManagedSshInvalidCode(
-  method: method,
+  methodCode: methodCode,
   hasConnectionId: hasConnectionId,
 );
 
-/// Workspace route invalid: 1 empty route or a bad segment.
-int cmWorkspaceRouteInvalidCode({required List<String> segments}) => RustLib
-    .instance
-    .api
-    .crateApiConnectionManagerCmWorkspaceRouteInvalidCode(segments: segments);
+/// Workspace route invalid: 1 empty route or a bad segment. Dart checks
+/// each segment (empty, dot segments, separator/control characters) and
+/// sends only the count and the any-invalid flag; segment text, which can
+/// carry connection ids, never crosses.
+int cmWorkspaceRouteInvalidCode({
+  required int segmentCount,
+  required bool anySegmentInvalid,
+}) => RustLib.instance.api.crateApiConnectionManagerCmWorkspaceRouteInvalidCode(
+  segmentCount: segmentCount,
+  anySegmentInvalid: anySegmentInvalid,
+);
 
 /// Git operation invalid: 1 unsupported operation or body shape.
 /// Body values never cross; only shape flags do.
 int cmGitOperationInvalidCode({
-  required String operation,
   required bool fieldsPresent,
+  required int segmentCount,
+  required bool anySegmentInvalid,
   required bool pathIsString,
   required bool pathEmpty,
   required bool hasUnknownKey,
 }) => RustLib.instance.api.crateApiConnectionManagerCmGitOperationInvalidCode(
-  operation: operation,
   fieldsPresent: fieldsPresent,
+  segmentCount: segmentCount,
+  anySegmentInvalid: anySegmentInvalid,
   pathIsString: pathIsString,
   pathEmpty: pathEmpty,
   hasUnknownKey: hasUnknownKey,
@@ -784,14 +809,14 @@ int cmWorkspaceExclusiveCode({
 /// Fleet update route invalid: 1 throw.
 int cmFleetUpdateInvalidCode({
   required bool startFleetUpdate,
-  required String route,
+  required bool routeIsHermesUpdate,
   required bool queryEmpty,
   required bool patchDirection,
   required bool makeWebappPrimary,
   required bool mintTicket,
 }) => RustLib.instance.api.crateApiConnectionManagerCmFleetUpdateInvalidCode(
   startFleetUpdate: startFleetUpdate,
-  route: route,
+  routeIsHermesUpdate: routeIsHermesUpdate,
   queryEmpty: queryEmpty,
   patchDirection: patchDirection,
   makeWebappPrimary: makeWebappPrimary,
@@ -801,22 +826,22 @@ int cmFleetUpdateInvalidCode({
 /// Webapp operation invalid: 1 throw.
 int cmWebappInvalidCode({
   required bool patchDirection,
-  required String route,
-  String? direction,
+  required bool routeIsUiPreferences,
+  required int directionCode,
   required bool makeWebappPrimary,
   required int segmentCount,
-  required String firstSegment,
-  required String lastSegment,
+  required bool firstIsGatewayConnections,
+  required bool lastIsPrimary,
   required bool queryEmpty,
   required bool mintTicket,
 }) => RustLib.instance.api.crateApiConnectionManagerCmWebappInvalidCode(
   patchDirection: patchDirection,
-  route: route,
-  direction: direction,
+  routeIsUiPreferences: routeIsUiPreferences,
+  directionCode: directionCode,
   makeWebappPrimary: makeWebappPrimary,
   segmentCount: segmentCount,
-  firstSegment: firstSegment,
-  lastSegment: lastSegment,
+  firstIsGatewayConnections: firstIsGatewayConnections,
+  lastIsPrimary: lastIsPrimary,
   queryEmpty: queryEmpty,
   mintTicket: mintTicket,
 );
@@ -824,14 +849,14 @@ int cmWebappInvalidCode({
 /// File replacement route invalid: 1 throw.
 int cmFileWriteInvalidCode({
   required bool fileWrite,
-  required String route,
+  required bool routeIsFsReplaceText,
   required bool patchDirection,
   required bool makeWebappPrimary,
   required bool startFleetUpdate,
   required bool mintTicket,
 }) => RustLib.instance.api.crateApiConnectionManagerCmFileWriteInvalidCode(
   fileWrite: fileWrite,
-  route: route,
+  routeIsFsReplaceText: routeIsFsReplaceText,
   patchDirection: patchDirection,
   makeWebappPrimary: makeWebappPrimary,
   startFleetUpdate: startFleetUpdate,
@@ -841,7 +866,7 @@ int cmFileWriteInvalidCode({
 /// Profile method invalid: 1 throw.
 int cmProfileMethodInvalidCode({
   required bool hasProfileMethod,
-  String? method,
+  required int methodCode,
   required bool fileWrite,
   required bool patchDirection,
   required bool makeWebappPrimary,
@@ -849,7 +874,7 @@ int cmProfileMethodInvalidCode({
   required bool mintTicket,
 }) => RustLib.instance.api.crateApiConnectionManagerCmProfileMethodInvalidCode(
   hasProfileMethod: hasProfileMethod,
-  method: method,
+  methodCode: methodCode,
   fileWrite: fileWrite,
   patchDirection: patchDirection,
   makeWebappPrimary: makeWebappPrimary,

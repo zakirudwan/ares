@@ -1,8 +1,9 @@
 //! Connection manager decisions. Dart keeps secure storage, sockets, HTTP,
 //! maps, objects and originals as fallback. Secrets (api key, token,
-//! password, cookie, ticket, header values, message content) never cross:
-//! only presence/type/equality flags, status codes, lengths and non-secret
-//! route/method/role names do.
+//! password, cookie, ticket, header values, message content), ids, route,
+//! method, role and error-code text never cross: only presence, type and
+//! equality flags, status codes, counts and lengths do. Impossible flag
+//! combinations decline with -1 so the Dart original decides.
 
 fn b(v: bool) -> i32 {
     i32::from(v)
@@ -135,8 +136,8 @@ pub fn cm_import_removed_code(is_local_device: bool, in_keep_set: bool) -> i32 {
 
 /// Single-login reject: 1 local-device method must use its own save path.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_single_login_reject_code(sign_in_method: String) -> i32 {
-    b(sign_in_method == "local_device")
+pub fn cm_single_login_reject_code(is_local_device: bool) -> i32 {
+    b(is_local_device)
 }
 
 /// Index found: 1 index is valid.
@@ -198,8 +199,8 @@ pub fn cm_label_route_code(has_label: bool, has_existing: bool) -> i32 {
 
 /// Password sign-in field keep: 1 keep the field. Field presence only.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_signin_field_code(sign_in_method: String, field_present: bool) -> i32 {
-    b(sign_in_method == "password" && field_present)
+pub fn cm_signin_field_code(is_password_method: bool, field_present: bool) -> i32 {
+    b(is_password_method && field_present)
 }
 
 /// Fleet kind route: 0 keep cloud, 1 supplied kind, 2 existing kind, 3 null.
@@ -417,8 +418,13 @@ pub fn cm_lookup_done_code(zero_new_pages: i32, pin_bound: i32, page_size: i32) 
 
 /// Session not found: 1 authoritative session_not_found error.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_session_not_found_code(status_code: i32, error_code: Option<String>) -> i32 {
-    b(status_code == 404 && error_code.as_deref() == Some("session_not_found"))
+pub fn cm_session_not_found_code(status_code: i32, error_is_session_not_found: bool) -> i32 {
+    // Dart guards the flag behind the 404 check.
+    if error_is_session_not_found && status_code != 404 {
+        -1
+    } else {
+        b(status_code == 404 && error_is_session_not_found)
+    }
 }
 
 /// Rename saved-title invalid: 1 throw.
@@ -469,10 +475,20 @@ pub fn cm_archive_followup_unpin_code(archived: bool, unpin: bool, pinned_is_tru
 
 /// Pin error route: 0 none, 1 session not found, 2 unsupported field.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_pin_error_code(status_code: i32, error_code: Option<String>) -> i32 {
-    if status_code == 404 && error_code.as_deref() == Some("session_not_found") {
+pub fn cm_pin_error_code(
+    status_code: i32,
+    error_is_session_not_found: bool,
+    error_is_unsupported_field: bool,
+) -> i32 {
+    // Dart guards each flag behind its status check.
+    if (error_is_session_not_found && error_is_unsupported_field)
+        || (error_is_session_not_found && status_code != 404)
+        || (error_is_unsupported_field && status_code != 400)
+    {
+        -1
+    } else if status_code == 404 && error_is_session_not_found {
         1
-    } else if status_code == 400 && error_code.as_deref() == Some("unsupported_session_field") {
+    } else if status_code == 400 && error_is_unsupported_field {
         2
     } else {
         0
@@ -581,33 +597,54 @@ pub fn cm_approval_identity_code(
 
 /// Approval conflict: 1 stale or no longer pending.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_approval_conflict_code(status_code: i32, error_code: Option<String>) -> i32 {
-    b(status_code == 409
-        && matches!(
-            error_code.as_deref(),
-            Some("stale_generation") | Some("approval_not_pending")
-        ))
+pub fn cm_approval_conflict_code(
+    status_code: i32,
+    error_is_stale_generation: bool,
+    error_is_approval_not_pending: bool,
+) -> i32 {
+    if (error_is_stale_generation && error_is_approval_not_pending)
+        || ((error_is_stale_generation || error_is_approval_not_pending) && status_code != 409)
+    {
+        -1
+    } else {
+        b(status_code == 409 && (error_is_stale_generation || error_is_approval_not_pending))
+    }
 }
 
 /// Approval confirmed: 1 the response confirms the answer.
 #[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
 pub fn cm_approval_confirmed_code(
     is_map: bool,
     canonical: bool,
     run_matches: bool,
     prompt_matches: bool,
-    status: Option<String>,
+    status_is_resolved: bool,
+    status_is_already_resolved: bool,
     object_matches: bool,
 ) -> i32 {
-    if !is_map {
+    // Dart guards run/prompt/status behind map+canonical and object
+    // behind map+non-canonical; one status cannot equal both spellings.
+    if status_is_resolved && status_is_already_resolved {
+        -1
+    } else if !is_map
+        && (run_matches
+            || prompt_matches
+            || status_is_resolved
+            || status_is_already_resolved
+            || object_matches)
+    {
+        -1
+    } else if canonical && object_matches {
+        -1
+    } else if !canonical
+        && (run_matches || prompt_matches || status_is_resolved || status_is_already_resolved)
+    {
+        -1
+    } else if !is_map {
         0
     } else if canonical {
-        b(run_matches
-            && prompt_matches
-            && matches!(
-                status.as_deref(),
-                Some("resolved") | Some("already_resolved")
-            ))
+        b(run_matches && prompt_matches && (status_is_resolved || status_is_already_resolved))
     } else {
         b(object_matches)
     }
@@ -625,10 +662,14 @@ pub fn cm_set_session_model_code(status_code: i32) -> i32 {
     }
 }
 
-/// Chat history role: 1 assistant, 0 user. Role name only.
+/// Chat history role: 1 assistant, 0 user. Equality flags only.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_chat_role_code(role: Option<String>) -> i32 {
-    b(matches!(role.as_deref(), Some("agent") | Some("assistant")))
+pub fn cm_chat_role_code(role_is_agent: bool, role_is_assistant: bool) -> i32 {
+    if role_is_agent && role_is_assistant {
+        -1
+    } else {
+        b(role_is_agent || role_is_assistant)
+    }
 }
 
 /// Chat history content skip: 1 skip the row. Content never crosses.
@@ -810,43 +851,54 @@ pub fn cm_retry_401_code(status_code: i32, retried: bool, has_deployment_token: 
 
 /// Managed SSH operation invalid: 1 throw.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_managed_ssh_invalid_code(method: String, has_connection_id: bool) -> i32 {
-    b(!matches!(method.as_str(), "GET" | "POST" | "DELETE")
-        || (!has_connection_id && method != "GET"))
+pub fn cm_managed_ssh_invalid_code(method_code: i32, has_connection_id: bool) -> i32 {
+    // Dart switch: GET 0, POST 1, DELETE 2, anything else 3.
+    if !(0..=3).contains(&method_code) {
+        -1
+    } else {
+        b(method_code == 3 || (!has_connection_id && method_code != 0))
+    }
 }
 
-fn segment_invalid(segment: &str) -> bool {
-    segment.is_empty()
-        || segment == "."
-        || segment == ".."
-        || segment
-            .chars()
-            .any(|c| matches!(c, '/' | '\\' | '%' | '?' | '#') || (c as u32) <= 0x1f)
-}
-
-/// Workspace route invalid: 1 empty route or a bad segment.
+/// Workspace route invalid: 1 empty route or a bad segment. Dart checks
+/// each segment (empty, dot segments, separator/control characters) and
+/// sends only the count and the any-invalid flag; segment text, which can
+/// carry connection ids, never crosses.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cm_workspace_route_invalid_code(segments: Vec<String>) -> i32 {
-    b(segments.is_empty() || segments.iter().any(|s| segment_invalid(s)))
+pub fn cm_workspace_route_invalid_code(segment_count: i32, any_segment_invalid: bool) -> i32 {
+    if segment_count < 0 || (segment_count == 0 && any_segment_invalid) {
+        -1
+    } else {
+        b(segment_count == 0 || any_segment_invalid)
+    }
 }
 
 /// Git operation invalid: 1 unsupported operation or body shape.
 /// Body values never cross; only shape flags do.
 #[flutter_rust_bridge::frb(sync)]
 pub fn cm_git_operation_invalid_code(
-    operation: String,
     fields_present: bool,
+    segment_count: i32,
+    any_segment_invalid: bool,
     path_is_string: bool,
     path_empty: bool,
     has_unknown_key: bool,
 ) -> i32 {
-    let segments: Vec<&str> = operation.split('/').collect();
-    b(!fields_present
-        || segments.len() < 2
-        || !path_is_string
-        || path_empty
-        || has_unknown_key
-        || segments.iter().any(|s| segment_invalid(s)))
+    // Dart split always yields at least one segment; path_empty and
+    // has_unknown_key are guarded behind their presence checks.
+    if segment_count < 1
+        || (!path_is_string && path_empty)
+        || (!fields_present && has_unknown_key)
+    {
+        -1
+    } else {
+        b(!fields_present
+            || segment_count < 2
+            || !path_is_string
+            || path_empty
+            || has_unknown_key
+            || any_segment_invalid)
+    }
 }
 
 /// Workspace exclusive modes invalid: 1 more than one special mode.
@@ -864,18 +916,23 @@ pub fn cm_workspace_exclusive_code(
 #[flutter_rust_bridge::frb(sync)]
 pub fn cm_fleet_update_invalid_code(
     start_fleet_update: bool,
-    route: String,
+    route_is_hermes_update: bool,
     query_empty: bool,
     patch_direction: bool,
     make_webapp_primary: bool,
     mint_ticket: bool,
 ) -> i32 {
-    b(start_fleet_update
-        && (route != "hermes/update"
+    // Dart guards the route flag behind start_fleet_update.
+    if route_is_hermes_update && !start_fleet_update {
+        -1
+    } else {
+        b(start_fleet_update
+            && (!route_is_hermes_update
             || !query_empty
             || patch_direction
             || make_webapp_primary
             || mint_ticket))
+    }
 }
 
 /// Webapp operation invalid: 1 throw.
@@ -883,66 +940,79 @@ pub fn cm_fleet_update_invalid_code(
 #[flutter_rust_bridge::frb(sync)]
 pub fn cm_webapp_invalid_code(
     patch_direction: bool,
-    route: String,
-    direction: Option<String>,
+    route_is_ui_preferences: bool,
+    direction_code: i32,
     make_webapp_primary: bool,
     segment_count: i32,
-    first_segment: String,
-    last_segment: String,
+    first_is_gateway_connections: bool,
+    last_is_primary: bool,
     query_empty: bool,
     mint_ticket: bool,
 ) -> i32 {
-    b((patch_direction
-        && (route != "ui-preferences"
-            || !matches!(
-                direction.as_deref(),
-                Some("auto") | Some("ltr") | Some("rtl")
-            )))
-        || (make_webapp_primary
-            && (segment_count != 3
-                || first_segment != "gateway-connections"
-                || last_segment != "primary"))
-        || ((patch_direction || make_webapp_primary) && (!query_empty || mint_ticket)))
+    // Dart direction switch: auto 0, ltr 1, rtl 2, other/null 3. The route
+    // flag is guarded behind patching, first/last flags behind a primary
+    // request with exactly three segments.
+    if !(0..=3).contains(&direction_code)
+        || (!patch_direction && (route_is_ui_preferences || direction_code != 3))
+        || ((first_is_gateway_connections || last_is_primary)
+            && !(make_webapp_primary && segment_count == 3))
+        || segment_count < 0
+    {
+        -1
+    } else {
+        b((patch_direction && (!route_is_ui_preferences || direction_code == 3))
+            || (make_webapp_primary
+                && (segment_count != 3 || !first_is_gateway_connections || !last_is_primary))
+            || ((patch_direction || make_webapp_primary) && (!query_empty || mint_ticket)))
+    }
 }
 
 /// File replacement route invalid: 1 throw.
 #[flutter_rust_bridge::frb(sync)]
 pub fn cm_file_write_invalid_code(
     file_write: bool,
-    route: String,
+    route_is_fs_replace_text: bool,
     patch_direction: bool,
     make_webapp_primary: bool,
     start_fleet_update: bool,
     mint_ticket: bool,
 ) -> i32 {
-    b(file_write
-        && (route != "fs/replace-text-v1"
-            || patch_direction
-            || make_webapp_primary
-            || start_fleet_update
-            || mint_ticket))
+    // Dart guards the route flag behind file_write.
+    if route_is_fs_replace_text && !file_write {
+        -1
+    } else {
+        b(file_write
+            && (!route_is_fs_replace_text
+                || patch_direction
+                || make_webapp_primary
+                || start_fleet_update
+                || mint_ticket))
+    }
 }
 
 /// Profile method invalid: 1 throw.
 #[flutter_rust_bridge::frb(sync)]
 pub fn cm_profile_method_invalid_code(
     has_profile_method: bool,
-    method: Option<String>,
+    method_code: i32,
     file_write: bool,
     patch_direction: bool,
     make_webapp_primary: bool,
     start_fleet_update: bool,
     mint_ticket: bool,
 ) -> i32 {
-    b(has_profile_method
-        && (!matches!(
-            method.as_deref(),
-            Some("GET") | Some("POST") | Some("PUT") | Some("PATCH") | Some("DELETE")
-        ) || file_write
-            || patch_direction
-            || make_webapp_primary
-            || start_fleet_update
-            || mint_ticket))
+    // Dart switch: GET 0, POST 1, PUT 2, PATCH 3, DELETE 4, other/null 5.
+    if !(0..=5).contains(&method_code) || (!has_profile_method && method_code != 5) {
+        -1
+    } else {
+        b(has_profile_method
+            && (method_code == 5
+                || file_write
+                || patch_direction
+                || make_webapp_primary
+                || start_fleet_update
+                || mint_ticket))
+    }
 }
 
 /// Workspace request method route: 0 profile method, 1 PATCH,
@@ -1215,23 +1285,28 @@ mod tests {
         assert_eq!(cm_health_message_code(false, None, true), 5);
         assert_eq!(cm_lookup_done_code(3, 120, 50), 1);
         assert_eq!(cm_lookup_done_code(2, 150, 50), 0);
-        assert_eq!(
-            cm_pin_error_code(400, Some("unsupported_session_field".into())),
-            2
-        );
+        assert_eq!(cm_pin_error_code(400, false, true), 2);
+        assert_eq!(cm_pin_error_code(404, true, true), -1);
         assert_eq!(cm_delete_session_code(404), 0);
-        assert_eq!(
-            cm_approval_conflict_code(409, Some("stale_generation".into())),
-            1
-        );
+        assert_eq!(cm_approval_conflict_code(409, true, false), 1);
+        assert_eq!(cm_approval_conflict_code(409, true, true), -1);
         assert_eq!(cm_chat_append_code(false, false, true), 1);
         assert_eq!(cm_stream_done_code(true, true, false), 1);
         assert_eq!(cm_auth_route_code(false, false, true, true), 2);
         assert_eq!(cm_retry_401_code(401, false, true), 0);
-        assert_eq!(cm_workspace_route_invalid_code(vec!["a/b".into()]), 1);
+        assert_eq!(cm_workspace_route_invalid_code(1, true), 1);
+        assert_eq!(cm_workspace_route_invalid_code(2, false), 0);
+        assert_eq!(cm_workspace_route_invalid_code(0, true), -1);
+        assert_eq!(cm_chat_role_code(true, true), -1);
+        assert_eq!(cm_managed_ssh_invalid_code(4, true), -1);
+        assert_eq!(cm_managed_ssh_invalid_code(3, true), 1);
         assert_eq!(
-            cm_workspace_route_invalid_code(vec!["a".into(), "b".into()]),
+            cm_webapp_invalid_code(true, true, 0, false, 1, false, false, true, false),
             0
+        );
+        assert_eq!(
+            cm_webapp_invalid_code(false, false, 0, false, 1, false, false, true, false),
+            -1
         );
         assert_eq!(
             cm_archived_window_plan(true, 0, 100, 100, 150),
