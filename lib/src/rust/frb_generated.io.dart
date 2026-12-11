@@ -249,6 +249,7 @@ import 'api/slash_suggestions.dart';
 import 'api/slash_voice.dart';
 import 'api/slug.dart';
 import 'api/space_keepawake.dart';
+import 'api/space_migration_preview.dart';
 import 'api/speaker_connector.dart';
 import 'api/speech.dart';
 import 'api/speech_live.dart';

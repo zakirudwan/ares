@@ -18,6 +18,28 @@ import '../theme/hermes_theme.dart';
 import 'hermes_components.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
+import '../../src/rust/api/space_migration_preview.dart' as rust_smp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _smpInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteSmp();
+    return f();
+  }
+}
+
+bool _smpInit = false;
+void _noteSmp() {
+  if (!_smpInit) {
+    _smpInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+int _smpTri(bool? v) => v == null ? -1 : (v ? 1 : 0);
+
 class SpaceMigrationPreview extends StatefulWidget {
   final SpaceMigrationPlan plan;
   final VoidCallback? onDismiss;
@@ -45,29 +67,60 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
     final plan = widget.plan;
     final spaces = context.l10n.spaces_count(plan.entries.length);
     final toCreate = plan.projectsToCreate;
-    final projects = switch (toCreate) {
-      0 => context.l10n.no_new_projects_needed,
-      _ => context.l10n.projects_to_create(toCreate),
-    };
+    final projects =
+        _smpInt(
+              () => rust_smp.smpSummaryProjectsCode(projectsToCreate: toCreate),
+              () => toCreate == 0 ? 0 : 1,
+            ) ==
+            0
+        ? context.l10n.no_new_projects_needed
+        : context.l10n.projects_to_create(toCreate);
     return '$spaces · ${_chats(plan.sessionsToLink)} · $projects';
   }
 
   Future<void> _runMigration() async {
     final migrate = widget.onMigrate;
-    if (migrate == null || _migrating) return;
+    if (_smpInt(
+          () => rust_smp.smpRunGuardCode(
+            hasMigrate: migrate != null,
+            migrating: _migrating,
+          ),
+          () => migrate != null && !_migrating ? 1 : 0,
+        ) ==
+        0) {
+      return;
+    }
     setState(() {
       _migrating = true;
       _error = null;
     });
     try {
-      final result = await migrate();
-      if (!mounted) return;
+      final result = await migrate!();
+      if (_smpInt(
+            () => rust_smp.smpApplyResultCode(mounted: mounted),
+            () => mounted ? 1 : 0,
+          ) ==
+          0) {
+        return;
+      }
       setState(() => _result = result);
     } catch (error) {
-      if (!mounted) return;
+      if (_smpInt(
+            () => rust_smp.smpApplyResultCode(mounted: mounted),
+            () => mounted ? 1 : 0,
+          ) ==
+          0) {
+        return;
+      }
       setState(() => _error = error);
     } finally {
-      if (mounted) setState(() => _migrating = false);
+      if (_smpInt(
+            () => rust_smp.smpFinallyResetCode(mounted: mounted),
+            () => mounted ? 1 : 0,
+          ) ==
+          1) {
+        setState(() => _migrating = false);
+      }
     }
   }
 
@@ -76,18 +129,32 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
     final tokens = HermesTokens.of(context);
     final plan = widget.plan;
 
-    if (plan.isEmpty) {
+    if (_smpInt(
+          () => rust_smp.smpBodyCode(planEmpty: plan.isEmpty),
+          () => plan.isEmpty ? 0 : 1,
+        ) ==
+        0) {
       return Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           EmptyState(
             icon: Icons.swap_horiz_rounded,
             title: context.l10n.nothing_to_migrate,
-            message:
-                context.l10n.no_local_spaces_were_found_for_this_connection_so_projects,
+            message: context
+                .l10n
+                .no_local_spaces_were_found_for_this_connection_so_projects,
           ),
-          if (widget.onDismiss != null)
-            TextButton(onPressed: widget.onDismiss, child: Text(context.l10n.close)),
+          if (_smpInt(
+                () => rust_smp.smpEmptyDismissCode(
+                  hasDismiss: widget.onDismiss != null,
+                ),
+                () => widget.onDismiss != null ? 1 : 0,
+              ) ==
+              1)
+            TextButton(
+              onPressed: widget.onDismiss,
+              child: Text(context.l10n.close),
+            ),
         ],
       );
     }
@@ -111,45 +178,69 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
             style: tokens.typography.label.copyWith(color: tokens.muted),
           ),
         ),
-        if (_result case final result?) ...[
-          const SizedBox(height: HermesSpacing.md),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: HermesSpacing.lg),
-            child: HermesCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    result.isComplete
-                        ? context.l10n.migration_complete
-                        : context.l10n.migration_incomplete,
-                    style: tokens.typography.section.copyWith(
-                      color: tokens.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: HermesSpacing.xs),
-                  Text(
-                    context.l10n.chats_migrated_projects_created(
-                      result.createdProjects,
-                      result.linkedSessions,
-                    ),
-                    style: tokens.typography.body.copyWith(color: tokens.muted),
-                  ),
-                  if (result.unlinkedSessions > 0)
+        if (_smpInt(
+              () => rust_smp.smpResultCardCode(hasResult: _result != null),
+              () => _result != null ? 1 : 0,
+            ) ==
+            1) ...[
+          if (_result case final result?) ...[
+            const SizedBox(height: HermesSpacing.md),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: HermesSpacing.lg),
+              child: HermesCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      context.l10n.chats_stayed_in_local_spaces(
-                        result.unlinkedSessions,
+                      _smpInt(
+                                () => rust_smp.smpResultTitleCode(
+                                  isComplete: result.isComplete,
+                                ),
+                                () => result.isComplete ? 0 : 1,
+                              ) ==
+                              0
+                          ? context.l10n.migration_complete
+                          : context.l10n.migration_incomplete,
+                      style: tokens.typography.section.copyWith(
+                        color: tokens.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: HermesSpacing.xs),
+                    Text(
+                      context.l10n.chats_migrated_projects_created(
+                        result.createdProjects,
+                        result.linkedSessions,
                       ),
                       style: tokens.typography.body.copyWith(
                         color: tokens.muted,
                       ),
                     ),
-                ],
+                    if (_smpInt(
+                          () => rust_smp.smpUnlinkedCode(
+                            unlinkedSessions: result.unlinkedSessions,
+                          ),
+                          () => result.unlinkedSessions > 0 ? 1 : 0,
+                        ) ==
+                        1)
+                      Text(
+                        context.l10n.chats_stayed_in_local_spaces(
+                          result.unlinkedSessions,
+                        ),
+                        style: tokens.typography.body.copyWith(
+                          color: tokens.muted,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
+          ],
         ],
-        if (_error != null) ...[
+        if (_smpInt(
+              () => rust_smp.smpErrorCardCode(hasError: _error != null),
+              () => _error != null ? 1 : 0,
+            ) ==
+            1) ...[
           const SizedBox(height: HermesSpacing.md),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: HermesSpacing.lg),
@@ -170,27 +261,74 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
             ),
             child: _EntryCard(entry: entry),
           ),
-        if (widget.onMigrate != null && _result?.isComplete != true)
+        if (_smpInt(
+              () => rust_smp.smpMigrateButtonCode(
+                hasMigrate: widget.onMigrate != null,
+                resultCompleteCode: _smpTri(_result?.isComplete),
+              ),
+              () => widget.onMigrate != null && _result?.isComplete != true
+                  ? 1
+                  : 0,
+            ) ==
+            1)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: HermesSpacing.lg),
             child: FilledButton.icon(
-              onPressed: _migrating ? null : _runMigration,
-              icon: _migrating
+              onPressed:
+                  _smpInt(
+                        () => rust_smp.smpMigrateEnabledCode(
+                          migrating: _migrating,
+                        ),
+                        () => _migrating ? 0 : 1,
+                      ) ==
+                      1
+                  ? _runMigration
+                  : null,
+              icon:
+                  _smpInt(
+                        () =>
+                            rust_smp.smpMigrateBusyCode(migrating: _migrating),
+                        () => _migrating ? 1 : 0,
+                      ) ==
+                      1
                   ? const SizedBox.square(
                       dimension: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.swap_horiz_rounded),
               label: Text(
-                _migrating ? context.l10n.migrating : context.l10n.migrate,
+                _smpInt(
+                          () => rust_smp.smpMigrateBusyCode(
+                            migrating: _migrating,
+                          ),
+                          () => _migrating ? 1 : 0,
+                        ) ==
+                        1
+                    ? context.l10n.migrating
+                    : context.l10n.migrate,
               ),
             ),
           ),
-        if (widget.onDismiss != null)
+        if (_smpInt(
+              () => rust_smp.smpDismissButtonCode(
+                hasDismiss: widget.onDismiss != null,
+              ),
+              () => widget.onDismiss != null ? 1 : 0,
+            ) ==
+            1)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: HermesSpacing.lg),
             child: TextButton(
-              onPressed: _migrating ? null : widget.onDismiss,
+              onPressed:
+                  _smpInt(
+                        () => rust_smp.smpDismissEnabledCode(
+                          migrating: _migrating,
+                        ),
+                        () => _migrating ? 0 : 1,
+                      ) ==
+                      1
+                  ? widget.onDismiss
+                  : null,
               child: Text(context.l10n.close),
             ),
           ),
@@ -229,18 +367,40 @@ class _EntryCard extends StatelessWidget {
               ),
               const SizedBox(width: HermesSpacing.sm),
               StatusChip(
-                status: matched == null
+                status:
+                    _smpInt(
+                          () => rust_smp.smpEntryMatchedCode(
+                            matchedNull: matched == null,
+                          ),
+                          () => matched == null ? 0 : 1,
+                        ) ==
+                        0
                     ? HermesStatus.blocked
                     : HermesStatus.completed,
-                label: matched == null ? context.l10n.new_project : context.l10n.matched,
+                label:
+                    _smpInt(
+                          () => rust_smp.smpEntryMatchedCode(
+                            matchedNull: matched == null,
+                          ),
+                          () => matched == null ? 0 : 1,
+                        ) ==
+                        0
+                    ? context.l10n.new_project
+                    : context.l10n.matched,
               ),
             ],
           ),
           const SizedBox(height: HermesSpacing.xs),
           Text(
-            matched == null
+            _smpInt(
+                      () => rust_smp.smpEntryMatchedCode(
+                        matchedNull: matched == null,
+                      ),
+                      () => matched == null ? 0 : 1,
+                    ) ==
+                    0
                 ? context.l10n.no_server_project_matches_this_name(assigned)
-                : context.l10n.matches(assigned, matched.name),
+                : context.l10n.matches(assigned, matched!.name),
             style: tokens.typography.body.copyWith(color: tokens.muted),
           ),
         ],

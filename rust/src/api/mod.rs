@@ -271,3 +271,4 @@ pub mod workspace_profiles_screen;
 pub mod failure_recovery_card;
 pub mod gateway_approval_dialog;
 pub mod gateway_insight_card;
+pub mod space_migration_preview;
