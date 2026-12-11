@@ -6,6 +6,26 @@ import '../utils/new_chat_options.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 
+import '../../src/rust/api/share_text_review_sheet.dart' as rust_strs;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _strsInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteStrs();
+    return f();
+  }
+}
+
+bool _strsInit = false;
+void _noteStrs() {
+  if (!_strsInit) {
+    _strsInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 enum ShareFavoriteAction {
   useAsIs(Icons.edit_note_rounded),
   summarize(Icons.summarize_rounded),
@@ -36,7 +56,14 @@ String buildSharedPrompt(
   required AppLocalizations l10n,
 }) {
   final text = source.trim();
-  if (text.isEmpty && hasAttachments) {
+  if (_strsInt(
+        () => rust_strs.strsPromptBranchCode(
+          textTrimmedEmpty: text.isEmpty,
+          hasAttachments: hasAttachments,
+        ),
+        () => text.isEmpty && hasAttachments ? 1 : 0,
+      ) ==
+      1) {
     return switch (action) {
       ShareFavoriteAction.useAsIs => l10n.review_the_attached_content,
       ShareFavoriteAction.summarize => l10n.summarize_the_attached_content,
@@ -99,6 +126,12 @@ class _ShareTextReviewSheetState extends State<ShareTextReviewSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final projectCode = _strsInt(
+      () => rust_strs.strsProjectCode(
+        projectChatEnabled: widget.projectChatEnabled,
+      ),
+      () => widget.projectChatEnabled ? 1 : 0,
+    );
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -120,14 +153,28 @@ class _ShareTextReviewSheetState extends State<ShareTextReviewSheet> {
                     ),
                     const SizedBox(height: HermesSpacing.sm),
                     Text(
-                      widget.sharedText.trim().isEmpty
+                      _strsInt(
+                                () => rust_strs.strsPreviewCode(
+                                  textTrimmedEmpty: widget.sharedText
+                                      .trim()
+                                      .isEmpty,
+                                ),
+                                () => widget.sharedText.trim().isEmpty ? 1 : 0,
+                              ) ==
+                              1
                           ? context.l10n.no_text_shared
                           : widget.sharedText,
                       maxLines: 4,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
-                    if (widget.sharedFiles.isNotEmpty) ...[
+                    if (_strsInt(
+                          () => rust_strs.strsAttachmentsSectionCode(
+                            fileCount: widget.sharedFiles.length,
+                          ),
+                          () => widget.sharedFiles.isNotEmpty ? 1 : 0,
+                        ) ==
+                        1) ...[
                       const SizedBox(height: HermesSpacing.md),
                       Text(
                         context.l10n.attachment_count(
@@ -141,7 +188,13 @@ class _ShareTextReviewSheetState extends State<ShareTextReviewSheet> {
                           contentPadding: EdgeInsets.zero,
                           dense: true,
                           leading: Icon(
-                            file.isImage
+                            _strsInt(
+                                      () => rust_strs.strsFileIconCode(
+                                        isImage: file.isImage,
+                                      ),
+                                      () => file.isImage ? 1 : 0,
+                                    ) ==
+                                    1
                                 ? Icons.image_outlined
                                 : Icons.insert_drive_file_outlined,
                           ),
@@ -167,7 +220,14 @@ class _ShareTextReviewSheetState extends State<ShareTextReviewSheet> {
                           ChoiceChip(
                             avatar: Icon(action.icon, size: 18),
                             label: Text(action.label(context.l10n)),
-                            selected: _action == action,
+                            selected:
+                                _strsInt(
+                                  () => rust_strs.strsChipSelectedCode(
+                                    isSelectedAction: _action == action,
+                                  ),
+                                  () => _action == action ? 1 : 0,
+                                ) ==
+                                1,
                             onSelected: (_) => setState(() => _action = action),
                           ),
                       ],
@@ -180,7 +240,15 @@ class _ShareTextReviewSheetState extends State<ShareTextReviewSheet> {
                     RadioGroup<NewChatMode>(
                       groupValue: _mode,
                       onChanged: (mode) {
-                        if (mode != null) setState(() => _mode = mode);
+                        if (_strsInt(
+                              () => rust_strs.strsModeChangeCode(
+                                modeIsNull: mode == null,
+                              ),
+                              () => mode == null ? 0 : 1,
+                            ) ==
+                            1) {
+                          setState(() => _mode = mode!);
+                        }
                       },
                       child: Column(
                         children: [
@@ -193,14 +261,14 @@ class _ShareTextReviewSheetState extends State<ShareTextReviewSheet> {
                             contentPadding: EdgeInsets.zero,
                             title: Text(context.l10n.project_chat),
                             subtitle: Text(
-                              widget.projectChatEnabled
+                              projectCode == 1
                                   ? context.l10n.choose_an_active_project_next
                                   : context
                                         .l10n
                                         .no_active_projects_on_this_gateway,
                             ),
                             value: NewChatMode.projectChat,
-                            enabled: widget.projectChatEnabled,
+                            enabled: projectCode == 1,
                           ),
                         ],
                       ),

@@ -251,6 +251,7 @@ import 'api/settings_page.dart';
 import 'api/settings_screen.dart';
 import 'api/setup_beat.dart';
 import 'api/shadow_rewind.dart';
+import 'api/share_text_review_sheet.dart';
 import 'api/shortcuts.dart';
 import 'api/slash.dart';
 import 'api/slash_catalog.dart';

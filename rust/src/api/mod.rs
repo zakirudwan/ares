@@ -227,6 +227,7 @@ pub mod settings_page;
 pub mod settings_screen;
 pub mod setup_beat;
 pub mod shadow_rewind;
+pub mod share_text_review_sheet;
 pub mod shortcuts;
 pub mod slash;
 pub mod slash_catalog;
