@@ -179,6 +179,7 @@ pub mod notification_tailnet;
 pub mod notify;
 pub mod oauth_cue;
 pub mod oauth_url;
+pub mod orphan_draft_recovery;
 pub mod overview;
 pub mod parallel_chat_pane;
 pub mod parallel_workspace;

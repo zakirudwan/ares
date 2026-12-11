@@ -204,6 +204,7 @@ import 'api/notification_tailnet.dart';
 import 'api/notify.dart';
 import 'api/oauth_cue.dart';
 import 'api/oauth_url.dart';
+import 'api/orphan_draft_recovery.dart';
 import 'api/overview.dart';
 import 'api/parallel_chat_pane.dart';
 import 'api/parallel_workspace.dart';
