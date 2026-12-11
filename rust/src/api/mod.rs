@@ -17,6 +17,7 @@ pub mod audio_refs;
 pub mod audio_voice;
 pub mod auto_delegated;
 pub mod background_report;
+pub mod background_report_card;
 pub mod background_work_settings;
 pub mod backup_crypto;
 pub mod barge_desktop_background;

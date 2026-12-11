@@ -1,7 +1,30 @@
 import 'package:flutter/material.dart';
 
+import '../../src/rust/api/background_report_card.dart' as rust_brc;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../models/background_report.dart';
+
+bool _rustBrcInitStarted = false;
+
+void _noteRustBrcFailure() {
+  if (!_rustBrcInitStarted) {
+    _rustBrcInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+/// Rust decision code, or the identical Dart fallback when the native
+/// library is unavailable or Rust declines with a negative code.
+int _brcCode(int Function() call, int Function() fallback) {
+  try {
+    final code = call();
+    return code < 0 ? fallback() : code;
+  } catch (_) {
+    _noteRustBrcFailure();
+    return fallback();
+  }
+}
 
 /// A read-only report, separate from both human bubbles and live task viewers.
 class BackgroundReportCard extends StatefulWidget {
@@ -34,13 +57,35 @@ class _BackgroundReportCardState extends State<BackgroundReportCard> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final report = widget.report;
+    // Only flags cross to Rust; summary presence is null-vs-non-null
+    // (an empty summary still renders its row). A mask outside 0-7
+    // declines per-bit to the original flags.
+    final layoutMask = _brcCode(
+      () => rust_brc
+          .brcLayoutMask(
+            hasIssues: report.hasIssues,
+            summaryPresent: report.summary != null,
+            expanded: _expanded,
+          )
+          .toInt(),
+      () =>
+          (report.hasIssues ? 1 : 0) |
+          (report.summary != null ? 2 : 0) |
+          (_expanded ? 4 : 0),
+    );
+    final maskKnown = layoutMask >= 0 && layoutMask <= 7;
+    final hasIssues = maskKnown ? layoutMask & 1 != 0 : report.hasIssues;
+    final summaryPresent = maskKnown
+        ? layoutMask & 2 != 0
+        : report.summary != null;
+    final expanded = maskKnown ? layoutMask & 4 != 0 : _expanded;
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       color: colors.surfaceContainerHighest,
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         controller: _controller,
-        initiallyExpanded: _expanded,
+        initiallyExpanded: expanded,
         textColor: colors.onSurface,
         collapsedTextColor: colors.onSurface,
         iconColor: colors.onSurfaceVariant,
@@ -50,24 +95,44 @@ class _BackgroundReportCardState extends State<BackgroundReportCard> {
           widget.onExpansionChanged(expanded);
         },
         leading: Icon(
-          report.hasIssues
-              ? Icons.warning_amber_outlined
-              : Icons.article_outlined,
-          color: report.hasIssues ? colors.error : colors.onSurfaceVariant,
+          hasIssues ? Icons.warning_amber_outlined : Icons.article_outlined,
+          color: hasIssues ? colors.error : colors.onSurfaceVariant,
         ),
         title: Text(
-          report.kind == BackgroundReportKind.task
-              ? context.l10n.background_task_report
-              : context.l10n.background_process_report,
+          // Only the code crosses to Rust, pinned to the kind order
+          // task/process = 0/1; l10n stays Dart and only the selected
+          // getter is evaluated.
+          switch (_brcCode(
+            () => rust_brc
+                .brcTitleCode(
+                  kindCode: switch (report.kind) {
+                    BackgroundReportKind.task => 0,
+                    BackgroundReportKind.process => 1,
+                  },
+                )
+                .toInt(),
+            () => switch (report.kind) {
+              BackgroundReportKind.task => 0,
+              BackgroundReportKind.process => 1,
+            },
+          )) {
+            0 => context.l10n.background_task_report,
+            1 => context.l10n.background_process_report,
+            _ =>
+              report.kind == BackgroundReportKind.task
+                  ? context.l10n.background_task_report
+                  : context.l10n.background_process_report,
+          },
         ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (report.summary case final summary?)
-              Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis),
-            if (report.hasIssues) Text(context.l10n.background_report_issues),
+            if (summaryPresent)
+              if (report.summary case final summary?)
+                Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis),
+            if (hasIssues) Text(context.l10n.background_report_issues),
             Text(
-              _expanded
+              expanded
                   ? context.l10n.background_report_collapse
                   : context.l10n.background_report_expand,
               style: Theme.of(
@@ -78,7 +143,7 @@ class _BackgroundReportCardState extends State<BackgroundReportCard> {
         ),
         // Do not construct or lay out the potentially huge body while closed.
         children: [
-          if (_expanded) ...[
+          if (expanded) ...[
             const Divider(height: 1),
             SelectionArea(
               child: Padding(
