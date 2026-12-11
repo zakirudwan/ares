@@ -10,6 +10,26 @@ import '../data/nextgen_gateway.dart';
 import 'chat_view.dart';
 import 'sessions_sidebar.dart';
 
+import '../../src/rust/api/parallel_chat_pane.dart' as rust_ngpcp;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _ngpcpInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteNgpcp();
+    return f();
+  }
+}
+
+bool _ngpcpInit = false;
+void _noteNgpcp() {
+  if (!_ngpcpInit) {
+    _ngpcpInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// A stored chat on the workspace gateway. A new owner or stored ID gets a
 /// fresh controller even when a layout reuses this pane's position.
 ///
@@ -54,7 +74,14 @@ class _NgPaneState extends State<NgParallelChatPane>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _chat.resync();
+    final resumed = state == AppLifecycleState.resumed;
+    if (_ngpcpInt(
+          () => rust_ngpcp.ngpcpLifecycleResyncCode(isResumed: resumed),
+          () => resumed ? 1 : 0,
+        ) ==
+        1) {
+      _chat.resync();
+    }
   }
 
   @override
@@ -73,41 +100,80 @@ class _NgPaneState extends State<NgParallelChatPane>
       limit: 100,
       excludeSources: kChatListingExcludedSources,
     );
-    final rows = [
-      for (final row in page.sessions)
-        if (!row.archived &&
-            !row.isLocalDraft &&
-            !isCronSession(row) &&
-            !isInternalListingSession(row, showSubagents: showSubagents))
-          row,
-    ];
+    final rows = <Session>[];
+    for (final row in page.sessions) {
+      if (_rowEligible(row, showSubagents)) rows.add(row);
+    }
     _listed = rows;
     return rows;
   }
 
-  Session _rowFor(String id, String title) =>
-      _listed.where((row) => row.id == id).firstOrNull ??
-      Session(
-        id: id,
-        title: title,
-        model: '',
-        source: '',
-        messageCount: 0,
-        isActive: false,
-        preview: '',
-        startedAt: 0,
-      );
+  // Guards keep the original short-circuit: archived/draft rows never reach
+  // isCronSession, cron rows never reach isInternalListingSession.
+  bool _rowEligible(Session row, bool? showSubagents) {
+    if (row.archived || row.isLocalDraft) return false;
+    final cron = isCronSession(row);
+    if (cron) return false;
+    final internal = isInternalListingSession(
+      row,
+      showSubagents: showSubagents,
+    );
+    return _ngpcpInt(
+          () => rust_ngpcp.ngpcpRowEligibleCode(
+            archived: row.archived,
+            isLocalDraft: row.isLocalDraft,
+            isCron: cron,
+            isInternal: internal,
+          ),
+          () => internal ? 0 : 1,
+        ) ==
+        1;
+  }
+
+  Session _rowFor(String id, String title) {
+    final match = _listed.where((row) => row.id == id).firstOrNull;
+    if (_ngpcpInt(
+          () =>
+              rust_ngpcp.ngpcpRowSourceCode(hasListedMatch: match != null),
+          () => match != null ? 0 : 1,
+        ) ==
+        0) {
+      return match!;
+    }
+    return Session(
+      id: id,
+      title: title,
+      model: '',
+      source: '',
+      messageCount: 0,
+      isActive: false,
+      preview: '',
+      startedAt: 0,
+    );
+  }
 
   Future<void> _resume(String id, String title) async {
     final picked = _rowFor(id, title);
     final open =
         widget.onOpenSession ?? ParallelWorkspace.openSessionOf(context);
-    if (open != null) {
-      await open(picked);
+    final route = _ngpcpInt(
+      () => rust_ngpcp.ngpcpResumeRouteCode(
+        hasOpen: open != null,
+        mounted: mounted,
+        sameSession: picked.id == _session.id,
+      ),
+      () => open != null
+          ? 0
+          : (!mounted || picked.id == _session.id)
+          ? 1
+          : 2,
+    );
+    if (route == 0) {
+      await open!(picked);
       return;
     }
     // Nowhere else to open it: this pane shows the pick.
-    if (!mounted || picked.id == _session.id) return;
+    if (route == 1) return;
     final previous = _chat;
     setState(() {
       _session = picked;
