@@ -1,53 +1,7 @@
-//! Provider OAuth flow-store and completion-cue decisions. Dart keeps
-//! SharedPreferences, JSON maps, audio output, objects and the original
-//! implementations as fallback. No provider token ever enters Rust.
-
-fn encode_component(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!'
-            | b'~' | b'*' | b'\'' | b'(' | b')' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
-fn is_ascii_ws(b: u8) -> bool {
-    matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
-}
-
-/// ProviderOAuthFlowStore.keyFor: prefix + encodeComponent(id) +
-/// `::profile:` + encodeComponent(normalized profile or `__default__`).
-/// A profile whose edge Dart's Unicode trim might remove declines as
-/// empty so the Dart original decides.
-#[flutter_rust_bridge::frb(sync)]
-pub fn oauth_flow_key(connection_id: String, profile: Option<String>) -> String {
-    let normalized = match profile.as_deref() {
-        None => "__default__".to_string(),
-        Some(raw) => {
-            let trimmed = raw.trim_matches(|c: char| c.is_ascii() && is_ascii_ws(c as u8));
-            if trimmed.is_empty() {
-                if raw.chars().any(|c| !c.is_ascii()) {
-                    return String::new();
-                }
-                "__default__".to_string()
-            } else if trimmed.chars().next().is_some_and(|c| !c.is_ascii())
-                || trimmed.chars().next_back().is_some_and(|c| !c.is_ascii())
-            {
-                return String::new();
-            } else {
-                trimmed.to_string()
-            }
-        }
-    };
-    format!(
-        "ares.provider_oauth_pending.{}::profile:{}",
-        encode_component(&connection_id),
-        encode_component(&normalized)
-    )
-}
+//! Provider OAuth flow-store and completion-cue decisions, flag/code
+//! only. Dart keeps SharedPreferences, JSON maps, audio output, the
+//! flow key (connection id + profile), objects and the original
+//! implementations as fallback. No token, id or profile enters Rust.
 
 /// Stored-flow expiry: 1 still alive (expires strictly after now),
 /// 0 expired, -1 decline non-finite or beyond exact f64 integers.
@@ -135,17 +89,6 @@ mod tests {
 
     #[test]
     fn oauth_flow_decisions() {
-        assert_eq!(
-            oauth_flow_key("a b".into(), None),
-            "ares.provider_oauth_pending.a%20b::profile:__default__"
-        );
-        assert_eq!(
-            oauth_flow_key("id".into(), Some("  work  ".into())),
-            "ares.provider_oauth_pending.id::profile:work"
-        );
-        assert_eq!(oauth_flow_key("id".into(), Some("   ".into())),
-            "ares.provider_oauth_pending.id::profile:__default__");
-        assert_eq!(oauth_flow_key("id".into(), Some("\u{00a0}x".into())), "");
         assert_eq!(oauth_flow_expiry_code(2000.0, 1000.0), 1);
         assert_eq!(oauth_flow_expiry_code(1000.0, 1000.0), 0);
         assert_eq!(oauth_flow_expiry_code(f64::NAN, 0.0), -1);

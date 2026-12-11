@@ -6,29 +6,39 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `valid_token`
+/// 1 usable token id, 0 not, -1 decline impossible counts. Dart
+/// computes the UTF-16 length and the character-class check
+/// (`^[a-zA-Z0-9_-]*$`); Rust owns the 1..=max bound (128 provider
+/// id, 256 session id).
+int oauthTokenCode({
+  required int len,
+  required bool allValid,
+  required int max,
+}) => RustLib.instance.api.crateApiOauthUrlOauthTokenCode(
+  len: len,
+  allValid: allValid,
+  max: max,
+);
 
-/// Provider id shape, same character class and bound as Dart.
-bool oauthValidId({required String value}) =>
-    RustLib.instance.api.crateApiOauthUrlOauthValidId(value: value);
+/// 1 usable CLI command, 0 not, -1 decline impossible counts. Dart
+/// computes the UTF-16 length and the control-character check.
+int oauthCliCommandCode({required int len, required bool hasControl}) => RustLib
+    .instance
+    .api
+    .crateApiOauthUrlOauthCliCommandCode(len: len, hasControl: hasControl);
 
-/// Session id shape, same character class and bound as Dart.
-bool oauthValidSessionId({required String value}) =>
-    RustLib.instance.api.crateApiOauthUrlOauthValidSessionId(value: value);
-
-/// 1 usable CLI command, 0 not, -1 decline non-ASCII length semantics.
-int oauthCliCommandCode({required String value}) =>
-    RustLib.instance.api.crateApiOauthUrlOauthCliCommandCode(value: value);
-
-/// 1 accept URL, 0 reject, -1 decline non-ASCII scheme or host.
-/// Dart parses the Uri and reports its parts; no normalization here.
+/// 1 accept URL, 0 reject, -1 decline unknown scheme code. Dart
+/// parses the Uri and reports flags only: scheme_code 0 other,
+/// 1 http, 2 https; loopback/host_empty from the parsed host.
+/// value_len 0 means the caller variant has no length limit.
 int oauthUrlCode({
   required bool allowHttpLoopback,
   required int valueLen,
   required bool hasBadChars,
   required bool parsed,
-  required String scheme,
-  required String host,
+  required int schemeCode,
+  required bool loopback,
+  required bool hostEmpty,
   required bool hasAuthority,
   required bool userInfoEmpty,
   required bool hasFragment,
@@ -39,28 +49,12 @@ int oauthUrlCode({
   valueLen: valueLen,
   hasBadChars: hasBadChars,
   parsed: parsed,
-  scheme: scheme,
-  host: host,
+  schemeCode: schemeCode,
+  loopback: loopback,
+  hostEmpty: hostEmpty,
   hasAuthority: hasAuthority,
   userInfoEmpty: userInfoEmpty,
   hasFragment: hasFragment,
   hasPort: hasPort,
   port: port,
-);
-
-/// Lifetime and poll milliseconds, empty when either value is unusable.
-/// Lifetime clamps to the host fifteen-minute TTL like Dart.
-Int64List oauthSessionMs({required double expires, required double interval}) =>
-    RustLib.instance.api.crateApiOauthUrlOauthSessionMs(
-      expires: expires,
-      interval: interval,
-    );
-
-/// 1 usable account email shape, 0 not, -1 decline non-ASCII.
-int oauthAccountEmailCode({
-  required String providerId,
-  required String value,
-}) => RustLib.instance.api.crateApiOauthUrlOauthAccountEmailCode(
-  providerId: providerId,
-  value: value,
 );

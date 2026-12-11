@@ -6,17 +6,6 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `encode_component`, `is_ascii_ws`
-
-/// ProviderOAuthFlowStore.keyFor: prefix + encodeComponent(id) +
-/// `::profile:` + encodeComponent(normalized profile or `__default__`).
-/// A profile whose edge Dart's Unicode trim might remove declines as
-/// empty so the Dart original decides.
-String oauthFlowKey({required String connectionId, String? profile}) => RustLib
-    .instance
-    .api
-    .crateApiOauthCueOauthFlowKey(connectionId: connectionId, profile: profile);
-
 /// Stored-flow expiry: 1 still alive (expires strictly after now),
 /// 0 expired, -1 decline non-finite or beyond exact f64 integers.
 int oauthFlowExpiryCode({required double expiresMs, required double nowMs}) =>

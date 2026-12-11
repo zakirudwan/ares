@@ -35,7 +35,12 @@ class OAuthProvider {
 
   static bool validId(String value) {
     try {
-      return rust_oauth.oauthValidId(value: value);
+      final code = rust_oauth.oauthTokenCode(
+        len: value.length,
+        allValid: RegExp(r'^[a-zA-Z0-9_-]*$').hasMatch(value),
+        max: 128,
+      );
+      if (code >= 0) return code == 1;
     } catch (_) {
       _noteRustOauthFailure();
     }
@@ -74,7 +79,10 @@ class OAuthProvider {
 
 bool _oauthCliCommandOk(String value) {
   try {
-    final code = rust_oauth.oauthCliCommandCode(value: value);
+    final code = rust_oauth.oauthCliCommandCode(
+      len: value.length,
+      hasControl: value.contains(RegExp(r'[\x00-\x1f\x7f]')),
+    );
     if (code >= 0) return code == 1;
   } catch (_) {
     _noteRustOauthFailure();
@@ -93,8 +101,17 @@ Uri? safeProviderOAuthUrl(String value) {
       valueLen: 0,
       hasBadChars: value.contains(RegExp(r'[\s\x00-\x1f\x7f\\]')),
       parsed: uri != null,
-      scheme: uri?.scheme ?? '',
-      host: uri?.host ?? '',
+      schemeCode: switch (uri?.scheme) {
+        'http' => 1,
+        'https' => 2,
+        _ => 0,
+      },
+      loopback: const {
+        'localhost',
+        '127.0.0.1',
+        '::1',
+      }.contains(uri?.host.toLowerCase()),
+      hostEmpty: uri?.host.isEmpty ?? true,
       hasAuthority: uri?.hasAuthority ?? false,
       userInfoEmpty: uri?.userInfo.isEmpty ?? false,
       hasFragment: uri?.hasFragment ?? false,
@@ -173,7 +190,12 @@ class OAuthDeviceSession {
 
   static bool validSessionId(String id) {
     try {
-      return rust_oauth.oauthValidSessionId(value: id);
+      final code = rust_oauth.oauthTokenCode(
+        len: id.length,
+        allValid: RegExp(r'^[a-zA-Z0-9_-]*$').hasMatch(id),
+        max: 256,
+      );
+      if (code >= 0) return code == 1;
     } catch (_) {
       _noteRustOauthFailure();
     }

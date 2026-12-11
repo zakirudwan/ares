@@ -1,45 +1,33 @@
-//! Provider OAuth id, URL and session-duration plans.
-//!
-//! Uri parsing, payload maps and Dart originals stay in Dart.
+//! Provider OAuth id, CLI-command and URL decisions, flag/code/count
+//! only. Ids, commands, scheme/host text, Uri parsing and the Dart
+//! originals stay in Dart; no id, host or email ever enters Rust.
 
-fn valid_token(value: &str, max: usize) -> bool {
-    !value.is_empty()
-        && value.len() <= max
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
-/// Provider id shape, same character class and bound as Dart.
+/// 1 usable token id, 0 not, -1 decline impossible counts. Dart
+/// computes the UTF-16 length and the character-class check
+/// (`^[a-zA-Z0-9_-]*$`); Rust owns the 1..=max bound (128 provider
+/// id, 256 session id).
 #[flutter_rust_bridge::frb(sync)]
-pub fn oauth_valid_id(value: String) -> bool {
-    valid_token(&value, 128)
-}
-
-/// Session id shape, same character class and bound as Dart.
-#[flutter_rust_bridge::frb(sync)]
-pub fn oauth_valid_session_id(value: String) -> bool {
-    valid_token(&value, 256)
-}
-
-/// 1 usable CLI command, 0 not, -1 decline non-ASCII length semantics.
-#[flutter_rust_bridge::frb(sync)]
-pub fn oauth_cli_command_code(value: String) -> i32 {
-    if !value.is_ascii() {
+pub fn oauth_token_code(len: i32, all_valid: bool, max: i32) -> i32 {
+    if len < 0 || max <= 0 {
         return -1;
     }
-    if value.is_empty()
-        || value.len() > 512
-        || value.bytes().any(|b| b < 32 || b == 127)
-    {
-        0
-    } else {
-        1
-    }
+    i32::from(all_valid && (1..=max).contains(&len))
 }
 
-/// 1 accept URL, 0 reject, -1 decline non-ASCII scheme or host.
-/// Dart parses the Uri and reports its parts; no normalization here.
+/// 1 usable CLI command, 0 not, -1 decline impossible counts. Dart
+/// computes the UTF-16 length and the control-character check.
+#[flutter_rust_bridge::frb(sync)]
+pub fn oauth_cli_command_code(len: i32, has_control: bool) -> i32 {
+    if len < 0 {
+        return -1;
+    }
+    i32::from((1..=512).contains(&len) && !has_control)
+}
+
+/// 1 accept URL, 0 reject, -1 decline unknown scheme code. Dart
+/// parses the Uri and reports flags only: scheme_code 0 other,
+/// 1 http, 2 https; loopback/host_empty from the parsed host.
+/// value_len 0 means the caller variant has no length limit.
 #[flutter_rust_bridge::frb(sync)]
 #[allow(clippy::too_many_arguments)]
 pub fn oauth_url_code(
@@ -47,66 +35,31 @@ pub fn oauth_url_code(
     value_len: i32,
     has_bad_chars: bool,
     parsed: bool,
-    scheme: String,
-    host: String,
+    scheme_code: i32,
+    loopback: bool,
+    host_empty: bool,
     has_authority: bool,
     user_info_empty: bool,
     has_fragment: bool,
     has_port: bool,
     port: i32,
 ) -> i32 {
-    if !scheme.is_ascii() || !host.is_ascii() {
+    if !(0..=2).contains(&scheme_code) || value_len < 0 {
         return -1;
     }
     if value_len > 16384 || has_bad_chars || !parsed {
         return 0;
     }
-    if !has_authority || host.is_empty() || !user_info_empty || has_fragment {
+    if !has_authority || host_empty || !user_info_empty || has_fragment {
         return 0;
     }
-    let loopback = matches!(
-        host.to_ascii_lowercase().as_str(),
-        "localhost" | "127.0.0.1" | "::1"
-    );
-    if scheme == "http" {
-        return if allow_http_loopback && loopback { 1 } else { 0 };
+    if scheme_code == 1 {
+        return i32::from(allow_http_loopback && loopback);
     }
-    if scheme != "https" || (has_port && port != 443 && !loopback) {
+    if scheme_code != 2 || (has_port && port != 443 && !loopback) {
         return 0;
     }
     1
-}
-
-/// Lifetime and poll milliseconds, empty when either value is unusable.
-/// Lifetime clamps to the host fifteen-minute TTL like Dart.
-#[flutter_rust_bridge::frb(sync)]
-pub fn oauth_session_ms(expires: f64, interval: f64) -> Vec<i64> {
-    if !expires.is_finite() || expires <= 0.0 || !interval.is_finite() || interval <= 0.0 {
-        return Vec::new();
-    }
-    vec![
-        (expires.clamp(0.0, 900.0) * 1000.0).ceil() as i64,
-        (interval * 1000.0).ceil() as i64,
-    ]
-}
-
-/// 1 usable account email shape, 0 not, -1 decline non-ASCII.
-#[flutter_rust_bridge::frb(sync)]
-pub fn oauth_account_email_code(provider_id: String, value: String) -> i32 {
-    if !value.is_ascii() {
-        return -1;
-    }
-    if provider_id != "nous"
-        || value.is_empty()
-        || value.len() > 320
-        || value.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r'))
-            != value
-        || value.bytes().any(|b| b < 32 || b == 127)
-    {
-        0
-    } else {
-        1
-    }
 }
 
 #[cfg(test)]
@@ -115,34 +68,50 @@ mod tests {
 
     #[test]
     fn oauth_matches_dart() {
-        assert!(oauth_valid_id("nous-1_x".into()));
-        assert!(!oauth_valid_id("".into()));
-        assert!(!oauth_valid_id("a b".into()));
-        assert!(oauth_valid_session_id("s".repeat(256)));
-        assert!(!oauth_valid_session_id("s".repeat(257)));
-        assert_eq!(oauth_cli_command_code("hermes login".into()), 1);
-        assert_eq!(oauth_cli_command_code("bad\ncmd".into()), 0);
-        assert_eq!(oauth_cli_command_code("café".into()), -1);
-        let url = |allow: bool, scheme: &str, host: &str, port: i32| {
+        assert_eq!(oauth_token_code(8, true, 128), 1);
+        assert_eq!(oauth_token_code(0, true, 128), 0);
+        assert_eq!(oauth_token_code(3, false, 128), 0);
+        assert_eq!(oauth_token_code(128, true, 128), 1);
+        assert_eq!(oauth_token_code(129, true, 128), 0);
+        assert_eq!(oauth_token_code(256, true, 256), 1);
+        assert_eq!(oauth_token_code(257, true, 256), 0);
+        assert_eq!(oauth_token_code(-1, true, 128), -1);
+        assert_eq!(oauth_token_code(1, true, 0), -1);
+        assert_eq!(oauth_cli_command_code(12, false), 1);
+        assert_eq!(oauth_cli_command_code(7, true), 0);
+        assert_eq!(oauth_cli_command_code(0, false), 0);
+        assert_eq!(oauth_cli_command_code(512, false), 1);
+        assert_eq!(oauth_cli_command_code(513, false), 0);
+        assert_eq!(oauth_cli_command_code(-1, false), -1);
+        // scheme: 0 other, 1 http, 2 https.
+        let url = |allow: bool, scheme: i32, loopback: bool, port: i32| {
             oauth_url_code(
-                allow, 20, false, true, scheme.into(), host.into(),
-                true, true, false, port > 0, port,
+                allow, 20, false, true, scheme, loopback, false, true,
+                true, false, port > 0, port,
             )
         };
-        assert_eq!(url(false, "https", "example.com", 0), 1);
-        assert_eq!(url(false, "https", "example.com", 8443), 0);
-        assert_eq!(url(false, "https", "localhost", 8443), 1);
-        assert_eq!(url(true, "http", "127.0.0.1", 8080), 1);
-        assert_eq!(url(false, "http", "127.0.0.1", 8080), 0);
-        assert_eq!(url(true, "http", "example.com", 0), 0);
-        assert_eq!(oauth_session_ms(1200.0, 2.5), vec![900_000, 2500]);
-        assert_eq!(oauth_session_ms(0.0, 1.0), Vec::<i64>::new());
+        assert_eq!(url(false, 2, false, 0), 1);
+        assert_eq!(url(false, 2, false, 8443), 0);
+        assert_eq!(url(false, 2, true, 8443), 1);
+        assert_eq!(url(false, 2, false, 443), 1);
+        assert_eq!(url(true, 1, true, 8080), 1);
+        assert_eq!(url(false, 1, true, 8080), 0);
+        assert_eq!(url(true, 1, false, 0), 0);
+        assert_eq!(url(true, 0, true, 0), 0);
+        assert_eq!(url(true, 3, true, 0), -1);
+        // No-length-limit variant passes value_len 0.
         assert_eq!(
-            oauth_account_email_code("nous".into(), "a@b.c".into()),
+            oauth_url_code(
+                false, 0, false, true, 2, false, false, true, true,
+                false, false, 0,
+            ),
             1
         );
         assert_eq!(
-            oauth_account_email_code("other".into(), "a@b.c".into()),
+            oauth_url_code(
+                true, 16385, false, true, 2, false, false, true, true,
+                false, false, 0,
+            ),
             0
         );
     }

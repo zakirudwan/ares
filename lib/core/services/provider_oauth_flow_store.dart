@@ -45,15 +45,7 @@ class ProviderOAuthFlowStore {
   final SharedPreferences preferences;
 
   String keyFor(SavedConnection connection) {
-    try {
-      final key = rust_oauth_cue.oauthFlowKey(
-        connectionId: connection.id,
-        profile: connection.gatewayProfile,
-      );
-      if (key.isNotEmpty) return key;
-    } catch (_) {
-      _rustOauthCueFallbackInit();
-    }
+    // Connection id + profile never enter Rust; the key is Dart-only.
     final profile =
         normalizeServerProfile(connection.gatewayProfile) ?? _defaultProfile;
     return '$keyPrefix${Uri.encodeComponent(connection.id)}::profile:'
