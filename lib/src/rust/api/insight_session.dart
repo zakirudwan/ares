@@ -6,56 +6,6 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `ascii`, `trim_ascii`, `truncate`
-
-/// Reasoning event: 0 append, 1 replace, -1 unknown.
-int reasoningEventCode({required String event}) =>
-    RustLib.instance.api.crateApiInsightSessionReasoningEventCode(event: event);
-
-/// Safe text: ["1", text], ["0"] null/empty, ["-1"] decline.
-/// `trim` mirrors safeLine; without it only emptiness is trimmed.
-List<String> insightSafeTextPlan({
-  required bool hasValue,
-  required String value,
-  required int maxLength,
-  required bool trim,
-}) => RustLib.instance.api.crateApiInsightSessionInsightSafeTextPlan(
-  hasValue: hasValue,
-  value: value,
-  maxLength: maxLength,
-  trim: trim,
-);
-
-/// Apply reasoning update; ["-1"] declines non-ASCII.
-List<String> reasoningApplyPlan({
-  required int mode,
-  required String current,
-  required String text,
-}) => RustLib.instance.api.crateApiInsightSessionReasoningApplyPlan(
-  mode: mode,
-  current: current,
-  text: text,
-);
-
-/// Interim seal: ["1", sealed, startsNew 0/1], ["-1"] decline.
-List<String> interimTransitionPlan({
-  required String current,
-  required String interim,
-  required bool alreadyStreamed,
-}) => RustLib.instance.api.crateApiInsightSessionInterimTransitionPlan(
-  current: current,
-  interim: interim,
-  alreadyStreamed: alreadyStreamed,
-);
-
-/// Notice event: 0 background, 1 review, -1 unknown.
-int noticeEventCode({required String event}) =>
-    RustLib.instance.api.crateApiInsightSessionNoticeEventCode(event: event);
-
-/// Notification level index (info/success/warning/error).
-int notificationLevelCode({required String level}) => RustLib.instance.api
-    .crateApiInsightSessionNotificationLevelCode(level: level);
-
 /// TTL ms: [1, ms], [0] none, [-1] decline inexact.
 Int32List notificationTtlPlan({required bool isNum, required double value}) =>
     RustLib.instance.api.crateApiInsightSessionNotificationTtlPlan(
@@ -64,82 +14,107 @@ Int32List notificationTtlPlan({required bool isNum, required double value}) =>
     );
 
 /// Subagent flags bitmask: 1 complete, 2 failed, 4 interrupted,
-/// 8 succeeded. Phase index 4 is completed.
+/// 8 succeeded. Phase index 4 is completed (Dart enum order
+/// requested/running/thinking/tool/completed). Dart passes status
+/// category flags (failed = failed|error, interrupted =
+/// interrupted|cancelled, completed); succeeded needs the completed
+/// phase with no status or a completed status. -1 decline: phase
+/// outside 0..=4, status flags without a status, or two status
+/// categories at once (one status string cannot be both).
 int subagentFlagsCode({
   required int phase,
   required bool hasStatus,
-  required String status,
+  required bool statusFailed,
+  required bool statusInterrupted,
+  required bool statusCompleted,
 }) => RustLib.instance.api.crateApiInsightSessionSubagentFlagsCode(
   phase: phase,
   hasStatus: hasStatus,
-  status: status,
+  statusFailed: statusFailed,
+  statusInterrupted: statusInterrupted,
+  statusCompleted: statusCompleted,
 );
 
-/// Opaque id: 1 valid, 0 invalid, -1 decline non-ASCII.
-int opaqueIdCode({required bool isString, required String value}) => RustLib
-    .instance
-    .api
-    .crateApiInsightSessionOpaqueIdCode(isString: isString, value: value);
-
-/// Task match by runtime id or durable aliases; empty = absent.
-int subagentMatchesCode({
-  required String aId,
-  required String bId,
-  required String aChild,
-  required String aLatest,
-  required String bChild,
-  required String bLatest,
-}) => RustLib.instance.api.crateApiInsightSessionSubagentMatchesCode(
-  aId: aId,
-  bId: bId,
-  aChild: aChild,
-  aLatest: aLatest,
-  bChild: bChild,
-  bLatest: bLatest,
+/// Opaque id: 1 valid, 0 invalid, -1 decline. Dart passes text
+/// predicates: empty, trim_differs (trim() != value), dot_or_dotdot,
+/// has_control ([\x00-\x1f\x7f] regex) and length in UTF-16 code
+/// units (Dart length); over 512 is invalid, "a/b" is valid.
+/// -1 decline: negative length, or a non-string carrying predicates.
+int opaqueIdCode({
+  required bool isString,
+  required bool empty,
+  required bool trimDiffers,
+  required bool dotOrDotdot,
+  required bool hasControl,
+  required int length,
+}) => RustLib.instance.api.crateApiInsightSessionOpaqueIdCode(
+  isString: isString,
+  empty: empty,
+  trimDiffers: trimDiffers,
+  dotOrDotdot: dotOrDotdot,
+  hasControl: hasControl,
+  length: length,
 );
 
-/// Subagent event: [terminal, phase, live] or [-1] not subagent.
+/// Subagent event: [terminal, phase, live], [-1] not a subagent
+/// event, [-2] decline. Dart passes is_subagent_prefix (startsWith
+/// "subagent."), is_complete_event, terminal_status (status is
+/// in completed/failed/error/interrupted/cancelled),
+/// is_live_event (thinking/text/tool only) and event_phase_code
+/// (Dart switch: spawn_requested 0, thinking 2, tool 3, complete 4,
+/// anything else 1, so an unknown subagent.* runs). Terminal beats
+/// the event phase.
 Int32List subagentEventPlan({
-  required String event,
-  required bool hasStatus,
-  required String status,
+  required bool isSubagentPrefix,
+  required bool isCompleteEvent,
+  required bool terminalStatus,
+  required bool isLiveEvent,
+  required int eventPhaseCode,
 }) => RustLib.instance.api.crateApiInsightSessionSubagentEventPlan(
-  event: event,
-  hasStatus: hasStatus,
-  status: status,
+  isSubagentPrefix: isSubagentPrefix,
+  isCompleteEvent: isCompleteEvent,
+  terminalStatus: terminalStatus,
+  isLiveEvent: isLiveEvent,
+  eventPhaseCode: eventPhaseCode,
 );
 
-/// Untitled cron shell: 1 yes, 0 no, -1 decline non-ASCII preview.
+/// Untitled cron shell: 1 yes, 0 no. Dart passes source_is_cron,
+/// preview_trim_empty and title_empty_or_untitled predicates.
 int untitledCronCode({
-  required String source,
+  required bool sourceIsCron,
   required bool knownCount,
   required int messageCount,
   required bool hasPreview,
-  required String preview,
-  required String title,
+  required bool previewTrimEmpty,
+  required bool titleEmptyOrUntitled,
 }) => RustLib.instance.api.crateApiInsightSessionUntitledCronCode(
-  source: source,
+  sourceIsCron: sourceIsCron,
   knownCount: knownCount,
   messageCount: messageCount,
   hasPreview: hasPreview,
-  preview: preview,
-  title: title,
+  previewTrimEmpty: previewTrimEmpty,
+  titleEmptyOrUntitled: titleEmptyOrUntitled,
 );
 
 /// Session numeric readers. Kind: 0 other, 1 num, 2 string.
-/// Mode: 0 asDouble, 1 asInt, 2 amount. Returns [1, value],
-/// [0] amount-null, [-1] decline (non-ASCII / inexact / Dart
-/// double.tryParse forms Rust cannot mirror exactly).
+/// Mode: 0 asDouble, 1 asInt, 2 amount. Dart parses strings itself
+/// (double.tryParse for modes 0/2, int.tryParse for mode 1) and
+/// passes parsed_value/has_parsed; num carries a numeric value.
+/// Returns [1, value], [0] amount-null, [-1] decline (mode/kind out
+/// of range, has_parsed for a non-string, or an inexact asInt: a
+/// non-finite or beyond-2^53 value Dart must read exactly itself).
 Float64List sessionNumberPlan({
   required int mode,
   required int kind,
   required double num,
-  required String text,
+  required double parsedValue,
+  required bool hasParsed,
 }) => RustLib.instance.api.crateApiInsightSessionSessionNumberPlan(
   mode: mode,
   kind: kind,
   num: num,
-  text: text,
+  parsedValue: parsedValue,
+  hasParsed: hasParsed,
 );
 
 /// Active verdict mirroring Session.fromJson liveness.

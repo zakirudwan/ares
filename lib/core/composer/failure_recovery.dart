@@ -17,6 +17,10 @@ void _rustFailureFallbackInit() {
 
 const kMaxTimerDelayMs = 2147483647;
 
+/// Layer order is an index contract with Rust failure_actions_plan
+/// (rust/src/api/failure_rewind.rs): provider 0, endpoint 1,
+/// streaming 2, auth 3, billing 4, gateway 5, runtime 6, disk 7.
+/// Do not reorder; pinned by test/failure_card_switch_note_test.dart.
 const kFailureLayers = {
   'provider',
   'endpoint',
@@ -28,6 +32,10 @@ const kFailureLayers = {
   'disk',
 };
 
+/// Code order is an index contract with Rust failure_actions_plan
+/// (rust/src/api/failure_rewind.rs by_code_index): the index of each
+/// code in this set is what crosses to Rust. Do not reorder; pinned
+/// by test/failure_card_switch_note_test.dart.
 const kKnownFailureCodes = {
   'auth',
   'auth_permanent',
@@ -176,43 +184,13 @@ class FailureSurface {
   }
 }
 
-bool _layerKnown(String layer) {
-  try {
-    return rust_failure.failureLayerCode(layer: layer) == 1;
-  } catch (_) {
-    _rustFailureFallbackInit();
-    return kFailureLayers.contains(layer);
-  }
-}
+bool _layerKnown(String layer) => kFailureLayers.contains(layer);
 
-String? _authKind(Object? auth) {
-  try {
-    return rust_failure.failureAuthKindCode(
-              auth: auth is String ? auth : null,
-            ) ==
-            1
-        ? auth as String
-        : null;
-  } catch (_) {
-    _rustFailureFallbackInit();
-    return auth == 'oauth' || auth == 'api_key' ? auth as String : null;
-  }
-}
+String? _authKind(Object? auth) =>
+    auth == 'oauth' || auth == 'api_key' ? auth as String : null;
 
-String? _message(Object? message) {
-  try {
-    final plan = rust_failure.failureMessagePlan(
-      message: message is String ? message : null,
-    );
-    if (plan.first == '-1') throw StateError('decline');
-    return plan.first == '1' ? plan[1] : null;
-  } catch (_) {
-    _rustFailureFallbackInit();
-    return message is String && message.trim().isNotEmpty
-        ? message.trim()
-        : null;
-  }
-}
+String? _message(Object? message) =>
+    message is String && message.trim().isNotEmpty ? message.trim() : null;
 
 int? _epoch(Object? raw) {
   try {
@@ -257,36 +235,11 @@ UsageLimitInfo? _usageLimit(Object? raw) {
 }
 
 String? _credits(Object? action) {
-  try {
-    return rust_failure.failureCreditsCode(
-              action: action is String ? action : null,
-            ) ==
-            1
-        ? action as String
-        : null;
-  } catch (_) {
-    _rustFailureFallbackInit();
-    const allowed = {
-      'use_credits',
-      'add_credits',
-      'add_credits_and_keep_going',
-    };
-    return action is String && allowed.contains(action) ? action : null;
-  }
+  const allowed = {'use_credits', 'add_credits', 'add_credits_and_keep_going'};
+  return action is String && allowed.contains(action) ? action : null;
 }
 
 String? providerSettingsUrl(String? provider) {
-  try {
-    final plan = rust_failure.providerSettingsUrlPlan(provider: provider);
-    if (plan.first == '-1') throw StateError('decline');
-    return plan.first == '1' ? plan[1] : null;
-  } catch (_) {
-    _rustFailureFallbackInit();
-    return _providerSettingsUrlDart(provider);
-  }
-}
-
-String? _providerSettingsUrlDart(String? provider) {
   return switch (provider?.toLowerCase()) {
     'openrouter' => 'https://openrouter.ai/settings/privacy',
     'nous' => 'https://portal.nousresearch.com',
@@ -325,29 +278,29 @@ String formatResetClock(int resetsAtSeconds) {
   return '$hour:$minute';
 }
 
-bool showsDiagnostics(FailureSurface? surface) {
-  try {
-    return rust_failure.failureShowsDiagnostics(
-      hasSurface: surface != null,
-      code: surface?.code ?? '',
-    );
-  } catch (_) {
-    _rustFailureFallbackInit();
-    return surface?.code != 'usage_window';
-  }
-}
+bool showsDiagnostics(FailureSurface? surface) =>
+    surface?.code != 'usage_window';
 
 bool _known(String code) => kKnownFailureCodes.contains(code);
 
 FailureActions actionsFor(FailureSurface? surface, {required int nowMs}) {
   try {
+    // Indices into kFailureLayers / kKnownFailureCodes order (see the
+    // index-contract comments on those sets); -1 when unknown. Only
+    // flags/indices/numbers cross to Rust, never the text itself.
     final plan = rust_failure.failureActionsPlan(
       hasSurface: surface != null,
-      layer: surface?.layer ?? '',
-      code: surface?.code ?? '',
+      layerIndex: surface == null
+          ? -1
+          : kFailureLayers.toList(growable: false).indexOf(surface.layer),
+      codeIndex: surface == null
+          ? -1
+          : kKnownFailureCodes.toList(growable: false).indexOf(surface.code),
+      isFreeTierPrefix: surface?.code.startsWith('free_tier_') ?? false,
       retryable: surface?.retryable ?? true,
-      authKind: surface?.authKind ?? '',
-      provider: surface?.provider,
+      authIsOauth: surface?.authKind == 'oauth',
+      hasProvider: surface?.provider != null,
+      hasProviderUrl: providerSettingsUrl(surface?.provider) != null,
       hasResets: surface?.resetsAt != null,
       resetsAt: (surface?.resetsAt ?? 0).toDouble(),
       usageState: surface?.usageLimit == null
@@ -355,10 +308,17 @@ FailureActions actionsFor(FailureSurface? surface, {required int nowMs}) {
           : surface!.usageLimit!.suggestions.isEmpty
           ? 1
           : 2,
-      credits: surface?.usageLimit?.credits ?? '',
+      creditsIsUseCredits: surface?.usageLimit?.credits == 'use_credits',
       nowMs: nowMs.toDouble(),
     );
-    if (plan.first == -2) throw StateError('decline');
+    // Validate the whole plan before acting on it; a decline or an
+    // out-of-range action index falls back to the Dart original.
+    if (plan.length != 2 ||
+        plan.any(
+          (index) => index < -1 || index >= RecoveryAction.values.length,
+        )) {
+      throw StateError('decline');
+    }
     RecoveryAction? action(int index) =>
         index < 0 ? null : RecoveryAction.values[index];
     return FailureActions(action(plan[0]), action(plan[1]));

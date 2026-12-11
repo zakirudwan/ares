@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `ascii_lower`, `b`
+// These functions are ignored because they are not marked as `pub`: `b`
 
 /// Sleep listener: 0 ignore (closed or unchanged), 1 pause, 2 resume.
 int dgSleepCode({
@@ -49,48 +49,43 @@ int dgOwnsSocketCode({
 );
 
 /// Distinct override host: 1 override wins over dashboard host.
-/// Hosts compare ASCII-lowercased; -1 decline (non-ASCII) to Dart.
+/// Dart passes hosts_equal_lower (toLowerCase equality); an empty
+/// override host never wins. -1 decline: no override yet a non-empty
+/// host is a combination the Dart caller cannot produce.
 int dgDistinctOverrideCode({
   required bool hasOverride,
-  required String overrideHost,
-  required String connectionHost,
+  required bool overrideEmpty,
+  required bool hostsEqualLower,
 }) => RustLib.instance.api.crateApiDesktopGatewayDgDistinctOverrideCode(
   hasOverride: hasOverride,
-  overrideHost: overrideHost,
-  connectionHost: connectionHost,
+  overrideEmpty: overrideEmpty,
+  hostsEqualLower: hostsEqualLower,
 );
 
-/// Normalized URL validity: 1 throw ArgumentError.
+/// Normalized URL validity: 1 throw ArgumentError. scheme_code:
+/// 0 other/empty, 1 http, 2 https (Dart switch); -1 decline for a
+/// scheme_code outside 0..=2 or no-URI with a host/scheme present.
 int dgUrlInvalidCode({
   required bool hasUri,
   required bool hostEmpty,
-  required String scheme,
+  required int schemeCode,
 }) => RustLib.instance.api.crateApiDesktopGatewayDgUrlInvalidCode(
   hasUri: hasUri,
   hostEmpty: hostEmpty,
-  scheme: scheme,
+  schemeCode: schemeCode,
 );
 
-/// Path prefix: 1 root path becomes empty, 0 keep path.
-int dgPathPrefixCode({required String path}) =>
-    RustLib.instance.api.crateApiDesktopGatewayDgPathPrefixCode(path: path);
-
 /// Effective port: explicit port, else 443 https / 80 http.
+/// -1 decline: a port value without has_port (Dart passes 0 then).
 int dgEffectivePort({
   required bool hasPort,
   required int port,
-  required String scheme,
+  required bool isHttps,
 }) => RustLib.instance.api.crateApiDesktopGatewayDgEffectivePort(
   hasPort: hasPort,
   port: port,
-  scheme: scheme,
+  isHttps: isHttps,
 );
-
-/// Endpoint digest scope string (hash itself stays Dart crypto).
-String dgEndpointScope({required String baseUrl, String? profile}) => RustLib
-    .instance
-    .api
-    .crateApiDesktopGatewayDgEndpointScope(baseUrl: baseUrl, profile: profile);
 
 /// Endpoint digest gate: 1 compute, 0 null (no override and no auth).
 int dgEndpointDigestGate({required bool hasOverride, required bool hasAuth}) =>
@@ -193,30 +188,35 @@ int dgRebindStopCode({
 );
 
 /// Resume-or-create error route: 0 rethrow, 1 create new session.
-/// Message match is ASCII-lowercase contains; -1 decline non-ASCII.
+/// Dart passes message_contains_not_found (lowercase contains).
+/// resume_only beats everything, including code 4007.
 int dgResumeErrorCode({
   required bool resumeOnly,
   required int errorCode,
   required bool reasonNotFound,
-  required String message,
+  required bool messageContainsNotFound,
 }) => RustLib.instance.api.crateApiDesktopGatewayDgResumeErrorCode(
   resumeOnly: resumeOnly,
   errorCode: errorCode,
   reasonNotFound: reasonNotFound,
-  message: message,
+  messageContainsNotFound: messageContainsNotFound,
 );
 
-/// Stale runtime session: 1 stale. Reason present decides alone.
+/// Stale runtime session: 1 stale. A present reason decides alone
+/// (beats code 4001); Dart passes the two lowercase-contains flags.
+/// -1 decline: reason_not_found without a reason cannot occur.
 int dgStaleRuntimeCode({
   required bool hasReason,
   required bool reasonNotFound,
   required int errorCode,
-  required String message,
+  required bool messageContainsSessionNotFound,
+  required bool messageContainsNotInMemory,
 }) => RustLib.instance.api.crateApiDesktopGatewayDgStaleRuntimeCode(
   hasReason: hasReason,
   reasonNotFound: reasonNotFound,
   errorCode: errorCode,
-  message: message,
+  messageContainsSessionNotFound: messageContainsSessionNotFound,
+  messageContainsNotInMemory: messageContainsNotInMemory,
 );
 
 /// Binding changed: 1 runtime or stored id differs.
@@ -246,17 +246,19 @@ int dgBindingRollbackCode({
   storedCurrent: storedCurrent,
 );
 
-/// Resume terminal failure: 1 deliver turn.error. Status set match is
-/// ASCII-lowercase trimmed in Dart; -1 decline non-ASCII status.
+/// Resume terminal failure: 1 deliver turn.error. Dart trims and
+/// lowercases the status and passes status_terminal (membership in
+/// error/failed/interrupted/cancelled/canceled). A non-empty error
+/// wins; not resumed or already delivered never delivers.
 int dgResumeTerminalCode({
   required bool hasResumed,
   required bool errorNonEmpty,
-  String? status,
+  required bool statusTerminal,
   required bool delivered,
 }) => RustLib.instance.api.crateApiDesktopGatewayDgResumeTerminalCode(
   hasResumed: hasResumed,
   errorNonEmpty: errorNonEmpty,
-  status: status,
+  statusTerminal: statusTerminal,
   delivered: delivered,
 );
 
@@ -337,17 +339,6 @@ int dgPresenceCode({
 int dgListenerGateCode({required bool closed}) => RustLib.instance.api
     .crateApiDesktopGatewayDgListenerGateCode(closed: closed);
 
-/// Async event types that route to the async listener.
-int dgAsyncEventTypeCode({required String eventType}) => RustLib.instance.api
-    .crateApiDesktopGatewayDgAsyncEventTypeCode(eventType: eventType);
-
-/// Session event delivery: 1 deliver to session listener.
-int dgSessionEventCode({required bool hasOwner, required String eventType}) =>
-    RustLib.instance.api.crateApiDesktopGatewayDgSessionEventCode(
-      hasOwner: hasOwner,
-      eventType: eventType,
-    );
-
 /// Mobile session lookup route: 0 scan map, 1 single-entry fallback,
 /// 2 null.
 int dgMobileLookupCode({required bool hasGatewayId, required int mapLen}) =>
@@ -355,10 +346,6 @@ int dgMobileLookupCode({required bool hasGatewayId, required int mapLen}) =>
       hasGatewayId: hasGatewayId,
       mapLen: mapLen,
     );
-
-/// Server request method supported: clarify/approval/sudo/secret/setup_beat.
-int dgServerMethodCode({required String method}) => RustLib.instance.api
-    .crateApiDesktopGatewayDgServerMethodCode(method: method);
 
 /// Handle server request gate: 1 proceed.
 int dgHandleRequestGate({
@@ -401,23 +388,6 @@ int dgApprovalConflictCode({required bool hasPrevious, required bool same}) =>
       hasPrevious: hasPrevious,
       same: same,
     );
-
-/// Server request data route: 0 clarify, 1 approval, 2 other.
-int dgRequestDataRouteCode({required String method}) => RustLib.instance.api
-    .crateApiDesktopGatewayDgRequestDataRouteCode(method: method);
-
-/// Server request local key: namespace.clientOrdinal.ordinal:wireId.
-String dgServerRequestKey({
-  required String namespace,
-  required int clientOrdinal,
-  required int ordinal,
-  required String wireId,
-}) => RustLib.instance.api.crateApiDesktopGatewayDgServerRequestKey(
-  namespace: namespace,
-  clientOrdinal: clientOrdinal,
-  ordinal: ordinal,
-  wireId: wireId,
-);
 
 /// Forget-from-client notify: 1 send request.cancel.
 int dgForgetNotifyCode({required bool hasRequest, required bool hasMobile}) =>
@@ -474,10 +444,6 @@ int dgRespondConnectionGate({
   hasRuntime: hasRuntime,
   opEmpty: opEmpty,
 );
-
-/// Connection reply ok: 1 status ok.
-int dgConnectionOkCode({String? status}) => RustLib.instance.api
-    .crateApiDesktopGatewayDgConnectionOkCode(status: status);
 
 /// Respond setup beat gate: 1 answer.
 int dgSetupBeatGate({
@@ -561,13 +527,6 @@ int dgClarifyRouteCode({required bool methodMatches, required bool localKey}) =>
       localKey: localKey,
     );
 
-/// Clarify remaining source: 0 result list, 1 expired empty, 2 stored set.
-int dgClarifyRemainingCode({required bool rawIsList, String? status}) =>
-    RustLib.instance.api.crateApiDesktopGatewayDgClarifyRemainingCode(
-      rawIsList: rawIsList,
-      status: status,
-    );
-
 /// Clarify still active after lock: 1 keep, 0 forget.
 int dgClarifyActiveCode({required bool remainingEmpty}) => RustLib.instance.api
     .crateApiDesktopGatewayDgClarifyActiveCode(remainingEmpty: remainingEmpty);
@@ -587,10 +546,13 @@ int dgConnectedClientCode({
 int dgCloseCode({required bool alreadyClosed}) => RustLib.instance.api
     .crateApiDesktopGatewayDgCloseCode(alreadyClosed: alreadyClosed);
 
-/// Document intake profile from path segments: 0 personal, 1 pro,
-/// 2 organizator. Segments are ASCII-lowercased split on '/';
-/// -1 decline non-ASCII to Dart.
-int dgIntakeProfileCode({required List<String> candidates}) => RustLib
-    .instance
-    .api
-    .crateApiDesktopGatewayDgIntakeProfileCode(candidates: candidates);
+/// Document intake profile: 0 personal, 1 pro, 2 organizator.
+/// Dart splits candidates on '/', lowercases, and passes segment
+/// membership (pro also matches "professional"); personal wins.
+int dgIntakeProfileCode({
+  required bool hasPersonalSegment,
+  required bool hasProSegment,
+}) => RustLib.instance.api.crateApiDesktopGatewayDgIntakeProfileCode(
+  hasPersonalSegment: hasPersonalSegment,
+  hasProSegment: hasProSegment,
+);

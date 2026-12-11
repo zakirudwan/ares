@@ -1,17 +1,10 @@
 //! Desktop gateway client decisions. Dart keeps sockets, maps, objects,
-//! timers, streams, secrets (token/ticket/password) and originals as
-//! fallback. Only flags/codes/non-secret ids and method/type names cross.
+//! timers, streams, secrets (token/ticket/password), all text/ids/URLs
+//! and originals as fallback. Only flags/codes/numbers cross; Dart
+//! computes text predicates (lowercase/contains/set membership) itself.
 
 fn b(v: bool) -> i32 {
     i32::from(v)
-}
-
-fn ascii_lower(s: &str) -> Option<String> {
-    if s.is_ascii() {
-        Some(s.to_ascii_lowercase())
-    } else {
-        None
-    }
 }
 
 /// Sleep listener: 0 ignore (closed or unchanged), 1 pause, 2 resume.
@@ -49,52 +42,45 @@ pub fn dg_owns_socket_code(closed: bool, identical: bool, connected: bool) -> i3
 }
 
 /// Distinct override host: 1 override wins over dashboard host.
-/// Hosts compare ASCII-lowercased; -1 decline (non-ASCII) to Dart.
+/// Dart passes hosts_equal_lower (toLowerCase equality); an empty
+/// override host never wins. -1 decline: no override yet a non-empty
+/// host is a combination the Dart caller cannot produce.
 #[flutter_rust_bridge::frb(sync)]
 pub fn dg_distinct_override_code(
     has_override: bool,
-    override_host: String,
-    connection_host: String,
+    override_empty: bool,
+    hosts_equal_lower: bool,
 ) -> i32 {
-    if !has_override || override_host.is_empty() {
-        return 0;
+    if !has_override && !override_empty {
+        return -1;
     }
-    match (ascii_lower(&override_host), ascii_lower(&connection_host)) {
-        (Some(a), Some(c)) => b(a != c),
-        _ => -1,
-    }
+    b(has_override && !override_empty && !hosts_equal_lower)
 }
 
-/// Normalized URL validity: 1 throw ArgumentError.
+/// Normalized URL validity: 1 throw ArgumentError. scheme_code:
+/// 0 other/empty, 1 http, 2 https (Dart switch); -1 decline for a
+/// scheme_code outside 0..=2 or no-URI with a host/scheme present.
 #[flutter_rust_bridge::frb(sync)]
-pub fn dg_url_invalid_code(has_uri: bool, host_empty: bool, scheme: String) -> i32 {
-    b(!has_uri || host_empty || (scheme != "http" && scheme != "https"))
-}
-
-/// Path prefix: 1 root path becomes empty, 0 keep path.
-#[flutter_rust_bridge::frb(sync)]
-pub fn dg_path_prefix_code(path: String) -> i32 {
-    b(path == "/")
+pub fn dg_url_invalid_code(has_uri: bool, host_empty: bool, scheme_code: i32) -> i32 {
+    if !(0..=2).contains(&scheme_code) || (!has_uri && (!host_empty || scheme_code != 0)) {
+        return -1;
+    }
+    b(!has_uri || host_empty || scheme_code == 0)
 }
 
 /// Effective port: explicit port, else 443 https / 80 http.
+/// -1 decline: a port value without has_port (Dart passes 0 then).
 #[flutter_rust_bridge::frb(sync)]
-pub fn dg_effective_port(has_port: bool, port: i32, scheme: String) -> i32 {
+pub fn dg_effective_port(has_port: bool, port: i32, is_https: bool) -> i32 {
+    if !has_port && port != 0 {
+        return -1;
+    }
     if has_port {
         port
-    } else if scheme == "https" {
+    } else if is_https {
         443
     } else {
         80
-    }
-}
-
-/// Endpoint digest scope string (hash itself stays Dart crypto).
-#[flutter_rust_bridge::frb(sync)]
-pub fn dg_endpoint_scope(base_url: String, profile: Option<String>) -> String {
-    match profile {
-        Some(p) => format!("{base_url}\u{0}profile={p}"),
-        None => base_url,
     }
 }
 
@@ -218,44 +204,41 @@ pub fn dg_rebind_stop_code(
 }
 
 /// Resume-or-create error route: 0 rethrow, 1 create new session.
-/// Message match is ASCII-lowercase contains; -1 decline non-ASCII.
+/// Dart passes message_contains_not_found (lowercase contains).
+/// resume_only beats everything, including code 4007.
 #[flutter_rust_bridge::frb(sync)]
 pub fn dg_resume_error_code(
     resume_only: bool,
     error_code: i32,
     reason_not_found: bool,
-    message: String,
+    message_contains_not_found: bool,
 ) -> i32 {
     if resume_only {
         return 0;
     }
-    if error_code == 4007 || reason_not_found {
-        return 1;
-    }
-    match ascii_lower(&message) {
-        Some(m) => b(m.contains("session not found")),
-        None => -1,
-    }
+    b(error_code == 4007 || reason_not_found || message_contains_not_found)
 }
 
-/// Stale runtime session: 1 stale. Reason present decides alone.
+/// Stale runtime session: 1 stale. A present reason decides alone
+/// (beats code 4001); Dart passes the two lowercase-contains flags.
+/// -1 decline: reason_not_found without a reason cannot occur.
 #[flutter_rust_bridge::frb(sync)]
 pub fn dg_stale_runtime_code(
     has_reason: bool,
     reason_not_found: bool,
     error_code: i32,
-    message: String,
+    message_contains_session_not_found: bool,
+    message_contains_not_in_memory: bool,
 ) -> i32 {
+    if !has_reason && reason_not_found {
+        return -1;
+    }
     if has_reason {
         return b(reason_not_found);
     }
-    if error_code == 4001 {
-        return 1;
-    }
-    match ascii_lower(&message) {
-        Some(m) => b(m.contains("session not found") || m.contains("not in memory")),
-        None => -1,
-    }
+    b(error_code == 4001
+        || message_contains_session_not_found
+        || message_contains_not_in_memory)
 }
 
 /// Binding changed: 1 runtime or stored id differs.
@@ -280,31 +263,18 @@ pub fn dg_binding_rollback_code(
     b(owns && runtime_current && stored_current)
 }
 
-/// Resume terminal failure: 1 deliver turn.error. Status set match is
-/// ASCII-lowercase trimmed in Dart; -1 decline non-ASCII status.
+/// Resume terminal failure: 1 deliver turn.error. Dart trims and
+/// lowercases the status and passes status_terminal (membership in
+/// error/failed/interrupted/cancelled/canceled). A non-empty error
+/// wins; not resumed or already delivered never delivers.
 #[flutter_rust_bridge::frb(sync)]
 pub fn dg_resume_terminal_code(
     has_resumed: bool,
     error_non_empty: bool,
-    status: Option<String>,
+    status_terminal: bool,
     delivered: bool,
 ) -> i32 {
-    if !has_resumed || delivered {
-        return 0;
-    }
-    if error_non_empty {
-        return 1;
-    }
-    match status {
-        None => 0,
-        Some(s) => match ascii_lower(s.trim()) {
-            Some(v) => b(matches!(
-                v.as_str(),
-                "error" | "failed" | "interrupted" | "cancelled" | "canceled"
-            )),
-            None => -1,
-        },
-    }
+    b(has_resumed && !delivered && (error_non_empty || status_terminal))
 }
 
 /// Session-scoped retry gate: 1 retry once after rebind.
@@ -391,36 +361,6 @@ pub fn dg_listener_gate_code(closed: bool) -> i32 {
     b(!closed)
 }
 
-/// Async event types that route to the async listener.
-#[flutter_rust_bridge::frb(sync)]
-pub fn dg_async_event_type_code(event_type: String) -> i32 {
-    b(matches!(
-        event_type.as_str(),
-        "background.complete"
-            | "btw.complete"
-            | "review.summary"
-            | "notification.show"
-            | "notification.clear"
-            | "subagent.spawn_requested"
-            | "subagent.start"
-            | "subagent.thinking"
-            | "subagent.tool"
-            | "subagent.progress"
-            | "subagent.complete"
-            | "message.complete"
-            | "turn.end"
-            | "turn.error"
-            | "error"
-            | "request.cancel"
-    ))
-}
-
-/// Session event delivery: 1 deliver to session listener.
-#[flutter_rust_bridge::frb(sync)]
-pub fn dg_session_event_code(has_owner: bool, event_type: String) -> i32 {
-    b(has_owner && event_type != "request.cancel")
-}
-
 /// Mobile session lookup route: 0 scan map, 1 single-entry fallback,
 /// 2 null.
 #[flutter_rust_bridge::frb(sync)]
@@ -432,15 +372,6 @@ pub fn dg_mobile_lookup_code(has_gateway_id: bool, map_len: i32) -> i32 {
     } else {
         2
     }
-}
-
-/// Server request method supported: clarify/approval/sudo/secret/setup_beat.
-#[flutter_rust_bridge::frb(sync)]
-pub fn dg_server_method_code(method: String) -> i32 {
-    b(matches!(
-        method.as_str(),
-        "clarify" | "approval" | "sudo" | "secret" | "setup_beat"
-    ))
 }
 
 /// Handle server request gate: 1 proceed.
@@ -482,27 +413,6 @@ pub fn dg_clarify_keep_code(qid_empty: bool, locked: bool) -> i32 {
 #[flutter_rust_bridge::frb(sync)]
 pub fn dg_approval_conflict_code(has_previous: bool, same: bool) -> i32 {
     b(has_previous && !same)
-}
-
-/// Server request data route: 0 clarify, 1 approval, 2 other.
-#[flutter_rust_bridge::frb(sync)]
-pub fn dg_request_data_route_code(method: String) -> i32 {
-    match method.as_str() {
-        "clarify" => 0,
-        "approval" => 1,
-        _ => 2,
-    }
-}
-
-/// Server request local key: namespace.clientOrdinal.ordinal:wireId.
-#[flutter_rust_bridge::frb(sync)]
-pub fn dg_server_request_key(
-    namespace: String,
-    client_ordinal: i32,
-    ordinal: i32,
-    wire_id: String,
-) -> String {
-    format!("{namespace}.{client_ordinal}.{ordinal}:{wire_id}")
 }
 
 /// Forget-from-client notify: 1 send request.cancel.
@@ -554,12 +464,6 @@ pub fn dg_respond_connection_gate(
     op_empty: bool,
 ) -> i32 {
     b(!closed && has_runtime && !op_empty)
-}
-
-/// Connection reply ok: 1 status ok.
-#[flutter_rust_bridge::frb(sync)]
-pub fn dg_connection_ok_code(status: Option<String>) -> i32 {
-    b(status.as_deref() == Some("ok"))
 }
 
 /// Respond setup beat gate: 1 answer.
@@ -646,18 +550,6 @@ pub fn dg_clarify_route_code(method_matches: bool, local_key: bool) -> i32 {
     }
 }
 
-/// Clarify remaining source: 0 result list, 1 expired empty, 2 stored set.
-#[flutter_rust_bridge::frb(sync)]
-pub fn dg_clarify_remaining_code(raw_is_list: bool, status: Option<String>) -> i32 {
-    if raw_is_list {
-        0
-    } else if status.as_deref() == Some("expired") {
-        1
-    } else {
-        2
-    }
-}
-
 /// Clarify still active after lock: 1 keep, 0 forget.
 #[flutter_rust_bridge::frb(sync)]
 pub fn dg_clarify_active_code(remaining_empty: bool) -> i32 {
@@ -680,28 +572,14 @@ pub fn dg_close_code(already_closed: bool) -> i32 {
     b(!already_closed)
 }
 
-/// Document intake profile from path segments: 0 personal, 1 pro,
-/// 2 organizator. Segments are ASCII-lowercased split on '/';
-/// -1 decline non-ASCII to Dart.
+/// Document intake profile: 0 personal, 1 pro, 2 organizator.
+/// Dart splits candidates on '/', lowercases, and passes segment
+/// membership (pro also matches "professional"); personal wins.
 #[flutter_rust_bridge::frb(sync)]
-pub fn dg_intake_profile_code(candidates: Vec<String>) -> i32 {
-    let mut personal = false;
-    let mut pro = false;
-    for cand in &candidates {
-        let Some(lower) = ascii_lower(cand) else {
-            return -1;
-        };
-        for seg in lower.split('/') {
-            match seg {
-                "personal" => personal = true,
-                "pro" | "professional" => pro = true,
-                _ => {}
-            }
-        }
-    }
-    if personal {
+pub fn dg_intake_profile_code(has_personal_segment: bool, has_pro_segment: bool) -> i32 {
+    if has_personal_segment {
         0
-    } else if pro {
+    } else if has_pro_segment {
         1
     } else {
         2
@@ -721,24 +599,39 @@ mod tests {
         assert_eq!(dg_reconnect_delay_seconds(1), 2);
         assert_eq!(dg_reconnect_delay_seconds(3), 4);
         assert_eq!(dg_reconnect_delay_seconds(9), 16);
-        assert_eq!(dg_distinct_override_code(true, "A.com".into(), "a.com".into()), 0);
-        assert_eq!(dg_effective_port(false, 0, "https".into()), 443);
-        assert_eq!(dg_async_event_type_code("error".into()), 1);
-        assert_eq!(dg_async_event_type_code("delta".into()), 0);
+        assert_eq!(dg_distinct_override_code(true, false, true), 0);
+        assert_eq!(dg_distinct_override_code(true, false, false), 1);
+        assert_eq!(dg_distinct_override_code(true, true, false), 0);
+        assert_eq!(dg_distinct_override_code(false, false, false), -1);
+        assert_eq!(dg_url_invalid_code(true, false, 2), 0);
+        assert_eq!(dg_url_invalid_code(true, false, 0), 1);
+        assert_eq!(dg_url_invalid_code(false, true, 0), 1);
+        assert_eq!(dg_url_invalid_code(true, false, 3), -1);
+        assert_eq!(dg_url_invalid_code(false, false, 0), -1);
+        assert_eq!(dg_effective_port(false, 0, true), 443);
+        assert_eq!(dg_effective_port(false, 0, false), 80);
+        assert_eq!(dg_effective_port(true, 8443, true), 8443);
+        assert_eq!(dg_effective_port(false, 8443, true), -1);
     }
 
     #[test]
     fn errors() {
-        assert_eq!(dg_resume_error_code(false, 4007, false, "".into()), 1);
-        assert_eq!(dg_resume_error_code(true, 4007, false, "".into()), 0);
-        assert_eq!(dg_stale_runtime_code(true, false, 4001, "".into()), 0);
-        assert_eq!(dg_stale_runtime_code(false, false, 9, "Not In Memory".into()), 1);
-        assert_eq!(dg_resume_terminal_code(true, false, Some(" Failed ".into()), false), 1);
-        assert_eq!(dg_intake_profile_code(vec!["/Pro/x".into()]), 1);
-        assert_eq!(dg_intake_profile_code(vec!["/personal".into(), "/pro".into()]), 0);
-        assert_eq!(
-            dg_server_request_key("ns".into(), 2, 3, "w".into()),
-            "ns.2.3:w"
-        );
+        assert_eq!(dg_resume_error_code(false, 4007, false, false), 1);
+        assert_eq!(dg_resume_error_code(true, 4007, true, true), 0);
+        assert_eq!(dg_resume_error_code(false, 9, true, false), 1);
+        assert_eq!(dg_resume_error_code(false, 9, false, true), 1);
+        assert_eq!(dg_resume_error_code(false, 9, false, false), 0);
+        assert_eq!(dg_stale_runtime_code(true, false, 4001, true, true), 0);
+        assert_eq!(dg_stale_runtime_code(true, true, 9, false, false), 1);
+        assert_eq!(dg_stale_runtime_code(false, false, 4001, false, false), 1);
+        assert_eq!(dg_stale_runtime_code(false, false, 9, false, true), 1);
+        assert_eq!(dg_stale_runtime_code(false, true, 9, false, false), -1);
+        assert_eq!(dg_resume_terminal_code(true, false, true, false), 1);
+        assert_eq!(dg_resume_terminal_code(true, true, false, false), 1);
+        assert_eq!(dg_resume_terminal_code(true, true, true, true), 0);
+        assert_eq!(dg_resume_terminal_code(false, true, true, false), 0);
+        assert_eq!(dg_intake_profile_code(false, true), 1);
+        assert_eq!(dg_intake_profile_code(true, true), 0);
+        assert_eq!(dg_intake_profile_code(false, false), 2);
     }
 }

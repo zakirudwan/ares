@@ -21,14 +21,8 @@ void _rustRewindFallbackInit() {
 /// `assistant-…` shapes, Classic `_timeline_id`s and NextGen item keys) never
 /// reach the gateway — only durable `row_id` or platform `message_id` values
 /// may ride along as truncation targets.
-bool isSyntheticRendererId(String? messageId) {
-  try {
-    return rust_rewind.syntheticRendererCode(messageId: messageId) == 1;
-  } catch (_) {
-    _rustRewindFallbackInit();
-    return _isSyntheticRendererIdDart(messageId);
-  }
-}
+bool isSyntheticRendererId(String? messageId) =>
+    _isSyntheticRendererIdDart(messageId);
 
 bool _isSyntheticRendererIdDart(String? messageId) {
   if (messageId == null || messageId.isEmpty) return true;
@@ -63,11 +57,30 @@ Map<String, dynamic> truncateSubmitParams(
     final plan = rust_rewind.truncateParamsPlan(
       hasOrdinal: truncateOrdinal != null,
       ordinal: (truncateOrdinal ?? 0).toDouble(),
-      messageId: truncateMessageId,
+      // The message_id itself stays in Dart; only its durability flag
+      // (non-empty, non-synthetic per the Dart regex original) crosses.
+      hasDurableMessage:
+          truncateMessageId != null &&
+          truncateMessageId.isNotEmpty &&
+          !_isSyntheticRendererIdDart(truncateMessageId),
       hasRowId: truncateRowId != null,
       rowId: (truncateRowId ?? 0).toDouble(),
       confirmDeep: confirmDeepTruncate,
     );
+    // Validate the whole plan before building wire params from it.
+    if (plan.length != 3 ||
+        plan[0] < 0 ||
+        plan[0] > 3 ||
+        (plan[1] != 0 && plan[1] != 1) ||
+        (plan[2] != 0 && plan[2] != 1) ||
+        (plan[0] == 1 && !(truncateRowId != null && truncateRowId > 0)) ||
+        (plan[0] == 2 &&
+            !(truncateMessageId != null &&
+                truncateMessageId.isNotEmpty &&
+                !_isSyntheticRendererIdDart(truncateMessageId))) ||
+        (plan[0] == 3 && !(truncateOrdinal != null && truncateOrdinal >= 0))) {
+      throw StateError('decline');
+    }
     if (plan[0] == 0) return const {};
     return <String, dynamic>{
       'confirm_truncate': true,
@@ -145,27 +158,14 @@ class DurableRowLookup {
 }
 
 int? _parsePositiveInt(Object? raw) {
-  try {
-    final plan = rust_rewind.parsePositiveIntPlan(
-      kind: raw is int
-          ? 1
-          : raw is String
-          ? 2
-          : 0,
-      intValue: raw is int ? raw.toDouble() : 0,
-      text: raw is String ? raw : '',
-    );
-    if (plan.isNotEmpty && plan.first == -1) throw StateError('decline');
-    return plan.isEmpty ? null : plan.first.toInt();
-  } catch (_) {
-    _rustRewindFallbackInit();
-    if (raw is int && raw > 0) return raw;
-    if (raw is String) {
-      final parsed = int.tryParse(raw);
-      if (parsed != null && parsed > 0) return parsed;
-    }
-    return null;
+  if (raw is int && raw > 0) return raw;
+  if (raw is String) {
+    // int.tryParse exactly: hex, leading +, whitespace and overflow
+    // all follow Dart semantics.
+    final parsed = int.tryParse(raw);
+    if (parsed != null && parsed > 0) return parsed;
   }
+  return null;
 }
 
 /// Mirror of rewind.ts `resolveDurableRowId`. Resolves the durable `row_id` of
@@ -461,7 +461,9 @@ bool isRejectedDeepTruncatePayload({
           hasCode: code != null,
           code: (code ?? 0).toDouble(),
           hasDeepKey: sentParams.containsKey('confirm_deep_truncate'),
-          message: message,
+          messageContainsLiteral: message.contains(
+            'invalid params for prompt.submit: confirm_deep_truncate:',
+          ),
         ) ==
         1;
   } catch (_) {
@@ -480,12 +482,14 @@ Map<String, dynamic> stripRejectedDeepTruncate(Map<String, dynamic> params) =>
 
 bool isSessionBusyPayload({required int? code, required String message}) {
   try {
+    final lower = message.toLowerCase();
     final result = rust_rewind.sessionBusyCode(
       hasCode: code != null,
       code: (code ?? 0).toDouble(),
-      message: message,
+      messageContainsSessionIsBusy: lower.contains('session is busy'),
+      messageContainsSessionBusy: lower.contains('session_busy'),
     );
-    if (result == -1) throw StateError('decline');
+    if (result != 0 && result != 1) throw StateError('decline');
     return result == 1;
   } catch (_) {
     _rustRewindFallbackInit();

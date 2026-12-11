@@ -107,14 +107,14 @@ class Session {
   bool get isUntitledCronShell {
     try {
       final code = rust_is.untitledCronCode(
-        source: source,
+        sourceIsCron: source == 'cron',
         knownCount: hasKnownMessageCount,
         messageCount: messageCount,
         hasPreview: hasContentPreview,
-        preview: preview,
-        title: title,
+        previewTrimEmpty: preview.trim().isEmpty,
+        titleEmptyOrUntitled: title.isEmpty || title == 'Untitled',
       );
-      if (code != -1) return code == 1;
+      if (code == 0 || code == 1) return code == 1;
       throw StateError('decline');
     } catch (_) {
       _rustIsFallbackInit();
@@ -267,14 +267,41 @@ class Session {
     // Type-tolerant readers: one row with a string-typed number must not
     // take down the whole session list with a TypeError mid-map.
     double? rustNumber(int mode, Object? value) {
+      // Dart parses strings itself (double.tryParse for asDouble/amount,
+      // int.tryParse for asInt); only numbers/flags cross to Rust.
+      // An asInt magnitude beyond 2^53 cannot round-trip through a
+      // double exactly, so decline to the Dart original for it.
+      const limit = 9007199254740992;
+      double? parsed;
+      if (value is String) {
+        if (mode == 1) {
+          final asIntValue = int.tryParse(value);
+          if (asIntValue != null && asIntValue.abs() > limit) {
+            throw StateError('decline');
+          }
+          parsed = asIntValue?.toDouble();
+        } else {
+          parsed = double.tryParse(value);
+        }
+      } else if (mode == 1 && value is int && value.abs() > limit) {
+        throw StateError('decline');
+      }
       final plan = rust_is.sessionNumberPlan(
         mode: mode,
         kind: value is num ? 1 : (value is String ? 2 : 0),
         num: value is num ? value.toDouble() : 0,
-        text: value is String ? value : '',
+        parsedValue: parsed ?? 0,
+        hasParsed: parsed != null,
       );
-      if (plan.first == -1) throw StateError('decline');
-      return plan.first == 1 ? plan[1] : null;
+      if (plan.isEmpty || plan.first == -1) throw StateError('decline');
+      if (plan.first == 0) {
+        if (plan.length != 1) throw StateError('decline');
+        return null;
+      }
+      if (plan.first != 1 || plan.length != 2) {
+        throw StateError('decline');
+      }
+      return plan[1];
     }
 
     double asDouble(Object? value, [double fallback = 0]) {

@@ -336,8 +336,9 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
     final distinctCode = _dg(
       () => rust_dg.dgDistinctOverrideCode(
         hasOverride: overrideUri != null,
-        overrideHost: overrideUri?.host ?? '',
-        connectionHost: connection.host,
+        overrideEmpty: overrideUri?.host.isEmpty ?? true,
+        hostsEqualLower:
+            overrideUri?.host.toLowerCase() == connection.host.toLowerCase(),
       ),
     );
     final isDistinctOverride = (distinctCode == null || distinctCode < 0)
@@ -353,41 +354,40 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
           );
     final normalized = raw.contains('://') ? raw : 'https://$raw';
     final uri = Uri.tryParse(normalized);
-    if ((_dg(
-              () => rust_dg.dgUrlInvalidCode(
-                hasUri: uri != null,
-                hostEmpty: uri?.host.isEmpty ?? true,
-                scheme: uri?.scheme ?? '',
-              ),
-            ) ??
-            ((uri == null ||
-                    uri.host.isEmpty ||
-                    (uri.scheme != 'http' && uri.scheme != 'https'))
-                ? 1
-                : 0)) ==
-        1) {
+    final urlInvalidCode = _dg(
+      () => rust_dg.dgUrlInvalidCode(
+        hasUri: uri != null,
+        hostEmpty: uri?.host.isEmpty ?? true,
+        schemeCode: switch (uri?.scheme) {
+          'http' => 1,
+          'https' => 2,
+          _ => 0,
+        },
+      ),
+    );
+    if ((urlInvalidCode == null || urlInvalidCode < 0)
+        ? (uri == null ||
+              uri.host.isEmpty ||
+              (uri.scheme != 'http' && uri.scheme != 'https'))
+        : urlInvalidCode == 1) {
       throw ArgumentError('Desktop Gateway URL must be an http(s) URL');
     }
     final baseUri = uri!.replace(query: '', fragment: '');
-    final pathPrefix =
-        ((_dg(() => rust_dg.dgPathPrefixCode(path: baseUri.path)) ??
-                (baseUri.path == '/' ? 1 : 0)) ==
-            1)
-        ? ''
-        : baseUri.path;
-    final port =
-        _dg(
-          () => rust_dg.dgEffectivePort(
-            hasPort: baseUri.hasPort,
-            port: baseUri.hasPort ? baseUri.port : 0,
-            scheme: baseUri.scheme,
-          ),
-        ) ??
-        (baseUri.hasPort
-            ? baseUri.port
-            : baseUri.scheme == 'https'
-            ? 443
-            : 80);
+    final pathPrefix = baseUri.path == '/' ? '' : baseUri.path;
+    final rustPort = _dg(
+      () => rust_dg.dgEffectivePort(
+        hasPort: baseUri.hasPort,
+        port: baseUri.hasPort ? baseUri.port : 0,
+        isHttps: baseUri.scheme == 'https',
+      ),
+    );
+    final port = (rustPort == null || rustPort < 0)
+        ? (baseUri.hasPort
+              ? baseUri.port
+              : baseUri.scheme == 'https'
+              ? 443
+              : 80)
+        : rustPort;
     return SavedConnection.joinBaseUrl(
       '${Uri(scheme: baseUri.scheme, host: baseUri.host)}:$port',
       pathPrefix,
@@ -396,11 +396,7 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
 
   static String _endpointDigest(String baseUrl, {String? gatewayProfile}) {
     final profile = normalizeServerProfile(gatewayProfile);
-    final scoped =
-        _dg(
-          () => rust_dg.dgEndpointScope(baseUrl: baseUrl, profile: profile),
-        ) ??
-        (profile == null ? baseUrl : '$baseUrl\u0000profile=$profile');
+    final scoped = profile == null ? baseUrl : '$baseUrl\u0000profile=$profile';
     return sha256.convert(utf8.encode(scoped)).toString();
   }
 
@@ -437,12 +433,7 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
   factory DesktopGatewayClient.fromConnection(SavedConnection connection) {
     final baseUrl = normalizedGatewayBaseUrl(connection);
     final baseUri = Uri.parse(baseUrl);
-    final pathPrefix =
-        ((_dg(() => rust_dg.dgPathPrefixCode(path: baseUri.path)) ??
-                (baseUri.path == '/' ? 1 : 0)) ==
-            1)
-        ? ''
-        : baseUri.path;
+    final pathPrefix = baseUri.path == '/' ? '' : baseUri.path;
     final tlsClientFactory = TailnetRuntime.factoryForConnection(connection);
     return DesktopGatewayClient._(
       connectionId: connection.id,
@@ -876,7 +867,9 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
           resumeOnly: _resumeOnlySessions.contains(mobileSessionId),
           errorCode: error.code ?? 0,
           reasonNotFound: error.reason == 'not_found',
-          message: error.message,
+          messageContainsNotFound: error.message.toLowerCase().contains(
+            'session not found',
+          ),
         ),
       );
       final createNew = (resumeCode == null || resumeCode < 0)
@@ -1012,7 +1005,8 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
       () => rust_dg.dgResumeTerminalCode(
         hasResumed: resumed != null,
         errorNonEmpty: error.isNotEmpty,
-        status: status,
+        // status is already trimmed + lowercased above.
+        statusTerminal: terminalFailures.contains(status),
         delivered: binding.resumeStateDelivered,
       ),
     );
@@ -1069,7 +1063,12 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
         hasReason: error.reason != null,
         reasonNotFound: error.reason == 'not_found',
         errorCode: error.code ?? 0,
-        message: error.message,
+        messageContainsSessionNotFound: error.message.toLowerCase().contains(
+          'session not found',
+        ),
+        messageContainsNotInMemory: error.message.toLowerCase().contains(
+          'not in memory',
+        ),
       ),
     );
     if (staleCode != null && staleCode >= 0) return staleCode == 1;
@@ -1596,22 +1595,11 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
       final ownerSessionId = _mobileSessionIdFor(
         event.sessionId ?? event.data['session_id']?.toString(),
       );
-      if ((_dg(
-                () => rust_dg.dgSessionEventCode(
-                  hasOwner: ownerSessionId != null,
-                  eventType: event.type,
-                ),
-              ) ??
-              ((ownerSessionId != null && event.type != 'request.cancel')
-                  ? 1
-                  : 0)) ==
-          1) {
-        _sessionEventListener?.call(ownerSessionId!, event);
+      if (ownerSessionId != null && event.type != 'request.cancel') {
+        _sessionEventListener?.call(ownerSessionId, event);
       }
       if (_closed) return;
-      if ((_dg(() => rust_dg.dgAsyncEventTypeCode(eventType: event.type)) ??
-              (_asyncEventTypes.contains(event.type) ? 1 : 0)) !=
-          1) {
+      if (!_asyncEventTypes.contains(event.type)) {
         return;
       }
       var deliveredEvent = event;
@@ -1637,19 +1625,10 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
 
   String _serverRequestKey(WsClient client, String wireRequestId) {
     final clientOrdinal = _serverRequestClientOrdinals[client];
+    // The ordinal increment is a side effect that happens even when
+    // clientOrdinal is null (rendered as the literal `null` in the key).
     final ordinal = _nextServerRequestOrdinal++;
-    final fallback =
-        '$_serverRequestNamespace.$clientOrdinal.$ordinal:$wireRequestId';
-    if (clientOrdinal == null) return fallback;
-    return _dg(
-          () => rust_dg.dgServerRequestKey(
-            namespace: _serverRequestNamespace,
-            clientOrdinal: clientOrdinal,
-            ordinal: ordinal,
-            wireId: wireRequestId,
-          ),
-        ) ??
-        fallback;
+    return '$_serverRequestNamespace.$clientOrdinal.$ordinal:$wireRequestId';
   }
 
   String? _findServerRequestKey(WsClient client, String wireRequestId) {
@@ -1688,9 +1667,7 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
 
   bool _handleServerRequest(WsClient client, GatewayServerRequest request) {
     const supported = {'clarify', 'approval', 'sudo', 'secret', 'setup_beat'};
-    final supportedCode =
-        _dg(() => rust_dg.dgServerMethodCode(method: request.method)) ??
-        (supported.contains(request.method) ? 1 : 0);
+    final supportedCode = supported.contains(request.method) ? 1 : 0;
     final gatewaySessionId = request.params['session_id']?.toString();
     final mobileSessionId = _mobileSessionIdFor(gatewaySessionId);
     final acceptsSession = _asyncEventAcceptsSession;
@@ -1765,13 +1742,11 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
     // server request alerts once.
     data['wire_request_id'] = request.id;
 
-    final dataRoute =
-        _dg(() => rust_dg.dgRequestDataRouteCode(method: request.method)) ??
-        (request.method == 'clarify'
-            ? 0
-            : request.method == 'approval'
-            ? 1
-            : 2);
+    final dataRoute = request.method == 'clarify'
+        ? 0
+        : request.method == 'approval'
+        ? 1
+        : 2;
     if (dataRoute == 0) {
       data['request_id'] = requestId;
       final questions = data['questions'];
@@ -2075,13 +2050,9 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
       'op_id': opId,
       'result': result,
     });
-    return (_dg(
-              () => rust_dg.dgConnectionOkCode(
-                status: reply['status']?.toString(),
-              ),
-            ) ??
-            (reply['status'] == 'ok' ? 1 : 0)) ==
-        1;
+    // toString() comparison, not ==: a non-String status whose
+    // toString is 'ok' counts as ok.
+    return reply['status']?.toString() == 'ok';
   }
 
   /// Answers the `setup_beat` card [requestId] for the chat [sessionId] on
@@ -2516,18 +2487,11 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
       }
       final status = result['status']?.toString();
       final rawRemaining = result['remaining'];
-      final remainingCode =
-          _dg(
-            () => rust_dg.dgClarifyRemainingCode(
-              rawIsList: rawRemaining is List,
-              status: status,
-            ),
-          ) ??
-          (rawRemaining is List
-              ? 0
-              : status == 'expired'
-              ? 1
-              : 2);
+      final remainingCode = rawRemaining is List
+          ? 0
+          : status == 'expired'
+          ? 1
+          : 2;
       final remaining =
           remainingCode == 0
                 ? (rawRemaining as List)
@@ -2748,20 +2712,24 @@ String documentIntakeProfileForConnection(SavedConnection connection) {
     connection.gatewayPrefix ?? '',
     Uri.tryParse(connection.desktopGatewayUrl ?? '')?.path ?? '',
   ];
+  final segments = candidates
+      .expand((value) => value.toLowerCase().split('/'))
+      .where((value) => value.isNotEmpty)
+      .toSet();
   final intakeCode = _dg(
-    () => rust_dg.dgIntakeProfileCode(candidates: candidates),
+    () => rust_dg.dgIntakeProfileCode(
+      hasPersonalSegment: segments.contains('personal'),
+      hasProSegment:
+          segments.contains('pro') || segments.contains('professional'),
+    ),
   );
-  if (intakeCode != null && intakeCode >= 0) {
+  if (intakeCode != null && intakeCode >= 0 && intakeCode <= 2) {
     return intakeCode == 0
         ? 'personal'
         : intakeCode == 1
         ? 'pro'
         : 'organizator';
   }
-  final segments = candidates
-      .expand((value) => value.toLowerCase().split('/'))
-      .where((value) => value.isNotEmpty)
-      .toSet();
   if (segments.contains('personal')) return 'personal';
   if (segments.contains('pro') || segments.contains('professional')) {
     return 'pro';

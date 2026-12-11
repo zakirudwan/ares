@@ -9,22 +9,6 @@ void _rustIsFallbackInit() {
   RustLib.init().catchError((Object _) {});
 }
 
-String? _rustSafeText(String? value, int maxLength, bool trim) {
-  try {
-    final plan = rust_is.insightSafeTextPlan(
-      hasValue: value != null,
-      value: value ?? '',
-      maxLength: maxLength,
-      trim: trim,
-    );
-    if (plan.first == '-1') throw StateError('decline');
-    return plan.first == '1' ? plan[1] : null;
-  } catch (_) {
-    _rustIsFallbackInit();
-    rethrow;
-  }
-}
-
 enum GatewayReasoningEventMode { append, replace }
 
 class GatewayReasoningUpdate {
@@ -44,23 +28,14 @@ class GatewayReasoningUpdate {
     String eventType,
     Map<String, dynamic> data,
   ) {
-    int? eventCode;
-    try {
-      eventCode = rust_is.reasoningEventCode(event: eventType);
-    } catch (_) {
-      _rustIsFallbackInit();
-    }
-    if (eventCode == -1 ||
-        (eventCode == null &&
-            eventType != 'reasoning.delta' &&
-            eventType != 'reasoning.available')) {
+    if (eventType != 'reasoning.delta' && eventType != 'reasoning.available') {
       return null;
     }
     final text = _safeText(data['text']?.toString(), _maxTextLength);
     if (text == null) return null;
     return GatewayReasoningUpdate(
       text: text,
-      mode: (eventCode ?? (eventType == 'reasoning.available' ? 1 : 0)) == 1
+      mode: eventType == 'reasoning.available'
           ? GatewayReasoningEventMode.replace
           : GatewayReasoningEventMode.append,
       verbose: data['verbose'] == true,
@@ -68,28 +43,15 @@ class GatewayReasoningUpdate {
   }
 
   String applyTo(String current) {
-    try {
-      final plan = rust_is.reasoningApplyPlan(
-        mode: mode.index,
-        current: current,
-        text: text,
-      );
-      if (plan.first == '1') return plan[1];
-      throw StateError('decline');
-    } catch (_) {
-      _rustIsFallbackInit();
-    }
     final combined = mode == GatewayReasoningEventMode.replace
         ? text
         : '$current$text';
     if (combined.length <= _maxTextLength) return combined;
+    // Truncation replaces the 20000th UTF-16 unit with the ellipsis.
     return '${combined.substring(0, _maxTextLength - 1)}…';
   }
 
   static String? _safeText(String? value, int maxLength) {
-    try {
-      return _rustSafeText(value, maxLength, false);
-    } catch (_) {}
     if (value == null) return null;
     final safe = value.replaceAll('\u0000', '');
     if (safe.trim().isEmpty) return null;
@@ -113,22 +75,6 @@ class GatewayInterimTransition {
     required String interimText,
     required bool alreadyStreamed,
   }) {
-    try {
-      final plan = rust_is.interimTransitionPlan(
-        current: currentText,
-        interim: interimText,
-        alreadyStreamed: alreadyStreamed,
-      );
-      if (plan.first == '1') {
-        return GatewayInterimTransition(
-          sealedText: plan[1],
-          startsNewMessage: plan[2] == '1',
-        );
-      }
-      throw StateError('decline');
-    } catch (_) {
-      _rustIsFallbackInit();
-    }
     final safeInterim = interimText.replaceAll('\u0000', '');
     var sealed = currentText;
     if (safeInterim.isNotEmpty &&
@@ -175,35 +121,23 @@ class GatewayNotice {
     String eventType,
     Map<String, dynamic> data,
   ) {
-    int? noticeCode;
-    try {
-      noticeCode = rust_is.noticeEventCode(event: eventType);
-    } catch (_) {
-      _rustIsFallbackInit();
-    }
-    if (noticeCode == -1 ||
-        (noticeCode == null &&
-            eventType != 'background.complete' &&
-            eventType != 'review.summary')) {
+    if (eventType != 'background.complete' && eventType != 'review.summary') {
       return null;
     }
     final text = safeLine(data['text']?.toString(), _maxTextLength);
     if (text == null) return null;
     return GatewayNotice(
-      kind: (noticeCode ?? (eventType == 'background.complete' ? 0 : 1)) == 0
+      kind: eventType == 'background.complete'
           ? GatewayNoticeKind.background
           : GatewayNoticeKind.review,
       text: text,
-      taskId: (noticeCode ?? (eventType == 'background.complete' ? 0 : 1)) == 0
+      taskId: eventType == 'background.complete'
           ? safeLine(data['task_id']?.toString(), _maxTaskIdLength)
           : null,
     );
   }
 
   static String? safeLine(String? value, int maxLength) {
-    try {
-      return _rustSafeText(value, maxLength, true);
-    } catch (_) {}
     if (value == null) return null;
     final safe = value.replaceAll('\u0000', '').trim();
     if (safe.isEmpty) return null;
@@ -216,13 +150,7 @@ class GatewayNotice {
 enum GatewayNotificationLevel { info, success, warning, error }
 
 GatewayNotificationLevel _notificationLevel(String? level) {
-  try {
-    return GatewayNotificationLevel.values[rust_is.notificationLevelCode(
-      level: level ?? '',
-    )];
-  } catch (_) {
-    _rustIsFallbackInit();
-  }
+  // 'warn' (not 'warning') is the warning level; anything else is info.
   return switch (level) {
     'success' => GatewayNotificationLevel.success,
     'warn' => GatewayNotificationLevel.warning,
@@ -317,11 +245,15 @@ class GatewaySubagentActivity {
 
   int? get _rustFlags {
     try {
-      return rust_is.subagentFlagsCode(
+      final flags = rust_is.subagentFlagsCode(
         phase: phase.index,
         hasStatus: status != null,
-        status: status ?? '',
+        statusFailed: status == 'failed' || status == 'error',
+        statusInterrupted: status == 'interrupted' || status == 'cancelled',
+        statusCompleted: status == 'completed',
       );
+      if (flags < 0 || flags > 15) throw StateError('decline');
+      return flags;
     } catch (_) {
       _rustIsFallbackInit();
       return null;
@@ -345,9 +277,15 @@ class GatewaySubagentActivity {
   /// sanitised or truncated. They are not runtime subagent identifiers.
   static String? opaqueId(Object? value) {
     try {
+      final text = value is String ? value : null;
       final code = rust_is.opaqueIdCode(
-        isString: value is String,
-        value: value is String ? value : '',
+        isString: text != null,
+        empty: text?.isEmpty ?? false,
+        trimDiffers: text != null && text.trim() != text,
+        dotOrDotdot: text == '.' || text == '..',
+        hasControl: text != null && RegExp(r'[\x00-\x1f\x7f]').hasMatch(text),
+        // Dart length is UTF-16 code units, matching the 512 cap.
+        length: text?.length ?? 0,
       );
       if (code == 1) return value as String;
       if (code == 0) return null;
@@ -370,20 +308,9 @@ class GatewaySubagentActivity {
   /// Match only runtime identity or explicitly advertised durable aliases.
   /// Goals, task indexes and log paths are never identity evidence.
   bool matchesTask(GatewaySubagentActivity other) {
-    try {
-      return rust_is.subagentMatchesCode(
-            aId: id,
-            bId: other.id,
-            aChild: childSessionId ?? '',
-            aLatest: latestChildSessionId ?? '',
-            bChild: other.childSessionId ?? '',
-            bLatest: other.latestChildSessionId ?? '',
-          ) ==
-          1;
-    } catch (_) {
-      _rustIsFallbackInit();
-    }
     if (id == other.id) return true;
+    // Only null aliases are filtered: an empty-string alias on both
+    // sides still matches (preserved original behaviour).
     final references = {childSessionId, latestChildSessionId}..remove(null);
     return references.isNotEmpty &&
         references.intersection({
@@ -426,14 +353,48 @@ class GatewaySubagentActivity {
     List<int>? eventPlan;
     try {
       final rawStatus = data['status'];
-      eventPlan = rust_is.subagentEventPlan(
-        event: eventType,
-        hasStatus: rawStatus is String,
-        status: rawStatus is String ? rawStatus : '',
+      final plan = rust_is.subagentEventPlan(
+        isSubagentPrefix: eventType.startsWith('subagent.'),
+        isCompleteEvent: eventType == 'subagent.complete',
+        // Status counts only when it is a String.
+        terminalStatus:
+            rawStatus is String &&
+            const {
+              'completed',
+              'failed',
+              'error',
+              'interrupted',
+              'cancelled',
+            }.contains(rawStatus),
+        isLiveEvent: const {
+          'subagent.thinking',
+          'subagent.text',
+          'subagent.tool',
+        }.contains(eventType),
+        eventPhaseCode: switch (eventType) {
+          'subagent.spawn_requested' => 0,
+          'subagent.thinking' => 2,
+          'subagent.tool' => 3,
+          'subagent.complete' => 4,
+          _ => 1,
+        },
       );
-      if (eventPlan.first == -1) return null;
+      // Validate the whole plan before acting on it.
+      if (plan.length == 1 && plan.first == -1) {
+        if (!eventType.startsWith('subagent.')) return null;
+        throw StateError('decline');
+      }
+      if (plan.length != 3 ||
+          (plan[0] != 0 && plan[0] != 1) ||
+          plan[1] < 0 ||
+          plan[1] > 4 ||
+          (plan[2] != 0 && plan[2] != 1)) {
+        throw StateError('decline');
+      }
+      eventPlan = plan;
     } catch (_) {
       _rustIsFallbackInit();
+      eventPlan = null;
     }
     if (eventPlan == null && !eventType.startsWith('subagent.')) return null;
     final childId = opaqueId(data['child_session_id']);

@@ -6,11 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `by_code`, `provider_url`, `retry_delay`
-
-/// providerSettingsUrl: ["0"] none, ["-1"] decline, ["1", url] value.
-List<String> providerSettingsUrlPlan({String? provider}) => RustLib.instance.api
-    .crateApiFailureRewindProviderSettingsUrlPlan(provider: provider);
+// These functions are ignored because they are not marked as `pub`: `by_code_index`, `retry_delay`
 
 /// scheduledRetryDelayMs: [] null, [delay] value.
 Float64List scheduledRetryDelayPlan({
@@ -23,31 +19,6 @@ Float64List scheduledRetryDelayPlan({
   nowMs: nowMs,
 );
 
-/// showsDiagnostics.
-bool failureShowsDiagnostics({
-  required bool hasSurface,
-  required String code,
-}) => RustLib.instance.api.crateApiFailureRewindFailureShowsDiagnostics(
-  hasSurface: hasSurface,
-  code: code,
-);
-
-/// kFailureLayers membership: 1 known, 0 unknown.
-int failureLayerCode({required String layer}) =>
-    RustLib.instance.api.crateApiFailureRewindFailureLayerCode(layer: layer);
-
-/// auth_kind allowlist: 1 keep, 0 null.
-int failureAuthKindCode({String? auth}) =>
-    RustLib.instance.api.crateApiFailureRewindFailureAuthKindCode(auth: auth);
-
-/// usage_limit credits action allowlist: 1 keep, 0 null.
-int failureCreditsCode({String? action}) => RustLib.instance.api
-    .crateApiFailureRewindFailureCreditsCode(action: action);
-
-/// FailureSurface.parse message: ["0"] null, ["-1"] decline, ["1", trimmed].
-List<String> failureMessagePlan({String? message}) => RustLib.instance.api
-    .crateApiFailureRewindFailureMessagePlan(message: message);
-
 /// FailureSurface.parse resets_at/failed_at: [] null, [rounded] value.
 /// Caller passes has_num only when the raw value `is num`.
 Float64List failureEpochPlan({required bool hasNum, required double value}) =>
@@ -57,88 +28,89 @@ Float64List failureEpochPlan({required bool hasNum, required double value}) =>
     );
 
 /// actionsFor: [primary, secondary] RecoveryAction indices (-1 = null),
-/// [-2] decline. usage_state: 0 no limit, 1 limit without suggestions,
-/// 2 limit with suggestions. auth_kind/credits: "" when null.
+/// [-2] decline. Dart sends layer/code indices into kFailureLayers /
+/// kKnownFailureCodes (-1 unknown) plus text-derived flags:
+/// is_free_tier_prefix (code startsWith free_tier_), auth_is_oauth,
+/// has_provider, has_provider_url (providerSettingsUrl() != null in
+/// Dart), credits_is_use_credits. usage_state: 0 no limit, 1 limit
+/// without suggestions, 2 limit with suggestions.
 Int32List failureActionsPlan({
   required bool hasSurface,
-  required String layer,
-  required String code,
+  required int layerIndex,
+  required int codeIndex,
+  required bool isFreeTierPrefix,
   required bool retryable,
-  required String authKind,
-  String? provider,
+  required bool authIsOauth,
+  required bool hasProvider,
+  required bool hasProviderUrl,
   required bool hasResets,
   required double resetsAt,
   required int usageState,
-  required String credits,
+  required bool creditsIsUseCredits,
   required double nowMs,
 }) => RustLib.instance.api.crateApiFailureRewindFailureActionsPlan(
   hasSurface: hasSurface,
-  layer: layer,
-  code: code,
+  layerIndex: layerIndex,
+  codeIndex: codeIndex,
+  isFreeTierPrefix: isFreeTierPrefix,
   retryable: retryable,
-  authKind: authKind,
-  provider: provider,
+  authIsOauth: authIsOauth,
+  hasProvider: hasProvider,
+  hasProviderUrl: hasProviderUrl,
   hasResets: hasResets,
   resetsAt: resetsAt,
   usageState: usageState,
-  credits: credits,
+  creditsIsUseCredits: creditsIsUseCredits,
   nowMs: nowMs,
 );
 
-/// isSyntheticRendererId: 1 synthetic, 0 durable.
-int syntheticRendererCode({String? messageId}) => RustLib.instance.api
-    .crateApiFailureRewindSyntheticRendererCode(messageId: messageId);
-
 /// truncateSubmitParams target: [kind, empty, deep]; kind 0 none (empty
-/// params), 1 row_id, 2 message_id, 3 ordinal.
+/// params), 1 row_id, 2 message_id, 3 ordinal. Dart passes
+/// has_durable_message (non-empty and not a synthetic renderer id,
+/// judged by the Dart regex original); the message_id itself and the
+/// synthetic check stay in Dart. A positive row_id wins over message
+/// and ordinal; ordinal 0 sets the empty flag.
 Int32List truncateParamsPlan({
   required bool hasOrdinal,
   required double ordinal,
-  String? messageId,
+  required bool hasDurableMessage,
   required bool hasRowId,
   required double rowId,
   required bool confirmDeep,
 }) => RustLib.instance.api.crateApiFailureRewindTruncateParamsPlan(
   hasOrdinal: hasOrdinal,
   ordinal: ordinal,
-  messageId: messageId,
+  hasDurableMessage: hasDurableMessage,
   hasRowId: hasRowId,
   rowId: rowId,
   confirmDeep: confirmDeep,
 );
 
-/// _parsePositiveInt: [] null, [-1] decline, [value]. kind: 0 other,
-/// 1 int (int_value), 2 String (text, Dart int.tryParse parity).
-Float64List parsePositiveIntPlan({
-  required int kind,
-  required double intValue,
-  required String text,
-}) => RustLib.instance.api.crateApiFailureRewindParsePositiveIntPlan(
-  kind: kind,
-  intValue: intValue,
-  text: text,
-);
-
-/// isRejectedDeepTruncatePayload: 1 yes, 0 no.
+/// isRejectedDeepTruncatePayload: 1 yes, 0 no. Dart passes
+/// message_contains_literal for the exact confirm_deep_truncate
+/// prefix; code 4000 and the deep key are both required.
 int rejectedDeepTruncateCode({
   required bool hasCode,
   required double code,
   required bool hasDeepKey,
-  required String message,
+  required bool messageContainsLiteral,
 }) => RustLib.instance.api.crateApiFailureRewindRejectedDeepTruncateCode(
   hasCode: hasCode,
   code: code,
   hasDeepKey: hasDeepKey,
-  message: message,
+  messageContainsLiteral: messageContainsLiteral,
 );
 
-/// isSessionBusyPayload: 1 busy, 0 no, -1 decline (non-ASCII lowercase).
+/// isSessionBusyPayload: 1 busy, 0 no. Code 4002 wins; Dart passes
+/// the two lowercase-contains flags for the message text.
 int sessionBusyCode({
   required bool hasCode,
   required double code,
-  required String message,
+  required bool messageContainsSessionIsBusy,
+  required bool messageContainsSessionBusy,
 }) => RustLib.instance.api.crateApiFailureRewindSessionBusyCode(
   hasCode: hasCode,
   code: code,
-  message: message,
+  messageContainsSessionIsBusy: messageContainsSessionIsBusy,
+  messageContainsSessionBusy: messageContainsSessionBusy,
 );
