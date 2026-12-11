@@ -102,6 +102,7 @@ import 'api/gateway_approval_dialog.dart';
 import 'api/gateway_bounded.dart';
 import 'api/gateway_errors.dart';
 import 'api/gateway_headers.dart';
+import 'api/gateway_insight_card.dart';
 import 'api/gateway_queue_screen.dart';
 import 'api/gateway_turn.dart';
 import 'api/gateway_turn_application.dart';
