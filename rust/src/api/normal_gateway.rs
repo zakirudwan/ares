@@ -475,6 +475,319 @@ pub fn ng_recover_retry_delay_ms(retry_count: i64) -> i64 {
     (500 * (1i64 << shift)).clamp(500, 30000)
 }
 
+/// Event routing gate at the head of the owner event handler:
+/// 0 drop (closed), 1 auxiliary, 2 interactive, 3 subagent,
+/// 4 detached failure frame, 5 drop (main gate), 6 continue to
+/// the body. Flags behind earlier branches are guarded false by
+/// Dart, mirroring the original short-circuits. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_event_gate_code(
+    closed: bool,
+    auxiliary: bool,
+    interactive: bool,
+    subagent: bool,
+    failure_frame: bool,
+    active: bool,
+    preparing: bool,
+    wire_emitted: bool,
+    settling: bool,
+    terminal_receipt_present: bool,
+) -> i64 {
+    let routes = auxiliary as i64 + interactive as i64 + subagent as i64;
+    if routes > 1 || (failure_frame && routes > 0) || (preparing && !active) {
+        return -1;
+    }
+    if closed {
+        0
+    } else if auxiliary {
+        1
+    } else if interactive {
+        2
+    } else if subagent {
+        3
+    } else if failure_frame && !active {
+        4
+    } else if !active || preparing || !wire_emitted || settling || terminal_receipt_present {
+        5
+    } else {
+        6
+    }
+}
+
+/// Wire-turn ownership for a live event: bit0 adopt the wire id,
+/// bit1 keep the failure frame, bit2 owns the response, bit3
+/// ambiguous completion (request recovery, return), bit4 drop
+/// (settled or foreign wire id). A terminal never adopts, and
+/// ownership is judged after adoption. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_event_wire_mask(
+    wire_turn_present: bool,
+    settled_contains: bool,
+    wire_id_present: bool,
+    wire_id_equal: bool,
+    terminal: bool,
+    failure_frame: bool,
+    message_complete: bool,
+    saw_response_activity: bool,
+) -> i64 {
+    if (settled_contains && !wire_turn_present)
+        || (wire_id_equal && !(wire_turn_present && wire_id_present))
+        || (settled_contains && wire_id_equal)
+        || (message_complete && !terminal)
+        || (failure_frame && !terminal)
+    {
+        return -1;
+    }
+    if settled_contains || (wire_turn_present && wire_id_present && !wire_id_equal) {
+        return 16;
+    }
+    let adopt = wire_turn_present && !wire_id_present && !terminal;
+    let owns = if wire_turn_present {
+        wire_id_equal || adopt
+    } else {
+        saw_response_activity
+    };
+    let mut mask = 0;
+    if adopt {
+        mask |= 1;
+    }
+    if failure_frame {
+        mask |= 2;
+    }
+    if owns {
+        mask |= 4;
+    }
+    if message_complete && !owns {
+        mask |= 8;
+    }
+    mask
+}
+
+/// Body mutations before projection: bit0 revoke persistence
+/// proof and voice state, bit1 reconciling back to running,
+/// bit2 add the assistant scaffold, bit3 stamp the received
+/// observation. A terminal body never revokes. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_event_body_mask(
+    terminal: bool,
+    body: bool,
+    phase: i64,
+    reconciling_resume: bool,
+    has_assistant_row: bool,
+    reasoning_present: bool,
+    observation: bool,
+) -> i64 {
+    if !(2..=4).contains(&phase)
+        || (reconciling_resume && !body)
+        || (observation && !body)
+    {
+        return -1;
+    }
+    let mut mask = 0;
+    if !terminal && body {
+        mask |= 1;
+    }
+    if phase == 4 && reconciling_resume {
+        mask |= 2;
+    }
+    if !has_assistant_row && body {
+        mask |= 4;
+    }
+    if reasoning_present || observation {
+        mask |= 8;
+    }
+    mask
+}
+
+/// Event tail: bit0 settle failed, bit1 settle completed, bit2
+/// mark the assistant row response-complete (before bit1), bit3
+/// request recovery, bit4 notify with meaningful activity. Only
+/// an owned lifecycle terminal settles here. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_event_terminal_mask(
+    wire_turn_present: bool,
+    wire_id_equal: bool,
+    markers_empty: bool,
+    lifecycle_terminal: bool,
+    turn_error: bool,
+    failure_present: bool,
+    terminal: bool,
+    success_receipt: bool,
+    assistant_present: bool,
+    assistant_complete_not_false: bool,
+    assistant_interim: bool,
+    meaningful: bool,
+) -> i64 {
+    if (turn_error && !lifecycle_terminal)
+        || (lifecycle_terminal && !terminal)
+        || ((assistant_complete_not_false || assistant_interim) && !assistant_present)
+    {
+        return -1;
+    }
+    let owned = wire_turn_present && wire_id_equal && markers_empty && lifecycle_terminal;
+    let mut mask = 0;
+    if owned && (turn_error || failure_present) {
+        mask |= 1;
+    } else if owned {
+        if success_receipt && assistant_present && assistant_complete_not_false && !assistant_interim {
+            mask |= 4;
+        }
+        mask |= 2;
+    } else if terminal {
+        mask |= 8;
+    }
+    if meaningful {
+        mask |= 16;
+    }
+    mask
+}
+
+/// Settle entry: 0 return quietly, bit0 proceed, bit1 derive
+/// the public final from the display, bit2 owned-failure prep
+/// before the tombstone awaits. Completed is tri-state
+/// (-1 null, 0 false, 1 true). -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_settle_entry_mask(
+    current: bool,
+    settling: bool,
+    active: bool,
+    completed_tri: i64,
+    voice_final_known: bool,
+    voice_completion_seen: bool,
+    wire_emitted: bool,
+    assistant_complete: bool,
+    assistant_interim: bool,
+    assistant_public: bool,
+) -> i64 {
+    if !(-1..=1).contains(&completed_tri) {
+        return -1;
+    }
+    let derive_chain = !voice_final_known && !voice_completion_seen && completed_tri == 1;
+    if (wire_emitted && !derive_chain)
+        || ((assistant_complete || assistant_interim || assistant_public)
+            && !(derive_chain && wire_emitted))
+    {
+        return -1;
+    }
+    if !current || settling || !active {
+        return 0;
+    }
+    let mut mask = 1;
+    if derive_chain && wire_emitted && assistant_complete && !assistant_interim && assistant_public {
+        mask |= 2;
+    }
+    if completed_tri == 0 {
+        mask |= 4;
+    }
+    mask
+}
+
+/// Settle late stage, computed after the tombstone and draft
+/// awaits: bit0 voice terminal, bit1 record settled wire id,
+/// bit2 clear display, bit3 received outcome, bit4 forget
+/// settled server requests, bit5 claim as settled, bit6 refresh
+/// history, bit7 completion cue, bit8 background notification,
+/// bit9 try the conversation reply first. Live wire and the
+/// settled snapshot are separate flags on purpose. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_settle_late_mask(
+    completed_tri: i64,
+    settled_turn_id_present: bool,
+    turn_id_present: bool,
+    wire_id_present: bool,
+    wire_emitted: bool,
+    display_nonempty: bool,
+    claim_present: bool,
+    floor_present: bool,
+    has_response_row: bool,
+    settled_wire_emitted: bool,
+    background: bool,
+    kind_enabled: bool,
+    public_final_nonempty: bool,
+    has_current_account: bool,
+) -> i64 {
+    if !(-1..=1).contains(&completed_tri)
+        || (has_response_row && !floor_present)
+        || (claim_present && completed_tri == 0)
+    {
+        return -1;
+    }
+    let notify = settled_wire_emitted && completed_tri != -1 && background && settled_turn_id_present;
+    if (kind_enabled && !notify)
+        || ((public_final_nonempty || has_current_account)
+            && !(notify && kind_enabled && completed_tri == 1))
+    {
+        return -1;
+    }
+    let mut mask = 0;
+    if settled_turn_id_present {
+        mask |= 1;
+    }
+    if wire_id_present {
+        mask |= 2;
+    }
+    if !wire_emitted {
+        mask |= 4;
+    }
+    if wire_emitted && turn_id_present && display_nonempty {
+        mask |= 8;
+    }
+    if wire_emitted {
+        mask |= 16;
+    }
+    if claim_present {
+        mask |= 32;
+    }
+    if wire_emitted && !(floor_present && has_response_row) {
+        mask |= 64;
+    }
+    if settled_wire_emitted && completed_tri == 1 && !background {
+        mask |= 128;
+    }
+    if notify && kind_enabled {
+        mask |= 256;
+        if completed_tri == 1 && public_final_nonempty && has_current_account {
+            mask |= 512;
+        }
+    }
+    mask
+}
+
+/// Settle exit, stage 0 catch and stage 1 finally: bit0 phase
+/// back to reconciling with notify, bit1 clear settling, bit2
+/// request recovery, bit3 release reconcile. The release bit
+/// is independent of current. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ng_settle_exit_mask(stage: i64, current: bool, active: bool, recovering: bool) -> i64 {
+    if !(0..=1).contains(&stage) || (stage == 1 && recovering && !(current && active)) {
+        return -1;
+    }
+    let mut mask = 0;
+    if stage == 0 {
+        if current && active {
+            mask |= 1;
+        }
+    } else {
+        if current {
+            mask |= 2;
+            if active && !recovering {
+                mask |= 4;
+            }
+        }
+        if !active {
+            mask |= 8;
+        }
+    }
+    mask
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -592,5 +905,73 @@ mod tests {
         assert_eq!(ng_recover_retry_delay_ms(3), 4000);
         assert_eq!(ng_recover_retry_delay_ms(99), 30000);
         assert_eq!(ng_recover_retry_delay_ms(-1), -1);
+    }
+
+    #[test]
+    fn event_plans() {
+        // gate: closed wins, routes, detached failure, main gate.
+        assert_eq!(ng_event_gate_code(true, true, false, false, false, false, false, false, false, false), 0);
+        assert_eq!(ng_event_gate_code(false, true, false, false, false, false, false, false, false, false), 1);
+        assert_eq!(ng_event_gate_code(false, false, true, false, false, false, false, false, false, false), 2);
+        assert_eq!(ng_event_gate_code(false, false, false, true, false, false, false, false, false, false), 3);
+        assert_eq!(ng_event_gate_code(false, false, false, false, true, false, false, false, false, false), 4);
+        assert_eq!(ng_event_gate_code(false, false, false, false, true, true, false, true, false, false), 6);
+        assert_eq!(ng_event_gate_code(false, false, false, false, false, true, true, false, false, false), 5);
+        assert_eq!(ng_event_gate_code(false, false, false, false, false, true, false, true, false, true), 5);
+        assert_eq!(ng_event_gate_code(false, true, true, false, false, false, false, false, false, false), -1);
+        assert_eq!(ng_event_gate_code(false, false, false, false, false, false, true, false, false, false), -1);
+        // wire: drop bit, adoption, terminal never adopts.
+        assert_eq!(ng_event_wire_mask(true, true, false, false, false, false, false, false), 16);
+        assert_eq!(ng_event_wire_mask(true, false, true, false, false, false, false, false), 16);
+        assert_eq!(ng_event_wire_mask(true, false, false, false, false, false, false, false), 1 | 4);
+        assert_eq!(ng_event_wire_mask(true, false, true, true, true, false, false, false), 4);
+        assert_eq!(ng_event_wire_mask(true, false, false, false, true, false, false, false), 0);
+        assert_eq!(ng_event_wire_mask(false, false, false, false, true, false, true, true), 4);
+        assert_eq!(ng_event_wire_mask(false, false, false, false, true, false, true, false), 8);
+        assert_eq!(ng_event_wire_mask(true, false, false, false, true, true, false, false), 2);
+        assert_eq!(ng_event_wire_mask(false, true, false, false, false, false, false, false), -1);
+        assert_eq!(ng_event_wire_mask(false, false, false, false, false, false, true, false), -1);
+        // body: terminal body never revokes, scaffold still allowed.
+        assert_eq!(ng_event_body_mask(true, true, 3, false, false, false, false), 4);
+        assert_eq!(ng_event_body_mask(false, true, 4, true, true, false, true), 1 | 2 | 8);
+        assert_eq!(ng_event_body_mask(false, true, 3, false, false, false, true), 1 | 4 | 8);
+        assert_eq!(ng_event_body_mask(false, false, 3, false, true, true, false), 8);
+        assert_eq!(ng_event_body_mask(false, true, 1, false, false, false, false), -1);
+        assert_eq!(ng_event_body_mask(false, false, 3, true, false, false, false), -1);
+        // terminal tail: owned settle, failure payload, recovery only.
+        assert_eq!(ng_event_terminal_mask(true, true, true, true, true, false, true, false, false, false, false, false), 1);
+        assert_eq!(ng_event_terminal_mask(true, true, true, true, false, true, true, false, false, false, false, false), 1);
+        assert_eq!(ng_event_terminal_mask(true, true, true, true, false, false, true, true, true, true, false, true), 2 | 4 | 16);
+        assert_eq!(ng_event_terminal_mask(true, true, true, true, false, false, true, true, true, true, true, false), 2);
+        assert_eq!(ng_event_terminal_mask(false, false, false, false, false, false, true, false, false, false, false, true), 8 | 16);
+        assert_eq!(ng_event_terminal_mask(true, true, false, true, false, false, true, false, false, false, false, false), 8);
+        assert_eq!(ng_event_terminal_mask(false, false, false, false, false, false, false, false, false, false, false, true), 16);
+        assert_eq!(ng_event_terminal_mask(false, false, false, false, true, false, true, false, false, false, false, false), -1);
+    }
+
+    #[test]
+    fn settle_plans() {
+        assert_eq!(ng_settle_entry_mask(false, false, false, 1, false, false, false, false, false, false), 0);
+        assert_eq!(ng_settle_entry_mask(true, true, false, 1, false, false, false, false, false, false), 0);
+        assert_eq!(ng_settle_entry_mask(true, false, true, 1, false, false, true, true, false, true), 1 | 2);
+        assert_eq!(ng_settle_entry_mask(true, false, true, 1, false, false, true, true, true, false), 1);
+        assert_eq!(ng_settle_entry_mask(true, false, true, 0, false, false, false, false, false, false), 1 | 4);
+        assert_eq!(ng_settle_entry_mask(true, false, true, -1, false, false, false, false, false, false), 1);
+        assert_eq!(ng_settle_entry_mask(true, false, true, 2, false, false, false, false, false, false), -1);
+        assert_eq!(ng_settle_entry_mask(true, false, true, 0, false, false, true, false, false, false), -1);
+        // late: background unknown notifies without cue; no-wire clears.
+        assert_eq!(ng_settle_late_mask(-1, true, true, true, true, true, true, false, false, true, true, false, false, false), 1 | 2 | 8 | 16 | 32 | 64);
+        assert_eq!(ng_settle_late_mask(1, true, true, false, false, true, false, false, false, false, false, false, false, false), 1 | 4);
+        assert_eq!(ng_settle_late_mask(1, true, true, true, true, true, true, true, true, true, false, false, false, false), 1 | 2 | 8 | 16 | 32 | 128);
+        assert_eq!(ng_settle_late_mask(0, true, true, true, true, true, true, false, false, true, true, true, false, false), -1);
+        assert_eq!(ng_settle_late_mask(1, true, true, true, true, true, false, true, true, true, true, true, true, true), 1 | 2 | 8 | 16 | 256 | 512);
+        assert_eq!(ng_settle_late_mask(1, true, true, true, true, true, false, false, true, true, false, false, false, false), -1);
+        // exit: catch, finally independent release.
+        assert_eq!(ng_settle_exit_mask(0, true, true, false), 1);
+        assert_eq!(ng_settle_exit_mask(0, false, false, false), 0);
+        assert_eq!(ng_settle_exit_mask(1, true, true, false), 2 | 4);
+        assert_eq!(ng_settle_exit_mask(1, true, false, false), 2 | 8);
+        assert_eq!(ng_settle_exit_mask(1, false, false, false), 8);
+        assert_eq!(ng_settle_exit_mask(2, true, true, false), -1);
     }
 }

@@ -2511,8 +2511,68 @@ class NormalGatewayChatOwner {
   }
 
   void _event(StreamEvent event) {
-    if (_session._closed) return;
-    final plan = _eventPlan(event.type);
+    // Event routing gate plan (Rust `ng_event_gate_code`): 0 drop
+    // closed, 1 auxiliary, 2 interactive, 3 subagent, 4 detached
+    // failure, 5 drop main gate, 6 continue to the body. Flags
+    // behind earlier branches are guarded false, mirroring the
+    // original short-circuits.
+    final eventClosed = _session._closed;
+    final plan = eventClosed
+        ? const <String, dynamic>{}
+        : _eventPlan(event.type);
+    final eventAuxiliary = plan['auxiliary'] == true;
+    final eventInteractive = plan['interactive'] == true;
+    final eventSubagent = plan['subagent'] == true;
+    final eventFailure = plan['failure'] == true;
+    final eventRouted = eventAuxiliary || eventInteractive || eventSubagent;
+    final eventActive = !eventClosed && !eventRouted && snapshot.hasActiveTurn;
+    final eventPreparing =
+        eventActive && phase == NormalGatewayTurnPhase.preparing;
+    final eventWire = eventActive && !eventPreparing && wireEmitted;
+    final eventSettling =
+        eventActive && !eventPreparing && eventWire && _settling;
+    final eventReceipt =
+        eventActive &&
+        !eventPreparing &&
+        eventWire &&
+        !eventSettling &&
+        _terminalReceipt != null;
+    final eventGate = _ngCode(
+      () {
+        final code = rust_ng.ngEventGateCode(
+          closed: eventClosed,
+          auxiliary: eventAuxiliary,
+          interactive: eventInteractive,
+          subagent: eventSubagent,
+          failureFrame: eventFailure,
+          active: eventActive,
+          preparing: eventPreparing,
+          wireEmitted: eventWire,
+          settling: eventSettling,
+          terminalReceiptPresent: eventReceipt,
+        );
+        if (code < 0 || code > 6) throw StateError('decline');
+        return code;
+      },
+      () => eventClosed
+          ? 0
+          : eventAuxiliary
+          ? 1
+          : eventInteractive
+          ? 2
+          : eventSubagent
+          ? 3
+          : eventFailure && !eventActive
+          ? 4
+          : !eventActive ||
+                eventPreparing ||
+                !eventWire ||
+                eventSettling ||
+                eventReceipt
+          ? 5
+          : 6,
+    );
+    if (eventGate == 0) return;
     // Context compression moved the chat to a continuation session: its
     // Kanban dock must count cards stamped with the new id as well. Told at
     // once, because an idle chat's session.info goes no further below.
@@ -2520,14 +2580,14 @@ class NormalGatewayChatOwner {
       _notify();
     }
     // manage_catalog install cards: the chat screen draws and answers them.
-    if (plan['auxiliary'] == true) {
+    if (eventGate == 1) {
       _auxiliaryEvents.add(event);
       if (_auxiliaryEvents.length > 20) _auxiliaryEvents.removeAt(0);
       _notifyAuxiliary(event);
       _notify();
       return;
     }
-    if (plan['interactive'] == true) {
+    if (eventGate == 2) {
       final id =
           event.data['server_request_id']?.toString() ??
           event.data['request_id']?.toString() ??
@@ -2584,7 +2644,7 @@ class NormalGatewayChatOwner {
       _notify();
       return;
     }
-    if (plan['subagent'] == true) {
+    if (eventGate == 3) {
       // Child observers can settle after the parent turn. Updating them must
       // neither reopen/resubmit the parent nor require its active wire receipt.
       final update = GatewaySubagentActivity.fromGatewayEvent(
@@ -2627,8 +2687,8 @@ class NormalGatewayChatOwner {
       _notify(meaningfulActivity: update != null);
       return;
     }
-    final failureFrame = plan['failure'] == true;
-    if (failureFrame && !snapshot.hasActiveTurn) {
+    final failureFrame = eventFailure;
+    if (eventGate == 4) {
       // No turn is live here: a turn that settled on the server after this
       // client let go of it (detached) failed. The chat's failure card
       // still has to say so (and offer Retry / Switch to).
@@ -2636,37 +2696,93 @@ class NormalGatewayChatOwner {
       _notify();
       return;
     }
-    if (!snapshot.hasActiveTurn ||
-        phase == NormalGatewayTurnPhase.preparing ||
-        !wireEmitted ||
-        _settling ||
-        _terminalReceipt != null) {
-      return;
-    }
+    if (eventGate == 5) return;
     final wireTurn = event.turnId;
     final terminal = plan['terminal'] == true;
-    if (wireTurn != null) {
-      if (_settledWireTurnIds.contains(wireTurn) ||
-          _wireTurnId != null && _wireTurnId != wireTurn) {
-        return;
-      }
-      // A terminal cannot establish ownership: it may be A's delayed bookend
-      // arriving after B's onSent, before B has emitted any activity.
-      if (!terminal) _wireTurnId ??= wireTurn;
-    }
+    // Wire ownership mask (Rust `ng_event_wire_mask`): bit0 adopt
+    // the wire id, bit1 keep the failure frame, bit2 owns the
+    // response, bit3 ambiguous completion, bit4 drop. A terminal
+    // cannot establish ownership: it may be A's delayed bookend
+    // arriving after B's onSent, before B has emitted activity.
+    final wirePresent = wireTurn != null;
+    final wireSettled = wirePresent && _settledWireTurnIds.contains(wireTurn);
+    final wireIdPresent = _wireTurnId != null;
+    final wireIdEqual = wirePresent && wireIdPresent && _wireTurnId == wireTurn;
+    final wireComplete = event.type == 'message.complete';
+    final wireSaw = !wirePresent && _sawResponseActivity;
+    final wireMask = _ngCode(
+      () {
+        final code = rust_ng.ngEventWireMask(
+          wireTurnPresent: wirePresent,
+          settledContains: wireSettled,
+          wireIdPresent: wireIdPresent,
+          wireIdEqual: wireIdEqual,
+          terminal: terminal,
+          failureFrame: failureFrame,
+          messageComplete: wireComplete,
+          sawResponseActivity: wireSaw,
+        );
+        if (code < 0 || code > 31) throw StateError('decline');
+        return code;
+      },
+      () {
+        if (wireSettled || (wirePresent && wireIdPresent && !wireIdEqual)) {
+          return 16;
+        }
+        final adopt = wirePresent && !wireIdPresent && !terminal;
+        final owns = wirePresent ? (wireIdEqual || adopt) : wireSaw;
+        return (adopt ? 1 : 0) |
+            (failureFrame ? 2 : 0) |
+            (owns ? 4 : 0) |
+            (wireComplete && !owns ? 8 : 0);
+      },
+    );
+    if (wireMask & 16 != 0) return;
+    if (wireMask & 1 != 0) _wireTurnId ??= wireTurn;
     // The live turn's failure, for the card once the turn has settled as
     // failed (a later success never shows it).
-    if (failureFrame) _keepFailureFrame(event, detached: false);
-    final ownsResponse = wireTurn != null
-        ? wireTurn == _wireTurnId
-        : _sawResponseActivity;
-    if (event.type == 'message.complete' && !ownsResponse) {
+    if (wireMask & 2 != 0) _keepFailureFrame(event, detached: false);
+    final ownsResponse = wireMask & 4 != 0;
+    if (wireMask & 8 != 0) {
       // An ambiguous trailing completion may trigger reconciliation, but must
       // not write A's text or timeline into B before B establishes activity.
       requestRecovery();
       return;
     }
-    if (!terminal && plan['body'] == true) {
+    // Body mask (Rust `ng_event_body_mask`): bit0 revoke, bit1
+    // reconciling back to running, bit2 assistant scaffold, bit3
+    // received observation. The reasoning parse is pure, so it is
+    // computed before the mask; the object itself stays in Dart.
+    final bodyPlan = plan['body'] == true;
+    final bodyResume = plan['reconciling_resume'] == true;
+    final bodyObservation = plan['observation'] == true;
+    final bodyHasAssistant = _display.any((row) => row['role'] == 'assistant');
+    final reasoning = GatewayReasoningUpdate.fromGatewayEvent(
+      event.type,
+      event.data,
+    );
+    final bodyPhase = phase.index;
+    final bodyMask = _ngCode(
+      () {
+        final code = rust_ng.ngEventBodyMask(
+          terminal: terminal,
+          body: bodyPlan,
+          phase: bodyPhase,
+          reconcilingResume: bodyResume,
+          hasAssistantRow: bodyHasAssistant,
+          reasoningPresent: reasoning != null,
+          observation: bodyObservation,
+        );
+        if (code < 0 || code > 15) throw StateError('decline');
+        return code;
+      },
+      () =>
+          (!terminal && bodyPlan ? 1 : 0) |
+          (bodyPhase == 4 && bodyResume ? 2 : 0) |
+          (!bodyHasAssistant && bodyPlan ? 4 : 0) |
+          (reasoning != null || bodyObservation ? 8 : 0),
+    );
+    if (bodyMask & 1 != 0) {
       // New body activity after a completion is not covered by that earlier
       // persistence proof. A subsequent valid completion may establish a new
       // exact scope claim; lifecycle/status-only updates do not revoke it.
@@ -2676,14 +2792,12 @@ class NormalGatewayChatOwner {
       _sawResponseActivity = true;
       _ownedSuccessfulCompletion = false;
     }
-    if (phase == NormalGatewayTurnPhase.reconciling &&
-        plan['reconciling_resume'] == true) {
+    if (bodyMask & 2 != 0) {
       phase = NormalGatewayTurnPhase.running;
     }
     // A restored running turn can receive guidance before assistant activity.
     // A user-only projection must not prevent its response scaffold.
-    if (!_display.any((row) => row['role'] == 'assistant') &&
-        plan['body'] == true) {
+    if (bodyMask & 4 != 0) {
       _display.add({
         'role': 'assistant',
         'content': '',
@@ -2691,11 +2805,7 @@ class NormalGatewayChatOwner {
         '_gateway_pending_response': true,
       });
     }
-    final reasoning = GatewayReasoningUpdate.fromGatewayEvent(
-      event.type,
-      event.data,
-    );
-    if (reasoning != null || plan['observation'] == true) {
+    if (bodyMask & 8 != 0) {
       _receivedObservation ??= ++_session._presentationObservation;
     }
     final assistantIndex = _display.lastIndexWhere(
@@ -2943,13 +3053,73 @@ class NormalGatewayChatOwner {
     final failure = _failure(event.data);
     _tools.removeWhere(_timeline.excludesTool);
     _boundSettledPresentation();
-    final ownedLifecycleTerminal =
-        wireTurn != null &&
-        wireTurn == _wireTurnId &&
-        _additionalRestoredMarkers.isEmpty &&
-        const {'turn.end', 'turn.error'}.contains(event.type);
-    if (ownedLifecycleTerminal &&
-        (event.type == 'turn.error' || failure != null)) {
+    // Terminal tail mask (Rust `ng_event_terminal_mask`): bit0
+    // settle failed, bit1 settle completed, bit2 mark the row
+    // response-complete, bit3 request recovery, bit4 meaningful
+    // notify. Stock message.complete precedes running=false
+    // (prompt_turn.py), and stock does not promise turn.end.
+    // Neither an ID-less trailing bookend nor a message
+    // completion proves the admitted lifecycle is settled.
+    // Resume/history are the authority; never infer ownership
+    // from arrival.
+    final tailEqual = wirePresent && wireTurn == _wireTurnId;
+    final tailMarkers =
+        wirePresent && tailEqual && _additionalRestoredMarkers.isEmpty;
+    final tailLifecycle = const {'turn.end', 'turn.error'}.contains(event.type);
+    final tailError = event.type == 'turn.error';
+    final tailOwned = wirePresent && tailEqual && tailMarkers && tailLifecycle;
+    final tailSuccess =
+        tailOwned &&
+        !tailError &&
+        failure == null &&
+        isSuccessfulResponseReceipt(event.data);
+    final tailAssistant = tailSuccess && assistant != null;
+    final tailComplete =
+        tailAssistant && assistant['_chat_response_complete'] != false;
+    final tailInterim = tailComplete && assistant['_gateway_interim'] == true;
+    final tailMeaningful =
+        event.type.startsWith('message.') ||
+        event.type.startsWith('tool.') ||
+        reasoning != null;
+    final tailMask = _ngCode(
+      () {
+        final code = rust_ng.ngEventTerminalMask(
+          wireTurnPresent: wirePresent,
+          wireIdEqual: tailEqual,
+          markersEmpty: tailMarkers,
+          lifecycleTerminal: tailLifecycle,
+          turnError: tailError,
+          failurePresent: failure != null,
+          terminal: terminal,
+          successReceipt: tailSuccess,
+          assistantPresent: tailAssistant,
+          assistantCompleteNotFalse: tailComplete,
+          assistantInterim: tailInterim,
+          meaningful: tailMeaningful,
+        );
+        if (code < 0 || code > 31) throw StateError('decline');
+        return code;
+      },
+      () =>
+          (tailOwned && (tailError || failure != null)
+              ? 1
+              : tailOwned
+              ? 2 |
+                    (tailSuccess &&
+                            tailAssistant &&
+                            tailComplete &&
+                            !tailInterim
+                        ? 4
+                        : 0)
+              : terminal
+              ? 8
+              : 0) |
+          (tailMeaningful ? 16 : 0),
+    );
+    if (tailMask & 4 != 0) {
+      assistant!['_chat_response_complete'] = true;
+    }
+    if (tailMask & 1 != 0) {
       unawaited(
         _settle(
           false,
@@ -2958,27 +3128,12 @@ class NormalGatewayChatOwner {
               serviceStrings.rel_svc_misc_gateway_turn_failed,
         ),
       );
-    } else if (ownedLifecycleTerminal) {
-      if (isSuccessfulResponseReceipt(event.data) &&
-          assistant != null &&
-          assistant['_chat_response_complete'] != false &&
-          assistant['_gateway_interim'] != true) {
-        assistant['_chat_response_complete'] = true;
-      }
+    } else if (tailMask & 2 != 0) {
       unawaited(_settle(true, null));
-    } else if (terminal) {
-      // Stock message.complete precedes running=false (prompt_turn.py), and
-      // stock does not promise turn.end. Neither an ID-less trailing bookend
-      // nor a message completion proves the admitted lifecycle is settled.
-      // Resume/history are the authority; never infer ownership from arrival.
+    } else if (tailMask & 8 != 0) {
       requestRecovery();
     }
-    _notify(
-      meaningfulActivity:
-          event.type.startsWith('message.') ||
-          event.type.startsWith('tool.') ||
-          reasoning != null,
-    );
+    _notify(meaningfulActivity: tailMask & 16 != 0);
   }
 
   Map<String, dynamic>? _completionAssistantMessage(
@@ -3394,22 +3549,69 @@ class NormalGatewayChatOwner {
     int? generation,
   }) async {
     final owned = generation ?? _generation;
-    if (!_current(owned) || _settling || !snapshot.hasActiveTurn) return;
+    // Settle entry mask (Rust `ng_settle_entry_mask`): 0 return,
+    // bit0 proceed, bit1 derive the public final, bit2 failure
+    // prep. Flags behind the entry chain are guarded false.
+    final settleCurrent = _current(owned);
+    final settleSettling = settleCurrent && _settling;
+    final settleActive =
+        settleCurrent && !settleSettling && snapshot.hasActiveTurn;
+    final completedTri = completed == null ? -1 : (completed ? 1 : 0);
+    final settleDerive =
+        settleActive &&
+        !_voiceFinalKnown &&
+        !_voiceCompletionSeen &&
+        completed == true;
+    final settleWire = settleDerive && wireEmitted;
+    final settleAssistant = settleWire
+        ? _display.lastWhere(
+            (row) => row['role'] == 'assistant',
+            orElse: () => <String, dynamic>{},
+          )
+        : null;
+    final settleAssistantComplete =
+        settleAssistant?['_chat_response_complete'] == true;
+    final settleAssistantInterim =
+        settleAssistantComplete && settleAssistant!['_gateway_interim'] == true;
+    final settleAssistantPublic =
+        settleAssistantComplete &&
+        !settleAssistantInterim &&
+        isPublicDeliveryMessage(settleAssistant!);
+    final settleEntryMask = _ngCode(
+      () {
+        final code = rust_ng.ngSettleEntryMask(
+          current: settleCurrent,
+          settling: settleSettling,
+          active: settleActive,
+          completedTri: completedTri,
+          voiceFinalKnown: _voiceFinalKnown,
+          voiceCompletionSeen: _voiceCompletionSeen,
+          wireEmitted: settleWire,
+          assistantComplete: settleAssistantComplete,
+          assistantInterim: settleAssistantInterim,
+          assistantPublic: settleAssistantPublic,
+        );
+        if (code < 0 || code > 7) throw StateError('decline');
+        return code;
+      },
+      () => !settleCurrent || settleSettling || !settleActive
+          ? 0
+          : 1 |
+                (settleWire &&
+                        settleAssistantComplete &&
+                        !settleAssistantInterim &&
+                        settleAssistantPublic
+                    ? 2
+                    : 0) |
+                (completed == false ? 4 : 0),
+    );
+    if (settleEntryMask == 0) return;
     final settledTurnId = turnId;
     String? publicFinal = _voicePublicFinal;
-    if (!_voiceFinalKnown &&
-        !_voiceCompletionSeen &&
-        completed == true &&
-        wireEmitted) {
-      final assistant = _display.lastWhere(
-        (row) => row['role'] == 'assistant',
-        orElse: () => <String, dynamic>{},
-      );
-      if (assistant['_chat_response_complete'] == true &&
-          assistant['_gateway_interim'] != true &&
-          isPublicDeliveryMessage(assistant)) {
-        publicFinal = stripToolResultText(publicDeliveryText(assistant)).trim();
-      }
+    if (settleEntryMask & 2 != 0) {
+      publicFinal = stripToolResultText(
+        publicDeliveryText(settleAssistant!),
+      ).trim();
     }
     final settledWireEmitted = wireEmitted;
     final settledSessionId = storedSessionId ?? localSessionId;
@@ -3420,7 +3622,7 @@ class NormalGatewayChatOwner {
     _retryTimer = null;
     final marker = _marker;
     try {
-      if (completed == false) {
+      if (settleEntryMask & 4 != 0) {
         _persistedTurns.remove(settledTurnId);
         // The owned failure already disproves these responses. Do not wait for
         // tombstone I/O to hide them, or let a retry revive their final markers.
@@ -3460,9 +3662,76 @@ class NormalGatewayChatOwner {
               ));
         if (!_current(owned)) return;
       }
-      if (settledTurnId != null) {
+      // Settle late mask (Rust `ng_settle_late_mask`), computed
+      // after the tombstone and draft awaits: bit0 voice
+      // terminal, bit1 settled wire id, bit2 clear display, bit3
+      // received outcome, bit4 forget settled requests, bit5
+      // claim as settled, bit6 refresh history, bit7 cue, bit8
+      // background notification, bit9 conversation reply first.
+      // Live wire and the settled snapshot stay separate flags.
+      final lateWire = wireEmitted;
+      final lateClaim =
+          completed != false && _persistedTurns[settledTurnId] != null;
+      final lateFloor = _floor != null;
+      final lateResponseRow =
+          lateWire &&
+          lateFloor &&
+          _history.any((row) => _responseRow(row, _floor!));
+      final lateBackground = _session._background;
+      final lateKind = completed == true
+          ? HermesNotificationKind.turnDone
+          : HermesNotificationKind.turnError;
+      final lateNotify =
+          settledWireEmitted &&
+          completed != null &&
+          lateBackground &&
+          settledTurnId != null;
+      final lateKindEnabled = lateNotify && notificationKindEnabled(lateKind);
+      final latePublic =
+          lateNotify &&
+          lateKindEnabled &&
+          completed == true &&
+          publicFinal != null &&
+          publicFinal.isNotEmpty;
+      final lateAccount = latePublic && _session.hasCurrentAccount;
+      final settleLateMask = _ngCode(
+        () {
+          final code = rust_ng.ngSettleLateMask(
+            completedTri: completedTri,
+            settledTurnIdPresent: settledTurnId != null,
+            turnIdPresent: turnId != null,
+            wireIdPresent: _wireTurnId != null,
+            wireEmitted: lateWire,
+            displayNonempty: _display.isNotEmpty,
+            claimPresent: lateClaim,
+            floorPresent: lateFloor,
+            hasResponseRow: lateResponseRow,
+            settledWireEmitted: settledWireEmitted,
+            background: lateBackground,
+            kindEnabled: lateKindEnabled,
+            publicFinalNonempty: latePublic,
+            hasCurrentAccount: lateAccount,
+          );
+          if (code < 0 || code > 1023) throw StateError('decline');
+          return code;
+        },
+        () =>
+            (settledTurnId != null ? 1 : 0) |
+            (_wireTurnId != null ? 2 : 0) |
+            (!lateWire ? 4 : 0) |
+            (lateWire && turnId != null && _display.isNotEmpty ? 8 : 0) |
+            (lateWire ? 16 : 0) |
+            (lateClaim ? 32 : 0) |
+            (lateWire && !(lateFloor && lateResponseRow) ? 64 : 0) |
+            (settledWireEmitted && completed == true && !lateBackground
+                ? 128
+                : 0) |
+            (lateNotify && lateKindEnabled ? 256 : 0) |
+            (latePublic && lateAccount ? 512 : 0),
+      );
+      if (settleLateMask & 1 != 0) {
         _voiceTerminal = NormalGatewayTurnTerminal(
-          turnId: settledTurnId,
+          turnId: settledTurnId!,
           completed: completed,
           publicFinalText: completed == true ? publicFinal : null,
         );
@@ -3472,13 +3741,13 @@ class NormalGatewayChatOwner {
           : completed
           ? NormalGatewayTurnPhase.completed
           : NormalGatewayTurnPhase.failed;
-      if (_wireTurnId != null) {
+      if (settleLateMask & 2 != 0) {
         _settledWireTurnIds.add(_wireTurnId!);
         if (_settledWireTurnIds.length > 32) {
           _settledWireTurnIds.remove(_settledWireTurnIds.first);
         }
       }
-      if (!wireEmitted) {
+      if (settleLateMask & 4 != 0) {
         _display.clear();
         _timeline = _timeline.retainScopes(
           _priorDisplay
@@ -3487,7 +3756,7 @@ class NormalGatewayChatOwner {
         );
       }
       // Successful lifecycle settlement cannot establish an HTTP row match.
-      if (wireEmitted && turnId != null && _display.isNotEmpty) {
+      if (settleLateMask & 8 != 0) {
         _receivedOutcomes.add(
           ReceivedScopeOutcome(
             id: turnId!,
@@ -3513,14 +3782,14 @@ class NormalGatewayChatOwner {
           : null;
       _pendingInput.clear();
       _withdrawAttention();
-      if (wireEmitted) {
+      if (settleLateMask & 16 != 0) {
         _session.client?.forgetSettledServerRequestsForSession(localSessionId);
       }
       for (final row in _display) {
         row['_gateway_pending_response'] = false;
         if (completed == false) row['_chat_response_complete'] = false;
       }
-      if (completed != false) {
+      if (settleLateMask & 32 != 0) {
         final claim = _persistedTurns[settledTurnId];
         if (claim != null) {
           _persistedTurns[settledTurnId!] = claim.asSettled();
@@ -3536,34 +3805,23 @@ class NormalGatewayChatOwner {
       // Avoid a redundant physical read when recovery already accepted a
       // post-admission page. This is a fetch decision only, never retirement or
       // proof of correspondence between any saved row and a received scope.
-      if (wireEmitted &&
-          !(_floor != null &&
-              _history.any((row) => _responseRow(row, _floor!)))) {
+      if (settleLateMask & 64 != 0) {
         unawaited(_refreshSettledHistory(owned));
       }
-      if (settledWireEmitted && completed == true && !_session._background) {
+      if (settleLateMask & 128 != 0) {
         // The in-app cue; a completion notification covers the background.
         CompletionCuePlayer.instance.turnFinished(
           '${_session.connection.id}|$settledSessionId',
         );
       }
-      if (settledWireEmitted &&
-          completed != null &&
-          _session._background &&
-          settledTurnId != null) {
-        final kind = completed
-            ? HermesNotificationKind.turnDone
-            : HermesNotificationKind.turnError;
-        if (notificationKindEnabled(kind)) {
+      if (settleLateMask & 256 != 0) {
+        final kind = lateKind;
+        {
           // A car conversation is posted only when the root supplied a producer
           // for this current account AND its native owner accepts it.
           // Otherwise (no producer, non-Android, owner absent or rejecting)
           // the existing generic terminal alert is preserved exactly.
-          final conversation =
-              completed &&
-                  publicFinal != null &&
-                  publicFinal.isNotEmpty &&
-                  _session.hasCurrentAccount
+          final conversation = settleLateMask & 512 != 0
               ? _session.conversationFor?.call(settledSessionId)
               : null;
           if (conversation == null ||
@@ -3571,7 +3829,7 @@ class NormalGatewayChatOwner {
                 origin: _session.connection,
                 title: settledTitle,
                 body: publicFinal!,
-                turnId: settledTurnId,
+                turnId: settledTurnId!,
                 sessionId: settledSessionId,
                 connectionId: _session.connection.id,
                 conversation: conversation,
@@ -3579,11 +3837,11 @@ class NormalGatewayChatOwner {
             await _session.notifications.showKind(
               origin: _session.connection,
               kind: kind,
-              title: completed
+              title: completed!
                   ? serviceStrings.hermes_response_ready
                   : serviceStrings.rel_svc_misc_hermes_turn_failed,
               body: settledTitle,
-              eventId: settledTurnId,
+              eventId: settledTurnId!,
               sessionId: settledSessionId,
               connectionId: _session.connection.id,
               payload: jsonEncode({
@@ -3601,20 +3859,51 @@ class NormalGatewayChatOwner {
         }
       }
     } catch (_) {
-      if (_current(owned) && snapshot.hasActiveTurn) {
+      // Settle exit mask stage 0 (Rust `ng_settle_exit_mask`).
+      final catchCurrent = _current(owned);
+      final catchMask = _ngCode(() {
+        final code = rust_ng.ngSettleExitMask(
+          stage: 0,
+          current: catchCurrent,
+          active: catchCurrent && snapshot.hasActiveTurn,
+          recovering: false,
+        );
+        if (code < 0 || code > 15) throw StateError('decline');
+        return code;
+      }, () => catchCurrent && snapshot.hasActiveTurn ? 1 : 0);
+      if (catchMask & 1 != 0) {
         phase = NormalGatewayTurnPhase.reconciling;
         _notify();
       }
     } finally {
-      if (_current(owned)) {
-        _settling = false;
-        // The recovery flight owns its retry/backoff. Requeueing from inside
-        // it would spin on a permanently rejected tombstone write.
-        if (snapshot.hasActiveTurn && !_recovering) requestRecovery();
-      }
+      // Settle exit mask stage 1: bit1 clear settling, bit2
+      // request recovery, bit3 release reconcile (independent
+      // of current).
+      final exitCurrent = _current(owned);
+      final exitActive = snapshot.hasActiveTurn;
+      final exitMask = _ngCode(
+        () {
+          final code = rust_ng.ngSettleExitMask(
+            stage: 1,
+            current: exitCurrent,
+            active: exitActive,
+            recovering: exitCurrent && exitActive && _recovering,
+          );
+          if (code < 0 || code > 15) throw StateError('decline');
+          return code;
+        },
+        () =>
+            (exitCurrent ? 2 : 0) |
+            (exitCurrent && exitActive && !_recovering ? 4 : 0) |
+            (!exitActive ? 8 : 0),
+      );
+      if (exitMask & 2 != 0) _settling = false;
+      // The recovery flight owns its retry/backoff. Requeueing from inside
+      // it would spin on a permanently rejected tombstone write.
+      if (exitMask & 4 != 0) requestRecovery();
       // Settled, and its end already published: nothing about this turn is
       // left for keep-awake to wait on.
-      if (!snapshot.hasActiveTurn) {
+      if (exitMask & 8 != 0) {
         SystemSleepGate.instance.releaseReconcile(this);
       }
     }

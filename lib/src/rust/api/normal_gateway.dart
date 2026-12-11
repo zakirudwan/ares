@@ -403,3 +403,194 @@ PlatformInt64 ngRecoverRetryDelayMs({required PlatformInt64 retryCount}) =>
     RustLib.instance.api.crateApiNormalGatewayNgRecoverRetryDelayMs(
       retryCount: retryCount,
     );
+
+/// Event routing gate at the head of the owner event handler:
+/// 0 drop (closed), 1 auxiliary, 2 interactive, 3 subagent,
+/// 4 detached failure frame, 5 drop (main gate), 6 continue to
+/// the body. Flags behind earlier branches are guarded false by
+/// Dart, mirroring the original short-circuits. -1 decline.
+PlatformInt64 ngEventGateCode({
+  required bool closed,
+  required bool auxiliary,
+  required bool interactive,
+  required bool subagent,
+  required bool failureFrame,
+  required bool active,
+  required bool preparing,
+  required bool wireEmitted,
+  required bool settling,
+  required bool terminalReceiptPresent,
+}) => RustLib.instance.api.crateApiNormalGatewayNgEventGateCode(
+  closed: closed,
+  auxiliary: auxiliary,
+  interactive: interactive,
+  subagent: subagent,
+  failureFrame: failureFrame,
+  active: active,
+  preparing: preparing,
+  wireEmitted: wireEmitted,
+  settling: settling,
+  terminalReceiptPresent: terminalReceiptPresent,
+);
+
+/// Wire-turn ownership for a live event: bit0 adopt the wire id,
+/// bit1 keep the failure frame, bit2 owns the response, bit3
+/// ambiguous completion (request recovery, return), bit4 drop
+/// (settled or foreign wire id). A terminal never adopts, and
+/// ownership is judged after adoption. -1 decline.
+PlatformInt64 ngEventWireMask({
+  required bool wireTurnPresent,
+  required bool settledContains,
+  required bool wireIdPresent,
+  required bool wireIdEqual,
+  required bool terminal,
+  required bool failureFrame,
+  required bool messageComplete,
+  required bool sawResponseActivity,
+}) => RustLib.instance.api.crateApiNormalGatewayNgEventWireMask(
+  wireTurnPresent: wireTurnPresent,
+  settledContains: settledContains,
+  wireIdPresent: wireIdPresent,
+  wireIdEqual: wireIdEqual,
+  terminal: terminal,
+  failureFrame: failureFrame,
+  messageComplete: messageComplete,
+  sawResponseActivity: sawResponseActivity,
+);
+
+/// Body mutations before projection: bit0 revoke persistence
+/// proof and voice state, bit1 reconciling back to running,
+/// bit2 add the assistant scaffold, bit3 stamp the received
+/// observation. A terminal body never revokes. -1 decline.
+PlatformInt64 ngEventBodyMask({
+  required bool terminal,
+  required bool body,
+  required PlatformInt64 phase,
+  required bool reconcilingResume,
+  required bool hasAssistantRow,
+  required bool reasoningPresent,
+  required bool observation,
+}) => RustLib.instance.api.crateApiNormalGatewayNgEventBodyMask(
+  terminal: terminal,
+  body: body,
+  phase: phase,
+  reconcilingResume: reconcilingResume,
+  hasAssistantRow: hasAssistantRow,
+  reasoningPresent: reasoningPresent,
+  observation: observation,
+);
+
+/// Event tail: bit0 settle failed, bit1 settle completed, bit2
+/// mark the assistant row response-complete (before bit1), bit3
+/// request recovery, bit4 notify with meaningful activity. Only
+/// an owned lifecycle terminal settles here. -1 decline.
+PlatformInt64 ngEventTerminalMask({
+  required bool wireTurnPresent,
+  required bool wireIdEqual,
+  required bool markersEmpty,
+  required bool lifecycleTerminal,
+  required bool turnError,
+  required bool failurePresent,
+  required bool terminal,
+  required bool successReceipt,
+  required bool assistantPresent,
+  required bool assistantCompleteNotFalse,
+  required bool assistantInterim,
+  required bool meaningful,
+}) => RustLib.instance.api.crateApiNormalGatewayNgEventTerminalMask(
+  wireTurnPresent: wireTurnPresent,
+  wireIdEqual: wireIdEqual,
+  markersEmpty: markersEmpty,
+  lifecycleTerminal: lifecycleTerminal,
+  turnError: turnError,
+  failurePresent: failurePresent,
+  terminal: terminal,
+  successReceipt: successReceipt,
+  assistantPresent: assistantPresent,
+  assistantCompleteNotFalse: assistantCompleteNotFalse,
+  assistantInterim: assistantInterim,
+  meaningful: meaningful,
+);
+
+/// Settle entry: 0 return quietly, bit0 proceed, bit1 derive
+/// the public final from the display, bit2 owned-failure prep
+/// before the tombstone awaits. Completed is tri-state
+/// (-1 null, 0 false, 1 true). -1 decline.
+PlatformInt64 ngSettleEntryMask({
+  required bool current,
+  required bool settling,
+  required bool active,
+  required PlatformInt64 completedTri,
+  required bool voiceFinalKnown,
+  required bool voiceCompletionSeen,
+  required bool wireEmitted,
+  required bool assistantComplete,
+  required bool assistantInterim,
+  required bool assistantPublic,
+}) => RustLib.instance.api.crateApiNormalGatewayNgSettleEntryMask(
+  current: current,
+  settling: settling,
+  active: active,
+  completedTri: completedTri,
+  voiceFinalKnown: voiceFinalKnown,
+  voiceCompletionSeen: voiceCompletionSeen,
+  wireEmitted: wireEmitted,
+  assistantComplete: assistantComplete,
+  assistantInterim: assistantInterim,
+  assistantPublic: assistantPublic,
+);
+
+/// Settle late stage, computed after the tombstone and draft
+/// awaits: bit0 voice terminal, bit1 record settled wire id,
+/// bit2 clear display, bit3 received outcome, bit4 forget
+/// settled server requests, bit5 claim as settled, bit6 refresh
+/// history, bit7 completion cue, bit8 background notification,
+/// bit9 try the conversation reply first. Live wire and the
+/// settled snapshot are separate flags on purpose. -1 decline.
+PlatformInt64 ngSettleLateMask({
+  required PlatformInt64 completedTri,
+  required bool settledTurnIdPresent,
+  required bool turnIdPresent,
+  required bool wireIdPresent,
+  required bool wireEmitted,
+  required bool displayNonempty,
+  required bool claimPresent,
+  required bool floorPresent,
+  required bool hasResponseRow,
+  required bool settledWireEmitted,
+  required bool background,
+  required bool kindEnabled,
+  required bool publicFinalNonempty,
+  required bool hasCurrentAccount,
+}) => RustLib.instance.api.crateApiNormalGatewayNgSettleLateMask(
+  completedTri: completedTri,
+  settledTurnIdPresent: settledTurnIdPresent,
+  turnIdPresent: turnIdPresent,
+  wireIdPresent: wireIdPresent,
+  wireEmitted: wireEmitted,
+  displayNonempty: displayNonempty,
+  claimPresent: claimPresent,
+  floorPresent: floorPresent,
+  hasResponseRow: hasResponseRow,
+  settledWireEmitted: settledWireEmitted,
+  background: background,
+  kindEnabled: kindEnabled,
+  publicFinalNonempty: publicFinalNonempty,
+  hasCurrentAccount: hasCurrentAccount,
+);
+
+/// Settle exit, stage 0 catch and stage 1 finally: bit0 phase
+/// back to reconciling with notify, bit1 clear settling, bit2
+/// request recovery, bit3 release reconcile. The release bit
+/// is independent of current. -1 decline.
+PlatformInt64 ngSettleExitMask({
+  required PlatformInt64 stage,
+  required bool current,
+  required bool active,
+  required bool recovering,
+}) => RustLib.instance.api.crateApiNormalGatewayNgSettleExitMask(
+  stage: stage,
+  current: current,
+  active: active,
+  recovering: recovering,
+);
