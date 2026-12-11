@@ -829,3 +829,52 @@ PlatformInt64 ccEventNotifyCode({required PlatformInt64 typeCode}) => RustLib
     .instance
     .api
     .crateApiChatControllerCcEventNotifyCode(typeCode: typeCode);
+
+/// Execution generation adoption: 0 keep, 1 adopt. The first generation
+/// always adopts; later ones only when strictly greater. No
+/// authoritative path, unlike revision adoption.
+PlatformInt64 ccExecutionGenerationCode({
+  required bool hasGeneration,
+  required bool nextGreater,
+}) => RustLib.instance.api.crateApiChatControllerCcExecutionGenerationCode(
+  hasGeneration: hasGeneration,
+  nextGreater: nextGreater,
+);
+
+/// Open reply: 0 reuse the last non-command item, 1 create a new reply.
+/// `last_open` is guarded by the assistant check in Dart.
+PlatformInt64 ccOpenReplyCode({
+  required bool hasLast,
+  required bool lastIsAssistant,
+  required bool lastOpen,
+}) => RustLib.instance.api.crateApiChatControllerCcOpenReplyCode(
+  hasLast: hasLast,
+  lastIsAssistant: lastIsAssistant,
+  lastOpen: lastOpen,
+);
+
+/// Message start: bit0 starting (capture baseline), bit1 todosLive
+/// stays live, bit2 stamp turnStartedAt. All flag combinations are
+/// reachable, so there is no decline.
+PlatformInt64 ccMessageStartMask({
+  required bool running,
+  required bool todosLive,
+  required bool turnStartedPresent,
+}) => RustLib.instance.api.crateApiChatControllerCcMessageStartMask(
+  running: running,
+  todosLive: todosLive,
+  turnStartedPresent: turnStartedPresent,
+);
+
+/// Text gate: kind 0 status, 1 title, 2 notice event, 3 add-notice.
+/// 0 closed, 1 open. The closed-path meaning differs per kind and
+/// stays in Dart; text itself never crosses.
+PlatformInt64 ccTextGateCode({
+  required PlatformInt64 kindCode,
+  required bool textPresent,
+  required bool trimNonempty,
+}) => RustLib.instance.api.crateApiChatControllerCcTextGateCode(
+  kindCode: kindCode,
+  textPresent: textPresent,
+  trimNonempty: trimNonempty,
+);

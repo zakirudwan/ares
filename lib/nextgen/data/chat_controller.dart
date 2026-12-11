@@ -1324,9 +1324,16 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   void _adoptExecutionGeneration(Object? value) {
     final next = _authorityInt(value);
     if (next == null) return;
-    if (_executionGeneration == null || next > _executionGeneration!) {
-      _executionGeneration = next;
-    }
+    final current = _executionGeneration;
+    final code = _ccCode(() {
+      final c = rust_cc.ccExecutionGenerationCode(
+        hasGeneration: current != null,
+        nextGreater: current != null && next > current,
+      );
+      if (c < 0) throw StateError('decline');
+      return c;
+    }, () => current == null || next > current ? 1 : 0);
+    if (code == 1) _executionGeneration = next;
   }
 
   static String _clean(Object e) => switch (e) {
@@ -1369,7 +1376,16 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       reasoningEffortWire = raw['reasoning_effort_wire']?.toString() ?? '';
     }
     final t = raw['title']?.toString();
-    if (t != null && t.trim().isNotEmpty) title = t;
+    final titleCode = _ccCode(() {
+      final c = rust_cc.ccTextGateCode(
+        kindCode: 1,
+        textPresent: t != null,
+        trimNonempty: t != null && t.trim().isNotEmpty,
+      );
+      if (c < 0) throw StateError('decline');
+      return c;
+    }, () => t != null && t.trim().isNotEmpty ? 1 : 0);
+    if (titleCode == 1) title = t!;
     usage = NgUsage.parse(raw['usage']) ?? usage;
     // Context compression moves the chat to a continuation session and the
     // gateway says so here (`stored_session_id`). Cards made from then on
@@ -1421,7 +1437,16 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   void _addNotice(String text, {DateTime? time, List<NgItem>? into}) {
     final items = into ?? this.items;
     final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
+    final gateCode = _ccCode(() {
+      final c = rust_cc.ccTextGateCode(
+        kindCode: 3,
+        textPresent: true,
+        trimNonempty: trimmed.isNotEmpty,
+      );
+      if (c < 0) throw StateError('decline');
+      return c;
+    }, () => trimmed.isNotEmpty ? 1 : 0);
+    if (gateCode == 0) return;
     final at = time ?? DateTime.now();
     final report = ngSystemItemFor(_key('s'), {
       'role': 'user',
@@ -2057,7 +2082,16 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
 
   NgAssistantItem _openReply() {
     final last = _lastTurnItem;
-    if (last is NgAssistantItem && last.open) return last;
+    final code = _ccCode(() {
+      final c = rust_cc.ccOpenReplyCode(
+        hasLast: last != null,
+        lastIsAssistant: last is NgAssistantItem,
+        lastOpen: last is NgAssistantItem && last.open,
+      );
+      if (c < 0) throw StateError('decline');
+      return c;
+    }, () => last is NgAssistantItem && last.open ? 0 : 1);
+    if (code == 0) return last as NgAssistantItem;
     final reply = NgAssistantItem(_key('a'));
     items.add(reply);
     return reply;
@@ -2613,13 +2647,29 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     switch (event.type) {
       case 'message.start':
         // A new turn hasn't planned yet; the last plan is from before.
-        final starting = !running;
-        todosLive = todosLive && running;
+        final wasRunning = running;
+        final wasTodosLive = todosLive;
+        final startMask = _ccCode(
+          () {
+            final c = rust_cc.ccMessageStartMask(
+              running: wasRunning,
+              todosLive: wasTodosLive,
+              turnStartedPresent: turnStartedAt != null,
+            );
+            if (c < 0) throw StateError('decline');
+            return c;
+          },
+          () =>
+              (!wasRunning ? 1 : 0) |
+              (wasTodosLive && wasRunning ? 2 : 0) |
+              (!wasRunning && turnStartedAt == null ? 4 : 0),
+        );
+        todosLive = startMask & 2 != 0;
         running = true;
         _replyGap = false;
         error = null;
-        if (starting) {
-          turnStartedAt ??= DateTime.now();
+        if (startMask & 1 != 0) {
+          if (startMask & 4 != 0) turnStartedAt = DateTime.now();
           _captureGitTurnBaseline();
         }
         for (final item in items.whereType<NgUserItem>()) {
@@ -2796,7 +2846,16 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         );
       case 'status.update':
         final text = s('text');
-        status = text == null || text.trim().isEmpty ? null : text;
+        final statusCode = _ccCode(() {
+          final c = rust_cc.ccTextGateCode(
+            kindCode: 0,
+            textPresent: text != null,
+            trimNonempty: text != null && text.trim().isNotEmpty,
+          );
+          if (c < 0) throw StateError('decline');
+          return c;
+        }, () => text != null && text.trim().isNotEmpty ? 1 : 0);
+        status = statusCode == 1 ? text : null;
       case 'session.usage':
         usage = NgUsage.parse(p['usage']) ?? usage;
       case 'todo.updated':
@@ -2903,10 +2962,28 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         _withInfo(p);
       case 'session.title':
         final t = s('title');
-        if (t != null && t.trim().isNotEmpty) title = t;
+        final titleCode = _ccCode(() {
+          final c = rust_cc.ccTextGateCode(
+            kindCode: 1,
+            textPresent: t != null,
+            trimNonempty: t != null && t.trim().isNotEmpty,
+          );
+          if (c < 0) throw StateError('decline');
+          return c;
+        }, () => t != null && t.trim().isNotEmpty ? 1 : 0);
+        if (titleCode == 1) title = t!;
       case 'notice':
         final message = s('message')?.trim();
-        if (message != null && message.isNotEmpty) _addNotice(message);
+        final noticeCode = _ccCode(() {
+          final c = rust_cc.ccTextGateCode(
+            kindCode: 2,
+            textPresent: message != null,
+            trimNonempty: message != null && message.isNotEmpty,
+          );
+          if (c < 0) throw StateError('decline');
+          return c;
+        }, () => message != null && message.isNotEmpty ? 1 : 0);
+        if (noticeCode == 1) _addNotice(message!);
       case 'error':
         error = s('message') ?? ngL.ng_the_turn_failed;
         turnFailure = FailureSurface.parse(

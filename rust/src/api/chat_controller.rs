@@ -1052,6 +1052,74 @@ pub fn cc_event_notify_code(type_code: i64) -> i64 {
     }
 }
 
+/// Execution generation adoption: 0 keep, 1 adopt. The first generation
+/// always adopts; later ones only when strictly greater. No
+/// authoritative path, unlike revision adoption.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_execution_generation_code(has_generation: bool, next_greater: bool) -> i64 {
+    if next_greater && !has_generation {
+        -1
+    } else if !has_generation || next_greater {
+        1
+    } else {
+        0
+    }
+}
+
+/// Open reply: 0 reuse the last non-command item, 1 create a new reply.
+/// `last_open` is guarded by the assistant check in Dart.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_open_reply_code(has_last: bool, last_is_assistant: bool, last_open: bool) -> i64 {
+    if last_is_assistant && !has_last {
+        -1
+    } else if last_open && !(has_last && last_is_assistant) {
+        -1
+    } else if last_is_assistant && last_open {
+        0
+    } else {
+        1
+    }
+}
+
+/// Message start: bit0 starting (capture baseline), bit1 todosLive
+/// stays live, bit2 stamp turnStartedAt. All flag combinations are
+/// reachable, so there is no decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_message_start_mask(running: bool, todos_live: bool, turn_started_present: bool) -> i64 {
+    let mut mask = 0;
+    if !running {
+        mask |= 1;
+        if !turn_started_present {
+            mask |= 4;
+        }
+    }
+    if todos_live && running {
+        mask |= 2;
+    }
+    mask
+}
+
+/// Text gate: kind 0 status, 1 title, 2 notice event, 3 add-notice.
+/// 0 closed, 1 open. The closed-path meaning differs per kind and
+/// stays in Dart; text itself never crosses.
+#[flutter_rust_bridge::frb(sync)]
+pub fn cc_text_gate_code(kind_code: i64, text_present: bool, trim_nonempty: bool) -> i64 {
+    if !(0..=3).contains(&kind_code) {
+        return -1;
+    }
+    if trim_nonempty && !text_present {
+        return -1;
+    }
+    if kind_code == 3 && !text_present {
+        return -1;
+    }
+    if text_present && trim_nonempty {
+        1
+    } else {
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1387,5 +1455,65 @@ mod tests {
         assert_eq!(cc_event_notify_code(13), 1);
         assert_eq!(cc_event_notify_code(14), 0);
         assert_eq!(cc_event_notify_code(15), -1);
+    }
+
+    #[test]
+    fn cc_next_batch_plans() {
+        for has in [false, true] {
+            for greater in [false, true] {
+                let expected = if greater && !has {
+                    -1
+                } else if !has || greater {
+                    1
+                } else {
+                    0
+                };
+                assert_eq!(cc_execution_generation_code(has, greater), expected);
+            }
+        }
+        for has in [false, true] {
+            for assistant in [false, true] {
+                for open in [false, true] {
+                    let expected = if (assistant && !has) || (open && !(has && assistant)) {
+                        -1
+                    } else if assistant && open {
+                        0
+                    } else {
+                        1
+                    };
+                    assert_eq!(cc_open_reply_code(has, assistant, open), expected);
+                }
+            }
+        }
+        for running in [false, true] {
+            for todos in [false, true] {
+                for started in [false, true] {
+                    let expected = (!running as i64)
+                        | if todos && running { 2 } else { 0 }
+                        | if !running && !started { 4 } else { 0 };
+                    assert_eq!(
+                        cc_message_start_mask(running, todos, started),
+                        expected
+                    );
+                }
+            }
+        }
+        for kind in -1..=4 {
+            for present in [false, true] {
+                for nonempty in [false, true] {
+                    let expected = if !(0..=3).contains(&kind)
+                        || (nonempty && !present)
+                        || (kind == 3 && !present)
+                    {
+                        -1
+                    } else if present && nonempty {
+                        1
+                    } else {
+                        0
+                    };
+                    assert_eq!(cc_text_gate_code(kind, present, nonempty), expected);
+                }
+            }
+        }
     }
 }
