@@ -17,7 +17,8 @@ List<String> trimmedStringPlan({String? value}) =>
     RustLib.instance.api.crateApiModelSearchTrimmedStringPlan(value: value);
 
 /// NgModelCapabilities.load gate: 0 return settled, 1 return pending,
-/// 2 proceed. age_ms is -1 when there was no previous attempt.
+/// 2 proceed. age_ms is 30000 when there was no previous attempt;
+/// a real negative age (clock skew) is <30s, matching Dart.
 int capabilityLoadGateCode({
   required bool disposed,
   required bool force,
@@ -147,4 +148,83 @@ String searchIdentity({
   dashboardPrefix: dashboardPrefix,
   dashboardPort: dashboardPort,
   gatewayProfile: gatewayProfile,
+);
+
+/// _ProviderRuntime.parse plan: [present, on_device, tools, background]
+/// tri-state -1 absent / 0 false / 1 true; non-Map present=0.
+Int64List mcapRuntimeParsePlan({
+  required bool isMap,
+  required PlatformInt64 onDeviceCode,
+  required PlatformInt64 toolsCode,
+  required PlatformInt64 backgroundCode,
+}) => RustLib.instance.api.crateApiModelSearchMcapRuntimeParsePlan(
+  isMap: isMap,
+  onDeviceCode: onDeviceCode,
+  toolsCode: toolsCode,
+  backgroundCode: backgroundCode,
+);
+
+/// load().whenComplete plan: [clear_pending, notify].
+Int64List mcapLoadCompletePlan({
+  required bool identicalPending,
+  required bool disposed,
+  required bool generationEq,
+}) => RustLib.instance.api.crateApiModelSearchMcapLoadCompletePlan(
+  identicalPending: identicalPending,
+  disposed: disposed,
+  generationEq: generationEq,
+);
+
+PlatformInt64 mcapFailureKeepCode({required bool hasFailure}) => RustLib
+    .instance
+    .api
+    .crateApiModelSearchMcapFailureKeepCode(hasFailure: hasFailure);
+
+PlatformInt64 mcapInventoryRowsCode({required bool rowsIsList}) => RustLib
+    .instance
+    .api
+    .crateApiModelSearchMcapInventoryRowsCode(rowsIsList: rowsIsList);
+
+PlatformInt64 mcapInventoryRowCode({
+  required bool slugPresent,
+  required bool metaPresent,
+}) => RustLib.instance.api.crateApiModelSearchMcapInventoryRowCode(
+  slugPresent: slugPresent,
+  metaPresent: metaPresent,
+);
+
+PlatformInt64 mcapLoadCommitCode({
+  required bool disposed,
+  required bool generationEq,
+}) => RustLib.instance.api.crateApiModelSearchMcapLoadCommitCode(
+  disposed: disposed,
+  generationEq: generationEq,
+);
+
+PlatformInt64 mcapToolsetsStatusCode({required PlatformInt64 status}) => RustLib
+    .instance
+    .api
+    .crateApiModelSearchMcapToolsetsStatusCode(status: status);
+
+PlatformInt64 mcapToolsetsDecodeCode({required bool decodedIsList}) => RustLib
+    .instance
+    .api
+    .crateApiModelSearchMcapToolsetsDecodeCode(decodedIsList: decodedIsList);
+
+PlatformInt64 mcapToolsetRowCode({
+  required bool enabledIsTrue,
+  required bool labelPresent,
+  required bool namePresent,
+}) => RustLib.instance.api.crateApiModelSearchMcapToolsetRowCode(
+  enabledIsTrue: enabledIsTrue,
+  labelPresent: labelPresent,
+  namePresent: namePresent,
+);
+
+PlatformInt64 mcapLabelsCode({
+  required PlatformInt64 toolsCode,
+  required bool toolsetsPresent,
+}) => RustLib.instance.api.crateApiModelSearchMcapLabelsCode(
+  toolsCode: toolsCode,
+  toolsetsPresent: toolsetsPresent,
 );

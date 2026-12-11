@@ -12,6 +12,18 @@ import '../core/services/turn_notification_service.dart'
 import '../core/theme/hermes_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../src/rust/api/nextgen_preferences.dart' as rust_nextgen_preferences;
+import '../src/rust/frb_generated.dart' show RustLib;
+
+bool _rustNextgenPrefsInitStarted = false;
+
+void _noteRustNextgenPrefsFailure() {
+  if (!_rustNextgenPrefsInitStarted) {
+    _rustNextgenPrefsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// A chat a notification tap asked NextGen to open, carrying its immutable
 /// origin profile and optional account/mutation provenance.
 typedef NgOpenRequest = ({
@@ -282,8 +294,20 @@ abstract final class NextGenPreferences {
       prefs.getStringList(recentModelsKey) ?? const [];
 
   static Future<void> pushRecentModel(SharedPreferences prefs, String key) {
-    final next = [key, ...recentModels(prefs).where((k) => k != key)];
-    return prefs.setStringList(recentModelsKey, next.take(6).toList());
+    final recent = recentModels(prefs);
+    List<String>? next;
+    try {
+      final plan = rust_nextgen_preferences.ngpRecentPushPlan(
+        sameAsKey: [for (final k in recent) k == key],
+      );
+      if (plan.every((i) => i.toInt() >= 0 && i.toInt() < recent.length) && plan.length <= 5) {
+        next = [key, for (final i in plan) recent[i.toInt()]];
+      }
+    } catch (_) {
+      _noteRustNextgenPrefsFailure();
+    }
+    next ??= [key, ...recent.where((k) => k != key)].take(6).toList();
+    return prefs.setStringList(recentModelsKey, next);
   }
 
   static const reopenKey = 'nextgen_reopen_last_chat';

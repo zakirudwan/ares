@@ -19,6 +19,15 @@ void _rustModelSearchFallbackInit() {
   RustLib.init().catchError((Object _) {});
 }
 
+int _mcapCode(int Function() call, int Function() fallback) {
+  try {
+    return call();
+  } catch (_) {
+    _rustModelSearchFallbackInit();
+    return fallback();
+  }
+}
+
 /// The custom provider the embedded runtime registers for its llama.cpp
 /// server (Qwen3 0.6B), in any of the spellings Hermes uses for it.
 const String kAresLocalProvider = 'ares-local';
@@ -91,6 +100,27 @@ class _ProviderRuntime {
   final bool? background;
 
   static _ProviderRuntime? parse(Object? raw) {
+    int tri(String key) =>
+        raw is Map && raw[key] is bool ? ((raw[key] as bool) ? 1 : 0) : -1;
+    bool? untri(int code) => code < 0 ? null : code == 1;
+    try {
+      final plan = rust_model_search.mcapRuntimeParsePlan(
+        isMap: raw is Map,
+        onDeviceCode: tri('on_device'),
+        toolsCode: tri('tools'),
+        backgroundCode: tri('background'),
+      );
+      if (plan.length == 4) {
+        if (plan[0].toInt() == 0) return null;
+        return _ProviderRuntime(
+          onDevice: untri(plan[1].toInt()),
+          tools: untri(plan[2].toInt()),
+          background: untri(plan[3].toInt()),
+        );
+      }
+    } catch (_) {
+      _rustModelSearchFallbackInit();
+    }
     if (raw is! Map) return null;
     bool? flag(String key) => raw[key] is bool ? raw[key] as bool : null;
     return _ProviderRuntime(
@@ -150,7 +180,7 @@ class NgModelCapabilities extends ChangeNotifier {
         loaded: _loaded,
         hasError: _error != null,
         ageMs: _attemptedAt == null
-            ? -1
+            ? 30000
             : DateTime.now().difference(_attemptedAt!).inMilliseconds,
       );
     } catch (_) {
@@ -177,8 +207,26 @@ class NgModelCapabilities extends ChangeNotifier {
     final next = _load(generation);
     _pending = next;
     return next.whenComplete(() {
-      if (identical(_pending, next)) _pending = null;
-      if (!_disposed && generation == _generation) notifyListeners();
+      List<int>? plan;
+      try {
+        plan = rust_model_search
+            .mcapLoadCompletePlan(
+              identicalPending: identical(_pending, next),
+              disposed: _disposed,
+              generationEq: generation == _generation,
+            )
+            .map((e) => e.toInt())
+            .toList();
+      } catch (_) {
+        _rustModelSearchFallbackInit();
+      }
+      if (plan != null && plan.length == 2) {
+        if (plan[0] == 1) _pending = null;
+        if (plan[1] == 1) notifyListeners();
+      } else {
+        if (identical(_pending, next)) _pending = null;
+        if (!_disposed && generation == _generation) notifyListeners();
+      }
     });
   }
 
@@ -202,28 +250,57 @@ class NgModelCapabilities extends ChangeNotifier {
           model = _string(info['model']);
           modelInfoRead = true;
         } catch (e) {
-          failure ??= e;
+          if (_mcapCode(
+                () => rust_model_search
+                    .mcapFailureKeepCode(hasFailure: failure != null)
+                    .toInt(),
+                () => failure != null ? 1 : 0,
+              ) ==
+              0) {
+            failure = e;
+          }
         }
       }(),
       () async {
         try {
           toolsets = await _readToolsets();
         } catch (e) {
-          failure ??= e;
+          if (_mcapCode(
+                () => rust_model_search
+                    .mcapFailureKeepCode(hasFailure: failure != null)
+                    .toInt(),
+                () => failure != null ? 1 : 0,
+              ) ==
+              0) {
+            failure = e;
+          }
         }
       }(),
       () async {
         try {
           final options = await client.getModelOptions();
           final rows = options['providers'];
-          if (rows is List) {
+          if (_mcapCode(
+                () => rust_model_search
+                    .mcapInventoryRowsCode(rowsIsList: rows is List)
+                    .toInt(),
+                () => rows is List ? 1 : 0,
+              ) ==
+              1) {
             for (final row in rows.whereType<Map>()) {
               final slug = _string(row['slug'] ?? row['id']);
               final meta = _ProviderRuntime.parse(row['mobile_runtime']);
-              if (slug != null) {
-                offeredProviders.add(slug);
-                if (meta != null) providers[slug] = meta;
-              }
+              final rowCode = _mcapCode(
+                () => rust_model_search
+                    .mcapInventoryRowCode(
+                      slugPresent: slug != null,
+                      metaPresent: meta != null,
+                    )
+                    .toInt(),
+                () => slug == null ? 0 : (meta != null ? 3 : 1),
+              );
+              if (rowCode & 1 != 0) offeredProviders.add(slug!);
+              if (rowCode & 2 != 0) providers[slug!] = meta!;
             }
           }
           inventoryRead = true;
@@ -232,7 +309,18 @@ class NgModelCapabilities extends ChangeNotifier {
         }
       }(),
     ]);
-    if (_disposed || generation != _generation) return;
+    if (_mcapCode(
+          () => rust_model_search
+              .mcapLoadCommitCode(
+                disposed: _disposed,
+                generationEq: generation == _generation,
+              )
+              .toInt(),
+          () => !_disposed && generation == _generation ? 1 : 0,
+        ) ==
+        0) {
+      return;
+    }
     _defaultProvider = provider;
     _defaultModel = model;
     _enabledToolsets = toolsets;
@@ -253,16 +341,42 @@ class NgModelCapabilities extends ChangeNotifier {
       'tools/toolsets',
       queryParameters: query,
     );
-    if (res.statusCode != 200) {
+    if (_mcapCode(
+          () => rust_model_search
+              .mcapToolsetsStatusCode(status: res.statusCode)
+              .toInt(),
+          () => res.statusCode == 200 ? 1 : 0,
+        ) ==
+        0) {
       throw StateError('tools/toolsets HTTP ${res.statusCode}');
     }
     final decoded = jsonDecode(res.body);
-    if (decoded is! List) throw const FormatException('tools/toolsets');
-    return [
-      for (final row in decoded.whereType<Map>())
-        if (row['enabled'] == true)
-          _string(row['label']) ?? _string(row['name']) ?? '',
-    ]..removeWhere((label) => label.isEmpty);
+    if (_mcapCode(
+          () => rust_model_search
+              .mcapToolsetsDecodeCode(decodedIsList: decoded is List)
+              .toInt(),
+          () => decoded is List ? 1 : 0,
+        ) ==
+        0) {
+      throw const FormatException('tools/toolsets');
+    }
+    final labels = <String>[];
+    for (final row in (decoded as List).whereType<Map>()) {
+      final label = _string(row['label']);
+      final name = label == null ? _string(row['name']) : null;
+      final keep = _mcapCode(
+        () => rust_model_search
+            .mcapToolsetRowCode(
+              enabledIsTrue: row['enabled'] == true,
+              labelPresent: label != null,
+              namePresent: name != null,
+            )
+            .toInt(),
+        () => row['enabled'] == true && (label != null || name != null) ? 1 : 0,
+      );
+      if (keep == 1) labels.add((label ?? name)!);
+    }
+    return labels;
   }
 
   /// False only after a successful inventory read omitted this provider.
@@ -303,9 +417,19 @@ class NgModelCapabilities extends ChangeNotifier {
         return NgModelCapability(
           onDevice: plan[1] == 1,
           tools: NgToolAvailability.values[plan[2]],
-          toolsetLabels: plan[2] != 2 || _enabledToolsets == null
-              ? const []
-              : List.unmodifiable(_enabledToolsets!),
+          toolsetLabels:
+              _mcapCode(
+                    () => rust_model_search
+                        .mcapLabelsCode(
+                          toolsCode: plan[2],
+                          toolsetsPresent: _enabledToolsets != null,
+                        )
+                        .toInt(),
+                    () => plan[2] == 2 && _enabledToolsets != null ? 1 : 0,
+                  ) ==
+                  1
+              ? List.unmodifiable(_enabledToolsets!)
+              : const [],
           foregroundOnly: plan[3] == 1,
         );
       }
@@ -394,7 +518,11 @@ String ngLocalGreeting(
       namePresent: name != null && name.isNotEmpty,
       loaded: caps.loaded,
       confirmedModelInfo: caps.hasConfirmedModelInfo,
-      tools: cap.tools.index,
+      tools: switch (cap.tools) {
+        NgToolAvailability.unknown => 0,
+        NgToolAvailability.none => 1,
+        NgToolAvailability.available => 2,
+      },
     );
     return switch (code) {
       0 => ngL.ng_local_greeting_provider_required,

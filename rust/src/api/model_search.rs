@@ -34,7 +34,8 @@ pub fn trimmed_string_plan(value: Option<String>) -> Vec<String> {
 }
 
 /// NgModelCapabilities.load gate: 0 return settled, 1 return pending,
-/// 2 proceed. age_ms is -1 when there was no previous attempt.
+/// 2 proceed. age_ms is 30000 when there was no previous attempt;
+/// a real negative age (clock skew) is <30s, matching Dart.
 #[flutter_rust_bridge::frb(sync)]
 pub fn capability_load_gate_code(
     disposed: bool,
@@ -50,7 +51,7 @@ pub fn capability_load_gate_code(
     if !force && pending {
         return 1;
     }
-    if !force && loaded && (!has_error || (0..30_000).contains(&age_ms)) {
+    if !force && loaded && (!has_error || age_ms < 30_000) {
         return 0;
     }
     2
@@ -281,6 +282,53 @@ pub fn search_identity(
     )
 }
 
+// mcap_* leftover decisions: flag/code/count only. Text/id/labels, equality,
+// trim, casts, whereType and identical stay Dart (bool inputs).
+macro_rules! mcap_code { ($name:ident, $($a:ident : $t:ty),+; $body:expr) => {
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn $name($($a: $t),+) -> i64 { $body }
+}}
+/// _ProviderRuntime.parse plan: [present, on_device, tools, background]
+/// tri-state -1 absent / 0 false / 1 true; non-Map present=0.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mcap_runtime_parse_plan(
+    is_map: bool,
+    on_device_code: i64,
+    tools_code: i64,
+    background_code: i64,
+) -> Vec<i64> {
+    if is_map {
+        vec![1, on_device_code, tools_code, background_code]
+    } else {
+        vec![0, -1, -1, -1]
+    }
+}
+/// load().whenComplete plan: [clear_pending, notify].
+#[flutter_rust_bridge::frb(sync)]
+pub fn mcap_load_complete_plan(
+    identical_pending: bool,
+    disposed: bool,
+    generation_eq: bool,
+) -> Vec<i64> {
+    vec![
+        i64::from(identical_pending),
+        i64::from(!disposed && generation_eq),
+    ]
+}
+mcap_code!(mcap_failure_keep_code, has_failure: bool; i64::from(has_failure));
+mcap_code!(mcap_inventory_rows_code, rows_is_list: bool; i64::from(rows_is_list));
+// Inventory row bitmask: 1 add offered, 2 store meta; both need slug.
+mcap_code!(mcap_inventory_row_code, slug_present: bool, meta_present: bool;
+    if slug_present { 1 + if meta_present { 2 } else { 0 } } else { 0 });
+mcap_code!(mcap_load_commit_code, disposed: bool, generation_eq: bool;
+    i64::from(!disposed && generation_eq));
+mcap_code!(mcap_toolsets_status_code, status: i64; i64::from(status == 200));
+mcap_code!(mcap_toolsets_decode_code, decoded_is_list: bool; i64::from(decoded_is_list));
+mcap_code!(mcap_toolset_row_code, enabled_is_true: bool, label_present: bool, name_present: bool;
+    i64::from(enabled_is_true && (label_present || name_present)));
+mcap_code!(mcap_labels_code, tools_code: i64, toolsets_present: bool;
+    i64::from(tools_code == 2 && toolsets_present));
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,6 +346,10 @@ mod tests {
         assert_eq!(capability_load_gate_code(false, false, false, true, true, 100), 0);
         assert_eq!(capability_load_gate_code(false, false, false, true, true, 30_000), 2);
         assert_eq!(capability_load_gate_code(true, true, false, false, false, -1), 0);
+        // clock skew: negative real age is <30s, retry held (Dart parity)
+        assert_eq!(capability_load_gate_code(false, false, false, true, true, -5), 0);
+        // no-attempt sentinel 30000: proceed
+        assert_eq!(capability_load_gate_code(false, false, false, true, true, 30_000), 2);
         assert_eq!(provider_offered_code(true, true, true, false), 0);
         assert_eq!(provider_offered_code(false, true, true, false), 1);
         // on-device, no meta: tools none, foreground only
@@ -319,6 +371,32 @@ mod tests {
         assert_eq!(greeting_code(false, true, false, false, false, false, 0), 2);
         assert_eq!(greeting_code(false, true, false, true, true, true, 2), 3);
         assert_eq!(greeting_code(false, true, false, true, true, true, 1), 4);
+    }
+
+    #[test]
+    fn mcap_decisions() {
+        assert_eq!(mcap_runtime_parse_plan(true, 1, -1, 0), vec![1, 1, -1, 0]);
+        assert_eq!(mcap_runtime_parse_plan(false, 1, 1, 1), vec![0, -1, -1, -1]);
+        assert_eq!(mcap_load_complete_plan(true, false, true), vec![1, 1]);
+        assert_eq!(mcap_load_complete_plan(false, true, true), vec![0, 0]);
+        assert_eq!(mcap_load_complete_plan(true, false, false), vec![1, 0]);
+        assert_eq!(mcap_failure_keep_code(false), 0);
+        assert_eq!(mcap_failure_keep_code(true), 1);
+        assert_eq!(mcap_inventory_rows_code(true), 1);
+        assert_eq!(mcap_inventory_row_code(true, true), 3);
+        assert_eq!(mcap_inventory_row_code(true, false), 1);
+        assert_eq!(mcap_inventory_row_code(false, true), 0);
+        assert_eq!(mcap_load_commit_code(false, true), 1);
+        assert_eq!(mcap_load_commit_code(true, true), 0);
+        assert_eq!(mcap_toolsets_status_code(200), 1);
+        assert_eq!(mcap_toolsets_status_code(500), 0);
+        assert_eq!(mcap_toolsets_decode_code(false), 0);
+        assert_eq!(mcap_toolset_row_code(true, false, true), 1);
+        assert_eq!(mcap_toolset_row_code(true, false, false), 0);
+        assert_eq!(mcap_toolset_row_code(false, true, true), 0);
+        assert_eq!(mcap_labels_code(2, true), 1);
+        assert_eq!(mcap_labels_code(1, true), 0);
+        assert_eq!(mcap_labels_code(2, false), 0);
     }
 
     #[test]
