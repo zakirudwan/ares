@@ -1,56 +1,15 @@
-//! Model-catalog and connection-check decisions. Dart keeps maps,
-//! objects, l10n and originals as fallback; non-ASCII text declines
-//! where Dart Unicode trim/lowercase must stay exact.
+//! Model-catalog and connection-check decisions. Flag/code/count
+//! only: text, ids, hostnames and l10n stay in Dart, which also
+//! computes trim/equality/prefix checks and keeps the originals
+//! as fallback.
 
 const LIMIT: f64 = 9_007_199_254_740_992.0;
 
-fn trim_ascii(s: &str) -> &str {
-    s.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r'))
-}
-
-fn price_text(has: bool, value: &str) -> Option<String> {
-    if !has {
-        return Some(String::new());
-    }
-    if !value.is_ascii() {
-        return None;
-    }
-    let trimmed = trim_ascii(value);
-    Some(if trimmed == "?" {
-        String::new()
-    } else {
-        trimmed.to_string()
-    })
-}
-
-/// Price: ["0"] unknown, ["1", input, output, cache, free], ["-1"] decline.
+/// Price known: 1 when free or either side non-empty, else 0.
+/// Dart trims and maps "?" to empty before sending the flags.
 #[flutter_rust_bridge::frb(sync)]
-pub fn catalog_price_plan(
-    has_input: bool,
-    input: String,
-    has_output: bool,
-    output: String,
-    has_cache: bool,
-    cache: String,
-    free: bool,
-) -> Vec<String> {
-    let (Some(input), Some(output), Some(cache)) = (
-        price_text(has_input, &input),
-        price_text(has_output, &output),
-        price_text(has_cache, &cache),
-    ) else {
-        return vec!["-1".into()];
-    };
-    if !free && input.is_empty() && output.is_empty() {
-        return vec!["0".into()];
-    }
-    vec![
-        "1".into(),
-        input,
-        output,
-        cache,
-        if free { "1".into() } else { "0".into() },
-    ]
+pub fn catalog_price_code(free: bool, input_empty: bool, output_empty: bool) -> i32 {
+    i32::from(free || !input_empty || !output_empty)
 }
 
 /// Usage percent clamped 0..100; NaN declines (Dart fallback).
@@ -62,54 +21,50 @@ pub fn catalog_usage_percent(value: f64) -> f64 {
     value.clamp(0.0, 100.0)
 }
 
-/// Provider slug: ["1", slug] keep, ["0"] skip (empty or auto).
+/// Provider slug source: 1 slug, 2 id fallback, 0 skip
+/// (chosen value empty or "auto"; a present empty slug does
+/// not fall back to id).
 #[flutter_rust_bridge::frb(sync)]
-pub fn catalog_slug_plan(has_slug: bool, slug: String, has_id: bool, id: String) -> Vec<String> {
-    let slug = if has_slug {
-        slug
+pub fn catalog_slug_code(
+    has_slug: bool,
+    slug_empty: bool,
+    slug_auto: bool,
+    has_id: bool,
+    id_empty: bool,
+    id_auto: bool,
+) -> i32 {
+    if has_slug {
+        if slug_empty || slug_auto { 0 } else { 1 }
     } else if has_id {
-        id
+        if id_empty || id_auto { 0 } else { 2 }
     } else {
-        String::new()
-    };
-    if slug.is_empty() || slug == "auto" {
-        vec!["0".into()]
-    } else {
-        vec!["1".into(), slug]
+        0
     }
 }
 
-/// Model id: ["1", id] keep, ["0"] skip empty.
+/// Model id source: 1 string entry, 2 map id, 0 skip empty.
+/// A present empty string does not fall back to the map id.
 #[flutter_rust_bridge::frb(sync)]
-pub fn catalog_model_id_plan(has_string: bool, string_id: String, has_map_id: bool, map_id: String) -> Vec<String> {
-    let id = if has_string {
-        string_id
+pub fn catalog_model_id_code(
+    has_string: bool,
+    string_empty: bool,
+    has_map_id: bool,
+    map_id_empty: bool,
+) -> i32 {
+    if has_string {
+        if string_empty { 0 } else { 1 }
     } else if has_map_id {
-        map_id
+        if map_id_empty { 0 } else { 2 }
     } else {
-        String::new()
-    };
-    if id.is_empty() {
-        vec!["0".into()]
-    } else {
-        vec!["1".into(), id]
+        0
     }
 }
 
-/// Gateway-only: 1 yes, 0 no, -1 decline non-ASCII slug.
+/// Gateway-only: unnamed endpoint or custom: prefix (Dart
+/// computes trim/lowercase/prefix on the slug).
 #[flutter_rust_bridge::frb(sync)]
-pub fn catalog_gateway_only_code(unnamed: bool, slug: String) -> i32 {
-    if unnamed {
-        return 1;
-    }
-    if !slug.is_ascii() {
-        return -1;
-    }
-    i32::from(
-        trim_ascii(&slug)
-            .to_ascii_lowercase()
-            .starts_with("custom:"),
-    )
+pub fn catalog_gateway_only_code(unnamed: bool, custom_prefix: bool) -> i32 {
+    i32::from(unnamed || custom_prefix)
 }
 
 /// Total models; -1 declines an inexact total.
@@ -125,31 +80,16 @@ pub fn catalog_total_models(has_total: bool, total: f64, models_len: i32) -> f64
     }
 }
 
-/// Trimmed text: ["1", text], ["0"] empty/absent, ["-1"] decline.
+/// Trimmed text present: 1 keep Dart's trimmed text, 0 empty/absent.
 #[flutter_rust_bridge::frb(sync)]
-pub fn catalog_trimmed_plan(has_value: bool, value: String) -> Vec<String> {
-    if !has_value {
-        return vec!["0".into()];
-    }
-    if !value.is_ascii() {
-        return vec!["-1".into()];
-    }
-    let trimmed = trim_ascii(&value);
-    if trimmed.is_empty() {
-        vec!["0".into()]
-    } else {
-        vec!["1".into(), trimmed.to_string()]
-    }
+pub fn catalog_trimmed_code(has_value: bool, trimmed_empty: bool) -> i32 {
+    i32::from(has_value && !trimmed_empty)
 }
 
-/// Provider display name: trimmed name or slug; ["-1"] declines.
+/// Provider display name source: 1 trimmed name, 0 slug.
 #[flutter_rust_bridge::frb(sync)]
-pub fn catalog_name_plan(has_name: bool, name: String, slug: String) -> Vec<String> {
-    match catalog_trimmed_plan(has_name, name).as_slice() {
-        [code, text] if code == "1" => vec!["1".into(), text.clone()],
-        [code] if code == "0" => vec!["1".into(), slug],
-        _ => vec!["-1".into()],
-    }
+pub fn catalog_name_code(has_name: bool, trimmed_empty: bool) -> i32 {
+    i32::from(has_name && !trimmed_empty)
 }
 
 /// Assignable provider: not gateway-only and has models.
@@ -183,18 +123,15 @@ pub fn catalog_count_plan(has_int: bool, value: f64) -> f64 {
 
 /// Assigned main model: provider and model both non-empty.
 #[flutter_rust_bridge::frb(sync)]
-pub fn catalog_assigned_code(provider: String, model: String) -> i32 {
-    i32::from(!provider.is_empty() && !model.is_empty())
+pub fn catalog_assigned_code(provider_empty: bool, model_empty: bool) -> i32 {
+    i32::from(!provider_empty && !model_empty)
 }
 
-/// Aux provider: the string itself, or auto when absent/empty.
+/// Aux provider source: 1 the provider value, 0 auto
+/// (absent or empty; whitespace-only is kept as-is).
 #[flutter_rust_bridge::frb(sync)]
-pub fn catalog_aux_provider(has_provider: bool, provider: String) -> String {
-    if has_provider && !provider.is_empty() {
-        provider
-    } else {
-        "auto".into()
-    }
+pub fn catalog_aux_provider_code(has_provider: bool, provider_empty: bool) -> i32 {
+    i32::from(has_provider && !provider_empty)
 }
 
 /// Aux endpoint: own base URL or unnamed-endpoint provider.
@@ -205,54 +142,38 @@ pub fn catalog_aux_endpoint_code(has_base_url: bool, unnamed: bool) -> i32 {
 
 /// Aux uses default: provider auto and no model.
 #[flutter_rust_bridge::frb(sync)]
-pub fn catalog_aux_default_code(provider: String, model: String) -> i32 {
-    i32::from(provider == "auto" && model.is_empty())
+pub fn catalog_aux_default_code(provider_auto: bool, model_empty: bool) -> i32 {
+    i32::from(provider_auto && model_empty)
 }
 
-fn compact(value: f64, digits: u32) -> Option<String> {
-    let scale = 10f64.powi(digits as i32);
-    let scaled = value * scale;
-    // Dart toStringAsFixed rounds the exact binary value; near a
-    // half-step the two roundings can differ, so decline there.
-    if (scaled.fract() - 0.5).abs() < 1e-9 {
-        return None;
-    }
-    let rounded = scaled.round() / scale;
-    let text = format!("{:.*}", digits as usize, rounded);
-    if text.contains('.') {
-        let trimmed = text.trim_end_matches('0').trim_end_matches('.');
-        Some(trimmed.to_string())
-    } else {
-        Some(text)
-    }
-}
-
-/// Token count: ["0", n] plain, ["1", x] thousands, ["2", x]
-/// millions, ["-1"] decline. Dart applies the l10n wrapper.
+/// Token count plan [code, scaled, digits]: 0 plain, 1 thousands,
+/// 2 millions, [-1] decline. Dart formats with toStringAsFixed
+/// and trims trailing zeros; near a half-step the two roundings
+/// can differ, so decline there.
 #[flutter_rust_bridge::frb(sync)]
-pub fn catalog_token_count_plan(n: f64) -> Vec<String> {
+pub fn catalog_token_count_plan(n: f64) -> Vec<f64> {
     if !n.is_finite() || n.abs() > LIMIT || n.fract() != 0.0 {
-        return vec!["-1".into()];
+        return vec![-1.0];
     }
-    if n >= 1_000_000.0 {
-        return match compact(n / 1_000_000.0, 2) {
-            Some(text) => vec!["2".into(), text],
-            None => vec!["-1".into()],
-        };
+    let (code, scaled, digits) = if n >= 1_000_000.0 {
+        (2.0, n / 1_000_000.0, 2.0)
+    } else if n >= 1000.0 {
+        (1.0, n / 1000.0, 1.0)
+    } else {
+        return vec![0.0, n, 0.0];
+    };
+    let step = scaled * 10f64.powf(digits);
+    if (step.fract() - 0.5).abs() < 1e-9 {
+        return vec![-1.0];
     }
-    if n >= 1000.0 {
-        return match compact(n / 1000.0, 1) {
-            Some(text) => vec!["1".into(), text],
-            None => vec!["-1".into()],
-        };
-    }
-    vec!["0".into(), format!("{}", n as i64)]
+    vec![code, scaled, digits]
 }
 
 /// Connection fix hint: 0 tailscale, 1 https, 2 private, 3 generic.
+/// Dart computes the tailscale host check; hostname stays in Dart.
 #[flutter_rust_bridge::frb(sync)]
-pub fn check_fix_code(host: String, is_https: bool, is_private: bool) -> i32 {
-    if host.ends_with(".ts.net") || host.starts_with("100.") {
+pub fn check_fix_code(host_tailscale: bool, is_https: bool, is_private: bool) -> i32 {
+    if host_tailscale {
         0
     } else if is_https {
         1
@@ -264,8 +185,9 @@ pub fn check_fix_code(host: String, is_https: bool, is_private: bool) -> i32 {
 }
 
 /// Report summary [failed_index, all_passed]; outcomes are
-/// CheckOutcome indexes (checking 0, passed 1, failed 2, skipped 3),
-/// -1 for a missing stage. Declines ragged input as [-2, 0].
+/// explicitly encoded codes (checking 0, passed 1, failed 2,
+/// skipped 3), -1 for a missing stage. Declines ragged input
+/// as [-2, 0].
 #[flutter_rust_bridge::frb(sync)]
 pub fn check_report_plan(outcomes: Vec<i32>) -> Vec<i32> {
     if outcomes.len() != 3 || outcomes.iter().any(|o| !(-1..=3).contains(o)) {
@@ -285,42 +207,59 @@ mod tests {
 
     #[test]
     fn catalog_decisions() {
-        assert_eq!(
-            catalog_price_plan(true, " $3 ".into(), true, "?".into(), false, "".into(), false),
-            vec!["1", "$3", "", "", "0"]
-        );
-        assert_eq!(
-            catalog_price_plan(false, "".into(), false, "".into(), false, "".into(), false),
-            vec!["0"]
-        );
+        assert_eq!(catalog_price_code(false, false, true), 1);
+        assert_eq!(catalog_price_code(false, true, true), 0);
+        assert_eq!(catalog_price_code(true, true, true), 1);
         assert_eq!(catalog_usage_percent(140.0), 100.0);
         assert!(catalog_usage_percent(f64::NAN).is_nan());
-        assert_eq!(catalog_slug_plan(false, "".into(), true, "auto".into()), vec!["0"]);
-        assert_eq!(
-            catalog_slug_plan(true, "openai".into(), false, "".into()),
-            vec!["1", "openai"]
-        );
-        assert_eq!(catalog_gateway_only_code(false, " Custom:x ".into()), 1);
-        assert_eq!(catalog_gateway_only_code(false, "openai".into()), 0);
+        // Present slug wins; empty/auto slug skips without id fallback.
+        assert_eq!(catalog_slug_code(true, false, false, true, false, false), 1);
+        assert_eq!(catalog_slug_code(true, true, false, true, false, false), 0);
+        assert_eq!(catalog_slug_code(true, false, true, true, false, false), 0);
+        assert_eq!(catalog_slug_code(false, true, false, true, false, false), 2);
+        assert_eq!(catalog_slug_code(false, true, false, true, false, true), 0);
+        assert_eq!(catalog_slug_code(false, true, false, false, true, false), 0);
+        assert_eq!(catalog_model_id_code(true, false, true, false), 1);
+        assert_eq!(catalog_model_id_code(true, true, true, false), 0);
+        assert_eq!(catalog_model_id_code(false, true, true, false), 2);
+        assert_eq!(catalog_model_id_code(false, true, false, true), 0);
+        assert_eq!(catalog_gateway_only_code(true, false), 1);
+        assert_eq!(catalog_gateway_only_code(false, true), 1);
+        assert_eq!(catalog_gateway_only_code(false, false), 0);
         assert_eq!(catalog_total_models(true, 5.0, 3), 5.0);
         assert_eq!(catalog_total_models(true, 2.0, 3), 3.0);
-        assert_eq!(catalog_name_plan(true, "  ".into(), "slug".into()), vec!["1", "slug"]);
+        assert_eq!(catalog_trimmed_code(true, false), 1);
+        assert_eq!(catalog_trimmed_code(true, true), 0);
+        assert_eq!(catalog_trimmed_code(false, true), 0);
+        assert_eq!(catalog_name_code(true, false), 1);
+        assert_eq!(catalog_name_code(true, true), 0);
+        assert_eq!(catalog_name_code(false, true), 0);
         assert_eq!(catalog_can_assign_code(true, false, true, true), 0);
         assert_eq!(catalog_count_plan(true, -4.0), 0.0);
-        assert_eq!(catalog_aux_provider(true, "".into()), "auto");
-        assert_eq!(catalog_token_count_plan(200_000.0), vec!["1", "200"]);
-        assert_eq!(catalog_token_count_plan(1_048_576.0), vec!["2", "1.05"]);
-        assert_eq!(catalog_token_count_plan(999.0), vec!["0", "999"]);
-        assert_eq!(catalog_token_count_plan(1500.0), vec!["1", "1.5"]);
+        assert_eq!(catalog_assigned_code(false, false), 1);
+        assert_eq!(catalog_assigned_code(true, false), 0);
+        assert_eq!(catalog_aux_provider_code(true, false), 1);
+        assert_eq!(catalog_aux_provider_code(true, true), 0);
+        assert_eq!(catalog_aux_provider_code(false, true), 0);
+        assert_eq!(catalog_aux_default_code(true, true), 1);
+        assert_eq!(catalog_aux_default_code(true, false), 0);
+        assert_eq!(catalog_aux_default_code(false, true), 0);
+        assert_eq!(catalog_token_count_plan(999.0), vec![0.0, 999.0, 0.0]);
+        assert_eq!(catalog_token_count_plan(1500.0), vec![1.0, 1.5, 1.0]);
+        assert_eq!(catalog_token_count_plan(200_000.0), vec![1.0, 200.0, 1.0]);
+        assert_eq!(
+            catalog_token_count_plan(1_048_576.0),
+            vec![2.0, 1.048576, 2.0]
+        );
+        assert_eq!(catalog_token_count_plan(1.5), vec![-1.0]);
     }
 
     #[test]
     fn check_decisions() {
-        assert_eq!(check_fix_code("box.ts.net".into(), true, true), 0);
-        assert_eq!(check_fix_code("100.64.0.1".into(), false, true), 0);
-        assert_eq!(check_fix_code("example.com".into(), true, false), 1);
-        assert_eq!(check_fix_code("192.168.1.2".into(), false, true), 2);
-        assert_eq!(check_fix_code("example.com".into(), false, false), 3);
+        assert_eq!(check_fix_code(true, true, true), 0);
+        assert_eq!(check_fix_code(false, true, false), 1);
+        assert_eq!(check_fix_code(false, false, true), 2);
+        assert_eq!(check_fix_code(false, false, false), 3);
         assert_eq!(check_report_plan(vec![1, 2, 3]), vec![1, 0]);
         assert_eq!(check_report_plan(vec![1, 1, 1]), vec![-1, 1]);
         assert_eq!(check_report_plan(vec![1, -1, 3]), vec![-1, 0]);

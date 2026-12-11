@@ -33,36 +33,34 @@ class NgModelPrice {
 
   static NgModelPrice? parse(Object? raw) {
     if (raw is! Map) return null;
-    try {
-      final plan = rust_cc.catalogPricePlan(
-        hasInput: raw['input'] is String,
-        input: raw['input'] is String ? raw['input'] as String : '',
-        hasOutput: raw['output'] is String,
-        output: raw['output'] is String ? raw['output'] as String : '',
-        hasCache: raw['cache'] is String,
-        cache: raw['cache'] is String ? raw['cache'] as String : '',
-        free: raw['free'] == true,
-      );
-      if (plan.first == '-1') throw StateError('decline');
-      if (plan.first == '0') return null;
-      return NgModelPrice(
-        input: plan[1],
-        output: plan[2],
-        cache: plan[3].isEmpty ? null : plan[3],
-        free: plan[4] == '1',
-      );
-    } catch (_) {
-      _rustCcFallbackInit();
-    }
     String text(Object? v) {
       final s = v is String ? v.trim() : '';
       return s == '?' ? '' : s;
     }
 
+    final input = text(raw['input']);
+    final output = text(raw['output']);
     final cache = text(raw['cache']);
+    try {
+      final code = rust_cc.catalogPriceCode(
+        free: raw['free'] == true,
+        inputEmpty: input.isEmpty,
+        outputEmpty: output.isEmpty,
+      );
+      if (code == 0) return null;
+      if (code != 1) throw StateError('decline');
+      return NgModelPrice(
+        input: input,
+        output: output,
+        cache: cache.isEmpty ? null : cache,
+        free: raw['free'] == true,
+      );
+    } catch (_) {
+      _rustCcFallbackInit();
+    }
     final price = NgModelPrice(
-      input: text(raw['input']),
-      output: text(raw['output']),
+      input: input,
+      output: output,
       cache: cache.isEmpty ? null : cache,
       free: raw['free'] == true,
     );
@@ -250,14 +248,17 @@ class NgModelCatalog {
           ? row['id'] as String
           : '';
       try {
-        final plan = rust_cc.catalogSlugPlan(
+        final code = rust_cc.catalogSlugCode(
           hasSlug: row['slug'] is String,
-          slug: row['slug'] is String ? row['slug'] as String : '',
+          slugEmpty: row['slug'] is String && (row['slug'] as String).isEmpty,
+          slugAuto: row['slug'] == 'auto',
           hasId: row['id'] is String,
-          id: row['id'] is String ? row['id'] as String : '',
+          idEmpty: row['id'] is String && (row['id'] as String).isEmpty,
+          idAuto: row['id'] == 'auto',
         );
-        if (plan.first == '0') continue;
-        slug = plan[1];
+        if (code == 0) continue;
+        if (code != 1 && code != 2) throw StateError('decline');
+        slug = code == 1 ? row['slug'] as String : row['id'] as String;
       } catch (_) {
         _rustCcFallbackInit();
         if (slug.isEmpty || slug == 'auto') continue;
@@ -294,14 +295,16 @@ class NgModelCatalog {
             ? m['id'] as String
             : '';
         try {
-          final plan = rust_cc.catalogModelIdPlan(
+          final code = rust_cc.catalogModelIdCode(
             hasString: m is String,
-            stringId: m is String ? m : '',
+            stringEmpty: m is String && m.isEmpty,
             hasMapId: m is Map && m['id'] is String,
-            mapId: m is Map && m['id'] is String ? m['id'] as String : '',
+            mapIdEmpty:
+                m is Map && m['id'] is String && (m['id'] as String).isEmpty,
           );
-          if (plan.first == '0') continue;
-          id = plan[1];
+          if (code == 0) continue;
+          if (code != 1 && code != 2) throw StateError('decline');
+          id = code == 1 ? m as String : (m as Map)['id'] as String;
         } catch (_) {
           _rustCcFallbackInit();
           if (id.isEmpty) continue;
@@ -369,31 +372,31 @@ class NgModelCatalog {
 }
 
 String _trimmedOrEmpty(Object? raw) {
+  final trimmed = raw is String ? raw.trim() : '';
   try {
-    final plan = rust_cc.catalogTrimmedPlan(
+    final code = rust_cc.catalogTrimmedCode(
       hasValue: raw is String,
-      value: raw is String ? raw : '',
+      trimmedEmpty: trimmed.isEmpty,
     );
-    if (plan.first == '-1') throw StateError('decline');
-    return plan.first == '1' ? plan[1] : '';
+    if (code != 0 && code != 1) throw StateError('decline');
+    return code == 1 ? trimmed : '';
   } catch (_) {
     _rustCcFallbackInit();
-    return raw is String ? raw.trim() : '';
+    return trimmed;
   }
 }
 
 String _providerName(Object? raw, String slug) {
+  final name = raw is String ? raw.trim() : '';
   try {
-    final plan = rust_cc.catalogNamePlan(
+    final code = rust_cc.catalogNameCode(
       hasName: raw is String,
-      name: raw is String ? raw : '',
-      slug: slug,
+      trimmedEmpty: name.isEmpty,
     );
-    if (plan.first == '-1') throw StateError('decline');
-    return plan[1];
+    if (code != 0 && code != 1) throw StateError('decline');
+    return code == 1 ? name : slug;
   } catch (_) {
     _rustCcFallbackInit();
-    final name = raw is String ? raw.trim() : '';
     return name.isEmpty ? slug : name;
   }
 }
@@ -417,9 +420,9 @@ bool _gatewayOnly(String slug) {
   try {
     final code = rust_cc.catalogGatewayOnlyCode(
       unnamed: isUnnamedEndpointProvider(slug),
-      slug: slug,
+      customPrefix: slug.trim().toLowerCase().startsWith('custom:'),
     );
-    if (code < 0) throw StateError('decline');
+    if (code != 0 && code != 1) throw StateError('decline');
     return code == 1;
   } catch (_) {
     _rustCcFallbackInit();
@@ -458,7 +461,11 @@ class NgMainModel {
 
   bool get assigned {
     try {
-      return rust_cc.catalogAssignedCode(provider: provider, model: model) == 1;
+      return rust_cc.catalogAssignedCode(
+            providerEmpty: provider.isEmpty,
+            modelEmpty: model.isEmpty,
+          ) ==
+          1;
     } catch (_) {
       _rustCcFallbackInit();
       return provider.isNotEmpty && model.isNotEmpty;
@@ -539,7 +546,10 @@ class NgAuxTask {
   /// No model of its own.
   bool get usesDefault {
     try {
-      return rust_cc.catalogAuxDefaultCode(provider: provider, model: model) ==
+      return rust_cc.catalogAuxDefaultCode(
+            providerAuto: provider == 'auto',
+            modelEmpty: model.isEmpty,
+          ) ==
           1;
     } catch (_) {
       _rustCcFallbackInit();
@@ -557,16 +567,17 @@ class NgAuxTask {
       final task = row['task'];
       if (task is! String || task.isEmpty || !seen.add(task)) continue;
       String? text(Object? v) {
+        final trimmed = v is String ? v.trim() : '';
         try {
-          final plan = rust_cc.catalogTrimmedPlan(
+          final code = rust_cc.catalogTrimmedCode(
             hasValue: v is String,
-            value: v is String ? v : '',
+            trimmedEmpty: trimmed.isEmpty,
           );
-          if (plan.first == '-1') throw StateError('decline');
-          return plan.first == '1' ? plan[1] : null;
+          if (code != 0 && code != 1) throw StateError('decline');
+          return code == 1 ? trimmed : null;
         } catch (_) {
           _rustCcFallbackInit();
-          return v is String && v.trim().isNotEmpty ? v.trim() : null;
+          return trimmed.isNotEmpty ? trimmed : null;
         }
       }
 
@@ -574,10 +585,13 @@ class NgAuxTask {
           ? row['provider'] as String
           : 'auto';
       try {
-        provider = rust_cc.catalogAuxProvider(
+        final code = rust_cc.catalogAuxProviderCode(
           hasProvider: row['provider'] is String,
-          provider: row['provider'] is String ? row['provider'] as String : '',
+          providerEmpty:
+              row['provider'] is String && (row['provider'] as String).isEmpty,
         );
+        if (code != 0 && code != 1) throw StateError('decline');
+        provider = code == 1 ? row['provider'] as String : 'auto';
       } catch (_) {
         _rustCcFallbackInit();
       }
@@ -620,11 +634,17 @@ bool _auxEndpoint(Object? baseUrl, String provider) {
 String ngTokenCount(int n) {
   try {
     final plan = rust_cc.catalogTokenCountPlan(n: n.toDouble());
-    if (plan.first == '-1') throw StateError('decline');
-    return switch (plan.first) {
-      '2' => ngL.ng_release_compact_millions(plan[1]),
-      '1' => ngL.ng_release_token_thousands(plan[1]),
-      _ => plan[1],
+    if (plan.length != 3) throw StateError('decline');
+    String compact(double v, int digits) {
+      final s = v.toStringAsFixed(digits);
+      return s.contains('.') ? s.replaceFirst(RegExp(r'\.?0+$'), '') : s;
+    }
+
+    return switch (plan[0]) {
+      2 => ngL.ng_release_compact_millions(compact(plan[1], plan[2].toInt())),
+      1 => ngL.ng_release_token_thousands(compact(plan[1], plan[2].toInt())),
+      0 => plan[1].toInt().toString(),
+      _ => throw StateError('decline'),
     };
   } catch (_) {
     _rustCcFallbackInit();

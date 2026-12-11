@@ -380,7 +380,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1380246743;
+  int get rustContentHash => 360530717;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -2607,13 +2607,13 @@ abstract class RustLibApi extends BaseApi {
   });
 
   int crateApiCatalogCheckCatalogAssignedCode({
-    required String provider,
-    required String model,
+    required bool providerEmpty,
+    required bool modelEmpty,
   });
 
   int crateApiCatalogCheckCatalogAuxDefaultCode({
-    required String provider,
-    required String model,
+    required bool providerAuto,
+    required bool modelEmpty,
   });
 
   int crateApiCatalogCheckCatalogAuxEndpointCode({
@@ -2621,9 +2621,9 @@ abstract class RustLibApi extends BaseApi {
     required bool unnamed,
   });
 
-  String crateApiCatalogCheckCatalogAuxProvider({
+  int crateApiCatalogCheckCatalogAuxProviderCode({
     required bool hasProvider,
-    required String provider,
+    required bool providerEmpty,
   });
 
   int crateApiCatalogCheckCatalogCanAssignCode({
@@ -2650,32 +2650,27 @@ abstract class RustLibApi extends BaseApi {
 
   int crateApiCatalogCheckCatalogGatewayOnlyCode({
     required bool unnamed,
-    required String slug,
+    required bool customPrefix,
   });
 
-  List<String> crateApiCatalogCheckCatalogModelIdPlan({
+  int crateApiCatalogCheckCatalogModelIdCode({
     required bool hasString,
-    required String stringId,
+    required bool stringEmpty,
     required bool hasMapId,
-    required String mapId,
+    required bool mapIdEmpty,
   });
 
-  List<String> crateApiCatalogCheckCatalogNamePlan({
+  int crateApiCatalogCheckCatalogNameCode({
     required bool hasName,
-    required String name,
-    required String slug,
+    required bool trimmedEmpty,
   });
 
   int crateApiCatalogPowerCatalogNotifyCode({required bool disposed});
 
-  List<String> crateApiCatalogCheckCatalogPricePlan({
-    required bool hasInput,
-    required String input,
-    required bool hasOutput,
-    required String output,
-    required bool hasCache,
-    required String cache,
+  int crateApiCatalogCheckCatalogPriceCode({
     required bool free,
+    required bool inputEmpty,
+    required bool outputEmpty,
   });
 
   int crateApiCatalogPowerCatalogResolveCode({
@@ -2706,14 +2701,16 @@ abstract class RustLibApi extends BaseApi {
     required String sessionId,
   });
 
-  List<String> crateApiCatalogCheckCatalogSlugPlan({
+  int crateApiCatalogCheckCatalogSlugCode({
     required bool hasSlug,
-    required String slug,
+    required bool slugEmpty,
+    required bool slugAuto,
     required bool hasId,
-    required String id,
+    required bool idEmpty,
+    required bool idAuto,
   });
 
-  List<String> crateApiCatalogCheckCatalogTokenCountPlan({required double n});
+  Float64List crateApiCatalogCheckCatalogTokenCountPlan({required double n});
 
   double crateApiCatalogCheckCatalogTotalModels({
     required bool hasTotal,
@@ -2721,9 +2718,9 @@ abstract class RustLibApi extends BaseApi {
     required int modelsLen,
   });
 
-  List<String> crateApiCatalogCheckCatalogTrimmedPlan({
+  int crateApiCatalogCheckCatalogTrimmedCode({
     required bool hasValue,
-    required String value,
+    required bool trimmedEmpty,
   });
 
   double crateApiCatalogCheckCatalogUsagePercent({required double value});
@@ -3675,7 +3672,7 @@ abstract class RustLibApi extends BaseApi {
   int crateApiChatTimeChatTimeSourceCode({String? source});
 
   int crateApiCatalogCheckCheckFixCode({
-    required String host,
+    required bool hostTailscale,
     required bool isHttps,
     required bool isPrivate,
   });
@@ -38510,15 +38507,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   int crateApiCatalogCheckCatalogAssignedCode({
-    required String provider,
-    required String model,
+    required bool providerEmpty,
+    required bool modelEmpty,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(provider, serializer);
-          sse_encode_String(model, serializer);
+          sse_encode_bool(providerEmpty, serializer);
+          sse_encode_bool(modelEmpty, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -38530,7 +38527,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiCatalogCheckCatalogAssignedCodeConstMeta,
-        argValues: [provider, model],
+        argValues: [providerEmpty, modelEmpty],
         apiImpl: this,
       ),
     );
@@ -38539,20 +38536,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCatalogCheckCatalogAssignedCodeConstMeta =>
       const TaskConstMeta(
         debugName: "catalog_assigned_code",
-        argNames: ["provider", "model"],
+        argNames: ["providerEmpty", "modelEmpty"],
       );
 
   @override
   int crateApiCatalogCheckCatalogAuxDefaultCode({
-    required String provider,
-    required String model,
+    required bool providerAuto,
+    required bool modelEmpty,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(provider, serializer);
-          sse_encode_String(model, serializer);
+          sse_encode_bool(providerAuto, serializer);
+          sse_encode_bool(modelEmpty, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -38564,7 +38561,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiCatalogCheckCatalogAuxDefaultCodeConstMeta,
-        argValues: [provider, model],
+        argValues: [providerAuto, modelEmpty],
         apiImpl: this,
       ),
     );
@@ -38573,7 +38570,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCatalogCheckCatalogAuxDefaultCodeConstMeta =>
       const TaskConstMeta(
         debugName: "catalog_aux_default_code",
-        argNames: ["provider", "model"],
+        argNames: ["providerAuto", "modelEmpty"],
       );
 
   @override
@@ -38611,16 +38608,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  String crateApiCatalogCheckCatalogAuxProvider({
+  int crateApiCatalogCheckCatalogAuxProviderCode({
     required bool hasProvider,
-    required String provider,
+    required bool providerEmpty,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(hasProvider, serializer);
-          sse_encode_String(provider, serializer);
+          sse_encode_bool(providerEmpty, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -38628,20 +38625,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           )!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
+          decodeSuccessData: sse_decode_i_32,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiCatalogCheckCatalogAuxProviderConstMeta,
-        argValues: [hasProvider, provider],
+        constMeta: kCrateApiCatalogCheckCatalogAuxProviderCodeConstMeta,
+        argValues: [hasProvider, providerEmpty],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiCatalogCheckCatalogAuxProviderConstMeta =>
+  TaskConstMeta get kCrateApiCatalogCheckCatalogAuxProviderCodeConstMeta =>
       const TaskConstMeta(
-        debugName: "catalog_aux_provider",
-        argNames: ["hasProvider", "provider"],
+        debugName: "catalog_aux_provider_code",
+        argNames: ["hasProvider", "providerEmpty"],
       );
 
   @override
@@ -38779,14 +38776,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   int crateApiCatalogCheckCatalogGatewayOnlyCode({
     required bool unnamed,
-    required String slug,
+    required bool customPrefix,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(unnamed, serializer);
-          sse_encode_String(slug, serializer);
+          sse_encode_bool(customPrefix, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -38798,7 +38795,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiCatalogCheckCatalogGatewayOnlyCodeConstMeta,
-        argValues: [unnamed, slug],
+        argValues: [unnamed, customPrefix],
         apiImpl: this,
       ),
     );
@@ -38807,24 +38804,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCatalogCheckCatalogGatewayOnlyCodeConstMeta =>
       const TaskConstMeta(
         debugName: "catalog_gateway_only_code",
-        argNames: ["unnamed", "slug"],
+        argNames: ["unnamed", "customPrefix"],
       );
 
   @override
-  List<String> crateApiCatalogCheckCatalogModelIdPlan({
+  int crateApiCatalogCheckCatalogModelIdCode({
     required bool hasString,
-    required String stringId,
+    required bool stringEmpty,
     required bool hasMapId,
-    required String mapId,
+    required bool mapIdEmpty,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(hasString, serializer);
-          sse_encode_String(stringId, serializer);
+          sse_encode_bool(stringEmpty, serializer);
           sse_encode_bool(hasMapId, serializer);
-          sse_encode_String(mapId, serializer);
+          sse_encode_bool(mapIdEmpty, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -38832,35 +38829,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           )!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_String,
+          decodeSuccessData: sse_decode_i_32,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiCatalogCheckCatalogModelIdPlanConstMeta,
-        argValues: [hasString, stringId, hasMapId, mapId],
+        constMeta: kCrateApiCatalogCheckCatalogModelIdCodeConstMeta,
+        argValues: [hasString, stringEmpty, hasMapId, mapIdEmpty],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiCatalogCheckCatalogModelIdPlanConstMeta =>
+  TaskConstMeta get kCrateApiCatalogCheckCatalogModelIdCodeConstMeta =>
       const TaskConstMeta(
-        debugName: "catalog_model_id_plan",
-        argNames: ["hasString", "stringId", "hasMapId", "mapId"],
+        debugName: "catalog_model_id_code",
+        argNames: ["hasString", "stringEmpty", "hasMapId", "mapIdEmpty"],
       );
 
   @override
-  List<String> crateApiCatalogCheckCatalogNamePlan({
+  int crateApiCatalogCheckCatalogNameCode({
     required bool hasName,
-    required String name,
-    required String slug,
+    required bool trimmedEmpty,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(hasName, serializer);
-          sse_encode_String(name, serializer);
-          sse_encode_String(slug, serializer);
+          sse_encode_bool(trimmedEmpty, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -38868,20 +38863,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           )!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_String,
+          decodeSuccessData: sse_decode_i_32,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiCatalogCheckCatalogNamePlanConstMeta,
-        argValues: [hasName, name, slug],
+        constMeta: kCrateApiCatalogCheckCatalogNameCodeConstMeta,
+        argValues: [hasName, trimmedEmpty],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiCatalogCheckCatalogNamePlanConstMeta =>
+  TaskConstMeta get kCrateApiCatalogCheckCatalogNameCodeConstMeta =>
       const TaskConstMeta(
-        debugName: "catalog_name_plan",
-        argNames: ["hasName", "name", "slug"],
+        debugName: "catalog_name_code",
+        argNames: ["hasName", "trimmedEmpty"],
       );
 
   @override
@@ -38915,26 +38910,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  List<String> crateApiCatalogCheckCatalogPricePlan({
-    required bool hasInput,
-    required String input,
-    required bool hasOutput,
-    required String output,
-    required bool hasCache,
-    required String cache,
+  int crateApiCatalogCheckCatalogPriceCode({
     required bool free,
+    required bool inputEmpty,
+    required bool outputEmpty,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_bool(hasInput, serializer);
-          sse_encode_String(input, serializer);
-          sse_encode_bool(hasOutput, serializer);
-          sse_encode_String(output, serializer);
-          sse_encode_bool(hasCache, serializer);
-          sse_encode_String(cache, serializer);
           sse_encode_bool(free, serializer);
+          sse_encode_bool(inputEmpty, serializer);
+          sse_encode_bool(outputEmpty, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -38942,28 +38929,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           )!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_String,
+          decodeSuccessData: sse_decode_i_32,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiCatalogCheckCatalogPricePlanConstMeta,
-        argValues: [hasInput, input, hasOutput, output, hasCache, cache, free],
+        constMeta: kCrateApiCatalogCheckCatalogPriceCodeConstMeta,
+        argValues: [free, inputEmpty, outputEmpty],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiCatalogCheckCatalogPricePlanConstMeta =>
+  TaskConstMeta get kCrateApiCatalogCheckCatalogPriceCodeConstMeta =>
       const TaskConstMeta(
-        debugName: "catalog_price_plan",
-        argNames: [
-          "hasInput",
-          "input",
-          "hasOutput",
-          "output",
-          "hasCache",
-          "cache",
-          "free",
-        ],
+        debugName: "catalog_price_code",
+        argNames: ["free", "inputEmpty", "outputEmpty"],
       );
 
   @override
@@ -39135,20 +39114,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  List<String> crateApiCatalogCheckCatalogSlugPlan({
+  int crateApiCatalogCheckCatalogSlugCode({
     required bool hasSlug,
-    required String slug,
+    required bool slugEmpty,
+    required bool slugAuto,
     required bool hasId,
-    required String id,
+    required bool idEmpty,
+    required bool idAuto,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(hasSlug, serializer);
-          sse_encode_String(slug, serializer);
+          sse_encode_bool(slugEmpty, serializer);
+          sse_encode_bool(slugAuto, serializer);
           sse_encode_bool(hasId, serializer);
-          sse_encode_String(id, serializer);
+          sse_encode_bool(idEmpty, serializer);
+          sse_encode_bool(idAuto, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -39156,24 +39139,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           )!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_String,
+          decodeSuccessData: sse_decode_i_32,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiCatalogCheckCatalogSlugPlanConstMeta,
-        argValues: [hasSlug, slug, hasId, id],
+        constMeta: kCrateApiCatalogCheckCatalogSlugCodeConstMeta,
+        argValues: [hasSlug, slugEmpty, slugAuto, hasId, idEmpty, idAuto],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiCatalogCheckCatalogSlugPlanConstMeta =>
+  TaskConstMeta get kCrateApiCatalogCheckCatalogSlugCodeConstMeta =>
       const TaskConstMeta(
-        debugName: "catalog_slug_plan",
-        argNames: ["hasSlug", "slug", "hasId", "id"],
+        debugName: "catalog_slug_code",
+        argNames: [
+          "hasSlug",
+          "slugEmpty",
+          "slugAuto",
+          "hasId",
+          "idEmpty",
+          "idAuto",
+        ],
       );
 
   @override
-  List<String> crateApiCatalogCheckCatalogTokenCountPlan({required double n}) {
+  Float64List crateApiCatalogCheckCatalogTokenCountPlan({required double n}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
@@ -39186,7 +39176,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           )!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_String,
+          decodeSuccessData: sse_decode_list_prim_f_64_strict,
           decodeErrorData: null,
         ),
         constMeta: kCrateApiCatalogCheckCatalogTokenCountPlanConstMeta,
@@ -39239,16 +39229,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  List<String> crateApiCatalogCheckCatalogTrimmedPlan({
+  int crateApiCatalogCheckCatalogTrimmedCode({
     required bool hasValue,
-    required String value,
+    required bool trimmedEmpty,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(hasValue, serializer);
-          sse_encode_String(value, serializer);
+          sse_encode_bool(trimmedEmpty, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -39256,20 +39246,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           )!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_String,
+          decodeSuccessData: sse_decode_i_32,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiCatalogCheckCatalogTrimmedPlanConstMeta,
-        argValues: [hasValue, value],
+        constMeta: kCrateApiCatalogCheckCatalogTrimmedCodeConstMeta,
+        argValues: [hasValue, trimmedEmpty],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiCatalogCheckCatalogTrimmedPlanConstMeta =>
+  TaskConstMeta get kCrateApiCatalogCheckCatalogTrimmedCodeConstMeta =>
       const TaskConstMeta(
-        debugName: "catalog_trimmed_plan",
-        argNames: ["hasValue", "value"],
+        debugName: "catalog_trimmed_code",
+        argNames: ["hasValue", "trimmedEmpty"],
       );
 
   @override
@@ -46606,7 +46596,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   int crateApiCatalogCheckCheckFixCode({
-    required String host,
+    required bool hostTailscale,
     required bool isHttps,
     required bool isPrivate,
   }) {
@@ -46614,7 +46604,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(host, serializer);
+          sse_encode_bool(hostTailscale, serializer);
           sse_encode_bool(isHttps, serializer);
           sse_encode_bool(isPrivate, serializer);
           return pdeCallFfi(
@@ -46628,7 +46618,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiCatalogCheckCheckFixCodeConstMeta,
-        argValues: [host, isHttps, isPrivate],
+        argValues: [hostTailscale, isHttps, isPrivate],
         apiImpl: this,
       ),
     );
@@ -46637,7 +46627,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCatalogCheckCheckFixCodeConstMeta =>
       const TaskConstMeta(
         debugName: "check_fix_code",
-        argNames: ["host", "isHttps", "isPrivate"],
+        argNames: ["hostTailscale", "isHttps", "isPrivate"],
       );
 
   @override

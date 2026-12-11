@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1380246743;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 360530717;
 
 // Section: executor
 
@@ -15862,13 +15862,13 @@ fn wire__crate__api__catalog_check__catalog_assigned_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_provider = <String>::sse_decode(&mut deserializer);
-            let api_model = <String>::sse_decode(&mut deserializer);
+            let api_provider_empty = <bool>::sse_decode(&mut deserializer);
+            let api_model_empty = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_assigned_code(
-                    api_provider,
-                    api_model,
+                    api_provider_empty,
+                    api_model_empty,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -15896,13 +15896,13 @@ fn wire__crate__api__catalog_check__catalog_aux_default_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_provider = <String>::sse_decode(&mut deserializer);
-            let api_model = <String>::sse_decode(&mut deserializer);
+            let api_provider_auto = <bool>::sse_decode(&mut deserializer);
+            let api_model_empty = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_aux_default_code(
-                    api_provider,
-                    api_model,
+                    api_provider_auto,
+                    api_model_empty,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -15943,14 +15943,14 @@ fn wire__crate__api__catalog_check__catalog_aux_endpoint_code_impl(
         },
     )
 }
-fn wire__crate__api__catalog_check__catalog_aux_provider_impl(
+fn wire__crate__api__catalog_check__catalog_aux_provider_code_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "catalog_aux_provider",
+            debug_name: "catalog_aux_provider_code",
             port: None,
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
@@ -15965,12 +15965,12 @@ fn wire__crate__api__catalog_check__catalog_aux_provider_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_has_provider = <bool>::sse_decode(&mut deserializer);
-            let api_provider = <String>::sse_decode(&mut deserializer);
+            let api_provider_empty = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_aux_provider(
+                let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_aux_provider_code(
                     api_has_provider,
-                    api_provider,
+                    api_provider_empty,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -16115,26 +16115,26 @@ fn wire__crate__api__catalog_check__catalog_gateway_only_code_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_unnamed = <bool>::sse_decode(&mut deserializer);
-            let api_slug = <String>::sse_decode(&mut deserializer);
+            let api_custom_prefix = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_gateway_only_code(
                     api_unnamed,
-                    api_slug,
+                    api_custom_prefix,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
     )
 }
-fn wire__crate__api__catalog_check__catalog_model_id_plan_impl(
+fn wire__crate__api__catalog_check__catalog_model_id_code_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "catalog_model_id_plan",
+            debug_name: "catalog_model_id_code",
             port: None,
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
@@ -16149,30 +16149,30 @@ fn wire__crate__api__catalog_check__catalog_model_id_plan_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_has_string = <bool>::sse_decode(&mut deserializer);
-            let api_string_id = <String>::sse_decode(&mut deserializer);
+            let api_string_empty = <bool>::sse_decode(&mut deserializer);
             let api_has_map_id = <bool>::sse_decode(&mut deserializer);
-            let api_map_id = <String>::sse_decode(&mut deserializer);
+            let api_map_id_empty = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_model_id_plan(
+                let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_model_id_code(
                     api_has_string,
-                    api_string_id,
+                    api_string_empty,
                     api_has_map_id,
-                    api_map_id,
+                    api_map_id_empty,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
     )
 }
-fn wire__crate__api__catalog_check__catalog_name_plan_impl(
+fn wire__crate__api__catalog_check__catalog_name_code_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "catalog_name_plan",
+            debug_name: "catalog_name_code",
             port: None,
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
@@ -16187,14 +16187,12 @@ fn wire__crate__api__catalog_check__catalog_name_plan_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_has_name = <bool>::sse_decode(&mut deserializer);
-            let api_name = <String>::sse_decode(&mut deserializer);
-            let api_slug = <String>::sse_decode(&mut deserializer);
+            let api_trimmed_empty = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_name_plan(
+                let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_name_code(
                     api_has_name,
-                    api_name,
-                    api_slug,
+                    api_trimmed_empty,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -16232,14 +16230,14 @@ fn wire__crate__api__catalog_power__catalog_notify_code_impl(
         },
     )
 }
-fn wire__crate__api__catalog_check__catalog_price_plan_impl(
+fn wire__crate__api__catalog_check__catalog_price_code_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "catalog_price_plan",
+            debug_name: "catalog_price_code",
             port: None,
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
@@ -16253,23 +16251,15 @@ fn wire__crate__api__catalog_check__catalog_price_plan_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_has_input = <bool>::sse_decode(&mut deserializer);
-            let api_input = <String>::sse_decode(&mut deserializer);
-            let api_has_output = <bool>::sse_decode(&mut deserializer);
-            let api_output = <String>::sse_decode(&mut deserializer);
-            let api_has_cache = <bool>::sse_decode(&mut deserializer);
-            let api_cache = <String>::sse_decode(&mut deserializer);
             let api_free = <bool>::sse_decode(&mut deserializer);
+            let api_input_empty = <bool>::sse_decode(&mut deserializer);
+            let api_output_empty = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_price_plan(
-                    api_has_input,
-                    api_input,
-                    api_has_output,
-                    api_output,
-                    api_has_cache,
-                    api_cache,
+                let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_price_code(
                     api_free,
+                    api_input_empty,
+                    api_output_empty,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -16429,14 +16419,14 @@ fn wire__crate__api__catalog_power__catalog_scope_key_impl(
         },
     )
 }
-fn wire__crate__api__catalog_check__catalog_slug_plan_impl(
+fn wire__crate__api__catalog_check__catalog_slug_code_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "catalog_slug_plan",
+            debug_name: "catalog_slug_code",
             port: None,
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
@@ -16451,16 +16441,20 @@ fn wire__crate__api__catalog_check__catalog_slug_plan_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_has_slug = <bool>::sse_decode(&mut deserializer);
-            let api_slug = <String>::sse_decode(&mut deserializer);
+            let api_slug_empty = <bool>::sse_decode(&mut deserializer);
+            let api_slug_auto = <bool>::sse_decode(&mut deserializer);
             let api_has_id = <bool>::sse_decode(&mut deserializer);
-            let api_id = <String>::sse_decode(&mut deserializer);
+            let api_id_empty = <bool>::sse_decode(&mut deserializer);
+            let api_id_auto = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_slug_plan(
+                let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_slug_code(
                     api_has_slug,
-                    api_slug,
+                    api_slug_empty,
+                    api_slug_auto,
                     api_has_id,
-                    api_id,
+                    api_id_empty,
+                    api_id_auto,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -16534,14 +16528,14 @@ fn wire__crate__api__catalog_check__catalog_total_models_impl(
         },
     )
 }
-fn wire__crate__api__catalog_check__catalog_trimmed_plan_impl(
+fn wire__crate__api__catalog_check__catalog_trimmed_code_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "catalog_trimmed_plan",
+            debug_name: "catalog_trimmed_code",
             port: None,
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
@@ -16556,12 +16550,12 @@ fn wire__crate__api__catalog_check__catalog_trimmed_plan_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_has_value = <bool>::sse_decode(&mut deserializer);
-            let api_value = <String>::sse_decode(&mut deserializer);
+            let api_trimmed_empty = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_trimmed_plan(
+                let output_ok = Ok::<_, ()>(crate::api::catalog_check::catalog_trimmed_code(
                     api_has_value,
-                    api_value,
+                    api_trimmed_empty,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -23807,13 +23801,13 @@ fn wire__crate__api__catalog_check__check_fix_code_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_host = <String>::sse_decode(&mut deserializer);
+            let api_host_tailscale = <bool>::sse_decode(&mut deserializer);
             let api_is_https = <bool>::sse_decode(&mut deserializer);
             let api_is_private = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::catalog_check::check_fix_code(
-                    api_host,
+                    api_host_tailscale,
                     api_is_https,
                     api_is_private,
                 ))?;
@@ -166365,9 +166359,11 @@ fn pde_ffi_dispatcher_sync_impl(
             rust_vec_len,
             data_len,
         ),
-        462 => {
-            wire__crate__api__catalog_check__catalog_aux_provider_impl(ptr, rust_vec_len, data_len)
-        }
+        462 => wire__crate__api__catalog_check__catalog_aux_provider_code_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
         463 => wire__crate__api__catalog_check__catalog_can_assign_code_impl(
             ptr,
             rust_vec_len,
@@ -166385,14 +166381,14 @@ fn pde_ffi_dispatcher_sync_impl(
             data_len,
         ),
         467 => {
-            wire__crate__api__catalog_check__catalog_model_id_plan_impl(ptr, rust_vec_len, data_len)
+            wire__crate__api__catalog_check__catalog_model_id_code_impl(ptr, rust_vec_len, data_len)
         }
-        468 => wire__crate__api__catalog_check__catalog_name_plan_impl(ptr, rust_vec_len, data_len),
+        468 => wire__crate__api__catalog_check__catalog_name_code_impl(ptr, rust_vec_len, data_len),
         469 => {
             wire__crate__api__catalog_power__catalog_notify_code_impl(ptr, rust_vec_len, data_len)
         }
         470 => {
-            wire__crate__api__catalog_check__catalog_price_plan_impl(ptr, rust_vec_len, data_len)
+            wire__crate__api__catalog_check__catalog_price_code_impl(ptr, rust_vec_len, data_len)
         }
         471 => {
             wire__crate__api__catalog_power__catalog_resolve_code_impl(ptr, rust_vec_len, data_len)
@@ -166404,7 +166400,7 @@ fn pde_ffi_dispatcher_sync_impl(
             data_len,
         ),
         474 => wire__crate__api__catalog_power__catalog_scope_key_impl(ptr, rust_vec_len, data_len),
-        475 => wire__crate__api__catalog_check__catalog_slug_plan_impl(ptr, rust_vec_len, data_len),
+        475 => wire__crate__api__catalog_check__catalog_slug_code_impl(ptr, rust_vec_len, data_len),
         476 => wire__crate__api__catalog_check__catalog_token_count_plan_impl(
             ptr,
             rust_vec_len,
@@ -166414,7 +166410,7 @@ fn pde_ffi_dispatcher_sync_impl(
             wire__crate__api__catalog_check__catalog_total_models_impl(ptr, rust_vec_len, data_len)
         }
         478 => {
-            wire__crate__api__catalog_check__catalog_trimmed_plan_impl(ptr, rust_vec_len, data_len)
+            wire__crate__api__catalog_check__catalog_trimmed_code_impl(ptr, rust_vec_len, data_len)
         }
         479 => {
             wire__crate__api__catalog_check__catalog_usage_percent_impl(ptr, rust_vec_len, data_len)

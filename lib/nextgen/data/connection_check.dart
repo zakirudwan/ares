@@ -47,7 +47,14 @@ class ConnectionReport {
     try {
       final plan = rust_cc.checkReportPlan(
         outcomes: [
-          for (final s in CheckStage.values) results[s]?.outcome.index ?? -1,
+          for (final s in CheckStage.values)
+            switch (results[s]?.outcome) {
+              CheckOutcome.checking => 0,
+              CheckOutcome.passed => 1,
+              CheckOutcome.failed => 2,
+              CheckOutcome.skipped => 3,
+              null => -1,
+            },
         ],
       );
       if (plan.first == -2) throw StateError('decline');
@@ -83,7 +90,8 @@ class ConnectionReport {
 String _fixFor(GatewayUrl url) {
   try {
     final code = rust_cc.checkFixCode(
-      host: url.host,
+      hostTailscale:
+          url.host.endsWith('.ts.net') || url.host.startsWith('100.'),
       isHttps: url.isHttps,
       isPrivate: isPrivateHost(url.host),
     );

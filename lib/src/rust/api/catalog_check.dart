@@ -6,63 +6,64 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `compact`, `price_text`, `trim_ascii`
-
-/// Price: ["0"] unknown, ["1", input, output, cache, free], ["-1"] decline.
-List<String> catalogPricePlan({
-  required bool hasInput,
-  required String input,
-  required bool hasOutput,
-  required String output,
-  required bool hasCache,
-  required String cache,
+/// Price known: 1 when free or either side non-empty, else 0.
+/// Dart trims and maps "?" to empty before sending the flags.
+int catalogPriceCode({
   required bool free,
-}) => RustLib.instance.api.crateApiCatalogCheckCatalogPricePlan(
-  hasInput: hasInput,
-  input: input,
-  hasOutput: hasOutput,
-  output: output,
-  hasCache: hasCache,
-  cache: cache,
+  required bool inputEmpty,
+  required bool outputEmpty,
+}) => RustLib.instance.api.crateApiCatalogCheckCatalogPriceCode(
   free: free,
+  inputEmpty: inputEmpty,
+  outputEmpty: outputEmpty,
 );
 
 /// Usage percent clamped 0..100; NaN declines (Dart fallback).
 double catalogUsagePercent({required double value}) =>
     RustLib.instance.api.crateApiCatalogCheckCatalogUsagePercent(value: value);
 
-/// Provider slug: ["1", slug] keep, ["0"] skip (empty or auto).
-List<String> catalogSlugPlan({
+/// Provider slug source: 1 slug, 2 id fallback, 0 skip
+/// (chosen value empty or "auto"; a present empty slug does
+/// not fall back to id).
+int catalogSlugCode({
   required bool hasSlug,
-  required String slug,
+  required bool slugEmpty,
+  required bool slugAuto,
   required bool hasId,
-  required String id,
-}) => RustLib.instance.api.crateApiCatalogCheckCatalogSlugPlan(
+  required bool idEmpty,
+  required bool idAuto,
+}) => RustLib.instance.api.crateApiCatalogCheckCatalogSlugCode(
   hasSlug: hasSlug,
-  slug: slug,
+  slugEmpty: slugEmpty,
+  slugAuto: slugAuto,
   hasId: hasId,
-  id: id,
+  idEmpty: idEmpty,
+  idAuto: idAuto,
 );
 
-/// Model id: ["1", id] keep, ["0"] skip empty.
-List<String> catalogModelIdPlan({
+/// Model id source: 1 string entry, 2 map id, 0 skip empty.
+/// A present empty string does not fall back to the map id.
+int catalogModelIdCode({
   required bool hasString,
-  required String stringId,
+  required bool stringEmpty,
   required bool hasMapId,
-  required String mapId,
-}) => RustLib.instance.api.crateApiCatalogCheckCatalogModelIdPlan(
+  required bool mapIdEmpty,
+}) => RustLib.instance.api.crateApiCatalogCheckCatalogModelIdCode(
   hasString: hasString,
-  stringId: stringId,
+  stringEmpty: stringEmpty,
   hasMapId: hasMapId,
-  mapId: mapId,
+  mapIdEmpty: mapIdEmpty,
 );
 
-/// Gateway-only: 1 yes, 0 no, -1 decline non-ASCII slug.
-int catalogGatewayOnlyCode({required bool unnamed, required String slug}) =>
-    RustLib.instance.api.crateApiCatalogCheckCatalogGatewayOnlyCode(
-      unnamed: unnamed,
-      slug: slug,
-    );
+/// Gateway-only: unnamed endpoint or custom: prefix (Dart
+/// computes trim/lowercase/prefix on the slug).
+int catalogGatewayOnlyCode({
+  required bool unnamed,
+  required bool customPrefix,
+}) => RustLib.instance.api.crateApiCatalogCheckCatalogGatewayOnlyCode(
+  unnamed: unnamed,
+  customPrefix: customPrefix,
+);
 
 /// Total models; -1 declines an inexact total.
 double catalogTotalModels({
@@ -75,25 +76,19 @@ double catalogTotalModels({
   modelsLen: modelsLen,
 );
 
-/// Trimmed text: ["1", text], ["0"] empty/absent, ["-1"] decline.
-List<String> catalogTrimmedPlan({
-  required bool hasValue,
-  required String value,
-}) => RustLib.instance.api.crateApiCatalogCheckCatalogTrimmedPlan(
-  hasValue: hasValue,
-  value: value,
-);
+/// Trimmed text present: 1 keep Dart's trimmed text, 0 empty/absent.
+int catalogTrimmedCode({required bool hasValue, required bool trimmedEmpty}) =>
+    RustLib.instance.api.crateApiCatalogCheckCatalogTrimmedCode(
+      hasValue: hasValue,
+      trimmedEmpty: trimmedEmpty,
+    );
 
-/// Provider display name: trimmed name or slug; ["-1"] declines.
-List<String> catalogNamePlan({
-  required bool hasName,
-  required String name,
-  required String slug,
-}) => RustLib.instance.api.crateApiCatalogCheckCatalogNamePlan(
-  hasName: hasName,
-  name: name,
-  slug: slug,
-);
+/// Provider display name source: 1 trimmed name, 0 slug.
+int catalogNameCode({required bool hasName, required bool trimmedEmpty}) =>
+    RustLib.instance.api.crateApiCatalogCheckCatalogNameCode(
+      hasName: hasName,
+      trimmedEmpty: trimmedEmpty,
+    );
 
 /// Assignable provider: not gateway-only and has models.
 int catalogAssignableCode({
@@ -125,19 +120,22 @@ double catalogCountPlan({required bool hasInt, required double value}) =>
     );
 
 /// Assigned main model: provider and model both non-empty.
-int catalogAssignedCode({required String provider, required String model}) =>
-    RustLib.instance.api.crateApiCatalogCheckCatalogAssignedCode(
-      provider: provider,
-      model: model,
-    );
+int catalogAssignedCode({
+  required bool providerEmpty,
+  required bool modelEmpty,
+}) => RustLib.instance.api.crateApiCatalogCheckCatalogAssignedCode(
+  providerEmpty: providerEmpty,
+  modelEmpty: modelEmpty,
+);
 
-/// Aux provider: the string itself, or auto when absent/empty.
-String catalogAuxProvider({
+/// Aux provider source: 1 the provider value, 0 auto
+/// (absent or empty; whitespace-only is kept as-is).
+int catalogAuxProviderCode({
   required bool hasProvider,
-  required String provider,
-}) => RustLib.instance.api.crateApiCatalogCheckCatalogAuxProvider(
+  required bool providerEmpty,
+}) => RustLib.instance.api.crateApiCatalogCheckCatalogAuxProviderCode(
   hasProvider: hasProvider,
-  provider: provider,
+  providerEmpty: providerEmpty,
 );
 
 /// Aux endpoint: own base URL or unnamed-endpoint provider.
@@ -148,30 +146,36 @@ int catalogAuxEndpointCode({required bool hasBaseUrl, required bool unnamed}) =>
     );
 
 /// Aux uses default: provider auto and no model.
-int catalogAuxDefaultCode({required String provider, required String model}) =>
-    RustLib.instance.api.crateApiCatalogCheckCatalogAuxDefaultCode(
-      provider: provider,
-      model: model,
-    );
+int catalogAuxDefaultCode({
+  required bool providerAuto,
+  required bool modelEmpty,
+}) => RustLib.instance.api.crateApiCatalogCheckCatalogAuxDefaultCode(
+  providerAuto: providerAuto,
+  modelEmpty: modelEmpty,
+);
 
-/// Token count: ["0", n] plain, ["1", x] thousands, ["2", x]
-/// millions, ["-1"] decline. Dart applies the l10n wrapper.
-List<String> catalogTokenCountPlan({required double n}) =>
+/// Token count plan [code, scaled, digits]: 0 plain, 1 thousands,
+/// 2 millions, [-1] decline. Dart formats with toStringAsFixed
+/// and trims trailing zeros; near a half-step the two roundings
+/// can differ, so decline there.
+Float64List catalogTokenCountPlan({required double n}) =>
     RustLib.instance.api.crateApiCatalogCheckCatalogTokenCountPlan(n: n);
 
 /// Connection fix hint: 0 tailscale, 1 https, 2 private, 3 generic.
+/// Dart computes the tailscale host check; hostname stays in Dart.
 int checkFixCode({
-  required String host,
+  required bool hostTailscale,
   required bool isHttps,
   required bool isPrivate,
 }) => RustLib.instance.api.crateApiCatalogCheckCheckFixCode(
-  host: host,
+  hostTailscale: hostTailscale,
   isHttps: isHttps,
   isPrivate: isPrivate,
 );
 
 /// Report summary [failed_index, all_passed]; outcomes are
-/// CheckOutcome indexes (checking 0, passed 1, failed 2, skipped 3),
-/// -1 for a missing stage. Declines ragged input as [-2, 0].
+/// explicitly encoded codes (checking 0, passed 1, failed 2,
+/// skipped 3), -1 for a missing stage. Declines ragged input
+/// as [-2, 0].
 Int32List checkReportPlan({required List<int> outcomes}) => RustLib.instance.api
     .crateApiCatalogCheckCheckReportPlan(outcomes: outcomes);
