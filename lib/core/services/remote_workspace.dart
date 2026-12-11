@@ -589,7 +589,7 @@ int? _kbCode(int Function() f) {
   }
 }
 
-List<String>? _kbPlan(List<String> Function() f) {
+List<int>? _kbPlan(List<int> Function() f) {
   try {
     RustLib.init().catchError((Object _) {});
     return f();
@@ -598,13 +598,23 @@ List<String>? _kbPlan(List<String> Function() f) {
   }
 }
 
-String? _kbText(String Function() f) {
+List<int>? _kbPlan64(Int64List Function() f) {
   try {
     RustLib.init().catchError((Object _) {});
-    return f();
+    return [for (final v in f()) v.toInt()];
   } catch (_) {
     return null;
   }
+}
+
+/// Validates a keep-index plan: strictly increasing indices in range.
+bool _kbIndicesValid(List<int> plan, int len) {
+  var prev = -1;
+  for (final i in plan) {
+    if (i <= prev || i >= len) return false;
+    prev = i;
+  }
+  return true;
 }
 
 double? _kbDouble(double Function() f) {

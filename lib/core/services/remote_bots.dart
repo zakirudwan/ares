@@ -9,9 +9,7 @@ final class WorkspaceBotsUnsupported extends WorkspaceException {
   const WorkspaceBotsUnsupported(super.reason);
 }
 
-String botHandleFor(String name) =>
-    _kbText(() => rust_kb.rbHandle(name: name)) ??
-    (name == 'default' ? 'hermes' : name);
+String botHandleFor(String name) => name == 'default' ? 'hermes' : name;
 
 /// How a lease names its holder: the first 12 hex of sha256(viewer id)
 /// (`tools/bot_desktop/lease.py` public view). The id itself never leaves the
@@ -73,14 +71,23 @@ final class BotRosterProfile {
   /// profile's display name, else its id.
   String get title {
     final own = look['title'];
-    final plan = _kbPlan(
-      () => rust_kb.rbTitlePlan(
-        own: own is String ? own : null,
-        displayName: displayName,
-        name: name,
+    final ownTrimmed = own is String ? own.trim() : null;
+    final ownNonempty = ownTrimmed != null && ownTrimmed.isNotEmpty;
+    final code = _kbCode(
+      () => rust_kb.rbTitleCode(
+        ownTrimmedNonempty: ownNonempty,
+        displayNonempty: !ownNonempty && displayName.isNotEmpty,
+        displayNeName:
+            !ownNonempty && displayName.isNotEmpty && displayName != name,
       ),
     );
-    if (plan != null && plan.length > 1 && plan[0] == '1') return plan[1];
+    if (code != null && code >= 0) {
+      return code == 0
+          ? ownTrimmed!
+          : code == 1
+          ? displayName
+          : name;
+    }
     if (own is String && own.trim().isNotEmpty) return own.trim();
     return displayName.isNotEmpty && displayName != name ? displayName : name;
   }
@@ -129,11 +136,15 @@ final class BotRosterProfile {
 
   String? _lookString(String key) {
     final value = look[key];
-    final plan = _kbPlan(
-      () => rust_kb.rkCleanPlan(value: value is String ? value : null),
+    final trimmed = value is String ? value.trim() : null;
+    final code = _kbCode(
+      () => rust_kb.rkCleanCode(
+        hasValue: value is String,
+        trimmedEmpty: trimmed?.isEmpty ?? false,
+      ),
     );
-    if (plan != null && plan.isNotEmpty && plan[0] != '-1') {
-      return plan[0] == '1' ? plan[1] : null;
+    if (code != null && code >= 0) {
+      return code == 1 ? trimmed : null;
     }
     return value is String && value.trim().isNotEmpty ? value.trim() : null;
   }
@@ -171,7 +182,7 @@ final class BotRosterProfile {
         lastActive: active(lastSession),
       ),
     );
-    final activity = pick != null
+    final activity = pick != null && pick >= 0
         ? (pick == 0 ? canonical : lastSession)
         : canonical is Map && lastSession is Map
         ? (active(canonical) >= active(lastSession) ? canonical : lastSession)
@@ -186,15 +197,7 @@ final class BotRosterProfile {
       provider: raw['provider'] as String? ?? '',
       description: raw['description'] as String? ?? '',
       displayName:
-          _kbText(
-            () => rust_kb.rkNullOr(
-              value: raw['display_name'] as String?,
-              fallback: raw['displayName'] as String? ?? '',
-            ),
-          ) ??
-          raw['display_name'] as String? ??
-          raw['displayName'] as String? ??
-          '',
+          raw['display_name'] as String? ?? raw['displayName'] as String? ?? '',
       skillCount: (raw['skill_count'] as num?)?.toInt() ?? 0,
       hasAvatar: raw['has_avatar'] == true,
       canonicalSessionId: canonical is Map
@@ -239,14 +242,29 @@ final class BotRosterProfile {
 /// as spaces and each word capitalised.
 String botDesktopDisplayName(BotRosterProfile bot) {
   final own = bot.look['title'];
-  final plan = _kbPlan(
-    () => rust_kb.rbDesktopNamePlan(
-      own: own is String ? own : null,
-      displayName: bot.displayName,
-      name: bot.name,
+  final ownTrimmed = own is String ? own.trim() : null;
+  final ownNonempty = ownTrimmed != null && ownTrimmed.isNotEmpty;
+  final displayTrimmed = bot.displayName.trim();
+  final displayNonempty = !ownNonempty && displayTrimmed.isNotEmpty;
+  final code = _kbCode(
+    () => rust_kb.rbDesktopNameCode(
+      ownTrimmedNonempty: ownNonempty,
+      displayTrimmedNonempty: displayNonempty,
+      nameIsDefault:
+          !ownNonempty &&
+          !displayNonempty &&
+          bot.name.trim().toLowerCase() == 'default',
     ),
   );
-  if (plan != null && plan.length > 1 && plan[0] == '1') return plan[1];
+  if (code != null && code >= 0) {
+    if (code == 0) return ownTrimmed!;
+    if (code == 1) return displayTrimmed;
+    if (code == 2) return 'Hermes';
+    return bot.name
+        .replaceAll(RegExp(r'[-_]+'), ' ')
+        .trim()
+        .replaceAllMapped(RegExp(r'\b\w'), (match) => match[0]!.toUpperCase());
+  }
   if (own is String && own.trim().isNotEmpty) return own.trim();
   if (bot.displayName.trim().isNotEmpty) return bot.displayName.trim();
   if (bot.name.trim().toLowerCase() == 'default') return 'Hermes';
@@ -266,11 +284,7 @@ List<BotRosterProfile> filterBotRoster(
   Iterable<BotRosterProfile> roster,
   String query,
 ) {
-  final needlePlan = _kbPlan(() => rust_kb.rbFilterNeedlePlan(query: query));
-  final needle =
-      needlePlan != null && needlePlan.length > 1 && needlePlan[0] == '1'
-      ? needlePlan[1]
-      : query.trim().toLowerCase().replaceFirst(RegExp('^@'), '');
+  final needle = query.trim().toLowerCase().replaceFirst(RegExp('^@'), '');
   if (needle.isEmpty) return roster.toList();
   bool matches(BotRosterProfile bot) {
     final texts = <String>[
@@ -286,10 +300,6 @@ List<BotRosterProfile> filterBotRoster(
       bot.model,
       bot.provider,
     ];
-    final code = _kbCode(
-      () => rust_kb.rbFilterMatchCode(texts: texts, needle: needle),
-    );
-    if (code != null && code >= 0) return code == 1;
     return texts.any((text) => text.toLowerCase().contains(needle));
   }
 
@@ -358,12 +368,25 @@ final _asciiAlnum = RegExp(r'^[a-zA-Z0-9]+$');
 /// Desktop's `botProfileIdentity`: a name that is not plain ASCII cannot be
 /// the profile id, so it becomes the title when the title is left empty.
 ({String slug, String title}) botProfileIdentity(String name, String title) {
-  final plan = _kbPlan(() => rust_kb.rbIdentityPlan(name: name, title: title));
-  if (plan != null && plan.length > 2 && plan[0] == '1') {
-    return (slug: botProfileSlug(plan[1]), title: plan[2]);
-  }
   final entered = name.trim();
   final typed = title.trim();
+  final code = _kbCode(
+    () => rust_kb.rbIdentityCode(
+      typedNonempty: typed.isNotEmpty,
+      enteredNonprintable:
+          typed.isEmpty && RegExp(r'[^\u0020-\u007e]').hasMatch(entered),
+    ),
+  );
+  if (code != null && code >= 0) {
+    return (
+      slug: botProfileSlug(entered),
+      title: code == 0
+          ? typed
+          : code == 1
+          ? entered
+          : '',
+    );
+  }
   return (
     slug: botProfileSlug(entered),
     title: typed.isNotEmpty
@@ -461,41 +484,44 @@ final class BotProfileConfigured {
   final String? confirmMessage;
   final bool uiMetaConflict;
   bool get confirmRequired => confirmMessage != null;
-  List<String> get failed =>
-      _kbPlan(
-        () => rust_kb.rbFailedKeys(
-          keys: applied.keys.toList(),
-          values: applied.values.toList(),
-        ),
-      ) ??
-      [
-        for (final e in applied.entries)
-          if (!e.value) e.key,
-      ];
+  List<String> get failed {
+    final keys = applied.keys.toList();
+    final plan = _kbPlan(
+      () => rust_kb.rbFailedPlan(applied: applied.values.toList()),
+    );
+    if (plan != null && _kbIndicesValid(plan, keys.length)) {
+      return [for (final i in plan) keys[i]];
+    }
+    return [
+      for (final e in applied.entries)
+        if (!e.value) e.key,
+    ];
+  }
 
   factory BotProfileConfigured.fromJson(Map raw) {
     final applied = raw['applied'];
     final plan = _kbPlan(
       () => rust_kb.rbConfiguredPlan(
         confirmRequired: raw['confirm_required'] == true,
-        confirmMessage: raw['confirm_message'] as String?,
         appliedIsMap: applied is Map,
         conflictsIsMap: applied is Map && applied['ui_meta_conflicts'] is Map,
       ),
     );
+    final planValid =
+        plan != null && plan.length == 2 && plan.every((c) => c == 0 || c == 1);
     return BotProfileConfigured(
       applied: {
         if (applied is Map)
           for (final e in applied.entries)
             if (e.value is bool) '${e.key}': e.value as bool,
       },
-      confirmMessage: plan != null && plan.length > 3 && plan[0] == '1'
-          ? (plan[1] == '1' ? plan[2] : null)
+      confirmMessage: planValid
+          ? (plan[0] == 1 ? (raw['confirm_message'] as String? ?? '') : null)
           : raw['confirm_required'] == true
           ? (raw['confirm_message'] as String? ?? '')
           : null,
-      uiMetaConflict: plan != null && plan.length > 3 && plan[0] == '1'
-          ? plan[3] == '1'
+      uiMetaConflict: planValid
+          ? plan[1] == 1
           : applied is Map && applied['ui_meta_conflicts'] is Map,
     );
   }
@@ -588,10 +614,6 @@ final class RoutineJob {
 
   /// `[bot:<name>] <title>` → (bot, title). Untagged jobs keep an empty bot.
   static ({String bot, String title}) splitTags(String rawName) {
-    final plan = _kbPlan(() => rust_kb.rbRoutineSplitPlan(rawName: rawName));
-    if (plan != null && plan.length > 2 && plan[0] == '1') {
-      return (bot: plan[1], title: plan[2]);
-    }
     final match = RegExp(
       r'^\[bot:([a-z0-9][a-z0-9_-]*)\]\s*(.*)$',
       caseSensitive: false,
@@ -605,10 +627,16 @@ final class RoutineJob {
   String get bot => splitTags(name).bot;
 
   bool get isLegacyDelegated {
-    final code = _kbCode(
-      () => rust_kb.rbLegacyCode(promptPreview: promptPreview, bot: bot),
+    final prefix = promptPreview.startsWith(
+      'You are running the scheduled routine "',
     );
-    if (code != null) return code == 1;
+    final code = _kbCode(
+      () => rust_kb.rbLegacyCode(
+        prefixMatches: prefix,
+        botNonempty: prefix && bot.isNotEmpty,
+      ),
+    );
+    if (code != null && code >= 0) return code == 1;
     return promptPreview.startsWith(
           'You are running the scheduled routine "',
         ) &&
@@ -622,9 +650,13 @@ final class RoutineJob {
     final repeatRaw = raw['repeat'];
     final String? repeat;
     if (repeatRaw is String) {
-      final plan = _kbPlan(() => rust_kb.rkCleanPlan(value: repeatRaw));
-      repeat = plan != null && plan.isNotEmpty && plan[0] != '-1'
-          ? (plan[0] == '1' ? plan[1] : null)
+      final trimmed = repeatRaw.trim();
+      final code = _kbCode(
+        () =>
+            rust_kb.rkCleanCode(hasValue: true, trimmedEmpty: trimmed.isEmpty),
+      );
+      repeat = code != null && code >= 0
+          ? (code == 1 ? trimmed : null)
           : repeatRaw.trim().isNotEmpty
           ? repeatRaw.trim()
           : null;
@@ -634,14 +666,7 @@ final class RoutineJob {
       repeat = null;
     }
     return RoutineJob(
-      jobId:
-          _kbText(
-            () => rust_kb.rbNonemptyOr(
-              candidate: jobId is String ? jobId : null,
-              fallback: name,
-            ),
-          ) ??
-          (jobId is String && jobId.isNotEmpty ? jobId : name),
+      jobId: jobId is String && jobId.isNotEmpty ? jobId : name,
       name: name,
       schedule: raw['schedule'] as String? ?? '',
       nextRunAt: raw['next_run_at'] as String?,
@@ -652,24 +677,16 @@ final class RoutineJob {
         final code = _kbCode(
           () => rust_kb.rbRoutineEnabledCode(
             enabledIsFalse: raw['enabled'] == false,
-            state: raw['state'] is String ? raw['state'] as String : '',
+            stateIsPaused: raw['state'] == 'paused',
           ),
         );
-        if (code != null) return code == 1;
+        if (code != null && code >= 0) return code == 1;
         return raw['enabled'] != false && raw['state'] != 'paused';
       }(),
       state: raw['state'] as String? ?? '',
       repeat: repeat,
       promptPreview:
-          _kbText(
-            () => rust_kb.rkNullOr(
-              value: raw['prompt_preview'] as String?,
-              fallback: raw['prompt'] as String? ?? '',
-            ),
-          ) ??
-          raw['prompt_preview'] as String? ??
-          raw['prompt'] as String? ??
-          '',
+          raw['prompt_preview'] as String? ?? raw['prompt'] as String? ?? '',
       deliver: raw['deliver'] as String? ?? '',
     );
   }
@@ -690,31 +707,16 @@ final class RoomMember {
   final String displayName;
   final Map<String, dynamic>? target;
 
-  String get title =>
-      _kbText(
-        () => rust_kb.rbMemberTitle(
-          displayName: displayName,
-          handle: handle,
-          profile: profile,
-        ),
-      ) ??
-      (displayName.isNotEmpty
-          ? displayName
-          : (handle.isNotEmpty ? handle : profile));
+  String get title => displayName.isNotEmpty
+      ? displayName
+      : (handle.isNotEmpty ? handle : profile);
 
   factory RoomMember.fromJson(Map raw) {
     final profile = raw['profile'];
     if (profile is! String || profile.isEmpty) _fail(WorkspaceFailure.invalid);
     final memberId = raw['member_id'] ?? profile;
     return RoomMember(
-      memberId:
-          _kbText(
-            () => rust_kb.rbNonemptyOr(
-              candidate: memberId is String ? memberId : null,
-              fallback: profile,
-            ),
-          ) ??
-          (memberId is String && memberId.isNotEmpty ? memberId : profile),
+      memberId: memberId is String && memberId.isNotEmpty ? memberId : profile,
       profile: profile,
       handle: raw['handle'] as String? ?? '',
       displayName: raw['display_name'] as String? ?? '',
@@ -820,15 +822,7 @@ final class RoomSummary {
     if (roomId is! String || roomId.isEmpty) _fail(WorkspaceFailure.invalid);
     return RoomSummary(
       roomId: roomId,
-      name:
-          _kbText(
-            () => rust_kb.rkNullOr(
-              value: raw['name'] as String?,
-              fallback: roomId,
-            ),
-          ) ??
-          raw['name'] as String? ??
-          roomId,
+      name: raw['name'] as String? ?? roomId,
       members: raw['members'] is List
           ? [
               for (final m in raw['members'] as List)
@@ -952,7 +946,7 @@ final class RoomSendResult {
           acceptedIsFalse: raw['accepted'] == false,
         ),
       );
-      if (code != null) return code == 1;
+      if (code != null && code >= 0) return code == 1;
       return raw['accepted'] != false;
     }(),
     driverStarted: raw['driver_started'] is bool
@@ -1026,18 +1020,35 @@ final class DisplayLease {
   final int epoch;
   final String reason;
 
-  bool get isAgent =>
-      (_kbCode(() => rust_kb.rbLeaseHolderCode(holder: holder)) ??
-          (holder == 'agent' ? 1 : 0)) ==
-      1;
+  bool get isAgent {
+    final code = _kbCode(
+      () => rust_kb.rbLeaseHolderCode(
+        holderCode: holder == 'agent'
+            ? 0
+            : holder == 'human'
+            ? 1
+            : 2,
+      ),
+    );
+    return (code != null && code >= -1 ? code : (holder == 'agent' ? 1 : 0)) ==
+        1;
+  }
 
   factory DisplayLease.fromJson(Map raw) {
     final holder = raw['holder'];
     final holderCode = holder is String
-        ? _kbCode(() => rust_kb.rbLeaseHolderCode(holder: holder))
+        ? _kbCode(
+            () => rust_kb.rbLeaseHolderCode(
+              holderCode: holder == 'agent'
+                  ? 0
+                  : holder == 'human'
+                  ? 1
+                  : 2,
+            ),
+          )
         : null;
     if (holder is! String ||
-        (holderCode != null
+        (holderCode != null && holderCode >= -1
             ? holderCode == -1
             : holder != 'agent' && holder != 'human')) {
       _fail(WorkspaceFailure.invalid);
@@ -1136,26 +1147,9 @@ final class DisplayObserveResult {
   factory DisplayObserveResult.fromJson(Map raw) {
     return DisplayObserveResult(
       status: DisplayStatus.fromJson(raw),
-      ticket:
-          _kbText(
-            () =>
-                rust_kb.rkNullOr(value: raw['ticket'] as String?, fallback: ''),
-          ) ??
-          raw['ticket'] as String? ??
-          '',
-      path:
-          _kbText(() => rust_kb.rbDisplayPath(path: raw['path'] as String?)) ??
-          raw['path'] as String? ??
-          '/api/display/ws',
-      viewerId:
-          _kbText(
-            () => rust_kb.rkNullOr(
-              value: raw['viewer_id'] as String?,
-              fallback: '',
-            ),
-          ) ??
-          raw['viewer_id'] as String? ??
-          '',
+      ticket: raw['ticket'] as String? ?? '',
+      path: raw['path'] as String? ?? '/api/display/ws',
+      viewerId: raw['viewer_id'] as String? ?? '',
     );
   }
 }
@@ -1193,9 +1187,14 @@ final class DisplayThumbnail {
 
   static Uint8List? decode(String? dataUrl) {
     final gate = _kbCode(
-      () => rust_kb.rbThumbnailGateCode(dataUrl: dataUrl, maxBytes: maxBytes),
+      () => rust_kb.rbThumbnailGateCode(
+        hasUrl: dataUrl != null,
+        startsDataImage: dataUrl?.startsWith('data:image/') ?? false,
+        len: dataUrl?.length ?? -1,
+        maxBytes: maxBytes,
+      ),
     );
-    if (gate == 0) return null;
+    if (gate != null && gate >= 0 && gate == 0) return null;
     if (dataUrl == null ||
         !dataUrl.startsWith('data:image/') ||
         // base64 carries 3 bytes in 4 characters.
@@ -1210,7 +1209,9 @@ final class DisplayThumbnail {
         () =>
             rust_kb.rbThumbnailBytesGate(len: bytes.length, maxBytes: maxBytes),
       );
-      if (bytesGate != null) return bytesGate == 1 ? bytes : null;
+      if (bytesGate != null && bytesGate >= 0) {
+        return bytesGate == 1 ? bytes : null;
+      }
       return bytes.isEmpty || bytes.length > maxBytes ? null : bytes;
     } on FormatException {
       return null;
@@ -1336,20 +1337,22 @@ extension WorkspaceBots on WorkspaceTarget {
     if (error != null) {
       final code = error is Map ? error['code'] : null;
       final message = error is Map ? error['message'] : null;
-      final plan = _kbPlan(
-        () => rust_kb.rbProfileErrorPlan(
+      final otherCode =
+          code is int && code != -32601 && code != 401 && code != 403;
+      final errorCode = _kbCode(
+        () => rust_kb.rbProfileErrorCode(
           code: code is int ? code : null,
-          message: message is String ? message : null,
+          messageTrimmedNonempty:
+              otherCode && message is String && message.trim().isNotEmpty,
         ),
       );
-      if (plan != null &&
-          plan.isNotEmpty &&
-          plan[0] != '-1' &&
+      if (errorCode != null &&
+          errorCode >= 0 &&
           (code is int || code is! num)) {
-        if (plan[0] == '0') _fail(WorkspaceFailure.unsupported);
-        if (plan[0] == '1') _fail(WorkspaceFailure.denied);
-        if (plan[0] == '2' && code is int && plan.length > 1) {
-          throw BotProfileRefusal(code, plan[1]);
+        if (errorCode == 0) _fail(WorkspaceFailure.unsupported);
+        if (errorCode == 1) _fail(WorkspaceFailure.denied);
+        if (errorCode == 2 && code is int && message is String) {
+          throw BotProfileRefusal(code, message.trim());
         }
         _fail(WorkspaceFailure.unavailable);
       }
@@ -1378,8 +1381,11 @@ extension WorkspaceBots on WorkspaceTarget {
     String model = '',
     String provider = '',
   }) async {
-    final modelPlan = _kbPlan(
-      () => rust_kb.rbCreateModelPlan(model: model, provider: provider),
+    final modelCode = _kbCode(
+      () => rust_kb.rbCreateModelCode(
+        modelTrimmedNonempty: model.trim().isNotEmpty,
+        providerTrimmedNonempty: provider.trim().isNotEmpty,
+      ),
     );
     final raw = await _rpcProfile('profiles.create', {
       'name': name,
@@ -1388,10 +1394,10 @@ extension WorkspaceBots on WorkspaceTarget {
       'no_skills': noSkills,
       'share_auth': shareAuth,
       'soul': ?soul,
-      if (modelPlan != null && modelPlan.length > 2 && modelPlan[0] == '1') ...{
-        'model': modelPlan[1],
-        'provider': modelPlan[2],
-      } else if (modelPlan == null || modelPlan.isEmpty || modelPlan[0] == '-1')
+      if (modelCode != null && modelCode == 1) ...{
+        'model': model.trim(),
+        'provider': provider.trim(),
+      } else if (modelCode == null || modelCode < 0)
         if (model.trim().isNotEmpty && provider.trim().isNotEmpty) ...{
           'model': model.trim(),
           'provider': provider.trim(),
@@ -1399,13 +1405,7 @@ extension WorkspaceBots on WorkspaceTarget {
     });
     final warnings = raw['warnings'];
     return BotProfileCreated(
-      name:
-          _kbText(
-            () =>
-                rust_kb.rkNullOr(value: raw['name'] as String?, fallback: name),
-          ) ??
-          raw['name'] as String? ??
-          name,
+      name: raw['name'] as String? ?? name,
       warnings: [
         if (warnings is List)
           for (final w in warnings)
@@ -1473,7 +1473,7 @@ extension WorkspaceBots on WorkspaceTarget {
         decodeOk: data is String && DisplayThumbnail.decode(data) != null,
       ),
     );
-    if (gate != null) return gate == 1 ? data as String : null;
+    if (gate != null && gate >= 0) return gate == 1 ? data as String : null;
     if (raw['found'] != true || data is! String) return null;
     return DisplayThumbnail.decode(data) == null ? null : data;
   }
@@ -1517,7 +1517,7 @@ extension WorkspaceBots on WorkspaceTarget {
       if (result.uiMetaConflict) continue;
       final applied = result.applied['ui_meta'];
       final outcome = _kbCode(() => rust_kb.rbLookSaveCode(applied: applied));
-      if (outcome != null) {
+      if (outcome != null && outcome >= 0) {
         return outcome == 0
             ? BotLookSave.persisted
             : outcome == 1
@@ -1547,14 +1547,18 @@ extension WorkspaceBots on WorkspaceTarget {
       if (row is! Map) continue;
       final title = row['title'];
       final id = row['id'] ?? row['session_id'];
-      final plan = _kbPlan(
-        () => rust_kb.rbCanonicalMatchPlan(
-          title: title is String ? title : null,
-          id: id is String ? id : null,
+      final titleMatch =
+          title is String && title.trim() == botCanonicalChatTitle.trim();
+      final idTrimmed = id is String ? id.trim() : null;
+      final matchCode = _kbCode(
+        () => rust_kb.rbCanonicalMatchCode(
+          titleIsBotChat: titleMatch,
+          idTrimmedNonempty:
+              titleMatch && idTrimmed != null && idTrimmed.isNotEmpty,
         ),
       );
-      if (plan != null && plan.isNotEmpty && plan[0] != '-1') {
-        if (plan[0] == '1' && plan.length > 1) return plan[1];
+      if (matchCode != null && matchCode >= 0) {
+        if (matchCode == 1) return idTrimmed;
         continue;
       }
       if (title is String && title.trim() == botCanonicalChatTitle.trim()) {
@@ -1575,20 +1579,29 @@ extension WorkspaceBots on WorkspaceTarget {
     });
     final stored = raw['stored_session_id'] ?? raw['session_id'];
     final runtime = raw['session_id'] ?? raw['stored_session_id'];
+    final storedTrimmed = stored is String ? stored.trim() : null;
+    final storedValid = storedTrimmed != null && storedTrimmed.isNotEmpty;
+    final runtimeTrimmed = runtime is String ? runtime.trim() : null;
+    final runtimeNonempty =
+        storedValid && runtimeTrimmed != null && runtimeTrimmed.isNotEmpty;
     final plan = _kbPlan(
       () => rust_kb.rbCanonicalStoredPlan(
-        stored: stored is String ? stored : null,
-        runtime: runtime is String ? runtime : null,
+        hasStored: stored is String,
+        storedTrimmedNonempty: storedValid,
+        runtimeTrimmedNonempty: runtimeNonempty,
+        runtimeNeStored: runtimeNonempty && runtime != stored,
       ),
     );
     final String sessionId;
     final String? titleRuntime;
-    if (plan != null && plan.isNotEmpty && plan[0] != '-1') {
-      if (plan[0] != '1' || plan.length < 4) {
+    if (plan != null &&
+        plan.length == 2 &&
+        plan.every((c) => c == 0 || c == 1)) {
+      if (plan[0] != 1) {
         _fail(WorkspaceFailure.unavailable);
       }
-      sessionId = plan[1];
-      titleRuntime = plan[2] == '1' ? plan[3] : null;
+      sessionId = storedTrimmed!;
+      titleRuntime = plan[1] == 1 ? runtime as String : null;
     } else {
       if (stored is! String || stored.trim().isEmpty) {
         _fail(WorkspaceFailure.unavailable);
@@ -1721,8 +1734,12 @@ extension WorkspaceBots on WorkspaceTarget {
       'name': '[bot:$bot] $title',
       'schedule': schedule,
       'prompt': instruction,
-      if ((_kbCode(() => rust_kb.rbRepeatGateCode(repeat: repeat)) ??
-              (repeat != null && repeat > 0 ? 1 : 0)) ==
+      if ((() {
+            final c = _kbCode(() => rust_kb.rbRepeatGateCode(repeat: repeat));
+            return c != null && c >= 0
+                ? c
+                : (repeat != null && repeat > 0 ? 1 : 0);
+          })() ==
           1)
         'repeat': repeat,
       if (continuity) 'continuity': true,
@@ -1734,14 +1751,16 @@ extension WorkspaceBots on WorkspaceTarget {
       // The gateway created the job but returned only an id; resolve it.
       final listed = await botRoutines(profile);
       for (final j in listed.jobs) {
+        final idEq = j.jobId == job;
         final code = _kbCode(
           () => rust_kb.rbRoutineResolveCode(
-            jobId: j.jobId,
-            name: j.name,
-            job: job,
+            idEq: idEq,
+            nameEq: !idEq && job == j.name,
           ),
         );
-        if (code != null ? code == 1 : j.jobId == job || job == j.name) {
+        if (code != null && code >= 0
+            ? code == 1
+            : j.jobId == job || job == j.name) {
           return j;
         }
       }
@@ -1752,10 +1771,7 @@ extension WorkspaceBots on WorkspaceTarget {
       );
     }
     final jobId = raw['job_id'] ?? raw['id'];
-    if (jobId is String &&
-        (_kbCode(() => rust_kb.rkNonemptyGateCode(value: jobId)) ??
-                (jobId.isNotEmpty ? 1 : 0)) ==
-            1) {
+    if (jobId is String && jobId.isNotEmpty) {
       return RoutineJob(
         jobId: jobId,
         name: '[bot:$bot] $title',
@@ -1982,29 +1998,26 @@ extension WorkspaceBots on WorkspaceTarget {
     if (!isCurrent) return;
     final key = event.data['profile_key'];
     final code = event.data['code'];
-    final plan = _kbPlan(
+    final plan = _kbPlan64(
       () => rust_kb.rbInstallEventPlan(
-        eventType: event.type,
-        profileKey: profileKey,
-        eventKey: key is String ? key : null,
+        eventCode: event.type == 'display.install.log' ? 0 : 1,
+        hasProfileKey: profileKey != null,
+        keyEq: profileKey != null && key == profileKey,
         code: code is int ? code : null,
       ),
     );
-    // A non-string event key can never equal a non-null profile key; the
-    // plan sees it as null, which also mismatches, so both paths agree.
-    if (plan != null && plan.isNotEmpty) {
-      if (plan[0] == '0') return;
-      if (plan[0] == '1') {
+    // A non-string event key can never equal a non-null profile key, so
+    // both paths agree.
+    if (plan != null && plan.isNotEmpty && plan[0] >= 0) {
+      if (plan[0] == 0) return;
+      if (plan[0] == 1) {
         final line = event.data['line'];
         if (line is String) onLog(line);
         return;
       }
-      if (plan[0] == '2' && plan.length > 1) {
+      if (plan[0] == 2 && plan.length > 1) {
         final status = event.data['status'];
-        onDone(
-          int.tryParse(plan[1]) ?? 1,
-          status is Map ? DisplayStatus.fromJson(status) : null,
-        );
+        onDone(plan[1], status is Map ? DisplayStatus.fromJson(status) : null);
         return;
       }
     }
@@ -2031,12 +2044,14 @@ extension WorkspaceBots on WorkspaceTarget {
     final key = request.params['profile_key'];
     final gate = _kbCode(
       () => rust_kb.rbSudoGateCode(
-        profileKey: profileKey,
-        eventKey: key is String ? key : null,
+        hasProfileKey: profileKey != null,
+        keyEq: profileKey != null && key == profileKey,
       ),
     );
     if (!isCurrent ||
-        (gate != null ? gate == 0 : profileKey != null && key != profileKey)) {
+        (gate != null && gate >= 0
+            ? gate == 0
+            : profileKey != null && key != profileKey)) {
       return false;
     }
     onAsked(DisplayInstallSudoRequest._(request));

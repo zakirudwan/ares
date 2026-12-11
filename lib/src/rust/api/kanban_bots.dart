@@ -6,8 +6,6 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `dart_trim_ascii`, `decline`, `plan1`
-
 /// KanbanBoardMeta.activeWorkCount.
 PlatformInt64 rkActiveCount({
   required PlatformInt64 running,
@@ -17,78 +15,86 @@ PlatformInt64 rkActiveCount({
   ready: ready,
 );
 
-/// KanbanBoardMeta.fromJson slug/name identity: ["1", slug, name],
-/// ["-1"] decline non-ASCII (Unicode trim stays Dart).
-List<String> rkBoardIdentityPlan({String? slug, String? name}) => RustLib
+/// KanbanBoardMeta.fromJson identity source: bit0 slug trimmed empty
+/// (slug falls back to the default), bit1 name trimmed empty (name
+/// falls back to the resolved slug). Dart trims; decline impossible.
+int rkBoardIdentityCode({
+  required bool slugTrimmedEmpty,
+  required bool nameTrimmedEmpty,
+}) => RustLib.instance.api.crateApiKanbanBotsRkBoardIdentityCode(
+  slugTrimmedEmpty: slugTrimmedEmpty,
+  nameTrimmedEmpty: nameTrimmedEmpty,
+);
+
+/// Trimmed-or-null clean gate: 1 keep trimmed, 0 null/empty.
+/// `trimmed_empty` is guarded behind `has_value`; decline -1 when the
+/// guarded flag is set without a value.
+int rkCleanCode({required bool hasValue, required bool trimmedEmpty}) =>
+    RustLib.instance.api.crateApiKanbanBotsRkCleanCode(
+      hasValue: hasValue,
+      trimmedEmpty: trimmedEmpty,
+    );
+
+/// Trimmed non-empty list keep plan: indices whose trimmed form is
+/// non-empty, in order. Dart trims and validates the indices.
+Int32List rkCleanListPlan({required List<bool> trimmedNonempty}) => RustLib
     .instance
     .api
-    .crateApiKanbanBotsRkBoardIdentityPlan(slug: slug, name: name);
+    .crateApiKanbanBotsRkCleanListPlan(trimmedNonempty: trimmedNonempty);
 
-/// Trimmed-or-null clean (assignee, session id, orchestration fields,
-/// decompose text): ["1", trimmed], ["0"] null/empty, ["-1"] non-ASCII.
-List<String> rkCleanPlan({String? value}) =>
-    RustLib.instance.api.crateApiKanbanBotsRkCleanPlan(value: value);
+/// KanbanTaskCard archived flag: archived == true || status archived.
+/// Equality is computed in Dart.
+int rkArchivedCode({required bool archived, required bool statusIsArchived}) =>
+    RustLib.instance.api.crateApiKanbanBotsRkArchivedCode(
+      archived: archived,
+      statusIsArchived: statusIsArchived,
+    );
 
-/// Trimmed non-empty string list (skills, warnings): ["1", ...items],
-/// ["-1"] decline if any item is non-ASCII.
-List<String> rkCleanListPlan({required List<String> values}) =>
-    RustLib.instance.api.crateApiKanbanBotsRkCleanListPlan(values: values);
-
-/// KanbanTaskCard archived flag: archived == true || status == 'archived'.
-int rkArchivedCode({required bool archived, required String status}) => RustLib
+/// KanbanBoardSnapshot extra-column plan: indices of wire columns that
+/// are not workflow columns, in wire order (duplicates preserved).
+/// Dart maps names to workflow codes (-1 extra, 0..=7 workflow) and
+/// builds workflow-first order; decline -1 on a code outside -1..=7.
+Int32List rkSnapshotExtraPlan({required List<int> workflowCodes}) => RustLib
     .instance
     .api
-    .crateApiKanbanBotsRkArchivedCode(archived: archived, status: status);
+    .crateApiKanbanBotsRkSnapshotExtraPlan(workflowCodes: workflowCodes);
 
-/// KanbanBoardSnapshot column order: workflow columns first, then extra
-/// columns in wire order (duplicates preserved, as the Dart original).
-List<String> rkSnapshotOrderPlan({required List<String> names}) =>
-    RustLib.instance.api.crateApiKanbanBotsRkSnapshotOrderPlan(names: names);
-
-/// KanbanBoardSnapshot.activeWorkCount from column names and lengths.
-PlatformInt64 rkSnapshotActiveCount({
-  required List<String> names,
+/// KanbanBoardSnapshot.activeWorkCount: sum lengths of active
+/// (running/ready, equality in Dart) columns. Plan [1, total];
+/// decline [0] on ragged vectors.
+Int64List rkSnapshotActivePlan({
+  required List<bool> active,
   required Int64List lengths,
-}) => RustLib.instance.api.crateApiKanbanBotsRkSnapshotActiveCount(
-  names: names,
+}) => RustLib.instance.api.crateApiKanbanBotsRkSnapshotActivePlan(
+  active: active,
   lengths: lengths,
 );
 
-/// KanbanBoardPreferences scope: ["1", scope], ["-1"] non-ASCII profile.
-List<String> rkPrefsScopePlan({
-  required String connectionId,
-  String? profile,
-}) => RustLib.instance.api.crateApiKanbanBotsRkPrefsScopePlan(
-  connectionId: connectionId,
-  profile: profile,
-);
-
-/// KanbanBoardPreferences.setBoardPinned next list.
-List<String> rkPinnedPlan({
-  required List<String> current,
-  required String slug,
+/// KanbanBoardPreferences.setBoardPinned plan: [0] unchanged,
+/// [1] append slug, [2, index] remove at index. Equality/index in
+/// Dart; decline [-1] on impossible combinations.
+Int64List rkPinnedPlan({
   required bool pinned,
+  required PlatformInt64 slugIndex,
+  required PlatformInt64 len,
 }) => RustLib.instance.api.crateApiKanbanBotsRkPinnedPlan(
-  current: current,
-  slug: slug,
   pinned: pinned,
+  slugIndex: slugIndex,
+  len: len,
 );
 
-/// KanbanBoardPreferences.movePinnedBoard: ["1", ...next], ["0"] no-op.
-List<String> rkMovePinnedPlan({
-  required List<String> current,
-  required String slug,
-  required String target,
-}) => RustLib.instance.api.crateApiKanbanBotsRkMovePinnedPlan(
-  current: current,
-  slug: slug,
-  target: target,
+/// KanbanBoardPreferences.movePinnedBoard: 1 move from->to, 0 no-op
+/// (either index missing or equal). Indices from Dart equality;
+/// decline -1 on out-of-range indices.
+int rkMovePinnedCode({
+  required PlatformInt64 from,
+  required PlatformInt64 to,
+  required PlatformInt64 len,
+}) => RustLib.instance.api.crateApiKanbanBotsRkMovePinnedCode(
+  from: from,
+  to: to,
+  len: len,
 );
-
-/// kanbanBoards current pointer: (current ?? 'default').trim(); an empty
-/// string stays empty. ["1", current], ["-1"] decline non-ASCII.
-List<String> rkCurrentBoardPlan({String? current}) =>
-    RustLib.instance.api.crateApiKanbanBotsRkCurrentBoardPlan(current: current);
 
 /// KanbanDispatchReceipt spawned count.
 PlatformInt64 rkSpawnedCount({
@@ -99,9 +105,10 @@ PlatformInt64 rkSpawnedCount({
   len: len,
 );
 
-/// KanbanDecomposeOutcome child ids: non-empty ids, order preserved.
-List<String> rkChildIdsPlan({required List<String> ids}) =>
-    RustLib.instance.api.crateApiKanbanBotsRkChildIdsPlan(ids: ids);
+/// KanbanDecomposeOutcome child id keep plan: indices of non-empty
+/// ids, order preserved. Dart checks emptiness and validates indices.
+Int32List rkChildIdsPlan({required List<bool> nonempty}) =>
+    RustLib.instance.api.crateApiKanbanBotsRkChildIdsPlan(nonempty: nonempty);
 
 /// watchKanbanEvents frame gate: cursor present and events is a list.
 int rkEventsGateCode({required bool hasCursor, required bool eventsIsList}) =>
@@ -110,30 +117,17 @@ int rkEventsGateCode({required bool hasCursor, required bool eventsIsList}) =>
       eventsIsList: eventsIsList,
     );
 
-/// Non-empty string gate (export archive, import board, linked task id).
-int rkNonemptyGateCode({String? value}) =>
-    RustLib.instance.api.crateApiKanbanBotsRkNonemptyGateCode(value: value);
-
-/// Null-coalescing default (workspace kind, room name, schedules):
-/// an empty string stays empty, only null takes the default.
-String rkNullOr({String? value, required String fallback}) => RustLib
-    .instance
-    .api
-    .crateApiKanbanBotsRkNullOr(value: value, fallback: fallback);
-
-/// botHandleFor.
-String rbHandle({required String name}) =>
-    RustLib.instance.api.crateApiKanbanBotsRbHandle(name: name);
-
-/// BotRosterProfile.title: ["1", title], ["-1"] decline non-ASCII.
-List<String> rbTitlePlan({
-  String? own,
-  required String displayName,
-  required String name,
-}) => RustLib.instance.api.crateApiKanbanBotsRbTitlePlan(
-  own: own,
-  displayName: displayName,
-  name: name,
+/// BotRosterProfile.title source: 0 own trimmed, 1 display name,
+/// 2 name. Flags guarded in Dart short-circuit order: display flags
+/// only behind own empty; decline -1 impossible combinations.
+int rbTitleCode({
+  required bool ownTrimmedNonempty,
+  required bool displayNonempty,
+  required bool displayNeName,
+}) => RustLib.instance.api.crateApiKanbanBotsRbTitleCode(
+  ownTrimmedNonempty: ownTrimmedNonempty,
+  displayNonempty: displayNonempty,
+  displayNeName: displayNeName,
 );
 
 /// BotRosterProfile.activity: newer of creation ms and last-active s.
@@ -171,96 +165,65 @@ PlatformInt64 rbLookRevision({required bool hasMap, PlatformInt64? revision}) =>
       revision: revision,
     );
 
-/// botDesktopDisplayName: ["1", name], ["-1"] decline non-ASCII.
-List<String> rbDesktopNamePlan({
-  String? own,
-  required String displayName,
-  required String name,
-}) => RustLib.instance.api.crateApiKanbanBotsRbDesktopNamePlan(
-  own: own,
-  displayName: displayName,
-  name: name,
+/// botDesktopDisplayName source: 0 own trimmed, 1 display trimmed,
+/// 2 Hermes (name trimmed/lowercased is default, in Dart),
+/// 3 transformed name (Dart regex). Flags guarded in order;
+/// decline -1 impossible combinations.
+int rbDesktopNameCode({
+  required bool ownTrimmedNonempty,
+  required bool displayTrimmedNonempty,
+  required bool nameIsDefault,
+}) => RustLib.instance.api.crateApiKanbanBotsRbDesktopNameCode(
+  ownTrimmedNonempty: ownTrimmedNonempty,
+  displayTrimmedNonempty: displayTrimmedNonempty,
+  nameIsDefault: nameIsDefault,
 );
 
-/// filterBotRoster needle: ["1", needle], ["-1"] decline non-ASCII.
-List<String> rbFilterNeedlePlan({required String query}) =>
-    RustLib.instance.api.crateApiKanbanBotsRbFilterNeedlePlan(query: query);
-
-/// filterBotRoster row match: 1 match, 0 no match, -1 decline non-ASCII.
-int rbFilterMatchCode({required List<String> texts, required String needle}) =>
-    RustLib.instance.api.crateApiKanbanBotsRbFilterMatchCode(
-      texts: texts,
-      needle: needle,
-    );
-
-/// botProfileIdentity entered/title: ["1", entered, title],
-/// ["-1"] decline non-ASCII (slug itself is already a Rust port).
-List<String> rbIdentityPlan({required String name, required String title}) =>
-    RustLib.instance.api.crateApiKanbanBotsRbIdentityPlan(
-      name: name,
-      title: title,
-    );
-
-/// BotProfileConfigured.failed keys, in applied order.
-List<String> rbFailedKeys({
-  required List<String> keys,
-  required List<bool> values,
-}) => RustLib.instance.api.crateApiKanbanBotsRbFailedKeys(
-  keys: keys,
-  values: values,
+/// botProfileIdentity title source: 0 typed trimmed, 1 entered
+/// (non-printable/non-ASCII present, Dart regex), 2 empty.
+/// `entered_nonprintable` guarded behind typed empty; decline -1.
+int rbIdentityCode({
+  required bool typedNonempty,
+  required bool enteredNonprintable,
+}) => RustLib.instance.api.crateApiKanbanBotsRbIdentityCode(
+  typedNonempty: typedNonempty,
+  enteredNonprintable: enteredNonprintable,
 );
 
-/// BotProfileConfigured.fromJson confirm/conflict:
-/// ["1", has_confirm_message, message, ui_meta_conflict].
-List<String> rbConfiguredPlan({
+/// BotProfileConfigured.failed keep plan: indices not applied, in
+/// applied order. Keys stay in Dart.
+Int32List rbFailedPlan({required List<bool> applied}) =>
+    RustLib.instance.api.crateApiKanbanBotsRbFailedPlan(applied: applied);
+
+/// BotProfileConfigured.fromJson: [confirm_required, ui_meta_conflict]
+/// as 0/1 codes. The confirm message itself stays in Dart.
+Int32List rbConfiguredPlan({
   required bool confirmRequired,
-  String? confirmMessage,
   required bool appliedIsMap,
   required bool conflictsIsMap,
 }) => RustLib.instance.api.crateApiKanbanBotsRbConfiguredPlan(
   confirmRequired: confirmRequired,
-  confirmMessage: confirmMessage,
   appliedIsMap: appliedIsMap,
   conflictsIsMap: conflictsIsMap,
 );
 
-/// RoutineJob.splitTags: ["1", bot, title], ["-1"] decline non-ASCII or
-/// a line terminator (Dart regex `.`/`$` semantics stay in the fallback).
-List<String> rbRoutineSplitPlan({required String rawName}) =>
-    RustLib.instance.api.crateApiKanbanBotsRbRoutineSplitPlan(rawName: rawName);
-
-/// RoutineJob.fromJson enabled: enabled != false && state != 'paused'.
+/// RoutineJob.fromJson enabled: enabled != false && state != paused.
+/// Equality in Dart.
 int rbRoutineEnabledCode({
   required bool enabledIsFalse,
-  required String state,
+  required bool stateIsPaused,
 }) => RustLib.instance.api.crateApiKanbanBotsRbRoutineEnabledCode(
   enabledIsFalse: enabledIsFalse,
-  state: state,
+  stateIsPaused: stateIsPaused,
 );
 
-/// RoutineJob.isLegacyDelegated (bot already split by splitTags).
-int rbLegacyCode({required String promptPreview, required String bot}) =>
+/// RoutineJob.isLegacyDelegated: prompt prefix (Dart startsWith) and
+/// bot non-empty, guarded behind the prefix; decline -1 impossible.
+int rbLegacyCode({required bool prefixMatches, required bool botNonempty}) =>
     RustLib.instance.api.crateApiKanbanBotsRbLegacyCode(
-      promptPreview: promptPreview,
-      bot: bot,
+      prefixMatches: prefixMatches,
+      botNonempty: botNonempty,
     );
-
-/// RoomMember.title.
-String rbMemberTitle({
-  required String displayName,
-  required String handle,
-  required String profile,
-}) => RustLib.instance.api.crateApiKanbanBotsRbMemberTitle(
-  displayName: displayName,
-  handle: handle,
-  profile: profile,
-);
-
-/// Non-empty-or-fallback id choice (member id, job id).
-String rbNonemptyOr({String? candidate, required String fallback}) => RustLib
-    .instance
-    .api
-    .crateApiKanbanBotsRbNonemptyOr(candidate: candidate, fallback: fallback);
 
 /// RoomCapabilities maxLogLimit default.
 PlatformInt64 rbMaxLog({PlatformInt64? value}) =>
@@ -270,21 +233,26 @@ PlatformInt64 rbMaxLog({PlatformInt64? value}) =>
 int rbSendAcceptedCode({required bool acceptedIsFalse}) => RustLib.instance.api
     .crateApiKanbanBotsRbSendAcceptedCode(acceptedIsFalse: acceptedIsFalse);
 
-/// DisplayLease holder gate: 1 agent, 0 human, -1 invalid.
-int rbLeaseHolderCode({String? holder}) =>
-    RustLib.instance.api.crateApiKanbanBotsRbLeaseHolderCode(holder: holder);
+/// DisplayLease holder: Dart switch maps holder to 0 agent, 1 human,
+/// 2 other/null. Returns 1 agent, 0 human, -1 invalid; decline -2
+/// on a holder code outside 0..=2.
+int rbLeaseHolderCode({required int holderCode}) => RustLib.instance.api
+    .crateApiKanbanBotsRbLeaseHolderCode(holderCode: holderCode);
 
-/// DisplayObserveResult path default.
-String rbDisplayPath({String? path}) =>
-    RustLib.instance.api.crateApiKanbanBotsRbDisplayPath(path: path);
-
-/// DisplayThumbnail.decode pre-gate: 1 may decode, 0 reject,
-/// -1 decline non-ASCII (Dart UTF-16 length semantics stay Dart).
-int rbThumbnailGateCode({String? dataUrl, required PlatformInt64 maxBytes}) =>
-    RustLib.instance.api.crateApiKanbanBotsRbThumbnailGateCode(
-      dataUrl: dataUrl,
-      maxBytes: maxBytes,
-    );
+/// DisplayThumbnail.decode pre-gate: 1 may decode, 0 reject. Dart
+/// computes presence, data:image/ prefix and UTF-16 length; flags
+/// guarded behind presence. Decline -1 impossible combinations.
+int rbThumbnailGateCode({
+  required bool hasUrl,
+  required bool startsDataImage,
+  required PlatformInt64 len,
+  required PlatformInt64 maxBytes,
+}) => RustLib.instance.api.crateApiKanbanBotsRbThumbnailGateCode(
+  hasUrl: hasUrl,
+  startsDataImage: startsDataImage,
+  len: len,
+  maxBytes: maxBytes,
+);
 
 /// DisplayThumbnail.decode byte-length gate.
 int rbThumbnailBytesGate({
@@ -299,77 +267,95 @@ int rbThumbnailBytesGate({
 int rbRpcErrorCode({PlatformInt64? code}) =>
     RustLib.instance.api.crateApiKanbanBotsRbRpcErrorCode(code: code);
 
-/// profiles.* error mapping: ["0"] unsupported, ["1"] denied,
-/// ["2", trimmed message] refusal, ["3"] unavailable, ["-1"] decline.
-List<String> rbProfileErrorPlan({PlatformInt64? code, String? message}) =>
-    RustLib.instance.api.crateApiKanbanBotsRbProfileErrorPlan(
-      code: code,
-      message: message,
-    );
+/// profiles.* error mapping: 0 unsupported, 1 denied, 2 refusal with
+/// trimmed message (message stays Dart), 3 unavailable.
+/// `message_trimmed_nonempty` guarded behind an other-int code;
+/// decline -1 impossible combinations.
+int rbProfileErrorCode({
+  PlatformInt64? code,
+  required bool messageTrimmedNonempty,
+}) => RustLib.instance.api.crateApiKanbanBotsRbProfileErrorCode(
+  code: code,
+  messageTrimmedNonempty: messageTrimmedNonempty,
+);
 
-/// botProfileCreate model/provider pair: ["1", model, provider] when both
-/// trim non-empty, ["0"] omit, ["-1"] decline non-ASCII.
-List<String> rbCreateModelPlan({
-  required String model,
-  required String provider,
-}) => RustLib.instance.api.crateApiKanbanBotsRbCreateModelPlan(
-  model: model,
-  provider: provider,
+/// botProfileCreate model/provider pair: 1 include both trimmed
+/// (values stay Dart), 0 omit when either trims empty.
+int rbCreateModelCode({
+  required bool modelTrimmedNonempty,
+  required bool providerTrimmedNonempty,
+}) => RustLib.instance.api.crateApiKanbanBotsRbCreateModelCode(
+  modelTrimmedNonempty: modelTrimmedNonempty,
+  providerTrimmedNonempty: providerTrimmedNonempty,
 );
 
 /// botSaveLook outcome: 0 persisted, 1 failed, 2 unsupported.
 int rbLookSaveCode({bool? applied}) =>
     RustLib.instance.api.crateApiKanbanBotsRbLookSaveCode(applied: applied);
 
-/// findCanonicalChat row match: ["1", trimmed id], ["0"] no match,
-/// ["-1"] decline non-ASCII.
-List<String> rbCanonicalMatchPlan({String? title, String? id}) => RustLib
-    .instance
-    .api
-    .crateApiKanbanBotsRbCanonicalMatchPlan(title: title, id: id);
+/// findCanonicalChat row match: 1 title is Bot Chat (Dart trim +
+/// equality) and id trims non-empty, else 0. Id flag guarded behind
+/// the title match; decline -1 impossible.
+int rbCanonicalMatchCode({
+  required bool titleIsBotChat,
+  required bool idTrimmedNonempty,
+}) => RustLib.instance.api.crateApiKanbanBotsRbCanonicalMatchCode(
+  titleIsBotChat: titleIsBotChat,
+  idTrimmedNonempty: idTrimmedNonempty,
+);
 
-/// createCanonicalChat stored/runtime plan:
-/// ["1", stored trimmed, needs_title_write, runtime raw],
-/// ["0"] stored invalid, ["-1"] decline non-ASCII.
-List<String> rbCanonicalStoredPlan({String? stored, String? runtime}) => RustLib
-    .instance
-    .api
-    .crateApiKanbanBotsRbCanonicalStoredPlan(stored: stored, runtime: runtime);
+/// createCanonicalChat stored/runtime plan: [valid, needs_title_write]
+/// 0/1 codes; ids stay Dart. Flags guarded: stored-empty behind
+/// has_stored, runtime flags behind valid stored, runtime-differs
+/// behind runtime trimmed non-empty. Decline [-1] impossible.
+Int32List rbCanonicalStoredPlan({
+  required bool hasStored,
+  required bool storedTrimmedNonempty,
+  required bool runtimeTrimmedNonempty,
+  required bool runtimeNeStored,
+}) => RustLib.instance.api.crateApiKanbanBotsRbCanonicalStoredPlan(
+  hasStored: hasStored,
+  storedTrimmedNonempty: storedTrimmedNonempty,
+  runtimeTrimmedNonempty: runtimeTrimmedNonempty,
+  runtimeNeStored: runtimeNeStored,
+);
 
 /// botRoutineAdd repeat gate: repeat present and positive.
 int rbRepeatGateCode({PlatformInt64? repeat}) =>
     RustLib.instance.api.crateApiKanbanBotsRbRepeatGateCode(repeat: repeat);
 
-/// botRoutineAdd listed-job resolve match (id or name equals the reply).
-int rbRoutineResolveCode({
-  required String jobId,
-  required String name,
-  required String job,
-}) => RustLib.instance.api.crateApiKanbanBotsRbRoutineResolveCode(
-  jobId: jobId,
-  name: name,
-  job: job,
-);
+/// botRoutineAdd listed-job resolve: id equals reply, else name
+/// equals reply (equality in Dart, name guarded behind id mismatch).
+/// Decline -1 impossible.
+int rbRoutineResolveCode({required bool idEq, required bool nameEq}) => RustLib
+    .instance
+    .api
+    .crateApiKanbanBotsRbRoutineResolveCode(idEq: idEq, nameEq: nameEq);
 
-/// watchDisplayInstall event plan: ["0"] ignore, ["1"] log line,
-/// ["2", exit code] done (non-int code reads as 1, as the Dart original).
-List<String> rbInstallEventPlan({
-  required String eventType,
-  String? profileKey,
-  String? eventKey,
+/// watchDisplayInstall event plan: [0] ignore, [1] log line,
+/// [2, exit code] done (non-int code reads as 1, as the Dart
+/// original). Dart switch maps event type to 0 log, 1 done, 2 other;
+/// key equality guarded behind a non-null profile key and a known
+/// event. Decline [-1] impossible combinations.
+Int64List rbInstallEventPlan({
+  required int eventCode,
+  required bool hasProfileKey,
+  required bool keyEq,
   PlatformInt64? code,
 }) => RustLib.instance.api.crateApiKanbanBotsRbInstallEventPlan(
-  eventType: eventType,
-  profileKey: profileKey,
-  eventKey: eventKey,
+  eventCode: eventCode,
+  hasProfileKey: hasProfileKey,
+  keyEq: keyEq,
   code: code,
 );
 
-/// answerDisplayInstallSudo key gate (any profile when null).
-int rbSudoGateCode({String? profileKey, String? eventKey}) =>
+/// answerDisplayInstallSudo key gate (any profile when null):
+/// equality in Dart, guarded behind a non-null profile key.
+/// Decline -1 impossible.
+int rbSudoGateCode({required bool hasProfileKey, required bool keyEq}) =>
     RustLib.instance.api.crateApiKanbanBotsRbSudoGateCode(
-      profileKey: profileKey,
-      eventKey: eventKey,
+      hasProfileKey: hasProfileKey,
+      keyEq: keyEq,
     );
 
 /// botProfileAvatarUrl gate: found, data present and decodable.
