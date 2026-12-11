@@ -208,6 +208,7 @@ pub mod terminal_page;
 pub mod projects_readaloud;
 pub mod projects_root;
 pub mod projects_signin;
+pub mod prompt_snippet_sheet;
 pub mod provider_browser_oauth;
 pub mod provider_oauth_screen;
 pub mod provider_usage;

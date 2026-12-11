@@ -551,6 +551,9 @@ void main() {
     await tester.tap(find.text('Code review'));
     await tester.pumpAndSettle();
     expect(editor.text, contains('missing tests'));
+    // Empty controller: selection invalid, caret lands at the end.
+    expect(editor.selection.start, editor.text.length);
+    expect(editor.selection.end, editor.text.length);
 
     ResumeCandidate? picked;
     await tester.pumpWidget(

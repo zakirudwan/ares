@@ -232,6 +232,7 @@ import 'api/projects_readaloud.dart';
 import 'api/projects_root.dart';
 import 'api/projects_root_settings_card.dart';
 import 'api/projects_signin.dart';
+import 'api/prompt_snippet_sheet.dart';
 import 'api/provider_browser_oauth.dart';
 import 'api/provider_oauth_screen.dart';
 import 'api/provider_usage.dart';
