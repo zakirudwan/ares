@@ -4,18 +4,43 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/chat_density_preference.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
+import '../../src/rust/api/chat_density_settings_card.dart' as rust_cds;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _cdsInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteCds();
+    return f();
+  }
+}
+
+bool _cdsInit = false;
+void _noteCds() {
+  if (!_cdsInit) {
+    _cdsInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
 
 String _densityLabel(AppLocalizations l10n, ChatDensity density) {
-  return switch (density) {
-    ChatDensity.comfortable => l10n.chat_density_comfortable,
-    ChatDensity.compact => l10n.chat_density_compact,
+  return switch (_cdsInt(
+    () => rust_cds.cdsLabelCode(densityIndex: density.index),
+    () => density.index,
+  )) {
+    1 => l10n.chat_density_compact,
+    _ => l10n.chat_density_comfortable,
   };
 }
 
 String _densityDescription(AppLocalizations l10n, ChatDensity density) {
-  return switch (density) {
-    ChatDensity.comfortable => l10n.chat_density_comfortable_description,
-    ChatDensity.compact => l10n.chat_density_compact_description,
+  return switch (_cdsInt(
+    () => rust_cds.cdsDescriptionCode(densityIndex: density.index),
+    () => density.index,
+  )) {
+    1 => l10n.chat_density_compact_description,
+    _ => l10n.chat_density_comfortable_description,
   };
 }
 
@@ -62,15 +87,29 @@ class _ChatDensitySettingsCardState extends State<ChatDensitySettingsCard> {
   }
 
   void _handleSelectionChanged() {
-    if (!mounted) return;
     final density = chatDensitySelection.value;
-    if (density == _density) return;
+    if (_cdsInt(
+          () => rust_cds.cdsHandleSelectionRoute(
+            mounted: mounted,
+            eqCurrent: density == _density,
+          ),
+          () => !mounted ? 0 : (density == _density ? 1 : 2),
+        ) !=
+        2) {
+      return;
+    }
     setState(() => _density = density);
   }
 
   Future<void> _save(ChatDensity density) {
     final override = widget.testSaveDensity;
-    return override != null ? override(density) : _store.save(density);
+    return _cdsInt(
+              () => rust_cds.cdsSaveRoute(hasOverride: override != null),
+              () => override != null ? 1 : 0,
+            ) ==
+            1
+        ? override!(density)
+        : _store.save(density);
   }
 
   /// [sheetContext] belongs to the picker, not to this card: the write is
@@ -79,12 +118,32 @@ class _ChatDensitySettingsCardState extends State<ChatDensitySettingsCard> {
   Future<void> _select(BuildContext sheetContext, ChatDensity density) async {
     final navigator = Navigator.of(sheetContext);
     final route = ModalRoute.of(sheetContext);
-    if (density != _density) {
+    if (_cdsInt(
+          () => rust_cds.cdsSelectSaveRoute(eqCurrent: density == _density),
+          () => density == _density ? 0 : 1,
+        ) ==
+        1) {
       await _save(density);
-      if (!mounted) return;
+      if (_cdsInt(
+            () => rust_cds.cdsSelectAfterSaveRoute(mounted: mounted),
+            () => mounted ? 1 : 0,
+          ) !=
+          1) {
+        return;
+      }
       setState(() => _density = density);
     }
-    if (route == null || !route.isActive || !route.isCurrent) return;
+    if (_cdsInt(
+          () => rust_cds.cdsSelectPopRoute(
+            routeNull: route == null,
+            isActive: route?.isActive ?? false,
+            isCurrent: route?.isCurrent ?? false,
+          ),
+          () => (route != null && route.isActive && route.isCurrent) ? 1 : 0,
+        ) !=
+        1) {
+      return;
+    }
     navigator.pop();
   }
 
@@ -92,12 +151,21 @@ class _ChatDensitySettingsCardState extends State<ChatDensitySettingsCard> {
     bool saving = false;
     return showModalBottomSheet<void>(
       context: context,
-      showDragHandle: true,
+      showDragHandle:
+          _cdsInt(() => rust_cds.cdsShowDragHandleCode(), () => 1) == 1,
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, setSheetState) => SafeArea(
           child: SingleChildScrollView(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                _cdsInt(
+                  () => rust_cds.cdsSheetPaddingBottomCode(),
+                  () => 16,
+                ).toDouble(),
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -106,21 +174,66 @@ class _ChatDensitySettingsCardState extends State<ChatDensitySettingsCard> {
                     context.l10n.chat_density,
                     style: Theme.of(sheetContext).textTheme.titleLarge,
                   ),
-                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: _cdsInt(
+                      () => rust_cds.cdsSheetSpacingCode(),
+                      () => 8,
+                    ).toDouble(),
+                  ),
                   Text(
                     context
                         .l10n
                         .compact_removes_the_you_and_hermes_labels_and_trims_bubble_padding_spacing_and_side_margins,
                   ),
-                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: _cdsInt(
+                      () => rust_cds.cdsSheetSpacingCode(),
+                      () => 8,
+                    ).toDouble(),
+                  ),
                   RadioGroup<ChatDensity>(
                     groupValue: _density,
                     onChanged: (value) {
-                      if (value == null || saving) return;
-                      if (value != _density) setSheetState(() => saving = true);
-                      _select(sheetContext, value).whenComplete(() {
+                      if (_cdsInt(
+                            () => rust_cds.cdsRadioRoute(
+                              hasValue: value != null,
+                              saving: saving,
+                            ),
+                            () => (value != null && !saving) ? 1 : 0,
+                          ) !=
+                          1) {
+                        return;
+                      }
+                      if (_cdsInt(
+                            () => rust_cds.cdsRadioSavingRoute(
+                              eqCurrent: value == _density,
+                            ),
+                            () => value == _density ? 0 : 1,
+                          ) ==
+                          1) {
+                        setSheetState(() => saving = true);
+                      }
+                      _select(sheetContext, value!).whenComplete(() {
                         if (sheetContext.mounted &&
-                            ModalRoute.of(sheetContext)?.isCurrent == true) {
+                            _cdsInt(
+                                  () => rust_cds.cdsWhenCompleteRoute(
+                                    sheetMounted: sheetContext.mounted,
+                                    routeIsCurrent:
+                                        ModalRoute.of(
+                                          sheetContext,
+                                        )?.isCurrent ==
+                                        true,
+                                  ),
+                                  () =>
+                                      (sheetContext.mounted &&
+                                          ModalRoute.of(
+                                                sheetContext,
+                                              )?.isCurrent ==
+                                              true)
+                                      ? 1
+                                      : 0,
+                                ) ==
+                                1) {
                           setSheetState(() => saving = false);
                         }
                       });
@@ -130,7 +243,14 @@ class _ChatDensitySettingsCardState extends State<ChatDensitySettingsCard> {
                         for (final density in ChatDensity.values)
                           RadioListTile<ChatDensity>(
                             value: density,
-                            enabled: !saving,
+                            enabled:
+                                _cdsInt(
+                                  () => rust_cds.cdsRadioEnabledRoute(
+                                    saving: saving,
+                                  ),
+                                  () => saving ? 0 : 1,
+                                ) ==
+                                1,
                             title: Text(_densityLabel(context.l10n, density)),
                             subtitle: Text(
                               _densityDescription(context.l10n, density),
@@ -155,7 +275,7 @@ class _ChatDensitySettingsCardState extends State<ChatDensitySettingsCard> {
         label: context.l10n.chat_density_2(
           _densityLabel(context.l10n, _density),
         ),
-        button: true,
+        button: _cdsInt(() => rust_cds.cdsSemanticsButtonCode(), () => 1) == 1,
         onTap: _showPicker,
         child: ExcludeSemantics(
           child: ListTile(
