@@ -6,42 +6,40 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `sanitize`, `trim_ascii`, `valid_name`
-
-/// Sanitized header value: [value], or [] to decline
-/// non-ASCII input to the Dart original.
-List<String> sanitizeHeaderValuePlan({required String value}) => RustLib
-    .instance
-    .api
-    .crateApiGatewayHeadersSanitizeHeaderValuePlan(value: value);
-
-/// Normalized headers as flattened [name, value, ...] pairs in
-/// Dart map insertion order (later duplicate wins, first
-/// position kept). ["-1"] declines ragged or non-ASCII input.
-List<String> normalizeHeadersPlan({
-  required List<String> names,
-  required List<String> values,
-}) => RustLib.instance.api.crateApiGatewayHeadersNormalizeHeadersPlan(
-  names: names,
-  values: values,
+/// Normalize decision for one entry: 1 keep, 0 drop, -1 decline.
+/// Guarded flags: `name_valid` only when the trimmed name is
+/// non-empty, `forbidden` only when valid, `value_empty` (after
+/// CR/LF stripping and trim) only when the name passes.
+int ghEntryCode({
+  required bool nameEmpty,
+  required bool nameValid,
+  required bool forbidden,
+  required bool valueEmpty,
+}) => RustLib.instance.api.crateApiGatewayHeadersGhEntryCode(
+  nameEmpty: nameEmpty,
+  nameValid: nameValid,
+  forbidden: forbidden,
+  valueEmpty: valueEmpty,
 );
 
-/// Parsed "Name: Value" block, flattened: ["-1"] declines
-/// non-ASCII; otherwise "H" name value per kept header, then
-/// "I" kind_code line name per dropped line. Kind codes follow
-/// the Dart enum order: 0 format, 1 missingName, 2 invalidName,
-/// 3 reserved, 4 emptyValue.
-List<String> parseHeadersBlockPlan({required String text}) => RustLib
-    .instance
-    .api
-    .crateApiGatewayHeadersParseHeadersBlockPlan(text: text);
-
-/// Serialized "Name: Value" block: [block], or [] to decline
-/// ragged input.
-List<String> headersBlockPlan({
-  required List<String> names,
-  required List<String> values,
-}) => RustLib.instance.api.crateApiGatewayHeadersHeadersBlockPlan(
-  names: names,
-  values: values,
+/// Parse decision for one block line: 0 skip (blank/comment),
+/// 1 format, 2 missing name, 3 invalid name, 4 reserved,
+/// 5 empty value, 6 keep, -1 decline. Guarded flags follow the
+/// original chain: colon search only when not skipped, name
+/// checks only with a colon, `forbidden` only when the name is
+/// valid, `value_empty` only when not reserved.
+int ghLineCode({
+  required bool skip,
+  required bool hasColon,
+  required bool nameEmpty,
+  required bool nameValid,
+  required bool forbidden,
+  required bool valueEmpty,
+}) => RustLib.instance.api.crateApiGatewayHeadersGhLineCode(
+  skip: skip,
+  hasColon: hasColon,
+  nameEmpty: nameEmpty,
+  nameValid: nameValid,
+  forbidden: forbidden,
+  valueEmpty: valueEmpty,
 );

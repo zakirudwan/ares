@@ -85,4 +85,33 @@ void main() {
     expect(parsed.headers, headers);
     expect(parsed.problems, isEmpty);
   });
+
+  group('flag-only parity edges', () {
+    test('duplicate name: later wins, first position kept', () {
+      final headers = normalizeRemoteHeaders({
+        'X-A': '1',
+        'X-B': '2',
+        ' X-A ': '3',
+      });
+      expect(headers.keys.toList(), ['X-A', 'X-B']);
+      expect(headers['X-A'], '3');
+    });
+
+    test('non-ASCII value kept exactly, CRLF-only value dropped', () {
+      final headers = normalizeRemoteHeaders({
+        'X-Name': 'café',
+        'X-Empty': '\r\n',
+        '  ': 'value',
+      });
+      expect(headers, {'X-Name': 'café'});
+    });
+
+    test('parse keeps colons in values and indented comments', () {
+      final parsed = parseRemoteHeadersBlock(
+        '  # note\nX-A: a:b:c\nX-A: last\n',
+      );
+      expect(parsed.headers, {'X-A': 'last'});
+      expect(parsed.problems, isEmpty);
+    });
+  });
 }
