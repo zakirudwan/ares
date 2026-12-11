@@ -248,6 +248,7 @@ pub mod shortcuts;
 pub mod slash;
 pub mod slash_catalog;
 pub mod slash_command_info;
+pub mod slash_command_notice_card;
 pub mod slash_exec;
 pub mod slash_highlight;
 pub mod slash_suggestions;

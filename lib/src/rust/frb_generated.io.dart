@@ -270,6 +270,7 @@ import 'api/shortcuts.dart';
 import 'api/slash.dart';
 import 'api/slash_catalog.dart';
 import 'api/slash_command_info.dart';
+import 'api/slash_command_notice_card.dart';
 import 'api/slash_exec.dart';
 import 'api/slash_highlight.dart';
 import 'api/slash_suggestions.dart';
