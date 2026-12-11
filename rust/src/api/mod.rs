@@ -59,6 +59,7 @@ pub mod clipboard_recall;
 pub mod color_contrast;
 pub mod command_palette;
 pub mod companion_search;
+pub mod completion_sound_settings;
 pub mod completion_tones;
 pub mod composer_commands;
 pub mod composer_context_status;

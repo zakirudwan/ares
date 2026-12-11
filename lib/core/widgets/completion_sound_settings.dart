@@ -2,9 +2,32 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../src/rust/api/completion_sound_settings.dart' as rust_csnd;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../services/notification_prefs.dart';
 import '../services/turn_notification_service.dart';
+
+bool _rustCsndInitStarted = false;
+
+void _noteRustCsndFailure() {
+  if (!_rustCsndInitStarted) {
+    _rustCsndInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+/// Rust decision code, or the identical Dart fallback when the native
+/// library is unavailable or Rust declines with a negative code.
+int _csndCode(int Function() call, int Function() fallback) {
+  try {
+    final code = call();
+    return code < 0 ? fallback() : code;
+  } catch (_) {
+    _noteRustCsndFailure();
+    return fallback();
+  }
+}
 
 /// Activity sharing and the completion sound, shared by the Classic and
 /// NextGen notification settings (both already listen to
@@ -28,13 +51,32 @@ class CompletionSoundSettings extends StatelessWidget {
   /// NextGen shows activity sharing with server push instead.
   final bool showActivityShare;
 
-  static String soundLabel(AppLocalizations l, WindowsCompletionSound sound) =>
-      switch (sound) {
+  static String soundLabel(AppLocalizations l, WindowsCompletionSound sound) {
+    // Only the code crosses to Rust, pinned to the enum order
+    // system/mail/reminder/silent = 0/1/2/3; l10n stays Dart and
+    // only the selected getter is evaluated.
+    final soundCode = switch (sound) {
+      WindowsCompletionSound.system => 0,
+      WindowsCompletionSound.mail => 1,
+      WindowsCompletionSound.reminder => 2,
+      WindowsCompletionSound.silent => 3,
+    };
+    return switch (_csndCode(
+      () => rust_csnd.csndSoundLabelCode(soundCode: soundCode).toInt(),
+      () => soundCode,
+    )) {
+      0 => l.completion_sound_system,
+      1 => l.completion_sound_mail,
+      2 => l.completion_sound_reminder,
+      3 => l.completion_sound_silent,
+      _ => switch (sound) {
         WindowsCompletionSound.system => l.completion_sound_system,
         WindowsCompletionSound.mail => l.completion_sound_mail,
         WindowsCompletionSound.reminder => l.completion_sound_reminder,
         WindowsCompletionSound.silent => l.completion_sound_silent,
-      };
+      },
+    };
+  }
 
   static Future<void> _choose(WindowsCompletionSound sound) async {
     await NotificationPrefsStore.setWindowsSound(sound);
@@ -63,8 +105,23 @@ class CompletionSoundSettings extends StatelessWidget {
                 RadioGroup<WindowsCompletionSound>(
                   groupValue: prefs.completionSound,
                   onChanged: (value) {
-                    if (value != null) unawaited(_choose(value));
-                    Navigator.of(sheet).pop();
+                    // Pop always happens, including a null value, and
+                    // never waits for the unawaited choose.
+                    switch (_csndCode(
+                      () => rust_csnd
+                          .csndPickCode(valuePresent: value != null)
+                          .toInt(),
+                      () => value != null ? 1 : 0,
+                    )) {
+                      case 1:
+                        unawaited(_choose(value!));
+                        Navigator.of(sheet).pop();
+                      case 0:
+                        Navigator.of(sheet).pop();
+                      default:
+                        if (value != null) unawaited(_choose(value));
+                        Navigator.of(sheet).pop();
+                    }
                   },
                   child: Column(
                     children: [
@@ -88,9 +145,26 @@ class CompletionSoundSettings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.sharedL10n;
+    // Resolved once per build; isAndroid is read fresh each build so
+    // platform overrides in tests still apply. Unknown masks decline
+    // to the original flags per bit.
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    final mask = _csndCode(
+      () => rust_csnd
+          .csndLayoutMask(
+            showActivityShare: showActivityShare,
+            isAndroid: isAndroid,
+          )
+          .toInt(),
+      () => (showActivityShare ? 1 : 0) | (isAndroid ? 2 : 0),
+    );
+    final showShare = mask >= 0 && mask <= 3
+        ? mask & 1 == 1
+        : showActivityShare;
+    final androidScope = mask >= 0 && mask <= 3 ? mask & 2 == 2 : isAndroid;
     return Column(
       children: [
-        if (showActivityShare)
+        if (showShare)
           SwitchListTile(
             key: const ValueKey('share-chat-activity'),
             contentPadding: contentPadding,
@@ -108,7 +182,7 @@ class CompletionSoundSettings extends StatelessWidget {
             children: [
               Text(soundLabel(l, prefs.completionSound)),
               Text(
-                defaultTargetPlatform == TargetPlatform.android
+                androidScope
                     ? l.completion_sound_scope_android
                     : l.completion_sound_scope,
                 style: Theme.of(context).textTheme.bodySmall,
