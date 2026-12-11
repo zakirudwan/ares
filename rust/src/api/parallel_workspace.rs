@@ -48,44 +48,6 @@ pub fn pw_target_current(current: bool, owner_present: bool, version_identical: 
 /// Contribution run allowed when current and unblocked.
 #[flutter_rust_bridge::frb(sync)]
 pub fn pw_run_allowed(current: bool, reason_present: bool) -> bool { current && !reason_present }
-/// Menu command needing a primary pane.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_primary_enabled(primary_present: bool) -> bool { primary_present }
-/// Menu command needing a paired secondary pane.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_pair_enabled(pair: bool) -> bool { pair }
-/// Move tab left enabled.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_move_left_enabled(primary_present: bool, index: i64) -> bool {
-    primary_present && index > 0
-}
-/// Move tab right enabled.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_move_right_enabled(primary_present: bool, index: i64, tab_count: i64) -> bool {
-    primary_present && index < tab_count - 1
-}
-/// Cycle tabs enabled.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_cycle_enabled(tab_count: i64) -> bool { tab_count > 1 }
-/// Close others or right enabled.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_close_group_enabled(primary_present: bool, tab_count: i64) -> bool {
-    primary_present && tab_count > 1
-}
-/// Close all enabled.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_close_all_enabled(tab_count: i64) -> bool { tab_count > 0 }
-/// Reopen closed tab enabled.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_reopen_enabled(closed_nonempty: bool) -> bool { closed_nonempty }
-/// Restore named layout enabled.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_restore_enabled(saved_nonempty: bool) -> bool { saved_nonempty }
-/// Popout enabled for a roster chat pane.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_popout_enabled(primary_present: bool, page_empty: bool, in_roster: bool) -> bool {
-    primary_present && page_empty && in_roster
-}
 /// Slot choice accepted when current and rows unchanged.
 #[flutter_rust_bridge::frb(sync)]
 pub fn pw_choose_slot_accept(current: bool, selected_present: bool, row_identical: bool, version_identical: bool) -> bool {
@@ -108,34 +70,79 @@ pub fn pw_both_panes(focus: bool, has_secondary: bool, vertical: bool, min_side:
 pub fn pw_shown_secondary(both: bool, typing: bool, has_secondary: bool, last_touched_secondary: bool) -> bool {
     !both && typing && has_secondary && last_touched_secondary
 }
-/// Pane is offstage.
+
+/// Menu enabled mask, bits in menu order: 0 split, 1 swap, 2 undock,
+/// 3 stack, 4 ratio, 5 focus, 6 popout, 7 hide, 8 previous, 9 next,
+/// 10 move left, 11 move right, 12 reload, 13 close, 14 close others,
+/// 15 close right, 16 close all, 17 reopen, 18 save, 19 restore,
+/// 20 refresh. Declines (-1) on impossible flag combinations so the
+/// caller falls back to the original per-item expressions.
 #[flutter_rust_bridge::frb(sync)]
-pub fn pw_offstage(is_shown: bool, both: bool, is_secondary: bool) -> bool {
-    !is_shown && !(both && is_secondary)
+#[allow(clippy::too_many_arguments)]
+pub fn pw_menu_mask(primary_present: bool, pair: bool, popout_page_empty: bool, popout_in_roster: bool, index: i64, tab_count: i64, closed_nonempty: bool, saved_nonempty: bool, prefs_present: bool, loading: bool, supports_popout: bool) -> i64 {
+    if tab_count < 0
+        || (primary_present && (index < 0 || index >= tab_count))
+        || (!primary_present && index != -1)
+        || (pair && !primary_present)
+        || (!primary_present && (popout_page_empty || popout_in_roster))
+    {
+        return -1;
+    }
+    let cycle = tab_count > 1;
+    let move_right = primary_present && index < tab_count - 1;
+    let bits = [
+        primary_present,
+        pair,
+        pair,
+        pair,
+        pair,
+        primary_present,
+        supports_popout && primary_present && popout_page_empty && popout_in_roster,
+        primary_present,
+        cycle,
+        cycle,
+        primary_present && index > 0,
+        move_right,
+        primary_present,
+        primary_present,
+        primary_present && cycle,
+        move_right,
+        tab_count > 0,
+        closed_nonempty,
+        prefs_present,
+        saved_nonempty,
+        !loading,
+    ];
+    bits.iter().enumerate().fold(0i64, |mask, (bit, on)| {
+        if *on { mask | (1 << bit) } else { mask }
+    })
 }
-/// Pane handles back navigation.
+/// Pane mask: bit 0 offstage, bit 1 handles back. Declines (-1) when
+/// the shown pane is the secondary of a both-panes pair, which the
+/// layout never produces, so the caller uses the original expressions.
 #[flutter_rust_bridge::frb(sync)]
-pub fn pw_handle_back(both: bool, last_touched_secondary: bool, is_secondary: bool, is_shown: bool) -> bool {
-    if both && last_touched_secondary { is_secondary } else { is_shown }
+pub fn pw_pane_mask(both: bool, last_touched_secondary: bool, is_secondary: bool, is_shown: bool) -> i64 {
+    if both && is_secondary && is_shown {
+        return -1;
+    }
+    let offstage = !is_shown && !(both && is_secondary);
+    let handle_back = if both && last_touched_secondary { is_secondary } else { is_shown };
+    (offstage as i64) | ((handle_back as i64) << 1)
 }
-/// Focus title code: 0 pane title, 1 workspace title.
+/// Scaffold mask: bit 0 pane title, bit 1 tab strip, bit 2 pane
+/// switcher, bit 3 failed-retry row. Always in 0..15.
 #[flutter_rust_bridge::frb(sync)]
-pub fn pw_focus_title_code(focus: bool, primary_present: bool) -> i64 {
-    if focus && primary_present { 0 } else { 1 }
+pub fn pw_scaffold_mask(focus: bool, primary_present: bool, fold_strip: bool, tabs_nonempty: bool, has_secondary: bool, failed: bool) -> i64 {
+    let bits = [
+        focus && primary_present,
+        !focus && !fold_strip && tabs_nonempty,
+        has_secondary && !focus && !fold_strip,
+        failed && !fold_strip,
+    ];
+    bits.iter().enumerate().fold(0i64, |mask, (bit, on)| {
+        if *on { mask | (1 << bit) } else { mask }
+    })
 }
-/// Tab strip visible.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_show_strip(focus: bool, fold_strip: bool, tabs_nonempty: bool) -> bool {
-    !focus && !fold_strip && tabs_nonempty
-}
-/// Pane switcher visible.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_show_switcher(has_secondary: bool, focus: bool, fold_strip: bool) -> bool {
-    has_secondary && !focus && !fold_strip
-}
-/// Load failure retry visible.
-#[flutter_rust_bridge::frb(sync)]
-pub fn pw_show_failed(failed: bool, fold_strip: bool) -> bool { failed && !fold_strip }
 
 #[cfg(test)]
 mod tests {
@@ -153,16 +160,98 @@ mod tests {
         assert_eq!(pw_layout_source_code(false, true), 1);
         assert!(pw_target_current(true, false, false, true, false, false));
         assert!(!pw_target_current(true, true, false, true, false, false));
-        assert!(pw_move_right_enabled(true, 0, 2));
-        assert!(!pw_move_right_enabled(true, 1, 2));
         assert_eq!(pw_content_code(false, true, true, false, false), 1);
         assert_eq!(pw_content_code(false, false, false, true, false), 3);
         assert!(pw_both_panes(false, true, true, 340, 360));
         assert!(!pw_both_panes(false, true, false, 439, 900));
         assert!(pw_shown_secondary(false, true, true, true));
-        assert!(pw_offstage(false, false, true));
-        assert!(!pw_offstage(false, true, true));
-        assert!(pw_handle_back(true, true, true, false));
-        assert_eq!(pw_focus_title_code(true, true), 0);
+    }
+
+    #[test]
+    fn menu_mask_brute_force() {
+        for flags in 0..512u32 {
+            let primary = flags & 1 != 0;
+            let pair = flags & 2 != 0;
+            let popout_empty = flags & 4 != 0;
+            let popout_roster = flags & 8 != 0;
+            let closed = flags & 16 != 0;
+            let saved = flags & 32 != 0;
+            let prefs = flags & 64 != 0;
+            let loading = flags & 128 != 0;
+            let supports = flags & 256 != 0;
+            for tab_count in -1..=4i64 {
+                for index in -2..=5i64 {
+                    let got = pw_menu_mask(primary, pair, popout_empty, popout_roster, index, tab_count, closed, saved, prefs, loading, supports);
+                    let decline = tab_count < 0
+                        || (primary && (index < 0 || index >= tab_count))
+                        || (!primary && index != -1)
+                        || (pair && !primary)
+                        || (!primary && (popout_empty || popout_roster));
+                    if decline {
+                        assert_eq!(got, -1, "flags={flags} index={index} tabs={tab_count}");
+                        continue;
+                    }
+                    // Original per-item enabled expressions, in menu order.
+                    let want = [
+                        primary,
+                        pair,
+                        pair,
+                        pair,
+                        pair,
+                        primary,
+                        supports && primary && popout_empty && popout_roster,
+                        primary,
+                        tab_count > 1,
+                        tab_count > 1,
+                        primary && index > 0,
+                        primary && index < tab_count - 1,
+                        primary,
+                        primary,
+                        primary && tab_count > 1,
+                        primary && index < tab_count - 1,
+                        tab_count > 0,
+                        closed,
+                        prefs,
+                        saved,
+                        !loading,
+                    ];
+                    for (bit, on) in want.iter().enumerate() {
+                        assert_eq!(got & (1 << bit) != 0, *on, "bit={bit} flags={flags} index={index} tabs={tab_count}");
+                    }
+                    assert_eq!(got >> 21, 0);
+                }
+            }
+        }
+    }
+    #[test]
+    fn pane_and_scaffold_mask_brute_force() {
+        for flags in 0..16u32 {
+            let both = flags & 1 != 0;
+            let last = flags & 2 != 0;
+            let secondary = flags & 4 != 0;
+            let shown = flags & 8 != 0;
+            let got = pw_pane_mask(both, last, secondary, shown);
+            if both && secondary && shown {
+                assert_eq!(got, -1);
+            } else {
+                let offstage = !shown && !(both && secondary);
+                let back = if both && last { secondary } else { shown };
+                assert_eq!(got, (offstage as i64) | ((back as i64) << 1));
+            }
+            let focus = both;
+            let primary = last;
+            let fold = secondary;
+            let tabs = shown;
+            for extra in 0..4u32 {
+                let has_secondary = extra & 1 != 0;
+                let failed = extra & 2 != 0;
+                let got = pw_scaffold_mask(focus, primary, fold, tabs, has_secondary, failed);
+                assert!((0..16).contains(&got));
+                assert_eq!(got & 1 != 0, focus && primary);
+                assert_eq!(got & 2 != 0, !focus && !fold && tabs);
+                assert_eq!(got & 4 != 0, has_secondary && !focus && !fold);
+                assert_eq!(got & 8 != 0, failed && !fold);
+            }
+        }
     }
 }

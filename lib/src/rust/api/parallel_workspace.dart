@@ -100,72 +100,6 @@ bool pwRunAllowed({required bool current, required bool reasonPresent}) =>
       reasonPresent: reasonPresent,
     );
 
-/// Menu command needing a primary pane.
-bool pwPrimaryEnabled({required bool primaryPresent}) => RustLib.instance.api
-    .crateApiParallelWorkspacePwPrimaryEnabled(primaryPresent: primaryPresent);
-
-/// Menu command needing a paired secondary pane.
-bool pwPairEnabled({required bool pair}) =>
-    RustLib.instance.api.crateApiParallelWorkspacePwPairEnabled(pair: pair);
-
-/// Move tab left enabled.
-bool pwMoveLeftEnabled({
-  required bool primaryPresent,
-  required PlatformInt64 index,
-}) => RustLib.instance.api.crateApiParallelWorkspacePwMoveLeftEnabled(
-  primaryPresent: primaryPresent,
-  index: index,
-);
-
-/// Move tab right enabled.
-bool pwMoveRightEnabled({
-  required bool primaryPresent,
-  required PlatformInt64 index,
-  required PlatformInt64 tabCount,
-}) => RustLib.instance.api.crateApiParallelWorkspacePwMoveRightEnabled(
-  primaryPresent: primaryPresent,
-  index: index,
-  tabCount: tabCount,
-);
-
-/// Cycle tabs enabled.
-bool pwCycleEnabled({required PlatformInt64 tabCount}) => RustLib.instance.api
-    .crateApiParallelWorkspacePwCycleEnabled(tabCount: tabCount);
-
-/// Close others or right enabled.
-bool pwCloseGroupEnabled({
-  required bool primaryPresent,
-  required PlatformInt64 tabCount,
-}) => RustLib.instance.api.crateApiParallelWorkspacePwCloseGroupEnabled(
-  primaryPresent: primaryPresent,
-  tabCount: tabCount,
-);
-
-/// Close all enabled.
-bool pwCloseAllEnabled({required PlatformInt64 tabCount}) => RustLib
-    .instance
-    .api
-    .crateApiParallelWorkspacePwCloseAllEnabled(tabCount: tabCount);
-
-/// Reopen closed tab enabled.
-bool pwReopenEnabled({required bool closedNonempty}) => RustLib.instance.api
-    .crateApiParallelWorkspacePwReopenEnabled(closedNonempty: closedNonempty);
-
-/// Restore named layout enabled.
-bool pwRestoreEnabled({required bool savedNonempty}) => RustLib.instance.api
-    .crateApiParallelWorkspacePwRestoreEnabled(savedNonempty: savedNonempty);
-
-/// Popout enabled for a roster chat pane.
-bool pwPopoutEnabled({
-  required bool primaryPresent,
-  required bool pageEmpty,
-  required bool inRoster,
-}) => RustLib.instance.api.crateApiParallelWorkspacePwPopoutEnabled(
-  primaryPresent: primaryPresent,
-  pageEmpty: pageEmpty,
-  inRoster: inRoster,
-);
-
 /// Slot choice accepted when current and rows unchanged.
 bool pwChooseSlotAccept({
   required bool current,
@@ -222,64 +156,67 @@ bool pwShownSecondary({
   lastTouchedSecondary: lastTouchedSecondary,
 );
 
-/// Pane is offstage.
-bool pwOffstage({
-  required bool isShown,
-  required bool both,
-  required bool isSecondary,
-}) => RustLib.instance.api.crateApiParallelWorkspacePwOffstage(
-  isShown: isShown,
-  both: both,
-  isSecondary: isSecondary,
+/// Menu enabled mask, bits in menu order: 0 split, 1 swap, 2 undock,
+/// 3 stack, 4 ratio, 5 focus, 6 popout, 7 hide, 8 previous, 9 next,
+/// 10 move left, 11 move right, 12 reload, 13 close, 14 close others,
+/// 15 close right, 16 close all, 17 reopen, 18 save, 19 restore,
+/// 20 refresh. Declines (-1) on impossible flag combinations so the
+/// caller falls back to the original per-item expressions.
+PlatformInt64 pwMenuMask({
+  required bool primaryPresent,
+  required bool pair,
+  required bool popoutPageEmpty,
+  required bool popoutInRoster,
+  required PlatformInt64 index,
+  required PlatformInt64 tabCount,
+  required bool closedNonempty,
+  required bool savedNonempty,
+  required bool prefsPresent,
+  required bool loading,
+  required bool supportsPopout,
+}) => RustLib.instance.api.crateApiParallelWorkspacePwMenuMask(
+  primaryPresent: primaryPresent,
+  pair: pair,
+  popoutPageEmpty: popoutPageEmpty,
+  popoutInRoster: popoutInRoster,
+  index: index,
+  tabCount: tabCount,
+  closedNonempty: closedNonempty,
+  savedNonempty: savedNonempty,
+  prefsPresent: prefsPresent,
+  loading: loading,
+  supportsPopout: supportsPopout,
 );
 
-/// Pane handles back navigation.
-bool pwHandleBack({
+/// Pane mask: bit 0 offstage, bit 1 handles back. Declines (-1) when
+/// the shown pane is the secondary of a both-panes pair, which the
+/// layout never produces, so the caller uses the original expressions.
+PlatformInt64 pwPaneMask({
   required bool both,
   required bool lastTouchedSecondary,
   required bool isSecondary,
   required bool isShown,
-}) => RustLib.instance.api.crateApiParallelWorkspacePwHandleBack(
+}) => RustLib.instance.api.crateApiParallelWorkspacePwPaneMask(
   both: both,
   lastTouchedSecondary: lastTouchedSecondary,
   isSecondary: isSecondary,
   isShown: isShown,
 );
 
-/// Focus title code: 0 pane title, 1 workspace title.
-PlatformInt64 pwFocusTitleCode({
+/// Scaffold mask: bit 0 pane title, bit 1 tab strip, bit 2 pane
+/// switcher, bit 3 failed-retry row. Always in 0..15.
+PlatformInt64 pwScaffoldMask({
   required bool focus,
   required bool primaryPresent,
-}) => RustLib.instance.api.crateApiParallelWorkspacePwFocusTitleCode(
-  focus: focus,
-  primaryPresent: primaryPresent,
-);
-
-/// Tab strip visible.
-bool pwShowStrip({
-  required bool focus,
   required bool foldStrip,
   required bool tabsNonempty,
-}) => RustLib.instance.api.crateApiParallelWorkspacePwShowStrip(
+  required bool hasSecondary,
+  required bool failed,
+}) => RustLib.instance.api.crateApiParallelWorkspacePwScaffoldMask(
   focus: focus,
+  primaryPresent: primaryPresent,
   foldStrip: foldStrip,
   tabsNonempty: tabsNonempty,
-);
-
-/// Pane switcher visible.
-bool pwShowSwitcher({
-  required bool hasSecondary,
-  required bool focus,
-  required bool foldStrip,
-}) => RustLib.instance.api.crateApiParallelWorkspacePwShowSwitcher(
   hasSecondary: hasSecondary,
-  focus: focus,
-  foldStrip: foldStrip,
+  failed: failed,
 );
-
-/// Load failure retry visible.
-bool pwShowFailed({required bool failed, required bool foldStrip}) =>
-    RustLib.instance.api.crateApiParallelWorkspacePwShowFailed(
-      failed: failed,
-      foldStrip: foldStrip,
-    );

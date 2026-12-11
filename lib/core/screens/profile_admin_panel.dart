@@ -39,15 +39,29 @@ int _papInt(int Function() c, int Function() f) {
 /// English default preserves the caller outside this owned screen group.
 String profileError(Object e, [AppLocalizations? strings]) {
   final l = strings ?? AppLocalizationsEn();
-  return switch (e) {
-    WorkspaceException(reason: WorkspaceFailure.unsupported) =>
-      l.rel_admin_this_operation_is_unavailable_on_this_gateway,
-    WorkspaceException(reason: WorkspaceFailure.denied) =>
-      l.rel_admin_access_denied_by_the_gateway,
-    WorkspaceException(reason: WorkspaceFailure.stale) =>
-      l.rel_admin_connection_changed_reopen_profiles,
-    WorkspaceException(reason: WorkspaceFailure.invalid) =>
-      l.rel_admin_invalid_input_or_gateway_response_check_the_target_before,
+  final reason = e is WorkspaceException ? e.reason : null;
+  final code = _papInt(
+    () => rust_pap.papErrorCode(
+      unsupported: reason == WorkspaceFailure.unsupported,
+      denied: reason == WorkspaceFailure.denied,
+      stale: reason == WorkspaceFailure.stale,
+      invalid: reason == WorkspaceFailure.invalid,
+    ),
+    () => reason == WorkspaceFailure.unsupported
+        ? 1
+        : reason == WorkspaceFailure.denied
+        ? 2
+        : reason == WorkspaceFailure.stale
+        ? 3
+        : reason == WorkspaceFailure.invalid
+        ? 4
+        : 0,
+  );
+  return switch (code) {
+    1 => l.rel_admin_this_operation_is_unavailable_on_this_gateway,
+    2 => l.rel_admin_access_denied_by_the_gateway,
+    3 => l.rel_admin_connection_changed_reopen_profiles,
+    4 => l.rel_admin_invalid_input_or_gateway_response_check_the_target_before,
     _ => l.rel_admin_could_not_verify_the_result_refresh_the_target_before,
   };
 }
@@ -219,7 +233,12 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
         _Field(
           '${f.key} (${f.isSet ? l.rel_admin_configured : l.rel_admin_not_set})',
           value: f.listValue ?? '',
-          secret: f.listValue == null,
+          secret: _papBool(
+            () => rust_pap.papChannelFieldSecret(
+              hasListValue: f.listValue != null,
+            ),
+            () => f.listValue == null,
+          ),
         ),
     ];
     edit(
@@ -235,7 +254,14 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
         _Field(l.rel_admin_keys_to_remove_comma_separated),
       ],
       (v) async {
-        if (!{'yes', 'no'}.contains(v.first)) {
+        final isYes = v.first == 'yes';
+        if (!_papBool(
+          () => rust_pap.papYesNoValid(
+            isYes: isYes,
+            isNo: !isYes && v.first == 'no',
+          ),
+          () => {'yes', 'no'}.contains(v.first),
+        )) {
           throw const WorkspaceException(WorkspaceFailure.invalid);
         }
         final clear = csv(v.last);
@@ -255,9 +281,22 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
             env[f.key] = val;
           }
         }
-        final hot = await a.updateChannel(c, v.first == 'yes', env, clear);
+        final hot = await a.updateChannel(
+          c,
+          _papBool(
+            () => rust_pap.papYesSelected(isYes: v.first == 'yes'),
+            () => v.first == 'yes',
+          ),
+          env,
+          clear,
+        );
         channels = await a.channels();
-        message = hot
+        message =
+            _papInt(
+                  () => rust_pap.papHotMessageCode(hot: hot),
+                  () => hot ? 1 : 0,
+                ) ==
+                1
             ? l.rel_admin_saved_and_applied_by_the_gateway
             : l.rel_admin_saved_a_gateway_restart_may_be_required;
       },
@@ -306,7 +345,19 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
           delivery: v[3],
           prompt: v[4],
           skills: csv(v[5]),
-          direct: v[6] == 'Direct delivery',
+          direct:
+              _papInt(
+                () => rust_pap.papDeliveryCode(
+                  isAgent: v[6] == 'Agent processes event',
+                  isDirect: v[6] == 'Direct delivery',
+                ),
+                () => v[6] == 'Agent processes event'
+                    ? 1
+                    : v[6] == 'Direct delivery'
+                    ? 2
+                    : 0,
+              ) ==
+              2,
           chatId: v[7],
         );
         hooks = await a.hooks();
@@ -316,65 +367,204 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
     );
   }
 
-  String _choiceLabel(String value) => switch (value) {
-    'yes' => context.sharedL10n.rel_admin_choice_yes,
-    'no' => context.sharedL10n.rel_admin_choice_no,
-    'generic' => context.sharedL10n.rel_admin_choice_generic,
-    'log' => context.sharedL10n.rel_admin_choice_log,
-    'email' => context.sharedL10n.rel_admin_choice_email,
-    'github_comment' => context.sharedL10n.rel_admin_choice_github_comment,
-    'Agent processes event' => context.sharedL10n.rel_admin_choice_agent,
-    'Direct delivery' => context.sharedL10n.rel_admin_choice_direct,
-    // Provider names and signature identifiers are stable protocol names.
-    _ => value,
-  };
+  String _choiceLabel(String value) {
+    final code = _papInt(
+      () => rust_pap.papChoiceLabelCode(
+        isYes: value == 'yes',
+        isNo: value == 'no',
+        isGeneric: value == 'generic',
+        isLog: value == 'log',
+        isEmail: value == 'email',
+        isGithubComment: value == 'github_comment',
+        isAgent: value == 'Agent processes event',
+        isDirect: value == 'Direct delivery',
+      ),
+      () => value == 'yes'
+          ? 1
+          : value == 'no'
+          ? 2
+          : value == 'generic'
+          ? 3
+          : value == 'log'
+          ? 4
+          : value == 'email'
+          ? 5
+          : value == 'github_comment'
+          ? 6
+          : value == 'Agent processes event'
+          ? 7
+          : value == 'Direct delivery'
+          ? 8
+          : 0,
+    );
+    return switch (code) {
+      1 => context.sharedL10n.rel_admin_choice_yes,
+      2 => context.sharedL10n.rel_admin_choice_no,
+      3 => context.sharedL10n.rel_admin_choice_generic,
+      4 => context.sharedL10n.rel_admin_choice_log,
+      5 => context.sharedL10n.rel_admin_choice_email,
+      6 => context.sharedL10n.rel_admin_choice_github_comment,
+      7 => context.sharedL10n.rel_admin_choice_agent,
+      8 => context.sharedL10n.rel_admin_choice_direct,
+      // Provider names and signature identifiers are stable protocol names.
+      _ => value,
+    };
+  }
 
-  String _channelState(String value) => switch (value) {
-    'pending_restart' => context.sharedL10n.rel_admin_state_pending_restart,
-    'unknown' => context.sharedL10n.rel_admin_state_unknown,
-    'connected' => context.sharedL10n.rel_admin_state_connected,
-    'disconnected' => context.sharedL10n.rel_admin_state_disconnected,
-    'disabled' => context.sharedL10n.rel_admin_state_disabled,
-    'enabled' => context.sharedL10n.rel_admin_state_enabled,
-    'running' => context.sharedL10n.rel_admin_state_running,
-    'stopped' => context.sharedL10n.rel_admin_state_stopped,
-    'error' => context.sharedL10n.rel_admin_state_error,
-    'not_configured' => context.sharedL10n.rel_admin_state_not_configured,
-    'configured' => context.sharedL10n.rel_admin_configured,
-    'startup_failed' => context.sharedL10n.rel_admin_state_startup_failed,
-    'gateway_stopped' => context.sharedL10n.rel_admin_state_gateway_stopped,
-    'connecting' => context.sharedL10n.rel_admin_state_connecting,
-    'retrying' => context.sharedL10n.rel_admin_state_retrying,
-    'fatal' => context.sharedL10n.rel_admin_state_fatal,
+  String _channelState(String value) {
+    final code = _papInt(
+      () => rust_pap.papChannelStateCode(
+        pendingRestart: value == 'pending_restart',
+        unknown: value == 'unknown',
+        connected: value == 'connected',
+        disconnected: value == 'disconnected',
+        disabled: value == 'disabled',
+        enabled: value == 'enabled',
+        running: value == 'running',
+        stopped: value == 'stopped',
+        error: value == 'error',
+        notConfigured: value == 'not_configured',
+        configured: value == 'configured',
+        startupFailed: value == 'startup_failed',
+        gatewayStopped: value == 'gateway_stopped',
+        connecting: value == 'connecting',
+        retrying: value == 'retrying',
+        fatal: value == 'fatal',
+      ),
+      () => value == 'pending_restart'
+          ? 1
+          : value == 'unknown'
+          ? 2
+          : value == 'connected'
+          ? 3
+          : value == 'disconnected'
+          ? 4
+          : value == 'disabled'
+          ? 5
+          : value == 'enabled'
+          ? 6
+          : value == 'running'
+          ? 7
+          : value == 'stopped'
+          ? 8
+          : value == 'error'
+          ? 9
+          : value == 'not_configured'
+          ? 10
+          : value == 'configured'
+          ? 11
+          : value == 'startup_failed'
+          ? 12
+          : value == 'gateway_stopped'
+          ? 13
+          : value == 'connecting'
+          ? 14
+          : value == 'retrying'
+          ? 15
+          : value == 'fatal'
+          ? 16
+          : 0,
+    );
+    return switch (code) {
+      1 => context.sharedL10n.rel_admin_state_pending_restart,
+      2 => context.sharedL10n.rel_admin_state_unknown,
+      3 => context.sharedL10n.rel_admin_state_connected,
+      4 => context.sharedL10n.rel_admin_state_disconnected,
+      5 => context.sharedL10n.rel_admin_state_disabled,
+      6 => context.sharedL10n.rel_admin_state_enabled,
+      7 => context.sharedL10n.rel_admin_state_running,
+      8 => context.sharedL10n.rel_admin_state_stopped,
+      9 => context.sharedL10n.rel_admin_state_error,
+      10 => context.sharedL10n.rel_admin_state_not_configured,
+      11 => context.sharedL10n.rel_admin_configured,
+      12 => context.sharedL10n.rel_admin_state_startup_failed,
+      13 => context.sharedL10n.rel_admin_state_gateway_stopped,
+      14 => context.sharedL10n.rel_admin_state_connecting,
+      15 => context.sharedL10n.rel_admin_state_retrying,
+      16 => context.sharedL10n.rel_admin_state_fatal,
+      _ => value,
+    };
+  }
 
-    _ => value,
-  };
+  int _pairRowCode(ProfilePair p) => _papInt(
+    () => rust_pap.papPairRowCode(
+      pending: p.pending,
+      requestValid:
+          p.pending && RegExp(r'^[a-f0-9]{16}$').hasMatch(p.request ?? ''),
+    ),
+    () => p.pending && !RegExp(r'^[a-f0-9]{16}$').hasMatch(p.request ?? '')
+        ? 0
+        : p.pending
+        ? 1
+        : 2,
+  );
 
   @override
   Widget build(BuildContext context) {
     final l = context.sharedL10n;
     final form = editor;
+    final revealed = revealedSecret;
+    final secretCode = _papInt(
+      () => rust_pap.papSecretRowCode(
+        hasSecret: revealed != null,
+        show_: revealed != null && showSecret,
+      ),
+      () => revealed == null ? 0 : (showSecret ? 2 : 1),
+    );
+    final editorFieldCodes = [
+      for (final field in form?.fields ?? <_Field>[])
+        _papInt(
+          () => rust_pap.papEditorFieldCode(hasChoices: field.choices != null),
+          () => field.choices != null ? 1 : 0,
+        ),
+    ];
+    final renameCode = _papInt(
+      () => rust_pap.papRenameCode(isDefault: a.name == 'default'),
+      () => a.name == 'default' ? 1 : 0,
+    );
+    final telegramCode = _papInt(
+      () => rust_pap.papTelegramCode(hasSetup: setup != null),
+      () => setup != null ? 1 : 0,
+    );
+    final hooksCode = _papInt(
+      () => rust_pap.papHooksCode(
+        hasHooks: hooks != null,
+        enabled: hooks != null && hooks!.enabled,
+      ),
+      () => hooks == null ? 0 : (hooks!.enabled ? 2 : 1),
+    );
+    final pairCodes = {
+      for (final p in pairs ?? <ProfilePair>[]) p: _pairRowCode(p),
+    };
+    final backupCode = _papInt(
+      () => rust_pap.papBackupCode(
+        hasBackup: backup != null,
+        hasCompleted: completedBackup != null,
+      ),
+      () => completedBackup != null ? 2 : (backup != null ? 1 : 0),
+    );
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
         if (busy) const LinearProgressIndicator(),
         if (message.isNotEmpty) SelectableText(message),
-        if (revealedSecret != null) ...[
+        if (secretCode != 0 && revealed != null) ...[
           TextButton(
             onPressed: () => setState(() => showSecret = !showSecret),
             child: Text(
-              showSecret
+              secretCode == 2
                   ? l.rel_admin_hide_signing_secret
                   : l.rel_admin_reveal_signing_secret,
             ),
           ),
-          if (showSecret) SelectableText(revealedSecret!),
+          if (secretCode == 2) SelectableText(revealed),
         ],
         if (form != null) ...[
           Text(form.title, style: Theme.of(context).textTheme.titleLarge),
           Text(form.warning),
           for (var i = 0; i < form.fields.length; i++)
-            if (form.fields[i].choices case final options?)
+            if (form.fields[i].choices case final options?
+                when editorFieldCodes[i] == 1)
               DropdownButtonFormField<String>(
                 key: ValueKey((form, i)),
                 initialValue: values[i],
@@ -465,7 +655,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
             ),
           ),
           action(
-            a.name == 'default'
+            renameCode == 1
                 ? l.rel_admin_rename_display_label
                 : l.rel_admin_rename_profile,
             () async => edit(
@@ -491,7 +681,10 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
                 l.rel_admin_delete_profile_warning(scope),
                 [_Field(l.rel_admin_profile_id_to_delete)],
                 (v) async {
-                  if (v[0] != a.name) {
+                  if (!_papBool(
+                    () => rust_pap.papDeleteConfirmOk(matches: v[0] == a.name),
+                    () => v[0] == a.name,
+                  )) {
                     throw const WorkspaceException(WorkspaceFailure.mismatch);
                   }
                   final settled = await a.remove();
@@ -544,13 +737,15 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
             ),
           action(l.rel_admin_dm_pairing_requests, () async {
             pairs = await a.pairs();
-            if (pairs!.isEmpty) {
+            if (_papBool(
+              () => rust_pap.papPairsEmpty(count: pairs!.length),
+              () => pairs!.isEmpty,
+            )) {
               message = l.rel_admin_no_pending_or_approved_users;
             }
           }),
           for (final p in pairs ?? <ProfilePair>[])
-            if (p.pending &&
-                !RegExp(r'^[a-f0-9]{16}$').hasMatch(p.request ?? ''))
+            if (pairCodes[p] == 0)
               ListTile(
                 title: Text(p.user),
                 subtitle: Text(
@@ -559,14 +754,14 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
               )
             else
               action(
-                p.pending
+                pairCodes[p] == 1
                     ? l.rel_admin_approve_user(p.user)
                     : l.rel_admin_revoke_user(p.user),
                 () async => edit(
-                  p.pending
+                  pairCodes[p] == 1
                       ? l.rel_admin_approve_user(p.user)
                       : l.rel_admin_revoke_user(p.user),
-                  p.pending
+                  pairCodes[p] == 1
                       ? l.rel_admin_allow_pair(p.platform, scope)
                       : l.rel_admin_remove_pair(p.platform, scope),
                   [],
@@ -578,7 +773,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
                 ),
                 detail: p.platform,
               ),
-          if (setup == null)
+          if (telegramCode == 0)
             action(
               l.rel_admin_create_telegram_bot_by_qr,
               () async => edit(
@@ -597,7 +792,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
                 },
               ),
             ),
-          if (setup case final s?) ...[
+          if (setup case final s? when telegramCode == 1) ...[
             Center(
               child: Semantics(
                 label: l.rel_admin_telegram_bot_creation_qr_code,
@@ -644,8 +839,8 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
           action(l.rel_admin_inbound_webhooks, () async {
             hooks = await a.hooks();
           }),
-          if (hooks case final h?) ...[
-            if (!h.enabled)
+          if (hooks case final h? when hooksCode != 0) ...[
+            if (hooksCode == 1)
               action(
                 l.rel_admin_enable_webhook_service,
                 () async => edit(
@@ -690,13 +885,17 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
                                 },
                               ),
                             ),
-                      child: Text(
-                        del
-                            ? l.rel_admin_delete_route
-                            : route.enabled
-                            ? l.rel_admin_disable_route
-                            : l.rel_admin_enable_route,
-                      ),
+                      child: Text(switch (_papInt(
+                        () => rust_pap.papHookActionCode(
+                          delete: del,
+                          routeEnabled: !del && route.enabled,
+                        ),
+                        () => del ? 1 : (route.enabled ? 2 : 3),
+                      )) {
+                        1 => l.rel_admin_delete_route,
+                        2 => l.rel_admin_disable_route,
+                        _ => l.rel_admin_enable_route,
+                      }),
                     ),
                 ],
               ),
@@ -724,9 +923,14 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
               ),
             );
           }),
-          if (backup case final b?)
+          if (backup case final b? when backupCode >= 1)
             action(l.rel_admin_check_backup_progress, () async {
-              if (await a.backupDone(b)) {
+              final done = await a.backupDone(b);
+              if (_papInt(
+                    () => rust_pap.papBackupDoneCode(done: done),
+                    () => done ? 1 : 0,
+                  ) ==
+                  1) {
                 message = l.rel_admin_backup_verified(widget.label, b.archive);
                 completedBackup = b;
                 backup = null;
@@ -734,7 +938,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
                 message = l.rel_admin_backup_running(widget.label);
               }
             }),
-          if (completedBackup case final done?)
+          if (completedBackup case final done? when backupCode == 2)
             action(
               l.rel_admin_save_backup_to_this_device,
               () async {
@@ -752,9 +956,14 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
                   },
                   bytes: bytes,
                 );
-                message = path == null
-                    ? l.rel_admin_save_cancelled
-                    : l.rel_admin_backup_saved;
+                message =
+                    _papInt(
+                          () => rust_pap.papSaveResultCode(saved: path != null),
+                          () => path != null ? 1 : 0,
+                        ) ==
+                        1
+                    ? l.rel_admin_backup_saved
+                    : l.rel_admin_save_cancelled;
               },
               detail: l
                   .rel_admin_up_to_32_mib_larger_archives_remain_on_the_gateway,

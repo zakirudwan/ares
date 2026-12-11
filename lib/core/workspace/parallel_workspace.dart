@@ -128,23 +128,43 @@ class _WorkspaceState extends State<ParallelWorkspace> {
     final installed = ProfilePresentationStore(prefs).read(widget.connection);
     _key = workspaceLayoutKey(widget.connection, widget.nextGen, installed);
     final raw = prefs.get(_key), g = installed?.style.geometry;
-    _layout = raw is String
-        ? WorkspaceLayout.decode(raw)
-        : g == null
-        ? WorkspaceLayout()
-        : WorkspaceLayout.unbound(
-            paired: g.paired,
-            stacked: g.stacked,
-            percent: g.percent,
-          );
+    final source = _pwCode(
+      () => rust_pw.pwLayoutSourceCode(
+        rawIsString: raw is String,
+        geometryPresent: raw is! String && g != null,
+      ),
+      () => raw is String ? 0 : (g != null ? 1 : 2),
+    );
+    _layout = switch (source) {
+      0 => WorkspaceLayout.decode(raw as String),
+      1 => WorkspaceLayout.unbound(
+        paired: g!.paired,
+        stacked: g.stacked,
+        percent: g.percent,
+      ),
+      _ => WorkspaceLayout(),
+    };
   }
 
   void _presentationChanged() {
     final prefs = _prefs;
-    if (!_current || prefs == null) return;
-    final installed = ProfilePresentationStore(prefs).read(widget.connection);
-    if (workspaceLayoutKey(widget.connection, widget.nextGen, installed) ==
-        _key) {
+    final current = _current;
+    var keyEqual = true;
+    if (current && prefs != null) {
+      final installed = ProfilePresentationStore(prefs).read(widget.connection);
+      keyEqual =
+          workspaceLayoutKey(widget.connection, widget.nextGen, installed) ==
+          _key;
+    }
+    if (!_pwBool(
+          () => rust_pw.pwPresentationReload(
+            current: current,
+            prefsPresent: prefs != null,
+            keyEqual: keyEqual,
+          ),
+          () => current && prefs != null && !keyEqual,
+        ) ||
+        prefs == null) {
       return;
     }
     setState(() {
@@ -264,17 +284,33 @@ class _WorkspaceState extends State<ParallelWorkspace> {
   }
 
   String _title(PaneRef ref) {
-    if (isWorkspaceSlot(ref)) {
-      return ref == firstWorkspaceSlot
-          ? context.sharedL10n.release_core_parallel_workspace_first_pane
-          : context.sharedL10n.release_core_parallel_workspace_second_pane;
-    }
-    if (ref.page.isNotEmpty) {
-      return _registry.page(ref.page)?.localizedLabel(context.sharedL10n) ??
-          context.sharedL10n.release_core_parallel_workspace_unavailable_page;
-    }
-    final title = _roster[ref.sessionId]?.title;
-    return title == null || title.isEmpty ? ref.sessionId : title;
+    final isSlot = isWorkspaceSlot(ref);
+    final pageNonempty = !isSlot && ref.page.isNotEmpty;
+    final title = !isSlot && !pageNonempty
+        ? _roster[ref.sessionId]?.title
+        : null;
+    final code = _pwCode(
+      () => rust_pw.pwTitleCode(
+        isSlot: isSlot,
+        isFirst: isSlot && ref == firstWorkspaceSlot,
+        pageNonempty: pageNonempty,
+        titleNonempty: title != null && title.isNotEmpty,
+      ),
+      () => isSlot
+          ? (ref == firstWorkspaceSlot ? 0 : 1)
+          : pageNonempty
+          ? 2
+          : (title != null && title.isNotEmpty ? 3 : 4),
+    );
+    return switch (code) {
+      0 => context.sharedL10n.release_core_parallel_workspace_first_pane,
+      1 => context.sharedL10n.release_core_parallel_workspace_second_pane,
+      2 =>
+        _registry.page(ref.page)?.localizedLabel(context.sharedL10n) ??
+            context.sharedL10n.release_core_parallel_workspace_unavailable_page,
+      3 => title!,
+      _ => ref.sessionId,
+    };
   }
 
   void _open(PaneRef ref, {bool split = false}) => _edit(() {
@@ -337,19 +373,35 @@ class _WorkspaceState extends State<ParallelWorkspace> {
       widget.connection,
       row,
       widget.nextGen,
-      () =>
-          _current &&
-          (owner == null || identical(version, _versions[owner])) &&
-          (id.isEmpty || (row != null && identical(_roster[id], row))),
+      () => _pwBool(
+        () => rust_pw.pwTargetCurrent(
+          current: _current,
+          ownerPresent: owner != null,
+          versionIdentical:
+              owner != null && identical(version, _versions[owner]),
+          idEmpty: id.isEmpty,
+          rowPresent: row != null,
+          rowIdentical:
+              id.isNotEmpty && row != null && identical(_roster[id], row),
+        ),
+        () =>
+            _current &&
+            (owner == null || identical(version, _versions[owner])) &&
+            (id.isEmpty || (row != null && identical(_roster[id], row))),
+      ),
       row == null ? null : _link(id),
     );
   }
 
   Future<void> _run(WorkspaceContribution item, WorkspaceTarget target) async {
-    if (!_current) return;
-    final reason = item.reason(target);
-    if (reason != null) {
-      _message(reason);
+    final current = _current;
+    final reason = current ? item.reason(target) : null;
+    if (!_pwBool(
+      () =>
+          rust_pw.pwRunAllowed(current: current, reasonPresent: reason != null),
+      () => current && reason == null,
+    )) {
+      if (reason != null) _message(reason);
       return;
     }
     switch (item) {
@@ -503,132 +555,171 @@ class _WorkspaceState extends State<ParallelWorkspace> {
       tooltip:
           context.sharedL10n.release_core_parallel_workspace_workspace_options,
       onSelected: _command,
-      itemBuilder: (_) => [
-        item(
-          _Command.split,
-          context.sharedL10n.release_core_parallel_workspace_dock_another_pane,
-          p != null,
-        ),
-        item(
-          _Command.swap,
-          context.sharedL10n.release_core_parallel_workspace_swap_panes,
-          pair,
-        ),
-        item(
-          _Command.undock,
-          context.sharedL10n.release_core_parallel_workspace_undock_second_pane,
-          pair,
-        ),
-        item(
-          _Command.stack,
-          _layout.stacked
-              ? context
-                    .sharedL10n
-                    .release_core_parallel_workspace_arrange_side_by_side
-              : context
-                    .sharedL10n
-                    .release_core_parallel_workspace_arrange_top_to_bottom,
-          pair,
-        ),
-        item(
-          _Command.ratio,
-          context.sharedL10n.release_core_parallel_workspace_change_split_size(
-            (_layout.percent).toString(),
+      itemBuilder: (_) {
+        final mask = _pwCode(
+          () => rust_pw.pwMenuMask(
+            primaryPresent: p != null,
+            pair: pair,
+            popoutPageEmpty: p != null && p.page.isEmpty,
+            popoutInRoster: p != null && _roster.containsKey(p.sessionId),
+            index: p == null ? -1 : tabs.indexOf(p),
+            tabCount: tabs.length,
+            closedNonempty: _layout.closed.isNotEmpty,
+            savedNonempty: _layout.saved.isNotEmpty,
+            prefsPresent: _prefs != null,
+            loading: _loading,
+            supportsPopout: supportsWorkspacePopout,
           ),
-          pair,
-        ),
-        item(
-          _Command.focus,
-          context
-              .sharedL10n
-              .release_core_parallel_workspace_focus_pane_full_screen,
-          p != null,
-        ),
-        if (supportsWorkspacePopout)
+          () => -1,
+        );
+        bool enabled(int bit, bool Function() fallback) =>
+            mask == -1 ? fallback() : mask & (1 << bit) != 0;
+        return [
           item(
-            _Command.popout,
+            _Command.split,
             context
                 .sharedL10n
-                .release_core_parallel_workspace_open_chat_in_new_window,
-            p != null && p.page.isEmpty && _roster.containsKey(p.sessionId),
+                .release_core_parallel_workspace_dock_another_pane,
+            enabled(0, () => p != null),
           ),
-        item(
-          _Command.hide,
-          context
-              .sharedL10n
-              .release_core_parallel_workspace_hide_pane_keep_running,
-          p != null,
-        ),
-        item(
-          _Command.previous,
-          context.sharedL10n.release_core_parallel_workspace_previous_tab,
-          tabs.length > 1,
-        ),
-        item(
-          _Command.next,
-          context.sharedL10n.release_core_parallel_workspace_next_tab,
-          tabs.length > 1,
-        ),
-        item(
-          _Command.moveLeft,
-          context.sharedL10n.release_core_parallel_workspace_move_tab_left,
-          p != null && tabs.indexOf(p) > 0,
-        ),
-        item(
-          _Command.moveRight,
-          context.sharedL10n.release_core_parallel_workspace_move_tab_right,
-          p != null && tabs.indexOf(p) < tabs.length - 1,
-        ),
-        item(
-          _Command.reload,
-          context.sharedL10n.release_core_parallel_workspace_reload_current_tab,
-          p != null,
-        ),
-        item(
-          _Command.close,
-          context.sharedL10n.release_core_parallel_workspace_close_tab,
-          p != null,
-        ),
-        item(
-          _Command.others,
-          context.sharedL10n.release_core_parallel_workspace_close_other_tabs,
-          p != null && tabs.length > 1,
-        ),
-        item(
-          _Command.right,
-          context
-              .sharedL10n
-              .release_core_parallel_workspace_close_tabs_to_the_right,
-          p != null && tabs.indexOf(p) < tabs.length - 1,
-        ),
-        item(
-          _Command.all,
-          context.sharedL10n.release_core_parallel_workspace_close_all_tabs,
-          tabs.isNotEmpty,
-        ),
-        item(
-          _Command.reopen,
-          context.sharedL10n.release_core_parallel_workspace_reopen_closed_tab,
-          _layout.closed.isNotEmpty,
-        ),
-        item(
-          _Command.save,
-          context.sharedL10n.release_core_parallel_workspace_save_named_layout,
-          _prefs != null,
-        ),
-        item(
-          _Command.restore,
-          context
-              .sharedL10n
-              .release_core_parallel_workspace_restore_named_layout,
-          _layout.saved.isNotEmpty,
-        ),
-        item(
-          _Command.refresh,
-          context.sharedL10n.release_core_parallel_workspace_refresh_chat_list,
-          !_loading,
-        ),
-      ],
+          item(
+            _Command.swap,
+            context.sharedL10n.release_core_parallel_workspace_swap_panes,
+            enabled(1, () => pair),
+          ),
+          item(
+            _Command.undock,
+            context
+                .sharedL10n
+                .release_core_parallel_workspace_undock_second_pane,
+            enabled(2, () => pair),
+          ),
+          item(
+            _Command.stack,
+            _layout.stacked
+                ? context
+                      .sharedL10n
+                      .release_core_parallel_workspace_arrange_side_by_side
+                : context
+                      .sharedL10n
+                      .release_core_parallel_workspace_arrange_top_to_bottom,
+            enabled(3, () => pair),
+          ),
+          item(
+            _Command.ratio,
+            context.sharedL10n
+                .release_core_parallel_workspace_change_split_size(
+                  (_layout.percent).toString(),
+                ),
+            enabled(4, () => pair),
+          ),
+          item(
+            _Command.focus,
+            context
+                .sharedL10n
+                .release_core_parallel_workspace_focus_pane_full_screen,
+            enabled(5, () => p != null),
+          ),
+          if (supportsWorkspacePopout)
+            item(
+              _Command.popout,
+              context
+                  .sharedL10n
+                  .release_core_parallel_workspace_open_chat_in_new_window,
+              enabled(
+                6,
+                () =>
+                    p != null &&
+                    p.page.isEmpty &&
+                    _roster.containsKey(p.sessionId),
+              ),
+            ),
+          item(
+            _Command.hide,
+            context
+                .sharedL10n
+                .release_core_parallel_workspace_hide_pane_keep_running,
+            enabled(7, () => p != null),
+          ),
+          item(
+            _Command.previous,
+            context.sharedL10n.release_core_parallel_workspace_previous_tab,
+            enabled(8, () => tabs.length > 1),
+          ),
+          item(
+            _Command.next,
+            context.sharedL10n.release_core_parallel_workspace_next_tab,
+            enabled(9, () => tabs.length > 1),
+          ),
+          item(
+            _Command.moveLeft,
+            context.sharedL10n.release_core_parallel_workspace_move_tab_left,
+            enabled(10, () => p != null && tabs.indexOf(p) > 0),
+          ),
+          item(
+            _Command.moveRight,
+            context.sharedL10n.release_core_parallel_workspace_move_tab_right,
+            enabled(11, () => p != null && tabs.indexOf(p) < tabs.length - 1),
+          ),
+          item(
+            _Command.reload,
+            context
+                .sharedL10n
+                .release_core_parallel_workspace_reload_current_tab,
+            enabled(12, () => p != null),
+          ),
+          item(
+            _Command.close,
+            context.sharedL10n.release_core_parallel_workspace_close_tab,
+            enabled(13, () => p != null),
+          ),
+          item(
+            _Command.others,
+            context.sharedL10n.release_core_parallel_workspace_close_other_tabs,
+            enabled(14, () => p != null && tabs.length > 1),
+          ),
+          item(
+            _Command.right,
+            context
+                .sharedL10n
+                .release_core_parallel_workspace_close_tabs_to_the_right,
+            enabled(15, () => p != null && tabs.indexOf(p) < tabs.length - 1),
+          ),
+          item(
+            _Command.all,
+            context.sharedL10n.release_core_parallel_workspace_close_all_tabs,
+            enabled(16, () => tabs.isNotEmpty),
+          ),
+          item(
+            _Command.reopen,
+            context
+                .sharedL10n
+                .release_core_parallel_workspace_reopen_closed_tab,
+            enabled(17, () => _layout.closed.isNotEmpty),
+          ),
+          item(
+            _Command.save,
+            context
+                .sharedL10n
+                .release_core_parallel_workspace_save_named_layout,
+            enabled(18, () => _prefs != null),
+          ),
+          item(
+            _Command.restore,
+            context
+                .sharedL10n
+                .release_core_parallel_workspace_restore_named_layout,
+            enabled(19, () => _layout.saved.isNotEmpty),
+          ),
+          item(
+            _Command.refresh,
+            context
+                .sharedL10n
+                .release_core_parallel_workspace_refresh_chat_list,
+            enabled(20, () => !_loading),
+          ),
+        ];
+      },
     );
   }
 
@@ -672,18 +763,58 @@ class _WorkspaceState extends State<ParallelWorkspace> {
           (value: r.id, label: r.title, detail: r.id),
       ],
     );
-    if (!_current ||
-        selected == null ||
-        !identical(rows[selected], _roster[selected]) ||
-        !identical(_versions[slot], version)) {
+    final current = _current;
+    final rowIdentical =
+        current &&
+        selected != null &&
+        identical(rows[selected], _roster[selected]);
+    if (!_pwBool(
+          () => rust_pw.pwChooseSlotAccept(
+            current: current,
+            selectedPresent: selected != null,
+            rowIdentical: rowIdentical,
+            versionIdentical:
+                rowIdentical && identical(_versions[slot], version),
+          ),
+          () =>
+              current &&
+              selected != null &&
+              identical(rows[selected], _roster[selected]) &&
+              identical(_versions[slot], version),
+        ) ||
+        selected == null) {
       return;
     }
     _edit(() => _layout.fillSlot(slot, selected));
   }
 
   Widget _content(BuildContext context, PaneRef ref) {
-    if (isWorkspaceSlot(ref)) {
-      return Center(
+    final isSlot = isWorkspaceSlot(ref);
+    final row = isSlot ? null : _roster[ref.sessionId];
+    final isChat = !isSlot && ref.page.isEmpty && row != null;
+    final page = isSlot || isChat ? null : _registry.page(ref.page);
+    WorkspaceTarget? target;
+    String? reason;
+    if (page != null) {
+      target = _target(ref.sessionId, owner: ref);
+      reason = page.reason(target);
+    }
+    final code = _pwCode(
+      () => rust_pw.pwContentCode(
+        isSlot: isSlot,
+        pageEmpty: !isSlot && ref.page.isEmpty,
+        rowPresent: row != null,
+        pagePresent: page != null,
+        reasonNull: reason == null,
+      ),
+      () => isSlot
+          ? 0
+          : isChat
+          ? 1
+          : (page != null && reason == null ? 2 : 3),
+    );
+    return switch (code) {
+      0 => Center(
         child: TextButton.icon(
           onPressed: () => _chooseForSlot(ref),
           icon: const Icon(Icons.add_comment_outlined),
@@ -693,30 +824,20 @@ class _WorkspaceState extends State<ParallelWorkspace> {
             ),
           ),
         ),
-      );
-    }
-    final row = _roster[ref.sessionId];
-    if (ref.page.isEmpty && row != null) {
-      return TerminalChatSlot(
-        link: _link(row.id),
-        child: widget.buildChat(context, row, () => _close(ref)),
-      );
-    }
-    final page = _registry.page(ref.page);
-    if (page != null) {
-      final target = _target(ref.sessionId, owner: ref);
-      final reason = page.reason(target);
-      if (reason == null) {
-        return Builder(builder: (ctx) => page.build(ctx, target));
-      }
-    }
-    return Center(
-      child: Text(
-        ref.page.isEmpty
-            ? context.sharedL10n.release_core_workspace_chat_unavailable
-            : context.sharedL10n.release_core_workspace_page_unavailable,
       ),
-    );
+      1 => TerminalChatSlot(
+        link: _link(row!.id),
+        child: widget.buildChat(context, row, () => _close(ref)),
+      ),
+      2 => Builder(builder: (ctx) => page!.build(ctx, target!)),
+      _ => Center(
+        child: Text(
+          ref.page.isEmpty
+              ? context.sharedL10n.release_core_workspace_chat_unavailable
+              : context.sharedL10n.release_core_workspace_page_unavailable,
+        ),
+      ),
+    };
   }
 
   Widget _panes(BoxConstraints box, {required bool typing}) {
@@ -756,6 +877,30 @@ class _WorkspaceState extends State<ParallelWorkspace> {
         : p;
     final first =
         (vertical ? box.maxHeight : box.maxWidth) * _layout.percent / 100;
+    final paneMasks = {
+      for (final ref in _layout.tabs)
+        ref: _pwCode(
+          () => rust_pw.pwPaneMask(
+            both: both,
+            lastTouchedSecondary: _lastTouched == s,
+            isSecondary: ref == s,
+            isShown: ref == shown,
+          ),
+          () => -1,
+        ),
+    };
+    bool offstageOf(PaneRef ref) {
+      final mask = paneMasks[ref]!;
+      return mask == -1 ? ref != shown && !(both && ref == s) : mask & 1 != 0;
+    }
+
+    bool handleBackOf(PaneRef ref) {
+      final mask = paneMasks[ref]!;
+      return mask == -1
+          ? ref == (both && _lastTouched == s ? s : shown)
+          : mask & 2 != 0;
+    }
+
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -779,11 +924,11 @@ class _WorkspaceState extends State<ParallelWorkspace> {
             top: both && vertical && ref == s ? first + 1 : 0,
             bottom: both && vertical && ref == p ? box.maxHeight - first : 0,
             child: Offstage(
-              offstage: ref != shown && !(both && ref == s),
+              offstage: offstageOf(ref),
               child: ExcludeFocus(
-                excluding: ref != shown && !(both && ref == s),
+                excluding: offstageOf(ref),
                 child: TickerMode(
-                  enabled: ref == shown || (both && ref == s),
+                  enabled: !offstageOf(ref),
                   child: LayoutBuilder(
                     builder: (ctx, local) => MediaQuery(
                       data: MediaQuery.of(ctx).copyWith(size: local.biggest),
@@ -795,8 +940,7 @@ class _WorkspaceState extends State<ParallelWorkspace> {
                         },
                         child: WorkspacePane(
                           key: ObjectKey(_version(ref)),
-                          handleBack:
-                              ref == (both && _lastTouched == s ? s : shown),
+                          handleBack: handleBackOf(ref),
                           child: Builder(builder: (ctx) => _content(ctx, ref)),
                         ),
                       ),
@@ -841,12 +985,26 @@ class _WorkspaceState extends State<ParallelWorkspace> {
     required bool foldBar,
   }) {
     final p = _primary;
+    final s = _layout.secondary;
+    final scaffoldMask = _pwCode(
+      () => rust_pw.pwScaffoldMask(
+        focus: _focus,
+        primaryPresent: p != null,
+        foldStrip: foldStrip,
+        tabsNonempty: _layout.tabs.isNotEmpty,
+        hasSecondary: s != null,
+        failed: _failed,
+      ),
+      () => -1,
+    );
+    bool show(int bit, bool Function() fallback) =>
+        scaffoldMask == -1 ? fallback() : scaffoldMask & (1 << bit) != 0;
     return Scaffold(
       appBar: foldBar
           ? null
           : AppBar(
               title: Text(
-                _focus && p != null
+                p != null && show(0, () => _focus)
                     ? _title(p)
                     : context
                           .sharedL10n
@@ -883,7 +1041,7 @@ class _WorkspaceState extends State<ParallelWorkspace> {
         child: Column(
           children: [
             if (_loading) const LinearProgressIndicator(),
-            if (_failed && !foldStrip)
+            if (show(3, () => _failed && !foldStrip))
               TextButton.icon(
                 onPressed: _refresh,
                 icon: const Icon(Icons.refresh),
@@ -893,7 +1051,7 @@ class _WorkspaceState extends State<ParallelWorkspace> {
                       .release_core_parallel_workspace_could_not_load_chats_retry,
                 ),
               ),
-            if (!_focus && !foldStrip && _layout.tabs.isNotEmpty)
+            if (show(1, () => !_focus && !foldStrip && _layout.tabs.isNotEmpty))
               SizedBox(
                 height: 48,
                 child: ListView(
@@ -925,7 +1083,7 @@ class _WorkspaceState extends State<ParallelWorkspace> {
                   ],
                 ),
               ),
-            if (_layout.secondary case final s? when !_focus && !foldStrip)
+            if (s != null && show(2, () => !_focus && !foldStrip))
               Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: TextButton.icon(

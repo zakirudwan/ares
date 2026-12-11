@@ -146,7 +146,14 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       () => providerChanged || (clientChanged && !embeddedEndpointRotation),
     )) {
       _retire();
-      if (oldWidget.dashboardClient == null) _client.close();
+      if (_pobBool(
+        () => rust_pob.pobCloseOwned(
+          hasExternalClient: oldWidget.dashboardClient != null,
+        ),
+        () => oldWidget.dashboardClient == null,
+      )) {
+        _client.close();
+      }
       _connection = widget.connection;
       _client = _makeClient(_connection);
       _code.clear();
@@ -177,9 +184,17 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     if (closeOld) oldClient.close();
     _polling = false;
     _submitting = false;
-    if (_approved) {
+    final session = _session;
+    final rotateCode = _pobCode(
+      () => rust_pob.pobRotateCode(
+        approved: _approved,
+        hasSession: session != null,
+      ),
+      () => _approved ? 0 : (session != null ? 1 : 2),
+    );
+    if (rotateCode == 0) {
       unawaited(_readback(_generation));
-    } else if (_session case final session?) {
+    } else if (rotateCode == 1 && session != null) {
       _consumeReturn();
       unawaited(_poll(_generation, session));
     } else {
@@ -288,10 +303,17 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
   }
 
   Future<void> _poll(int generation, OAuthBrowserSession session) async {
-    if (!_current(generation) ||
-        !identical(_session, session) ||
-        _polling ||
-        _submitting) {
+    final current = _current(generation);
+    final sameSession = current && identical(_session, session);
+    if (!_pobBool(
+      () => rust_pob.pobPollEntry(
+        current: current,
+        sameSession: sameSession,
+        polling: sameSession && _polling,
+        submitting: sameSession && !_polling && _submitting,
+      ),
+      () => current && sameSession && !_polling && !_submitting,
+    )) {
       return;
     }
     _polling = true;
@@ -320,11 +342,24 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       // A Custom Tab return can drop this status read while the host finishes
       // the callback and rotates its loopback endpoint. Keep the same session
       // for the next poll. Denial, expiry, and explicit host errors still end it.
-      if (_current(generation) && identical(_session, session)) {
+      final current = _current(generation);
+      if (_pobBool(
+        () => rust_pob.pobRetainSession(
+          current: current,
+          sameSession: current && identical(_session, session),
+        ),
+        () => current && identical(_session, session),
+      )) {
         retainSession = true;
       }
     } finally {
-      if (generation == _generation) _polling = false;
+      if (_pobBool(
+        () =>
+            rust_pob.pobClearFlag(generation: generation, current: _generation),
+        () => generation == _generation,
+      )) {
+        _polling = false;
+      }
     }
     if (retainSession) _schedulePoll(generation);
   }
@@ -355,9 +390,16 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
           .map((row) => OAuthProvider.fromJson(Map<String, dynamic>.from(row)))
           .where((provider) => provider.id == widget.provider.id)
           .toList();
-      if (matches.length != 1 ||
-          !matches.single.statusKnown ||
-          !matches.single.loggedIn) {
+      final single = matches.length == 1;
+      final statusKnown = single && matches.single.statusKnown;
+      if (!_pobBool(
+        () => rust_pob.pobCatalogConfirmed(
+          matchCount: matches.length,
+          statusKnown: statusKnown,
+          loggedIn: statusKnown && matches.single.loggedIn,
+        ),
+        () => single && statusKnown && matches.single.loggedIn,
+      )) {
         throw const FormatException('Account status unconfirmed');
       }
       if (!_current(generation)) return;
@@ -398,7 +440,16 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         _message = notice;
       });
     }
-    if (cancel && session != null) await _cancelHost(session.id);
+    if (_pobBool(
+          () => rust_pob.pobCancelHost(
+            cancel: cancel,
+            hasSession: session != null,
+          ),
+          () => cancel && session != null,
+        ) &&
+        session != null) {
+      await _cancelHost(session.id);
+    }
     // Keep the local generation fence monotonic even if cancellation is slow.
     assert(generation == _generation);
   }
@@ -435,16 +486,35 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         cleaned,
       );
       if (!_current(generation) || !identical(_session, session)) return;
-      switch (result['status']) {
-        case 'approved' when result['ok'] == true:
+      final statusCode = switch (result['status']) {
+        'approved' => 0,
+        'denied' => 1,
+        'expired' => 2,
+        'cancelled' => 3,
+        'pending' => 4,
+        _ => 6,
+      };
+      final submitCode = _pobCode(
+        () => rust_pob.pobSubmitCode(
+          statusCode: statusCode,
+          ok: statusCode == 0 && result['ok'] == true,
+        ),
+        () => statusCode == 0 && result['ok'] == true
+            ? 0
+            : statusCode >= 1 && statusCode <= 4
+            ? statusCode
+            : 5,
+      );
+      switch (submitCode) {
+        case 0:
           await _approval(generation);
-        case 'denied':
+        case 1:
           await _finish(_BrowserNotice.denied, cancel: true);
-        case 'expired':
+        case 2:
           await _finish(_BrowserNotice.expired, cancel: true);
-        case 'cancelled':
+        case 3:
           await _finish(_BrowserNotice.cancelled);
-        case 'pending':
+        case 4:
           _schedulePoll(generation);
         default:
           await _finish(_BrowserNotice.hostFailed, cancel: true);
@@ -496,7 +566,13 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
               ));
       if (!opened) throw StateError('Browser unavailable');
     } catch (_) {
-      if (mounted && identical(_session, session)) {
+      if (_pobBool(
+        () => rust_pob.pobBrowserFailedNotice(
+          mounted: mounted,
+          sameSession: mounted && identical(_session, session),
+        ),
+        () => mounted && identical(_session, session),
+      )) {
         setState(() => _message = _BrowserNotice.browserFailed);
       }
     }
@@ -527,9 +603,22 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
                   captured,
                 ));
         if (!mounted || !identical(_connection, captured)) return;
-        if (current != null &&
-            (current.port != captured.port ||
-                current.deploymentToken != captured.deploymentToken)) {
+        final portChanged = current != null && current.port != captured.port;
+        if (_pobBool(
+              () => rust_pob.pobResumeRotate(
+                hasCurrent: current != null,
+                portChanged: portChanged,
+                tokenChanged:
+                    current != null &&
+                    !portChanged &&
+                    current.deploymentToken != captured.deploymentToken,
+              ),
+              () =>
+                  current != null &&
+                  (portChanged ||
+                      current.deploymentToken != captured.deploymentToken),
+            ) &&
+            current != null) {
           _connection = current;
           _rotateEmbeddedClient(closeOld: widget.dashboardClient == null);
           return;
@@ -593,7 +682,12 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         if (_busy) const LinearProgressIndicator(),
         if (_message case final message?) ...[
           Text(_notice(message), key: const ValueKey('browser-oauth-message')),
-          if (message != _BrowserNotice.connected)
+          if (_pobBool(
+            () => rust_pob.pobRetryVisible(
+              isConnectedNotice: message == _BrowserNotice.connected,
+            ),
+            () => message != _BrowserNotice.connected,
+          ))
             TextButton(
               onPressed: _busy ? null : _retry,
               child: Text(context.l10n.provider_oauth_retry),

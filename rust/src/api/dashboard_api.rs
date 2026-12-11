@@ -99,6 +99,39 @@ pub fn da_session_missing(status: i64, marker: bool) -> bool {
     status == 404 && marker
 }
 
+
+/// Session-missing plan over Dart-computed equality flags: 1 missing,
+/// 0 not missing, -1 decline on impossible flag combinations so the
+/// caller falls back to the original expression. A body id that is
+/// present and different wins first; then a map reason checks its own
+/// id before its code; a non-map reason uses the string-code flag.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn da_session_missing_plan(body_id_present: bool, body_id_eq: bool, reason_is_map: bool, reason_id_present: bool, reason_id_eq: bool, reason_code_eq: bool, reason_string_code_eq: bool) -> i64 {
+    if (reason_is_map && reason_string_code_eq)
+        || (body_id_eq && !body_id_present)
+        || (reason_id_eq && !reason_id_present)
+        || (reason_code_eq && !reason_is_map)
+    {
+        return -1;
+    }
+    if body_id_present && !body_id_eq {
+        0
+    } else if reason_is_map {
+        if reason_id_present && !reason_id_eq {
+            0
+        } else if reason_code_eq {
+            1
+        } else {
+            0
+        }
+    } else if reason_string_code_eq {
+        1
+    } else {
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,5 +146,37 @@ mod tests {
         assert!(da_lost_race(409, true));
         assert_eq!(da_patch_attempts(true), 1);
         assert_eq!(da_limit_clamp(999), 500);
+    }
+
+    #[test]
+    fn session_missing_plan_brute_force() {
+        for flags in 0..128u32 {
+            let body_present = flags & 1 != 0;
+            let body_eq = flags & 2 != 0;
+            let is_map = flags & 4 != 0;
+            let reason_present = flags & 8 != 0;
+            let reason_eq = flags & 16 != 0;
+            let code_eq = flags & 32 != 0;
+            let string_eq = flags & 64 != 0;
+            let got = da_session_missing_plan(body_present, body_eq, is_map, reason_present, reason_eq, code_eq, string_eq);
+            let decline = (is_map && string_eq)
+                || (body_eq && !body_present)
+                || (reason_eq && !reason_present)
+                || (code_eq && !is_map);
+            if decline {
+                assert_eq!(got, -1, "flags={flags}");
+                continue;
+            }
+            let want = if body_present && !body_eq {
+                0
+            } else if is_map {
+                if reason_present && !reason_eq { 0 } else if code_eq { 1 } else { 0 }
+            } else if string_eq {
+                1
+            } else {
+                0
+            };
+            assert_eq!(got, want, "flags={flags}");
+        }
     }
 }

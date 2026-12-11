@@ -102,3 +102,26 @@ bool daSessionMissing({required PlatformInt64 status, required bool marker}) =>
       status: status,
       marker: marker,
     );
+
+/// Session-missing plan over Dart-computed equality flags: 1 missing,
+/// 0 not missing, -1 decline on impossible flag combinations so the
+/// caller falls back to the original expression. A body id that is
+/// present and different wins first; then a map reason checks its own
+/// id before its code; a non-map reason uses the string-code flag.
+PlatformInt64 daSessionMissingPlan({
+  required bool bodyIdPresent,
+  required bool bodyIdEq,
+  required bool reasonIsMap,
+  required bool reasonIdPresent,
+  required bool reasonIdEq,
+  required bool reasonCodeEq,
+  required bool reasonStringCodeEq,
+}) => RustLib.instance.api.crateApiDashboardApiDaSessionMissingPlan(
+  bodyIdPresent: bodyIdPresent,
+  bodyIdEq: bodyIdEq,
+  reasonIsMap: reasonIsMap,
+  reasonIdPresent: reasonIdPresent,
+  reasonIdEq: reasonIdEq,
+  reasonCodeEq: reasonCodeEq,
+  reasonStringCodeEq: reasonStringCodeEq,
+);
