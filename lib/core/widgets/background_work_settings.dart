@@ -1,7 +1,30 @@
 import 'package:flutter/material.dart';
 
+import '../../src/rust/api/background_work_settings.dart' as rust_bws;
+import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../services/background_work_prefs.dart';
+
+bool _rustBwsInitStarted = false;
+
+void _noteRustBwsFailure() {
+  if (!_rustBwsInitStarted) {
+    _rustBwsInitStarted = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
+/// Rust decision code, or the identical Dart fallback when the native
+/// library is unavailable or Rust declines with a negative code.
+int _bwsCode(int Function() call, int Function() fallback) {
+  try {
+    final code = call();
+    return code < 0 ? fallback() : code;
+  } catch (_) {
+    _noteRustBwsFailure();
+    return fallback();
+  }
+}
 
 /// Device-local controls, intentionally independent of dashboard/model reads.
 class BackgroundWorkSettings extends StatefulWidget {
@@ -22,9 +45,29 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
     try {
       await BackgroundWorkPrefsStore.setEnabled(enabled);
     } catch (_) {
-      if (mounted) _showError(context.l10n.background_work_save_failed);
+      // Only the mounted flag crosses to Rust; l10n text stays Dart and
+      // is evaluated only in the show-error branch, as before.
+      final showError = switch (_bwsCode(
+        () => rust_bws.bwsSaveErrorCode(mounted: mounted).toInt(),
+        () => mounted ? 1 : 0,
+      )) {
+        1 => true,
+        0 => false,
+        _ => mounted,
+      };
+      if (showError && mounted) {
+        _showError(context.l10n.background_work_save_failed);
+      }
     } finally {
-      if (mounted) setState(() => _saving = false);
+      final reset = switch (_bwsCode(
+        () => rust_bws.bwsSaveResetCode(mounted: mounted).toInt(),
+        () => mounted ? 1 : 0,
+      )) {
+        1 => true,
+        0 => false,
+        _ => mounted,
+      };
+      if (reset) setState(() => _saving = false);
     }
   }
 
@@ -38,9 +81,26 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
     } catch (_) {
       // Optional platform integration must not turn a tap into a crash.
     }
-    if (!mounted) return;
-    setState(() => _opening = false);
-    if (!opened) _showError(context.l10n.battery_settings_unavailable);
+    // mounted/opened flags only; the platform effect and l10n stay Dart.
+    // Unknown codes decline to the original Dart decision verbatim.
+    switch (_bwsCode(
+      () => rust_bws
+          .bwsOpenCompleteCode(mounted: mounted, opened: opened)
+          .toInt(),
+      () => !mounted ? 0 : (opened ? 1 : 2),
+    )) {
+      case 0:
+        return;
+      case 1:
+        setState(() => _opening = false);
+      case 2:
+        setState(() => _opening = false);
+        if (mounted) _showError(context.l10n.battery_settings_unavailable);
+      default:
+        if (!mounted) return;
+        setState(() => _opening = false);
+        if (!opened) _showError(context.l10n.battery_settings_unavailable);
+    }
   }
 
   void _showError(String message) {
@@ -61,7 +121,14 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
             title: Text(context.l10n.keep_chats_active_in_background),
             subtitle: Text(context.l10n.background_work_description),
             value: enabled,
-            onChanged: _saving ? null : _setEnabled,
+            onChanged: switch (_bwsCode(
+              () => rust_bws.bwsSwitchCode(saving: _saving).toInt(),
+              () => _saving ? 0 : 1,
+            )) {
+              1 => _setEnabled,
+              0 => null,
+              _ => _saving ? null : _setEnabled,
+            },
           ),
         ),
         Padding(
@@ -81,7 +148,14 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
           title: Text(context.l10n.battery_optimisation_settings),
           subtitle: Text(context.l10n.battery_optimisation_description),
           trailing: const Icon(Icons.open_in_new),
-          onTap: _opening ? null : _openBatterySettings,
+          onTap: switch (_bwsCode(
+            () => rust_bws.bwsBatteryTapCode(opening: _opening).toInt(),
+            () => _opening ? 0 : 1,
+          )) {
+            1 => _openBatterySettings,
+            0 => null,
+            _ => _opening ? null : _openBatterySettings,
+          },
         ),
       ],
     ),
