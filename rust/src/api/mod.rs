@@ -39,6 +39,7 @@ pub mod catalog_power;
 pub mod cert_model;
 pub mod cert_terminal;
 pub mod changed_files;
+pub mod chat_context_header;
 pub mod chat_controller;
 pub mod chat_kanban;
 pub mod chat_pins;

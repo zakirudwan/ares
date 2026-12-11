@@ -5,6 +5,26 @@ import '../theme/hermes_theme.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 
+import '../../src/rust/api/chat_context_header.dart' as rust_cch;
+import '../../src/rust/frb_generated.dart' show RustLib;
+
+int _cchInt(int Function() c, int Function() f) {
+  try {
+    return c();
+  } catch (_) {
+    _noteCch();
+    return f();
+  }
+}
+
+bool _cchInit = false;
+void _noteCch() {
+  if (!_cchInit) {
+    _cchInit = true;
+    RustLib.init().catchError((_) {});
+  }
+}
+
 /// Transport state shown in the sticky chat context header.
 enum ChatConnectionStatus {
   connecting('connecting'),
@@ -48,7 +68,10 @@ class ChatContextHeader extends StatelessWidget {
     return Material(
       color: tokens.raised,
       child: SizedBox(
-        height: 48,
+        height: _cchInt(
+          () => rust_cch.cchHeaderHeightCode(),
+          () => 48,
+        ).toDouble(),
         width: double.infinity,
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -60,9 +83,17 @@ class ChatContextHeader extends StatelessWidget {
             children: [
               _ContextChip(
                 icon: Icons.folder_outlined,
-                label: project == null || project.isEmpty
+                label:
+                    _cchInt(
+                          () => rust_cch.cchProjectLabelCode(
+                            projectMissingOrEmpty:
+                                project == null || project.isEmpty,
+                          ),
+                          () => project == null || project.isEmpty ? 1 : 0,
+                        ) ==
+                        1
                     ? context.l10n.unassigned
-                    : project,
+                    : project!,
               ),
               const SizedBox(width: HermesSpacing.sm),
               _ContextChip(icon: Icons.smart_toy_outlined, label: model),
@@ -84,7 +115,17 @@ class ChatContextHeader extends StatelessWidget {
                     iconColor: _connectionColor(context),
                     label: connectionLabel,
                     trailingLabel:
-                        connectionStatus == ChatConnectionStatus.connected
+                        _cchInt(
+                              () => rust_cch.cchTrailingLabelCode(
+                                statusIndex: connectionStatus.index,
+                              ),
+                              () =>
+                                  connectionStatus ==
+                                      ChatConnectionStatus.connected
+                                  ? 0
+                                  : 1,
+                            ) ==
+                            0
                         ? null
                         : '· ${connectionStatus.label}',
                   ),
@@ -98,41 +139,76 @@ class ChatContextHeader extends StatelessWidget {
   }
 
   IconData _connectionIcon() {
-    return switch (connectionStatus) {
-      ChatConnectionStatus.connected => Icons.circle,
-      ChatConnectionStatus.connecting ||
-      ChatConnectionStatus.reconnecting => Icons.sync,
-      ChatConnectionStatus.offline => Icons.cloud_off_outlined,
+    return switch (_cchInt(
+      () => rust_cch.cchConnectionIconCode(statusIndex: connectionStatus.index),
+      () => switch (connectionStatus) {
+        ChatConnectionStatus.connected => 0,
+        ChatConnectionStatus.connecting ||
+        ChatConnectionStatus.reconnecting => 1,
+        ChatConnectionStatus.offline => 2,
+      },
+    )) {
+      0 => Icons.circle,
+      1 => Icons.sync,
+      _ => Icons.cloud_off_outlined,
     };
   }
 
   Color _connectionColor(BuildContext context) {
     final tokens = HermesTokens.of(context);
-    return switch (connectionStatus) {
-      ChatConnectionStatus.connected => tokens.success,
-      ChatConnectionStatus.connecting ||
-      ChatConnectionStatus.reconnecting => tokens.warning,
-      ChatConnectionStatus.offline => tokens.danger,
+    return switch (_cchInt(
+      () =>
+          rust_cch.cchConnectionColorCode(statusIndex: connectionStatus.index),
+      () => switch (connectionStatus) {
+        ChatConnectionStatus.connected => 0,
+        ChatConnectionStatus.connecting ||
+        ChatConnectionStatus.reconnecting => 1,
+        ChatConnectionStatus.offline => 2,
+      },
+    )) {
+      0 => tokens.success,
+      1 => tokens.warning,
+      _ => tokens.danger,
     };
   }
 
   String _effortChip(BuildContext context) {
     final clamp = reasoningEffortClamp(reasoningEffort, reasoningEffortWire);
-    if (clamp == null) return _reasoningLabel(context, reasoningEffort);
-    return '${_reasoningLabel(context, clamp.picked)}→${_reasoningLabel(context, clamp.wire)}';
+    if (_cchInt(
+          () => rust_cch.cchEffortChipCode(clampIsNull: clamp == null),
+          () => clamp == null ? 1 : 0,
+        ) ==
+        1) {
+      return _reasoningLabel(context, reasoningEffort);
+    }
+    return '${_reasoningLabel(context, clamp!.picked)}→${_reasoningLabel(context, clamp.wire)}';
   }
 
   String _reasoningLabel(BuildContext context, String value) {
     final normalized = value.trim().toLowerCase();
-    return switch (normalized) {
-      '' || 'none' => context.l10n.reasoning_off,
-      'minimal' => context.l10n.reasoning_minimal,
-      'low' => context.l10n.reasoning_low,
-      'medium' => context.l10n.reasoning_medium,
-      'high' => context.l10n.reasoning_high,
-      'xhigh' => context.l10n.extra_high,
-      'max' => context.l10n.reasoning_max,
-      'ultra' => context.l10n.reasoning_ultra,
+    final normalizedIndex = switch (normalized) {
+      '' || 'none' => 0,
+      'minimal' => 1,
+      'low' => 2,
+      'medium' => 3,
+      'high' => 4,
+      'xhigh' => 5,
+      'max' => 6,
+      'ultra' => 7,
+      _ => -1,
+    };
+    return switch (_cchInt(
+      () => rust_cch.cchReasoningLabelCode(normalizedIndex: normalizedIndex),
+      () => normalizedIndex,
+    )) {
+      0 => context.l10n.reasoning_off,
+      1 => context.l10n.reasoning_minimal,
+      2 => context.l10n.reasoning_low,
+      3 => context.l10n.reasoning_medium,
+      4 => context.l10n.reasoning_high,
+      5 => context.l10n.extra_high,
+      6 => context.l10n.reasoning_max,
+      7 => context.l10n.reasoning_ultra,
       _ => value,
     };
   }
@@ -155,8 +231,20 @@ class _ContextChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = HermesTokens.of(context);
     return Container(
-      constraints: trailingLabel == null
-          ? const BoxConstraints(maxWidth: 220)
+      constraints:
+          _cchInt(
+                () => rust_cch.cchChipConstraintsCode(
+                  trailingIsNull: trailingLabel == null,
+                ),
+                () => trailingLabel == null ? 1 : 0,
+              ) ==
+              1
+          ? BoxConstraints(
+              maxWidth: _cchInt(
+                () => rust_cch.cchChipMaxWidthCode(),
+                () => 220,
+              ).toDouble(),
+            )
           : null,
       padding: const EdgeInsets.symmetric(
         horizontal: HermesSpacing.sm,
@@ -170,10 +258,36 @@ class _ContextChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: iconColor ?? tokens.muted),
-          const SizedBox(width: 5),
+          Icon(
+            icon,
+            size: _cchInt(
+              () => rust_cch.cchIconSizeCode(),
+              () => 13,
+            ).toDouble(),
+            color:
+                _cchInt(
+                      () => rust_cch.cchIconColorCode(
+                        iconColorIsNull: iconColor == null,
+                      ),
+                      () => iconColor == null ? 1 : 0,
+                    ) ==
+                    1
+                ? tokens.muted
+                : iconColor,
+          ),
+          SizedBox(
+            width: _cchInt(
+              () => rust_cch.cchLabelGapCode(),
+              () => 5,
+            ).toDouble(),
+          ),
           ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 160),
+            constraints: BoxConstraints(
+              maxWidth: _cchInt(
+                () => rust_cch.cchLabelMaxWidthCode(),
+                () => 160,
+              ).toDouble(),
+            ),
             child: Text(
               label,
               maxLines: 1,
@@ -181,13 +295,33 @@ class _ContextChip extends StatelessWidget {
               style: tokens.typography.label.copyWith(color: tokens.onSurface),
             ),
           ),
-          if (trailingLabel != null) ...[
-            const SizedBox(width: 4),
+          if (_cchInt(
+                () => rust_cch.cchTrailingSectionCode(
+                  trailingIsNull: trailingLabel == null,
+                ),
+                () => trailingLabel == null ? 0 : 1,
+              ) ==
+              1) ...[
+            SizedBox(
+              width: _cchInt(
+                () => rust_cch.cchTrailingGapCode(),
+                () => 4,
+              ).toDouble(),
+            ),
             Text(
               trailingLabel!,
               maxLines: 1,
               style: tokens.typography.label.copyWith(
-                color: iconColor ?? tokens.onSurface,
+                color:
+                    _cchInt(
+                          () => rust_cch.cchTrailingColorCode(
+                            iconColorIsNull: iconColor == null,
+                          ),
+                          () => iconColor == null ? 1 : 0,
+                        ) ==
+                        1
+                    ? tokens.onSurface
+                    : iconColor,
               ),
             ),
           ],
