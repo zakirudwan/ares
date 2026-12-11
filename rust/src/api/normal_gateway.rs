@@ -788,6 +788,349 @@ pub fn ng_settle_exit_mask(stage: i64, current: bool, active: bool, recovering: 
 }
 
 
+/// Interactive event branch: bit0 record the input update, bit1
+/// clarify settled empty (remove + withdraw), bit2 clarify
+/// replace the pending questions, bit3 clarify notify and
+/// return, bit4 cancel parked (settled false), bit5 cancel
+/// withdrawn, bit6 store the pending input and notify
+/// attention. Flags behind the clarify return and behind
+/// earlier short-circuits are guarded false by Dart. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_event_interactive_mask(
+    input_update: bool,
+    clarify_remaining: bool,
+    remaining_empty: bool,
+    previous_present: bool,
+    questions_list: bool,
+    cancel_expire: bool,
+    settled_false: bool,
+    id_present: bool,
+) -> i64 {
+    if (remaining_empty && !clarify_remaining)
+        || (previous_present && !(clarify_remaining && !remaining_empty))
+        || (questions_list && !previous_present)
+        || (cancel_expire && clarify_remaining)
+        || (settled_false && !cancel_expire)
+        || (id_present && (clarify_remaining || cancel_expire))
+    {
+        return -1;
+    }
+    let mut mask = 0;
+    if input_update {
+        mask |= 1;
+    }
+    if clarify_remaining && remaining_empty {
+        mask |= 2;
+    }
+    if clarify_remaining && !remaining_empty && previous_present && questions_list {
+        mask |= 4;
+    }
+    if clarify_remaining {
+        mask |= 8;
+    }
+    if !clarify_remaining && cancel_expire && settled_false {
+        mask |= 16;
+    }
+    if !clarify_remaining && cancel_expire && !settled_false {
+        mask |= 32;
+    }
+    if !clarify_remaining && !cancel_expire && id_present {
+        mask |= 64;
+    }
+    mask
+}
+
+/// Subagent event branch, judged after the observed/visible
+/// merges Dart already applied: bit0 mark turn subagent
+/// presentation, bit1 add the merged child, bit2 replace it,
+/// bit3 status becomes the active subagent, bit4 status
+/// cleared, bit5 notify with meaningful activity. The
+/// active-after flag is Dart's exact prediction of the child
+/// list after the add/replace. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_event_subagent_mask(
+    update_present: bool,
+    presentation: bool,
+    current: bool,
+    activity_index_negative: bool,
+    merged_complete: bool,
+    status_kind_subagent: bool,
+    active_after: bool,
+) -> i64 {
+    let status_gate = current && (!merged_complete || status_kind_subagent);
+    if ((presentation || current || activity_index_negative || merged_complete) && !update_present)
+        || (activity_index_negative && !current)
+        || (status_kind_subagent && !(current && merged_complete))
+        || (active_after && !status_gate)
+    {
+        return -1;
+    }
+    let mut mask = 0;
+    if update_present && presentation {
+        mask |= 1;
+    }
+    if update_present && current && activity_index_negative {
+        mask |= 2;
+    }
+    if update_present && current && !activity_index_negative {
+        mask |= 4;
+    }
+    if update_present && status_gate && active_after {
+        mask |= 8;
+    }
+    if update_present && status_gate && !active_after {
+        mask |= 16;
+    }
+    if update_present {
+        mask |= 32;
+    }
+    mask
+}
+
+/// Body dispatch after the body mask: 0 reasoning, 1 message
+/// start, 2 delta, 3 interim, 4 complete, 5 tool, 6 status.
+/// Type code: 0 other, 1 start, 2 delta, 3 interim, 4
+/// complete, 5 tool prefix. Reasoning only arrives on
+/// reasoning types (code 0), and every message branch needs
+/// the assistant row; tool and status do not. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ng_event_body_dispatch_code(
+    reasoning_present: bool,
+    assistant_present: bool,
+    type_code: i64,
+) -> i64 {
+    if !(0..=5).contains(&type_code) || (reasoning_present && type_code != 0) {
+        return -1;
+    }
+    if reasoning_present && assistant_present {
+        0
+    } else if assistant_present && (1..=4).contains(&type_code) {
+        type_code
+    } else if type_code == 5 {
+        5
+    } else {
+        6
+    }
+}
+
+/// Completion receipt decisions for the selected target row:
+/// bit0 proven completion, bit1 owned successful completion,
+/// bit2 voice final known, bit3 voice public final text,
+/// bit4 row marked chat-response-complete. Flags behind the
+/// proven chain's short-circuits are guarded false by Dart;
+/// the persisted-turn capture itself stays Dart. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_event_completion_mask(
+    wire_turn_present: bool,
+    completion_nonempty: bool,
+    text_equal_observed: bool,
+    captured_persisted: bool,
+    trim_equal_observed: bool,
+    owns_response: bool,
+    receipt_success: bool,
+    public_delivery: bool,
+) -> i64 {
+    let exact = completion_nonempty && text_equal_observed;
+    if (text_equal_observed && (wire_turn_present || !completion_nonempty))
+        || (captured_persisted && (wire_turn_present || exact))
+        || (trim_equal_observed && !(captured_persisted && completion_nonempty))
+        || (receipt_success && !owns_response)
+        || (public_delivery && !(owns_response && receipt_success))
+    {
+        return -1;
+    }
+    let proven = wire_turn_present
+        || exact
+        || (captured_persisted && completion_nonempty && trim_equal_observed);
+    let mut mask = 4;
+    if proven {
+        mask |= 1;
+    }
+    if proven && owns_response && receipt_success {
+        mask |= 2;
+    }
+    if owns_response && receipt_success && public_delivery {
+        mask |= 8;
+    }
+    if owns_response && receipt_success {
+        mask |= 16;
+    }
+    mask
+}
+
+/// Tool event branch: bit0 add kanban cards, bit1 trim the
+/// kanban dock, bit2 add the tool activity, bit3 merge it,
+/// bit4 refresh the running-tool status, bit5 alias the tool
+/// id, bit6 write the timeline run, bit7 cap the tool list.
+/// Dart predicts the merged activity and the exact tool count
+/// after add/merge and the timeline removal; flags behind
+/// earlier branches are guarded false. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_event_tool_mask(
+    tool_complete: bool,
+    kanban_cards_nonempty: bool,
+    kanban_over_cap: bool,
+    update_present: bool,
+    update_excluded: bool,
+    index_negative: bool,
+    activity_terminal: bool,
+    status_kind_tool: bool,
+    tool_id_present: bool,
+    assistant_present: bool,
+    tools_length_after: i64,
+) -> i64 {
+    let applied = update_present && !update_excluded;
+    if (kanban_cards_nonempty && !tool_complete)
+        || (kanban_over_cap && !kanban_cards_nonempty)
+        || (update_excluded && !update_present)
+        || ((index_negative || activity_terminal || tool_id_present || assistant_present)
+            && !applied)
+        || (status_kind_tool && !activity_terminal)
+        || tools_length_after < 0
+        || (applied && tools_length_after == 0)
+        || (!applied && tools_length_after != 0)
+    {
+        return -1;
+    }
+    let mut mask = 0;
+    if kanban_cards_nonempty {
+        mask |= 1;
+    }
+    if kanban_over_cap {
+        mask |= 2;
+    }
+    if applied && index_negative {
+        mask |= 4;
+    }
+    if applied && !index_negative {
+        mask |= 8;
+    }
+    if applied && (!activity_terminal || status_kind_tool) {
+        mask |= 16;
+    }
+    if applied && tool_id_present {
+        mask |= 32;
+    }
+    if applied && assistant_present {
+        mask |= 64;
+    }
+    if applied && tools_length_after > 512 {
+        mask |= 128;
+    }
+    mask
+}
+
+/// Transient-memory bound excess: mode 0 display rows over
+/// 256 (rows to remove after the first), mode 1 a row value
+/// over 262144 code units (substring start). 0 when within
+/// the bound. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ng_event_bound_count(mode: i64, length: i64) -> i64 {
+    if length < 0 {
+        return -1;
+    }
+    match mode {
+        0 => (length - 256).max(0),
+        1 => (length - 262144).max(0),
+        _ => -1,
+    }
+}
+
+/// Completion target gate: 0 no assistant row (null), 1 the
+/// pending row as-is, 2 scan earlier rows for the sealed
+/// interim this completion settles. Flags behind earlier
+/// short-circuits are guarded false by Dart. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn ng_completion_target_gate_code(
+    pending_index_negative: bool,
+    pending_response_true: bool,
+    content_nonempty: bool,
+    interim_boundary_true: bool,
+    response_previewed: bool,
+    response_transformed: bool,
+    response_reused: bool,
+    raw_text_empty: bool,
+) -> i64 {
+    let gate = pending_response_true && !content_nonempty && interim_boundary_true;
+    let flagged = response_previewed || response_transformed || response_reused;
+    if ((pending_response_true || content_nonempty || interim_boundary_true)
+        && pending_index_negative)
+        || (content_nonempty && !pending_response_true)
+        || (interim_boundary_true && !(pending_response_true && !content_nonempty))
+        || (flagged && !gate)
+        || (raw_text_empty && !(gate && flagged))
+    {
+        return -1;
+    }
+    if pending_index_negative {
+        0
+    } else if !gate || !flagged || raw_text_empty {
+        1
+    } else {
+        2
+    }
+}
+
+/// One scanned candidate row: 0 break (a real user row), 1
+/// continue, 2 match (the sealed interim). Flags behind
+/// earlier short-circuits are guarded false by Dart. -1
+/// decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ng_completion_candidate_code(
+    role_user: bool,
+    display_kind_steer: bool,
+    role_assistant: bool,
+    interim_true: bool,
+    content_equal: bool,
+) -> i64 {
+    let break_row = role_user && !display_kind_steer;
+    if (display_kind_steer && !role_user)
+        || (role_assistant && break_row)
+        || (role_user && role_assistant)
+        || (interim_true && !role_assistant)
+        || (content_equal && !(role_assistant && interim_true))
+    {
+        return -1;
+    }
+    if break_row {
+        0
+    } else if !role_assistant || !interim_true || !content_equal {
+        1
+    } else {
+        2
+    }
+}
+
+/// Pause hold for keep-awake reconcile: 0 return, 1 hold.
+/// Flags behind earlier short-circuits are guarded false by
+/// Dart. -1 decline.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ng_hold_reconcile_code(
+    redirect_present: bool,
+    active: bool,
+    wire_emitted: bool,
+    terminal_receipt_present: bool,
+    settling: bool,
+) -> i64 {
+    if (active && redirect_present)
+        || ((wire_emitted || terminal_receipt_present) && !(active && !redirect_present))
+        || (terminal_receipt_present && wire_emitted)
+        || (settling && !(active && (wire_emitted || terminal_receipt_present)))
+    {
+        return -1;
+    }
+    if redirect_present || !active || (!wire_emitted && !terminal_receipt_present) || settling {
+        0
+    } else {
+        1
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -973,5 +1316,203 @@ mod tests {
         assert_eq!(ng_settle_exit_mask(1, true, false, false), 2 | 8);
         assert_eq!(ng_settle_exit_mask(1, false, false, false), 8);
         assert_eq!(ng_settle_exit_mask(2, true, true, false), -1);
+    }
+
+    // Brute force: every flag combination of the nine event
+    // plans against the Dart originals, with -1 exactly for
+    // combinations Dart's guarded flags cannot produce.
+    fn flags(n: u32, bits: u32) -> Vec<bool> {
+        (0..n).map(|i| bits >> i & 1 == 1).collect()
+    }
+
+    #[test]
+    fn event_branch_plans_brute_force() {
+        for bits in 0..256u32 {
+            let f = flags(8, bits);
+            let (iu, cr, re, pp, ql, ce, sf, id) =
+                (f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+            let possible = !(re && !cr)
+                && !(pp && !(cr && !re))
+                && !(ql && !pp)
+                && !(ce && cr)
+                && !(sf && !ce)
+                && !(id && (cr || ce));
+            let want = if !possible {
+                -1
+            } else {
+                (iu as i64)
+                    | if cr && re { 2 } else { 0 }
+                    | if cr && !re && pp && ql { 4 } else { 0 }
+                    | if cr { 8 } else { 0 }
+                    | if !cr && ce && sf { 16 } else { 0 }
+                    | if !cr && ce && !sf { 32 } else { 0 }
+                    | if !cr && !ce && id { 64 } else { 0 }
+            };
+            assert_eq!(ng_event_interactive_mask(iu, cr, re, pp, ql, ce, sf, id), want, "{bits}");
+        }
+        for bits in 0..128u32 {
+            let f = flags(7, bits);
+            let (up, pr, cu, an, mc, ss, aa) = (f[0], f[1], f[2], f[3], f[4], f[5], f[6]);
+            let gate = cu && (!mc || ss);
+            let possible = !((pr || cu || an || mc) && !up)
+                && !(an && !cu)
+                && !(ss && !(cu && mc))
+                && !(aa && !gate);
+            let want = if !possible {
+                -1
+            } else {
+                (if up && pr { 1 } else { 0 })
+                    | if up && cu && an { 2 } else { 0 }
+                    | if up && cu && !an { 4 } else { 0 }
+                    | if up && gate && aa { 8 } else { 0 }
+                    | if up && gate && !aa { 16 } else { 0 }
+                    | if up { 32 } else { 0 }
+            };
+            assert_eq!(ng_event_subagent_mask(up, pr, cu, an, mc, ss, aa), want, "{bits}");
+        }
+        for bits in 0..4u32 {
+            let f = flags(2, bits);
+            for tc in -1..=6i64 {
+                let want = if !(0..=5).contains(&tc) || (f[0] && tc != 0) {
+                    -1
+                } else if f[0] && f[1] {
+                    0
+                } else if f[1] && (1..=4).contains(&tc) {
+                    tc
+                } else if tc == 5 {
+                    5
+                } else {
+                    6
+                };
+                assert_eq!(ng_event_body_dispatch_code(f[0], f[1], tc), want, "{bits} {tc}");
+            }
+        }
+        for bits in 0..256u32 {
+            let f = flags(8, bits);
+            let (wt, ne, eq, cap, te, ow, rc, pd) =
+                (f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+            let exact = ne && eq;
+            let possible = !(eq && (wt || !ne))
+                && !(cap && (wt || exact))
+                && !(te && !(cap && ne))
+                && !(rc && !ow)
+                && !(pd && !(ow && rc));
+            let proven = wt || exact || (cap && ne && te);
+            let want = if !possible {
+                -1
+            } else {
+                4 | (if proven { 1 } else { 0 })
+                    | if proven && ow && rc { 2 } else { 0 }
+                    | if ow && rc && pd { 8 } else { 0 }
+                    | if ow && rc { 16 } else { 0 }
+            };
+            assert_eq!(ng_event_completion_mask(wt, ne, eq, cap, te, ow, rc, pd), want, "{bits}");
+        }
+        for bits in 0..1024u32 {
+            let f = flags(10, bits);
+            for len in [-1i64, 0, 1, 512, 513] {
+                let (tc, kc, ko, up, ue, an, at, st, ti, ap) =
+                    (f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9]);
+                let applied = up && !ue;
+                let possible = !(kc && !tc)
+                    && !(ko && !kc)
+                    && !(ue && !up)
+                    && !((an || at || ti || ap) && !applied)
+                    && !(st && !at)
+                    && len >= 0
+                    && !(applied && len == 0)
+                    && !(!applied && len != 0);
+                let want = if !possible {
+                    -1
+                } else {
+                    (if kc { 1 } else { 0 })
+                        | if ko { 2 } else { 0 }
+                        | if applied && an { 4 } else { 0 }
+                        | if applied && !an { 8 } else { 0 }
+                        | if applied && (!at || st) { 16 } else { 0 }
+                        | if applied && ti { 32 } else { 0 }
+                        | if applied && ap { 64 } else { 0 }
+                        | if applied && len > 512 { 128 } else { 0 }
+                };
+                assert_eq!(
+                    ng_event_tool_mask(tc, kc, ko, up, ue, an, at, st, ti, ap, len),
+                    want,
+                    "{bits} {len}"
+                );
+            }
+        }
+        for mode in -1..=2i64 {
+            for len in [-1i64, 0, 255, 256, 257, 262144, 262145, 300000] {
+                let want = match (mode, len) {
+                    (_, l) if l < 0 => -1,
+                    (0, l) => (l - 256).max(0),
+                    (1, l) => (l - 262144).max(0),
+                    _ => -1,
+                };
+                assert_eq!(ng_event_bound_count(mode, len), want, "{mode} {len}");
+            }
+        }
+        for bits in 0..256u32 {
+            let f = flags(8, bits);
+            let (neg, pr, cn, ib, pv, tr, ru, re) =
+                (f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+            let gate = pr && !cn && ib;
+            let flagged = pv || tr || ru;
+            let possible = !((pr || cn || ib) && neg)
+                && !(cn && !pr)
+                && !(ib && !(pr && !cn))
+                && !(flagged && !gate)
+                && !(re && !(gate && flagged));
+            let want = if !possible {
+                -1
+            } else if neg {
+                0
+            } else if !gate || !flagged || re {
+                1
+            } else {
+                2
+            };
+            assert_eq!(
+                ng_completion_target_gate_code(neg, pr, cn, ib, pv, tr, ru, re),
+                want,
+                "{bits}"
+            );
+        }
+        for bits in 0..32u32 {
+            let f = flags(5, bits);
+            let (ru, ds, ra, it, ce) = (f[0], f[1], f[2], f[3], f[4]);
+            let break_row = ru && !ds;
+            let possible = !(ds && !ru)
+                && !(ra && break_row)
+                && !(ru && ra)
+                && !(it && !ra)
+                && !(ce && !(ra && it));
+            let want = if !possible {
+                -1
+            } else if break_row {
+                0
+            } else if !ra || !it || !ce {
+                1
+            } else {
+                2
+            };
+            assert_eq!(ng_completion_candidate_code(ru, ds, ra, it, ce), want, "{bits}");
+        }
+        for bits in 0..32u32 {
+            let f = flags(5, bits);
+            let (rp, ac, we, tp, se) = (f[0], f[1], f[2], f[3], f[4]);
+            let possible = !(ac && rp)
+                && !((we || tp) && !(ac && !rp))
+                && !(tp && we)
+                && !(se && !(ac && (we || tp)));
+            let want = if !possible {
+                -1
+            } else if rp || !ac || (!we && !tp) || se {
+                0
+            } else {
+                1
+            };
+            assert_eq!(ng_hold_reconcile_code(rp, ac, we, tp, se), want, "{bits}");
+        }
     }
 }

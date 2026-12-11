@@ -215,4 +215,150 @@ mod tests {
         assert_eq!(ca_mutation_action_code(false, true, true, false), 2);
         assert_eq!(ca_note_event_route(true, true, 2, true, true, 4, 5), 2);
     }
+
+    // Brute force: every flag combination of the 27 wired
+    // decisions against the Dart originals they replace.
+    fn flags(n: u32, bits: u32) -> Vec<bool> {
+        (0..n).map(|i| bits >> i & 1 == 1).collect()
+    }
+
+    #[test]
+    fn wired_decisions_brute_force() {
+        for bits in 0..64u32 {
+            let f = flags(6, bits);
+            assert_eq!(ca_run_adopt(f[0], f[1]), !f[0] && f[1], "{bits}");
+            assert_eq!(ca_run_retry(f[0], f[1], f[2]), f[0] && f[1] && f[2], "{bits}");
+            assert_eq!(ca_run_failed(f[0]), f[0], "{bits}");
+            assert_eq!(ca_run_adapted_reply(f[0]), if f[0] { 0 } else { 1 }, "{bits}");
+            assert_eq!(
+                ca_confirmed_apply(f[0], f[1], f[2]),
+                f[0] && (f[1] || f[2]),
+                "{bits}"
+            );
+            assert_eq!(
+                ca_settle_prompt_keep(f[0], f[1], f[2]),
+                f[0] && f[1] && f[2],
+                "{bits}"
+            );
+            assert_eq!(
+                ca_prompt_response_stale(f[0], f[1], f[2], f[3], f[4], f[5]),
+                !f[0] || !f[1] || !f[2] || (f[3] && !f[4]) || !f[5],
+                "{bits}"
+            );
+            assert_eq!(
+                ca_prompt_value_code(f[0], f[1]),
+                if f[0] || f[1] { 0 } else { 1 },
+                "{bits}"
+            );
+            assert_eq!(ca_mutation_prune(f[0], f[1]), !f[0] && f[1], "{bits}");
+            assert_eq!(
+                ca_mutation_action_code(f[0], f[1], f[2], f[3]),
+                if f[0] {
+                    0
+                } else if !f[1] {
+                    1
+                } else if f[2] && !f[3] {
+                    2
+                } else {
+                    3
+                },
+                "{bits}"
+            );
+            assert_eq!(
+                ca_note_confirmation(f[0], f[1], f[2], f[3], f[4]),
+                f[0] && f[1] && f[2] && f[3] && f[4],
+                "{bits}"
+            );
+            assert_eq!(ca_snapshot_gate(f[0], f[1]), f[0] && f[1], "{bits}");
+            assert_eq!(
+                ca_snapshot_row_keep(f[0], f[1], f[2], f[3], f[4]),
+                f[0] && f[1] && f[2] && f[3] && f[4],
+                "{bits}"
+            );
+            assert_eq!(
+                ca_prompt_event_keep(f[0], f[1], f[2], f[3]),
+                f[0] && f[1] && f[2] && f[3],
+                "{bits}"
+            );
+            assert_eq!(ca_failure_apply(f[0], f[1]), f[0] && f[1], "{bits}");
+            assert_eq!(
+                ca_retryable_fence(f[0], f[1], f[2], f[3]),
+                f[0] && f[1] && f[2] && f[3],
+                "{bits}"
+            );
+            assert_eq!(ca_create_room_plumbing(f[0]), f[0], "{bits}");
+            assert_eq!(ca_create_reasoning(f[0], f[1]), f[0] && !f[1], "{bits}");
+            assert_eq!(
+                ca_create_tier_code(f[0], f[1], f[2], f[3]),
+                if f[0] && !f[1] {
+                    0
+                } else if f[2] {
+                    1
+                } else if f[3] {
+                    2
+                } else {
+                    3
+                },
+                "{bits}"
+            );
+            assert_eq!(ca_create_cwd_explicit_drop(f[0]), !f[0], "{bits}");
+            assert_eq!(ca_create_source_gui(f[0]), !f[0], "{bits}");
+            assert_eq!(
+                ca_bot_delivery_route(f[0], f[1]),
+                if !f[0] {
+                    0
+                } else if f[1] {
+                    1
+                } else {
+                    2
+                },
+                "{bits}"
+            );
+            assert_eq!(
+                ca_bot_stamp(f[0], f[1], f[2]),
+                f[0] && f[1] && f[2],
+                "{bits}"
+            );
+        }
+        for count in -2..=3i64 {
+            assert_eq!(ca_create_unsupported(count), count > 0, "{count}");
+        }
+        // Count-bearing decisions over revision boundaries,
+        // including the strict-greater failure fence.
+        for bits in 0..16u32 {
+            let f = flags(4, bits);
+            for current in [-1i64, 0, 4] {
+                for revision in [-2i64, -1, 0, 4, 5] {
+                    for event_code in -1..=3i64 {
+                        assert_eq!(
+                            ca_note_event_route(f[0], f[1], event_code, f[2], f[3], current, revision),
+                            if !f[0] || !f[1] {
+                                0
+                            } else if event_code == 1 {
+                                1
+                            } else if event_code == 2
+                                && f[2]
+                                && revision > if f[3] { current } else { -1 }
+                            {
+                                2
+                            } else {
+                                3
+                            },
+                            "{bits} {current} {revision} {event_code}"
+                        );
+                    }
+                    assert_eq!(
+                        ca_failure_revision_apply(f[0], f[1], current, revision),
+                        f[0] && revision > if f[1] { current } else { -1 },
+                        "{bits} {current} {revision}"
+                    );
+                    assert_eq!(
+                        ca_retire_superseded(f[0], f[1], current, revision),
+                        f[0] && f[1] && current < revision,
+                        "{bits} {current} {revision}"
+                    );
+                }
+            }
+        }
+    }
 }

@@ -2592,50 +2592,91 @@ class NormalGatewayChatOwner {
           event.data['server_request_id']?.toString() ??
           event.data['request_id']?.toString() ??
           event.data['id']?.toString();
-      if (plan['input_update'] == true) {
+      // Interactive mask (Rust `ng_event_interactive_mask`):
+      // bit0 input update, bit1 clarify empty, bit2 clarify
+      // replace, bit3 clarify notify+return, bit4 cancel park,
+      // bit5 cancel withdraw, bit6 pending store. The pure
+      // remaining/previous reads happen before the mask; flags
+      // behind the clarify return are guarded false.
+      final interactiveInputUpdate = plan['input_update'] == true;
+      final interactiveClarify = plan['clarify_remaining'] == true;
+      final rawRemaining = interactiveClarify ? event.data['remaining'] : null;
+      final remaining = rawRemaining is List
+          ? rawRemaining.map((value) => value.toString()).toSet()
+          : <String>{};
+      final previous = interactiveClarify ? _pendingInput[id] : null;
+      final questions = previous?.data['questions'];
+      final interactiveRemainingEmpty = interactiveClarify && remaining.isEmpty;
+      final interactivePrevious =
+          interactiveClarify && remaining.isNotEmpty && previous != null;
+      final interactiveCancel =
+          !interactiveClarify && plan['cancel_expire'] == true;
+      final interactiveMask = _ngCode(
+        () {
+          final code = rust_ng.ngEventInteractiveMask(
+            inputUpdate: interactiveInputUpdate,
+            clarifyRemaining: interactiveClarify,
+            remainingEmpty: interactiveRemainingEmpty,
+            previousPresent: interactivePrevious,
+            questionsList: interactivePrevious && questions is List,
+            cancelExpire: interactiveCancel,
+            settledFalse: interactiveCancel && event.data['settled'] == false,
+            idPresent: !interactiveClarify && !interactiveCancel && id != null,
+          );
+          if (code < 0 || code > 127) throw StateError('decline');
+          return code;
+        },
+        () =>
+            (interactiveInputUpdate ? 1 : 0) |
+            (interactiveClarify && remaining.isEmpty ? 2 : 0) |
+            (interactiveClarify &&
+                    remaining.isNotEmpty &&
+                    previous != null &&
+                    questions is List
+                ? 4
+                : 0) |
+            (interactiveClarify ? 8 : 0) |
+            (interactiveCancel && event.data['settled'] == false ? 16 : 0) |
+            (interactiveCancel && event.data['settled'] != false ? 32 : 0) |
+            (!interactiveClarify && !interactiveCancel && id != null ? 64 : 0),
+      );
+      if (interactiveMask & 1 != 0) {
         _inputUpdates.add(event);
         if (_inputUpdates.length > 64) _inputUpdates.removeAt(0);
       }
-      if (plan['clarify_remaining'] == true) {
-        final raw = event.data['remaining'];
-        final remaining = raw is List
-            ? raw.map((value) => value.toString()).toSet()
-            : <String>{};
-        final previous = _pendingInput[id];
-        final questions = previous?.data['questions'];
-        if (remaining.isEmpty) {
-          _pendingInput.remove(id);
-          _withdrawAttention(id);
-        } else if (previous != null && questions is List) {
-          _pendingInput[id!] = StreamEvent(
-            type: previous.type,
-            data: {
-              ...previous.data,
-              'questions': questions
-                  .where(
-                    (question) =>
-                        question is Map &&
-                        remaining.contains(question['qid']?.toString()),
-                  )
-                  .toList(),
-            },
-            sessionId: previous.sessionId,
-          );
-        }
+      if (interactiveMask & 2 != 0) {
+        _pendingInput.remove(id);
+        _withdrawAttention(id);
+      } else if (interactiveMask & 4 != 0) {
+        _pendingInput[id!] = StreamEvent(
+          type: previous!.type,
+          data: {
+            ...previous.data,
+            'questions': (questions as List)
+                .where(
+                  (question) =>
+                      question is Map &&
+                      remaining.contains(question['qid']?.toString()),
+                )
+                .toList(),
+          },
+          sessionId: previous.sessionId,
+        );
+      }
+      if (interactiveMask & 8 != 0) {
         _notify();
         return;
       }
-      if (plan['cancel_expire'] == true) {
+      if (interactiveMask & 16 != 0) {
         _pendingInput.remove(id);
-        if (event.data['settled'] == false) {
-          // Only this client's copy went (its socket closed): the server may
-          // still wait, so the notification stays up for a redelivery.
-          _parkAttention(id);
-        } else {
-          _withdrawAttention(id);
-        }
-      } else if (id != null) {
-        _pendingInput[id] = event;
+        // Only this client's copy went (its socket closed): the server may
+        // still wait, so the notification stays up for a redelivery.
+        _parkAttention(id);
+      } else if (interactiveMask & 32 != 0) {
+        _pendingInput.remove(id);
+        _withdrawAttention(id);
+      } else if (interactiveMask & 64 != 0) {
+        _pendingInput[id!] = event;
         if (_pendingInput.length > 64) {
           _pendingInput.remove(_pendingInput.keys.first);
         }
@@ -2651,40 +2692,87 @@ class NormalGatewayChatOwner {
         event.type,
         event.data,
       );
+      // Subagent mask (Rust `ng_event_subagent_mask`): bit0
+      // presentation, bit1 add child, bit2 replace child, bit3
+      // status subagent, bit4 status null, bit5 meaningful
+      // notify. Judged after the merges, which neither read the
+      // presentation flag nor the status; the active-after flag
+      // predicts the child list after the add/replace exactly.
+      GatewaySubagentActivity? merged;
+      var activityIndex = -1;
+      var subagentPresentation = false;
+      var subagentCurrent = false;
       if (update != null) {
-        if (snapshot.hasActiveTurn && wireEmitted) {
-          _hasTurnSubagentPresentation = true;
-        }
+        subagentPresentation = snapshot.hasActiveTurn && wireEmitted;
         final known = _observedSubagents.any(
           (child) => child.activity.matchesTask(update),
         );
-        final activityIndex = _activityChildren.indexWhere(
+        activityIndex = _activityChildren.indexWhere(
           (child) => child.matchesTask(update),
         );
-        final current =
+        subagentCurrent =
             snapshot.hasActiveTurn &&
             wireEmitted &&
             (event.turnId == null || event.turnId == _wireTurnId) &&
             (activityIndex >= 0 || event.type == 'subagent.start' && !known);
-        final merged = _mergeObservedChild(update);
+        merged = _mergeObservedChild(update);
         _mergeVisibleChild(merged);
-        if (current) {
-          if (activityIndex < 0) {
-            _activityChildren.add(merged);
-          } else {
-            _activityChildren[activityIndex] = merged;
-          }
+      }
+      final subagentMergedComplete = update != null && merged!.isComplete;
+      final subagentStatusGate =
+          subagentCurrent &&
+          (!subagentMergedComplete || _status?.kind == 'subagent');
+      final subagentActiveAfter =
+          subagentStatusGate &&
+          (!merged!.isComplete ||
+              _activityChildren.asMap().entries.any(
+                (entry) =>
+                    entry.key != activityIndex && !entry.value.isComplete,
+              ));
+      final subagentMask = _ngCode(
+        () {
+          final code = rust_ng.ngEventSubagentMask(
+            updatePresent: update != null,
+            presentation: update != null && subagentPresentation,
+            current: update != null && subagentCurrent,
+            activityIndexNegative: subagentCurrent && activityIndex < 0,
+            mergedComplete: subagentMergedComplete,
+            statusKindSubagent:
+                subagentCurrent &&
+                subagentMergedComplete &&
+                _status?.kind == 'subagent',
+            activeAfter: subagentActiveAfter,
+          );
+          if (code < 0 || code > 63) throw StateError('decline');
+          return code;
+        },
+        () =>
+            (update != null && subagentPresentation ? 1 : 0) |
+            (subagentCurrent && activityIndex < 0 ? 2 : 0) |
+            (subagentCurrent && activityIndex >= 0 ? 4 : 0) |
+            (subagentStatusGate && subagentActiveAfter ? 8 : 0) |
+            (subagentStatusGate && !subagentActiveAfter ? 16 : 0) |
+            (update != null ? 32 : 0),
+      );
+      if (subagentMask & 1 != 0) {
+        _hasTurnSubagentPresentation = true;
+      }
+      if (merged != null) {
+        if (subagentMask & 2 != 0) {
+          _activityChildren.add(merged);
+        } else if (subagentMask & 4 != 0) {
+          _activityChildren[activityIndex] = merged;
         }
-        if (current && (!merged.isComplete || _status?.kind == 'subagent')) {
+        if (subagentMask & 24 != 0) {
           final active = _activityChildren
               .where((task) => !task.isComplete)
               .lastOrNull;
-          _status = active == null
+          _status = subagentMask & 16 != 0
               ? null
-              : GatewayTurnStatus(kind: 'subagent', text: active.goal);
+              : GatewayTurnStatus(kind: 'subagent', text: active!.goal);
         }
       }
-      _notify(meaningfulActivity: update != null);
+      _notify(meaningfulActivity: subagentMask & 32 != 0);
       return;
     }
     final failureFrame = eventFailure;
@@ -2812,71 +2900,109 @@ class NormalGatewayChatOwner {
       (row) => row['role'] == 'assistant',
     );
     final assistant = assistantIndex < 0 ? null : _display[assistantIndex];
-    if (reasoning != null && assistant != null) {
+    // Body dispatch (Rust `ng_event_body_dispatch_code`): 0
+    // reasoning, 1 start, 2 delta, 3 interim, 4 complete, 5
+    // tool, 6 status. Type equality/prefix stays Dart.
+    final dispatchTypeCode = switch (event.type) {
+      'message.start' => 1,
+      'message.delta' => 2,
+      'message.interim' => 3,
+      'message.complete' => 4,
+      _ => event.type.startsWith('tool.') ? 5 : 0,
+    };
+    final dispatch = _ngCode(
+      () {
+        final code = rust_ng.ngEventBodyDispatchCode(
+          reasoningPresent: reasoning != null,
+          assistantPresent: assistant != null,
+          typeCode: dispatchTypeCode,
+        );
+        if (code < 0 || code > 6) throw StateError('decline');
+        return code;
+      },
+      () => reasoning != null && assistant != null
+          ? 0
+          : event.type == 'message.start' && assistant != null
+          ? 1
+          : event.type == 'message.delta' && assistant != null
+          ? 2
+          : event.type == 'message.interim' && assistant != null
+          ? 3
+          : event.type == 'message.complete' && assistant != null
+          ? 4
+          : event.type.startsWith('tool.')
+          ? 5
+          : 6,
+    );
+    // Dispatch 0..4 guarantee the assistant row; the dummy
+    // only keeps the type non-null for tool/status branches.
+    final assistantRow = assistant ?? const <String, dynamic>{};
+    if (dispatch == 0) {
+      final reasoningUpdate = reasoning!;
       _status = const GatewayTurnStatus(kind: 'reasoning', text: '');
       _timeline = _timeline.reasoning(
-        assistant['_normal_projection_id']!,
-        reasoning,
+        assistantRow['_normal_projection_id']!,
+        reasoningUpdate,
       );
-      assistant['_gateway_reasoning'] = reasoning.applyTo(
-        assistant['_gateway_reasoning']?.toString() ?? '',
+      assistantRow['_gateway_reasoning'] = reasoningUpdate.applyTo(
+        assistantRow['_gateway_reasoning']?.toString() ?? '',
       );
-      assistant['_gateway_reasoning_verbose'] = reasoning.verbose;
-      assistant['_gateway_reasoning_replaces'] =
-          assistant['_gateway_reasoning_replaces'] == true ||
-          reasoning.mode == GatewayReasoningEventMode.replace;
-    } else if (event.type == 'message.start' && assistant != null) {
+      assistantRow['_gateway_reasoning_verbose'] = reasoningUpdate.verbose;
+      assistantRow['_gateway_reasoning_replaces'] =
+          assistantRow['_gateway_reasoning_replaces'] == true ||
+          reasoningUpdate.mode == GatewayReasoningEventMode.replace;
+    } else if (dispatch == 1) {
       _status = null;
       ChatMessageTime.observe(
-        assistant,
+        assistantRow,
         source: ChatMessageTimeSource.received,
         serverTimestamp: event.data['timestamp'],
       );
-      assistant.remove('_gateway_interim_boundary');
-    } else if (event.type == 'message.delta' && assistant != null) {
+      assistantRow.remove('_gateway_interim_boundary');
+    } else if (dispatch == 2) {
       final token = event.data['text']?.toString() ?? '';
       if (token.isNotEmpty) {
         ChatMessageTime.observe(
-          assistant,
+          assistantRow,
           source: ChatMessageTimeSource.received,
           serverTimestamp: event.data['timestamp'],
         );
       }
-      assistant['content'] = '${assistant['content'] ?? ''}$token';
+      assistantRow['content'] = '${assistantRow['content'] ?? ''}$token';
       // Raw response scope: only streaming observations may feed the
       // completion receipt gate. Completion payload writes update 'content'
       // for presentation but never this key, so a rejected foreign payload
       // cannot manufacture the next completion's evidence.
-      assistant['_raw_response_scope'] =
-          '${assistant['_raw_response_scope'] ?? ''}$token';
+      assistantRow['_raw_response_scope'] =
+          '${assistantRow['_raw_response_scope'] ?? ''}$token';
       _timeline = _timeline.appendText(
-        assistant['_normal_projection_id']!,
+        assistantRow['_normal_projection_id']!,
         token,
       );
       _status = null;
-    } else if (event.type == 'message.interim' && assistant != null) {
+    } else if (dispatch == 3) {
       _status = null;
       if (event.data['text']?.toString().isNotEmpty == true) {
         ChatMessageTime.observe(
-          assistant,
+          assistantRow,
           source: ChatMessageTimeSource.received,
           serverTimestamp: event.data['timestamp'],
         );
       }
       final transition = GatewayInterimTransition.resolve(
-        currentText: assistant['content']?.toString() ?? '',
+        currentText: assistantRow['content']?.toString() ?? '',
         interimText: event.data['text']?.toString() ?? '',
         alreadyStreamed: event.data['already_streamed'] == true,
       );
-      assistant['content'] = transition.sealedText;
-      assistant['_raw_response_scope'] = transition.sealedText;
+      assistantRow['content'] = transition.sealedText;
+      assistantRow['_raw_response_scope'] = transition.sealedText;
       _timeline = _timeline.textSnapshot(
-        assistant['_normal_projection_id']!,
+        assistantRow['_normal_projection_id']!,
         transition.sealedText,
       );
       if (transition.startsNewMessage) {
-        assistant['_gateway_interim'] = true;
-        assistant['_gateway_pending_response'] = false;
+        assistantRow['_gateway_interim'] = true;
+        assistantRow['_gateway_pending_response'] = false;
         _display.add({
           'role': 'assistant',
           'content': '',
@@ -2885,7 +3011,7 @@ class NormalGatewayChatOwner {
           '_gateway_interim_boundary': true,
         });
       }
-    } else if (event.type == 'message.complete' && assistant != null) {
+    } else if (dispatch == 4) {
       _status = null;
       final text =
           event.data['rendered']?.toString() ??
@@ -2923,8 +3049,6 @@ class NormalGatewayChatOwner {
           );
         }
         target['_gateway_pending_response'] = false;
-        target['_chat_response_complete'] =
-            ownsResponse && isSuccessfulResponseReceipt(event.data);
         // Generation-scoped receipt for recovery: stock resume reports idle,
         // never a terminal status, so an owned successful completion is the
         // wire-side evidence that this turn finished. Reset in reserve() and
@@ -2951,83 +3075,188 @@ class NormalGatewayChatOwner {
             event.data['text']?.toString() ??
             event.data['rendered']?.toString() ??
             '';
-        final provenCompletion =
-            wireTurn != null ||
-            (completionText.isNotEmpty && completionText == observedStream) ||
-            (capturedPersistedTurn &&
-                completionText.isNotEmpty &&
-                completionText.trim() == observedStream.trim());
-        _ownedSuccessfulCompletion =
-            provenCompletion &&
-            ownsResponse &&
-            isSuccessfulResponseReceipt(event.data);
-
         // This is the admitted operation's live completion, not a history row.
         // Preserve explicit empty/hidden public delivery instead of borrowing
         // an older same-text assistant from a retained presentation.
-        _voiceFinalKnown = true;
-        _voiceCompletionSeen = true;
         final public = <String, dynamic>{
           ...event.data,
           'role': 'assistant',
           'content': text,
         };
-        _voicePublicFinal =
-            ownsResponse &&
-                isSuccessfulResponseReceipt(event.data) &&
-                isPublicDeliveryMessage(public)
+        // Completion mask (Rust `ng_event_completion_mask`):
+        // bit0 proven, bit1 owned, bit2 voice known, bit3 voice
+        // text, bit4 chat-response-complete. Flags behind the
+        // proven chain are guarded false; the capture above
+        // does not read the row's complete flag, so applying
+        // bit4 after it is unobservable.
+        final completionWire = wireTurn != null;
+        final completionExact =
+            !completionWire &&
+            completionText.isNotEmpty &&
+            completionText == observedStream;
+        final completionCaptured =
+            !completionWire && !completionExact && capturedPersistedTurn;
+        final completionReceipt =
+            ownsResponse && isSuccessfulResponseReceipt(event.data);
+        final completionMask = _ngCode(
+          () {
+            final code = rust_ng.ngEventCompletionMask(
+              wireTurnPresent: completionWire,
+              completionNonempty: completionText.isNotEmpty,
+              textEqualObserved: completionExact,
+              capturedPersisted: completionCaptured,
+              trimEqualObserved:
+                  completionCaptured &&
+                  completionText.isNotEmpty &&
+                  completionText.trim() == observedStream.trim(),
+              ownsResponse: ownsResponse,
+              receiptSuccess: completionReceipt,
+              publicDelivery:
+                  completionReceipt && isPublicDeliveryMessage(public),
+            );
+            if (code < 0 || code > 31) throw StateError('decline');
+            return code;
+          },
+          () {
+            final proven =
+                wireTurn != null ||
+                (completionText.isNotEmpty &&
+                    completionText == observedStream) ||
+                (capturedPersistedTurn &&
+                    completionText.isNotEmpty &&
+                    completionText.trim() == observedStream.trim());
+            return 4 |
+                (proven ? 1 : 0) |
+                (proven && completionReceipt ? 2 : 0) |
+                (completionReceipt && isPublicDeliveryMessage(public) ? 8 : 0) |
+                (completionReceipt ? 16 : 0);
+          },
+        );
+        target['_chat_response_complete'] = completionMask & 16 != 0;
+        _ownedSuccessfulCompletion = completionMask & 2 != 0;
+        _voiceFinalKnown = completionMask & 4 != 0;
+        _voiceCompletionSeen = completionMask & 4 != 0;
+        _voicePublicFinal = completionMask & 8 != 0
             ? stripToolResultText(publicDeliveryText(public)).trim()
             : null;
       }
-    } else if (event.type.startsWith('tool.')) {
-      if (event.type == 'tool.complete') {
-        final cards = chatKanbanSeedsFromToolCall(
-          name: event.data['name']?.toString() ?? '',
-          args: event.data['args'],
-          result: event.data['result'],
-        );
-        if (cards.isNotEmpty) {
-          _kanban.addAll(cards);
-          _kanbanRevision++;
-          if (_kanban.length > 64) _kanban.removeRange(0, _kanban.length - 64);
-        }
-      }
-      final update = GatewayToolActivity.fromGatewayEvent(
+    } else if (dispatch == 5) {
+      // Tool mask (Rust `ng_event_tool_mask`): bit0 kanban add,
+      // bit1 kanban trim, bit2 add, bit3 merge, bit4 status,
+      // bit5 alias, bit6 timeline, bit7 cap. The merged
+      // activity, the timeline after the tool run and the exact
+      // tool count after add/merge + timeline removal are pure
+      // predictions computed before any side effect; Dart then
+      // applies the bits in the original order.
+      final toolComplete = event.type == 'tool.complete';
+      final cards = toolComplete
+          ? chatKanbanSeedsFromToolCall(
+              name: event.data['name']?.toString() ?? '',
+              args: event.data['args'],
+              result: event.data['result'],
+            )
+          : const <ChatKanbanSeed>[];
+      final toolUpdate = GatewayToolActivity.fromGatewayEvent(
         event.type,
         event.data,
         observedAt: DateTime.now(),
       );
-      if (update != null && !_timeline.excludesTool(update)) {
-        final index = toolActivityUpdateIndex(_tools, update, event.type);
-        if (index < 0) {
-          _tools.add(update);
-        } else {
-          _tools[index] = _tools[index].merge(update);
+      final toolExcluded =
+          toolUpdate != null && _timeline.excludesTool(toolUpdate);
+      final toolApplied = toolUpdate != null && !toolExcluded;
+      final toolIndex = toolApplied
+          ? toolActivityUpdateIndex(_tools, toolUpdate, event.type)
+          : -1;
+      final toolActivity = !toolApplied
+          ? null
+          : toolIndex < 0
+          ? toolUpdate
+          : _tools[toolIndex].merge(toolUpdate);
+      final toolTimelineAfter = toolApplied && assistant != null
+          ? _timeline.tool(assistant['_normal_projection_id']!, toolActivity!)
+          : null;
+      final toolRemoved = toolTimelineAfter == null
+          ? 0
+          : [..._tools, if (toolIndex < 0) toolUpdate!]
+                .where(
+                  (tool) =>
+                      tool.identity == toolActivity!.identity &&
+                      !toolTimelineAfter.runs.any(
+                        (run) => run.activity?.identity == tool.identity,
+                      ),
+                )
+                .length;
+      final toolLengthAfter = !toolApplied
+          ? 0
+          : _tools.length + (toolIndex < 0 ? 1 : 0) - toolRemoved;
+      final toolMask = _ngCode(
+        () {
+          final code = rust_ng.ngEventToolMask(
+            toolComplete: toolComplete,
+            kanbanCardsNonempty: cards.isNotEmpty,
+            kanbanOverCap:
+                cards.isNotEmpty && _kanban.length + cards.length > 64,
+            updatePresent: toolUpdate != null,
+            updateExcluded: toolExcluded,
+            indexNegative: toolApplied && toolIndex < 0,
+            activityTerminal: toolApplied && toolActivity!.isTerminal,
+            statusKindTool:
+                toolApplied &&
+                toolActivity!.isTerminal &&
+                _status?.kind == 'tool',
+            toolIdPresent: toolApplied && toolActivity!.toolId != null,
+            assistantPresent: toolApplied && assistant != null,
+            toolsLengthAfter: toolLengthAfter,
+          );
+          if (code < 0 || code > 255) throw StateError('decline');
+          return code;
+        },
+        () =>
+            (cards.isNotEmpty ? 1 : 0) |
+            (cards.isNotEmpty && _kanban.length + cards.length > 64 ? 2 : 0) |
+            (toolApplied && toolIndex < 0 ? 4 : 0) |
+            (toolApplied && toolIndex >= 0 ? 8 : 0) |
+            (toolApplied &&
+                    (!toolActivity!.isTerminal || _status?.kind == 'tool')
+                ? 16
+                : 0) |
+            (toolApplied && toolActivity!.toolId != null ? 32 : 0) |
+            (toolApplied && assistant != null ? 64 : 0) |
+            (toolApplied && toolLengthAfter > 512 ? 128 : 0),
+      );
+      if (toolMask & 1 != 0) {
+        _kanban.addAll(cards);
+        _kanbanRevision++;
+        if (toolMask & 2 != 0) {
+          _kanban.removeRange(0, _kanban.length - 64);
         }
-        final activity = index < 0 ? _tools.last : _tools[index];
-        if (!activity.isTerminal || _status?.kind == 'tool') {
+      }
+      if (toolActivity != null) {
+        if (toolMask & 4 != 0) {
+          _tools.add(toolUpdate!);
+        } else if (toolMask & 8 != 0) {
+          _tools[toolIndex] = toolActivity;
+        }
+        if (toolMask & 16 != 0) {
           _status = GatewayTurnStatus.forRunningTool(_tools);
         }
-        final toolId = activity.toolId;
-        if (toolId != null) {
+        final toolId = toolActivity.toolId;
+        if (toolMask & 32 != 0) {
           _session.presentation
               ?.chatFor(storedSessionId ?? localSessionId)
-              .aliasTool(activity.identity, 'tool:$toolId');
+              .aliasTool(toolActivity.identity, 'tool:$toolId');
         }
-        if (assistant != null) {
-          _timeline = _timeline.tool(
-            assistant['_normal_projection_id']!,
-            activity,
-          );
+        if (toolMask & 64 != 0) {
+          _timeline = toolTimelineAfter!;
           _tools.removeWhere(
             (tool) =>
-                tool.identity == activity.identity &&
+                tool.identity == toolActivity.identity &&
                 !_timeline.runs.any(
                   (run) => run.activity?.identity == tool.identity,
                 ),
           );
         }
-        if (_tools.length > 512) _tools.removeAt(0);
+        if (toolMask & 128 != 0) _tools.removeAt(0);
       }
     } else {
       _status =
@@ -3035,12 +3264,29 @@ class NormalGatewayChatOwner {
     }
     // Bound transient memory, but never turn a truncated projection into
     // canonical history. The server remains the only transcript authority.
-    if (_display.length > 256) _display.removeRange(1, _display.length - 255);
+    // Bound count (Rust `ng_event_bound_count`): mode 0 rows
+    // over 256, mode 1 value code units over 262144.
+    final displayExcess = _ngCode(() {
+      final code = rust_ng.ngEventBoundCount(mode: 0, length: _display.length);
+      if (code < 0 || code > _display.length) throw StateError('decline');
+      return code;
+    }, () => _display.length > 256 ? _display.length - 256 : 0);
+    if (displayExcess > 0) _display.removeRange(1, 1 + displayExcess);
     for (final row in _display) {
       for (final key in ['content', '_gateway_reasoning']) {
         final value = row[key];
-        if (value is String && value.length > 262144) {
-          row[key] = value.substring(value.length - 262144);
+        if (value is String) {
+          final valueExcess = _ngCode(() {
+            final code = rust_ng.ngEventBoundCount(
+              mode: 1,
+              length: value.length,
+            );
+            if (code < 0 || code > value.length) {
+              throw StateError('decline');
+            }
+            return code;
+          }, () => value.length > 262144 ? value.length - 262144 : 0);
+          if (valueExcess > 0) row[key] = value.substring(valueExcess);
         }
       }
     }
@@ -3143,34 +3389,99 @@ class NormalGatewayChatOwner {
     final pendingIndex = _display.lastIndexWhere(
       (message) => message['role'] == 'assistant',
     );
-    if (pendingIndex < 0) return null;
-    final pending = _display[pendingIndex];
-    if (pending['_gateway_pending_response'] != true ||
-        (pending['content']?.toString() ?? '').isNotEmpty ||
-        pending['_gateway_interim_boundary'] != true) {
-      return pending;
-    }
+    // Target gate (Rust `ng_completion_target_gate_code`): 0
+    // null, 1 pending row, 2 scan. Flags guarded in the
+    // original short-circuit order; row text stays Dart.
+    final pendingRow = pendingIndex < 0 ? null : _display[pendingIndex];
+    final gatePendingResponse =
+        pendingRow != null && pendingRow['_gateway_pending_response'] == true;
+    final gateContentNonempty =
+        gatePendingResponse &&
+        (pendingRow['content']?.toString() ?? '').isNotEmpty;
+    final gateInterimBoundary =
+        gatePendingResponse &&
+        !gateContentNonempty &&
+        pendingRow['_gateway_interim_boundary'] == true;
+    final gateOpen =
+        gatePendingResponse && !gateContentNonempty && gateInterimBoundary;
+    final gatePreviewed = gateOpen && data['response_previewed'] == true;
+    final gateTransformed = gateOpen && data['response_transformed'] == true;
+    final gateReused = gateOpen && data['response_reused'] == true;
+    final gateFlagged = gatePreviewed || gateTransformed || gateReused;
+    final gateCode = _ngCode(
+      () {
+        final code = rust_ng.ngCompletionTargetGateCode(
+          pendingIndexNegative: pendingIndex < 0,
+          pendingResponseTrue: gatePendingResponse,
+          contentNonempty: gateContentNonempty,
+          interimBoundaryTrue: gateInterimBoundary,
+          responsePreviewed: gatePreviewed,
+          responseTransformed: gateTransformed,
+          responseReused: gateReused,
+          rawTextEmpty: gateFlagged && rawCompleteText.isEmpty,
+        );
+        if (code < 0 || code > 2) throw StateError('decline');
+        return code;
+      },
+      () => pendingIndex < 0
+          ? 0
+          : pendingRow!['_gateway_pending_response'] != true ||
+                (pendingRow['content']?.toString() ?? '').isNotEmpty ||
+                pendingRow['_gateway_interim_boundary'] != true
+          ? 1
+          : data['response_previewed'] != true &&
+                data['response_transformed'] != true &&
+                data['response_reused'] != true
+          ? 1
+          : rawCompleteText.isEmpty
+          ? 1
+          : 2,
+    );
+    if (gateCode == 0) return null;
+    final pending = pendingRow!;
     // Flags describe the final response, but do not identify which interim
     // it settles. Only an exact raw-text match may consume a sealed interim.
-    if (data['response_previewed'] != true &&
-        data['response_transformed'] != true &&
-        data['response_reused'] != true) {
-      return pending;
-    }
-    if (rawCompleteText.isEmpty) return pending;
+    if (gateCode == 1) return pending;
 
     // A completion settles a matching preview from this turn, not the empty
     // bubble prepared for a continuation or distinct interim commentary.
     for (var index = pendingIndex - 1; index >= 0; index--) {
       final candidate = _display[index];
-      if (candidate['role'] == 'user' && candidate['display_kind'] != 'steer') {
-        break;
-      }
-      if (candidate['role'] != 'assistant' ||
-          candidate['_gateway_interim'] != true ||
-          candidate['content'] != rawCompleteText) {
-        continue;
-      }
+      // Candidate code (Rust `ng_completion_candidate_code`):
+      // 0 break, 1 continue, 2 match. Role/kind/content
+      // equality stays Dart, flags guarded in order.
+      final candidateUser = candidate['role'] == 'user';
+      final candidateBreak =
+          candidateUser && candidate['display_kind'] != 'steer';
+      final candidateAssistant =
+          !candidateBreak && candidate['role'] == 'assistant';
+      final candidateInterim =
+          candidateAssistant && candidate['_gateway_interim'] == true;
+      final candidateCode = _ngCode(
+        () {
+          final code = rust_ng.ngCompletionCandidateCode(
+            roleUser: candidateUser,
+            displayKindSteer:
+                candidateUser && candidate['display_kind'] == 'steer',
+            roleAssistant: candidateAssistant,
+            interimTrue: candidateInterim,
+            contentEqual:
+                candidateInterim && candidate['content'] == rawCompleteText,
+          );
+          if (code < 0 || code > 2) throw StateError('decline');
+          return code;
+        },
+        () =>
+            candidate['role'] == 'user' && candidate['display_kind'] != 'steer'
+            ? 0
+            : candidate['role'] != 'assistant' ||
+                  candidate['_gateway_interim'] != true ||
+                  candidate['content'] != rawCompleteText
+            ? 1
+            : 2,
+      );
+      if (candidateCode == 0) break;
+      if (candidateCode == 1) continue;
       final pendingReasoning = pending['_gateway_reasoning']?.toString() ?? '';
       if (pendingReasoning.isNotEmpty) {
         final currentReasoning =
@@ -3200,12 +3511,33 @@ class NormalGatewayChatOwner {
   /// The pause started with this turn running: hold keep-awake's reconcile
   /// until recovery has read the turn's state again (or it settles).
   void _holdReconcileForPause() {
-    if (_redirect != null ||
-        !snapshot.hasActiveTurn ||
-        (!wireEmitted && _terminalReceipt == null) ||
-        _settling) {
-      return;
-    }
+    // Hold code (Rust `ng_hold_reconcile_code`): 0 return, 1
+    // hold. Flags guarded in the original short-circuit order.
+    final holdRedirect = _redirect != null;
+    final holdActive = !holdRedirect && snapshot.hasActiveTurn;
+    final holdWire = holdActive && wireEmitted;
+    final holdTerminal = holdActive && !wireEmitted && _terminalReceipt != null;
+    final holdCode = _ngCode(
+      () {
+        final code = rust_ng.ngHoldReconcileCode(
+          redirectPresent: holdRedirect,
+          active: holdActive,
+          wireEmitted: holdWire,
+          terminalReceiptPresent: holdTerminal,
+          settling: holdActive && (holdWire || holdTerminal) && _settling,
+        );
+        if (code < 0 || code > 1) throw StateError('decline');
+        return code;
+      },
+      () =>
+          _redirect != null ||
+              !snapshot.hasActiveTurn ||
+              (!wireEmitted && _terminalReceipt == null) ||
+              _settling
+          ? 0
+          : 1,
+    );
+    if (holdCode == 0) return;
     SystemSleepGate.instance.holdReconcile(this);
   }
 

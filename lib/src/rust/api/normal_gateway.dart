@@ -594,3 +594,201 @@ PlatformInt64 ngSettleExitMask({
   active: active,
   recovering: recovering,
 );
+
+/// Interactive event branch: bit0 record the input update, bit1
+/// clarify settled empty (remove + withdraw), bit2 clarify
+/// replace the pending questions, bit3 clarify notify and
+/// return, bit4 cancel parked (settled false), bit5 cancel
+/// withdrawn, bit6 store the pending input and notify
+/// attention. Flags behind the clarify return and behind
+/// earlier short-circuits are guarded false by Dart. -1 decline.
+PlatformInt64 ngEventInteractiveMask({
+  required bool inputUpdate,
+  required bool clarifyRemaining,
+  required bool remainingEmpty,
+  required bool previousPresent,
+  required bool questionsList,
+  required bool cancelExpire,
+  required bool settledFalse,
+  required bool idPresent,
+}) => RustLib.instance.api.crateApiNormalGatewayNgEventInteractiveMask(
+  inputUpdate: inputUpdate,
+  clarifyRemaining: clarifyRemaining,
+  remainingEmpty: remainingEmpty,
+  previousPresent: previousPresent,
+  questionsList: questionsList,
+  cancelExpire: cancelExpire,
+  settledFalse: settledFalse,
+  idPresent: idPresent,
+);
+
+/// Subagent event branch, judged after the observed/visible
+/// merges Dart already applied: bit0 mark turn subagent
+/// presentation, bit1 add the merged child, bit2 replace it,
+/// bit3 status becomes the active subagent, bit4 status
+/// cleared, bit5 notify with meaningful activity. The
+/// active-after flag is Dart's exact prediction of the child
+/// list after the add/replace. -1 decline.
+PlatformInt64 ngEventSubagentMask({
+  required bool updatePresent,
+  required bool presentation,
+  required bool current,
+  required bool activityIndexNegative,
+  required bool mergedComplete,
+  required bool statusKindSubagent,
+  required bool activeAfter,
+}) => RustLib.instance.api.crateApiNormalGatewayNgEventSubagentMask(
+  updatePresent: updatePresent,
+  presentation: presentation,
+  current: current,
+  activityIndexNegative: activityIndexNegative,
+  mergedComplete: mergedComplete,
+  statusKindSubagent: statusKindSubagent,
+  activeAfter: activeAfter,
+);
+
+/// Body dispatch after the body mask: 0 reasoning, 1 message
+/// start, 2 delta, 3 interim, 4 complete, 5 tool, 6 status.
+/// Type code: 0 other, 1 start, 2 delta, 3 interim, 4
+/// complete, 5 tool prefix. Reasoning only arrives on
+/// reasoning types (code 0), and every message branch needs
+/// the assistant row; tool and status do not. -1 decline.
+PlatformInt64 ngEventBodyDispatchCode({
+  required bool reasoningPresent,
+  required bool assistantPresent,
+  required PlatformInt64 typeCode,
+}) => RustLib.instance.api.crateApiNormalGatewayNgEventBodyDispatchCode(
+  reasoningPresent: reasoningPresent,
+  assistantPresent: assistantPresent,
+  typeCode: typeCode,
+);
+
+/// Completion receipt decisions for the selected target row:
+/// bit0 proven completion, bit1 owned successful completion,
+/// bit2 voice final known, bit3 voice public final text,
+/// bit4 row marked chat-response-complete. Flags behind the
+/// proven chain's short-circuits are guarded false by Dart;
+/// the persisted-turn capture itself stays Dart. -1 decline.
+PlatformInt64 ngEventCompletionMask({
+  required bool wireTurnPresent,
+  required bool completionNonempty,
+  required bool textEqualObserved,
+  required bool capturedPersisted,
+  required bool trimEqualObserved,
+  required bool ownsResponse,
+  required bool receiptSuccess,
+  required bool publicDelivery,
+}) => RustLib.instance.api.crateApiNormalGatewayNgEventCompletionMask(
+  wireTurnPresent: wireTurnPresent,
+  completionNonempty: completionNonempty,
+  textEqualObserved: textEqualObserved,
+  capturedPersisted: capturedPersisted,
+  trimEqualObserved: trimEqualObserved,
+  ownsResponse: ownsResponse,
+  receiptSuccess: receiptSuccess,
+  publicDelivery: publicDelivery,
+);
+
+/// Tool event branch: bit0 add kanban cards, bit1 trim the
+/// kanban dock, bit2 add the tool activity, bit3 merge it,
+/// bit4 refresh the running-tool status, bit5 alias the tool
+/// id, bit6 write the timeline run, bit7 cap the tool list.
+/// Dart predicts the merged activity and the exact tool count
+/// after add/merge and the timeline removal; flags behind
+/// earlier branches are guarded false. -1 decline.
+PlatformInt64 ngEventToolMask({
+  required bool toolComplete,
+  required bool kanbanCardsNonempty,
+  required bool kanbanOverCap,
+  required bool updatePresent,
+  required bool updateExcluded,
+  required bool indexNegative,
+  required bool activityTerminal,
+  required bool statusKindTool,
+  required bool toolIdPresent,
+  required bool assistantPresent,
+  required PlatformInt64 toolsLengthAfter,
+}) => RustLib.instance.api.crateApiNormalGatewayNgEventToolMask(
+  toolComplete: toolComplete,
+  kanbanCardsNonempty: kanbanCardsNonempty,
+  kanbanOverCap: kanbanOverCap,
+  updatePresent: updatePresent,
+  updateExcluded: updateExcluded,
+  indexNegative: indexNegative,
+  activityTerminal: activityTerminal,
+  statusKindTool: statusKindTool,
+  toolIdPresent: toolIdPresent,
+  assistantPresent: assistantPresent,
+  toolsLengthAfter: toolsLengthAfter,
+);
+
+/// Transient-memory bound excess: mode 0 display rows over
+/// 256 (rows to remove after the first), mode 1 a row value
+/// over 262144 code units (substring start). 0 when within
+/// the bound. -1 decline.
+PlatformInt64 ngEventBoundCount({
+  required PlatformInt64 mode,
+  required PlatformInt64 length,
+}) => RustLib.instance.api.crateApiNormalGatewayNgEventBoundCount(
+  mode: mode,
+  length: length,
+);
+
+/// Completion target gate: 0 no assistant row (null), 1 the
+/// pending row as-is, 2 scan earlier rows for the sealed
+/// interim this completion settles. Flags behind earlier
+/// short-circuits are guarded false by Dart. -1 decline.
+PlatformInt64 ngCompletionTargetGateCode({
+  required bool pendingIndexNegative,
+  required bool pendingResponseTrue,
+  required bool contentNonempty,
+  required bool interimBoundaryTrue,
+  required bool responsePreviewed,
+  required bool responseTransformed,
+  required bool responseReused,
+  required bool rawTextEmpty,
+}) => RustLib.instance.api.crateApiNormalGatewayNgCompletionTargetGateCode(
+  pendingIndexNegative: pendingIndexNegative,
+  pendingResponseTrue: pendingResponseTrue,
+  contentNonempty: contentNonempty,
+  interimBoundaryTrue: interimBoundaryTrue,
+  responsePreviewed: responsePreviewed,
+  responseTransformed: responseTransformed,
+  responseReused: responseReused,
+  rawTextEmpty: rawTextEmpty,
+);
+
+/// One scanned candidate row: 0 break (a real user row), 1
+/// continue, 2 match (the sealed interim). Flags behind
+/// earlier short-circuits are guarded false by Dart. -1
+/// decline.
+PlatformInt64 ngCompletionCandidateCode({
+  required bool roleUser,
+  required bool displayKindSteer,
+  required bool roleAssistant,
+  required bool interimTrue,
+  required bool contentEqual,
+}) => RustLib.instance.api.crateApiNormalGatewayNgCompletionCandidateCode(
+  roleUser: roleUser,
+  displayKindSteer: displayKindSteer,
+  roleAssistant: roleAssistant,
+  interimTrue: interimTrue,
+  contentEqual: contentEqual,
+);
+
+/// Pause hold for keep-awake reconcile: 0 return, 1 hold.
+/// Flags behind earlier short-circuits are guarded false by
+/// Dart. -1 decline.
+PlatformInt64 ngHoldReconcileCode({
+  required bool redirectPresent,
+  required bool active,
+  required bool wireEmitted,
+  required bool terminalReceiptPresent,
+  required bool settling,
+}) => RustLib.instance.api.crateApiNormalGatewayNgHoldReconcileCode(
+  redirectPresent: redirectPresent,
+  active: active,
+  wireEmitted: wireEmitted,
+  terminalReceiptPresent: terminalReceiptPresent,
+  settling: settling,
+);
