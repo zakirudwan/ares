@@ -203,6 +203,7 @@ pub mod retention;
 pub mod retired_search;
 pub mod rewind_profile;
 pub mod rich_transcript;
+pub mod resume_session_picker;
 pub mod schedule_desk_screen;
 pub mod scheduled_page;
 pub mod scope_keys;
