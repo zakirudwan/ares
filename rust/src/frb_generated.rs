@@ -53534,7 +53534,6 @@ fn wire__crate__api__gateway_bounded__gateway_terminal_result_plan_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_seqs = <Vec<i32>>::sse_decode(&mut deserializer);
             let api_type_codes = <Vec<i32>>::sse_decode(&mut deserializer);
             let api_text_is_string = <Vec<bool>>::sse_decode(&mut deserializer);
             let api_message_first_index = <Vec<i32>>::sse_decode(&mut deserializer);
@@ -53542,7 +53541,6 @@ fn wire__crate__api__gateway_bounded__gateway_terminal_result_plan_impl(
             transform_result_sse::<_, ()>((move || {
                 let output_ok =
                     Ok::<_, ()>(crate::api::gateway_bounded::gateway_terminal_result_plan(
-                        api_seqs,
                         api_type_codes,
                         api_text_is_string,
                         api_message_first_index,

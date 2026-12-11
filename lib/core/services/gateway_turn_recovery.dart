@@ -129,10 +129,11 @@ class GatewayTurnRecoveryState {
     final initial = GatewayTurnRecoveryState.initial(
       clientTurnId: clientTurnId,
     );
+    final canonicalClientId = _canonicalRecoveryUuid(clientTurnId);
     final validTurnId = turnId == null || _validRecoveryReference(turnId);
     final hasServerState = turnId != null;
     final structurallyValid =
-        _canonicalRecoveryUuid(clientTurnId) &&
+        canonicalClientId &&
         validTurnId &&
         lastSeq >= 0 &&
         eventPayloadBytes >= 0 &&
@@ -157,7 +158,7 @@ class GatewayTurnRecoveryState {
     bool validCombination;
     try {
       final rehydrateCode = rust_gateway.gatewayRecoveryRehydrateOk(
-        canonicalClientId: _canonicalRecoveryUuid(clientTurnId),
+        canonicalClientId: canonicalClientId,
         validTurnId: validTurnId,
         hasTurnId: hasServerState,
         statusCode: status == null ? -1 : _recoveryStatusCode(status),
@@ -168,10 +169,12 @@ class GatewayTurnRecoveryState {
         hasFailure: failure != null,
         ackUncertain: ackUncertain,
       );
-      if (rehydrateCode != 0 && rehydrateCode != 1) {
-        throw StateError('rehydrate plan declined');
+      if (rehydrateCode != 0 && rehydrateCode != 1 && rehydrateCode != -1) {
+        throw StateError('rehydrate plan invalid');
       }
-      validCombination = rehydrateCode == 1;
+      validCombination = rehydrateCode == -1
+          ? structurallyValid && activeCombination
+          : rehydrateCode == 1;
     } catch (_) {
       _noteRustRecoveryFailure();
       validCombination = structurallyValid && activeCombination;
@@ -574,17 +577,22 @@ class GatewayTurnRecoveryState {
   }
 }
 
+class _TerminalPlanDeclined implements Exception {
+  const _TerminalPlanDeclined();
+}
+
 GatewayTurnTerminalResult? _terminalResultFromEvents(
   Iterable<GatewayTurnEvent> events,
 ) {
   try {
-    final list = events.toList(growable: false);
+    // Sort exactly as the Dart fallback does; Rust folds in this order.
+    final list = events.toList(growable: false)
+      ..sort((left, right) => left.seq.compareTo(right.seq));
     final firstIndexByMessage = <String, int>{};
     for (var i = 0; i < list.length; i++) {
       firstIndexByMessage.putIfAbsent(list[i].messageId, () => i);
     }
     final plan = rust_gateway.gatewayTerminalResultPlan(
-      seqs: [for (final event in list) event.seq],
       typeCodes: [
         for (final event in list)
           switch (event.type) {
@@ -601,17 +609,30 @@ GatewayTurnTerminalResult? _terminalResultFromEvents(
       ],
     );
     if (plan.isEmpty) return null;
+    if (plan.length == 1 && plan.first == -1) {
+      // Decline: fall through to the Dart original without a failure note.
+      throw const _TerminalPlanDeclined();
+    }
     final messageIndex = plan.first;
     final segments = plan.skip(1).toList(growable: false);
+    var previousSegment = -1;
+    var segmentsValid = true;
+    for (final index in segments) {
+      if (index <= previousSegment ||
+          index >= list.length ||
+          (list[index].type != 'message.delta' &&
+              list[index].type != 'message.complete') ||
+          list[index].payload['text'] is! String) {
+        segmentsValid = false;
+        break;
+      }
+      previousSegment = index;
+    }
     if (messageIndex < 0 ||
         messageIndex >= list.length ||
-        segments.any(
-          (index) =>
-              index < 0 ||
-              index >= list.length ||
-              list[index].payload['text'] is! String,
-        )) {
-      throw StateError('terminal plan declined');
+        list[messageIndex].type == 'turn.status' ||
+        !segmentsValid) {
+      throw StateError('terminal plan invalid');
     }
     return GatewayTurnTerminalResult.tryCreate(
       messageId: list[messageIndex].messageId,
@@ -619,6 +640,8 @@ GatewayTurnTerminalResult? _terminalResultFromEvents(
         for (final index in segments) list[index].payload['text'] as String,
       ].join(),
     );
+  } on _TerminalPlanDeclined {
+    // Design-path decline: Dart original below, no failure note.
   } catch (_) {
     _noteRustRecoveryFailure();
   }
@@ -685,7 +708,8 @@ bool _transitionAllowed(
       toCode: _recoveryStatusCode(to),
     );
     if (code == 0 || code == 1) return code == 1;
-    throw StateError('transition plan declined');
+    if (code != -1) throw StateError('transition plan invalid');
+    // Decline: fall through to the Dart original without a failure note.
   } catch (_) {
     _noteRustRecoveryFailure();
   }

@@ -7830,7 +7830,6 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Int32List crateApiGatewayBoundedGatewayTerminalResultPlan({
-    required List<int> seqs,
     required List<int> typeCodes,
     required List<bool> textIsString,
     required List<int> messageFirstIndex,
@@ -76913,7 +76912,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Int32List crateApiGatewayBoundedGatewayTerminalResultPlan({
-    required List<int> seqs,
     required List<int> typeCodes,
     required List<bool> textIsString,
     required List<int> messageFirstIndex,
@@ -76922,7 +76920,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_list_prim_i_32_loose(seqs, serializer);
           sse_encode_list_prim_i_32_loose(typeCodes, serializer);
           sse_encode_list_bool(textIsString, serializer);
           sse_encode_list_prim_i_32_loose(messageFirstIndex, serializer);
@@ -76937,7 +76934,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiGatewayBoundedGatewayTerminalResultPlanConstMeta,
-        argValues: [seqs, typeCodes, textIsString, messageFirstIndex],
+        argValues: [typeCodes, textIsString, messageFirstIndex],
         apiImpl: this,
       ),
     );
@@ -76946,7 +76943,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiGatewayBoundedGatewayTerminalResultPlanConstMeta =>
       const TaskConstMeta(
         debugName: "gateway_terminal_result_plan",
-        argNames: ["seqs", "typeCodes", "textIsString", "messageFirstIndex"],
+        argNames: ["typeCodes", "textIsString", "messageFirstIndex"],
       );
 
   @override

@@ -2001,15 +2001,23 @@ class GatewayTurnCoordinator {
       final maxTurnBytes = capability.maxTurnBytes!;
       bool snapshotOk;
       try {
+        final textBytes = snapshot == null
+            ? -1
+            : utf8.encode(snapshot.assistant.text).length;
         final code = rust_gateway.gatewayBoundedSnapshotOk(
           hasSnapshot: snapshot != null,
-          textUtf8Len: snapshot == null
-              ? -1
-              : utf8.encode(snapshot.assistant.text).length,
+          // Cap so an untrusted huge text cannot overflow the i32 crossing.
+          textUtf8Len: textBytes <= maxTurnBytes
+              ? textBytes
+              : (maxTurnBytes + 1).clamp(0, 2147483647),
           maxTurnBytes: maxTurnBytes,
         );
-        if (code != 0 && code != 1) throw StateError('snapshot plan declined');
-        snapshotOk = code == 1;
+        if (code != 0 && code != 1 && code != -1) {
+          throw StateError('snapshot plan invalid');
+        }
+        snapshotOk = code == -1
+            ? snapshot != null && textBytes <= maxTurnBytes
+            : code == 1;
       } catch (_) {
         _noteRustGatewayBoundedFailure();
         snapshotOk =
@@ -2243,11 +2251,18 @@ class GatewayTurnCoordinator {
         count: _settledTombstones.length,
         maxTombstones: maxSettledTombstones,
       );
-      if (evict < 0 || evict > _settledTombstones.length) {
-        throw StateError('evict plan declined');
+      if (evict < -1 || evict > _settledTombstones.length) {
+        throw StateError('evict plan invalid');
       }
-      for (var i = 0; i < evict; i++) {
-        _settledTombstones.remove(_settledTombstones.keys.first);
+      if (evict == -1) {
+        // Decline is a design path: Dart original, no failure note.
+        while (_settledTombstones.length > maxSettledTombstones) {
+          _settledTombstones.remove(_settledTombstones.keys.first);
+        }
+      } else {
+        for (var i = 0; i < evict; i++) {
+          _settledTombstones.remove(_settledTombstones.keys.first);
+        }
       }
     } catch (_) {
       _noteRustGatewayBoundedFailure();
@@ -2332,7 +2347,8 @@ class GatewayTurnCoordinator {
       if (plan >= 2 && plan - 2 == tombstoneIndex) {
         return entries[tombstoneIndex].key;
       }
-      throw StateError('lookup plan declined');
+      if (plan != -1) throw StateError('lookup plan invalid');
+      // Decline: fall through to the Dart original without a failure note.
     } catch (_) {
       _noteRustGatewayBoundedFailure();
     }
@@ -2374,6 +2390,16 @@ class GatewayTurnCoordinator {
         throw StateError('attachment plan out of range');
       }
       final seenIds = <String>{};
+      bool duplicateOfEarlier(GatewayTurnAttachmentReceipt receipt) {
+        // Dart's seen.add only runs when identical && generation match
+        // (short-circuit), so an invalid earlier row never registers.
+        if (!identical(_stagedAttachments[receipt.attachmentId], receipt) ||
+            receipt._transportGeneration != _transportGeneration) {
+          return false;
+        }
+        return !seenIds.add(receipt.attachmentId);
+      }
+
       final code = rust_gateway.gatewayValidatedAttachmentsPlan(
         supported: capability.attachmentsSupported,
         hasMaxAttachments: capability.maxAttachments != null,
@@ -2398,7 +2424,7 @@ class GatewayTurnCoordinator {
             receipt._transportGeneration == _transportGeneration,
         ],
         rowDuplicate: [
-          for (final receipt in snapshot) !seenIds.add(receipt.attachmentId),
+          for (final receipt in snapshot) duplicateOfEarlier(receipt),
         ],
       );
       if (code >= 0 && code <= 3) {
@@ -2477,14 +2503,14 @@ class GatewayTurnCoordinator {
         ),
         attachmentIdIsString: attachmentId is String,
         attachmentIdOk:
-            attachmentId is String && _boundedIdentity(attachmentId),
+            attachmentId is String && _boundedIdentityDart(attachmentId),
         digestIsString: digest is String,
-        digestOk: digest is String && _lowerHexDigest(digest),
+        digestOk: digest is String && _lowerHexDigestDart(digest),
         byteLengthIsInt: byteLength is int,
         byteLengthMatches:
             byteLength is int && byteLength == expectedByteLength,
         mediaTypeIsString: mediaType is String,
-        mediaTypeOk: mediaType is String && _validMediaType(mediaType),
+        mediaTypeOk: mediaType is String && _validMediaTypeDart(mediaType),
       );
       if (plan == 0) {
         throw const GatewayTurnCoordinatorException(
@@ -2502,7 +2528,8 @@ class GatewayTurnCoordinator {
           transportGeneration: _transportGeneration,
         );
       }
-      throw StateError('receipt plan declined');
+      if (plan != -1) throw StateError('receipt plan invalid');
+      // Decline: fall through to the Dart original without a failure note.
     } on GatewayTurnCoordinatorException {
       rethrow;
     } catch (_) {
@@ -2685,7 +2712,8 @@ bool _interruptResultOk(
       lastSeqNotBehind: lastSeq is int && lastSeq >= state.lastSeq,
     );
     if (code == 0 || code == 1) return code == 1;
-    throw StateError('interrupt plan declined');
+    if (code != -1) throw StateError('interrupt plan invalid');
+    return _interruptResultOkDart(result, clientTurnId, state);
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -2736,7 +2764,7 @@ bool _canonicalV4Uuid(String value) {
       variantOk: _uuidVariantOk(value),
     );
     if (code == 0 || code == 1) return code == 1;
-    throw StateError('uuid plan declined');
+    if (code != -1) throw StateError('uuid plan invalid');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -2759,7 +2787,7 @@ bool _canonicalPersistedUuid(String value) {
       isNil: value == '00000000-0000-0000-0000-000000000000',
     );
     if (code == 0 || code == 1) return code == 1;
-    throw StateError('uuid plan declined');
+    if (code != -1) throw StateError('uuid plan invalid');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -2883,7 +2911,7 @@ bool _readyFailureAllowsLegacy(
           capabilities['turn_recovery'] is Map<String, dynamic>,
     );
     if (code == 0 || code == 1) return code == 1;
-    throw StateError('ready plan declined');
+    if (code != -1) throw StateError('ready plan invalid');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -2962,7 +2990,7 @@ bool _readyLacksRecoveryContractCleanly(
           capabilitiesIsMap && capabilities.containsKey('turn_recovery'),
     );
     if (code == 0 || code == 1) return code == 1;
-    throw StateError('ready plan declined');
+    if (code != -1) throw StateError('ready plan invalid');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -3008,7 +3036,7 @@ bool _boundedIdentity(String value) {
       ),
     );
     if (code == 0 || code == 1) return code == 1;
-    throw StateError('identity plan declined');
+    if (code != -1) throw StateError('identity plan invalid');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -3033,7 +3061,7 @@ bool _lowerHexDigest(String value) {
           ),
     );
     if (code == 0 || code == 1) return code == 1;
-    throw StateError('digest plan declined');
+    if (code != -1) throw StateError('digest plan invalid');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }
@@ -3054,7 +3082,7 @@ bool _validMediaType(String value) {
       ).hasMatch(value),
     );
     if (code == 0 || code == 1) return code == 1;
-    throw StateError('media plan declined');
+    if (code != -1) throw StateError('media plan invalid');
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }

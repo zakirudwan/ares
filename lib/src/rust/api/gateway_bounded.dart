@@ -433,23 +433,22 @@ int gatewayRecoveryRehydrateOk({
   ackUncertain: ackUncertain,
 );
 
-/// Dart `_terminalResultFromEvents` fold plan. Dart sends, per event in
-/// original order: seq, type code (0 message.start, 1 message.delta,
-/// 2 message.complete, 3 turn.status, `-1` anything else), whether the
-/// payload text is a string, and the index of the first event sharing
-/// its message id (id equality stays Dart). The plan is
+/// Dart `_terminalResultFromEvents` fold plan. Dart sorts a copy by seq
+/// exactly as its fallback does and sends, per event in that order: type
+/// code (0 message.start, 1 message.delta, 2 message.complete,
+/// 3 turn.status, `-1` anything else), whether the payload text is a
+/// string, and the index of the first event sharing its message id (id
+/// equality stays Dart). The plan is
 /// `[message_event_index, segment_event_index...]`: Dart concatenates
 /// those events' payload texts in order. Empty plan = no terminal
 /// result; `[-1]` = decline (unknown type, missing text where the Dart
 /// original would cast, ragged rows, or an impossible first-index), so
 /// Dart fallback keeps the original behavior including its throws.
 Int32List gatewayTerminalResultPlan({
-  required List<int> seqs,
   required List<int> typeCodes,
   required List<bool> textIsString,
   required List<int> messageFirstIndex,
 }) => RustLib.instance.api.crateApiGatewayBoundedGatewayTerminalResultPlan(
-  seqs: seqs,
   typeCodes: typeCodes,
   textIsString: textIsString,
   messageFirstIndex: messageFirstIndex,

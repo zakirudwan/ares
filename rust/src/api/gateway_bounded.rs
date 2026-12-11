@@ -179,7 +179,7 @@ pub fn gateway_valid_media_type(
     trim_eq: bool,
     shape_ok: bool,
 ) -> i32 {
-    if !nonempty && (!len_le_256 || !trim_eq || shape_ok) {
+    if (!nonempty && (!len_le_256 || !trim_eq || shape_ok)) || (shape_ok && !trim_eq) {
         return -1;
     }
     i32::from(nonempty && len_le_256 && trim_eq && shape_ok)
@@ -277,15 +277,21 @@ pub fn gateway_ready_lacks_recovery_cleanly(
     capabilities_is_map: bool,
     capabilities_has_turn_recovery: bool,
 ) -> i32 {
-    if !(0..=10).contains(&failure_code)
-        || (payload_is_map && !params_ready)
+    if !(0..=10).contains(&failure_code) {
+        return -1;
+    }
+    // The Dart original gates on the failure before reading the frame.
+    if !matches!(failure_code, 2 | 4) {
+        return 0;
+    }
+    if (payload_is_map && !params_ready)
         || (has_protocol && !payload_is_map)
         || (capabilities_is_map && !payload_is_map)
         || (capabilities_has_turn_recovery && !capabilities_is_map)
     {
         return -1;
     }
-    if !matches!(failure_code, 2 | 4) || !params_ready || !payload_is_map {
+    if !params_ready || !payload_is_map {
         return 0;
     }
     i32::from(!has_protocol || (capabilities_is_map && !capabilities_has_turn_recovery))
@@ -645,11 +651,12 @@ pub fn gateway_recovery_rehydrate_ok(
     i32::from(structurally_valid && active_combination)
 }
 
-/// Dart `_terminalResultFromEvents` fold plan. Dart sends, per event in
-/// original order: seq, type code (0 message.start, 1 message.delta,
-/// 2 message.complete, 3 turn.status, `-1` anything else), whether the
-/// payload text is a string, and the index of the first event sharing
-/// its message id (id equality stays Dart). The plan is
+/// Dart `_terminalResultFromEvents` fold plan. Dart sorts a copy by seq
+/// exactly as its fallback does and sends, per event in that order: type
+/// code (0 message.start, 1 message.delta, 2 message.complete,
+/// 3 turn.status, `-1` anything else), whether the payload text is a
+/// string, and the index of the first event sharing its message id (id
+/// equality stays Dart). The plan is
 /// `[message_event_index, segment_event_index...]`: Dart concatenates
 /// those events' payload texts in order. Empty plan = no terminal
 /// result; `[-1]` = decline (unknown type, missing text where the Dart
@@ -657,12 +664,11 @@ pub fn gateway_recovery_rehydrate_ok(
 /// Dart fallback keeps the original behavior including its throws.
 #[flutter_rust_bridge::frb(sync)]
 pub fn gateway_terminal_result_plan(
-    seqs: Vec<i32>,
     type_codes: Vec<i32>,
     text_is_string: Vec<bool>,
     message_first_index: Vec<i32>,
 ) -> Vec<i32> {
-    let rows = seqs.len();
+    let rows = type_codes.len();
     if type_codes.len() != rows || text_is_string.len() != rows || message_first_index.len() != rows
     {
         return vec![-1];
@@ -677,11 +683,9 @@ pub fn gateway_terminal_result_plan(
             return vec![-1];
         }
     }
-    let mut order: Vec<usize> = (0..rows).collect();
-    order.sort_by_key(|&i| seqs[i]);
     let mut current_group: Option<i32> = None;
     let mut segments: Vec<i32> = Vec::new();
-    for &i in &order {
+    for i in 0..rows {
         let group = message_first_index[i];
         match type_codes[i] {
             0 => {
@@ -727,29 +731,27 @@ mod tests {
 
     #[test]
     fn terminal_result_plan_matches_dart() {
-        // delta seq2, start seq1, turn.status seq3, all one message group.
+        // start, delta, turn.status in Dart seq order, one message group.
         assert_eq!(
             gateway_terminal_result_plan(
-                vec![2, 1, 3],
-                vec![1, 0, 3],
-                vec![true, false, false],
+                vec![0, 1, 3],
+                vec![false, true, false],
                 vec![0, 0, 0],
             ),
-            vec![0, 0]
+            vec![0, 1]
         );
         assert_eq!(
-            gateway_terminal_result_plan(vec![], vec![], vec![], vec![]),
+            gateway_terminal_result_plan(vec![], vec![], vec![]),
             Vec::<i32>::new()
         );
         // Unknown type declines to the Dart original.
         assert_eq!(
-            gateway_terminal_result_plan(vec![1], vec![-1], vec![false], vec![0]),
+            gateway_terminal_result_plan(vec![-1], vec![false], vec![0]),
             vec![-1]
         );
         // Complete replaces accumulated deltas; a new message resets.
         assert_eq!(
             gateway_terminal_result_plan(
-                vec![1, 2, 3, 4],
                 vec![1, 1, 2, 1],
                 vec![true, true, true, true],
                 vec![0, 0, 0, 3],
@@ -758,12 +760,12 @@ mod tests {
         );
         // Delta without string text declines (Dart cast throws there).
         assert_eq!(
-            gateway_terminal_result_plan(vec![1], vec![1], vec![false], vec![0]),
+            gateway_terminal_result_plan(vec![1], vec![false], vec![0]),
             vec![-1]
         );
         // Impossible first-index declines.
         assert_eq!(
-            gateway_terminal_result_plan(vec![1], vec![0], vec![false], vec![1]),
+            gateway_terminal_result_plan(vec![0], vec![false], vec![1]),
             vec![-1]
         );
     }
