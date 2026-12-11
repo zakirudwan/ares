@@ -6,28 +6,33 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-/// Save failure: 1 = show error, 0 = stay silent (unmounted).
-PlatformInt64 bwsSaveErrorCode({required bool mounted}) => RustLib.instance.api
-    .crateApiBackgroundWorkSettingsBwsSaveErrorCode(mounted: mounted);
+/// Busy bitmask: 0 = both controls enabled, 1 = saving (switch off,
+/// battery tile on), 2 = opening (switch on, tile off), 3 = both off.
+/// The two flags are independent; never collapse them into one busy.
+PlatformInt64 bwsControlsCode({required bool saving, required bool opening}) =>
+    RustLib.instance.api.crateApiBackgroundWorkSettingsBwsControlsCode(
+      saving: saving,
+      opening: opening,
+    );
 
-/// Save finally: 1 = reset saving flag, 0 = leave state (unmounted).
-PlatformInt64 bwsSaveResetCode({required bool mounted}) => RustLib.instance.api
-    .crateApiBackgroundWorkSettingsBwsSaveResetCode(mounted: mounted);
+/// Save settle: 0 = unmounted, no effect; 1 = mounted success, reset
+/// only; 2 = mounted failure, error first then reset (catch/finally
+/// order of the original).
+PlatformInt64 bwsSaveSettleCode({
+  required bool mounted,
+  required bool failed,
+}) => RustLib.instance.api.crateApiBackgroundWorkSettingsBwsSaveSettleCode(
+  mounted: mounted,
+  failed: failed,
+);
 
-/// Battery open completion: 0 = return untouched (unmounted),
-/// 1 = reset opening only, 2 = reset opening and show error.
-PlatformInt64 bwsOpenCompleteCode({
+/// Battery settle: 0 = unmounted, return silently without reset;
+/// 1 = mounted opened, reset only; 2 = mounted not opened, reset
+/// first then error (reverse order of save, as the original).
+PlatformInt64 bwsBatterySettleCode({
   required bool mounted,
   required bool opened,
-}) => RustLib.instance.api.crateApiBackgroundWorkSettingsBwsOpenCompleteCode(
+}) => RustLib.instance.api.crateApiBackgroundWorkSettingsBwsBatterySettleCode(
   mounted: mounted,
   opened: opened,
 );
-
-/// Switch onChanged: 1 = enabled handler, 0 = null while saving.
-PlatformInt64 bwsSwitchCode({required bool saving}) => RustLib.instance.api
-    .crateApiBackgroundWorkSettingsBwsSwitchCode(saving: saving);
-
-/// Battery tile onTap: 1 = enabled handler, 0 = null while opening.
-PlatformInt64 bwsBatteryTapCode({required bool opening}) => RustLib.instance.api
-    .crateApiBackgroundWorkSettingsBwsBatteryTapCode(opening: opening);

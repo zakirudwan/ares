@@ -42,32 +42,40 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
 
   Future<void> _setEnabled(bool enabled) async {
     setState(() => _saving = true);
+    var failed = false;
     try {
       await BackgroundWorkPrefsStore.setEnabled(enabled);
     } catch (_) {
-      // Only the mounted flag crosses to Rust; l10n text stays Dart and
-      // is evaluated only in the show-error branch, as before.
-      final showError = switch (_bwsCode(
-        () => rust_bws.bwsSaveErrorCode(mounted: mounted).toInt(),
-        () => mounted ? 1 : 0,
-      )) {
-        1 => true,
-        0 => false,
-        _ => mounted,
-      };
-      if (showError && mounted) {
-        _showError(context.l10n.background_work_save_failed);
-      }
-    } finally {
-      final reset = switch (_bwsCode(
-        () => rust_bws.bwsSaveResetCode(mounted: mounted).toInt(),
-        () => mounted ? 1 : 0,
-      )) {
-        1 => true,
-        0 => false,
-        _ => mounted,
-      };
-      if (reset) setState(() => _saving = false);
+      failed = true;
+    }
+    // Only mounted/failed flags cross to Rust; l10n stays Dart and is
+    // evaluated only in the error branch. Unknown codes decline to the
+    // original catch/finally decision verbatim.
+    switch (_bwsCode(
+      () =>
+          rust_bws.bwsSaveSettleCode(mounted: mounted, failed: failed).toInt(),
+      () => !mounted ? 0 : (failed ? 2 : 1),
+    )) {
+      case 0:
+        break;
+      case 1:
+        setState(() => _saving = false);
+      case 2:
+        try {
+          if (mounted) {
+            _showError(context.l10n.background_work_save_failed);
+          }
+        } finally {
+          if (mounted) setState(() => _saving = false);
+        }
+      default:
+        try {
+          if (failed && mounted) {
+            _showError(context.l10n.background_work_save_failed);
+          }
+        } finally {
+          if (mounted) setState(() => _saving = false);
+        }
     }
   }
 
@@ -85,7 +93,7 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
     // Unknown codes decline to the original Dart decision verbatim.
     switch (_bwsCode(
       () => rust_bws
-          .bwsOpenCompleteCode(mounted: mounted, opened: opened)
+          .bwsBatterySettleCode(mounted: mounted, opened: opened)
           .toInt(),
       () => !mounted ? 0 : (opened ? 1 : 2),
     )) {
@@ -110,54 +118,59 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
   }
 
   @override
-  Widget build(BuildContext context) => Card(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ValueListenableBuilder<bool>(
-          valueListenable: backgroundWorkEnabled,
-          builder: (context, enabled, _) => SwitchListTile(
-            secondary: const Icon(Icons.sync_outlined),
-            title: Text(context.l10n.keep_chats_active_in_background),
-            subtitle: Text(context.l10n.background_work_description),
-            value: enabled,
-            onChanged: switch (_bwsCode(
-              () => rust_bws.bwsSwitchCode(saving: _saving).toInt(),
-              () => _saving ? 0 : 1,
-            )) {
-              1 => _setEnabled,
-              0 => null,
-              _ => _saving ? null : _setEnabled,
-            },
+  Widget build(BuildContext context) {
+    // Busy bitmask resolved once per build; saving/opening stay
+    // independent. Unknown codes decline to the fields verbatim.
+    final controls = _bwsCode(
+      () =>
+          rust_bws.bwsControlsCode(saving: _saving, opening: _opening).toInt(),
+      () => (_saving ? 1 : 0) | (_opening ? 2 : 0),
+    );
+    final switchDisabled = switch (controls) {
+      0 || 2 => false,
+      1 || 3 => true,
+      _ => _saving,
+    };
+    final tileDisabled = switch (controls) {
+      0 || 1 => false,
+      2 || 3 => true,
+      _ => _opening,
+    };
+    return Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ValueListenableBuilder<bool>(
+            valueListenable: backgroundWorkEnabled,
+            builder: (context, enabled, _) => SwitchListTile(
+              secondary: const Icon(Icons.sync_outlined),
+              title: Text(context.l10n.keep_chats_active_in_background),
+              subtitle: Text(context.l10n.background_work_description),
+              value: enabled,
+              onChanged: switchDisabled ? null : _setEnabled,
+            ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(context.l10n.background_work_limits),
-              const SizedBox(height: 8),
-              Text(context.l10n.background_work_disclosure),
-            ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(context.l10n.background_work_limits),
+                const SizedBox(height: 8),
+                Text(context.l10n.background_work_disclosure),
+              ],
+            ),
           ),
-        ),
-        const Divider(height: 1),
-        ListTile(
-          leading: const Icon(Icons.battery_saver_outlined),
-          title: Text(context.l10n.battery_optimisation_settings),
-          subtitle: Text(context.l10n.battery_optimisation_description),
-          trailing: const Icon(Icons.open_in_new),
-          onTap: switch (_bwsCode(
-            () => rust_bws.bwsBatteryTapCode(opening: _opening).toInt(),
-            () => _opening ? 0 : 1,
-          )) {
-            1 => _openBatterySettings,
-            0 => null,
-            _ => _opening ? null : _openBatterySettings,
-          },
-        ),
-      ],
-    ),
-  );
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.battery_saver_outlined),
+            title: Text(context.l10n.battery_optimisation_settings),
+            subtitle: Text(context.l10n.battery_optimisation_description),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: tileDisabled ? null : _openBatterySettings,
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -2,24 +2,35 @@
 //! `lib/core/widgets/background_work_settings.dart`.
 //!
 //! Widget tree, l10n text, prefs/platform effects and callbacks stay
-//! Dart; only mounted/busy/opened flags cross.
+//! Dart; only busy/mounted/failed/opened flags cross.
 
-/// Save failure: 1 = show error, 0 = stay silent (unmounted).
+/// Busy bitmask: 0 = both controls enabled, 1 = saving (switch off,
+/// battery tile on), 2 = opening (switch on, tile off), 3 = both off.
+/// The two flags are independent; never collapse them into one busy.
 #[flutter_rust_bridge::frb(sync)]
-pub fn bws_save_error_code(mounted: bool) -> i64 {
-    if mounted { 1 } else { 0 }
+pub fn bws_controls_code(saving: bool, opening: bool) -> i64 {
+    (if saving { 1 } else { 0 }) | (if opening { 2 } else { 0 })
 }
 
-/// Save finally: 1 = reset saving flag, 0 = leave state (unmounted).
+/// Save settle: 0 = unmounted, no effect; 1 = mounted success, reset
+/// only; 2 = mounted failure, error first then reset (catch/finally
+/// order of the original).
 #[flutter_rust_bridge::frb(sync)]
-pub fn bws_save_reset_code(mounted: bool) -> i64 {
-    if mounted { 1 } else { 0 }
+pub fn bws_save_settle_code(mounted: bool, failed: bool) -> i64 {
+    if !mounted {
+        0
+    } else if failed {
+        2
+    } else {
+        1
+    }
 }
 
-/// Battery open completion: 0 = return untouched (unmounted),
-/// 1 = reset opening only, 2 = reset opening and show error.
+/// Battery settle: 0 = unmounted, return silently without reset;
+/// 1 = mounted opened, reset only; 2 = mounted not opened, reset
+/// first then error (reverse order of save, as the original).
 #[flutter_rust_bridge::frb(sync)]
-pub fn bws_open_complete_code(mounted: bool, opened: bool) -> i64 {
+pub fn bws_battery_settle_code(mounted: bool, opened: bool) -> i64 {
     if !mounted {
         0
     } else if opened {
@@ -29,35 +40,23 @@ pub fn bws_open_complete_code(mounted: bool, opened: bool) -> i64 {
     }
 }
 
-/// Switch onChanged: 1 = enabled handler, 0 = null while saving.
-#[flutter_rust_bridge::frb(sync)]
-pub fn bws_switch_code(saving: bool) -> i64 {
-    if saving { 0 } else { 1 }
-}
-
-/// Battery tile onTap: 1 = enabled handler, 0 = null while opening.
-#[flutter_rust_bridge::frb(sync)]
-pub fn bws_battery_tap_code(opening: bool) -> i64 {
-    if opening { 0 } else { 1 }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn bws_codes() {
-        assert_eq!(bws_save_error_code(true), 1);
-        assert_eq!(bws_save_error_code(false), 0);
-        assert_eq!(bws_save_reset_code(true), 1);
-        assert_eq!(bws_save_reset_code(false), 0);
-        assert_eq!(bws_open_complete_code(false, true), 0);
-        assert_eq!(bws_open_complete_code(false, false), 0);
-        assert_eq!(bws_open_complete_code(true, true), 1);
-        assert_eq!(bws_open_complete_code(true, false), 2);
-        assert_eq!(bws_switch_code(true), 0);
-        assert_eq!(bws_switch_code(false), 1);
-        assert_eq!(bws_battery_tap_code(true), 0);
-        assert_eq!(bws_battery_tap_code(false), 1);
+        assert_eq!(bws_controls_code(false, false), 0);
+        assert_eq!(bws_controls_code(true, false), 1);
+        assert_eq!(bws_controls_code(false, true), 2);
+        assert_eq!(bws_controls_code(true, true), 3);
+        assert_eq!(bws_save_settle_code(false, false), 0);
+        assert_eq!(bws_save_settle_code(false, true), 0);
+        assert_eq!(bws_save_settle_code(true, false), 1);
+        assert_eq!(bws_save_settle_code(true, true), 2);
+        assert_eq!(bws_battery_settle_code(false, false), 0);
+        assert_eq!(bws_battery_settle_code(false, true), 0);
+        assert_eq!(bws_battery_settle_code(true, true), 1);
+        assert_eq!(bws_battery_settle_code(true, false), 2);
     }
 }
