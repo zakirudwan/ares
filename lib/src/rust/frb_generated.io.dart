@@ -87,6 +87,7 @@ import 'api/discovery_search.dart';
 import 'api/draft_pet.dart';
 import 'api/embeds.dart';
 import 'api/emoji.dart';
+import 'api/failure_recovery_card.dart';
 import 'api/failure_rewind.dart';
 import 'api/fallback_entry.dart';
 import 'api/fallback_speed.dart';

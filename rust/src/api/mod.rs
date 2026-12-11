@@ -268,3 +268,4 @@ pub mod memory_screen;
 pub mod insights_page;
 pub mod server_profile_sheet;
 pub mod workspace_profiles_screen;
+pub mod failure_recovery_card;
