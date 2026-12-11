@@ -28,9 +28,10 @@ import '../l10n/l10n.dart' show resolvePreferredLocale;
 
 bool _rustCanonicalInitStarted = false;
 
-/// The pure key/fence/shape pieces live in Rust
-/// (`rust/src/api/canonical.rs`); any native failure falls back to the Dart
-/// originals below. Stateful bookkeeping never leaves this file.
+/// Pure decision pieces live in Rust (`rust/src/api/canonical.rs`) as
+/// flag/code crossings; any native failure falls back to the Dart
+/// originals below. Key formatting, receipt shaping, and stateful
+/// bookkeeping never leave this file.
 void _noteRustCanonicalFailure() {
   if (!_rustCanonicalInitStarted) {
     _rustCanonicalInitStarted = true;
