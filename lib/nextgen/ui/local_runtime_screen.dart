@@ -19,7 +19,8 @@ import '../../src/rust/api/local_runtime_screen.dart' as rust_lrs;
 // recomputing in Dart. Catch-alls in _import/_startOnly/_loadModel/
 // _useThisDevice rethrow it (finally still clears _busyAction); build and
 // callback throws are deliberate. A negative recommended context length
-// from the bridge is a contract breach and throws, unlike the old fallback.
+// selected by the bridge (nCtx <= 0) is a contract breach and throws,
+// unlike the old fallback.
 class _LrsPlanError extends StateError {
   _LrsPlanError(super.message);
 }
@@ -32,16 +33,16 @@ bool _lrsBool(bool Function() call) {
   }
 }
 
-int _lrsCode(Object Function() call, int max) {
-  final Object v;
+int _lrsCode(Object Function() call, int max, {int min = 0}) {
+  final int code;
   try {
-    v = call();
+    final v = call();
+    code = v is int ? v : (v as dynamic).toInt() as int;
   } catch (e) {
     throw _LrsPlanError('lrs code native failure: $e');
   }
-  final code = v is int ? v : (v as dynamic).toInt() as int;
-  if (code < 0 || code > max) {
-    throw _LrsPlanError('lrs code out-of-range: $code (max $max)');
+  if (code < min || code > max) {
+    throw _LrsPlanError('lrs code out-of-range: $code (min $min, max $max)');
   }
   return code;
 }
@@ -353,6 +354,7 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
           () =>
               rust_lrs.lrsSidePaddingMilli(widthMilli: (width * 1000).round()),
           math.max(20000, ((width * 1000).round() - 640000) ~/ 2),
+          min: 20000,
         ) /
         1000;
 
@@ -515,9 +517,17 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                           c,
                           ngL.ng_local_context_window,
                           caps.basicChatTextOnly
-                              ? '${_lrsCode(() => rust_lrs.lrsContextLength(nCtx: status.nCtx, recommended: caps.recommendedContextLength), math.max(status.nCtx, caps.recommendedContextLength))} tokens (no tools, non-thinking)'
+                              ? '${_lrsCode(
+                                  () => rust_lrs.lrsContextLength(nCtx: status.nCtx, recommended: caps.recommendedContextLength),
+                                  math.max(status.nCtx, caps.recommendedContextLength),
+                                  min: math.max(status.nCtx, caps.recommendedContextLength) > 0 ? 1 : 0,
+                                )} tokens (no tools, non-thinking)'
                               : ngL.ng_local_context_tokens(
-                                  '${_lrsCode(() => rust_lrs.lrsContextLength(nCtx: status.nCtx, recommended: caps.recommendedContextLength), math.max(status.nCtx, caps.recommendedContextLength))}',
+                                  '${_lrsCode(
+                                    () => rust_lrs.lrsContextLength(nCtx: status.nCtx, recommended: caps.recommendedContextLength),
+                                    math.max(status.nCtx, caps.recommendedContextLength),
+                                    min: math.max(status.nCtx, caps.recommendedContextLength) > 0 ? 1 : 0,
+                                  )}',
                                 ),
                         ),
                       ],
