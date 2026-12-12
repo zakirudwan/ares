@@ -44,32 +44,22 @@ void _noteRustKbFailure() {
   }
 }
 
-bool _kb2NativeFailed = false;
-void _kb2NoteFailure(Object error) {
-  if (_kb2NativeFailed) return;
-  _kb2NativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _kb2NativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _kb2NativeFailed = false;
-      });
-}
-
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _kb2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_kb2NativeFailed) return fallback();
-  try {
-    final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
-  } catch (e) {
-    _kb2NoteFailure(e);
-    return fallback();
+/// KB2 kanban-board plans are Rust-only (jalur cepat): no Dart fallback
+/// duplicate, no latch, no fallback-counter record. The plan code is
+/// validated to 0..max before any side effect; decline (-1) /
+/// out-of-range is a contract breach and throws fail-loud, and a native
+/// throw propagates. That includes the search listener, onTap, and build
+/// sites: a plan throw there is intentional Rust-only behaviour, never a
+/// silent Dart recomputation. Decline is unreachable at the count sites
+/// (selection/fresh/bulk counts are lengths, subsets, or a cursor that
+/// only advances), so a -1 there is a contract breach, not a fallback.
+int _kb2Plan(Object Function() call, int max) {
+  final v = call();
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw StateError('kb2 plan decline/out-of-range: $code (max $max)');
   }
+  return code;
 }
 
 /// Native Kanban workspace (`F12`): boards, columns, drag/move transitions,
@@ -282,7 +272,6 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
               changed: next != _searchQuery,
               mounted: mounted,
             ),
-            () => (next != _searchQuery && mounted) ? 1 : 0,
             1,
           ) ==
           1) {
@@ -314,19 +303,25 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
   @override
   void didUpdateWidget(covariant KanbanBoardScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_kb2Plan(
-          () => rust_kb.kb2OwnerRouteChanged(
-            ownerSame: oldWidget.owner == widget.owner,
-            routeSame: oldWidget.route == widget.route,
-          ),
-          () =>
-              (oldWidget.owner != widget.owner ||
-                  oldWidget.route != widget.route)
-              ? 1
-              : 0,
-          1,
-        ) ==
-        1) {
+    // Fence (BS2 pattern): on a plan throw the owner/route change is
+    // unknown, so run the full reset cleanup first, then rethrow. No
+    // reload is started on the throw path.
+    Object? planError;
+    var changed = true;
+    try {
+      changed =
+          _kb2Plan(
+            () => rust_kb.kb2OwnerRouteChanged(
+              ownerSame: oldWidget.owner == widget.owner,
+              routeSame: oldWidget.route == widget.route,
+            ),
+            1,
+          ) ==
+          1;
+    } catch (e) {
+      planError = e;
+    }
+    if (changed) {
       _pane?.close();
       _pane = null;
       _target = null;
@@ -343,7 +338,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       _pendingInitialBoard = (initialBoard == null || initialBoard.isEmpty)
           ? null
           : initialBoard;
-      unawaited(_initAndLoad());
+      if (planError == null) unawaited(_initAndLoad());
     }
     if (oldWidget.initialCardId != widget.initialCardId ||
         oldWidget.initialBoard != widget.initialBoard) {
@@ -356,6 +351,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
           ? null
           : initialBoard;
     }
+    if (planError != null) throw planError;
   }
 
   @override
@@ -389,7 +385,6 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
                 existingPresent: existing != null,
                 isCurrent: existing != null && existing.isCurrent,
               ),
-              () => (existing != null && existing.isCurrent) ? 1 : 0,
               1,
             ) ==
             1 &&
@@ -426,7 +421,6 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     final token = _loadToken = Object();
     if (_kb2Plan(
           () => rust_kb.kb2SilentLoading(silent: silent, mounted: mounted),
-          () => (!silent && mounted) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -436,6 +430,11 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         _errorDetail = null;
       });
     }
+    // Fence: a KB2 plan throw at the selection/rebind sites below is
+    // stored, the rest of the reload still runs, and the plan error is
+    // rethrown at the end instead of being swallowed by the generic
+    // catch as an unavailable board.
+    Object? planError;
     try {
       final target = await _bound();
       final boardsRes = await target.kanbanBoards();
@@ -478,16 +477,19 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
 
       final liveIds = {for (final t in snap.allTasks) t.id};
       _selectedIds.removeWhere((id) => !liveIds.contains(id));
-      if (_kb2Plan(
-            () => rust_kb.kb2SelectionClearsMode(
-              selectedCount: _selectedIds.length,
-              selectionMode: _selectionMode,
-            ),
-            () => (_selectedIds.isEmpty) ? 1 : 0,
-            1,
-          ) ==
-          1) {
-        _selectionMode = false;
+      try {
+        if (_kb2Plan(
+              () => rust_kb.kb2SelectionClearsMode(
+                selectedCount: _selectedIds.length,
+                selectionMode: _selectionMode,
+              ),
+              1,
+            ) ==
+            1) {
+          _selectionMode = false;
+        }
+      } catch (e) {
+        planError ??= e;
       }
 
       final resolvedSlug = querySlug ?? boardsRes.current;
@@ -508,16 +510,19 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       _followToColumn(snap);
       _maybeFocusInitialCard(snap);
 
-      if (_kb2Plan(
-            () => rust_kb.kb2RebindEvents(
-              rebindEvents: rebindEvents,
-              livePolling: widget.enableLivePolling,
-            ),
-            () => (rebindEvents && widget.enableLivePolling) ? 1 : 0,
-            1,
-          ) ==
-          1) {
-        _bindRealtime(target, resolvedSlug, snap.latestEventId);
+      try {
+        if (_kb2Plan(
+              () => rust_kb.kb2RebindEvents(
+                rebindEvents: rebindEvents,
+                livePolling: widget.enableLivePolling,
+              ),
+              1,
+            ) ==
+            1) {
+          _bindRealtime(target, resolvedSlug, snap.latestEventId);
+        }
+      } catch (e) {
+        planError ??= e;
       }
     } on WorkspaceException catch (e) {
       if (_kbBool(
@@ -527,6 +532,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         ),
         () => !mounted || !identical(token, _loadToken),
       )) {
+        if (planError != null) throw planError;
         return;
       }
       setState(() {
@@ -542,6 +548,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         ),
         () => !mounted || !identical(token, _loadToken),
       )) {
+        if (planError != null) throw planError;
         return;
       }
       setState(() {
@@ -557,6 +564,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         ),
         () => !mounted || !identical(token, _loadToken),
       )) {
+        if (planError != null) throw planError;
         return;
       }
       setState(() {
@@ -564,6 +572,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         _failure = WorkspaceFailure.unavailable;
       });
     }
+    if (planError != null) throw planError;
   }
 
   /// Follows `/api/plugins/kanban/events` for [slug] from its cursor. A
@@ -585,7 +594,6 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
               mounted: mounted,
               targetCurrent: target.isCurrent,
             ),
-            () => (_eventsSub == null && mounted && target.isCurrent) ? 1 : 0,
             1,
           ) ==
           1) {
@@ -636,15 +644,23 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         await sub?.cancel();
         return;
       }
-      if (_kb2Plan(
-            () => rust_kb.kb2EventsClosedGate(
-              subPresent: sub != null,
-              closed: closed,
-            ),
-            () => (sub == null || closed) ? 1 : 0,
-            1,
-          ) ==
-          1) {
+      // Fence: on a plan throw the dialled subscription is not yet
+      // _eventsSub, so cancel it before rethrowing instead of leaking a
+      // live stream nobody owns.
+      final int closedGate;
+      try {
+        closedGate = _kb2Plan(
+          () => rust_kb.kb2EventsClosedGate(
+            subPresent: sub != null,
+            closed: closed,
+          ),
+          1,
+        );
+      } catch (_) {
+        await sub?.cancel();
+        rethrow;
+      }
+      if (closedGate == 1) {
         _scheduleRedial(target, slug, generation, queryBoard);
         return;
       }
@@ -693,7 +709,6 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
                 id: event.id ?? 0,
                 seen: seen,
               ),
-              () => (event.id == null || event.id! > seen) ? 1 : 0,
               1,
             ) ==
             1)
@@ -707,7 +722,6 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
               id: event.id ?? 0,
               cursor: cursor,
             ),
-            () => (event.id != null && event.id! > cursor) ? 1 : 0,
             1,
           ) ==
           1) {
@@ -719,23 +733,26 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
             frameCursor: frame.cursor,
             cursor: cursor,
           ),
-          () => (frame.cursor > cursor) ? 1 : 0,
           1,
         ) ==
         1) {
       cursor = frame.cursor;
     }
-    _cursorByBoard[slug] = cursor;
-    if (_kb2Plan(
+    // Fence: hoist the fresh-empty plan before the cursor write, so a
+    // plan throw does not advance the stored cursor past events that
+    // were never delivered.
+    final freshEmpty =
+        _kb2Plan(
           () => rust_kb.kb2FreshEmptyAfterCursor(
             freshCount: fresh.length,
             cursor: cursor,
             seen: seen,
           ),
-          () => (fresh.isEmpty) ? 1 : 0,
           1,
         ) ==
-        1) {
+        1;
+    _cursorByBoard[slug] = cursor;
+    if (freshEmpty) {
       return;
     }
     widget.onLiveEvents?.call(slug, List.unmodifiable(fresh));
@@ -1037,6 +1054,11 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     }
     final epoch = _boardEpoch;
     final board = _queryBoard;
+    // Fence: a plan throw in _applyBulkResults is stored so the caller
+    // reload still runs, then rethrown; it is never toasted as a bulk
+    // failure or swallowed by the catch below.
+    Object? planError;
+    var reloading = false;
     try {
       final target = await _bound();
       final results = await target.kanbanBulkUpdate(
@@ -1056,22 +1078,32 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         return;
       }
       if (!mounted) return;
-      _applyBulkResults(
+      planError = _applyBulkResults(
         results,
         context.sharedL10n.ng_board_moved(_columnLabel(context, targetStatus)),
       );
+      reloading = true;
       await _reload(silent: true);
+      if (planError != null) throw planError;
     } catch (e) {
-      if (_kb2Plan(
-            () => rust_kb.kb2EpochToastGate(
-              epoch: epoch,
-              boardEpoch: _boardEpoch,
-            ),
-            () => (epoch == _boardEpoch) ? 1 : 0,
-            1,
-          ) ==
-          1) {
+      if (planError != null && identical(e, planError)) rethrow;
+      if (reloading) rethrow;
+      // Fence: if the epoch-toast plan itself throws, toast the original
+      // bulk error first, then rethrow the plan error.
+      try {
+        if (_kb2Plan(
+              () => rust_kb.kb2EpochToastGate(
+                epoch: epoch,
+                boardEpoch: _boardEpoch,
+              ),
+              1,
+            ) ==
+            1) {
+          _toast(_describeError(e));
+        }
+      } catch (_) {
         _toast(_describeError(e));
+        rethrow;
       }
     }
   }
@@ -1102,6 +1134,8 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     }
     final epoch = _boardEpoch;
     final board = _queryBoard;
+    Object? planError;
+    var reloading = false;
     try {
       final target = await _bound();
       final results = await target.kanbanBulkUpdate(
@@ -1122,14 +1156,18 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         return;
       }
       if (!mounted) return;
-      _applyBulkResults(
+      planError = _applyBulkResults(
         results,
         assignee.isEmpty
             ? context.sharedL10n.ng_board_unassigned_done
             : context.sharedL10n.ng_board_assigned_done(assignee),
       );
+      reloading = true;
       await _reload(silent: true);
+      if (planError != null) throw planError;
     } catch (e) {
+      if (planError != null && identical(e, planError)) rethrow;
+      if (reloading) rethrow;
       if (epoch == _boardEpoch) _toast(_describeError(e));
     }
   }
@@ -1152,6 +1190,8 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     }
     final epoch = _boardEpoch;
     final board = _queryBoard;
+    Object? planError;
+    var reloading = false;
     try {
       final target = await _bound();
       final results = await target.kanbanBulkUpdate(
@@ -1171,9 +1211,16 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         return;
       }
       if (!mounted) return;
-      _applyBulkResults(results, context.sharedL10n.ng_board_archived_done);
+      planError = _applyBulkResults(
+        results,
+        context.sharedL10n.ng_board_archived_done,
+      );
+      reloading = true;
       await _reload(silent: true);
+      if (planError != null) throw planError;
     } catch (e) {
+      if (planError != null && identical(e, planError)) rethrow;
+      if (reloading) rethrow;
       if (epoch == _boardEpoch) _toast(_describeError(e));
     }
   }
@@ -1196,6 +1243,10 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     }
     final epoch = _boardEpoch;
     final board = _queryBoard;
+    // Fence: a plan throw at the toast gate is stored so the reload
+    // still runs, then rethrown instead of toasted as a delete failure.
+    Object? planError;
+    var reloading = false;
     try {
       final target = await _bound();
       final failed = <String>[];
@@ -1226,36 +1277,46 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
           ..addAll(failed);
         if (_selectedIds.isEmpty) _selectionMode = false;
       });
-      if (_kb2Plan(
-            () => rust_kb.kb2BulkDeleteFailedKept(
-              failedCount: failed.length,
-              totalCount: ids.length,
+      try {
+        if (_kb2Plan(
+              () => rust_kb.kb2BulkDeleteFailedKept(
+                failedCount: failed.length,
+                totalCount: ids.length,
+              ),
+              1,
+            ) ==
+            1) {
+          _toast(
+            context.sharedL10n.ng_board_deleted(
+              _kanbanCardCount(context, ids.length),
             ),
-            () => (failed.isEmpty) ? 1 : 0,
-            1,
-          ) ==
-          1) {
-        _toast(
-          context.sharedL10n.ng_board_deleted(
-            _kanbanCardCount(context, ids.length),
-          ),
-        );
-      } else {
-        _toast(
-          context.sharedL10n.ng_board_partial_failure(
-            '${failed.length}',
-            '${ids.length}',
-            firstError ?? context.sharedL10n.ng_board_refused,
-          ),
-        );
+          );
+        } else {
+          _toast(
+            context.sharedL10n.ng_board_partial_failure(
+              '${failed.length}',
+              '${ids.length}',
+              firstError ?? context.sharedL10n.ng_board_refused,
+            ),
+          );
+        }
+      } catch (e) {
+        planError = e;
       }
+      reloading = true;
       await _reload(silent: true);
+      if (planError != null) throw planError;
     } catch (e) {
+      if (planError != null && identical(e, planError)) rethrow;
+      if (reloading) rethrow;
       if (epoch == _boardEpoch) _toast(_describeError(e));
     }
   }
 
-  void _applyBulkResults(List<KanbanBulkResult> results, String okMessage) {
+  /// Returns the KB2 plan error instead of throwing it, so the caller
+  /// reload still runs before the caller rethrows it. Selection state is
+  /// applied before the plan, so failed cards stay selected either way.
+  Object? _applyBulkResults(List<KanbanBulkResult> results, String okMessage) {
     final failed = [
       for (final r in results)
         if (!r.ok) r,
@@ -1266,25 +1327,29 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         ..addAll(failed.map((f) => f.id));
       if (_selectedIds.isEmpty) _selectionMode = false;
     });
-    if (_kb2Plan(
-          () => rust_kb.kb2BulkApplyFailedKept(
-            failedCount: failed.length,
-            totalCount: results.length,
+    try {
+      if (_kb2Plan(
+            () => rust_kb.kb2BulkApplyFailedKept(
+              failedCount: failed.length,
+              totalCount: results.length,
+            ),
+            1,
+          ) ==
+          1) {
+        _toast(okMessage);
+      } else {
+        _toast(
+          context.sharedL10n.ng_board_partial_failure(
+            '${failed.length}',
+            '${results.length}',
+            failed.first.error ?? context.sharedL10n.ng_board_refused,
           ),
-          () => (failed.isEmpty) ? 1 : 0,
-          1,
-        ) ==
-        1) {
-      _toast(okMessage);
-    } else {
-      _toast(
-        context.sharedL10n.ng_board_partial_failure(
-          '${failed.length}',
-          '${results.length}',
-          failed.first.error ?? context.sharedL10n.ng_board_refused,
-        ),
-      );
+        );
+      }
+    } catch (e) {
+      return e;
     }
+    return null;
   }
 
   Future<void> _dispatchNow() async {
@@ -1455,23 +1520,28 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
             } catch (_) {}
           }
           if (!mounted || !target.isCurrent) return;
-          if (_kb2Plan(
-                () => rust_kb.kb2CreatedWarningGate(
-                  warningPresent: created.warning != null,
-                  warningNonempty:
-                      created.warning != null && created.warning!.isNotEmpty,
-                ),
-                () => (created.warning != null && created.warning!.isNotEmpty)
-                    ? 1
-                    : 0,
-                1,
-              ) ==
-              1) {
-            _toast(created.warning!);
-          } else {
-            _toast(context.sharedL10n.ng_board_created(created.task.id));
+          // Fence: a plan throw at the warning gate is stored so the
+          // reload still runs (the task was created), then rethrown.
+          Object? planError;
+          try {
+            if (_kb2Plan(
+                  () => rust_kb.kb2CreatedWarningGate(
+                    warningPresent: created.warning != null,
+                    warningNonempty:
+                        created.warning != null && created.warning!.isNotEmpty,
+                  ),
+                  1,
+                ) ==
+                1) {
+              _toast(created.warning!);
+            } else {
+              _toast(context.sharedL10n.ng_board_created(created.task.id));
+            }
+          } catch (e) {
+            planError = e;
           }
           await _reload(silent: true);
+          if (planError != null) throw planError;
         },
       ),
     );
@@ -1536,7 +1606,6 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
             wantedPresent: wantedBoard != null,
             slugSame: wantedBoard != null && _effectiveSlug == wantedBoard,
           ),
-          () => (wantedBoard != null && _effectiveSlug != wantedBoard) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -2225,7 +2294,6 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
                   selectionMode: _selectionMode,
                   selectedCount: _selectedIds.length,
                 ),
-                () => (_selectionMode || _selectedIds.isNotEmpty) ? 1 : 0,
                 1,
               ) ==
               1) {
@@ -2362,11 +2430,6 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
                               task.modelOverride != null &&
                               task.modelOverride!.isNotEmpty,
                         ),
-                        () =>
-                            (task.modelOverride != null &&
-                                task.modelOverride!.isNotEmpty)
-                            ? 1
-                            : 0,
                         1,
                       ) ==
                       1)
@@ -2651,9 +2714,6 @@ class _BoardSwitcherSheetState extends State<_BoardSwitcherSheet> {
               pathTrimNonempty: pathCtrl.text.trim().isNotEmpty,
               mounted: mounted,
             ),
-            () => (ok == true && pathCtrl.text.trim().isNotEmpty && mounted)
-                ? 1
-                : 0,
             1,
           ) ==
           1) {
@@ -3012,7 +3072,6 @@ class _NewTaskDialogState extends State<_NewTaskDialog> {
             titleEmpty: title.isEmpty,
             submitting: _submitting,
           ),
-          () => (title.isEmpty || _submitting) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -3885,7 +3944,6 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
             textEmpty: text.isEmpty,
             requeueAfter: requeueAfter,
           ),
-          () => (text.isEmpty) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -4002,21 +4060,27 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
   }
 
   Future<void> _uploadAttachment() async {
+    // Fence: a KB2 plan throw is rethrown fail-loud, never converted
+    // into a _msg error toast by the catch below.
+    Object? planError;
     try {
       final picked = await FilePicker.pickFiles(withData: true);
       final file = picked?.files.firstOrNull;
-      if (_kb2Plan(
-                () => rust_kb.kb2AttachFileGate(
-                  filePresent: file != null,
-                  bytesPresent: file != null && file.bytes != null,
-                  mounted: mounted,
-                ),
-                () => (file == null || file.bytes == null || !mounted) ? 1 : 0,
-                1,
-              ) ==
-              1 ||
-          file == null ||
-          file.bytes == null) {
+      final int attachGate;
+      try {
+        attachGate = _kb2Plan(
+          () => rust_kb.kb2AttachFileGate(
+            filePresent: file != null,
+            bytesPresent: file != null && file.bytes != null,
+            mounted: mounted,
+          ),
+          1,
+        );
+      } catch (e) {
+        planError = e;
+        rethrow;
+      }
+      if (attachGate == 1 || file == null || file.bytes == null) {
         return;
       }
       final target = await widget.boundTarget();
@@ -4030,6 +4094,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       _msg(context.sharedL10n.ng_board_uploaded(file.name));
       await _loadAll(silent: true);
     } catch (e) {
+      if (planError != null && identical(e, planError)) rethrow;
       _msg(widget.describeError(e));
     }
   }
@@ -4358,9 +4423,6 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
                 reasonNonempty:
                     task.blockReason != null && task.blockReason!.isNotEmpty,
               ),
-              () => (task.blockReason != null && task.blockReason!.isNotEmpty)
-                  ? 1
-                  : 0,
               1,
             ) ==
             1) ...[
@@ -4372,7 +4434,6 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
                 resultPresent: task.result != null,
                 resultNonempty: task.result != null && task.result!.isNotEmpty,
               ),
-              () => (task.result != null && task.result!.isNotEmpty) ? 1 : 0,
               1,
             ) ==
             1) ...[
@@ -4544,9 +4605,6 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
                             errorNonempty:
                                 run.error != null && run.error!.isNotEmpty,
                           ),
-                          () => (run.error != null && run.error!.isNotEmpty)
-                              ? 1
-                              : 0,
                           1,
                         ) ==
                         1)
