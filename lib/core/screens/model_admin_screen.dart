@@ -55,73 +55,17 @@ void _noteRustMaFailure() {
   }
 }
 
-bool _ma2NativeFailed = false;
-void _ma2NoteFailure(Object error) {
-  if (_ma2NativeFailed) return;
-  _ma2NativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _ma2NativeFailed = false;
-        RustFallbackCounter.record(
-          RustFallbackModule.modelAdmin,
-          RustFallbackReason.latchOff,
-        );
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) {
-          _ma2NativeFailed = false;
-          RustFallbackCounter.record(
-            RustFallbackModule.modelAdmin,
-            RustFallbackReason.latchOff,
-          );
-        } else {
-          RustFallbackCounter.record(
-            RustFallbackModule.modelAdmin,
-            RustFallbackReason.initFailed,
-          );
-        }
-      });
-}
-
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure latches native off and runs the
-/// verbatim Dart fallback lazily (never this wrapper, never recursive).
-int _ma2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_ma2NativeFailed) {
-    RustFallbackCounter.record(
-      RustFallbackModule.modelAdmin,
-      RustFallbackReason.latchOn,
-    );
-    return fallback();
+/// MA2 model-admin plans are Rust-only (jalur cepat): no Dart fallback
+/// duplicate, no latch. The plan code is validated to 0..max before any
+/// side effect; decline (-1) / out-of-range is a contract breach and
+/// throws fail-loud, and a native throw propagates.
+int _ma2Plan(Object Function() call, int max) {
+  final v = call();
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw StateError('ma2 plan decline/out-of-range: $code (max $max)');
   }
-  try {
-    final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    if (code < 0 || code > max) {
-      if (code == -1) {
-        RustFallbackCounter.record(
-          RustFallbackModule.modelAdmin,
-          RustFallbackReason.declineNeg,
-        );
-      } else {
-        RustFallbackCounter.record(
-          RustFallbackModule.modelAdmin,
-          RustFallbackReason.outOfRange,
-        );
-      }
-      _ma2NativeFailed = true;
-      return fallback();
-    }
-    return code;
-  } catch (e) {
-    RustFallbackCounter.record(
-      RustFallbackModule.modelAdmin,
-      RustFallbackReason.nativeThrow,
-    );
-    _ma2NoteFailure(e);
-    return fallback();
-  }
+  return code;
 }
 
 enum ModelAdminSection {
@@ -150,7 +94,6 @@ class PreferencesModelPresetStore implements ModelPresetStore {
           presentA: true,
           presentB: decoded is Map,
         ),
-        () => decoded is Map ? 1 : 0,
         1,
       );
       if (plan & 1 != 0 && decoded is Map) {
@@ -183,7 +126,6 @@ class PreferencesModelPresetStore implements ModelPresetStore {
         presentA: true,
         presentB: row is Map,
       ),
-      () => row is Map ? 1 : 0,
       1,
     );
     if (readPlan & 1 == 0 || mask < 0 || row is! Map) return null;
@@ -203,7 +145,6 @@ class PreferencesModelPresetStore implements ModelPresetStore {
                       stage: 0,
                       entryIsMap: entry.value is Map,
                     ),
-                    () => entry.value is Map ? 1 : 0,
                     2,
                   ) &
                   1 !=
@@ -235,7 +176,6 @@ class PreferencesModelPresetStore implements ModelPresetStore {
     };
     final persistPlan = _ma2Plan(
       () => rust_ma.ma2PresetStoreSavePlan(stage: 1, entryIsMap: false),
-      () => 2,
       2,
     );
     if (persistPlan & 2 != 0) {
@@ -376,7 +316,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         presetsPresent: widget.presets != null,
         mounted: mounted,
       ),
-      () => (widget.presets == null ? 1 : 0) | 2,
       3,
     );
     if (initPlan & 1 != 0) {
@@ -387,7 +326,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             presetsPresent: widget.presets != null,
             mounted: mounted,
           ),
-          () => mounted && widget.presets == null ? 1 : 0,
           3,
         );
         if (plan & 1 == 0) return;
@@ -402,7 +340,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             presetsPresent: widget.presets != null,
             mounted: mounted,
           ),
-          () => mounted ? 2 : 0,
           3,
         );
         if (plan & 2 != 0) _load();
@@ -412,14 +349,20 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
 
   @override
   void dispose() {
-    final plan = _ma2Plan(
-      () => rust_ma.ma2DisposePlan(
-        dashboardPresent: widget.dashboard != null,
-        referenceCount: _references.length,
-      ),
-      () => (widget.dashboard == null ? 1 : 0) | 2 | 4 | 8 | 16,
-      31,
-    );
+    // Fence: full cleanup mask on plan throw, then rethrow.
+    var plan = (widget.dashboard == null ? 1 : 0) | 2 | 4 | 8 | 16;
+    Object? planError;
+    try {
+      plan = _ma2Plan(
+        () => rust_ma.ma2DisposePlan(
+          dashboardPresent: widget.dashboard != null,
+          referenceCount: _references.length,
+        ),
+        31,
+      );
+    } catch (e) {
+      planError = e;
+    }
     if (plan & 1 != 0) _client.close();
     if (plan & 2 != 0) {
       for (final controller in [
@@ -448,6 +391,7 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       }
     }
     if (plan & 16 != 0) super.dispose();
+    if (planError != null) throw planError;
   }
 
   Future<void> _load() async {
@@ -461,7 +405,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               mounted: mounted,
               rpcPresent: widget.rpc != null,
             ),
-            () => mounted ? 1 : 0,
             7,
           );
           if (plan & 1 == 0) return;
@@ -491,7 +434,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               mounted: mounted,
               rpcPresent: widget.rpc != null,
             ),
-            () => mounted ? 1 : 0,
             7,
           );
           if (plan & 1 == 0) return;
@@ -504,7 +446,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               mounted: mounted,
               rpcPresent: widget.rpc != null,
             ),
-            () => mounted ? 1 : 0,
             7,
           );
           if (plan & 1 == 0) return;
@@ -516,7 +457,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               mounted: mounted,
               rpcPresent: widget.rpc != null,
             ),
-            () => 4,
             7,
           );
           if (plan & 4 != 0) break;
@@ -529,7 +469,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               mounted: mounted,
               rpcPresent: widget.rpc != null,
             ),
-            () => mounted ? 1 : 0,
             7,
           );
           if (plan & 1 == 0) return;
@@ -542,7 +481,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               mounted: mounted,
               rpcPresent: widget.rpc != null,
             ),
-            () => mounted ? 1 : 0,
             7,
           );
           if (plan & 1 == 0) return;
@@ -554,7 +492,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               mounted: mounted,
               rpcPresent: widget.rpc != null,
             ),
-            () => widget.rpc == null ? 2 : (mounted ? 1 : 0),
             7,
           );
           if (entryPlan & 2 != 0) {
@@ -570,7 +507,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               mounted: mounted,
               rpcPresent: widget.rpc != null,
             ),
-            () => mounted ? 1 : 0,
             7,
           );
           if (plan & 1 == 0) return;
@@ -680,11 +616,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         referencesIsList: preset['reference_models'] is List,
         oldReferenceCount: _references.length,
       ),
-      () =>
-          (_references.isNotEmpty ? 1 : 0) |
-          2 |
-          (preset['aggregator'] is Map ? 4 : 0) |
-          (preset['reference_models'] is List ? 8 : 0),
       15,
     );
     final aggregator = applyPlan & 4 != 0 && preset['aggregator'] is Map
@@ -729,7 +660,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
     final l = context.sharedL10n;
     final entryPlan = _ma2Plan(
       () => rust_ma.ma2RunPlan(stage: 0, busy: _busy, mounted: mounted),
-      () => _busy ? 0 : 1,
       15,
     );
     if (entryPlan & 1 == 0) return;
@@ -741,28 +671,54 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
     try {
       await action();
     } on ModelAdminException catch (error) {
-      final plan = _ma2Plan(
-        () => rust_ma.ma2RunPlan(stage: 1, busy: _busy, mounted: mounted),
-        () => mounted ? 2 : 0,
-        15,
-      );
+      // Fence: a plan throw must not swallow the original error notice.
+      Object? planError;
+      var plan = mounted ? 2 : 0;
+      try {
+        plan = _ma2Plan(
+          () => rust_ma.ma2RunPlan(stage: 1, busy: _busy, mounted: mounted),
+          15,
+        );
+      } catch (e) {
+        planError = e;
+      }
       if (plan & 2 != 0) setState(() => _error = error.localized(l));
+      if (planError != null) throw planError;
     } catch (_) {
-      final plan = _ma2Plan(
-        () => rust_ma.ma2RunPlan(stage: 2, busy: _busy, mounted: mounted),
-        () => mounted ? 4 : 0,
-        15,
-      );
+      Object? planError;
+      var plan = mounted ? 4 : 0;
+      try {
+        plan = _ma2Plan(
+          () => rust_ma.ma2RunPlan(stage: 2, busy: _busy, mounted: mounted),
+          15,
+        );
+      } catch (e) {
+        planError = e;
+      }
       if (plan & 4 != 0) {
         setState(() => _error = l.rel_admin_could_not_complete_that_request);
       }
+      if (planError != null) throw planError;
     } finally {
-      final plan = _ma2Plan(
-        () => rust_ma.ma2RunPlan(stage: 3, busy: _busy, mounted: mounted),
-        () => mounted ? 8 : 0,
-        15,
-      );
-      if (plan & 8 != 0) setState(() => _busy = false);
+      // Fence: busy must clear even when the finally plan throws.
+      Object? planError;
+      var plan = mounted ? 8 : 0;
+      try {
+        plan = _ma2Plan(
+          () => rust_ma.ma2RunPlan(stage: 3, busy: _busy, mounted: mounted),
+          15,
+        );
+      } catch (e) {
+        planError = e;
+      }
+      if (plan & 8 != 0) {
+        if (mounted) {
+          setState(() => _busy = false);
+        } else {
+          _busy = false;
+        }
+      }
+      if (planError != null) throw planError;
     }
   }
 
@@ -837,7 +793,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                             busy: _busy,
                             sectionPresent: true,
                           ),
-                          () => _busy ? 0 : 3,
                           3,
                         ) &
                         1 ==
@@ -891,7 +846,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                             busy: _busy,
                             sectionPresent: true,
                           ),
-                          () => _busy ? 0 : 3,
                           3,
                         ) &
                         1 ==
@@ -903,7 +857,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                         busy: _busy,
                         sectionPresent: section != null,
                       ),
-                      () => _busy ? 0 : (section != null ? 3 : 1),
                       3,
                     );
                     if (plan & 2 == 0 || section == null) return;
@@ -976,7 +929,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: true,
                     mounted: mounted,
                   ),
-                  () => (mounted ? 2 : 0) | 4,
                   15,
                 );
                 _keyValue.clear();
@@ -991,7 +943,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: true,
                     mounted: mounted,
                   ),
-                  () => mounted ? 8 : 0,
                   15,
                 );
                 if (applyPlan & 8 != 0) setState(() => _keys = keys);
@@ -1021,7 +972,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: agreed,
                     mounted: mounted,
                   ),
-                  () => agreed ? 1 : 0,
                   15,
                 );
                 if (gatePlan & 1 == 0) return;
@@ -1032,7 +982,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: agreed,
                     mounted: mounted,
                   ),
-                  () => (mounted ? 2 : 0) | 4,
                   15,
                 );
                 if (plan & 2 != 0) {
@@ -1046,7 +995,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: agreed,
                     mounted: mounted,
                   ),
-                  () => mounted ? 8 : 0,
                   15,
                 );
                 if (applyPlan & 8 != 0) setState(() => _keys = keys);
@@ -1083,7 +1031,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             () => rust_ma.ma2EndpointSelectPlan(
               endpointPresent: endpoint != null,
             ),
-            () => 1 | (endpoint != null ? 2 : 0),
             3,
           );
           setState(() {
@@ -1151,7 +1098,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: true,
                     mounted: mounted,
                   ),
-                  () => mounted ? 2 : 0,
                   127,
                 );
                 if (plan & 2 == 0) return;
@@ -1195,7 +1141,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: true,
                     mounted: mounted,
                   ),
-                  () => 4 | (mounted ? 8 : 0) | 16,
                   127,
                 );
                 if (plan & 4 != 0) _endpointKey.clear();
@@ -1211,7 +1156,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: true,
                     mounted: mounted,
                   ),
-                  () => mounted ? 64 : 0,
                   127,
                 );
                 if (applyPlan & 64 != 0) {
@@ -1243,7 +1187,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: agreed,
                     mounted: mounted,
                   ),
-                  () => agreed ? 1 : 0,
                   127,
                 );
                 if (gatePlan & 1 == 0) return;
@@ -1256,7 +1199,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: agreed,
                     mounted: mounted,
                   ),
-                  () => mounted ? 8 : 0,
                   127,
                 );
                 if (plan & 8 != 0) {
@@ -1288,7 +1230,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: agreed,
                     mounted: mounted,
                   ),
-                  () => agreed ? 1 : 0,
                   127,
                 );
                 if (gatePlan & 1 == 0) return;
@@ -1300,7 +1241,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: agreed,
                     mounted: mounted,
                   ),
-                  () => (mounted ? 32 : 0) | 16,
                   127,
                 );
                 if (plan & 32 != 0) {
@@ -1318,7 +1258,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: agreed,
                     mounted: mounted,
                   ),
-                  () => mounted ? 64 : 0,
                   127,
                 );
                 if (applyPlan & 64 != 0) {
@@ -1369,7 +1308,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                               agreed: agreed,
                               mounted: mounted,
                             ),
-                            () => agreed ? 1 : 0,
                             7,
                           );
                           if (gatePlan & 1 == 0) return;
@@ -1380,7 +1318,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                               agreed: agreed,
                               mounted: mounted,
                             ),
-                            () => 2,
                             7,
                           );
                           if (plan & 2 == 0) return;
@@ -1391,7 +1328,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                               agreed: agreed,
                               mounted: mounted,
                             ),
-                            () => mounted ? 4 : 0,
                             7,
                           );
                           if (applyPlan & 4 != 0) {
@@ -1466,7 +1402,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: true,
                     mounted: mounted,
                   ),
-                  () => mounted ? 2 : 0,
                   3,
                 );
                 if (plan & 2 != 0) {
@@ -1514,7 +1449,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: agreed,
                     mounted: mounted,
                   ),
-                  () => agreed ? 1 : 0,
                   3,
                 );
                 if (gatePlan & 1 == 0) return;
@@ -1529,7 +1463,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: agreed,
                     mounted: mounted,
                   ),
-                  () => mounted ? 2 : 0,
                   3,
                 );
                 if (plan & 2 != 0) {
@@ -1553,7 +1486,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     agreed: true,
                     mounted: mounted,
                   ),
-                  () => mounted ? 2 : 0,
                   3,
                 );
                 if (plan & 2 == 0) return;
@@ -1645,7 +1577,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     action: 0,
                     mounted: mounted,
                   ),
-                  () => mounted ? 1 : 0,
                   1,
                 );
                 if (plan & 1 != 0) {
@@ -1704,7 +1635,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     action: 1,
                     mounted: mounted,
                   ),
-                  () => mounted ? 1 : 0,
                   1,
                 );
                 if (plan & 1 != 0) {
@@ -1727,7 +1657,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                   flagA: _defaultRoute == route['name'],
                   flagB: false,
                 ),
-                () => 1 | (_defaultRoute == route['name'] ? 2 : 0),
                 15,
               );
               if (plan & 1 != 0) {
@@ -1775,7 +1704,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               flagA: _routeEffort.isNotEmpty,
               flagB: false,
             ),
-            () => 1 | (_routeEffort.isNotEmpty ? 4 : 0),
             15,
           );
           if (plan & 1 != 0) {
@@ -1835,7 +1763,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     action: 2,
                     mounted: mounted,
                   ),
-                  () => mounted ? 1 : 0,
                   1,
                 );
                 if (plan & 1 != 0) {
@@ -1859,7 +1786,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                 flagA: checked == true,
                 flagB: existing != null,
               ),
-              () => checked != true ? 0 : (1 | (existing != null ? 8 : 0)),
               15,
             );
             _profileRoutes = [
@@ -1890,7 +1816,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     action: 3,
                     mounted: mounted,
                   ),
-                  () => mounted ? 1 : 0,
                   1,
                 );
                 if (plan & 1 != 0) {
@@ -1978,7 +1903,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     mixturePresent: _mixture != null,
                     mounted: mounted,
                   ),
-                  () => _mixture != null ? 1 : 0,
                   3,
                 );
                 if (entryPlan & 1 == 0 || _mixture == null) return;
@@ -2022,7 +1946,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     mixturePresent: _mixture != null,
                     mounted: mounted,
                   ),
-                  () => mounted ? 2 : 0,
                   3,
                 );
                 if (plan & 2 != 0) {
@@ -2128,7 +2051,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         chargePresent: false,
         ambiguous: false,
       ),
-      () => gateCode == 0 ? 0 : ((gateCode == 1 ? 1 : 2) | (mounted ? 4 : 0)),
       511,
     );
     if (gatePlan == 0) return;
@@ -2139,36 +2061,84 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         _chargeAmount = amount;
       });
     }
+    // Billing fence: the pre-send gate above is unfenced (nothing sent
+    // yet, a plan throw just propagates). Once the charge may have been
+    // sent, any post-send failure (result stage 1, watchCharge throw,
+    // watch stage 2, fail stage 3, watched-charge plan) must never clear
+    // the charge as if it definitively failed: mark it unknown under
+    // the same idempotency key so a retry reuses it, then rethrow.
+    var planFenced = false;
+    void markChargeUnknown() {
+      planFenced = true;
+      if (mounted) {
+        setState(() {
+          _chargeUnknown = true;
+          _chargeKey = key;
+          _chargeAmount = amount;
+        });
+      } else {
+        _chargeUnknown = true;
+        _chargeKey = key;
+        _chargeAmount = amount;
+      }
+    }
+
+    int fencedPlan(int Function() plan) {
+      try {
+        return plan();
+      } catch (_) {
+        markChargeUnknown();
+        rethrow;
+      }
+    }
+
     try {
       final result = await _admin.buyCredits(amount, idempotencyKey: key);
       final chargeId = result['charge_id']?.toString().trim() ?? '';
-      final resultPlan = _ma2Plan(
-        () => rust_ma.ma2BuyCreditsPlan(
-          stage: 1,
-          gateCode: gateCode,
-          mounted: mounted,
-          chargePresent: chargeId.isNotEmpty,
-          ambiguous: false,
+      final resultPlan = fencedPlan(
+        () => _ma2Plan(
+          () => rust_ma.ma2BuyCreditsPlan(
+            stage: 1,
+            gateCode: gateCode,
+            mounted: mounted,
+            chargePresent: chargeId.isNotEmpty,
+            ambiguous: false,
+          ),
+          511,
         ),
-        () => !mounted ? 0 : (chargeId.isNotEmpty ? 8 : 16),
-        511,
       );
       if (resultPlan == 0) return;
       if (resultPlan & 8 != 0) {
-        final watched = await _admin.watchCharge(chargeId);
-        final watchPlan = _ma2Plan(
-          () => rust_ma.ma2BuyCreditsPlan(
-            stage: 2,
-            gateCode: gateCode,
-            mounted: mounted,
-            chargePresent: true,
-            ambiguous: false,
+        // A chargeId exists, so the charge was sent: a watchCharge throw
+        // must mark it unknown under the same key and rethrow, never fall
+        // through to the stage-3 fail plan, which could clear it as
+        // definitively failed and let a retry double-charge.
+        final Map<String, dynamic> watched;
+        try {
+          watched = await _admin.watchCharge(chargeId);
+        } catch (_) {
+          markChargeUnknown();
+          rethrow;
+        }
+        final watchPlan = fencedPlan(
+          () => _ma2Plan(
+            () => rust_ma.ma2BuyCreditsPlan(
+              stage: 2,
+              gateCode: gateCode,
+              mounted: mounted,
+              chargePresent: true,
+              ambiguous: false,
+            ),
+            511,
           ),
-          () => mounted ? 32 : 0,
-          511,
         );
         if (watchPlan & 32 == 0) return;
-        setState(() => _applyWatchedCharge(watched, key, amount));
+        try {
+          _applyWatchedCharge(watched, key, amount);
+        } catch (_) {
+          markChargeUnknown();
+          rethrow;
+        }
         return;
       }
       if (resultPlan & 16 == 0) return;
@@ -2180,17 +2150,24 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             : safeBillingMessage(result['message'] ?? result['error'], l: l);
       });
     } catch (error) {
+      // A fenced post-send plan failure already marked the charge
+      // unknown; never let the fail plan clear it.
+      if (planFenced) rethrow;
       final ambiguous = chargeSendIsAmbiguous(error);
-      final failPlan = _ma2Plan(
-        () => rust_ma.ma2BuyCreditsPlan(
-          stage: 3,
-          gateCode: gateCode,
-          mounted: mounted,
-          chargePresent: false,
-          ambiguous: ambiguous,
+      // Stage 3 is always unknown on plan failure: without the plan we
+      // cannot prove the send definitively failed, whatever `ambiguous`
+      // says, so the fence marks unknown before rethrowing.
+      final failPlan = fencedPlan(
+        () => _ma2Plan(
+          () => rust_ma.ma2BuyCreditsPlan(
+            stage: 3,
+            gateCode: gateCode,
+            mounted: mounted,
+            chargePresent: false,
+            ambiguous: ambiguous,
+          ),
+          511,
         ),
-        () => ambiguous ? (mounted ? 256 : 0) : ((mounted ? 64 : 0) | 128),
-        511,
       );
       if (failPlan & 128 != 0) {
         if (failPlan & 64 != 0) {
@@ -2224,28 +2201,53 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       ),
       () => outcome == 'settled' ? 0 : (outcome == 'unknown' ? 1 : 2),
     );
-    final plan = _ma2Plan(
-      () => rust_ma.ma2WatchedChargePlan(outcomeCode: outcomeCode),
-      () => outcomeCode == 0 ? 3 : (outcomeCode == 1 ? 4 : 9),
-      15,
-    );
-    if (plan & 4 != 0) {
-      _chargeUnknown = true;
-      _chargeKey = key;
-      _chargeAmount = amount;
-      return;
-    }
-    if (plan & 1 != 0) {
-      _chargeUnknown = false;
-      _chargeKey = null;
-    }
-    if (plan & 2 != 0) {
-      _notice = l.rel_admin_credit_purchase_settled;
-    } else if (plan & 8 != 0) {
-      _notice = safeBillingMessage(
-        watched['message'] ?? watched['reason'] ?? watched['error'],
-        l: l,
+    final int plan;
+    try {
+      plan = _ma2Plan(
+        () => rust_ma.ma2WatchedChargePlan(outcomeCode: outcomeCode),
+        15,
       );
+    } catch (_) {
+      // Billing fence: the charge was sent and watched, so a plan
+      // failure leaves its outcome unknown under the same key.
+      if (mounted) {
+        setState(() {
+          _chargeUnknown = true;
+          _chargeKey = key;
+          _chargeAmount = amount;
+        });
+      } else {
+        _chargeUnknown = true;
+        _chargeKey = key;
+        _chargeAmount = amount;
+      }
+      rethrow;
+    }
+    void apply() {
+      if (plan & 4 != 0) {
+        _chargeUnknown = true;
+        _chargeKey = key;
+        _chargeAmount = amount;
+        return;
+      }
+      if (plan & 1 != 0) {
+        _chargeUnknown = false;
+        _chargeKey = null;
+      }
+      if (plan & 2 != 0) {
+        _notice = l.rel_admin_credit_purchase_settled;
+      } else if (plan & 8 != 0) {
+        _notice = safeBillingMessage(
+          watched['message'] ?? watched['reason'] ?? watched['error'],
+          l: l,
+        );
+      }
+    }
+
+    if (mounted) {
+      setState(apply);
+    } else {
+      apply();
     }
   }
 
@@ -2369,7 +2371,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                       mounted: mounted,
                       okTrue: false,
                     ),
-                    () => agreed ? 1 : 0,
                     7,
                   );
                   if (gatePlan & 1 == 0) return;
@@ -2387,7 +2388,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                       mounted: mounted,
                       okTrue: result['ok'] == true,
                     ),
-                    () => !mounted ? 0 : (result['ok'] == true ? 2 : 4),
                     7,
                   );
                   if (plan == 0) return;
@@ -2429,7 +2429,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                       mounted: mounted,
                       okTrue: false,
                     ),
-                    () => agreed ? 1 : 0,
                     7,
                   );
                   if (gatePlan & 1 == 0) return;
@@ -2442,7 +2441,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                       mounted: mounted,
                       okTrue: result['ok'] == true,
                     ),
-                    () => !mounted ? 0 : (result['ok'] == true ? 2 : 4),
                     7,
                   );
                   if (plan == 0) return;
@@ -2489,7 +2487,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                             committable: false,
                             okTrue: false,
                           ),
-                          () => mounted ? 1 : 0,
                           63,
                         );
                         if (entryPlan & 1 != 0) setState(_clearPreview);
@@ -2513,7 +2510,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                             committable: committable,
                             okTrue: false,
                           ),
-                          () => committable ? 2 : 4,
                           63,
                         );
                         setState(() {
@@ -2576,7 +2572,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                       committable: false,
                       okTrue: false,
                     ),
-                    () => agreed ? 8 : 0,
                     63,
                   );
                   if (gatePlan & 8 == 0) return;
@@ -2592,7 +2587,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                       committable: false,
                       okTrue: result['ok'] == true,
                     ),
-                    () => !mounted ? 0 : (result['ok'] == true ? 16 : 32),
                     63,
                   );
                   if (plan == 0) return;
