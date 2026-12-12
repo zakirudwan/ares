@@ -6,24 +6,52 @@ import '../l10n/l10n.dart';
 import '../services/remote_workspace.dart';
 import '../services/transcript_export_io.dart';
 import '../../src/rust/api/session_history.dart' as rust_sh;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _shBool(bool Function() call, bool Function() fallback) {
+// SH session-history decisions are Rust-only (jalur cepat): native failure
+// or out-of-range code throws _ShPlanError fail-loud instead of recomputing
+// in Dart (main() awaits RustLib.init()). Code ranges mirror
+// session_history.rs: reason 0..5, messages 0..3, checkpoints 0..2,
+// foreignMeta 0..1, foreignList 0..3, subtitle 0..2; unreadable total is a
+// count >= 0 (a negative wire value throws, by design). Fences keep loading
+// flags, busy state and generic catches from swallowing a plan throw or
+// leaving half-mutated state; a throw after a server mutation only loses
+// the notice, it never replays the mutation.
+class _ShPlanError extends StateError {
+  _ShPlanError(super.message);
+}
+
+bool _shBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+  } catch (e) {
+    throw _ShPlanError('sh native failure: $e');
   }
 }
 
-int _shCode(int Function() call, int Function() fallback) {
+int _shCode(int Function() call, int max) {
+  final int code;
   try {
-    return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _ShPlanError('sh code native failure: $e');
   }
+  if (code < 0 || code > max) {
+    throw _ShPlanError('sh code out-of-range: $code (range 0..$max)');
+  }
+  return code;
+}
+
+int _shCount(int Function() call) {
+  final int count;
+  try {
+    count = call();
+  } catch (e) {
+    throw _ShPlanError('sh count native failure: $e');
+  }
+  if (count < 0) {
+    throw _ShPlanError('sh count negative: $count');
+  }
+  return count;
 }
 
 /// Branch, rewind, checkpoints, export and Claude/Codex import for one chat
@@ -96,8 +124,43 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
 
   bool get _hasStoredSession => _shBool(
     () => rust_sh.shHasStored(present: widget.storedSessionId != null),
-    () => widget.storedSessionId != null,
   );
+
+  // Flag cleanup that also runs when a plan throw is born inside a sibling
+  // catch handler (where on _ShPlanError cannot catch it): handlers clear
+  // their flag through these before evaluating any Rust decision.
+  void _clearLoading() {
+    if (mounted) {
+      setState(() => _loading = false);
+    } else {
+      _loading = false;
+    }
+  }
+
+  void _clearBusy() {
+    if (mounted) {
+      setState(() => _busy = false);
+    } else {
+      _busy = false;
+    }
+  }
+
+  void _clearLoadingMoreForeign() {
+    if (mounted) {
+      setState(() => _loadingMoreForeign = false);
+    } else {
+      _loadingMoreForeign = false;
+    }
+  }
+
+  void _clearPreviewLoading(String id) {
+    if (_selectedForeign != id) return;
+    if (mounted) {
+      setState(() => _foreignPreviewLoading = false);
+    } else {
+      _foreignPreviewLoading = false;
+    }
+  }
 
   @override
   void initState() {
@@ -115,19 +178,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
   /// A failure as a sentence in the user's language, never a raw enum.
   String _reason(WorkspaceFailure failure) {
     final l10n = context.sharedL10n;
-    final group = _shCode(
-      () => rust_sh.shReasonGroup(code: failure.index),
-      () => switch (failure) {
-        WorkspaceFailure.unsupported => 0,
-        WorkspaceFailure.denied ||
-        WorkspaceFailure.insecure ||
-        WorkspaceFailure.ineligible => 1,
-        WorkspaceFailure.stale || WorkspaceFailure.mismatch => 2,
-        WorkspaceFailure.unbound => 3,
-        WorkspaceFailure.invalid => 4,
-        WorkspaceFailure.unavailable => 5,
-      },
-    );
+    final group = _shCode(() => rust_sh.shReasonGroup(code: failure.index), 5);
     return switch (group) {
       0 => l10n.history_error_unsupported,
       1 => l10n.history_error_denied,
@@ -163,7 +214,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
               isCurrent: bound.isCurrent,
               code: error.reason.index,
             ),
-            () => !bound.isCurrent || error.reason == WorkspaceFailure.denied,
           )) {
             rethrow;
           }
@@ -190,7 +240,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         if (!bound.isCurrent) rethrow;
         if (_shBool(
           () => rust_sh.shForeignUnsupported(code: error.reason.index),
-          () => error.reason == WorkspaceFailure.unsupported,
         )) {
           unsupported = true;
         } else if (mounted) {
@@ -207,42 +256,49 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         });
         return;
       }
+      final messagesUnavailable = _shBool(
+        () => rust_sh.shSectionUnavailable(isNull: messages == null),
+      );
+      final lineageUnavailable = _shBool(
+        () => rust_sh.shLineageUnavailable(
+          hasStored: _hasStoredSession,
+          isNull: lineage == null,
+        ),
+      );
+      final checkpointsUnavailable = _shBool(
+        () => rust_sh.shSectionUnavailable(isNull: checkpoints == null),
+      );
       setState(() {
         _target = bound;
         _messages = messages ?? const [];
-        _messagesUnavailable = _shBool(
-          () => rust_sh.shSectionUnavailable(isNull: messages == null),
-          () => messages == null,
-        );
+        _messagesUnavailable = messagesUnavailable;
         _lineage = lineage;
-        _lineageUnavailable = _shBool(
-          () => rust_sh.shLineageUnavailable(
-            hasStored: _hasStoredSession,
-            isNull: lineage == null,
-          ),
-          () => _hasStoredSession && lineage == null,
-        );
+        _lineageUnavailable = lineageUnavailable;
         _checkpoints = checkpoints ?? const [];
-        _checkpointsUnavailable = _shBool(
-          () => rust_sh.shSectionUnavailable(isNull: checkpoints == null),
-          () => checkpoints == null,
-        );
+        _checkpointsUnavailable = checkpointsUnavailable;
         _foreign = foreign;
         _foreignUnsupported = unsupported;
         _foreignError = foreignErr;
         _loading = false;
       });
+    } on _ShPlanError {
+      _clearLoading();
+      rethrow;
     } on WorkspaceException catch (error) {
+      _clearLoading();
       if (!mounted) return;
+      final reason = _reason(error.reason);
       setState(() {
-        _error = _reason(error.reason);
+        _error = reason;
         _loading = false;
       });
     } catch (_) {
       // A closed owner or a dropped socket: the spinner must not outlive it.
+      _clearLoading();
       if (!mounted) return;
+      final reason = _reason(WorkspaceFailure.unavailable);
       setState(() {
-        _error = _reason(WorkspaceFailure.unavailable);
+        _error = reason;
         _loading = false;
       });
     }
@@ -271,7 +327,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
     return _shBool(
       () =>
           rust_sh.shConfirmYes(code: answer == true ? 1 : 0, mounted: mounted),
-      () => answer == true && mounted,
     );
   }
 
@@ -284,7 +339,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         hasRow: row != null,
         busy: _busy,
       ),
-      () => target == null || row == null || _busy,
     )) {
       return;
     }
@@ -299,38 +353,42 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         confirmed: confirmed,
         isCurrent: target.isCurrent,
       ),
-      () => confirmed && target.isCurrent,
     )) {
       return;
     }
     setState(() => _busy = true);
     try {
       final fences = await target.historyFences();
-      if (!target.isCurrent) return;
+      if (!target.isCurrent) {
+        _clearBusy();
+        return;
+      }
       final receipt = await target.branchAtMessage(
         throughMessageId: row,
         confirmed: true,
         fences: fences,
       );
       if (!mounted) return;
+      final titleKept = _shBool(
+        () => rust_sh.shTitleKept(empty: receipt.title.isEmpty),
+      );
       setState(() {
         _notice = l10n.history_branched(receipt.sessionId);
         _openableSession = (
           sessionId: receipt.sessionId,
-          title:
-              _shBool(
-                () => rust_sh.shTitleKept(empty: receipt.title.isEmpty),
-                () => receipt.title.isNotEmpty,
-              )
-              ? receipt.title
-              : null,
+          title: titleKept ? receipt.title : null,
         );
         _busy = false;
       });
+    } on _ShPlanError {
+      _clearBusy();
+      rethrow;
     } on WorkspaceException catch (error) {
+      _clearBusy();
       if (!mounted) return;
+      final reason = _reason(error.reason);
       setState(() {
-        _error = _reason(error.reason);
+        _error = reason;
         _busy = false;
       });
     }
@@ -345,7 +403,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         hasRow: row != null,
         busy: _busy,
       ),
-      () => target == null || row == null || _busy,
     )) {
       return;
     }
@@ -360,14 +417,16 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         confirmed: confirmed,
         isCurrent: target.isCurrent,
       ),
-      () => confirmed && target.isCurrent,
     )) {
       return;
     }
     setState(() => _busy = true);
     try {
       final fences = await target.historyFences();
-      if (!target.isCurrent) return;
+      if (!target.isCurrent) {
+        _clearBusy();
+        return;
+      }
       final receipt = await target.rewindAtMessage(
         targetMessageId: row,
         confirmed: true,
@@ -377,10 +436,15 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
       widget.onRewound?.call(receipt.text);
       if (!mounted) return;
       Navigator.pop(context);
+    } on _ShPlanError {
+      _clearBusy();
+      rethrow;
     } on WorkspaceException catch (error) {
+      _clearBusy();
       if (!mounted) return;
+      final reason = _reason(error.reason);
       setState(() {
-        _error = _reason(error.reason);
+        _error = reason;
         _busy = false;
       });
     }
@@ -403,26 +467,19 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
           isCurrent: target.isCurrent,
           same: _selectedHash == hash,
         ),
-        () => mounted && target.isCurrent && _selectedHash == hash,
       )) {
         return;
       }
-      setState(
-        () => _diff =
-            _shBool(
-              () => rust_sh.shDiffEmpty(empty: diff.text.isEmpty),
-              () => diff.text.isEmpty,
-            )
-            ? l10n.history_diff_none
-            : diff.text,
+      final diffEmpty = _shBool(
+        () => rust_sh.shDiffEmpty(empty: diff.text.isEmpty),
       );
+      setState(() => _diff = diffEmpty ? l10n.history_diff_none : diff.text);
     } on WorkspaceException {
       if (!_shBool(
         () => rust_sh.shDiffFailedApply(
           mounted: mounted,
           same: _selectedHash == hash,
         ),
-        () => mounted && _selectedHash == hash,
       )) {
         return;
       }
@@ -439,7 +496,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
       failed: _diffFailed,
       busy: _busy,
     ),
-    () => _selectedHash != null && _diff != null && !_diffFailed && !_busy,
   );
 
   Future<void> _restore() async {
@@ -451,7 +507,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         hasHash: hash != null,
         canRestore: _canRestore,
       ),
-      () => target == null || hash == null || !_canRestore,
     )) {
       return;
     }
@@ -467,7 +522,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         confirmed: confirmed,
         isCurrent: target.isCurrent,
       ),
-      () => confirmed && target.isCurrent,
     )) {
       return;
     }
@@ -480,36 +534,34 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
       );
       if (!mounted) return;
       final removed = receipt.historyRemoved;
+      final removedPositive = _shBool(
+        () => rust_sh.shRemovedPositive(
+          hasRemoved: removed != null,
+          removed: removed ?? 0,
+        ),
+      );
       setState(() {
-        _notice =
-            _shBool(
-              () => rust_sh.shRemovedPositive(
-                hasRemoved: removed != null,
-                removed: removed ?? 0,
-              ),
-              () => removed != null && removed > 0,
-            )
+        _notice = removedPositive
             ? l10n.history_restored_removed(removed!)
             : l10n.history_restored;
         _openableSession = null;
         _busy = false;
       });
-      if (_shBool(
-        () => rust_sh.shRemovedPositive(
-          hasRemoved: removed != null,
-          removed: removed ?? 0,
-        ),
-        () => removed != null && removed > 0,
-      )) {
+      if (removedPositive) {
         // The transcript lost messages: the chat behind this page and the
         // list here must both read it again.
         widget.onRestored?.call();
         if (mounted) unawaited(_load());
       }
+    } on _ShPlanError {
+      _clearBusy();
+      rethrow;
     } on WorkspaceException catch (error) {
+      _clearBusy();
       if (!mounted) return;
+      final reason = _reason(error.reason);
       setState(() {
-        _error = _reason(error.reason);
+        _error = reason;
         _busy = false;
       });
     }
@@ -519,7 +571,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
     final target = _target;
     if (_shBool(
       () => rust_sh.shExportBlocked(hasTarget: target != null, busy: _busy),
-      () => target == null || _busy,
     )) {
       return;
     }
@@ -531,30 +582,41 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         format: _format,
         redact: _redact,
       );
-      if (!mounted || !target.isCurrent) return;
+      if (!mounted || !target.isCurrent) {
+        _clearBusy();
+        return;
+      }
       final outcome = await widget.saveExport(exported);
-      if (!mounted) return;
+      if (!mounted) {
+        _clearBusy();
+        return;
+      }
+      final saved = _shBool(() => rust_sh.shExportSaved(code: outcome.index));
       setState(() {
-        if (_shBool(
-          () => rust_sh.shExportSaved(code: outcome.index),
-          () => outcome == TranscriptExportOutcome.saved,
-        )) {
+        if (saved) {
           _notice = l10n.history_export_saved;
           _openableSession = null;
         }
         _busy = false;
       });
+    } on _ShPlanError {
+      _clearBusy();
+      rethrow;
     } on WorkspaceException catch (error) {
+      _clearBusy();
       if (!mounted) return;
+      final reason = _reason(error.reason);
       setState(() {
-        _error = _reason(error.reason);
+        _error = reason;
         _busy = false;
       });
     } catch (_) {
       // The file could not be written or handed over.
+      _clearBusy();
       if (!mounted) return;
+      final reason = _reason(WorkspaceFailure.unavailable);
       setState(() {
-        _error = _reason(WorkspaceFailure.unavailable);
+        _error = reason;
         _busy = false;
       });
     }
@@ -578,7 +640,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
           isCurrent: target.isCurrent,
           sameSource: _foreignSource == source,
         ),
-        () => mounted && target.isCurrent && _foreignSource == source,
       )) {
         return;
       }
@@ -590,7 +651,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
       if (!mounted) return;
       if (_shBool(
         () => rust_sh.shForeignUnsupported(code: error.reason.index),
-        () => error.reason == WorkspaceFailure.unsupported,
       )) {
         setState(() {
           _foreignUnsupported = true;
@@ -613,11 +673,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         hasNext: nextOffset != null,
         loading: _loadingMoreForeign,
       ),
-      () =>
-          target == null ||
-          current == null ||
-          nextOffset == null ||
-          _loadingMoreForeign,
     )) {
       return;
     }
@@ -638,10 +693,15 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
           isCurrent: target.isCurrent,
           sameSource: _foreignSource == source,
         ),
-        () => mounted && target.isCurrent && _foreignSource == source,
       )) {
+        _clearLoadingMoreForeign();
         return;
       }
+      final unreadable = _shCount(
+        () => rust_sh
+            .shUnreadableTotal(a: current.unreadable, b: page.unreadable)
+            .toInt(),
+      );
       final merged = <String, ForeignSessionSummary>{
         for (final row in current.sessions) row.id: row,
         for (final row in page.sessions) row.id: row,
@@ -650,28 +710,28 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         _foreign = ForeignSessionPage(
           sessions: merged.values.toList(growable: false),
           host: page.host,
-          unreadable: _shCode(
-            () => rust_sh
-                .shUnreadableTotal(a: current.unreadable, b: page.unreadable)
-                .toInt(),
-            () => current.unreadable + page.unreadable,
-          ),
+          unreadable: unreadable,
           nextOffset: page.nextOffset,
         );
         _loadingMoreForeign = false;
       });
+    } on _ShPlanError {
+      _clearLoadingMoreForeign();
+      rethrow;
     } on WorkspaceException catch (error) {
+      _clearLoadingMoreForeign();
       if (!mounted) return;
+      final unsupported = _shBool(
+        () => rust_sh.shForeignUnsupported(code: error.reason.index),
+      );
+      final reason = unsupported ? null : _reason(error.reason);
       setState(() {
         _loadingMoreForeign = false;
-        if (_shBool(
-          () => rust_sh.shForeignUnsupported(code: error.reason.index),
-          () => error.reason == WorkspaceFailure.unsupported,
-        )) {
+        if (unsupported) {
           _foreignUnsupported = true;
           _foreign = null;
         } else {
-          _foreignError = _reason(error.reason);
+          _foreignError = reason;
         }
       });
     }
@@ -694,20 +754,24 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
           isCurrent: target.isCurrent,
           same: _selectedForeign == id,
         ),
-        () => mounted && target.isCurrent && _selectedForeign == id,
       )) {
+        _clearPreviewLoading(id);
         return;
       }
       setState(() {
         _foreignPreview = preview;
         _foreignPreviewLoading = false;
       });
+    } on _ShPlanError {
+      _clearPreviewLoading(id);
+      rethrow;
     } on WorkspaceException catch (error) {
+      _clearPreviewLoading(id);
       if (!mounted || _selectedForeign != id) return;
-      if (_shBool(
+      final unsupported = _shBool(
         () => rust_sh.shForeignUnsupported(code: error.reason.index),
-        () => error.reason == WorkspaceFailure.unsupported,
-      )) {
+      );
+      if (unsupported) {
         setState(() {
           _foreignUnsupported = true;
           _foreignPreview = null;
@@ -715,8 +779,9 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         });
         return;
       }
+      final reason = _reason(error.reason);
       setState(() {
-        _foreignPreviewError = _reason(error.reason);
+        _foreignPreviewError = reason;
         _foreignPreviewLoading = false;
       });
     }
@@ -733,7 +798,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         hasPreview: preview != null,
         busy: _busy,
       ),
-      () => target == null || id == null || preview == null || _busy,
     )) {
       return;
     }
@@ -749,7 +813,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
             () => rust_sh.shImportExisting(
               present: preview.alreadyImported != null,
             ),
-            () => preview.alreadyImported != null,
           )
           ? l10n.history_import_body_existing(destination)
           : l10n.history_import_body(destination),
@@ -759,7 +822,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         confirmed: confirmed,
         isCurrent: target.isCurrent,
       ),
-      () => confirmed && target.isCurrent,
     )) {
       return;
     }
@@ -767,12 +829,11 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
     try {
       final receipt = await target.importForeign(id);
       if (!mounted) return;
+      final alreadyImported = _shBool(
+        () => rust_sh.shImportExisting(present: receipt.alreadyImported),
+      );
       setState(() {
-        _notice =
-            _shBool(
-              () => rust_sh.shImportExisting(present: receipt.alreadyImported),
-              () => receipt.alreadyImported,
-            )
+        _notice = alreadyImported
             ? l10n.history_imported_already(receipt.sessionId)
             : l10n.history_imported(receipt.sessionId);
         _openableSession = (
@@ -781,12 +842,16 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         );
         _busy = false;
       });
+    } on _ShPlanError {
+      _clearBusy();
+      rethrow;
     } on WorkspaceException catch (error) {
+      _clearBusy();
       if (!mounted) return;
-      if (_shBool(
+      final unsupported = _shBool(
         () => rust_sh.shForeignUnsupported(code: error.reason.index),
-        () => error.reason == WorkspaceFailure.unsupported,
-      )) {
+      );
+      if (unsupported) {
         setState(() {
           _foreignUnsupported = true;
           _foreignPreview = null;
@@ -794,8 +859,9 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         });
         return;
       }
+      final reason = _reason(error.reason);
       setState(() {
-        _error = _reason(error.reason);
+        _error = reason;
         _busy = false;
       });
     }
@@ -808,7 +874,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         hasCallback: callback != null,
         mounted: mounted,
       ),
-      () => callback == null || !mounted,
     )) {
       return;
     }
@@ -820,10 +885,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
   List<ForeignSessionSummary> _visibleForeignSessions() {
     final rows = _foreign?.sessions ?? const <ForeignSessionSummary>[];
     final query = _foreignSearch.trim().toLowerCase();
-    if (_shBool(
-      () => rust_sh.shVisibleAll(queryEmpty: query.isEmpty),
-      () => query.isEmpty,
-    )) {
+    if (_shBool(() => rust_sh.shVisibleAll(queryEmpty: query.isEmpty))) {
       return rows;
     }
     return [
@@ -858,7 +920,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                 _shBool(
                   () =>
                       rust_sh.shRefreshEnabled(loading: _loading, busy: _busy),
-                  () => !_loading && !_busy,
                 )
                 ? _load
                 : null,
@@ -889,9 +950,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                           hasCallback: widget.onOpenSession != null,
                           hasOpenable: _openableSession != null,
                         ),
-                        () =>
-                            widget.onOpenSession != null &&
-                            _openableSession != null,
                       ))
                         FilledButton.tonal(
                           key: const ValueKey('history-open-session'),
@@ -929,13 +987,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                           count: _messages.length,
                           canMutate: canMutate,
                         ),
-                        () => _messagesUnavailable
-                            ? 0
-                            : _messages.isEmpty
-                            ? 1
-                            : canMutate
-                            ? 2
-                            : 3,
+                        3,
                       ) ==
                       0)
                     Text(
@@ -948,13 +1000,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                           count: _messages.length,
                           canMutate: canMutate,
                         ),
-                        () => _messagesUnavailable
-                            ? 0
-                            : _messages.isEmpty
-                            ? 1
-                            : canMutate
-                            ? 2
-                            : 3,
+                        3,
                       ) ==
                       1)
                     Text(l10n.history_messages_none)
@@ -964,13 +1010,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                           count: _messages.length,
                           canMutate: canMutate,
                         ),
-                        () => _messagesUnavailable
-                            ? 0
-                            : _messages.isEmpty
-                            ? 1
-                            : canMutate
-                            ? 2
-                            : 3,
+                        3,
                       ) ==
                       2)
                     Text(l10n.history_messages_hint),
@@ -983,7 +1023,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                               () => rust_sh.shRoleUser(
                                 isUser: message.role == 'user',
                               ),
-                              () => message.role == 'user',
                             )
                             ? l10n.history_role_user
                             : l10n.history_role_assistant,
@@ -1015,7 +1054,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                                   hasRow: _selectedRow != null,
                                   busy: _busy,
                                 ),
-                                () => _selectedRow != null && !_busy,
                               )
                               ? _branch
                               : null,
@@ -1029,7 +1067,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                                   hasRow: _selectedRow != null,
                                   busy: _busy,
                                 ),
-                                () => _selectedRow != null && !_busy,
                               )
                               ? _rewind
                               : null,
@@ -1047,11 +1084,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                           unavailable: _checkpointsUnavailable,
                           count: _checkpoints.length,
                         ),
-                        () => _checkpointsUnavailable
-                            ? 0
-                            : _checkpoints.isEmpty
-                            ? 1
-                            : 2,
+                        2,
                       ) ==
                       0)
                     Text(
@@ -1063,11 +1096,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                           unavailable: _checkpointsUnavailable,
                           count: _checkpoints.length,
                         ),
-                        () => _checkpointsUnavailable
-                            ? 0
-                            : _checkpoints.isEmpty
-                            ? 1
-                            : 2,
+                        2,
                       ) ==
                       1)
                     Text(l10n.history_checkpoints_none),
@@ -1080,7 +1109,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                               () => rust_sh.shLabelFallback(
                                 empty: checkpoint.label.isEmpty,
                               ),
-                              () => checkpoint.label.isEmpty,
                             )
                             ? checkpoint.hash
                             : checkpoint.label,
@@ -1093,7 +1121,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                       hasHash: _selectedHash != null,
                       failed: _diffFailed,
                     ),
-                    () => _selectedHash != null && _diffFailed,
                   ))
                     Text(
                       l10n.history_diff_failed,
@@ -1105,8 +1132,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                       failed: _diffFailed,
                       hasDiff: _diff != null,
                     ),
-                    () =>
-                        _selectedHash != null && !_diffFailed && _diff == null,
                   ))
                     Text(
                       l10n.history_diff_loading,
@@ -1118,7 +1143,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                     () => rust_sh.shRestoreSectionShown(
                       count: _checkpoints.length,
                     ),
-                    () => _checkpoints.isNotEmpty,
                   )) ...[
                     CheckboxListTile(
                       key: const ValueKey('history-restore-own-edits'),
@@ -1133,7 +1157,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                                 () => rust_sh.shCheckboxValue(
                                   code: value == true ? 1 : 0,
                                 ),
-                                () => value == true,
                               ),
                             ),
                     ),
@@ -1199,7 +1222,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                               () => rust_sh.shForeignMetaCode(
                                 hasPage: _foreign != null,
                               ),
-                              () => _foreign == null ? 0 : 1,
+                              1,
                             ) ==
                             0
                         ? l10n.history_import_destination(destinationProfile)
@@ -1231,9 +1254,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                       count: _foreign?.sessions.length ?? 0,
                       queryNonempty: _foreignSearch.isNotEmpty,
                     ),
-                    () =>
-                        (_foreign?.sessions.isNotEmpty ?? false) ||
-                        _foreignSearch.isNotEmpty,
                   )) ...[
                     const SizedBox(height: 8),
                     TextField(
@@ -1254,11 +1274,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                           visibleCount: visibleForeign.length,
                           queryTrimEmpty: _foreignSearch.trim().isEmpty,
                         ),
-                        () => _foreignError != null
-                            ? 0
-                            : _foreign != null && visibleForeign.isEmpty
-                            ? (_foreignSearch.trim().isEmpty ? 1 : 2)
-                            : 3,
+                        3,
                       ) ==
                       0) ...[
                     const SizedBox(height: 8),
@@ -1278,11 +1294,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                           visibleCount: visibleForeign.length,
                           queryTrimEmpty: _foreignSearch.trim().isEmpty,
                         ),
-                        () => _foreignError != null
-                            ? 0
-                            : _foreign != null && visibleForeign.isEmpty
-                            ? (_foreignSearch.trim().isEmpty ? 1 : 2)
-                            : 3,
+                        3,
                       ) !=
                       3) ...[
                     const SizedBox(height: 8),
@@ -1294,11 +1306,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                                   visibleCount: visibleForeign.length,
                                   queryTrimEmpty: _foreignSearch.trim().isEmpty,
                                 ),
-                                () => _foreignError != null
-                                    ? 0
-                                    : _foreign != null && visibleForeign.isEmpty
-                                    ? (_foreignSearch.trim().isEmpty ? 1 : 2)
-                                    : 3,
+                                3,
                               ) ==
                               1
                           ? l10n.history_import_none
@@ -1320,11 +1328,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                                       row.cwd != null && row.cwd!.isNotEmpty,
                                   excerptNonempty: row.excerpt.isNotEmpty,
                                 ),
-                                () => row.cwd != null && row.cwd!.isNotEmpty
-                                    ? 0
-                                    : row.excerpt.isNotEmpty
-                                    ? 1
-                                    : 2,
+                                2,
                               ) ==
                               0)
                             row.cwd!
@@ -1334,11 +1338,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                                       row.cwd != null && row.cwd!.isNotEmpty,
                                   excerptNonempty: row.excerpt.isNotEmpty,
                                 ),
-                                () => row.cwd != null && row.cwd!.isNotEmpty
-                                    ? 0
-                                    : row.excerpt.isNotEmpty
-                                    ? 1
-                                    : 2,
+                                2,
                               ) ==
                               1)
                             row.excerpt,
@@ -1352,7 +1352,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                     () => rust_sh.shLoadMoreShown(
                       hasNext: _foreign?.nextOffset != null,
                     ),
-                    () => _foreign?.nextOffset != null,
                   ))
                     Align(
                       alignment: Alignment.centerLeft,
@@ -1395,7 +1394,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                             hasPreview: _foreignPreview != null,
                             busy: _busy,
                           ),
-                          () => _foreignPreview != null && !_busy,
                         )
                         ? _importForeign
                         : null,
@@ -1404,7 +1402,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                             () => rust_sh.shImportOpenLabel(
                               present: _foreignPreview?.alreadyImported != null,
                             ),
-                            () => _foreignPreview?.alreadyImported != null,
                           )
                           ? l10n.history_import_open
                           : l10n.history_import_action,
@@ -1421,7 +1418,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
     if (lineage == null) return const SizedBox.shrink();
     final canOpen = _shBool(
       () => rust_sh.shLineageCanOpen(hasCallback: widget.onOpenSession != null),
-      () => widget.onOpenSession != null,
     );
     final rows = <Widget>[
       if (lineage.parent != null)
@@ -1459,10 +1455,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
               : null,
         ),
     ];
-    if (_shBool(
-      () => rust_sh.shLineageEmpty(count: rows.length),
-      () => rows.isEmpty,
-    )) {
+    if (_shBool(() => rust_sh.shLineageEmpty(count: rows.length))) {
       return Text(l10n.history_lineage_none);
     }
     return Column(children: rows);
@@ -1474,7 +1467,6 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
       children: [
         if (_shBool(
           () => rust_sh.shPreviewCwdShown(hasCwd: preview.cwd != null),
-          () => preview.cwd != null,
         ))
           Text(
             l10n.history_import_directory(preview.cwd!),
@@ -1490,10 +1482,7 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         for (final message in preview.messages)
           ListTile(
             title: Text(
-              _shBool(
-                    () => rust_sh.shRoleUser(isUser: message.role == 'user'),
-                    () => message.role == 'user',
-                  )
+              _shBool(() => rust_sh.shRoleUser(isUser: message.role == 'user'))
                   ? l10n.history_role_user
                   : l10n.history_role_assistant,
             ),
