@@ -3,7 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' show Random, max;
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -50,119 +50,82 @@ import '../../src/rust/api/chat_controller.dart' as rust_cc;
 import '../../src/rust/api/ws.dart' as rust_ws;
 import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
-import '../../core/utils/rust_fallback_counter.dart';
 
 bool _rustChatInitStarted = false;
 
+/// Session-cluster inline sites (safe name/cap/notice) still fall back
+/// to Dart; only their native-init retry lives here. CC decisions
+/// below are Rust-only and never call this.
 void _noteRustChatFailure() {
   if (!_rustChatInitStarted) {
     _rustChatInitStarted = true;
-    RustLib.init().catchError((_) {
-      RustFallbackCounter.record(
-        RustFallbackModule.chatController,
-        RustFallbackReason.initFailed,
-      );
-    });
+    RustLib.init().catchError((_) {});
   }
 }
 
-/// Chat controller decisions live in Rust
-/// (`rust/src/api/chat_controller.rs`); any native failure falls back to
-/// the Dart original. The fallback is lazy so it never runs when Rust
-/// answers, and it is the original expression, never this wrapper.
-bool _ccBool(bool Function() call, bool Function() fallback) {
+/// Rust-only plan failure: native throw, decline (-1), or out-of-range
+/// code. Fail-loud; callers fence cleanup and rethrow, never swallow
+/// into a toast/state. Decisions live in Rust
+/// (`rust/src/api/chat_controller.rs`); no Dart fallback remains.
+class _CcPlanError extends StateError {
+  _CcPlanError(super.message);
+}
+
+bool _ccBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.chatController,
-      RustFallbackReason.boolThrow,
-    );
-    _noteRustChatFailure();
-    return fallback();
+  } on _CcPlanError {
+    rethrow;
+  } catch (e) {
+    throw _CcPlanError('cc bool plan failed: $e');
   }
 }
 
-int _ccCode(int Function() call, int Function() fallback) {
+int _ccCode(int Function() call, int max) {
+  final int value;
   try {
-    return call();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.chatController,
-      RustFallbackReason.codeThrow,
-    );
-    _noteRustChatFailure();
-    return fallback();
+    value = call();
+  } on _CcPlanError {
+    rethrow;
+  } catch (e) {
+    throw _CcPlanError('cc code plan failed: $e');
   }
+  if (value < 0 || value > max) {
+    throw _CcPlanError('cc code out of range: $value (max $max)');
+  }
+  return value;
 }
 
-bool _cc2NativeFailed = false;
-void _cc2NoteFailure(Object error) {
-  if (_cc2NativeFailed) return;
-  _cc2NativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _cc2NativeFailed = false;
-        RustFallbackCounter.record(
-          RustFallbackModule.chatController,
-          RustFallbackReason.latchOff,
-        );
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) {
-          _cc2NativeFailed = false;
-          RustFallbackCounter.record(
-            RustFallbackModule.chatController,
-            RustFallbackReason.latchOff,
-          );
-        } else {
-          RustFallbackCounter.record(
-            RustFallbackModule.chatController,
-            RustFallbackReason.initFailed,
-          );
-        }
-      });
+/// Count/offset with no upper bound (history offsets, trim count).
+int _ccCount(int Function() call) {
+  final int value;
+  try {
+    value = call();
+  } on _CcPlanError {
+    rethrow;
+  } catch (e) {
+    throw _CcPlanError('cc count plan failed: $e');
+  }
+  if (value < 0) throw _CcPlanError('cc count negative: $value');
+  return value;
 }
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure latches native off and runs the
-/// verbatim Dart fallback lazily (never this wrapper, never recursive).
-int _cc2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_cc2NativeFailed) {
-    RustFallbackCounter.record(
-      RustFallbackModule.chatController,
-      RustFallbackReason.latchOn,
-    );
-    return fallback();
-  }
+/// Rust plan code validated to 0..max before any side effect; decline
+/// (-1), out-of-range, or a native failure throws [_CcPlanError].
+int _cc2Plan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    if (code < 0 || code > max) {
-      if (code == -1) {
-        RustFallbackCounter.record(
-          RustFallbackModule.chatController,
-          RustFallbackReason.declineNeg,
-        );
-      } else {
-        RustFallbackCounter.record(
-          RustFallbackModule.chatController,
-          RustFallbackReason.outOfRange,
-        );
-      }
-      _cc2NativeFailed = true;
-      return fallback();
-    }
-    return code;
+    code = v is int ? v : (v as dynamic).toInt() as int;
+  } on _CcPlanError {
+    rethrow;
   } catch (e) {
-    RustFallbackCounter.record(
-      RustFallbackModule.chatController,
-      RustFallbackReason.nativeThrow,
-    );
-    _cc2NoteFailure(e);
-    return fallback();
+    throw _CcPlanError('cc2 plan failed: $e');
   }
+  if (code < 0 || code > max) {
+    throw _CcPlanError('cc2 plan out of range: $code (max $max)');
+  }
+  return code;
 }
 
 /// The gateway outcome for a per-chat model pick.
@@ -314,13 +277,7 @@ String? ngBoundedToolJson(String? text, Object? value) {
       hasValue: value != null,
       compactLen: compact.length,
     ),
-    () => text != null
-        ? 0
-        : value == null
-        ? 1
-        : compact.length > ngStoredToolChars
-        ? 2
-        : 3,
+    3,
   );
   return switch (code) {
     0 => text,
@@ -524,13 +481,7 @@ NgSystemItem? ngSystemItemFor(String key, Map<String, dynamic> row) {
               isLcm: isLcm,
               isProcess: report.kind == BackgroundReportKind.process,
             ),
-            () =>
-                (isLcm
-                        ? NgSystemKind.summary
-                        : report.kind == BackgroundReportKind.process
-                        ? NgSystemKind.process
-                        : NgSystemKind.task)
-                    .index,
+            3,
           )],
       body: report.body,
       summary: report.summary,
@@ -605,14 +556,8 @@ class NgCommandOutcome {
   final NgCommandItem? item;
 
   /// The draft should come back: nothing ran, or it may not have.
-  bool get keepsDraft => _ccBool(
-    () => rust_cc.ccCommandKeepsDraft(resultCode: result.index),
-    () =>
-        result == NgCommandResult.refused ||
-        result == NgCommandResult.failed ||
-        result == NgCommandResult.deliveryUnknown ||
-        result == NgCommandResult.unsupported,
-  );
+  bool get keepsDraft =>
+      _ccBool(() => rust_cc.ccCommandKeepsDraft(resultCode: result.index));
 }
 
 enum NgRequestKind { approval, clarify, secret, saveLogin, setupBeat }
@@ -696,9 +641,7 @@ class NgInputRequest {
               allowSessionFalse: p['allow_session'] == false,
               allowPermanentFalse: p['allow_permanent'] == false,
             ),
-            () => p['smart_denied'] != true && p['allow_session'] != false
-                ? (p['allow_permanent'] != false ? 3 : 1)
-                : 0,
+            3,
           );
           if (mask & 1 != 0) choices.add('session');
           if (mask & 2 != 0) choices.add('always');
@@ -1019,14 +962,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       itemsEmpty: items.isEmpty,
       running: running,
     ),
-    () =>
-        !_disposed &&
-        !_creatingSession &&
-        !_createUncertain &&
-        runtimeId == null &&
-        storedId == null &&
-        items.isEmpty &&
-        !running,
   );
 
   bool startIn(String? folder) {
@@ -1132,12 +1067,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         opIdMismatch: current != null && current.opId != operation.opId,
         settled: current?.settled ?? false,
       ),
-      () =>
-          _disposed ||
-          runtime == null ||
-          current == null ||
-          current.opId != operation.opId ||
-          current.settled,
     )) {
       return false;
     }
@@ -1268,11 +1197,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             hasOlder: hasOlder,
             pageIdx: 0,
           ),
-          () => id == null
-              ? 0
-              : _disposed
-              ? 4
-              : 1,
           4,
         ) ==
         0) {
@@ -1298,11 +1222,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
                 hasOlder: hasOlder,
                 pageIdx: i + 1,
               ),
-              () => _disposed
-                  ? 4
-                  : i < 4 && items.isEmpty && hasOlder
-                  ? 2
-                  : 3,
               4,
             ) ==
             2;
@@ -1312,6 +1231,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         await loadOlder();
         loadingHistory = true;
       }
+    } on _CcPlanError {
+      rethrow;
     } catch (e) {
       historyError = ngL.ng_couldn_t_load_this_chat(e);
     } finally {
@@ -1327,6 +1248,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       model ??= info['model']?.toString();
       provider ??= info['provider']?.toString();
       _changed();
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       // The model chip shows "Default" until a session reports one.
     }
@@ -1341,11 +1264,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         attaching: _attaching,
         hasCompleter: _attachCompleter != null,
       ),
-      () => id == null || _disposed
-          ? 0
-          : _attaching
-          ? 1
-          : 2,
       2,
     );
     if (entryPlan == 0) return;
@@ -1377,10 +1295,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           running: running,
           wasRunning: running,
         ),
-        () => _disposed || storedId != id
-            ? 8
-            : (gateway.sessionAuthority && _cursor == null ? 1 : 0) |
-                  (runtimeId != null ? 2 : 0),
         15,
       );
       if (afterResumeMask & 8 != 0) return;
@@ -1420,6 +1334,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         _onServerRequest(pending);
       }
       _changed();
+    } on _CcPlanError {
+      rethrow;
     } catch (e) {
       if (_cc2Plan(
                 () => rust_cc.cc2AttachFinallyPlan(
@@ -1427,7 +1343,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
                   disposed: _disposed,
                   hasError: true,
                 ),
-                () => (attaching.isCompleted ? 0 : 1) | 2 | (_disposed ? 0 : 4),
                 7,
               ) &
               4 !=
@@ -1437,20 +1352,28 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       }
     } finally {
       _attaching = false;
-      if (_cc2Plan(
-                () => rust_cc.cc2AttachFinallyPlan(
-                  completerDone: attaching.isCompleted,
-                  disposed: _disposed,
-                  hasError: false,
-                ),
-                () => (attaching.isCompleted ? 0 : 1) | 2,
-                7,
-              ) &
-              1 !=
-          0) {
-        attaching.complete();
+      // Fence: a plan throw here must not leave joiners hanging.
+      Object? planError;
+      var complete = false;
+      try {
+        complete =
+            _cc2Plan(
+                  () => rust_cc.cc2AttachFinallyPlan(
+                    completerDone: attaching.isCompleted,
+                    disposed: _disposed,
+                    hasError: false,
+                  ),
+                  7,
+                ) &
+                1 !=
+            0;
+      } on _CcPlanError catch (e) {
+        planError = e;
+        complete = !attaching.isCompleted;
       }
+      if (complete && !attaching.isCompleted) attaching.complete();
       _attachCompleter = null;
+      if (planError != null) throw planError;
     }
   }
 
@@ -1474,7 +1397,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         next: next,
         current: _revision ?? 0,
       ),
-      () => authoritative || _revision == null || next > _revision!,
     )) {
       _revision = next;
     }
@@ -1501,7 +1423,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       );
       if (c < 0) throw StateError('decline');
       return c;
-    }, () => current == null || next > current ? 1 : 0);
+    }, 1);
     if (code == 1) _executionGeneration = next;
   }
 
@@ -1553,7 +1475,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       );
       if (c < 0) throw StateError('decline');
       return c;
-    }, () => t != null && t.trim().isNotEmpty ? 1 : 0);
+    }, 1);
     if (titleCode == 1) title = t!;
     usage = NgUsage.parse(raw['usage']) ?? usage;
     // Context compression moves the chat to a continuation session and the
@@ -1614,7 +1536,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       );
       if (c < 0) throw StateError('decline');
       return c;
-    }, () => trimmed.isNotEmpty ? 1 : 0);
+    }, 1);
     if (gateCode == 0) return;
     final at = time ?? DateTime.now();
     final report = ngSystemItemFor(_key('s'), {
@@ -1644,7 +1566,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     final id = storedId;
     if (_ccBool(
       () => rust_cc.ccReloadRefused(idNull: id == null, disposed: _disposed),
-      () => id == null || _disposed,
     )) {
       return;
     }
@@ -1666,7 +1587,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     kanban.observeHistoryRows(page);
     final full = _ccBool(
       () => rust_cc.ccHistoryPageFull(pageLen: page.length, limit: limit),
-      () => page.length >= limit,
     );
     final rows = full ? ngFromFirstTurn(page) : page;
     hasOlder = full;
@@ -1690,19 +1610,17 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         loadingOlder: loadingOlder,
         loadingHistory: loadingHistory,
       ),
-      () => id == null || !hasOlder || loadingOlder || loadingHistory,
     )) {
       return;
     }
     loadingOlder = true;
     _changed();
     try {
-      final offset = _ccCode(
+      final offset = _ccCount(
         () => rust_cc.ccLoadOlderOffset(
           rowLen: _rowIds.length,
           shift: _olderShift,
         ),
-        () => _rowIds.length + _olderShift,
       );
       final guardLength = _rowIds.length;
       final guardShift = _olderShift;
@@ -1720,7 +1638,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           shift: _olderShift,
           guardShift: guardShift,
         ),
-        () => _rowIds.length != guardLength || _olderShift != guardShift,
       )) {
         return;
       }
@@ -1729,7 +1646,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           pageLen: page.length,
           limit: ngHistoryPage,
         ),
-        () => page.length >= ngHistoryPage,
       );
       final known = _rowIds.whereType<String>().toSet();
       // Rows already shown come again when the chat grew since.
@@ -1747,18 +1663,19 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       // them on top of the shown rows instead of pointing back into them.
       // Rows trimmed away below count as neither known nor shown, so the
       // next page re-reads exactly them.
-      _olderShift = _ccCode(
+      _olderShift = _ccCount(
         () => rust_cc.ccOlderShiftAfter(
           shift: _olderShift,
           pageLen: page.length,
           unknownLen: unknown.length,
         ),
-        () => _olderShift + page.length - unknown.length,
       );
       if (fresh.isNotEmpty) {
         _rowIds.insertAll(0, fresh.map((r) => r['id']?.toString()));
         items.insertAll(0, _itemsFrom(fresh));
       }
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       // Scrolling to the top again retries.
     } finally {
@@ -1790,7 +1707,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         adopting: _adopting,
         rowEmpty: _rowIds.isEmpty,
       ),
-      () => id == null || _disposed || _adopting || _rowIds.isEmpty,
     )) {
       return;
     }
@@ -1801,10 +1717,9 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         final rows = await _fetchRows(
           id!,
           limit: ngHistoryPage,
-          offset: _ccCode(
+          offset: _ccCount(
             () =>
                 rust_cc.ccAdoptPageOffset(page: page, pageSize: ngHistoryPage),
-            () => page * ngHistoryPage,
           ),
         );
         if (_ccBool(
@@ -1814,7 +1729,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             rowLen: _rowIds.length,
             baseline: baseline,
           ),
-          () => _disposed || storedId != id || _rowIds.length != baseline,
         )) {
           return;
         }
@@ -1836,21 +1750,18 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         // The shift was carrying these same rows as unlearned growth; now
         // that they are shown ids, drop them from the shift so the next
         // offset does not overshoot real coverage.
-        _olderShift = _ccCode(
+        _olderShift = _ccCount(
           () => rust_cc.ccAdoptShiftAfter(shift: _olderShift, adopted: adopted),
-          () {
-            final next = _olderShift - adopted;
-            return next < 0 ? 0 : next;
-          },
         );
         baseline = _rowIds.length;
         if (_ccBool(
           () => rust_cc.ccAdoptPersistedStop(cut: cut, rowCount: rows.length),
-          () => cut > 0 || rows.length < ngHistoryPage,
         )) {
           return;
         }
       }
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       // The next turn end or resync tries again; the shift covers the gap.
     } finally {
@@ -1861,7 +1772,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   /// History page classification as one batch plan in Rust
   /// (`cc_history_row_plan`): the pre-pass computes guarded flags only
   /// where the original reaches them and consumes no keys, so a decline
-  /// falls back to [_itemsFromDart] with identical keys and order.
+  /// is unreachable; native failure/invalid plan throws [_CcPlanError].
   List<NgItem> _itemsFrom(List<Map<String, dynamic>> messages) {
     if (messages.isEmpty) return <NgItem>[];
     final roles = <int>[];
@@ -1937,9 +1848,10 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           )
           .map((e) => e.toInt())
           .toList();
-    } catch (_) {
-      _noteRustChatFailure();
-      return _itemsFromDart(messages);
+    } on _CcPlanError {
+      rethrow;
+    } catch (e) {
+      throw _CcPlanError('cc history row plan failed: $e');
     }
     var valid = plan.length == messages.length;
     if (valid) {
@@ -1958,7 +1870,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         }
       }
     }
-    if (!valid) return _itemsFromDart(messages);
+    if (!valid) throw _CcPlanError('cc history row plan invalid');
     final items = <NgItem>[];
     NgAssistantItem? reply;
     final toolsById = <String, NgTool>{};
@@ -2090,152 +2002,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     return items;
   }
 
-  List<NgItem> _itemsFromDart(List<Map<String, dynamic>> messages) {
-    final items = <NgItem>[];
-    NgAssistantItem? reply;
-    final toolsById = <String, NgTool>{};
-    for (final m in messages) {
-      final role = m['role']?.toString();
-      final displayKind = m['display_kind']?.toString();
-      final text = _plain(m['display_content'] ?? m['content']);
-      final metadata = m['display_metadata'];
-      if (_ccBool(
-        () => rust_cc.ccHistoryRowHidden(
-          displayHidden: displayKind == 'hidden',
-          metadataIsMap: metadata is Map,
-          modelOnlyTrue: metadata is Map && metadata['model_only'] == true,
-        ),
-        () =>
-            displayKind == 'hidden' ||
-            (metadata is Map && metadata['model_only'] == true),
-      )) {
-        continue;
-      }
-      // Background results, delegated-task batches, model switches and
-      // other runtime notices arrive as rows; show them collapsed.
-      final system = ngSystemItemFor(_key('s'), m);
-      if (system != null) {
-        // A user-role row ends the reply before it, so the card sits where
-        // it happened and the next answer starts a new block.
-        reply?.open = false;
-        reply = null;
-        items.add(system..time = _time(m['timestamp']));
-        continue;
-      }
-      // Merged rows: a summary envelope absorbed into an assistant turn.
-      // Collapse the envelope; keep the tail as a visible assistant reply.
-      if (role == 'assistant' || role == 'agent' || role == 'user') {
-        final split = LegacyLcmSummary.splitEnvelope(text);
-        if (split != null) {
-          reply?.open = false;
-          reply = null;
-          items.add(
-            NgSystemItem(_key('s'), kind: NgSystemKind.summary, body: split.$1)
-              ..time = _time(m['timestamp']),
-          );
-          // The tail is the assistant's real answer; render it normally.
-          if (role == 'user') {
-            final (body, files) = splitFileRefs(split.$2);
-            items.add(
-              NgUserItem(
-                _key('u'),
-                body,
-                time: _time(m['timestamp']),
-                files: files,
-                fileReferenceText: split.$2,
-              ),
-            );
-          } else {
-            reply = NgAssistantItem(_key('a'), open: false);
-            reply.text = split.$2;
-            items.add(reply);
-          }
-          continue;
-        }
-      }
-      if (role == 'user') {
-        if (displayKind != null &&
-            displayKind.isNotEmpty &&
-            displayKind != 'steer') {
-          reply?.open = false;
-          reply = null;
-          _addNotice(text, time: _time(m['timestamp']), into: items);
-          continue;
-        }
-        if (text.startsWith('[System:')) continue;
-        reply?.open = false;
-        reply = null;
-        final (body, files) = splitFileRefs(text);
-        final rawId = m['id'];
-        items.add(
-          NgUserItem(
-            _key('u'),
-            body,
-            rowId: rawId is int && rawId > 0 ? rawId : null,
-            time: _time(m['timestamp']),
-            steered: displayKind == 'steer',
-            files: files,
-            fileReferenceText: text,
-          ),
-        );
-      } else if (role == 'assistant') {
-        reply ??= () {
-          final r = NgAssistantItem(_key('a'), open: false);
-          items.add(r);
-          return r;
-        }();
-        final reasoning =
-            (m['display_reasoning'] ?? m['reasoning'])?.toString() ?? '';
-        if (reasoning.trim().isNotEmpty) {
-          reply.reasoning = reply.reasoning.isEmpty
-              ? reasoning
-              : '${reply.reasoning}\n\n$reasoning';
-        }
-        if (text.trim().isNotEmpty) {
-          reply.text = reply.text.isEmpty ? text : '${reply.text}\n\n$text';
-        }
-        reply.time = _time(m['timestamp']) ?? reply.time;
-        final calls = m['tool_calls'];
-        if (calls is List) {
-          for (final call in calls) {
-            if (call is! Map) continue;
-            final fn = call['function'];
-            final id = call['id']?.toString() ?? _key('t');
-            final name =
-                (fn is Map ? fn['name'] : call['name'])?.toString() ?? 'tool';
-            final args = fn is Map ? fn['arguments'] : call['arguments'];
-            final tool = NgTool(
-              id: id,
-              name: name,
-              detail:
-                  call['label']?.toString() ??
-                  (call.containsKey('ng_args_preview')
-                      ? call['ng_args_preview']?.toString()
-                      : ngArgsPreview(args)),
-              input: ngCapStored(
-                args is String
-                    ? args
-                    : (args == null ? null : jsonEncode(args)),
-              ),
-              startedAt: _time(m['timestamp']),
-            );
-            toolsById[id] = tool;
-            reply.tools.add(tool);
-          }
-        }
-      } else if (role == 'tool') {
-        final id = m['tool_call_id']?.toString();
-        final tool = id == null ? null : toolsById[id];
-        if (tool != null) {
-          tool.output = ngCapStored(text);
-          tool.summary = _firstLine(text);
-          tool.finishedAt = _time(m['timestamp']);
-        }
-      }
-    }
-    return items;
-  }
-
   static String? _firstLine(String? text) => ngFirstLine(text);
 
   // ── Live events ─────────────────────────────────────────────────────
@@ -2259,7 +2025,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       );
       if (c < 0) throw StateError('decline');
       return c;
-    }, () => last is NgAssistantItem && last.open ? 0 : 1);
+    }, 1);
     if (code == 0) return last as NgAssistantItem;
     final reply = NgAssistantItem(_key('a'));
     items.add(reply);
@@ -2335,8 +2101,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         sequenceIsInt: sequence is int,
         sequence: sequence is int ? sequence : 0,
       ),
-      () =>
-          epoch is! String || epoch.isEmpty || sequence is! int || sequence < 0,
     )) {
       return;
     }
@@ -2353,9 +2117,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         epochDiffers: previous != null && previous.epoch != epoch,
         previousSequence: previous?.sequence ?? 0,
       ),
-      () => previous == null
-          ? sequence > 0
-          : previous.epoch != epoch || previous.sequence < sequence,
     );
     if (snapshot['running'] == true && missed) _replyGap = true;
     _cursor = next;
@@ -2386,13 +2147,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         isStart: event.type == 'message.start',
         isSettled: _settledTurnFrames.contains(event.type),
       ),
-      () => draining && _legacyDropSettledTurn
-          ? (event.type == 'message.start'
-                ? 1
-                : _settledTurnFrames.contains(event.type)
-                ? 2
-                : 0)
-          : 0,
+      2,
     );
     if (settledCode == 1) _legacyDropSettledTurn = false;
     if (settledCode == 2) return;
@@ -2410,13 +2165,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         seq: seq ?? 0,
         last: last ?? 0,
       ),
-      () {
-        if (seq == null || last == null) return 0;
-        if (_seqEpoch != null && _readyEpoch() != _seqEpoch) return 2;
-        if (seq <= last) return 1;
-        if (seq > last + 1) return 2;
-        return 0;
-      },
+      2,
     );
     if (legacyCode == 1) return;
     if (legacyCode == 2) {
@@ -2466,15 +2215,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         seq: seq ?? 0,
         cursorSeq: cursor?.sequence ?? 0,
       ),
-      () {
-        if (seq == null || epoch == null || cursor == null) return 0;
-        if (epoch != cursor.epoch) {
-          return draining || _retiredEpochs.contains(epoch) ? 1 : 2;
-        }
-        if (seq <= cursor.sequence) return 1;
-        if (seq > cursor.sequence + 1) return draining ? 3 : 2;
-        return 0;
-      },
+      3,
     );
     if (canonicalCode == 1) return;
     if (canonicalCode == 2) {
@@ -2506,15 +2247,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
                 connected: gateway.socket?.isConnected ?? false,
                 foreground: true,
               ),
-              () => _disposed || _held != null || _attaching
-                  ? 0
-                  : gateway.sessionAuthority &&
-                        _cursor != null &&
-                        (gateway.socket?.isConnected ?? false)
-                  ? 1
-                  : (gateway.socket?.isConnected ?? false)
-                  ? 2
-                  : 3,
               3,
             ) ==
             0 ||
@@ -2537,13 +2269,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           canonical: gateway.sessionAuthority,
           hasCursor: _cursor != null,
         ),
-        () => _disposed
-            ? 0
-            : !_attachedOnce
-            ? 1
-            : gateway.sessionAuthority && _cursor != null
-            ? 2
-            : 3,
+        3,
       );
       if (reattachCode == 0) return;
       // The first connect is the chat opening, which reads everything anyway.
@@ -2590,14 +2316,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         hasLastSeq: _lastSeq != null,
         epochEqual: _seqEpoch == _readyEpoch(),
       ),
-      () => rt != null && gateway.sessionAuthority && _cursor != null
-          ? 1
-          : rt != null &&
-                !gateway.sessionAuthority &&
-                _lastSeq != null &&
-                _seqEpoch == _readyEpoch()
-          ? 2
-          : 0,
+      2,
     );
     if (catchupCode == 1) {
       final cursor = _cursor;
@@ -2620,6 +2339,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             known: known,
             listsPrompts: false,
           );
+        } on _CcPlanError {
+          rethrow;
         } catch (_) {
           missed = null; // replay unavailable, or the link went again
         }
@@ -2635,6 +2356,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           });
           missed = ngParseReplay(reply, rt, from, _seqEpoch);
           gateway.reconcileOpenRequests(reply['open_requests'], known: known);
+        } on _CcPlanError {
+          rethrow;
         } catch (_) {
           missed = null; // older gateway, or the link went again
         }
@@ -2683,7 +2406,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     // The same window as shown, so a long scroll back isn't lost.
     final limit = _ccCode(
       () => rust_cc.ccHistoryLimit(rowCount: _rowIds.length),
-      () => max(ngHistoryPage, _rowIds.length).clamp(1, 500),
+      500,
     );
     Map<String, dynamic>? snapshot;
     List<Map<String, dynamic>>? rows;
@@ -2718,17 +2441,12 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           wasRunning: wasRunning,
           nowRunning: nowRunning,
         ),
-        () {
-          final sameTurn =
-              !canonical ||
-              snapshot == null ||
-              snapshot['execution_generation'] == shownGeneration;
-          return !(foreground && wasRunning && nowRunning && sameTurn);
-        },
       )) {
         rows = await _fetchRows(id, limit: limit);
       }
       if (_disposed) return;
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       // Nothing was admitted. Live events still come, and whatever this
       // left out of the running reply is a hole its final text fills.
@@ -2805,7 +2523,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       );
       if (code < 0) throw StateError('decline');
       return code;
-    }, () => seq == null ? 0 : (authority ? 1 : 2));
+    }, 2);
     if (cursorCode == 1) {
       if (epoch != null) _cursor = NgReplayCursor(epoch, seq!);
     } else if (cursorCode == 2) {
@@ -2826,21 +2544,15 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         // A new turn hasn't planned yet; the last plan is from before.
         final wasRunning = running;
         final wasTodosLive = todosLive;
-        final startMask = _ccCode(
-          () {
-            final c = rust_cc.ccMessageStartMask(
-              running: wasRunning,
-              todosLive: wasTodosLive,
-              turnStartedPresent: turnStartedAt != null,
-            );
-            if (c < 0) throw StateError('decline');
-            return c;
-          },
-          () =>
-              (!wasRunning ? 1 : 0) |
-              (wasTodosLive && wasRunning ? 2 : 0) |
-              (!wasRunning && turnStartedAt == null ? 4 : 0),
-        );
+        final startMask = _ccCode(() {
+          final c = rust_cc.ccMessageStartMask(
+            running: wasRunning,
+            todosLive: wasTodosLive,
+            turnStartedPresent: turnStartedAt != null,
+          );
+          if (c < 0) throw StateError('decline');
+          return c;
+        }, 7);
         todosLive = startMask & 2 != 0;
         running = true;
         _replyGap = false;
@@ -2865,7 +2577,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
           if (code < 0) throw StateError('decline');
           return code;
-        }, () => chunk != null && chunk.isNotEmpty ? 1 | 4 : 0);
+        }, 5);
         if (mask & 1 != 0) _openReply().text += chunk!;
         if (mask & 4 != 0) {
           running = true;
@@ -2884,7 +2596,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
           if (code < 0) throw StateError('decline');
           return code;
-        }, () => !streamed && chunk != null && chunk.isNotEmpty ? 2 : 0);
+        }, 2);
         if (mask & 2 != 0) _openReply().text += '$chunk\n\n';
       case 'reasoning.delta' || 'reasoning.available':
         final chunk = s('text');
@@ -2898,7 +2610,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
           if (code < 0) throw StateError('decline');
           return code;
-        }, () => chunk != null ? 1 : 0);
+        }, 1);
         if (mask & 1 != 0) _openReply().reasoning += chunk!;
       case 'thinking.delta':
         final frame = s('text')?.trim();
@@ -2912,30 +2624,21 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
           if (code < 0) throw StateError('decline');
           return code;
-        }, () => frame != null && frame.isNotEmpty ? 8 : 0);
+        }, 8);
         if (mask & 8 != 0) thinkingFrame = frame;
       case 'tool.start':
         final id = s('tool_id');
         final context = id == null ? null : s('context');
         final preview = id == null || context != null ? null : s('preview');
-        final startMask = _ccCode(
-          () {
-            final code = rust_cc.ccToolStartMask(
-              idPresent: id != null,
-              contextPresent: context != null,
-              previewPresent: preview != null,
-            );
-            if (code < 0) throw StateError('decline');
-            return code;
-          },
-          () => id == null
-              ? 1
-              : context != null
-              ? 2
-              : preview != null
-              ? 4
-              : 8,
-        );
+        final startMask = _ccCode(() {
+          final code = rust_cc.ccToolStartMask(
+            idPresent: id != null,
+            contextPresent: context != null,
+            previewPresent: preview != null,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, 8);
         if (startMask & 1 != 0) return;
         final reply = _openReply();
         reply.tools.removeWhere((t) => t.id == id);
@@ -2973,31 +2676,19 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         }
         final result = p['result'];
         final d = p['duration_s'];
-        final toolMask = _ccCode(
-          () {
-            final code = rust_cc.ccToolCompleteMask(
-              idPresent: id != null,
-              toolFound: tool != null,
-              resultIsMap: result is Map,
-              successFalse: result is Map && result['success'] == false,
-              errorPresent: result is Map && result['error'] != null,
-              durationIsNum: d is num,
-              summaryPresent: s('summary') != null,
-            );
-            if (code < 0) throw StateError('decline');
-            return code;
-          },
-          () => id == null
-              ? 1
-              : (tool == null ? 2 : 0) |
-                    (result is Map &&
-                            (result['success'] == false ||
-                                result['error'] != null)
-                        ? 4
-                        : 0) |
-                    (d is num ? 8 : 0) |
-                    (s('summary') != null ? 16 : 0),
-        );
+        final toolMask = _ccCode(() {
+          final code = rust_cc.ccToolCompleteMask(
+            idPresent: id != null,
+            toolFound: tool != null,
+            resultIsMap: result is Map,
+            successFalse: result is Map && result['success'] == false,
+            errorPresent: result is Map && result['error'] != null,
+            durationIsNum: d is num,
+            summaryPresent: s('summary') != null,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, 31);
         if (toolMask & 1 != 0) return;
         tool ??= () {
           final t = NgTool(id: id!, name: s('name') ?? 'tool');
@@ -3031,7 +2722,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
           if (c < 0) throw StateError('decline');
           return c;
-        }, () => text != null && text.trim().isNotEmpty ? 1 : 0);
+        }, 1);
         status = statusCode == 1 ? text : null;
       case 'session.usage':
         usage = NgUsage.parse(p['usage']) ?? usage;
@@ -3053,7 +2744,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
           if (code < 0) throw StateError('decline');
           return code;
-        }, () => !wasLive && agent != null && agent.status.live ? 1 : 0);
+        }, 1);
         if (batchMask & 1 != 0) subagentBatchStart = agent!.startedAt;
         _trimSubagents();
       case 'session.control.update':
@@ -3062,41 +2753,25 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         }
       case 'session.updated':
         _adoptRevision(p['revision']);
-        final updatedCode = _ccCode(
-          () {
-            final code = rust_cc.ccSessionUpdatedCode(
-              operationModel: p['operation'] == 'model',
-              statusCode: p['status'] == 'confirmation_required'
-                  ? 1
-                  : p['status'] == 'refused'
-                  ? 2
-                  : 0,
-              tokenPresent:
-                  p['confirm']?.toString() != null &&
-                  p['confirm']!.toString().isNotEmpty,
-              targetModelPresent:
-                  p['payload'] is Map &&
-                  (p['payload'] as Map)['model']?.toString() != null &&
-                  (p['payload'] as Map)['model']!.toString().isNotEmpty,
-            );
-            if (code < 0) throw StateError('decline');
-            return code;
-          },
-          () => p['operation'] != 'model'
-              ? 0
-              : p['status'] == 'confirmation_required'
-              ? ((p['confirm']?.toString().isNotEmpty ?? false) &&
-                        p['payload'] is Map &&
-                        ((p['payload'] as Map)['model']
-                                ?.toString()
-                                .isNotEmpty ??
-                            false)
-                    ? 2
-                    : 1)
-              : p['status'] == 'refused'
-              ? 3
-              : 0,
-        );
+        final updatedCode = _ccCode(() {
+          final code = rust_cc.ccSessionUpdatedCode(
+            operationModel: p['operation'] == 'model',
+            statusCode: p['status'] == 'confirmation_required'
+                ? 1
+                : p['status'] == 'refused'
+                ? 2
+                : 0,
+            tokenPresent:
+                p['confirm']?.toString() != null &&
+                p['confirm']!.toString().isNotEmpty,
+            targetModelPresent:
+                p['payload'] is Map &&
+                (p['payload'] as Map)['model']?.toString() != null &&
+                (p['payload'] as Map)['model']!.toString().isNotEmpty,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, 3);
         if (updatedCode == 1 || updatedCode == 2) {
           final committedModel = _nonEmptyString(p['committed_model']);
           if (committedModel != null) model = committedModel;
@@ -3147,7 +2822,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
           if (c < 0) throw StateError('decline');
           return c;
-        }, () => t != null && t.trim().isNotEmpty ? 1 : 0);
+        }, 1);
         if (titleCode == 1) title = t!;
       case 'notice':
         final message = s('message')?.trim();
@@ -3159,7 +2834,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
           if (c < 0) throw StateError('decline');
           return c;
-        }, () => message != null && message.isNotEmpty ? 1 : 0);
+        }, 1);
         if (noticeCode == 1) _addNotice(message!);
       case 'error':
         error = s('message') ?? ngL.ng_the_turn_failed;
@@ -3173,35 +2848,23 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         final text = s('text');
         final u = NgUsage.parse(p['usage']);
         final outcome = s('status');
-        final completeMask = _ccCode(
-          () {
-            final code = rust_cc.ccMessageCompleteMask(
-              textPresent: text != null,
-              replyEmpty: reply.text.isEmpty,
-              replyGap: _replyGap,
-              textTrimNonempty: text != null && text.trim().isNotEmpty,
-              usagePresent: u != null,
-              outcomeCode: outcome == 'error'
-                  ? 1
-                  : outcome == 'interrupted'
-                  ? 2
-                  : 0,
-              live: live,
-            );
-            if (code < 0) throw StateError('decline');
-            return code;
-          },
-          () =>
-              (text != null &&
-                      (reply.text.isEmpty ||
-                          _replyGap && text.trim().isNotEmpty)
-                  ? 1
-                  : 0) |
-              (u != null ? 2 : 0) |
-              (outcome == 'error' ? 4 : 0) |
-              (outcome == 'interrupted' ? 8 : 0) |
-              (live && outcome != 'error' && outcome != 'interrupted' ? 16 : 0),
-        );
+        final completeMask = _ccCode(() {
+          final code = rust_cc.ccMessageCompleteMask(
+            textPresent: text != null,
+            replyEmpty: reply.text.isEmpty,
+            replyGap: _replyGap,
+            textTrimNonempty: text != null && text.trim().isNotEmpty,
+            usagePresent: u != null,
+            outcomeCode: outcome == 'error'
+                ? 1
+                : outcome == 'interrupted'
+                ? 2
+                : 0,
+            live: live,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, 31);
         if (completeMask & 1 != 0) reply.text = text!;
         if (completeMask & 2 != 0) {
           reply.inputTokens = u!.input;
@@ -3227,22 +2890,15 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         unawaited(_adoptPersistedIds());
       case 'request.cancel':
         final id = s('id') ?? s('request_id') ?? s('prompt_id');
-        final cancelMask = _ccCode(
-          () {
-            final code = rust_cc.ccRequestCancelMask(
-              idPresent: id != null,
-              requestPresent: request != null,
-              idEqual: id != null && request?.request.id == id,
-            );
-            if (code < 0) throw StateError('decline');
-            return code;
-          },
-          () => id == null
-              ? 0
-              : request?.request.id == id
-              ? 1 | 2
-              : 1,
-        );
+        final cancelMask = _ccCode(() {
+          final code = rust_cc.ccRequestCancelMask(
+            idPresent: id != null,
+            requestPresent: request != null,
+            idEqual: id != null && request?.request.id == id,
+          );
+          if (code < 0) throw StateError('decline');
+          return code;
+        }, 3);
         if (cancelMask & 1 != 0) gateway.forgetRequest(id!);
         if (cancelMask & 2 != 0) request = null;
       case 'btw.complete' || 'background.complete':
@@ -3258,7 +2914,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
           if (code < 0) throw StateError('decline');
           return code;
-        }, () => answer != null && identityNew ? 1 : 0);
+        }, 1);
         if (answerCode == 0) return;
         items.add(
           NgCommandItem(_key('c'), answer!.header, time: DateTime.now())
@@ -3275,7 +2931,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
           if (code < 0) throw StateError('decline');
           return code;
-        }, () => identical(next, catalog) ? 0 : 1);
+        }, 1);
         if (mergeCode == 0) return;
         catalog = next;
       default:
@@ -3305,7 +2961,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       );
       if (code < 0) throw StateError('decline');
       return code;
-    }, () => typeIndex >= 0 ? 1 : 0);
+    }, 1);
     if (notifyCode == 1) {
       _changedNow();
     } else {
@@ -3316,26 +2972,18 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   /// Takes a plan snapshot unless an older one arrived late.
   void _withTodos(NgTodoList? list) {
     final current = todos;
-    final code = _ccCode(
-      () {
-        final c = rust_cc.ccTodosCode(
-          listPresent: list != null,
-          currentPresent: current != null,
-          revisionLess:
-              list != null &&
-              current != null &&
-              list.revision < current.revision,
-          itemsEmpty: list != null && list.items.isEmpty,
-          running: running,
-        );
-        if (c < 0) throw StateError('decline');
-        return c;
-      },
-      () =>
-          list == null || (current != null && list.revision < current.revision)
-          ? 0
-          : (list.items.isEmpty ? 1 : 2) | (running ? 4 : 0),
-    );
+    final code = _ccCode(() {
+      final c = rust_cc.ccTodosCode(
+        listPresent: list != null,
+        currentPresent: current != null,
+        revisionLess:
+            list != null && current != null && list.revision < current.revision,
+        itemsEmpty: list != null && list.items.isEmpty,
+        running: running,
+      );
+      if (c < 0) throw StateError('decline');
+      return c;
+    }, 6);
     if (code == 0) return;
     todos = code & 3 == 1 ? null : list;
     todosLive = code & 4 != 0;
@@ -3344,29 +2992,20 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   /// Takes a control snapshot; an unchanged revision changes nothing.
   void _withControl(NgSessionControl? next) {
     final current = control;
-    final code = _ccCode(
-      () {
-        final c = rust_cc.ccControlCode(
-          nextPresent: next != null,
-          currentPresent: current != null,
-          revisionNonempty: next != null && next.revision.isNotEmpty,
-          revisionEqual:
-              next != null &&
-              current != null &&
-              next.revision.isNotEmpty &&
-              next.revision == current.revision,
-        );
-        if (c < 0) throw StateError('decline');
-        return c;
-      },
-      () =>
-          next != null &&
-              current != null &&
-              next.revision.isNotEmpty &&
-              next.revision == current.revision
-          ? 0
-          : 1,
-    );
+    final code = _ccCode(() {
+      final c = rust_cc.ccControlCode(
+        nextPresent: next != null,
+        currentPresent: current != null,
+        revisionNonempty: next != null && next.revision.isNotEmpty,
+        revisionEqual:
+            next != null &&
+            current != null &&
+            next.revision.isNotEmpty &&
+            next.revision == current.revision,
+      );
+      if (c < 0) throw StateError('decline');
+      return c;
+    }, 1);
     if (code == 0) return;
     control = next;
   }
@@ -3389,6 +3028,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       }
     } on JsonRpcError catch (e) {
       if (e.code == -32601) _controlUnsupported = true;
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       // Best effort: the strip stays as it was.
     }
@@ -3397,11 +3038,11 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   /// Finished subagents beyond the newest 100 go; live ones stay.
   void _trimSubagents() {
     final finished = subagents.where((a) => !a.status.live).length;
-    var drop = _ccCode(() {
+    var drop = _ccCount(() {
       final c = rust_cc.ccTrimSubagentsCount(finishedCount: finished);
       if (c < 0) throw StateError('decline');
       return c;
-    }, () => finished > 100 ? finished - 100 : 0);
+    });
     while (drop > 0) {
       subagents.remove(subagents.firstWhere((a) => !a.status.live));
       drop--;
@@ -3425,6 +3066,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             .reduce((a, b) => a.isBefore(b) ? a : b);
       }
       _changed();
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       // Best effort: older gateways have no list; events still arrive.
     }
@@ -3439,6 +3082,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         'session_id': id,
         'subagent_id': agent.id,
       });
+    } on _CcPlanError {
+      rethrow;
     } catch (e) {
       error = ngL.ng_couldn_t_stop(_clean(e));
       _changed();
@@ -3484,6 +3129,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         }
       }
       return true;
+    } on _CcPlanError {
+      rethrow;
     } catch (e) {
       controlError = _clean(e);
       return false;
@@ -3507,23 +3154,17 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     }
     // Drop the empty reply a cancelled turn leaves behind.
     final last = _lastTurnItem;
-    final finishMask = _ccCode(
-      () {
-        final c = rust_cc.ccFinishTurnMask(
-          failed: failed,
-          queuedNonempty: queued.isNotEmpty,
-          lastIsAssistant: last is NgAssistantItem,
-          lastEmpty: last is NgAssistantItem && last.isEmpty,
-          goalPresent: control?.goal != null,
-        );
-        if (c < 0) throw StateError('decline');
-        return c;
-      },
-      () =>
-          (last is NgAssistantItem && last.isEmpty ? 1 : 0) |
-          (control?.goal != null ? 2 : 0) |
-          (failed && queued.isNotEmpty ? 4 : 0),
-    );
+    final finishMask = _ccCode(() {
+      final c = rust_cc.ccFinishTurnMask(
+        failed: failed,
+        queuedNonempty: queued.isNotEmpty,
+        lastIsAssistant: last is NgAssistantItem,
+        lastEmpty: last is NgAssistantItem && last.isEmpty,
+        goalPresent: control?.goal != null,
+      );
+      if (c < 0) throw StateError('decline');
+      return c;
+    }, 7);
     if (finishMask & 1 != 0) items.remove(last);
     running = false;
     _replyGap = false;
@@ -3543,10 +3184,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         goalPresent: control?.goal != null,
         disposed: _disposed,
       ),
-      () =>
-          (control?.goal != null ? 2 : 0) |
-          (failed && queued.isNotEmpty ? 4 : 0) |
-          (_disposed ? 0 : 8),
       14,
     );
     if (settleMask & 2 != 0) unawaited(refreshControl());
@@ -3572,11 +3209,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         running: running,
         hasNext: _nextLocalDrain() != null,
       ),
-      () =>
-          _drainScheduled ||
-          localQueuePaused ||
-          running ||
-          _nextLocalDrain() == null,
     )) {
       return;
     }
@@ -3592,13 +3224,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
               hasNext: _nextLocalDrain() != null,
               nextIsEditing: false,
             ),
-            () =>
-                localQueuePaused ||
-                    running ||
-                    !draftOwnerCurrent ||
-                    _nextLocalDrain() == null
-                ? 0
-                : 1,
             1,
           ) ==
           0) {
@@ -3620,13 +3245,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
                 queueEmpty: queued.isEmpty,
                 paused: localQueuePaused,
               ),
-              () =>
-                  (!_disposed && draftOwnerCurrent ? 1 : 0) |
-                  (editingLocalKey == row.key ? 2 : 0) |
-                  (!_disposed && queued.isNotEmpty && !localQueuePaused
-                      ? 4
-                      : 0) |
-                  (_disposed ? 0 : 8),
               15,
             ) &
             1 ==
@@ -3645,11 +3263,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         queueEmpty: queued.isEmpty,
         paused: localQueuePaused,
       ),
-      () =>
-          (!_disposed && draftOwnerCurrent ? 1 : 0) |
-          (editingLocalKey == row.key ? 2 : 0) |
-          (!_disposed && queued.isNotEmpty && !localQueuePaused ? 4 : 0) |
-          (_disposed ? 0 : 8),
       15,
     );
     if (editMask & 2 != 0) editingLocalKey = null;
@@ -3675,14 +3288,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         indexFound: index >= 0,
         keyExists: queued.any((row) => row.key == original.key),
       ),
-      () =>
-          !draftOwnerCurrent || text.trim().isEmpty || original.display != null
-          ? 0
-          : index >= 0
-          ? 1
-          : queued.any((row) => row.key == original.key)
-          ? 3
-          : 2,
       3,
     );
     if (editPlan == 0) return;
@@ -3705,7 +3310,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             hasRequest: request != null,
             sameId: request?.request.id == id,
           ),
-          () => request?.request.id == id ? 1 : 0,
           1,
         ) !=
         1) {
@@ -3730,13 +3334,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         sameRequestId: request?.request.id == req.id,
         parsedNull: false,
       ),
-      () => _disposed || id == null || (id != runtimeId && id != storedId)
-          ? 0
-          : PhoneToolRequestBroker.handles(req)
-          ? 1
-          : request?.request.id == req.id
-          ? 2
-          : 3,
       3,
     );
     if (requestPlan == 0 || requestPlan == 2) return;
@@ -3766,15 +3363,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         authority: gateway.sessionAuthority,
         createFailed: _createUncertain,
       ),
-      () => _disposed
-          ? 3
-          : runtimeId != null && storedId != null
-          ? 0
-          : storedId != null
-          ? 2
-          : _createUncertain
-          ? 3
-          : 1,
       3,
     );
     if (ensurePlan == 0) return;
@@ -3829,10 +3417,11 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         // An internal RPC error may have happened after a session was minted.
         if (_ccBool(
           () => rust_cc.ccCreateMarkUncertain(errorCode: error.code ?? 0),
-          () => !{-32601, -32602, 4000}.contains(error.code),
         )) {
           _createUncertain = true;
         }
+        rethrow;
+      } on _CcPlanError {
         rethrow;
       } catch (_) {
         _createUncertain = true; // A timeout/disconnect may have created it.
@@ -3918,11 +3507,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           byteCount: draft.byteLength,
           isImage: draft.isImage,
         ),
-        () => draft.byteLength > ngMaxInlineAttachmentBytes
-            ? 0
-            : draft.isImage
-            ? 1
-            : 2,
+        2,
       );
       if (route == 0) {
         final ref = await _uploadStaged(draft);
@@ -3977,6 +3562,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         ..status = AttachmentDraftStatus.attached
         ..refText = ref;
       return ref;
+    } on _CcPlanError {
+      rethrow;
     } catch (e) {
       draft
         ..status = AttachmentDraftStatus.failed
@@ -4001,11 +3588,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             statusCode: listing.statusCode,
             homeEmpty: false,
           ),
-          () => listing.statusCode == 404 || listing.statusCode == 405
-              ? 1
-              : listing.statusCode != 200
-              ? 2
-              : 0,
+          2,
         ) ==
         1) {
       throw StateError(tooLarge);
@@ -4013,6 +3596,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     String home;
     try {
       home = (jsonDecode(listing.body) as Map)['path']?.toString() ?? '';
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       // Not JSON: a gateway from before the managed files.
       throw StateError(tooLarge);
@@ -4022,11 +3607,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             statusCode: listing.statusCode,
             homeEmpty: home.isEmpty,
           ),
-          () => listing.statusCode == 404 || listing.statusCode == 405
-              ? 1
-              : listing.statusCode != 200 || home.isEmpty
-              ? 2
-              : 0,
+          2,
         ) ==
         2) {
       throw StateError(ngL.ng_couldn_t_upload(draft.name));
@@ -4047,6 +3628,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           'files',
           body: {'path': folder, 'recursive': true},
         );
+      } on _CcPlanError {
+        rethrow;
       } catch (_) {
         // Best effort: a leftover is only a file in the uploads folder.
       }
@@ -4068,6 +3651,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           _changed();
         },
       );
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       await removeFolder();
       rethrow;
@@ -4080,6 +3665,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       var detail = 'HTTP ${res.statusCode}';
       try {
         detail = (jsonDecode(res.body) as Map)['detail']?.toString() ?? detail;
+      } on _CcPlanError {
+        rethrow;
       } catch (_) {}
       throw StateError('${ngL.ng_couldn_t_upload(draft.name)} $detail');
     }
@@ -4087,6 +3674,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     try {
       final path = (jsonDecode(res.body) as Map)['path']?.toString();
       if (path != null && path.isNotEmpty) staged = path;
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {}
     var usedInPlace = false;
     try {
@@ -4128,6 +3717,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           'session_id': runtimeId,
           'path': path,
         });
+      } on _CcPlanError {
+        rethrow;
       } catch (_) {
         return; // the socket is likely gone, and the queue with it
       }
@@ -4151,38 +3742,22 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   }) async {
     final trimmed = text.trim();
     final shown = display?.trim() ?? '';
-    final sendGate = _ccCode(
-      () {
-        final code = rust_cc.ccSendGateCode(
-          fleetPresent: fleetTarget != null,
-          promptParamsNonempty: promptParams.isNotEmpty,
-          trimmedEmpty: trimmed.isEmpty,
-          attachmentsEmpty: attachments.isEmpty,
-          hidden: hidden,
-          running: running,
-          composerPresent: composerImageText != null,
-          composerTrimEqual:
-              composerImageText == null || composerImageText.trim() == trimmed,
-          shownNonempty: shown.isNotEmpty,
-        );
-        if (code < 0) throw StateError('decline');
-        return code;
-      },
-      () => fleetTarget != null && promptParams.isNotEmpty
-          ? 1
-          : trimmed.isEmpty && attachments.isEmpty
-          ? 2
-          : hidden &&
-                (running ||
-                    attachments.isNotEmpty ||
-                    composerImageText != null ||
-                    fleetTarget != null)
-          ? 3
-          : composerImageText != null &&
-                (composerImageText.trim() != trimmed || shown.isNotEmpty)
-          ? 4
-          : 0,
-    );
+    final sendGate = _ccCode(() {
+      final code = rust_cc.ccSendGateCode(
+        fleetPresent: fleetTarget != null,
+        promptParamsNonempty: promptParams.isNotEmpty,
+        trimmedEmpty: trimmed.isEmpty,
+        attachmentsEmpty: attachments.isEmpty,
+        hidden: hidden,
+        running: running,
+        composerPresent: composerImageText != null,
+        composerTrimEqual:
+            composerImageText == null || composerImageText.trim() == trimmed,
+        shownNonempty: shown.isNotEmpty,
+      );
+      if (code < 0) throw StateError('decline');
+      return code;
+    }, 4);
     if (sendGate == 1) return false;
     // A fleet send is text only, on the exact bound route and runtime.
     if (_ccBool(
@@ -4199,15 +3774,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             fleetTarget != null && fleetTarget.runtimeSessionId != runtimeId,
         fleetCurrent: fleetTarget?.isCurrent ?? false,
       ),
-      () =>
-          fleetTarget != null &&
-          (attachments.isNotEmpty ||
-              composerImageText != null ||
-              fleetTarget.route !=
-                  gateway.workspace.route(storedSessionId: storedId) ||
-              runtimeId == null ||
-              fleetTarget.runtimeSessionId != runtimeId ||
-              !fleetTarget.isCurrent),
     )) {
       return false;
     }
@@ -4337,23 +3903,16 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       // A canonical receipt names the execution its admission started.
       _adoptExecutionGeneration(result['execution_generation']);
       final status = result['status']?.toString();
-      final receiptMask = _ccCode(
-        () {
-          final code = rust_cc.ccSendReceiptMask(
-            itemPresent: item != null,
-            statusQueued: status == 'queued',
-            sentTextPresent: item != null && item.sentText != null,
-            attachmentsNonempty: item != null && item.attachments.isNotEmpty,
-          );
-          if (code < 0) throw StateError('decline');
-          return code;
-        },
-        () =>
-            (item != null && status == 'queued' && item.sentText == null
-                ? 1
-                : 0) |
-            (item != null && item.attachments.isNotEmpty ? 2 : 0),
-      );
+      final receiptMask = _ccCode(() {
+        final code = rust_cc.ccSendReceiptMask(
+          itemPresent: item != null,
+          statusQueued: status == 'queued',
+          sentTextPresent: item != null && item.sentText != null,
+          attachmentsNonempty: item != null && item.attachments.isNotEmpty,
+        );
+        if (code < 0) throw StateError('decline');
+        return code;
+      }, 3);
       if (receiptMask & 1 != 0) {
         item!.text = trimmed;
       }
@@ -4362,9 +3921,21 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         unawaited(attachmentService.removeAll(item!.attachments));
       }
       return true;
+    } on _CcPlanError {
+      // Fence: after submit the server may have acked (receiptMask);
+      // never reset running or mark failure then. Before submit,
+      // clear the optimistic running state. Either way fail loud.
+      if (!mayHaveSubmitted) {
+        item?.pending = false;
+        running = false;
+        turnStartedAt = null;
+        _changed();
+      }
+      rethrow;
     } catch (e) {
-      final catchMask = _ccCode(
-        () {
+      final int catchMask;
+      try {
+        catchMask = _ccCode(() {
           final code = rust_cc.ccSendCatchMask(
             itemPresent: item != null,
             mayHaveSubmitted: mayHaveSubmitted,
@@ -4379,16 +3950,16 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
           if (code < 0) throw StateError('decline');
           return code;
-        },
-        () =>
-            (item != null &&
-                    !mayHaveSubmitted &&
-                    sameUploadOwner?.call() == true
-                ? 1
-                : 0) |
-            (item != null && item.recoverInComposer ? 2 : 0) |
-            (item != null ? 4 : 8),
-      );
+        }, 15);
+      } on _CcPlanError {
+        item?.pending = false;
+        if (!mayHaveSubmitted) {
+          running = false;
+          turnStartedAt = null;
+        }
+        _changed();
+        rethrow;
+      }
       if (item != null) {
         if (catchMask & 1 != 0) {
           await _detach(queued);
@@ -4451,10 +4022,13 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           statusQueued: ack['status'] == 'queued',
           voiceStoppedTrue: ack['voice_stopped'] == true,
         ),
-        () => ack['status'] != 'queued' && ack['voice_stopped'] != true,
       )) {
         item.failure = ngL.ng_steer_rejected;
       }
+    } on _CcPlanError {
+      item.pending = false;
+      _changed();
+      rethrow;
     } catch (e) {
       item.pending = false;
       item.failure = _controlFailure(e);
@@ -4502,11 +4076,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             queueEmptyAfter: false,
             firstIsItem: true,
           ),
-          () => !draftOwnerCurrent || index < 0 || item.key == editingLocalKey
-              ? 0
-              : running
-              ? 1
-              : 2,
           3,
         ) ==
         0) {
@@ -4532,13 +4101,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             queueEmptyAfter: queued.isEmpty,
             firstIsItem: queued.isNotEmpty && identical(queued.first, item),
           ),
-          () => !draftOwnerCurrent || item.key == editingLocalKey
-              ? 0
-              : running
-              ? 1
-              : queued.isEmpty || !identical(queued.first, item)
-              ? 3
-              : 2,
           3,
         ) ==
         3) {
@@ -4562,18 +4124,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         canonical: gateway.sessionAuthority,
         hasGeneration: _executionGeneration != null,
       ),
-      () =>
-          (parkLocalQueue && queued.isNotEmpty ? 1 : 0) |
-          (runtimeId == null ? 2 : 0) |
-          (runtimeId != null &&
-                  gateway.sessionAuthority &&
-                  _executionGeneration == null
-              ? 4
-              : 0) |
-          (runtimeId != null &&
-                  !(gateway.sessionAuthority && _executionGeneration == null)
-              ? 8
-              : 0),
       15,
     );
     if (stopMask & 1 != 0) setLocalQueuePaused(true);
@@ -4591,6 +4141,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         'session_id': id,
         if (canonical) 'execution_generation': generation,
       });
+    } on _CcPlanError {
+      rethrow;
     } catch (e) {
       error = ngL.ng_couldn_t_stop(_controlFailure(e));
       _changed();
@@ -4607,7 +4159,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         running: running,
         queueNonempty: queued.isNotEmpty,
       ),
-      () => 0,
       1,
     );
     if (plan != 0) return;
@@ -4638,7 +4189,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             disposed: _disposed,
             cardSettled: false,
           ),
-          () => kind == null || kind == DedicatedSlash.resume ? 0 : 1,
           2,
         ) ==
         0) {
@@ -4664,6 +4214,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     final String runtime;
     try {
       runtime = await _ensureCommandSession();
+    } on _CcPlanError {
+      rethrow;
     } catch (e) {
       _commandFailed(
         card,
@@ -4690,7 +4242,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             disposed: _disposed,
             cardSettled: false,
           ),
-          () => answer == null || answer.fallbackToExec ? 0 : 1,
           2,
         ) ==
         0) {
@@ -4749,6 +4300,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     final String runtime;
     try {
       runtime = await _ensureCommandSession();
+    } on _CcPlanError {
+      rethrow;
     } catch (e) {
       return _commandFailed(
         card,
@@ -4772,16 +4325,14 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         hasStored: storedId != null,
         create: create,
       ),
-      () => live != null
-          ? 0
-          : storedId == null && !create
-          ? 1
-          : 2,
+      2,
     );
     if (code == 0) return live;
     if (code == 1) return null;
     try {
       return await _ensureCommandSession();
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       return null;
     }
@@ -4857,6 +4408,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
         }
         return _commandFailed(card, NgCommandResult.failed, _rpcFailure(d));
+      } on _CcPlanError {
+        rethrow;
       } catch (d) {
         return _commandFailed(
           card,
@@ -4864,6 +4417,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           ngL.ng_slash_command_failed(_clean(d)),
         );
       }
+    } on _CcPlanError {
+      rethrow;
     } catch (e) {
       return _commandFailed(
         card,
@@ -4977,7 +4532,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     try {
       final limit = _ccCode(
         () => rust_cc.ccHistoryLimit(rowCount: _rowIds.length),
-        () => max(ngHistoryPage, _rowIds.length).clamp(1, 500),
+        500,
       );
       final rows = await _fetchRows(id, limit: limit);
       if (_disposed || storedId != id || running) return;
@@ -4988,6 +4543,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       _setRows(rows, limit);
       items.addAll(tail);
       _changedNow();
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       // The transcript stays as shown; the next catch-up reads it again.
     }
@@ -5019,21 +4576,14 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         message: e.message,
         sentParams: sent,
       );
-      final retryCode = _ccCode(
-        () {
-          final code = rust_ws.wsSubmitRetryCode(
-            deepRejected: deepRejected,
-            submissionRejected: !deepRejected && isRejectedSubmissionIdError(e),
-          );
-          if (code < 0) throw StateError('decline');
-          return code;
-        },
-        () => deepRejected
-            ? 1
-            : isRejectedSubmissionIdError(e)
-            ? 2
-            : 0,
-      );
+      final retryCode = _ccCode(() {
+        final code = rust_ws.wsSubmitRetryCode(
+          deepRejected: deepRejected,
+          submissionRejected: !deepRejected && isRejectedSubmissionIdError(e),
+        );
+        if (code < 0) throw StateError('decline');
+        return code;
+      }, 2);
       if (retryCode == 1) {
         return gateway.call(
           'prompt.submit',
@@ -5085,6 +4635,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     final String runtime;
     try {
       runtime = await _ensureCommandSession();
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       return NgRetryResult.notFound;
     }
@@ -5143,6 +4695,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     final String runtime;
     try {
       runtime = await _ensureCommandSession();
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       return null;
     }
@@ -5174,13 +4728,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
                 disposed: _disposed,
                 queueNonempty: queued.isNotEmpty,
               ),
-              () => _disposed || rowId == null
-                  ? 0
-                  : running && queued.isNotEmpty
-                  ? 3
-                  : running
-                  ? 1
-                  : 2,
               3,
             ) ==
             0 &&
@@ -5224,6 +4771,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           if (gateway.sessionAuthority)
             'execution_generation': ?_executionGeneration,
         });
+      } on _CcPlanError {
+        rethrow;
       } catch (_) {
         // The submit path still gates on the gateway's own busy state.
       }
@@ -5284,11 +4833,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
                 expectedSame: expected == null || identical(current, expected),
                 alreadyAnswered: false,
               ),
-              () =>
-                  current == null ||
-                      (expected != null && !identical(current, expected))
-                  ? 0
-                  : 1,
               2,
             ) ==
             0 &&
@@ -5355,15 +4899,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           current.request.raw,
         ),
       ),
-      () =>
-          _disposed ||
-          !draftOwnerCurrent ||
-          current.kind != NgRequestKind.approval ||
-          (expected != null && !identical(current, expected)) ||
-          !identical(
-            gateway.openRequests[current.request.id]?.raw,
-            current.request.raw,
-          ),
     )) {
       return false;
     }
@@ -5479,12 +5014,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         confirmationKeyEqual: _modelConfirmationKey == key,
         confirmationSent: _modelConfirmationSent,
       ),
-      () => _retainedModelKey != null && _retainedModelKey != key
-          ? 1
-          : !confirm &&
-                (_modelConfirmationKey != key || !_modelConfirmationSent)
-          ? 2
-          : 0,
+      2,
     );
     if (clearCode == 1) {
       _clearRetainedModelMutation();
@@ -5559,13 +5089,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
                 retainedPresent: _retainedModelKey != null,
                 clearConfirm: clearConfirmation,
               ),
-              () => clearConfirmation
-                  ? 3
-                  : _disposed
-                  ? 4
-                  : running
-                  ? 1
-                  : 0,
               4,
             ) ==
             3) {
@@ -5638,6 +5161,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         );
       }
       return NgModelSwitchFailed(_clean(e));
+    } on _CcPlanError {
+      rethrow;
     } catch (e) {
       return NgModelSwitchFailed(_clean(e), clearConfirmation: false);
     }
@@ -5670,11 +5195,6 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           confirm: confirm,
           confirmationSent: _modelConfirmationSent,
         ),
-        () =>
-            _modelConfirmationKey == confirmationKey &&
-            _modelConfirmationToken != null &&
-            _modelConfirmationToken!.isNotEmpty &&
-            (confirm || _modelConfirmationSent),
       );
       if (useToken) _modelConfirmationSent = true;
       final token = useToken ? _modelConfirmationToken : null;
@@ -5746,13 +5266,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
                   revisionChanged: _revision != sentRev,
                   generationChanged: _executionGeneration != sentGen,
                 ),
-                () =>
-                    _revision != null &&
-                        _executionGeneration != null &&
-                        (_revision != sentRev ||
-                            _executionGeneration != sentGen)
-                    ? 2
-                    : 1,
+                2,
               ) ==
               2) {
             continue;
@@ -5764,6 +5278,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           _clean(e),
           clearConfirmation: settledByOwner,
         );
+      } on _CcPlanError {
+        rethrow;
       } catch (e) {
         return NgModelSwitchFailed(_clean(e), clearConfirmation: false);
       }
@@ -5805,6 +5321,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         'key': 'reasoning',
         'value': effort,
       });
+    } on _CcPlanError {
+      rethrow;
     } catch (_) {
       reasoningEffort = previous;
       reasoningEffortWire = previousWire;
@@ -5827,36 +5345,42 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
 
   @override
   void dispose() {
-    final disposeMask = _cc2Plan(
-      () => rust_cc.cc2DisposePlan(
-        disposed: _disposed,
-        attaching: _attaching,
-        hasCompleter: _attachCompleter != null,
-        queueNonempty: queued.isNotEmpty,
-        hasRequest: request != null,
-      ),
-      () =>
-          (_attaching && _attachCompleter != null ? 1 : 0) |
-          (queued.isNotEmpty ? 2 : 0) |
-          (request != null ? 4 : 0) |
-          (_disposed ? 0 : 8),
-      15,
-    );
-    // A joiner waiting on the attach completer must not hang on dispose;
-    // _attach's finally checks isCompleted before completing again.
-    if (disposeMask & 1 != 0) {
-      final completer = _attachCompleter;
-      if (completer != null && !completer.isCompleted) completer.complete();
+    // Fence: a plan throw must not skip cleanup; run it all, then throw.
+    Object? planError;
+    var disposeMask = 1;
+    try {
+      disposeMask = _cc2Plan(
+        () => rust_cc.cc2DisposePlan(
+          disposed: _disposed,
+          attaching: _attaching,
+          hasCompleter: _attachCompleter != null,
+          queueNonempty: queued.isNotEmpty,
+          hasRequest: request != null,
+        ),
+        15,
+      );
+    } on _CcPlanError catch (e) {
+      planError = e;
     }
-    _disposed = true;
-    gateway.unregisterChat(this);
-    SystemSleepGate.instance.removeListener(_onSleepGate);
-    SystemSleepGate.instance.releaseReconcile(this);
-    for (final sub in _subs) {
-      unawaited(sub.cancel());
+    try {
+      // A joiner waiting on the attach completer must not hang on dispose;
+      // _attach's finally checks isCompleted before completing again.
+      if (disposeMask & 1 != 0) {
+        final completer = _attachCompleter;
+        if (completer != null && !completer.isCompleted) completer.complete();
+      }
+      _disposed = true;
+      gateway.unregisterChat(this);
+      SystemSleepGate.instance.removeListener(_onSleepGate);
+      SystemSleepGate.instance.releaseReconcile(this);
+      for (final sub in _subs) {
+        unawaited(sub.cancel());
+      }
+      kanban.dispose();
+    } finally {
+      super.dispose();
     }
-    kanban.dispose();
-    super.dispose();
+    if (planError != null) throw planError;
   }
 }
 
@@ -5883,12 +5407,6 @@ List<StreamEvent>? ngParseReplay(
       epochEqual: replyEpoch == epoch,
       latestBelowFrom: latest is num && latest < from,
     ),
-    () =>
-        latest is! num ||
-        events is! List ||
-        reply['truncated'] != false ||
-        (epoch != null && replyEpoch != epoch) ||
-        latest < from,
   )) {
     return null;
   }
@@ -5908,14 +5426,7 @@ List<StreamEvent>? ngParseReplay(
         seq: seq is int ? seq : 0,
         cursor: cursor,
       ),
-      () {
-        if (raw is! Map) return 2;
-        if (frame['session_id'] != runtimeId) return 2;
-        if (seq is! int) return 2;
-        if (seq <= cursor) return 1;
-        if (seq != cursor + 1) return 2;
-        return 0;
-      },
+      2,
     );
     if (frameCode == 2) return null;
     if (frameCode == 1) continue;
@@ -5973,13 +5484,6 @@ List<StreamEvent>? ngParseCanonicalReplay(
       latest: latest is int ? latest : 0,
       from: from,
     ),
-    () =>
-        reply['snapshot_required'] != false ||
-        reply['truncated'] != false ||
-        replyEpoch != epoch ||
-        latest is! int ||
-        events is! List ||
-        latest < from,
   )) {
     return null;
   }
@@ -5999,15 +5503,7 @@ List<StreamEvent>? ngParseCanonicalReplay(
         seq: seq is int ? seq : 0,
         cursor: cursor,
       ),
-      () {
-        if (raw is! Map) return 2;
-        if (frame['session_id'] != sessionId) return 2;
-        if (frame['replay_epoch'] != epoch) return 2;
-        if (seq is! int) return 2;
-        if (seq <= cursor) return 1;
-        if (seq != cursor + 1) return 2;
-        return 0;
-      },
+      2,
     );
     if (frameCode == 2) return null;
     if (frameCode == 1) continue;
