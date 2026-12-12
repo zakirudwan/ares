@@ -54,6 +54,21 @@ jobs:
         run: flutter pub get
         id: pub_get
 
+      # Rust-only decision modules have no Dart fallback; unit tests load
+      # the native core via test/flutter_test_config.dart.
+      - name: Cache Rust build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-
+
+      - name: Build Rust core for tests
+        run: cargo build --release --manifest-path rust/Cargo.toml
+
       - name: Verify release identity and upgrade versionCode
         env:
           MINIMUM_INSTALLED_VERSION_CODE: '2127'

@@ -80,8 +80,17 @@ int _mnCode(int Function() call, int Function() fallback) {
   }
 }
 
-void main([List<String> args = const []]) {
+Future<void> main([List<String> args = const []]) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Jalur cepat: Rust-only decision modules have no Dart fallback, so the
+  // native core must be loaded before first use instead of racing it.
+  // A failed init is not swallowed into a silent Dart degrade for those
+  // modules; remaining fallback modules still catch their own failures.
+  try {
+    await RustLib.init();
+  } catch (_) {
+    // Rust-only modules will throw on use; fallback modules degrade.
+  }
   CompletionCuePlayer.instance.useDeviceAudio();
   final entryCode = _mnCode(
     () => rust_mn.mnEntryCode(

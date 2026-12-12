@@ -12,87 +12,23 @@ import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
 import '../../src/rust/api/dashboard_api.dart' as rust_da;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'connection_manager.dart';
 import 'hermes_sign_in.dart';
 import 'session_search_client.dart';
 import '../utils/session_sources.dart' as sources;
-import '../utils/rust_fallback_counter.dart';
 
-bool _daNativeFailed = false;
-void _daNoteFailure(Object error) {
-  if (_daNativeFailed) return;
-  _daNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _daNativeFailed = false;
-        RustFallbackCounter.record(
-          RustFallbackModule.dashboard,
-          RustFallbackReason.latchOff,
-        );
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) {
-          _daNativeFailed = false;
-          RustFallbackCounter.record(
-            RustFallbackModule.dashboard,
-            RustFallbackReason.latchOff,
-          );
-        } else {
-          RustFallbackCounter.record(
-            RustFallbackModule.dashboard,
-            RustFallbackReason.initFailed,
-          );
-        }
-      });
+/// Dashboard decisions are Rust-only (jalur cepat): the Dart fallback was
+/// removed after the live Hermes Agent v1.0.2 run proved Rust answers with
+/// an empty fallback counter. A native failure now throws instead of
+/// silently degrading; main() awaits RustLib.init() before first use.
+bool _daBool(bool Function() call) => call();
+
+int _daCode(Object Function() call) {
+  final v = call();
+  return v is int ? v : (v as dynamic).toInt() as int;
 }
 
-bool _daBool(bool Function() call, bool Function() fallback) {
-  if (_daNativeFailed) {
-    RustFallbackCounter.record(
-      RustFallbackModule.dashboard,
-      RustFallbackReason.latchOn,
-    );
-    return fallback();
-  }
-  try {
-    return call();
-  } catch (e) {
-    RustFallbackCounter.record(
-      RustFallbackModule.dashboard,
-      RustFallbackReason.boolThrow,
-    );
-    _daNoteFailure(e);
-    return fallback();
-  }
-}
-
-int _daCode(Object Function() call, int Function() fallback) {
-  if (_daNativeFailed) {
-    RustFallbackCounter.record(
-      RustFallbackModule.dashboard,
-      RustFallbackReason.latchOn,
-    );
-    return fallback();
-  }
-  try {
-    final v = call();
-    return v is int ? v : (v as dynamic).toInt() as int;
-  } catch (e) {
-    RustFallbackCounter.record(
-      RustFallbackModule.dashboard,
-      RustFallbackReason.codeThrow,
-    );
-    _daNoteFailure(e);
-    return fallback();
-  }
-}
-
-bool _daOk(int status) => _daBool(
-  () => rust_da.daOk(status: status),
-  () => status >= 200 && status < 300,
-);
+bool _daOk(int status) => _daBool(() => rust_da.daOk(status: status));
 
 /// Thrown for API-server-only operations a dashboard can't perform.
 class DashboardUnsupportedException implements Exception {
@@ -116,30 +52,31 @@ class DashboardRequestException implements Exception {
 
 /// Reads the human message out of a dashboard error body.
 String dashboardErrorMessage(http.Response res) {
+  Object? decoded;
   try {
-    final decoded = jsonDecode(res.body);
-    if (decoded is Map) {
-      final detail =
-          decoded['detail'] ?? decoded['error'] ?? decoded['message'];
-      final detailString = detail is String && detail.trim().isNotEmpty;
-      final detailMap = !detailString && detail is Map;
-      final inner = detailMap
-          ? detail['message'] ?? detail['detail'] ?? detail['code']
-          : null;
-      final innerString = inner is String && inner.trim().isNotEmpty;
-      final source = _daCode(
-        () => rust_da.daErrorSource(
-          detailString: detailString,
-          detailMap: detailMap,
-          innerString: innerString,
-        ),
-        () => detailString ? 0 : (detailMap && innerString ? 1 : 2),
-      );
-      if (source == 0) return (detail as String).trim();
-      if (source == 1) return (inner as String).trim();
-    }
+    decoded = jsonDecode(res.body);
   } catch (_) {
-    // Not JSON: fall through to the status.
+    // Not JSON: fall through to the status. Only the decode is guarded;
+    // a Rust failure below must throw, not degrade silently.
+    return 'HTTP ${res.statusCode}';
+  }
+  if (decoded is Map) {
+    final detail = decoded['detail'] ?? decoded['error'] ?? decoded['message'];
+    final detailString = detail is String && detail.trim().isNotEmpty;
+    final detailMap = !detailString && detail is Map;
+    final inner = detailMap
+        ? detail['message'] ?? detail['detail'] ?? detail['code']
+        : null;
+    final innerString = inner is String && inner.trim().isNotEmpty;
+    final source = _daCode(
+      () => rust_da.daErrorSource(
+        detailString: detailString,
+        detailMap: detailMap,
+        innerString: innerString,
+      ),
+    );
+    if (source == 0) return (detail as String).trim();
+    if (source == 1) return (inner as String).trim();
   }
   return 'HTTP ${res.statusCode}';
 }
@@ -152,7 +89,6 @@ Map<String, dynamic> _decodeMap(http.Response res) {
       bodyEmpty: body.isEmpty,
       isMap: decoded is Map<String, dynamic>,
     ),
-    () => body.isEmpty ? 0 : (decoded is Map<String, dynamic> ? 1 : 2),
   );
   return switch (code) {
     0 => <String, dynamic>{},
@@ -194,17 +130,6 @@ class DashboardSessionWrites {
         msgNotFound: message == 'Not Found',
         msgNoEndpoint: message.startsWith('No such API endpoint'),
       ),
-      () {
-        if (res.statusCode == 404) {
-          return (!isJson ||
-                  message == 'Not Found' ||
-                  message.startsWith('No such API endpoint'))
-              ? 0
-              : 1;
-        }
-        if (!isJson) return 0;
-        return _daOk(res.statusCode) ? 2 : 3;
-      },
     );
     if (identityCode == 0) return null;
     if (identityCode == 1) throw SessionNotFoundException(sessionId);
@@ -225,7 +150,6 @@ class DashboardSessionWrites {
           isInt: revision is int,
           value: revision is int ? revision : 0,
         ),
-        () => revision is int ? revision : 0,
       ),
       generation: generation is int ? generation : null,
     );
@@ -237,7 +161,6 @@ class DashboardSessionWrites {
         res.body.contains('stale_generation');
     return _daBool(
       () => rust_da.daLostRace(status: res.statusCode, hasMarker: hasMarker),
-      () => res.statusCode == 409 && hasMarker,
     );
   }
 
@@ -249,7 +172,6 @@ class DashboardSessionWrites {
   ) async {
     final attempts = _daCode(
       () => rust_da.daPatchAttempts(hasTitle: fields.containsKey('title')),
-      () => fields.containsKey('title') ? 1 : 2,
     );
     http.Response? last;
     for (var i = 0; i < attempts; i++) {
@@ -275,7 +197,6 @@ class DashboardSessionWrites {
           hasIdentity: identity != null,
           lostRace: identity != null && _lostRace(res),
         ),
-        () => identity != null && _lostRace(res),
       )) {
         break;
       }
@@ -547,23 +468,16 @@ class DashboardApiClient extends ApiClient {
     );
     // A missing proxy route, wrong prefix or unavailable endpoint is not
     // evidence that this session died. Require the session-specific verdict.
-    final is404 = _daBool(
-      () => rust_da.daIs404(status: res.statusCode),
-      () => res.statusCode == 404,
-    );
+    final is404 = _daBool(() => rust_da.daIs404(status: res.statusCode));
     if (_daBool(
       () => rust_da.daSessionMissing(
         status: res.statusCode,
         marker: is404 && _sessionMissing(res, sessionId),
       ),
-      () => res.statusCode == 404 && _sessionMissing(res, sessionId),
     )) {
       throw SessionNotFoundException(sessionId);
     }
-    if (!_daBool(
-      () => rust_da.daIs200(status: res.statusCode),
-      () => res.statusCode == 200,
-    )) {
+    if (!_daBool(() => rust_da.daIs200(status: res.statusCode))) {
       throw DashboardRequestException(
         res.statusCode,
         dashboardErrorMessage(res),
@@ -595,19 +509,6 @@ class DashboardApiClient extends ApiClient {
             'session_not_found',
             'session not found',
           }.contains(reason.toLowerCase());
-      bool fallback() {
-        if (body['session_id'] != null && body['session_id'] != id) {
-          return false;
-        }
-        if (reason is Map) {
-          if (reason['session_id'] != null && reason['session_id'] != id) {
-            return false;
-          }
-          return reason['code'] == 'session_not_found';
-        }
-        return reasonStringCodeEq;
-      }
-
       final plan = _daCode(
         () => rust_da.daSessionMissingPlan(
           bodyIdPresent: bodyIdPresent,
@@ -618,10 +519,11 @@ class DashboardApiClient extends ApiClient {
           reasonCodeEq: reasonCodeEq,
           reasonStringCodeEq: reasonStringCodeEq,
         ),
-        () => fallback() ? 1 : 0,
       );
-      // Decline (-1) or any out-of-range plan runs the Dart original.
-      return plan == 0 || plan == 1 ? plan == 1 : fallback();
+      // Decline (-1) is unreachable from the flag construction above
+      // (eq implies present; string code implies not a map), proven by the
+      // Rust brute-force test; anything but 1 is not missing.
+      return plan == 1;
     } on FormatException {
       return false;
     }
@@ -673,7 +575,6 @@ class DashboardApiClient extends ApiClient {
         hasKey: hasPinned,
         equal: hasPinned && confirmed['pinned'] == pinned,
       ),
-      () => hasPinned && confirmed['pinned'] != pinned,
     )) {
       throw const FormatException('Gateway pin read-back did not match');
     }
@@ -699,16 +600,11 @@ class DashboardApiClient extends ApiClient {
       queryParameters: {
         ..._profileQuery,
         if (limit != null)
-          'limit':
-              '${_daCode(() => rust_da.daLimitClamp(limit: limit), () => limit.clamp(0, 500))}',
-        if (_daBool(
-          () => rust_da.daIncludeOffset(offset: offset),
-          () => offset != 0,
-        ))
+          'limit': '${_daCode(() => rust_da.daLimitClamp(limit: limit))}',
+        if (_daBool(() => rust_da.daIncludeOffset(offset: offset)))
           'offset': '$offset',
         if (_daBool(
           () => rust_da.daOrderLatest(latest: latest, hasLimit: limit != null),
-          () => latest || limit == null,
         ))
           'order': 'latest',
         // History never draws inline images; skip multi-MB data URIs.
@@ -736,8 +632,7 @@ class DashboardApiClient extends ApiClient {
       'sessions/${Uri.encodeComponent(sessionId)}/messages',
       query: {
         if (limit != null)
-          'limit':
-              '${_daCode(() => rust_da.daLimitClamp(limit: limit), () => limit.clamp(0, 500))}',
+          'limit': '${_daCode(() => rust_da.daLimitClamp(limit: limit))}',
         if (offset != 0) 'offset': '$offset',
         if (latest || limit == null) 'order': 'latest',
       },

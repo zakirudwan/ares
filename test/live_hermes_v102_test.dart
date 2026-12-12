@@ -60,10 +60,15 @@ void main() {
       // only the Dart fallbacks.
       await gate('rust_lib_loaded', () async {
         HermesSignInVault.resetForTesting();
-        if (_rustLib.isNotEmpty) {
-          await RustLib.init(externalLibrary: ExternalLibrary.open(_rustLib));
-        } else {
-          await RustLib.init();
+        try {
+          if (_rustLib.isNotEmpty) {
+            await RustLib.init(externalLibrary: ExternalLibrary.open(_rustLib));
+          } else {
+            await RustLib.init();
+          }
+        } catch (e) {
+          // flutter_test_config may have loaded the core already.
+          if (!'$e'.contains('twice')) rethrow;
         }
         final probe = rust_ngw.ngwLoopContinue(running: true, disposed: false);
         if (!probe) throw StateError('rust probe returned false');
@@ -298,8 +303,7 @@ void main() {
           // groups.send refuses invalid_params.
           final sent = await gateway.call('groups.send', {
             'room_id': roomId,
-            'event_id':
-                'live-evt-${DateTime.now().millisecondsSinceEpoch}',
+            'event_id': 'live-evt-${DateTime.now().millisecondsSinceEpoch}',
             'payload': {'text': 'LIVE_GROUP hello', 'thread_id': 'main'},
           });
           return 'caps keys=${caps.keys.join(',')} '
@@ -466,6 +470,15 @@ void main() {
           .map((e) => e.key)
           .toList();
       expect(failed, isEmpty, reason: 'failed gates: ${failed.join(', ')}');
+      // The counter must be empty and every gate present: a green run where
+      // Dart fallbacks answered, or conditional gates silently vanished,
+      // proves nothing about the Rust core.
+      expect(gates.length, 17, reason: 'gates present: ${gates.keys}');
+      expect(
+        RustFallbackCounter.snapshot,
+        isEmpty,
+        reason: 'fallback counter: ${RustFallbackCounter.snapshot}',
+      );
     },
     skip: _url.isEmpty
         ? 'opt-in: pass --dart-define=HERMES_LIVE_URL=...'
