@@ -2364,26 +2364,36 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       }
     }
     if (_disposed) return;
-    if (missed != null) {
-      final socket = gateway.socket;
-      for (final e in missed) {
-        // A question or approval asked while this chat was away comes back
-        // only as a replayed frame: show it (or take it down) like a live one.
-        socket?.replayPromptEvent(e);
-        _applyEvent(e);
+    try {
+      if (missed != null) {
+        final socket = gateway.socket;
+        for (final e in missed) {
+          // A question or approval asked while this chat was away comes back
+          // only as a replayed frame: show it (or take it down) like a live one.
+          socket?.replayPromptEvent(e);
+          _applyEvent(e);
+        }
+        if (resubscribe) await _attach();
+      } else {
+        await _reconcile(foreground: foreground);
       }
-      if (resubscribe) await _attach();
-    } else {
-      await _reconcile(foreground: foreground);
+      if (_disposed) return;
+      final held = _held ?? const <StreamEvent>[];
+      _held = null;
+      for (final e in held) {
+        _deliver(e, draining: true);
+      }
+      _legacyDropSettledTurn = false;
+      _changed();
+    } on _CcPlanError {
+      // Fence: never leave _held set, or every later event queues
+      // forever and resync refuses. Held events are dropped; the
+      // next resync re-reads the transcript.
+      _held = null;
+      _legacyDropSettledTurn = false;
+      _changed();
+      rethrow;
     }
-    if (_disposed) return;
-    final held = _held ?? const <StreamEvent>[];
-    _held = null;
-    for (final e in held) {
-      _deliver(e, draining: true);
-    }
-    _legacyDropSettledTurn = false;
-    _changed();
   }
 
   /// Reads the gateway's own state when the missed events can't be
@@ -3154,17 +3164,35 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     }
     // Drop the empty reply a cancelled turn leaves behind.
     final last = _lastTurnItem;
-    final finishMask = _ccCode(() {
-      final c = rust_cc.ccFinishTurnMask(
-        failed: failed,
-        queuedNonempty: queued.isNotEmpty,
-        lastIsAssistant: last is NgAssistantItem,
-        lastEmpty: last is NgAssistantItem && last.isEmpty,
-        goalPresent: control?.goal != null,
-      );
-      if (c < 0) throw StateError('decline');
-      return c;
-    }, 7);
+    final int finishMask;
+    try {
+      finishMask = _ccCode(() {
+        final c = rust_cc.ccFinishTurnMask(
+          failed: failed,
+          queuedNonempty: queued.isNotEmpty,
+          lastIsAssistant: last is NgAssistantItem,
+          lastEmpty: last is NgAssistantItem && last.isEmpty,
+          goalPresent: control?.goal != null,
+        );
+        if (c < 0) throw StateError('decline');
+        return c;
+      }, 7);
+    } on _CcPlanError {
+      running = false;
+      _replyGap = false;
+      todosLive = false;
+      status = null;
+      thinkingFrame = null;
+      turnStartedAt = null;
+      request = null;
+      kanban.turnEnded();
+      if (failed && queued.isNotEmpty) {
+        localQueuePaused = true;
+      } else if (!_disposed) {
+        _scheduleLocalDrain();
+      }
+      rethrow;
+    }
     if (finishMask & 1 != 0) items.remove(last);
     running = false;
     _replyGap = false;
@@ -3177,15 +3205,25 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     onTurnFinished?.call();
     // The goal's judge runs after the turn; pick up its verdict. Re-read
     // the mask here: onTurnFinished above may have changed goal/queue.
-    final settleMask = _cc2Plan(
-      () => rust_cc.cc2FinishSettlePlan(
-        failed: failed,
-        queueNonempty: queued.isNotEmpty,
-        goalPresent: control?.goal != null,
-        disposed: _disposed,
-      ),
-      14,
-    );
+    final int settleMask;
+    try {
+      settleMask = _cc2Plan(
+        () => rust_cc.cc2FinishSettlePlan(
+          failed: failed,
+          queueNonempty: queued.isNotEmpty,
+          goalPresent: control?.goal != null,
+          disposed: _disposed,
+        ),
+        14,
+      );
+    } on _CcPlanError {
+      if (failed && queued.isNotEmpty) {
+        localQueuePaused = true;
+      } else if (!_disposed) {
+        _scheduleLocalDrain();
+      }
+      rethrow;
+    }
     if (settleMask & 2 != 0) unawaited(refreshControl());
     if (settleMask & 4 != 0) localQueuePaused = true;
     if (settleMask & 8 != 0) _scheduleLocalDrain();
@@ -3415,10 +3453,16 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       } on JsonRpcError catch (error) {
         // Only pre-handler validation/method refusals prove no create ran.
         // An internal RPC error may have happened after a session was minted.
-        if (_ccBool(
-          () => rust_cc.ccCreateMarkUncertain(errorCode: error.code ?? 0),
-        )) {
+        try {
+          if (_ccBool(
+            () => rust_cc.ccCreateMarkUncertain(errorCode: error.code ?? 0),
+          )) {
+            _createUncertain = true;
+          }
+        } on _CcPlanError {
+          // Conservative: a plan throw must not allow a duplicate create.
           _createUncertain = true;
+          rethrow;
         }
         rethrow;
       } on _CcPlanError {
@@ -4215,6 +4259,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     try {
       runtime = await _ensureCommandSession();
     } on _CcPlanError {
+      card.running = false;
+      _changedNow();
       rethrow;
     } catch (e) {
       _commandFailed(
@@ -4301,6 +4347,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     try {
       runtime = await _ensureCommandSession();
     } on _CcPlanError {
+      card.running = false;
+      _changedNow();
       rethrow;
     } catch (e) {
       return _commandFailed(
