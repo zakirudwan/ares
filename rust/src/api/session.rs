@@ -40,15 +40,23 @@ fn dart_try_parse_int(s: &str) -> Option<i64> {
         Some(r) => (-1i128, r),
         None => (1i128, t.strip_prefix('+').unwrap_or(t)),
     };
-    let magnitude: i128 = if let Some(hex) = rest
-        .strip_prefix("0x")
-        .or_else(|| rest.strip_prefix("0X"))
-    {
+    if let Some(hex) = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) {
         if hex.is_empty() || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
             return None;
         }
-        i128::from_str_radix(hex, 16).ok()?
-    } else {
+        // Dart hex parses unsigned 64-bit and wraps to signed when
+        // positive (0xFFFFFFFFFFFFFFFF -> -1, verified on Dart 3.44);
+        // negative magnitudes beyond 2^63 are null.
+        let magnitude = u64::from_str_radix(hex, 16).ok()?;
+        return if sign > 0 {
+            Some(magnitude as i64)
+        } else if magnitude <= (1u64 << 63) {
+            Some((magnitude as i128 * -1) as i64)
+        } else {
+            None
+        };
+    }
+    let magnitude: i128 = {
         if rest.is_empty() || !rest.chars().all(|c| c.is_ascii_digit()) {
             return None;
         }
@@ -67,12 +75,7 @@ fn dart_to_string(value: &Value) -> String {
             if let Some(i) = n.as_i64() {
                 i.to_string()
             } else if let Some(f) = n.as_f64() {
-                let text = format!("{f}");
-                if text.contains('.') || text.contains('e') || text.contains("inf") || text.contains("NaN") {
-                    text
-                } else {
-                    format!("{text}.0")
-                }
+                dart_double_to_string(f)
             } else {
                 n.to_string()
             }
@@ -89,6 +92,34 @@ fn dart_to_string(value: &Value) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+    }
+}
+
+/// Dart `double.toString()`: exponential outside [1e-6, 1e21), with a
+/// signed exponent (`1e+21`, `1.5e-7`); plain shortest form inside,
+/// always carrying a decimal point.
+fn dart_double_to_string(f: f64) -> String {
+    if f == 0.0 {
+        return if f.is_sign_negative() { "-0.0".into() } else { "0.0".into() };
+    }
+    let abs = f.abs();
+    if abs >= 1e21 || abs < 1e-6 {
+        let text = format!("{f:e}");
+        let (mantissa, exponent) = text.split_once('e').unwrap();
+        let exponent: i32 = exponent.parse().unwrap_or(0);
+        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+        if exponent >= 0 {
+            format!("{mantissa}e+{exponent}")
+        } else {
+            format!("{mantissa}e{exponent}")
+        }
+    } else {
+        let text = format!("{f}");
+        if text.contains('.') {
+            text
+        } else {
+            format!("{text}.0")
+        }
     }
 }
 
@@ -449,6 +480,18 @@ mod tests {
         assert_eq!(
             session_failure(r#"{"error":0}"#.into()).as_deref(),
             Some("error:0")
+        );
+        assert_eq!(
+            session_numeric_floor(r#"[{"id":"0xFFFFFFFFFFFFFFFF"}]"#.into()),
+            Some(-1)
+        );
+        assert_eq!(
+            session_failure(r#"{"error":1e21}"#.into()).as_deref(),
+            Some("error:1e+21")
+        );
+        assert_eq!(
+            session_failure(r#"{"error":0.0000001}"#.into()).as_deref(),
+            Some("error:1e-7")
         );
     }
 

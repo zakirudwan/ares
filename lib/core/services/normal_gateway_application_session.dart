@@ -459,6 +459,9 @@ class NormalGatewayApplicationSession {
       throw _NgPlanError('rs bind plan malformed: $row');
     }
     final coalescing = row['coalescing'] as bool;
+    if (coalescing && (other == null || identical(other, owner))) {
+      throw _NgPlanError('rs bind plan inconsistent: $row');
+    }
     final notify = row['notify'] as bool;
     if (coalescing) {
       owner = _coalesce(owner, other!, stored);
@@ -4888,9 +4891,49 @@ Map<String, dynamic> _eventPlan(String type) {
 bool _interactive(String type) =>
     _ngBool(() => rust_session.sessionInteractive(kind: type));
 
+/// JSON for Rust plans: unpaired surrogates (possible in server rows)
+/// would make serde_json decline the whole plan; replace them with
+/// U+FFFD first, matching how the text renders.
+String _rsJsonEncode(Object? value) => jsonEncode(_rsSanitize(value));
+
+Object? _rsSanitize(Object? value) {
+  if (value is String) {
+    final units = value.codeUnits;
+    var changed = false;
+    final out = <int>[];
+    for (var i = 0; i < units.length; i++) {
+      final unit = units[i];
+      if (unit >= 0xD800 && unit <= 0xDBFF) {
+        if (i + 1 < units.length &&
+            units[i + 1] >= 0xDC00 &&
+            units[i + 1] <= 0xDFFF) {
+          out.add(unit);
+          out.add(units[++i]);
+        } else {
+          out.add(0xFFFD);
+          changed = true;
+        }
+      } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
+        out.add(0xFFFD);
+        changed = true;
+      } else {
+        out.add(unit);
+      }
+    }
+    return changed ? String.fromCharCodes(out) : value;
+  }
+  if (value is Map) {
+    return {
+      for (final entry in value.entries) entry.key: _rsSanitize(entry.value),
+    };
+  }
+  if (value is List) return [for (final item in value) _rsSanitize(item)];
+  return value;
+}
+
 int? _numericFloor(List<Map<String, dynamic>> rows) {
   final floor = _rsPlan(
-    () => rust_session.sessionNumericFloor(rowsJson: jsonEncode(rows)),
+    () => rust_session.sessionNumericFloor(rowsJson: _rsJsonEncode(rows)),
   );
   if (floor == null || floor < -1) {
     throw _NgPlanError('rs numeric floor declined: $floor');
@@ -4900,9 +4943,14 @@ int? _numericFloor(List<Map<String, dynamic>> rows) {
 
 // A fresh displayable response, never proof of a successful terminal outcome.
 bool _responseRow(Map<String, dynamic> row, int floor) {
+  // A restored marker floor beyond the i32 bridge would wrap in FRB
+  // encoding and could fabricate response proof; no proof instead.
+  if (floor < 0 || floor > 2147483647) return false;
   final ok = _rsPlan(
-    () =>
-        rust_session.sessionResponseRow(rowJson: jsonEncode(row), floor: floor),
+    () => rust_session.sessionResponseRow(
+      rowJson: _rsJsonEncode(row),
+      floor: floor,
+    ),
   );
   if (ok == null) throw _NgPlanError('rs response row declined');
   return ok;
@@ -4910,7 +4958,8 @@ bool _responseRow(Map<String, dynamic> row, int floor) {
 
 bool _displayableResponseRow(Map<String, dynamic> row) {
   final ok = _rsPlan(
-    () => rust_session.sessionDisplayableResponseRow(rowJson: jsonEncode(row)),
+    () =>
+        rust_session.sessionDisplayableResponseRow(rowJson: _rsJsonEncode(row)),
   );
   if (ok == null) throw _NgPlanError('rs displayable row declined');
   return ok;
@@ -4918,7 +4967,7 @@ bool _displayableResponseRow(Map<String, dynamic> row) {
 
 String? _failure(Map<String, dynamic> state) {
   final decision = _rsPlan(
-    () => rust_session.sessionFailure(stateJson: jsonEncode(state)),
+    () => rust_session.sessionFailure(stateJson: _rsJsonEncode(state)),
   );
   if (decision == null) throw _NgPlanError('rs failure plan declined');
   if (decision.isEmpty) return null;
@@ -4932,6 +4981,9 @@ String? _failure(Map<String, dynamic> state) {
     throw _NgPlanError('rs failure plan malformed: $decision');
   }
   final status = rest.substring(0, split);
+  if (rest[split + 1] != '0' && rest[split + 1] != '1') {
+    throw _NgPlanError('rs failure plan malformed: $decision');
+  }
   final present = rest[split + 1] == '1';
   final message = rest.substring(split + 3);
   return present
