@@ -13,37 +13,43 @@ import '../services/remote_workspace.dart';
 import '../theme/hermes_theme.dart';
 import '../workspace/profile_presentation.dart' show profileColor;
 import '../../src/rust/api/bot_profile.dart' as rust_bp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustBpInitStarted = false;
+/// BP bot-profile decisions are Rust-only (jalur cepat): no Dart fallback
+/// duplicate, no latch, no fallback-counter record. A native throw or an
+/// out-of-range code is a contract breach and throws fail-loud, tagged
+/// [_BpPlanError] so catch-all callers can rethrow it instead of
+/// swallowing it as an ordinary failure. Accepted side effect: where the
+/// old fallback silently recomputed the decision in Dart, a native
+/// failure now surfaces as a throw at the call site (build, painter,
+/// clipper, and form paths included) — intentional Rust-only behaviour,
+/// never a silent Dart recomputation. Sites where a throw would skip a
+/// mandatory cleanup or be swallowed carry an explicit fence (cleanup,
+/// then rethrow): `normalizeBotAvatar` and both `_upload` catch-alls.
+/// Submit paths evaluate every BP decision before `_busy` is set, so a
+/// plan throw there cannot leave the form stuck busy.
+class _BpPlanError extends StateError {
+  _BpPlanError(super.message);
+}
 
-/// Bot profile decisions live in Rust (`rust/src/api/bot_profile.rs`);
-/// any native failure falls back to the Dart original. The fallback is
-/// lazy so it never runs when Rust answers, and it is the original
-/// expression, never this wrapper.
-bool _bpBool(bool Function() call, bool Function() fallback) {
+bool _bpBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    _noteRustBpFailure();
-    return fallback();
+  } catch (e) {
+    throw _BpPlanError('bp native failure: $e');
   }
 }
 
-int _bpCode(int Function() call, int Function() fallback) {
+int _bpCode(int Function() call, int max) {
+  final int code;
   try {
-    return call();
-  } catch (_) {
-    _noteRustBpFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _BpPlanError('bp code native failure: $e');
   }
-}
-
-void _noteRustBpFailure() {
-  if (!_rustBpInitStarted) {
-    _rustBpInitStarted = true;
-    RustLib.init().catchError((_) {});
+  if (code < 0 || code > max) {
+    throw _BpPlanError('bp code out-of-range: $code (max $max)');
   }
+  return code;
 }
 
 // Bot Mode's New Bot and Edit Profile forms and the avatar they edit, after
@@ -116,7 +122,7 @@ Color botAvatarColor(String? css, String name) {
       keyEmpty: key.isEmpty,
       keyDefault: key == 'default',
     ),
-    () => parsed != null ? 0 : (key.isEmpty || key == 'default' ? 1 : 2),
+    2,
   );
   if (code == 0) return parsed!;
   if (code == 1) return _primaryColor;
@@ -140,9 +146,7 @@ Color? _parseCss(String? css) {
       matchPresent: match != null,
       partsBad: h == null || s == null || l == null,
     ),
-    () => hex != null
-        ? 1
-        : (match != null && h != null && s != null && l != null ? 2 : 3),
+    3,
   );
   if (code == 1) return hex;
   if (code != 2) return null;
@@ -163,11 +167,7 @@ Color? _parseCss(String? css) {
       shapePresent: shape is String && shape.isNotEmpty,
       colorPresent: color is String && color.isNotEmpty,
     ),
-    () => name.trim().toLowerCase() == 'default' && look['custom'] != true
-        ? 0
-        : 1 +
-              (shape is String && shape.isNotEmpty ? 1 : 0) +
-              (color is String && color.isNotEmpty ? 2 : 0),
+    4,
   );
   if (code == 0) return (shape: 'squircle', color: null);
   return (
@@ -280,10 +280,8 @@ class _ShapeClipper extends CustomClipper<Path> {
   @override
   Path getClip(Size size) => botShapePath(shape, size);
   @override
-  bool shouldReclip(_ShapeClipper old) => _bpBool(
-    () => rust_bp.bpReclip(shapeDiff: old.shape != shape),
-    () => old.shape != shape,
-  );
+  bool shouldReclip(_ShapeClipper old) =>
+      _bpBool(() => rust_bp.bpReclip(shapeDiff: old.shape != shape));
 }
 
 class _FacePainter extends CustomPainter {
@@ -312,7 +310,6 @@ class _FacePainter extends CustomPainter {
       shapeDiff: old.shape != shape,
       fillDiff: old.fill != fill,
     ),
-    () => old.shape != shape || old.fill != fill,
   );
 }
 
@@ -348,7 +345,6 @@ Future<String?> pickBotAvatarImage() async {
 Future<Uint8List?> readBotAvatarFile(PlatformFile file) async {
   if (_bpBool(
     () => rust_bp.bpTooLarge(size: file.size, max: botAvatarMaxBytes),
-    () => file.size > botAvatarMaxBytes,
   )) {
     throw const BotAvatarTooLarge();
   }
@@ -359,7 +355,6 @@ Future<Uint8List?> readBotAvatarFile(PlatformFile file) async {
     if (bytes != null &&
         _bpBool(
           () => rust_bp.bpTooLarge(size: bytes.length, max: botAvatarMaxBytes),
-          () => bytes.length > botAvatarMaxBytes,
         )) {
       throw const BotAvatarTooLarge();
     }
@@ -369,7 +364,6 @@ Future<Uint8List?> readBotAvatarFile(PlatformFile file) async {
   final diskLength = await handle.length();
   if (_bpBool(
     () => rust_bp.bpTooLarge(size: diskLength, max: botAvatarMaxBytes),
-    () => diskLength > botAvatarMaxBytes,
   )) {
     throw const BotAvatarTooLarge();
   }
@@ -377,7 +371,6 @@ Future<Uint8List?> readBotAvatarFile(PlatformFile file) async {
   // It may have grown in between.
   if (_bpBool(
     () => rust_bp.bpTooLarge(size: bytes.length, max: botAvatarMaxBytes),
-    () => bytes.length > botAvatarMaxBytes,
   )) {
     throw const BotAvatarTooLarge();
   }
@@ -398,7 +391,7 @@ Future<Uint8List?> readBotAvatarFile(PlatformFile file) async {
   final scale = short > edge ? edge / short : 1.0;
   int fit(int side) => _bpCode(
     () => rust_bp.bpFit(rounded: (side * scale).round(), edge: edge),
-    () => math.max(1, math.min((side * scale).round(), edge * 8)),
+    edge * 8,
   );
   return (width: fit(width), height: fit(height));
 }
@@ -434,10 +427,7 @@ Future<String?> normalizeBotAvatar(
     );
     source = (await codec.getNextFrame()).image;
     onDecoded?.call(source.width, source.height);
-    if (_bpBool(
-      () => rust_bp.bpDimsBad(width: width, height: height),
-      () => width <= 0 || height <= 0,
-    )) {
+    if (_bpBool(() => rust_bp.bpDimsBad(width: width, height: height))) {
       return null;
     }
     // The original's centred square, in the decoded picture's pixels.
@@ -460,6 +450,8 @@ Future<String?> normalizeBotAvatar(
     final png = await out.toByteData(format: ui.ImageByteFormat.png);
     if (png == null) return null;
     return 'data:image/png;base64,${base64Encode(png.buffer.asUint8List())}';
+  } on _BpPlanError {
+    rethrow;
   } catch (_) {
     return null;
   } finally {
@@ -527,7 +519,6 @@ class BotAvatarPicker extends StatelessWidget {
                     sameShape: s == shape,
                     imageNull: image == null,
                   ),
-                  () => s == shape && image == null,
                 ),
                 button: true,
                 label: l10n.ng_bots_avatar_shape_n(i + 1),
@@ -551,7 +542,6 @@ class BotAvatarPicker extends StatelessWidget {
                                 sameShape: s == shape,
                                 imageNull: image == null,
                               ),
-                              () => s == shape && image == null,
                             )
                             ? scheme.primary
                             : scheme.outlineVariant,
@@ -561,7 +551,6 @@ class BotAvatarPicker extends StatelessWidget {
                                 sameShape: s == shape,
                                 imageNull: image == null,
                               ),
-                              () => s == shape && image == null,
                             )
                             ? 2
                             : 1,
@@ -745,12 +734,7 @@ class BotProfileEdit {
           toolsets: enabledToolsets != null,
           mcp: enabledMcpServers != null,
         ),
-        () =>
-            (soul != null ? 1 : 0) +
-            (model != null ? 2 : 0) +
-            (disabledSkills != null ? 4 : 0) +
-            (enabledToolsets != null ? 8 : 0) +
-            (enabledMcpServers != null ? 16 : 0),
+        31,
       ) !=
       0;
 }
@@ -833,7 +817,6 @@ class _BotEditFormState extends State<BotEditForm> {
         loadedPresent: _loaded != null,
         loading: _loading,
       ),
-      () => _loaded != null || _loading,
     )) {
       return;
     }
@@ -882,7 +865,6 @@ class _BotEditFormState extends State<BotEditForm> {
               mounted: mounted,
               imagePresent: image != null,
             ),
-            () => mounted && image != null,
           ) ||
           image == null) {
         return;
@@ -897,6 +879,8 @@ class _BotEditFormState extends State<BotEditForm> {
           _imageBytes = bytes;
         }
       });
+    } on _BpPlanError {
+      rethrow;
     } on BotAvatarTooLarge {
       if (mounted) {
         setState(
@@ -930,10 +914,6 @@ class _BotEditFormState extends State<BotEditForm> {
         providerDiff: d != null && _provider.text.trim() != d.provider.trim(),
         modelDiff: d != null && _model.text.trim() != d.model.trim(),
       ),
-      () =>
-          d != null &&
-          (_provider.text.trim() != d.provider.trim() ||
-              _model.text.trim() != d.model.trim()),
     );
   }
 
@@ -943,9 +923,6 @@ class _BotEditFormState extends State<BotEditForm> {
       providerEmpty: _provider.text.trim().isEmpty,
       modelEmpty: _model.text.trim().isEmpty,
     ),
-    () =>
-        _modelDirty &&
-        (_provider.text.trim().isEmpty || _model.text.trim().isEmpty),
   );
 
   BotProfileEdit _edit() {
@@ -957,7 +934,7 @@ class _BotEditFormState extends State<BotEditForm> {
         diff: _color != _opened.color,
         colorNull: _color == null,
       ),
-      () => _color == _opened.color ? 0 : (_color == null ? 1 : 2),
+      2,
     );
     if (colorEdit == 1) {
       remove.add('color');
@@ -967,10 +944,7 @@ class _BotEditFormState extends State<BotEditForm> {
     final imageChanged = _image != widget.image;
     if (imageChanged) {
       look['imageKind'] =
-          _bpBool(
-            () => rust_bp.bpImagePhoto(imagePresent: _image != null),
-            () => _image != null,
-          )
+          _bpBool(() => rust_bp.bpImagePhoto(imagePresent: _image != null))
           ? 'photo'
           : 'shape';
     }
@@ -979,7 +953,6 @@ class _BotEditFormState extends State<BotEditForm> {
         lookNonEmpty: look.isNotEmpty,
         removeNonEmpty: remove.isNotEmpty,
       ),
-      () => look.isNotEmpty || remove.isNotEmpty,
     )) {
       look['custom'] = true;
     }
@@ -1001,7 +974,7 @@ class _BotEditFormState extends State<BotEditForm> {
           onCount: on.length,
           total: _toolsets.length,
         ),
-        () => on.length == _toolsets.length || on.isEmpty ? 1 : 2,
+        2,
       );
       toolsets = toolsetsCode == 1 ? const [] : on;
     }
@@ -1019,7 +992,6 @@ class _BotEditFormState extends State<BotEditForm> {
               loaded: d != null,
               differs: d != null && _soul.text != d.soul,
             ),
-            () => d != null && _soul.text != d.soul,
           )
           ? _soul.text
           : null,
@@ -1031,7 +1003,6 @@ class _BotEditFormState extends State<BotEditForm> {
               loaded: d != null,
               differs: d != null && _differs(_skills, d.skills),
             ),
-            () => d != null && _differs(_skills, d.skills),
           )
           ? [
               for (final s in _skills)
@@ -1045,7 +1016,6 @@ class _BotEditFormState extends State<BotEditForm> {
               loaded: d != null,
               differs: d != null && _differs(_mcp, d.mcpServers),
             ),
-            () => d != null && _differs(_mcp, d.mcpServers),
           )
           ? [
               for (final m in _mcp)
@@ -1058,7 +1028,6 @@ class _BotEditFormState extends State<BotEditForm> {
   Future<void> _submit() async {
     if (_bpBool(
       () => rust_bp.bpSubmitRefused(busy: _busy, broken: _modelPairBroken),
-      () => _busy || _modelPairBroken,
     )) {
       return;
     }
@@ -1079,12 +1048,7 @@ class _BotEditFormState extends State<BotEditForm> {
         loaded: d != null,
         offCount: off,
       ),
-      () =>
-          (edit.imageChanged && edit.image == null && widget.image != null
-              ? 1
-              : 0) +
-          (edit.soul != null ? 2 : 0) +
-          (d != null && off > 0 ? 4 : 0),
+      7,
     );
     final destructive = [
       if (destructiveMask & 1 != 0) l10n.ng_bots_change_remove_image,
@@ -1097,10 +1061,7 @@ class _BotEditFormState extends State<BotEditForm> {
         destructive.map((line) => '• $line').join('\n'),
         l10n.save,
       );
-      if (_bpBool(
-        () => rust_bp.bpConfirmAbort(ok: ok, mounted: mounted),
-        () => !ok || !mounted,
-      )) {
+      if (_bpBool(() => rust_bp.bpConfirmAbort(ok: ok, mounted: mounted))) {
         return;
       }
     }
@@ -1303,10 +1264,7 @@ String botComposeSoul({
       titlePresent: title.isNotEmpty,
       descPresent: description.isNotEmpty,
     ),
-    () =>
-        (customSoul.trim().isNotEmpty ? 1 : 0) +
-        (title.isNotEmpty ? 2 : 0) +
-        (description.isNotEmpty ? 4 : 0),
+    7,
   );
   if (soulMask & 1 != 0) return customSoul;
   final shown = soulMask & 2 != 0 ? title : name;
@@ -1468,7 +1426,6 @@ class _BotCreateFormState extends State<BotCreateForm> {
       providerEmpty: _provider.text.trim().isEmpty,
       modelEmpty: _model.text.trim().isEmpty,
     ),
-    () => _provider.text.trim().isEmpty != _model.text.trim().isEmpty,
   );
 
   bool get _valid {
@@ -1480,11 +1437,6 @@ class _BotCreateFormState extends State<BotCreateForm> {
         taken: _taken,
         broken: _modelPairBroken,
       ),
-      () =>
-          slug.isNotEmpty &&
-          botProfileIdPattern.hasMatch(slug) &&
-          !_taken &&
-          !_modelPairBroken,
     );
   }
 
@@ -1496,7 +1448,6 @@ class _BotCreateFormState extends State<BotCreateForm> {
               mounted: mounted,
               imagePresent: image != null,
             ),
-            () => mounted && image != null,
           ) ||
           image == null) {
         return;
@@ -1511,6 +1462,8 @@ class _BotCreateFormState extends State<BotCreateForm> {
           _imageBytes = bytes;
         }
       });
+    } on _BpPlanError {
+      rethrow;
     } on BotAvatarTooLarge {
       if (mounted) {
         setState(
@@ -1593,11 +1546,7 @@ class _BotCreateFormState extends State<BotCreateForm> {
         patternOk: botProfileIdPattern.hasMatch(slug),
         taken: _taken,
       ),
-      () => !typed
-          ? 0
-          : (slug.isEmpty || !botProfileIdPattern.hasMatch(slug)
-                ? 1
-                : (_taken ? 2 : 3)),
+      3,
     );
     final nameError = nameErrorCode == 1
         ? l10n.ng_bots_name_invalid
@@ -1701,7 +1650,6 @@ class _BotCreateFormState extends State<BotCreateForm> {
                       isDefault: bot.isDefault,
                       nameDefault: bot.name == 'default',
                     ),
-                    () => !bot.isDefault && bot.name != 'default',
                   ))
                     DropdownMenuItem(
                       value: bot.name,
@@ -1772,10 +1720,7 @@ class _BotCreateFormState extends State<BotCreateForm> {
         FilledButton(
           key: const Key('bots-form-save'),
           onPressed:
-              _bpBool(
-                () => rust_bp.bpSaveEnabled(valid: _valid, busy: _busy),
-                () => _valid && !_busy,
-              )
+              _bpBool(() => rust_bp.bpSaveEnabled(valid: _valid, busy: _busy))
               ? () => unawaited(_submit())
               : null,
           child: Text(_busy ? l10n.ng_bots_creating : l10n.ng_bots_create_bot),
