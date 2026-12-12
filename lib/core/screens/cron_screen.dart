@@ -21,41 +21,35 @@ import '../utils/relative_time.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 import '../../src/rust/api/cron_screen.dart' as rust_crn;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _crnNativeFailed = false;
-void _crnNoteFailure(Object error) {
-  if (_crnNativeFailed) return;
-  _crnNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _crnNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _crnNativeFailed = false;
-      });
+final class _CrnPlanError extends StateError {
+  _CrnPlanError(super.message);
 }
 
-bool _crnBool(bool Function() call, bool Function() fallback) {
-  if (_crnNativeFailed) return fallback();
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _crnBool(bool Function() call) {
   try {
     return call();
   } catch (e) {
-    _crnNoteFailure(e);
-    return fallback();
+    throw _CrnPlanError('cron_screen plan failed: $e');
   }
 }
 
-int _crnCode(Object Function() call, int Function() fallback) {
-  if (_crnNativeFailed) return fallback();
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _crnCode(Object Function() call, int max) {
+  final Object v;
   try {
-    final v = call();
-    return v is int ? v : (v as dynamic).toInt() as int;
+    v = call();
   } catch (e) {
-    _crnNoteFailure(e);
-    return fallback();
+    throw _CrnPlanError('cron_screen plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _CrnPlanError(
+      'cron_screen plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 class CronScreen extends StatefulWidget {
@@ -122,7 +116,6 @@ class _CronScreenState extends State<CronScreen> {
       () => rust_crn.crnConnectionChanged(
         equal: oldWidget.connection == widget.connection,
       ),
-      () => oldWidget.connection != widget.connection,
     )) {
       return;
     }
@@ -153,7 +146,6 @@ class _CronScreenState extends State<CronScreen> {
           mounted: mounted,
           identicalClient: identical(client, _client),
         ),
-        () => mounted && identical(client, _client),
       )) {
         return;
       }
@@ -161,6 +153,9 @@ class _CronScreenState extends State<CronScreen> {
         _jobs = items;
         _loading = false;
       });
+    } on _CrnPlanError {
+      if (mounted) setState(() => _loading = false);
+      rethrow;
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -185,10 +180,7 @@ class _CronScreenState extends State<CronScreen> {
 
   Future<void> _togglePause(Map<String, dynamic> job) async {
     final jobId = job['id'] as String? ?? '';
-    if (!_crnBool(
-      () => rust_crn.crnJobActionable(idLen: jobId.length),
-      () => jobId.isNotEmpty,
-    )) {
+    if (!_crnBool(() => rust_crn.crnJobActionable(idLen: jobId.length))) {
       return;
     }
     final paused = _isPaused(job);
@@ -196,10 +188,7 @@ class _CronScreenState extends State<CronScreen> {
     try {
       await _client.setJobPaused(
         jobId,
-        paused: _crnBool(
-          () => rust_crn.crnTogglePaused(paused: paused),
-          () => !paused,
-        ),
+        paused: _crnBool(() => rust_crn.crnTogglePaused(paused: paused)),
       );
       if (paused) {
         job.remove('paused_at');
@@ -219,6 +208,8 @@ class _CronScreenState extends State<CronScreen> {
           ),
         );
       }
+    } on _CrnPlanError {
+      rethrow;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -234,10 +225,7 @@ class _CronScreenState extends State<CronScreen> {
 
   Future<void> _deleteJob(Map<String, dynamic> job) async {
     final jobId = job['id'] as String? ?? '';
-    if (!_crnBool(
-      () => rust_crn.crnJobActionable(idLen: jobId.length),
-      () => jobId.isNotEmpty,
-    )) {
+    if (!_crnBool(() => rust_crn.crnJobActionable(idLen: jobId.length))) {
       return;
     }
     final name = _jobName(job);
@@ -266,7 +254,6 @@ class _CronScreenState extends State<CronScreen> {
 
     if (!_crnBool(
       () => rust_crn.crnDeleteConfirmed(confirmedTrue: confirmed == true),
-      () => confirmed == true,
     )) {
       return;
     }
@@ -294,10 +281,7 @@ class _CronScreenState extends State<CronScreen> {
 
   Future<void> _triggerJob(Map<String, dynamic> job) async {
     final jobId = job['id'] as String? ?? '';
-    if (!_crnBool(
-      () => rust_crn.crnJobActionable(idLen: jobId.length),
-      () => jobId.isNotEmpty,
-    )) {
+    if (!_crnBool(() => rust_crn.crnJobActionable(idLen: jobId.length))) {
       return;
     }
     try {
@@ -321,10 +305,7 @@ class _CronScreenState extends State<CronScreen> {
   }
 
   void _toggleRuns(String jobId) {
-    if (!_crnBool(
-      () => rust_crn.crnJobActionable(idLen: jobId.length),
-      () => jobId.isNotEmpty,
-    )) {
+    if (!_crnBool(() => rust_crn.crnJobActionable(idLen: jobId.length))) {
       return;
     }
     setState(() {
@@ -342,7 +323,6 @@ class _CronScreenState extends State<CronScreen> {
       () => rust_crn.crnRunsLoadAllowed(
         alreadyLoading: _runsLoading.contains(jobId),
       ),
-      () => !_runsLoading.contains(jobId),
     )) {
       return;
     }
@@ -377,7 +357,6 @@ class _CronScreenState extends State<CronScreen> {
     final openSession = widget.onOpenSession;
     if (_crnBool(
       () => rust_crn.crnOpenRunAllowed(hasCallback: openSession != null),
-      () => openSession != null,
     )) {
       openSession!(run);
     }
@@ -391,13 +370,7 @@ class _CronScreenState extends State<CronScreen> {
         hasError: _runsErrorByJob[jobId] != null,
         empty: (_runsByJob[jobId] ?? const <Session>[]).isEmpty,
       ),
-      () => _runsLoading.contains(jobId)
-          ? 0
-          : _runsErrorByJob[jobId] != null
-          ? 1
-          : (_runsByJob[jobId] ?? const <Session>[]).isEmpty
-          ? 2
-          : 3,
+      3,
     );
     if (sectionCode == 0) {
       return const Padding(
@@ -460,7 +433,6 @@ class _CronScreenState extends State<CronScreen> {
             title: Text(
               _crnBool(
                     () => rust_crn.crnTitleFallback(titleLen: run.title.length),
-                    () => run.title.isEmpty,
                   )
                   ? context.l10n.cron_run
                   : run.title,
@@ -473,7 +445,6 @@ class _CronScreenState extends State<CronScreen> {
                   () => rust_crn.crnPreviewVisible(
                     previewLen: run.preview.length,
                   ),
-                  () => run.preview.isNotEmpty,
                 )
                 ? null
                 : Text(
@@ -500,7 +471,6 @@ class _CronScreenState extends State<CronScreen> {
     if (!_crnBool(
       () =>
           rust_crn.crnDialogApply(hasResult: result != null, mounted: mounted),
-      () => result != null && mounted,
     )) {
       return;
     }
@@ -523,6 +493,8 @@ class _CronScreenState extends State<CronScreen> {
         context,
       ).showSnackBar(SnackBar(content: Text(context.l10n.cron_job_added)));
       await _loadJobs();
+    } on _CrnPlanError {
+      rethrow;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -537,10 +509,7 @@ class _CronScreenState extends State<CronScreen> {
   }
 
   Future<void> _showEditJobDialog(Map<String, dynamic> job) async {
-    if (!_crnBool(
-      () => rust_crn.crnEditAllowed(editing: _editing),
-      () => !_editing,
-    )) {
+    if (!_crnBool(() => rust_crn.crnEditAllowed(editing: _editing))) {
       return;
     }
     setState(() => _editing = true);
@@ -564,16 +533,12 @@ class _CronScreenState extends State<CronScreen> {
           mounted: mounted,
           identicalClient: identical(client, _client),
         ),
-        () => result != null && mounted && identical(client, _client),
       )) {
         return;
       }
 
       final jobId = job['id'] as String? ?? '';
-      if (!_crnBool(
-        () => rust_crn.crnJobActionable(idLen: jobId.length),
-        () => jobId.isNotEmpty,
-      )) {
+      if (!_crnBool(() => rust_crn.crnJobActionable(idLen: jobId.length))) {
         return;
       }
 
@@ -582,7 +547,6 @@ class _CronScreenState extends State<CronScreen> {
         if (!mounted || !identical(client, _client)) return;
         if (_crnBool(
           () => rust_crn.crnUpdateRejected(okFalse: response['ok'] == false),
-          () => response['ok'] == false,
         )) {
           throw FormatException(
             context.sharedL10n.rel_svc_misc_cron_update_rejected,
@@ -610,14 +574,6 @@ class _CronScreenState extends State<CronScreen> {
             providerEq: (saved['provider'] ?? '') == (expectedProvider ?? ''),
             baseUrlEq: (saved['base_url'] ?? '') == (expectedBaseUrl ?? ''),
           ),
-          () =>
-              saved['id'] != jobId ||
-              saved['name'] != result['name'] ||
-              saved['prompt'] != result['prompt'] ||
-              (saved['no_agent'] == true) != (result['no_agent'] == true) ||
-              (saved['model'] ?? '') != (expectedModel ?? '') ||
-              (saved['provider'] ?? '') != (expectedProvider ?? '') ||
-              (saved['base_url'] ?? '') != (expectedBaseUrl ?? ''),
         )) {
           throw FormatException(
             context.sharedL10n.rel_svc_misc_cron_readback_mismatch,
@@ -628,6 +584,8 @@ class _CronScreenState extends State<CronScreen> {
           context,
         ).showSnackBar(SnackBar(content: Text(context.l10n.cron_job_updated)));
         await _loadJobs();
+      } on _CrnPlanError {
+        rethrow;
       } catch (e) {
         if (mounted && identical(client, _client)) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -717,7 +675,6 @@ class _CronScreenState extends State<CronScreen> {
                       baseUrl: baseUrl,
                       enabled: _crnBool(
                         () => rust_crn.crnModelPickerEnabled(noAgent: noAgent),
-                        () => !noAgent,
                       ),
                       onChanged: (nextModel, nextProvider) =>
                           setDialogState(() {
@@ -747,10 +704,6 @@ class _CronScreenState extends State<CronScreen> {
                       promptLen: prompt.length,
                       scheduleLen: schedule.length,
                     ),
-                    () =>
-                        name.isNotEmpty &&
-                        prompt.isNotEmpty &&
-                        schedule.isNotEmpty,
                   )) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
                       SnackBar(
@@ -772,12 +725,10 @@ class _CronScreenState extends State<CronScreen> {
                         modelChanged: modelChanged,
                         noAgent: noAgent,
                       ),
-                      () => modelChanged && !noAgent,
                     )) ...{
                       'model':
                           _crnBool(
                             () => rust_crn.crnNullableField(len: model.length),
-                            () => model.isEmpty,
                           )
                           ? null
                           : model,
@@ -785,7 +736,6 @@ class _CronScreenState extends State<CronScreen> {
                           _crnBool(
                             () =>
                                 rust_crn.crnNullableField(len: provider.length),
-                            () => provider.isEmpty,
                           )
                           ? null
                           : provider,
@@ -824,10 +774,7 @@ class _CronScreenState extends State<CronScreen> {
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed:
-                !_crnBool(
-                  () => rust_crn.crnActionsEnabled(loading: _loading),
-                  () => !_loading,
-                )
+                !_crnBool(() => rust_crn.crnActionsEnabled(loading: _loading))
                 ? null
                 : _loadJobs,
           ),
@@ -837,10 +784,7 @@ class _CronScreenState extends State<CronScreen> {
       floatingActionButton: FloatingActionButton(
         tooltip: context.l10n.add_new_cron_job,
         onPressed:
-            !_crnBool(
-              () => rust_crn.crnActionsEnabled(loading: _loading),
-              () => !_loading,
-            )
+            !_crnBool(() => rust_crn.crnActionsEnabled(loading: _loading))
             ? null
             : _showAddJobDialog,
         child: const Icon(Icons.add),
@@ -856,13 +800,7 @@ class _CronScreenState extends State<CronScreen> {
         hasError: _error != null,
         empty: _jobs.isEmpty,
       ),
-      () => _loading
-          ? 0
-          : _error != null
-          ? 1
-          : _jobs.isEmpty
-          ? 2
-          : 3,
+      3,
     );
     if (bodyCode == 0) {
       return const Center(child: CircularProgressIndicator());
@@ -1056,7 +994,6 @@ class _CronScreenState extends State<CronScreen> {
                     ),
                     if (_crnBool(
                       () => rust_crn.crnPromptVisible(len: prompt.length),
-                      () => prompt.isNotEmpty,
                     )) ...[
                       const SizedBox(height: 6),
                       Text(
@@ -1068,7 +1005,6 @@ class _CronScreenState extends State<CronScreen> {
                     ],
                     if (_crnBool(
                       () => rust_crn.crnScheduleVisible(len: schedule.length),
-                      () => schedule.isNotEmpty,
                     )) ...[
                       const SizedBox(height: 4),
                       Row(
