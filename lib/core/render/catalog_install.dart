@@ -15,32 +15,53 @@ import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
 import '../../src/rust/api/catalog_install.dart' as rust_cinst;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _cinstBool(bool Function() c, bool Function() f) {
+final class _CinstPlanError extends StateError {
+  _CinstPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _cinstBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteCinst();
-    return f();
+    return call();
+  } catch (e) {
+    if (e is _CinstPlanError) rethrow;
+    throw _CinstPlanError('catalog_install plan failed: $e');
   }
 }
 
-int _cinstInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _cinstCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteCinst();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _CinstPlanError('catalog_install plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _CinstPlanError(
+      'catalog_install plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-bool _cinstInit = false;
-void _noteCinst() {
-  if (!_cinstInit) {
-    _cinstInit = true;
-    RustLib.init().catchError((_) {});
+/// Rust plan code validated to min..max (signed sentinel is legitimate).
+int _cinstSignedCode(Object Function() call, int min, int max) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _CinstPlanError('catalog_install plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < min || code > max) {
+    throw _CinstPlanError(
+      'catalog_install plan decline/out-of-range: $code (min $min, max $max)',
+    );
+  }
+  return code;
 }
 
 class CatalogEnvField {
@@ -130,11 +151,11 @@ class CatalogRow {
   final List<String> tools;
 
   String get title =>
-      _cinstInt(
+      _cinstCode(
             () => rust_cinst.cinstTitleCode(
               displayTrimNonempty: display?.trim().isNotEmpty ?? false,
             ),
-            () => (display?.trim().isNotEmpty ?? false) ? 0 : 1,
+            1,
           ) ==
           0
       ? display!
@@ -154,7 +175,6 @@ class CatalogRow {
           isString: value is String,
           trimNonempty: value is String && value.trim().isNotEmpty,
         ),
-        () => value is String && value.trim().isNotEmpty,
       )
       ? (value as String).trim()
       : null;
@@ -167,7 +187,6 @@ class CatalogRow {
                 isString: item is String,
                 trimNonempty: item is String && item.trim().isNotEmpty,
               ),
-              () => item is String && item.trim().isNotEmpty,
             ))
               (item as String).trim(),
         ]
@@ -183,7 +202,6 @@ class CatalogRow {
         eqSkill: kind == 'skill',
         hasName: name != null,
       ),
-      () => (kind == 'plugin' || kind == 'skill') && name != null,
     )) {
       return null;
     }
@@ -211,7 +229,6 @@ class CatalogRow {
                   scan['status'] is String &&
                   (scan['status'] as String).trim().isNotEmpty,
             ),
-            () => scan is Map && _string(scan['status']) != null,
           )
           ? _string((scan as Map)['status'])
           : null,
@@ -225,19 +242,19 @@ class CatalogRow {
                   scan['summary'] is String &&
                   (scan['summary'] as String).trim().isNotEmpty,
             ),
-            () => scan is Map && _string(scan['summary']) != null,
           )
           ? _string((scan as Map)['summary'])
           : null,
       requiresHermes: _string(raw['requires_hermes']),
       targetProfile: _string(raw['target_profile']),
       skill: _string(raw['skill']),
-      enabled: switch (_cinstInt(
+      enabled: switch (_cinstSignedCode(
         () => rust_cinst.cinstEnabledCode(
           isBool: raw['enabled'] is bool,
           value: raw['enabled'] == true,
         ),
-        () => raw['enabled'] is bool ? (raw['enabled'] as bool ? 1 : 0) : -1,
+        -1,
+        1,
       )) {
         1 => true,
         0 => false,
@@ -252,7 +269,6 @@ class CatalogRow {
                 isMap: error is Map,
                 hasName: error is Map && _string(error['name']) != null,
               ),
-              () => error is Map && _string(error['name']) != null,
             ))
               CatalogServerError(
                 _string(error['name'])!,
@@ -267,7 +283,6 @@ class CatalogRow {
                 isMap: field is Map,
                 hasName: field is Map && _string(field['name']) != null,
               ),
-              () => field is Map && _string(field['name']) != null,
             ))
               CatalogEnvField(
                 name: _string(field['name'])!,
@@ -275,13 +290,11 @@ class CatalogRow {
                   () => rust_cinst.cinstEnvRequired(
                     eqTrue: field['required'] == true,
                   ),
-                  () => field['required'] == true,
                 ),
                 secret: _cinstBool(
                   () => rust_cinst.cinstEnvSecret(
                     eqFalse: field['secret'] == false,
                   ),
-                  () => field['secret'] != false,
                 ),
                 prompt: _string(field['prompt']),
               ),
@@ -291,14 +304,12 @@ class CatalogRow {
           isMap: approved is Map,
           forceTrue: approved is Map && approved['force'] == true,
         ),
-        () => approved is Map && approved['force'] == true,
       ),
       approvedEnable: _cinstBool(
         () => rust_cinst.cinstApprovedEnable(
           isMap: approved is Map,
           enableFalse: approved is Map && approved['enable'] == false,
         ),
-        () => !(approved is Map && approved['enable'] == false),
       ),
       approvedRef:
           _cinstBool(
@@ -310,7 +321,6 @@ class CatalogRow {
                   approved['ref'] is String &&
                   (approved['ref'] as String).trim().isNotEmpty,
             ),
-            () => approved is Map && _string(approved['ref']) != null,
           )
           ? _string((approved as Map)['ref'])
           : null,
@@ -342,27 +352,23 @@ class CatalogOperation {
     final opId = payload['op_id'];
     final seq = payload['seq'];
     final targets = payload['targets'];
+    final opIdOk = _cinstBool(
+      () => rust_cinst.cinstIdPresent(
+        isString: opId is String,
+        nonEmpty: opId is String && opId.isNotEmpty,
+      ),
+    );
     if (!_cinstBool(
       () => rust_cinst.cinstOpAccept(
-        opIdOk: _cinstBool(
-          () => rust_cinst.cinstIdPresent(
-            isString: opId is String,
-            nonEmpty: opId is String && opId.isNotEmpty,
-          ),
-          () => opId is String && opId.isNotEmpty,
-        ),
+        opIdOk: opIdOk,
         seqIsNum: seq is num,
         targetsIsList: targets is List,
       ),
-      () => opId is String && opId.isNotEmpty && seq is num && targets is List,
     )) {
       return null;
     }
     final rows = [for (final target in targets) ?CatalogRow.parse(target)];
-    if (!_cinstBool(
-      () => rust_cinst.cinstOpRowsOk(rowCount: rows.length),
-      () => rows.isNotEmpty,
-    )) {
+    if (!_cinstBool(() => rust_cinst.cinstOpRowsOk(rowCount: rows.length))) {
       return null;
     }
     final toolCallId = payload['tool_call_id'];
@@ -375,7 +381,6 @@ class CatalogOperation {
           settledTrue: payload['settled'] == true,
           hasSettledAt: payload['settled_at'] != null,
         ),
-        () => payload['settled'] == true || payload['settled_at'] != null,
       ),
       toolCallId:
           _cinstBool(
@@ -383,7 +388,6 @@ class CatalogOperation {
               isString: toolCallId is String,
               nonEmpty: toolCallId is String && toolCallId.isNotEmpty,
             ),
-            () => toolCallId is String && toolCallId.isNotEmpty,
           )
           ? toolCallId as String
           : null,
@@ -400,7 +404,7 @@ class CatalogOperation {
     required bool opens,
   }) {
     final next = parse(payload);
-    final code = _cinstInt(
+    final code = _cinstCode(
       () => rust_cinst.cinstMergeCode(
         hasNext: next != null,
         hasCurrent: current != null,
@@ -409,14 +413,7 @@ class CatalogOperation {
         nextSeq: next?.seq ?? 0,
         currentSeq: current?.seq ?? 0,
       ),
-      () {
-        if (next == null) return 0;
-        if (current == null || current.opId != next.opId) {
-          return opens ? 1 : 0;
-        }
-        if (next.seq <= current.seq) return 0;
-        return 2;
-      },
+      2,
     );
     if (code == 0) return current;
     if (code == 1) return next;
@@ -426,11 +423,11 @@ class CatalogOperation {
       rows: next.rows,
       settled: next.settled,
       toolCallId:
-          _cinstInt(
+          _cinstCode(
                 () => rust_cinst.cinstToolCallFallbackCode(
                   hasNextTool: next.toolCallId != null,
                 ),
-                () => next.toolCallId != null ? 0 : 1,
+                1,
               ) ==
               0
           ? next.toolCallId
@@ -448,7 +445,6 @@ class CatalogOperation {
     () => rust_cinst.cinstUnresolved(
       unresolvedCount: rows.where((row) => !row.resolved).length,
     ),
-    () => rows.any((row) => !row.resolved),
   );
 
   /// The card's answer for one row (`ConnectionAnswer`).
@@ -461,9 +457,9 @@ class CatalogOperation {
       {
         'name': row.name,
         'status':
-            _cinstInt(
+            _cinstCode(
                   () => rust_cinst.cinstAnswerStatusCode(approve: approve),
-                  () => approve ? 0 : 1,
+                  1,
                 ) ==
                 0
             ? 'approved'
@@ -474,7 +470,6 @@ class CatalogOperation {
             hasEnv: env != null,
             envCount: env?.length ?? 0,
           ),
-          () => approve && env != null && env.isNotEmpty,
         ))
           'env': env,
       },
@@ -536,7 +531,6 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
       () => rust_cinst.cinstOpChanged(
         eqOpId: oldWidget.operation.opId == widget.operation.opId,
       ),
-      () => oldWidget.operation.opId != widget.operation.opId,
     )) {
       _sentAt.clear();
       _retried.clear();
@@ -555,13 +549,22 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
     var sent = false;
     try {
       sent = await widget.respond(CatalogOperation.continueAnswer);
+    } on _CinstPlanError {
+      if (mounted) setState(() => _continuedAt = null);
+      rethrow;
     } catch (_) {
       sent = false;
     }
-    if (!_cinstBool(
-      () => rust_cinst.cinstErrorApply(mounted: mounted, sent: sent),
-      () => mounted && !sent,
-    )) {
+    final bool applyError;
+    try {
+      applyError = _cinstBool(
+        () => rust_cinst.cinstErrorApply(mounted: mounted, sent: sent),
+      );
+    } on _CinstPlanError {
+      if (mounted) setState(() => _continuedAt = null);
+      rethrow;
+    }
+    if (!applyError) {
       return;
     }
     setState(() {
@@ -597,14 +600,23 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
       sent = await widget.respond(
         CatalogOperation.answer(row, approve: approve, env: env),
       );
+    } on _CinstPlanError {
+      if (mounted) setState(() => _sentAt.remove(row.name));
+      rethrow;
     } catch (_) {
       sent = false;
     }
     if (!mounted) return;
-    if (_cinstBool(
-      () => rust_cinst.cinstErrorApply(mounted: mounted, sent: sent),
-      () => mounted && !sent,
-    )) {
+    final bool applyError;
+    try {
+      applyError = _cinstBool(
+        () => rust_cinst.cinstErrorApply(mounted: mounted, sent: sent),
+      );
+    } on _CinstPlanError {
+      if (mounted) setState(() => _sentAt.remove(row.name));
+      rethrow;
+    }
+    if (applyError) {
       setState(() {
         _sentAt.remove(row.name);
         _error = context.sharedL10n.catalog_send_failed;
@@ -619,6 +631,9 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
     CatalogRetryResult result;
     try {
       result = await retry(row);
+    } on _CinstPlanError {
+      if (mounted) setState(() => _retrying.remove(row.name));
+      rethrow;
     } catch (error) {
       result = CatalogRetryResult(ok: false, message: '$error');
     }
@@ -632,7 +647,7 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
   String _state(CatalogRow row, {required bool settled}) {
     final l = context.sharedL10n;
     // A settled operation installs nothing more.
-    return switch (_cinstInt(
+    return switch (_cinstCode(
       () => rust_cinst.cinstStateLabelCode(
         eqConnected: row.state == 'connected',
         enabledFalse: row.enabled == false,
@@ -643,14 +658,7 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
         settled: settled,
         eqInitiated: row.state == 'initiated',
       ),
-      () => switch (row.state) {
-        'connected' => row.enabled == false ? 1 : 0,
-        'skipped' => 2,
-        'failed' || 'expired' || 'not_connected' => 3,
-        _ when settled => 3,
-        'initiated' => 4,
-        _ => 5,
-      },
+      5,
     )) {
       0 => l.catalog_installed,
       1 => l.catalog_installed_off,
@@ -666,18 +674,13 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
   /// the host wrote it.
   String _scanStatus(String status) {
     final l = context.sharedL10n;
-    return switch (_cinstInt(
+    return switch (_cinstCode(
       () => rust_cinst.cinstScanCode(
         eqPassed: status == 'passed',
         eqWarnings: status == 'warnings',
         eqFailed: status == 'failed',
       ),
-      () => switch (status) {
-        'passed' => 0,
-        'warnings' => 1,
-        'failed' => 2,
-        _ => 3,
-      },
+      3,
     )) {
       0 => l.catalog_scan_passed,
       1 => l.catalog_scan_warnings,
@@ -687,19 +690,14 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
   }
 
   /// A platform as people write it (Desktop's platformName).
-  static String _platformName(String platform) => switch (_cinstInt(
+  static String _platformName(String platform) => switch (_cinstCode(
     () => rust_cinst.cinstPlatformCode(
       eqDarwin: platform.toLowerCase() == 'darwin',
       eqMacos: platform.toLowerCase() == 'macos',
       eqLinux: platform.toLowerCase() == 'linux',
       eqWindows: platform.toLowerCase() == 'windows',
     ),
-    () => switch (platform.toLowerCase()) {
-      'darwin' || 'macos' => 0,
-      'linux' => 1,
-      'windows' => 2,
-      _ => 3,
-    },
+    3,
   )) {
     0 => 'macOS',
     1 => 'Linux',
@@ -711,18 +709,13 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
   /// know.
   String? _phase(CatalogRow row) {
     final l = context.sharedL10n;
-    return switch (_cinstInt(
+    return switch (_cinstCode(
       () => rust_cinst.cinstPhaseCode(
         eqDownloading: row.phase == 'downloading',
         eqPythonPackages: row.phase == 'python_packages',
         eqLoadingTools: row.phase == 'loading_tools',
       ),
-      () => switch (row.phase) {
-        'downloading' => 0,
-        'python_packages' => 1,
-        'loading_tools' => 2,
-        _ => 3,
-      },
+      3,
     )) {
       0 => l.catalog_phase_downloading,
       1 => l.catalog_phase_python_packages,
@@ -741,9 +734,6 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
         seq: operation.seq,
         retrying: _retrying.contains(row.name),
       ),
-      () =>
-          (_sentAt[row.name] ?? -1) >= operation.seq ||
-          _retrying.contains(row.name),
     );
     final retried = _retried[row.name];
     final canAnswer = _cinstBool(
@@ -751,14 +741,12 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
         settled: operation.settled,
         eqPending: row.waiting,
       ),
-      () => !operation.settled && row.waiting,
     );
     final installing = _cinstBool(
       () => rust_cinst.cinstInstallingShown(
         settled: operation.settled,
         eqInitiated: row.installing,
       ),
-      () => !operation.settled && row.installing,
     );
     final phase = installing ? _phase(row) : null;
     final failed = _cinstBool(
@@ -766,7 +754,6 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
         eqFailed: row.state == 'failed',
         retriedOk: retried?.ok == true,
       ),
-      () => row.state == 'failed' && retried?.ok != true,
     );
     final small = theme.textTheme.bodySmall;
     return Padding(
@@ -784,34 +771,30 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
               Chip(
                 visualDensity: VisualDensity.compact,
                 label: Text(
-                  _cinstInt(
+                  _cinstCode(
                             () => rust_cinst.cinstKindCode(
                               eqPlugin: row.kind == 'plugin',
                             ),
-                            () => row.kind == 'plugin' ? 0 : 1,
+                            1,
                           ) ==
                           0
                       ? l.catalog_kind_plugin
                       : l.catalog_kind_skill,
                 ),
               ),
-              if (_cinstInt(
+              if (_cinstCode(
                     () => rust_cinst.cinstPresentCode(has: row.tier != null),
-                    () => (row.tier != null) ? 1 : 0,
+                    1,
                   ) ==
                   1)
                 Chip(
                   visualDensity: VisualDensity.compact,
-                  label: Text(switch (_cinstInt(
+                  label: Text(switch (_cinstCode(
                     () => rust_cinst.cinstTierCode(
                       eqOfficial: row.tier == 'official',
                       eqVerified: row.tier == 'verified',
                     ),
-                    () => switch (row.tier) {
-                      'official' => 0,
-                      'verified' => 1,
-                      _ => 2,
-                    },
+                    2,
                   )) {
                     0 => l.catalog_tier_official,
                     1 => l.catalog_tier_verified,
@@ -825,43 +808,35 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
                 ),
             ],
           ),
-          if (_cinstInt(
+          if (_cinstCode(
                 () => rust_cinst.cinstPresentCode(has: row.description != null),
-                () => (row.description != null) ? 1 : 0,
+                1,
               ) ==
               1)
             Text(row.description!),
-          if (_cinstInt(
+          if (_cinstCode(
                 () => rust_cinst.cinstPresentCode(has: row.repo != null),
-                () => (row.repo != null) ? 1 : 0,
+                1,
               ) ==
               1)
             Text(
-              _cinstInt(
+              _cinstCode(
                         () => rust_cinst.cinstShaCode(
                           hasSha: row.sha != null,
                           shaLen: row.sha?.length ?? 0,
                         ),
-                        () => row.sha == null
-                            ? 0
-                            : row.sha!.length > 7
-                            ? 2
-                            : 1,
+                        2,
                       ) ==
                       0
                   ? row.repo!
                   : l.catalog_source(
                       row.repo!,
-                      _cinstInt(
+                      _cinstCode(
                                 () => rust_cinst.cinstShaCode(
                                   hasSha: row.sha != null,
                                   shaLen: row.sha?.length ?? 0,
                                 ),
-                                () => row.sha == null
-                                    ? 0
-                                    : row.sha!.length > 7
-                                    ? 2
-                                    : 1,
+                                2,
                               ) ==
                               2
                           ? row.sha!.substring(0, 7)
@@ -869,9 +844,9 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
                     ),
               style: small,
             ),
-          if (_cinstInt(
+          if (_cinstCode(
                 () => rust_cinst.cinstPresentCode(has: row.scanStatus != null),
-                () => (row.scanStatus != null) ? 1 : 0,
+                1,
               ) ==
               1)
             Text(
@@ -882,11 +857,11 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
               key: Key('catalog-scan-${row.name}'),
               style: small,
             ),
-          if (_cinstInt(
+          if (_cinstCode(
                 () => rust_cinst.cinstPresentCode(
                   has: row.requiresHermes != null,
                 ),
-                () => (row.requiresHermes != null) ? 1 : 0,
+                1,
               ) ==
               1)
             Text(l.catalog_requires_hermes(row.requiresHermes!), style: small),
@@ -904,12 +879,12 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
               ),
           const SizedBox(height: 4),
           Text(
-            _cinstInt(
+            _cinstCode(
                       () => rust_cinst.cinstStateTextCode(
                         retriedOk: retried?.ok == true,
                         labelCode: 0,
                       ),
-                      () => retried?.ok == true ? 0 : 1,
+                      1,
                     ) ==
                     0
                 ? l.catalog_installed
@@ -932,7 +907,6 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
               hasDetail: row.detail != null,
               hasRetried: retried != null,
             ),
-            () => row.detail != null && retried == null,
           ))
             Text(row.detail!, key: Key('catalog-detail-${row.name}')),
           if (retried?.message != null)
@@ -942,16 +916,15 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
               eqConnected: row.state == 'connected',
               toolCount: row.tools.length,
             ),
-            () => row.state == 'connected' && row.tools.isNotEmpty,
           ))
             Text(
               l.catalog_tool_count(row.tools.length),
               key: Key('catalog-tools-${row.name}'),
               style: small,
             ),
-          if (_cinstInt(
+          if (_cinstCode(
                 () => rust_cinst.cinstPresentCode(has: row.skill != null),
-                () => (row.skill != null) ? 1 : 0,
+                1,
               ) ==
               1)
             Text(l.catalog_skill_ready(row.skill!)),
@@ -983,20 +956,16 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
               eqPlugin: row.kind == 'plugin',
               hasRetry: widget.retry != null,
             ),
-            () =>
-                failed &&
-                (!operation.settled ||
-                    (row.kind == 'plugin' && widget.retry != null)),
           ))
             TextButton(
               key: Key('catalog-retry-button-${row.name}'),
               onPressed: held
                   ? null
-                  : _cinstInt(
+                  : _cinstCode(
                           () => rust_cinst.cinstRetryActionCode(
                             settled: operation.settled,
                           ),
-                          () => operation.settled ? 1 : 0,
+                          1,
                         ) ==
                         1
                   ? () => _retry(row)
@@ -1037,7 +1006,6 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
                   settled: operation.settled,
                   unresolvedCount: operation.unresolved ? 1 : 0,
                 ),
-                () => !operation.settled && operation.unresolved,
               ))
                 Align(
                   alignment: AlignmentDirectional.centerStart,
@@ -1049,16 +1017,15 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
                             continuedAtOrNeg1: _continuedAt ?? -1,
                             seq: operation.seq,
                           ),
-                          () => (_continuedAt ?? -1) >= operation.seq,
                         )
                         ? null
                         : _continue,
                     child: Text(l.ng_continue),
                   ),
                 ),
-              if (_cinstInt(
+              if (_cinstCode(
                     () => rust_cinst.cinstPresentCode(has: profile != null),
-                    () => (profile != null) ? 1 : 0,
+                    1,
                   ) ==
                   1)
                 Text(
@@ -1066,9 +1033,9 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
                   key: const Key('catalog-target-profile'),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-              if (_cinstInt(
+              if (_cinstCode(
                     () => rust_cinst.cinstPresentCode(has: _error != null),
-                    () => (_error != null) ? 1 : 0,
+                    1,
                   ) ==
                   1)
                 Text(
@@ -1080,7 +1047,6 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
                   settled: operation.settled,
                   hasOnDismiss: widget.onDismiss != null,
                 ),
-                () => operation.settled && widget.onDismiss != null,
               ))
                 Align(
                   alignment: AlignmentDirectional.centerEnd,

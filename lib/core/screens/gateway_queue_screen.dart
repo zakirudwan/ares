@@ -10,32 +10,36 @@ import '../services/connection_mutation_barrier.dart';
 import '../services/remote_workspace.dart';
 
 import '../../src/rust/api/gateway_queue_screen.dart' as rust_gqs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _gqsBool(bool Function() c, bool Function() f) {
+final class _GqsPlanError extends StateError {
+  _GqsPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _gqsBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteGqs();
-    return f();
+    return call();
+  } catch (e) {
+    if (e is _GqsPlanError) rethrow;
+    throw _GqsPlanError('gateway_queue_screen plan failed: $e');
   }
 }
 
-int _gqsInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _gqsCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteGqs();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _GqsPlanError('gateway_queue_screen plan failed: $e');
   }
-}
-
-bool _gqsInit = false;
-void _noteGqs() {
-  if (!_gqsInit) {
-    _gqsInit = true;
-    RustLib.init().catchError((_) {});
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _GqsPlanError(
+      'gateway_queue_screen plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 /// The chat that supplied the entry owns the route. Refresh/reopen reads the
@@ -87,10 +91,8 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
   bool _reading = false, _writing = false, _again = false, _closed = false;
   String Function(AppLocalizations)? _message;
   void Function()? _stopWatch;
-  bool get _alive => _gqsBool(
-    () => rust_gqs.gqsAlive(mounted: mounted, closed: _closed),
-    () => mounted && !_closed,
-  );
+  bool get _alive =>
+      _gqsBool(() => rust_gqs.gqsAlive(mounted: mounted, closed: _closed));
 
   @override
   void initState() {
@@ -107,16 +109,12 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
           _account,
         ),
       ),
-      () => !ConnectionMutationBarrier.isCurrent(
-        widget.route.connectionId,
-        _account,
-      ),
     )) {
-      _retire();
-      if (_gqsBool(
+      final shown = _gqsBool(
         () => rust_gqs.gqsAccountStateShown(mounted: mounted),
-        () => mounted,
-      )) {
+      );
+      _retire();
+      if (shown) {
         setState(() {
           _editor.clear();
           _previous = '';
@@ -145,17 +143,17 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
   }
 
   Future<void> _read() async {
-    if (_gqsBool(() => rust_gqs.gqsReadBlocked(alive: _alive), () => !_alive)) {
+    if (_gqsBool(() => rust_gqs.gqsReadBlocked(alive: _alive))) {
       return;
     }
     if (_gqsBool(
       () => rust_gqs.gqsReadDefer(reading: _reading, writing: _writing),
-      () => _reading || _writing,
     )) {
       _again = true;
       return;
     }
     setState(() => _reading = true);
+    var planFailed = false;
     try {
       do {
         _again = false;
@@ -165,33 +163,24 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
             present: t != null,
             current: t?.isCurrent ?? false,
           ),
-          () => t == null || !t.isCurrent,
         )) {
           _stopWatch?.call();
           t = _target = await _pane.bind(widget.route);
-          if (_gqsBool(
-            () => rust_gqs.gqsReadBlocked(alive: _alive),
-            () => !_alive,
-          )) {
+          if (_gqsBool(() => rust_gqs.gqsReadBlocked(alive: _alive))) {
             return;
           }
           if (_gqsBool(
             () =>
                 rust_gqs.gqsUnsupported(sessionAuthority: t!.sessionAuthority),
-            () => !t!.sessionAuthority,
           )) {
             throw const WorkspaceException(WorkspaceFailure.unsupported);
           }
           _stopWatch = t.watchQueue(() {
-            if (_gqsBool(
-              () => rust_gqs.gqsReadBlocked(alive: _alive),
-              () => !_alive,
-            )) {
+            if (_gqsBool(() => rust_gqs.gqsReadBlocked(alive: _alive))) {
               return;
             }
             if (_gqsBool(
               () => rust_gqs.gqsWatchDisconnected(current: t!.isCurrent),
-              () => !t!.isCurrent,
             )) {
               // Wait for a human refresh after socket loss, never attach in the
               // background simply because an old operation lost its response.
@@ -206,30 +195,24 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
           });
         }
         final value = await t!.busyQueue();
-        if (_gqsBool(
-          () => rust_gqs.gqsReadBlocked(alive: _alive),
-          () => !_alive,
-        )) {
+        if (_gqsBool(() => rust_gqs.gqsReadBlocked(alive: _alive))) {
           return;
         }
         t.checkCurrent();
         // A notification received during this physical read demands a fresh
         // trailing read, not publication of the held earlier snapshot.
-        if (_gqsBool(
-          () => rust_gqs.gqsPublishSnapshot(again: _again),
-          () => !_again,
-        )) {
+        if (_gqsBool(() => rust_gqs.gqsPublishSnapshot(again: _again))) {
           setState(() => _queue = value);
         }
       } while (_gqsBool(
         () => rust_gqs.gqsReadLoop(again: _again, alive: _alive),
-        () => _again && _alive,
       ));
+    } on _GqsPlanError {
+      planFailed = true;
+      if (mounted) setState(() => _reading = false);
+      rethrow;
     } on WorkspaceException catch (e) {
-      if (_gqsBool(
-        () => rust_gqs.gqsApplyResult(alive: _alive),
-        () => _alive,
-      )) {
+      if (_gqsBool(() => rust_gqs.gqsApplyResult(alive: _alive))) {
         setState(() {
           _queue = null;
           _message = (l10n) =>
@@ -239,11 +222,15 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
         });
       }
     } finally {
-      if (_gqsBool(
-        () => rust_gqs.gqsApplyResult(alive: _alive),
-        () => _alive,
-      )) {
-        setState(() => _reading = false);
+      if (!planFailed) {
+        try {
+          if (_gqsBool(() => rust_gqs.gqsApplyResult(alive: _alive))) {
+            setState(() => _reading = false);
+          }
+        } on _GqsPlanError {
+          if (mounted) setState(() => _reading = false);
+          rethrow;
+        }
       }
     }
   }
@@ -258,28 +245,26 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
         writing: _writing,
         reading: _reading,
       ),
-      () => !_alive || _writing || _reading,
     )) {
       return false;
     }
     setState(() => _writing = true);
     var ok = false;
+    var planFailed = false;
     try {
       await action();
-      if (_gqsBool(
-        () => rust_gqs.gqsReadBlocked(alive: _alive),
-        () => !_alive,
-      )) {
+      if (_gqsBool(() => rust_gqs.gqsReadBlocked(alive: _alive))) {
         return false;
       }
       _target!.checkCurrent();
       ok = true;
       setState(() => _message = success);
+    } on _GqsPlanError {
+      planFailed = true;
+      if (mounted) setState(() => _writing = false);
+      rethrow;
     } on WorkspaceException catch (e) {
-      if (_gqsBool(
-        () => rust_gqs.gqsApplyResult(alive: _alive),
-        () => _alive,
-      )) {
+      if (_gqsBool(() => rust_gqs.gqsApplyResult(alive: _alive))) {
         setState(
           () => _message = (l10n) => l10n
               .release_core_gateway_queue_screen_not_confirmed_nothing_was_resent(
@@ -288,18 +273,19 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
         );
       }
     } finally {
-      if (_gqsBool(
-        () => rust_gqs.gqsApplyResult(alive: _alive),
-        () => _alive,
-      )) {
-        setState(() => _writing = false);
-        await _read();
+      if (!planFailed) {
+        try {
+          if (_gqsBool(() => rust_gqs.gqsApplyResult(alive: _alive))) {
+            setState(() => _writing = false);
+            await _read();
+          }
+        } on _GqsPlanError {
+          if (mounted) setState(() => _writing = false);
+          rethrow;
+        }
       }
     }
-    return _gqsBool(
-      () => rust_gqs.gqsPerformResult(ok: ok, alive: _alive),
-      () => ok && _alive,
-    );
+    return _gqsBool(() => rust_gqs.gqsPerformResult(ok: ok, alive: _alive));
   }
 
   void _edit(QueueAdmission row) {
@@ -326,47 +312,40 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
         queuePresent: q != null,
         textEmpty: q == null ? false : text.trim().isEmpty,
       ),
-      () => q == null || text.trim().isEmpty,
     )) {
       return;
     }
     final request = _request;
     final ok = await _perform(
       () =>
-          _gqsInt(
-                () => rust_gqs.gqsSaveActionCode(editing: row != null),
-                () => row == null ? 0 : 1,
-              ) ==
+          _gqsCode(() => rust_gqs.gqsSaveActionCode(editing: row != null), 1) ==
               1
           ? row!.replace(text, request)
           : q!.enqueue(text, request),
       (l10n) =>
-          _gqsInt(
-                () => rust_gqs.gqsSaveActionCode(editing: row != null),
-                () => row == null ? 0 : 1,
-              ) ==
+          _gqsCode(() => rust_gqs.gqsSaveActionCode(editing: row != null), 1) ==
               1
           ? l10n.release_core_gateway_queue_screen_edited_entry_admitted_at_the_end_of_the
           : l10n.release_core_gateway_queue_screen_gateway_confirmed_admission,
     );
-    if (_gqsBool(
+    final postBlocked = _gqsBool(
       () =>
           rust_gqs.gqsSavePostBlocked(ok: ok, requestSame: _request == request),
-      () => !ok || _request != request,
-    )) {
+    );
+    final admittedNotify = _gqsBool(
+      () => rust_gqs.gqsAdmittedNotify(editing: row != null),
+    );
+    final finishEdit = _gqsBool(
+      () => rust_gqs.gqsFinishEditBranch(editing: row != null),
+    );
+    if (postBlocked) {
       return;
     }
-    if (_gqsBool(
-      () => rust_gqs.gqsAdmittedNotify(editing: row != null),
-      () => row == null,
-    )) {
+    if (admittedNotify) {
       widget.onAdmitted?.call(text);
     }
     setState(() {
-      if (_gqsBool(
-        () => rust_gqs.gqsFinishEditBranch(editing: row != null),
-        () => row != null,
-      )) {
+      if (finishEdit) {
         _finishEdit();
       } else {
         _editor.clear();
@@ -378,16 +357,12 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
   Future<void> _confirm(QueueAdmission row) async {
     final discard = _gqsBool(
       () => rust_gqs.gqsConfirmDiscard(unknown: row.unknown),
-      () => row.unknown,
     );
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(
-          _gqsInt(
-                    () => rust_gqs.gqsConfirmActionCode(discard: discard),
-                    () => discard ? 1 : 0,
-                  ) ==
+          _gqsCode(() => rust_gqs.gqsConfirmActionCode(discard: discard), 1) ==
                   1
               ? context
                     .sharedL10n
@@ -397,10 +372,7 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                     .release_core_gateway_queue_screen_remove_this_entry,
         ),
         content: Text(
-          _gqsInt(
-                    () => rust_gqs.gqsConfirmActionCode(discard: discard),
-                    () => discard ? 1 : 0,
-                  ) ==
+          _gqsCode(() => rust_gqs.gqsConfirmActionCode(discard: discard), 1) ==
                   1
               ? context
                     .sharedL10n
@@ -419,9 +391,9 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: Text(
-              _gqsInt(
+              _gqsCode(
                         () => rust_gqs.gqsConfirmActionCode(discard: discard),
-                        () => discard ? 1 : 0,
+                        1,
                       ) ==
                       1
                   ? context
@@ -437,20 +409,15 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
     );
     if (_gqsBool(
       () => rust_gqs.gqsConfirmProceed(yes: yes == true, alive: _alive),
-      () => yes == true && _alive,
     )) {
       await _perform(
-        _gqsInt(
-                  () => rust_gqs.gqsConfirmActionCode(discard: discard),
-                  () => discard ? 1 : 0,
-                ) ==
-                1
+        _gqsCode(() => rust_gqs.gqsConfirmActionCode(discard: discard), 1) == 1
             ? row.discardUnknown
             : row.remove,
         (l10n) =>
-            _gqsInt(
+            _gqsCode(
                   () => rust_gqs.gqsConfirmActionCode(discard: discard),
-                  () => discard ? 1 : 0,
+                  1,
                 ) ==
                 1
             ? l10n.release_core_gateway_queue_screen_lost_admission_resolved_it_was_not_resent
@@ -468,15 +435,16 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
         writing: _writing,
         closed: _closed,
       ),
-      () => _reading || _writing || _closed,
     );
     return PopScope<void>(
       onPopInvokedWithResult: (popped, _) {
-        if (_gqsBool(
-          () => rust_gqs.gqsRetireOnPop(popped: popped),
-          () => popped,
-        )) {
+        try {
+          if (_gqsBool(() => rust_gqs.gqsRetireOnPop(popped: popped))) {
+            _retire();
+          }
+        } on _GqsPlanError {
           _retire();
+          rethrow;
         }
       },
       child: Scaffold(
@@ -489,11 +457,7 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
               tooltip: context
                   .sharedL10n
                   .release_core_gateway_queue_screen_refresh_queue,
-              onPressed:
-                  _gqsBool(
-                    () => rust_gqs.gqsRefreshEnabled(busy: busy),
-                    () => !busy,
-                  )
+              onPressed: _gqsBool(() => rust_gqs.gqsRefreshEnabled(busy: busy))
                   ? () {
                       setState(() => _message = null);
                       _read();
@@ -514,14 +478,10 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                   ?widget.route.storedSessionId,
                 ].join(' · '),
               ),
-              if (_gqsBool(
-                () => rust_gqs.gqsReadingShown(reading: _reading),
-                () => _reading,
-              ))
+              if (_gqsBool(() => rust_gqs.gqsReadingShown(reading: _reading)))
                 const LinearProgressIndicator(),
               if (_gqsBool(
                 () => rust_gqs.gqsMessageShown(present: _message != null),
-                () => _message != null,
               ))
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -529,12 +489,8 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                 ),
               if (_gqsBool(
                 () => rust_gqs.gqsQueueShown(present: q != null),
-                () => q != null,
               )) ...[
-                if (_gqsBool(
-                  () => rust_gqs.gqsPausedShown(paused: q!.paused),
-                  () => q!.paused,
-                ))
+                if (_gqsBool(() => rust_gqs.gqsPausedShown(paused: q!.paused)))
                   ListTile(
                     leading: Icon(Icons.pause_circle_outline),
                     title: Text(
@@ -551,7 +507,6 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                 if (_gqsBool(
                   () =>
                       rust_gqs.gqsEmptyShown(entriesEmpty: q!.entries.isEmpty),
-                  () => q!.entries.isEmpty,
                 ))
                   ListTile(
                     title: Text(
@@ -581,7 +536,6 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                                 () => rust_gqs.gqsUnknownShown(
                                   unknown: row.unknown,
                                 ),
-                                () => row.unknown,
                               ))
                                 TextButton(
                                   onPressed:
@@ -589,7 +543,6 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                                         () => rust_gqs.gqsRowActionEnabled(
                                           busy: busy,
                                         ),
-                                        () => !busy,
                                       )
                                       ? () => _confirm(row)
                                       : null,
@@ -602,7 +555,6 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                               if (_gqsBool(
                                 () =>
                                     rust_gqs.gqsQueuedShown(queued: row.queued),
-                                () => row.queued,
                               )) ...[
                                 if (_gqsBool(
                                   () => rust_gqs.gqsReplaceShown(
@@ -610,7 +562,6 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                                       'replace',
                                     ),
                                   ),
-                                  () => row.controls.contains('replace'),
                                 ))
                                   TextButton(
                                     onPressed:
@@ -619,7 +570,6 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                                             busy: busy,
                                             editingPresent: _editing != null,
                                           ),
-                                          () => !(busy || _editing != null),
                                         )
                                         ? () => _edit(row)
                                         : null,
@@ -629,7 +579,6 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                                   () => rust_gqs.gqsSteerShown(
                                     hasSteer: row.controls.contains('steer'),
                                   ),
-                                  () => row.controls.contains('steer'),
                                 ))
                                   TextButton(
                                     onPressed:
@@ -637,7 +586,6 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                                           () => rust_gqs.gqsRowActionEnabled(
                                             busy: busy,
                                           ),
-                                          () => !busy,
                                         )
                                         ? () => _perform(
                                             row.steer,
@@ -657,7 +605,6 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                                         () => rust_gqs.gqsRowActionEnabled(
                                           busy: busy,
                                         ),
-                                        () => !busy,
                                       )
                                       ? () => _confirm(row)
                                       : null,
@@ -675,10 +622,7 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                     ),
                   ),
               ],
-              if (_gqsBool(
-                () => rust_gqs.gqsEditorShown(closed: _closed),
-                () => !_closed,
-              )) ...[
+              if (_gqsBool(() => rust_gqs.gqsEditorShown(closed: _closed))) ...[
                 TextField(
                   controller: _editor,
                   minLines: 1,
@@ -686,11 +630,11 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                   onChanged: (_) => _request = const Uuid().v4(),
                   decoration: InputDecoration(
                     labelText:
-                        _gqsInt(
+                        _gqsCode(
                               () => rust_gqs.gqsEditorLabelCode(
                                 editing: _editing != null,
                               ),
-                              () => _editing == null ? 0 : 1,
+                              1,
                             ) ==
                             1
                         ? context
@@ -710,16 +654,15 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                               busy: busy,
                               queuePresent: q != null,
                             ),
-                            () => !(busy || q == null),
                           )
                           ? _save
                           : null,
                       child: Text(
-                        _gqsInt(
+                        _gqsCode(
                                   () => rust_gqs.gqsSaveLabelCode(
                                     editing: _editing != null,
                                   ),
-                                  () => _editing == null ? 0 : 1,
+                                  1,
                                 ) ==
                                 1
                             ? context
@@ -734,14 +677,12 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                       () => rust_gqs.gqsCancelShown(
                         editingPresent: _editing != null,
                       ),
-                      () => _editing != null,
                     ))
                       TextButton(
                         onPressed:
                             _gqsBool(
                               () =>
                                   rust_gqs.gqsCancelEnabled(writing: _writing),
-                              () => !_writing,
                             )
                             ? () => setState(_finishEdit)
                             : null,
