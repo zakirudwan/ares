@@ -135,8 +135,9 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
 
   void _animateTo(int index, {VoidCallback? after}) {
     if (_count == 0) return;
+    final target = _position + _wrappedDelta(index);
     _velocity = 0;
-    _target = _position + _wrappedDelta(index);
+    _target = target;
     _afterTarget = after;
     _startTicker();
   }
@@ -149,18 +150,19 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
       return;
     }
     if (_mode == _WheelMode.providers) {
-      _provider = index;
       _animateTo(
         index,
         after: () {
           if (!mounted) return;
-          final provider = _providers[_provider];
+          final provider = _providers[index];
           final current = provider.models.indexOf(widget.chat.model ?? '');
+          final position = _mwDouble(
+            () => rust_mw.mwCurrentPosition(currentIndex: current),
+          );
           setState(() {
+            _provider = index;
             _mode = _WheelMode.models;
-            _position = _mwDouble(
-              () => rust_mw.mwCurrentPosition(currentIndex: current),
-            );
+            _position = position;
             _target = null;
             _velocity = 0;
           });
@@ -220,9 +222,8 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
     final dt = _mwDouble(() => rust_mw.mwTickDt(diffMicros: diffMicros));
     _lastTick = elapsed;
     if (_target case final target?) {
-      _position +=
-          (target - _position) *
-          _mwDouble(() => rust_mw.mwTargetFactor(dt: dt));
+      final factor = _mwDouble(() => rust_mw.mwTargetFactor(dt: dt));
+      _position += (target - _position) * factor;
       if (_mwBool(
         () => rust_mw.mwTargetSettled(diffAbs: (target - _position).abs()),
       )) {
@@ -231,15 +232,26 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
         final after = _afterTarget;
         _afterTarget = null;
         if (after != null) {
-          after();
+          try {
+            after();
+          } on _MwPlanError {
+            if (_ticker.isActive) _ticker.stop();
+            rethrow;
+          }
         } else if (_ticker.isActive) {
           _ticker.stop();
         }
       }
     } else {
-      _position += _velocity * dt;
-      _velocity *= _mwDouble(() => rust_mw.mwVelocityDecay(dt: dt));
-      if (_mwBool(() => rust_mw.mwVelocitySnap(velocityAbs: _velocity.abs()))) {
+      final decay = _mwDouble(() => rust_mw.mwVelocityDecay(dt: dt));
+      final nextPosition = _position + _velocity * dt;
+      final nextVelocity = _velocity * decay;
+      final snap = _mwBool(
+        () => rust_mw.mwVelocitySnap(velocityAbs: nextVelocity.abs()),
+      );
+      _position = nextPosition;
+      _velocity = nextVelocity;
+      if (snap) {
         _target = _position.round().toDouble();
       }
     }
@@ -551,14 +563,16 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
               });
             },
             onHorizontalDragEnd: (details) {
-              _dragging = false;
               final primaryVelocity = details.primaryVelocity ?? 0;
               // Fast swipes in either direction fling the wheel. Leaving the
               // picker is the system Back gesture / chevron, not a swipe.
-              _velocity = -primaryVelocity / 62;
-              if (_mwBool(
-                () => rust_mw.mwDragSnap(velocityAbs: _velocity.abs()),
-              )) {
+              final velocity = -primaryVelocity / 62;
+              final snap = _mwBool(
+                () => rust_mw.mwDragSnap(velocityAbs: velocity.abs()),
+              );
+              _dragging = false;
+              _velocity = velocity;
+              if (snap) {
                 _target = _position.round().toDouble();
               }
               _startTicker();
