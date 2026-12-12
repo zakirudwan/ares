@@ -152,32 +152,21 @@ void _noteRustCvFailure() {
   }
 }
 
-bool _cv2NativeFailed = false;
-void _cv2NoteFailure(Object error) {
-  if (_cv2NativeFailed) return;
-  _cv2NativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _cv2NativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _cv2NativeFailed = false;
-      });
-}
-
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _cv2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_cv2NativeFailed) return fallback();
-  try {
-    final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
-  } catch (e) {
-    _cv2NoteFailure(e);
-    return fallback();
+/// CV2 chat-view plans are Rust-only (jalur cepat): no Dart fallback
+/// duplicate, no latch, no fallback-counter record. The plan code is
+/// validated to 0..max before any side effect; decline (-1) /
+/// out-of-range is a contract breach and throws fail-loud, and a native
+/// throw propagates. That includes the scroll/ticker listeners and the
+/// build site: a plan throw there is intentional Rust-only behaviour,
+/// never a silent Dart recomputation. Sites where a throw would skip a
+/// mandatory cleanup carry an explicit fence (cleanup, then rethrow).
+int _cv2Plan(Object Function() call, int max) {
+  final v = call();
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw StateError('cv2 plan decline/out-of-range: $code (max $max)');
   }
+  return code;
 }
 
 class NgChatView extends StatefulWidget {
@@ -391,7 +380,6 @@ class _NgChatViewState extends State<NgChatView>
             mounted: mounted,
             writerSame: identical(writer, _draftWriter),
           ),
-          () => (!mounted || !identical(writer, _draftWriter)) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -456,7 +444,6 @@ class _NgChatViewState extends State<NgChatView>
             isNew: chat.isNew,
             itemsEmpty: chat.items.isEmpty,
           ),
-          () => (!chat.isNew || chat.items.isNotEmpty) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -515,12 +502,6 @@ class _NgChatViewState extends State<NgChatView>
                 containsPaste:
                     paste != null && _input.text.contains(paste.text),
               ),
-              () =>
-                  (paste != null &&
-                      !_hydrating &&
-                      _input.text.contains(paste.text))
-                  ? 1
-                  : 0,
               1,
             ) ==
             1 &&
@@ -536,13 +517,6 @@ class _NgChatViewState extends State<NgChatView>
             paused: _voiceComposer.paused,
             textTrimEmpty: text.trim().isEmpty,
           ),
-          () =>
-              (_voiceComposerBound &&
-                  !_voiceComposer.listening &&
-                  _voiceComposer.paused &&
-                  text.trim().isEmpty)
-              ? 1
-              : 0,
           1,
         ) ==
         1) {
@@ -555,7 +529,6 @@ class _NgChatViewState extends State<NgChatView>
             hydrating: _hydrating,
             ownerCurrent: chat.draftOwnerCurrent,
           ),
-          () => (_hydrating || !chat.draftOwnerCurrent) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -900,7 +873,6 @@ class _NgChatViewState extends State<NgChatView>
                 sharedPresent: shared != null,
                 filesNonempty: shared != null && shared.files.isNotEmpty,
               ),
-              () => (shared != null && shared.files.isNotEmpty) ? 1 : 0,
               1,
             ) ==
             1 &&
@@ -962,12 +934,6 @@ class _NgChatViewState extends State<NgChatView>
                   _scroll.hasClients &&
                   _scroll.position.userScrollDirection == ScrollDirection.idle,
             ),
-            () =>
-                (_scroll.hasClients &&
-                    _scroll.position.userScrollDirection !=
-                        ScrollDirection.idle)
-                ? 1
-                : 0,
             1,
           ) ==
           1) {
@@ -981,7 +947,6 @@ class _NgChatViewState extends State<NgChatView>
               running: chat.running,
               mounted: mounted,
             ),
-            () => (chat.running && mounted) ? 1 : 0,
             1,
           ) ==
           1) {
@@ -1086,11 +1051,6 @@ class _NgChatViewState extends State<NgChatView>
             controllerPresent: widget.voiceModeController != null,
             connected: chat.gateway.state.isConnected,
           ),
-          () =>
-              (widget.voiceModeController != null ||
-                  chat.gateway.state.isConnected)
-              ? 1
-              : 0,
           1,
         ) ==
         1) {
@@ -1197,7 +1157,6 @@ class _NgChatViewState extends State<NgChatView>
                   running: tool.running,
                   nameTrimNonempty: tool.name.trim().isNotEmpty,
                 ),
-                () => (tool.running && tool.name.trim().isNotEmpty) ? 1 : 0,
                 1,
               ) ==
               1) {
@@ -1290,16 +1249,22 @@ class _NgChatViewState extends State<NgChatView>
     _liveTeardowns++;
     _stopLiveReplyFeed();
     final engine = _liveEngine;
-    if (_cv2Plan(
-              () => rust_cv.cv2LiveStopGate(
-                enginePresent: engine != null,
-                engaged: engine != null && engine.engaged,
-              ),
-              () => (engine == null || !engine.engaged) ? 1 : 0,
-              1,
-            ) ==
-            1 ||
-        engine == null) {
+    final int stopPlan;
+    try {
+      stopPlan = _cv2Plan(
+        () => rust_cv.cv2LiveStopGate(
+          enginePresent: engine != null,
+          engaged: engine != null && engine.engaged,
+        ),
+        1,
+      );
+    } catch (_) {
+      // Fence: a plan throw must not leave the microphone live; stop the
+      // engine first, then let the contract breach surface.
+      if (engine != null) unawaited(engine.stopNow(reason));
+      rethrow;
+    }
+    if (stopPlan == 1 || engine == null) {
       return;
     }
     unawaited(engine.stopNow(reason));
@@ -1357,20 +1322,23 @@ class _NgChatViewState extends State<NgChatView>
         if (!mounted) return;
         // Cancelled by a teardown (background, hidden or covered chat), not
         // refused by the host: no fallback, and no other microphone path.
-        if (_cv2Plan(
-              () => rust_cv.cv2LiveTeardownDrop(
-                teardowns: teardowns,
-                liveTeardowns: _liveTeardowns,
-                engineSame: identical(engine, _liveEngine),
-              ),
-              () =>
-                  (teardowns != _liveTeardowns ||
-                      !identical(engine, _liveEngine))
-                  ? 1
-                  : 0,
-              1,
-            ) ==
-            1) {
+        final int teardownPlan;
+        try {
+          teardownPlan = _cv2Plan(
+            () => rust_cv.cv2LiveTeardownDrop(
+              teardowns: teardowns,
+              liveTeardowns: _liveTeardowns,
+              engineSame: identical(engine, _liveEngine),
+            ),
+            1,
+          );
+        } catch (_) {
+          // Fence: wake-voice pause state must resync even when the plan
+          // throws, then the breach surfaces instead of a fallback chain.
+          _syncWakeVoicePause();
+          rethrow;
+        }
+        if (teardownPlan == 1) {
           _syncWakeVoicePause();
           return;
         }
@@ -1568,7 +1536,6 @@ class _NgChatViewState extends State<NgChatView>
             leftDuringTurn: _companionLeftDuringTurn,
             running: chat.running,
           ),
-          () => (_companionLeftDuringTurn && !chat.running) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -1585,11 +1552,6 @@ class _NgChatViewState extends State<NgChatView>
                 reading != null &&
                 chat.items.any((item) => item.key == reading),
           ),
-          () =>
-              (reading != null &&
-                  !chat.items.any((item) => item.key == reading))
-              ? 1
-              : 0,
           1,
         ) ==
         1) {
@@ -1962,7 +1924,6 @@ class _NgChatViewState extends State<NgChatView>
                 mounted: mounted,
                 errorCount: errors.length,
               ),
-              () => (mounted && errors.isNotEmpty) ? 1 : 0,
               1,
             ) ==
             1 &&
@@ -2033,7 +1994,6 @@ class _NgChatViewState extends State<NgChatView>
                 choicePresent: choice != null,
                 mounted: mounted,
               ),
-              () => (choice == null || !mounted) ? 1 : 0,
               1,
             ) ==
             1 ||
@@ -2061,6 +2021,13 @@ class _NgChatViewState extends State<NgChatView>
     }
     setState(() => _preparing = true);
     final errors = <String>[];
+    // Fence: a throw from _queueDraft (its prepare errors already return
+    // as String, so a throw is a plan throw) or a slots-recheck plan
+    // throw is captured, breaks the loop, and is rethrown after the
+    // finally below, before the error toast, so the catch-all never
+    // swallows it as a file-prepare error.
+    Object? planError;
+    StackTrace? planStack;
     try {
       switch (choice) {
         case 'photos' || 'camera':
@@ -2079,26 +2046,39 @@ class _NgChatViewState extends State<NgChatView>
                   maxHeight: 1600,
                 );
           for (final image in images) {
-            final error = await _queueDraft(
-              owner: owner,
-              () => owner.attachmentService.prepareImage(
-                sourcePath: image.path,
-                displayName: image.name,
-                existingDrafts: List.of(_drafts),
-                mode: AttachmentDraftMode.remoteGateway,
-                maxTotalBytes: maxNextGenAttachmentDraftBytes,
-              ),
-            );
+            final String? error;
+            try {
+              error = await _queueDraft(
+                owner: owner,
+                () => owner.attachmentService.prepareImage(
+                  sourcePath: image.path,
+                  displayName: image.name,
+                  existingDrafts: List.of(_drafts),
+                  mode: AttachmentDraftMode.remoteGateway,
+                  maxTotalBytes: maxNextGenAttachmentDraftBytes,
+                ),
+              );
+            } catch (e, s) {
+              planError = e;
+              planStack = s;
+              break;
+            }
             if (error != null) errors.add(error);
-            if (_cv2Plan(
-                  () => rust_cv.cv2ImageSlotsRecheck(
-                    slotsLeft: _slotsLeft,
-                    mounted: mounted,
-                  ),
-                  () => (_slotsLeft <= 0 || !mounted) ? 1 : 0,
-                  1,
-                ) ==
-                1) {
+            final int slotsPlan;
+            try {
+              slotsPlan = _cv2Plan(
+                () => rust_cv.cv2ImageSlotsRecheck(
+                  slotsLeft: _slotsLeft,
+                  mounted: mounted,
+                ),
+                1,
+              );
+            } catch (e, s) {
+              planError = e;
+              planStack = s;
+              break;
+            }
+            if (slotsPlan == 1) {
               break;
             }
           }
@@ -2114,31 +2094,46 @@ class _NgChatViewState extends State<NgChatView>
               errors.add(ngL.ng_couldn_t_read(file.name));
               continue;
             }
-            final error = await _queueDraft(
-              owner: owner,
-              () => owner.attachmentService.prepareGenericFile(
-                sourcePath: path,
-                displayName: file.name,
-                mediaType:
-                    attachmentMimeType((file.extension ?? '').toLowerCase()) ??
-                    'application/octet-stream',
-                existingDrafts: List.of(_drafts),
-                // Kyllene's limit: files past the inline size stream to the
-                // gateway's upload, which takes up to 100 MB each.
-                maxFileBytes: maxNextGenAttachmentBytes,
-                maxTotalBytes: maxNextGenAttachmentDraftBytes,
-              ),
-            );
+            final String? error;
+            try {
+              error = await _queueDraft(
+                owner: owner,
+                () => owner.attachmentService.prepareGenericFile(
+                  sourcePath: path,
+                  displayName: file.name,
+                  mediaType:
+                      attachmentMimeType(
+                        (file.extension ?? '').toLowerCase(),
+                      ) ??
+                      'application/octet-stream',
+                  existingDrafts: List.of(_drafts),
+                  // Kyllene's limit: files past the inline size stream to
+                  // the gateway's upload, which takes up to 100 MB each.
+                  maxFileBytes: maxNextGenAttachmentBytes,
+                  maxTotalBytes: maxNextGenAttachmentDraftBytes,
+                ),
+              );
+            } catch (e, s) {
+              planError = e;
+              planStack = s;
+              break;
+            }
             if (error != null) errors.add(error);
-            if (_cv2Plan(
-                  () => rust_cv.cv2FileSlotsRecheck(
-                    slotsLeft: _slotsLeft,
-                    mounted: mounted,
-                  ),
-                  () => (_slotsLeft <= 0 || !mounted) ? 1 : 0,
-                  1,
-                ) ==
-                1) {
+            final int slotsPlan;
+            try {
+              slotsPlan = _cv2Plan(
+                () => rust_cv.cv2FileSlotsRecheck(
+                  slotsLeft: _slotsLeft,
+                  mounted: mounted,
+                ),
+                1,
+              );
+            } catch (e, s) {
+              planError = e;
+              planStack = s;
+              break;
+            }
+            if (slotsPlan == 1) {
               break;
             }
           }
@@ -2148,12 +2143,15 @@ class _NgChatViewState extends State<NgChatView>
     } finally {
       if (mounted) setState(() => _preparing = false);
     }
+    final attachPlanError = planError;
+    if (attachPlanError != null) {
+      Error.throwWithStackTrace(attachPlanError, planStack!);
+    }
     if (_cv2Plan(
               () => rust_cv.cv2AttachToastFirst(
                 errorCount: errors.length,
                 mounted: mounted,
               ),
-              () => (errors.isNotEmpty && mounted) ? 1 : 0,
               1,
             ) ==
             1 &&
@@ -2265,7 +2263,6 @@ class _NgChatViewState extends State<NgChatView>
                   mounted: mounted,
                   trimEqualsText: _input.text.trim() == text,
                 ),
-                () => (!mounted || _input.text.trim() != text) ? 1 : 0,
                 1,
               ) ==
               1 ||
@@ -2585,7 +2582,6 @@ class _NgChatViewState extends State<NgChatView>
                 providerPresent: provider != null,
                 providerNonempty: provider != null && provider.isNotEmpty,
               ),
-              () => (provider == null || provider.isEmpty) ? 1 : 0,
               1,
             ) ==
             1 ||
@@ -2643,7 +2639,6 @@ class _NgChatViewState extends State<NgChatView>
                 textPresent: text != null,
                 trimNonempty: text != null && text.trim().isNotEmpty,
               ),
-              () => (text == null || text.trim().isEmpty) ? 1 : 0,
               1,
             ) ==
             1 ||
@@ -3048,7 +3043,6 @@ class _NgChatViewState extends State<NgChatView>
             mounted: mounted,
             ownerSame: identical(owner, chat),
           ),
-          () => (!mounted || !identical(owner, chat)) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -3065,17 +3059,23 @@ class _NgChatViewState extends State<NgChatView>
     } catch (error) {
       return unreadable ?? ngL.ng_couldn_t_prepare_that_file(error);
     }
-    if (_cv2Plan(
-          () => rust_cv.cv2QueueDraftPrepareDrop(
-            mounted: mounted,
-            ownerSame: identical(owner, chat),
-            slotsLeft: _slotsLeft,
-          ),
-          () =>
-              (!mounted || !identical(owner, chat) || _slotsLeft <= 0) ? 1 : 0,
-          1,
-        ) ==
-        1) {
+    final int preparePlan;
+    try {
+      preparePlan = _cv2Plan(
+        () => rust_cv.cv2QueueDraftPrepareDrop(
+          mounted: mounted,
+          ownerSame: identical(owner, chat),
+          slotsLeft: _slotsLeft,
+        ),
+        1,
+      );
+    } catch (_) {
+      // Fence: the prepared draft is neither staged nor leaked when the
+      // plan throws; remove it first, then rethrow.
+      await owner.attachmentService.removeAll([draft]);
+      rethrow;
+    }
+    if (preparePlan == 1) {
       await owner.attachmentService.removeAll([draft]);
       return mounted && identical(owner, chat)
           ? ngL.ng_you_can_attach_up_to_files(maxRemoteAttachmentDrafts)
@@ -3110,7 +3110,6 @@ class _NgChatViewState extends State<NgChatView>
               staged: staged,
               slotsLeft: _slotsLeft,
             ),
-            () => (!staged && _slotsLeft <= 0) ? 1 : 0,
             1,
           ) ==
           1) {
@@ -4203,12 +4202,6 @@ class _NgChatViewState extends State<NgChatView>
                 inputTrimEmpty: _input.text.trim().isEmpty,
                 draftCount: _drafts.length,
               ),
-              () =>
-                  (text != null &&
-                      _input.text.trim().isEmpty &&
-                      _drafts.isEmpty)
-                  ? 1
-                  : 0,
               1,
             ) ==
             1 &&
@@ -4244,7 +4237,6 @@ class _NgChatViewState extends State<NgChatView>
             textEmpty: text.isEmpty,
             equalsTrimmed: text == item.text.trim(),
           ),
-          () => (text.isEmpty || text == item.text.trim()) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -4448,7 +4440,6 @@ class _NgChatViewState extends State<NgChatView>
             hasOlder: chat.hasOlder,
             loadingOlder: chat.loadingOlder,
           ),
-          () => (older == 1 && chat.hasOlder && !chat.loadingOlder) ? 1 : 0,
           1,
         ) ==
         1) {
