@@ -6,25 +6,67 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../l10n/service_strings.dart';
 import '../../src/rust/api/gpt_live.dart' as rust_gl;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'connection_manager.dart';
 
-bool _glBool(bool Function() call, bool Function() fallback) {
+/// Rust-only plan failure: native throw or out-of-range code. Fail-loud;
+/// callers fence cleanup and rethrow, never swallow into a toast/state.
+class _GlPlanError extends StateError {
+  _GlPlanError(super.message);
+}
+
+bool _glBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+  } on _GlPlanError {
+    rethrow;
+  } catch (e) {
+    throw _GlPlanError('gl bool plan failed: $e');
   }
 }
 
-int _glCode(int Function() call, int Function() fallback) {
+int _glCode(int Function() call, int max) {
+  final int value;
   try {
-    return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    value = call();
+  } on _GlPlanError {
+    rethrow;
+  } catch (e) {
+    throw _GlPlanError('gl code plan failed: $e');
   }
+  if (value < 0 || value > max) {
+    throw _GlPlanError('gl code out of range: $value (max $max)');
+  }
+  return value;
+}
+
+/// Count with no upper bound (glQuietNext grows while silent).
+int _glCount(int Function() call) {
+  final int value;
+  try {
+    value = call();
+  } on _GlPlanError {
+    rethrow;
+  } catch (e) {
+    throw _GlPlanError('gl count plan failed: $e');
+  }
+  if (value < 0) throw _GlPlanError('gl count negative: $value');
+  return value;
+}
+
+/// Signed exact value (glWindowFloor: lastEnd - windowMs, negative early).
+int _glSignedCode(int Function() call, int expected) {
+  final int value;
+  try {
+    value = call();
+  } on _GlPlanError {
+    rethrow;
+  } catch (e) {
+    throw _GlPlanError('gl signed plan failed: $e');
+  }
+  if (value != expected) {
+    throw _GlPlanError('gl signed mismatch: $value != $expected');
+  }
+  return value;
 }
 
 /// Which voice engine the active profile selected, and whether GPT-Live can
@@ -45,10 +87,8 @@ class GptLiveStatus {
   final String? reason;
   final String model;
   final String voice;
-  bool get isLive => _glBool(
-    () => rust_gl.glIsLive(modeEq: mode == 'gpt-live'),
-    () => mode == 'gpt-live',
-  );
+  bool get isLive =>
+      _glBool(() => rust_gl.glIsLive(modeEq: mode == 'gpt-live'));
 
   @override
   String toString() => 'GptLiveStatus($mode, available: $available)';
@@ -67,7 +107,6 @@ GptLiveStatus? parseGptLiveStatus(Object? body) {
       isMap: body is Map,
       okTrue: body is Map && body['ok'] == true,
     ),
-    () => body is Map && body['ok'] == true,
   )) {
     return null;
   }
@@ -76,11 +115,7 @@ GptLiveStatus? parseGptLiveStatus(Object? body) {
   String? text(Object? value, String? fallback) {
     final trimmed = value?.toString().trim();
     final empty = trimmed == null || trimmed.isEmpty;
-    return _glCode(
-              () => rust_gl.glTextSource(trimEmpty: empty),
-              () => empty ? 0 : 1,
-            ) ==
-            0
+    return _glCode(() => rust_gl.glTextSource(trimEmpty: empty), 1) == 0
         ? fallback
         : trimmed;
   }
@@ -89,14 +124,13 @@ GptLiveStatus? parseGptLiveStatus(Object? body) {
     mode:
         _glCode(
               () => rust_gl.glModeSource(modeEqLive: mode == 'gpt-live'),
-              () => mode == 'gpt-live' ? 1 : 0,
+              1,
             ) ==
             1
         ? 'gpt-live'
         : 'chained',
     available: _glBool(
       () => rust_gl.glAvailable(isTrue: map['available'] == true),
-      () => map['available'] == true,
     ),
     reason: text(map['reason'], null),
     model: text(map['model'], 'gpt-live-1')!,
@@ -110,32 +144,21 @@ GptLiveSession? parseGptLiveSession(Object? body) {
       isMap: body is Map,
       okTrue: body is Map && body['ok'] == true,
     ),
-    () => body is Map && body['ok'] == true,
   )) {
     return null;
   }
   final map = body as Map;
   final transport = map['transport'];
-  if (!_glBool(
-    () => rust_gl.glTransportGate(isMap: transport is Map),
-    () => transport is Map,
-  )) {
+  if (!_glBool(() => rust_gl.glTransportGate(isMap: transport is Map))) {
     return null;
   }
   final sdp = (transport as Map)['sdp']?.toString() ?? '';
-  if (_glBool(
-    () => rust_gl.glSdpEmpty(trimEmpty: sdp.trim().isEmpty),
-    () => sdp.trim().isEmpty,
-  )) {
+  if (_glBool(() => rust_gl.glSdpEmpty(trimEmpty: sdp.trim().isEmpty))) {
     return null;
   }
   final session = map['session'];
   final id =
-      _glCode(
-            () => rust_gl.glIdSource(sessionIsMap: session is Map),
-            () => session is Map ? 1 : 0,
-          ) ==
-          1
+      _glCode(() => rust_gl.glIdSource(sessionIsMap: session is Map), 1) == 1
       ? (session as Map)['id']?.toString()
       : null;
   return GptLiveSession(sdp: sdp, id: id);
@@ -165,7 +188,6 @@ Map<String, String> delegationPrompt(List<LiveFragment> fragments) {
         turnsNotEmpty: turns.isNotEmpty,
         speakerEq: turns.isNotEmpty && turns.last.speaker == fragment.speaker,
       ),
-      () => turns.isNotEmpty && turns.last.speaker == fragment.speaker,
     )) {
       final previous = turns.removeLast();
       turns.add(
@@ -184,7 +206,6 @@ Map<String, String> delegationPrompt(List<LiveFragment> fragments) {
   for (final turn in turns.reversed) {
     if (_glBool(
       () => rust_gl.glLastUser(speakerEqUser: turn.speaker == 'user'),
-      () => turn.speaker == 'user',
     )) {
       lastUser = turn;
       break;
@@ -198,10 +219,8 @@ Map<String, String> delegationPrompt(List<LiveFragment> fragments) {
             '${turn.text.replaceAll(RegExp(r'\s+'), ' ').trim()}',
       )
       .where(
-        (line) => _glBool(
-          () => rust_gl.glLineKeep(endsEmpty: line.endsWith(': ')),
-          () => !line.endsWith(': '),
-        ),
+        (line) =>
+            _glBool(() => rust_gl.glLineKeep(endsEmpty: line.endsWith(': '))),
       )
       .join('\n');
   return {
@@ -209,14 +228,14 @@ Map<String, String> delegationPrompt(List<LiveFragment> fragments) {
     'prompt':
         _glCode(
               () => rust_gl.glPromptSource(promptNotEmpty: prompt.isNotEmpty),
-              () => prompt.isNotEmpty ? 1 : 0,
+              1,
             ) ==
             1
         ? prompt
         : context.substring(
             _glCode(
               () => rust_gl.glContextTailStart(len: context.length),
-              () => context.length > 400 ? context.length - 400 : 0,
+              context.length,
             ),
           ),
     'context': context,
@@ -233,24 +252,20 @@ const int liveContextMaxFragments = 80;
 /// the window is measured back from the last fragment's end, never from the
 /// wall clock (Desktop's `VoiceLiveSession.contextWindow`).
 List<LiveFragment> liveContextWindow(List<LiveFragment> transcript) {
-  if (_glBool(
-    () => rust_gl.glWindowEmpty(isEmpty: transcript.isEmpty),
-    () => transcript.isEmpty,
-  )) {
+  if (_glBool(() => rust_gl.glWindowEmpty(isEmpty: transcript.isEmpty))) {
     return const [];
   }
-  final floor = _glCode(
+  final floor = _glSignedCode(
     () => rust_gl.glWindowFloor(
       lastEnd: transcript.last.endMs,
       windowMs: liveContextWindowMs,
     ),
-    () => transcript.last.endMs - liveContextWindowMs,
+    transcript.last.endMs - liveContextWindowMs,
   );
   final window = [
     for (final fragment in transcript)
       if (_glBool(
         () => rust_gl.glWindowKeep(endMs: fragment.endMs, floor: floor),
-        () => fragment.endMs >= floor,
       ))
         fragment,
   ];
@@ -260,9 +275,7 @@ List<LiveFragment> liveContextWindow(List<LiveFragment> transcript) {
         len: window.length,
         maxFragments: liveContextMaxFragments,
       ),
-      () => window.length > liveContextMaxFragments
-          ? window.length - liveContextMaxFragments
-          : 0,
+      window.length,
     ),
   );
 }
@@ -283,7 +296,7 @@ List<String> chunkForCommentary(
       len: clean.length,
       limit: limit,
     ),
-    () => clean.isEmpty ? 0 : (clean.length <= limit ? 1 : 2),
+    2,
   );
   if (gate == 0) return const [];
   if (gate == 1) return [clean];
@@ -292,11 +305,9 @@ List<String> chunkForCommentary(
   for (final sentence in clean.split(RegExp(r'(?<=[.!?])\s+'))) {
     if (_glBool(
       () => rust_gl.glSentenceLong(len: sentence.length, limit: limit),
-      () => sentence.length > limit,
     )) {
       if (_glBool(
         () => rust_gl.glFlushCurrent(currentNotEmpty: current.isNotEmpty),
-        () => current.isNotEmpty,
       )) {
         chunks.add(current);
         current = '';
@@ -311,7 +322,7 @@ List<String> chunkForCommentary(
                 limit: limit,
                 len: sentence.length,
               ),
-              () => (i + limit).clamp(0, sentence.length),
+              sentence.length,
             ),
           ),
         );
@@ -324,7 +335,6 @@ List<String> chunkForCommentary(
         candidateLen: candidate.length,
         limit: limit,
       ),
-      () => candidate.length > limit,
     )) {
       chunks.add(current);
       current = sentence;
@@ -334,7 +344,6 @@ List<String> chunkForCommentary(
   }
   if (_glBool(
     () => rust_gl.glFlushCurrent(currentNotEmpty: current.isNotEmpty),
-    () => current.isNotEmpty,
   )) {
     chunks.add(current);
   }
@@ -363,14 +372,10 @@ List<Map<String, dynamic>> toLiveHistory(
             len: clean.length,
             limit: liveHistoryTurnCharLimit,
           ),
-          () => clean.length > liveHistoryTurnCharLimit,
         )
         ? clean.substring(0, liveHistoryTurnCharLimit)
         : clean;
-    if (_glBool(
-      () => rust_gl.glHistorySkip(textEmpty: text.isEmpty),
-      () => text.isEmpty,
-    )) {
+    if (_glBool(() => rust_gl.glHistorySkip(textEmpty: text.isEmpty))) {
       continue;
     }
     if (_glBool(
@@ -380,7 +385,6 @@ List<Map<String, dynamic>> toLiveHistory(
         budget: budget,
         textLen: text.length,
       ),
-      () => history.length >= maxMessages || budget - text.length < 0,
     )) {
       break;
     }
@@ -395,7 +399,7 @@ List<Map<String, dynamic>> toLiveHistory(
                     () => rust_gl.glHistoryContentType(
                       roleEqAssistant: turn.role == 'assistant',
                     ),
-                    () => turn.role == 'assistant' ? 1 : 0,
+                    1,
                   ) ==
                   1
               ? 'output_text'
@@ -446,10 +450,7 @@ class GptLiveGatewayTransport implements GptLiveTransport {
       'audio/voice-live/status',
       queryParameters: _query,
     );
-    return _glBool(
-          () => rust_gl.glHttpOk(statusCode: response.statusCode),
-          () => response.statusCode == 200,
-        )
+    return _glBool(() => rust_gl.glHttpOk(statusCode: response.statusCode))
         ? jsonDecode(response.body)
         : null;
   }
@@ -471,27 +472,26 @@ class GptLiveGatewayTransport implements GptLiveTransport {
         ..addAll(
           _glBool(
                 () => rust_gl.glHistoryInclude(historyIsNull: history == null),
-                () => history != null,
               )
               ? {'history': history}
               : <String, dynamic>{},
         ),
     );
-    return _glBool(
-          () => rust_gl.glHttpOk(statusCode: response.statusCode),
-          () => response.statusCode == 200,
-        )
+    return _glBool(() => rust_gl.glHttpOk(statusCode: response.statusCode))
         ? jsonDecode(response.body)
         : null;
   }
 
   @override
   void dispose() {
-    if (_glBool(
-      () => rust_gl.glDisposeDashboard(owns: ownsDashboard),
-      () => ownsDashboard,
-    )) {
-      _dashboard.close();
+    try {
+      if (_glBool(() => rust_gl.glDisposeDashboard(owns: ownsDashboard))) {
+        _dashboard.close();
+      }
+    } on _GlPlanError {
+      // Fence: still close an owned dashboard, then fail loud.
+      if (ownsDashboard) _dashboard.close();
+      rethrow;
     }
   }
 }
@@ -635,16 +635,11 @@ class GptLiveConversation extends ChangeNotifier
   bool _eventsDead = false;
 
   @override
-  bool get holdsMicrophone => _glBool(
-    () => rust_gl.glHoldsMic(micNotNull: _microphone != null),
-    () => _microphone != null,
-  );
+  bool get holdsMicrophone =>
+      _glBool(() => rust_gl.glHoldsMic(micNotNull: _microphone != null));
 
   void _safeNotify() {
-    if (_glBool(
-      () => rust_gl.glSafeNotify(disposed: _disposed),
-      () => !_disposed,
-    )) {
+    if (_glBool(() => rust_gl.glSafeNotify(disposed: _disposed))) {
       notifyListeners();
     }
   }
@@ -679,7 +674,6 @@ class GptLiveConversation extends ChangeNotifier
         active: _active,
         starting: _startingRun != null,
       ),
-      () => _disposed || _active || _startingRun != null,
     )) {
       return false;
     }
@@ -691,22 +685,40 @@ class GptLiveConversation extends ChangeNotifier
     // sends nothing more.
     bool cancelled() => _glBool(
       () => rust_gl.glCancelled(disposed: _disposed, runDiffers: run != _run),
-      () => _disposed || run != _run,
     );
     RTCPeerConnection? peer;
     MediaStream? microphone;
     RTCDataChannel? events;
     Future<bool> abandon() async {
       await _release(events, peer, microphone);
-      if (_glBool(
-        () => rust_gl.glMicClear(
-          identicalMic: identical(_microphone, microphone),
-        ),
-        () => identical(_microphone, microphone),
-      )) {
-        _microphone = null;
-      }
+      // Plain identical check: cleanup must not plan-throw (glMicClear
+      // decision is identical by construction).
+      if (identical(_microphone, microphone)) _microphone = null;
+      if (identical(_peer, peer)) _peer = null;
+      if (identical(_events, events)) _events = null;
       return false;
+    }
+
+    // Plan-error fence for start: release whatever was acquired, clear
+    // lifecycle state plainly, never call cancelled()/abandon() plans.
+    Future<void> planCleanup() async {
+      _speakingProbe?.cancel();
+      _speakingProbe = null;
+      _closeTimer?.cancel();
+      _closeTimer = null;
+      _active = false;
+      _closed = true;
+      // Locals may still be null when the throw hit the predecessor gate:
+      // then the fields hold the predecessor session and must be torn
+      // down too, or its mic/timer leak into the next start.
+      await _release(
+        events ?? _events,
+        peer ?? _peer,
+        microphone ?? _microphone,
+      );
+      _microphone = null;
+      _peer = null;
+      _events = null;
     }
 
     try {
@@ -719,11 +731,6 @@ class GptLiveConversation extends ChangeNotifier
           events: _events != null,
           finishing: _finishing != null,
         ),
-        () =>
-            _peer != null ||
-            _microphone != null ||
-            _events != null ||
-            _finishing != null,
       )) {
         await _finish('close_requested', null, false);
         if (cancelled()) return false;
@@ -741,7 +748,6 @@ class GptLiveConversation extends ChangeNotifier
           isLive: status?.isLive ?? false,
           available: status?.available ?? false,
         ),
-        () => status != null && status.isLive && status.available,
       )) {
         return false;
       }
@@ -793,10 +799,7 @@ class GptLiveConversation extends ChangeNotifier
       if (cancelled()) return abandon();
       final sdp = (await peer.getLocalDescription())?.sdp ?? '';
       if (cancelled()) return abandon();
-      if (_glBool(
-        () => rust_gl.glSdpEmpty(trimEmpty: sdp.trim().isEmpty),
-        () => sdp.trim().isEmpty,
-      )) {
+      if (_glBool(() => rust_gl.glSdpEmpty(trimEmpty: sdp.trim().isEmpty))) {
         throw StateError('Missing local SDP offer');
       }
       // Never reached after teardown: no vendor session is created for a
@@ -807,10 +810,7 @@ class GptLiveConversation extends ChangeNotifier
       // Torn down while the POST was in flight: the answer is not applied
       // and the vendor session ends with the peer released here.
       if (cancelled()) return abandon();
-      if (_glBool(
-        () => rust_gl.glResultNull(isNull: result == null),
-        () => result == null,
-      )) {
+      if (_glBool(() => rust_gl.glResultNull(isNull: result == null))) {
         throw StateError('GPT-Live session creation failed');
       }
       _sessionId = result!.id;
@@ -822,10 +822,21 @@ class GptLiveConversation extends ChangeNotifier
       _armSpeakingProbe(peer);
       _safeNotify();
       return true;
+    } on _GlPlanError {
+      await planCleanup();
+      rethrow;
     } catch (error) {
       // A call on a peer that teardown already closed fails; that is the
-      // teardown, not a start error.
-      if (cancelled()) return abandon();
+      // teardown, not a start error. cancelled() is itself a plan: fence
+      // its throw so cleanup still runs before failing loud.
+      final bool wasCancelled;
+      try {
+        wasCancelled = cancelled();
+      } on _GlPlanError {
+        await planCleanup();
+        rethrow;
+      }
+      if (wasCancelled) return abandon();
       onError?.call(serviceStrings.voice_live_start_failed('$error'), true);
       await _finish('start_failed');
       return false;
@@ -861,13 +872,24 @@ class GptLiveConversation extends ChangeNotifier
   }
 
   Future<void> _probeSpeaking(RTCPeerConnection peer) async {
+    try {
+      return await _probeSpeakingInner(peer);
+    } on _GlPlanError {
+      // Fence: stop the periodic probe before failing loud, or it would
+      // rethrow every interval forever.
+      _speakingProbe?.cancel();
+      _speakingProbe = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _probeSpeakingInner(RTCPeerConnection peer) async {
     if (_glBool(
       () => rust_gl.glProbeGate(
         probing: _probing,
         active: _active,
         identicalPeer: identical(_peer, peer),
       ),
-      () => _probing || !_active || !identical(_peer, peer),
     )) {
       return;
     }
@@ -884,7 +906,6 @@ class GptLiveConversation extends ChangeNotifier
             typeEq: report.type == 'inbound-rtp',
             kindEq: kind == 'audio',
           ),
-          () => report.type == 'inbound-rtp' && kind == 'audio',
         )) {
           continue;
         }
@@ -896,16 +917,14 @@ class GptLiveConversation extends ChangeNotifier
                 levelNull: level == null,
                 valueGt: level != null && value > level,
               ),
-              () => level == null || value > level,
             )) {
           level = value;
         }
       }
       if (level == null) return;
       final loud = level > speakingLevel;
-      _quietReads = _glCode(
+      _quietReads = _glCount(
         () => rust_gl.glQuietNext(loud: loud, quiet: _quietReads),
-        () => loud ? 0 : _quietReads + 1,
       );
       final speaking = _glBool(
         () => rust_gl.glSpeaking(
@@ -913,16 +932,16 @@ class GptLiveConversation extends ChangeNotifier
           quiet: _quietReads,
           hangover: speakingHangover,
         ),
-        () => loud || _quietReads < speakingHangover,
       );
       if (_glBool(
         () =>
             rust_gl.glSpeakingChanged(speaking: speaking, last: _lastSpeaking),
-        () => speaking != _lastSpeaking,
       )) {
         _lastSpeaking = speaking;
         onSpeakingChange?.call(speaking);
       }
+    } on _GlPlanError {
+      rethrow;
     } catch (_) {
       // No level this time: the conversation goes on without it.
     } finally {
@@ -944,11 +963,6 @@ class GptLiveConversation extends ChangeNotifier
             RTCIceGatheringState.RTCIceGatheringStateComplete,
         beforeDeadline: DateTime.now().isBefore(deadline),
       ),
-      () =>
-          !cancelled() &&
-          peer.iceGatheringState !=
-              RTCIceGatheringState.RTCIceGatheringStateComplete &&
-          DateTime.now().isBefore(deadline),
     )) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
@@ -965,25 +979,28 @@ class GptLiveConversation extends ChangeNotifier
     }
     // After a graceful close only the vendor's goodbye matters: a late
     // delegation or transcript must not start a turn or change the state.
-    if (_glBool(
-      () => rust_gl.glEventDrop(
-        disposed: _disposed,
-        closeArmed: _closeTimer != null,
-        typeEqClosed: event['type'] == 'session.closed',
-      ),
-      () =>
-          _disposed ||
-          (_closeTimer != null && event['type'] != 'session.closed'),
-    )) {
-      return;
+    bool dropEvent;
+    try {
+      dropEvent = _glBool(
+        () => rust_gl.glEventDrop(
+          disposed: _disposed,
+          closeArmed: _closeTimer != null,
+          typeEqClosed: event['type'] == 'session.closed',
+        ),
+      );
+    } on _GlPlanError {
+      // A vendor goodbye must still tear down even if the drop plan
+      // throws; other events just fail loud.
+      if (event['type'] == 'session.closed') {
+        unawaited(_finish('closed'));
+      }
+      rethrow;
     }
+    if (dropEvent) return;
     switch (event['type']) {
       case 'session.started':
         final session = event['session'];
-        if (_glBool(
-          () => rust_gl.glSessionMap(isMap: session is Map),
-          () => session is Map,
-        )) {
+        if (_glBool(() => rust_gl.glSessionMap(isMap: session is Map))) {
           _sessionId = (session as Map)['id']?.toString() ?? _sessionId;
         }
         _safeNotify();
@@ -996,9 +1013,7 @@ class GptLiveConversation extends ChangeNotifier
                       inputEq:
                           event['type'] == 'session.input_transcript.delta',
                     ),
-                    () => event['type'] == 'session.input_transcript.delta'
-                        ? 1
-                        : 0,
+                    1,
                   ) ==
                   1
               ? 'user'
@@ -1007,14 +1022,14 @@ class GptLiveConversation extends ChangeNotifier
           startMs: (event['start_ms'] as num?)?.toInt() ?? 0,
           endMs: (event['end_ms'] as num?)?.toInt() ?? 0,
         );
-        _transcript.add(fragment);
-        _transcript.removeRange(
-          0,
-          _glCode(
-            () => rust_gl.glTranscriptTrimStart(len: _transcript.length),
-            () => _transcript.length > 2000 ? _transcript.length - 1500 : 0,
-          ),
+        // Precompute trim (length after add) before mutating, so a plan
+        // throw leaves the transcript untouched.
+        final trimStart = _glCode(
+          () => rust_gl.glTranscriptTrimStart(len: _transcript.length + 1),
+          _transcript.length + 1,
         );
+        _transcript.add(fragment);
+        _transcript.removeRange(0, trimStart);
         onTranscript?.call(fragment);
       case 'session.delegation.created':
         final delegation = event['delegation'];
@@ -1023,13 +1038,13 @@ class GptLiveConversation extends ChangeNotifier
             isMap: delegation is Map,
             idNotNull: delegation is Map && delegation['id'] != null,
           ),
-          () => delegation is Map && delegation['id'] != null,
         )) {
-          _delegationId = (delegation as Map)['id'].toString();
-          onDelegation?.call(
-            _delegationId!,
-            delegationPrompt(liveContextWindow(_transcript)),
-          );
+          final delegationId = (delegation as Map)['id'].toString();
+          // Precompute before assigning, so a plan throw does not record
+          // a delegation that was never delivered.
+          final prompt = delegationPrompt(liveContextWindow(_transcript));
+          _delegationId = delegationId;
+          onDelegation?.call(delegationId, prompt);
         }
       case 'error':
         final error = event['error'];
@@ -1039,14 +1054,9 @@ class GptLiveConversation extends ChangeNotifier
           () => rust_gl.glErrorSuppress(
             codeEq: code == 'context_injection_incomplete',
           ),
-          () => code == 'context_injection_incomplete',
         )) {
           final message =
-              _glCode(
-                    () => rust_gl.glErrorSource(isMap: error is Map),
-                    () => error is Map ? 1 : 0,
-                  ) ==
-                  1
+              _glCode(() => rust_gl.glErrorSource(isMap: error is Map), 1) == 1
               ? (error as Map)['message']?.toString() ?? 'GPT-Live error'
               : 'GPT-Live error';
           onError?.call(message, false);
@@ -1057,18 +1067,21 @@ class GptLiveConversation extends ChangeNotifier
         onGap?.call();
       case 'session.closed':
         final usage = event['usage'];
+        int? usageSeconds;
+        _GlPlanError? planError;
+        try {
+          usageSeconds =
+              _glCode(() => rust_gl.glUsageSource(isMap: usage is Map), 1) == 1
+              ? ((usage as Map)['seconds'] as num?)?.toInt()
+              : null;
+        } on _GlPlanError catch (e) {
+          planError = e;
+        }
+        // Teardown runs even on plan error; fail loud afterwards.
         unawaited(
-          _finish(
-            event['reason']?.toString() ?? 'closed',
-            _glCode(
-                      () => rust_gl.glUsageSource(isMap: usage is Map),
-                      () => usage is Map ? 1 : 0,
-                    ) ==
-                    1
-                ? ((usage as Map)['seconds'] as num?)?.toInt()
-                : null,
-          ),
+          _finish(event['reason']?.toString() ?? 'closed', usageSeconds),
         );
+        if (planError != null) throw planError;
     }
   }
 
@@ -1078,7 +1091,6 @@ class GptLiveConversation extends ChangeNotifier
     final channel = _events;
     if (_glBool(
       () => rust_gl.glSendGate(channelNull: channel == null, dead: _eventsDead),
-      () => channel == null || _eventsDead,
     )) {
       return false;
     }
@@ -1100,7 +1112,16 @@ class GptLiveConversation extends ChangeNotifier
   /// Streams an Hermes answer back to the voice model for paraphrasing.
   void speak(String text, {String? delegationId}) {
     final id = delegationId ?? _delegationId;
-    for (final chunk in chunkForCommentary(text)) {
+    final chunks = chunkForCommentary(text);
+    if (chunks.isNotEmpty) {
+      // Evaluate the send gate once up front so a plan throw cannot
+      // leave a partially sent commentary.
+      _glBool(
+        () =>
+            rust_gl.glSendGate(channelNull: _events == null, dead: _eventsDead),
+      );
+    }
+    for (final chunk in chunks) {
       _send({
         'type': 'session.commentary.append',
         'content': chunk,
@@ -1113,20 +1134,14 @@ class GptLiveConversation extends ChangeNotifier
   @override
   void think(String text, {String? delegationId}) {
     final clean = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (_glBool(
-      () => rust_gl.glThinkGate(cleanEmpty: clean.isEmpty),
-      () => clean.isEmpty,
-    )) {
+    if (_glBool(() => rust_gl.glThinkGate(cleanEmpty: clean.isEmpty))) {
       return;
     }
     _send({
       'type': 'session.thinking.append',
       'content': clean.substring(
         0,
-        _glCode(
-          () => rust_gl.glThinkEnd(len: clean.length),
-          () => clean.length.clamp(0, 1400),
-        ),
+        _glCode(() => rust_gl.glThinkEnd(len: clean.length), clean.length),
       ),
       'delegation_id': delegationId ?? _delegationId,
       'event_id': _nextEventId('think'),
@@ -1140,10 +1155,7 @@ class GptLiveConversation extends ChangeNotifier
   @override
   void instruct(String text) {
     final clean = text.trim();
-    if (_glBool(
-      () => rust_gl.glInstructGate(cleanEmpty: clean.isEmpty),
-      () => clean.isEmpty,
-    )) {
+    if (_glBool(() => rust_gl.glInstructGate(cleanEmpty: clean.isEmpty))) {
       return;
     }
     _send({
@@ -1155,9 +1167,7 @@ class GptLiveConversation extends ChangeNotifier
             len: clean.length,
             limit: liveAppendCharLimit,
           ),
-          () => clean.length > liveAppendCharLimit
-              ? liveAppendCharLimit
-              : clean.length,
+          clean.length,
         ),
       ),
       'delegation_id': null,
@@ -1167,20 +1177,18 @@ class GptLiveConversation extends ChangeNotifier
 
   @override
   void setMuted(bool muted) {
+    // Evaluate type + send gate before toggling tracks, so a plan throw
+    // cannot diverge local mute from the vendor.
+    final type = _glCode(() => rust_gl.glMuteSource(muted: muted), 1) == 1
+        ? 'session.input_audio.mute'
+        : 'session.input_audio.unmute';
+    _glBool(
+      () => rust_gl.glSendGate(channelNull: _events == null, dead: _eventsDead),
+    );
     for (final track in _microphone?.getAudioTracks() ?? const []) {
       track.enabled = !muted;
     }
-    _send({
-      'type':
-          _glCode(
-                () => rust_gl.glMuteSource(muted: muted),
-                () => muted ? 1 : 0,
-              ) ==
-              1
-          ? 'session.input_audio.mute'
-          : 'session.input_audio.unmute',
-      'event_id': _nextEventId(muted ? 'mute' : 'unmute'),
-    });
+    _send({'type': type, 'event_id': _nextEventId(muted ? 'mute' : 'unmute')});
   }
 
   /// Graceful close, as Desktop's `VoiceLiveSession.close`: ask for
@@ -1190,6 +1198,19 @@ class GptLiveConversation extends ChangeNotifier
   /// leaves the device while the vendor answers.
   @override
   Future<void> close() async {
+    try {
+      await _closeInner();
+    } on _GlPlanError {
+      // Gate/precompute plan throw: tear down anyway, then fail loud.
+      // (_finish itself is fenced and idempotent on plain state.)
+      if (!_closed && _closeTimer == null) {
+        await _finish('close_requested');
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _closeInner() async {
     // A start in flight is cancelled, whatever it has acquired so far.
     final closeGate = _glCode(
       () => rust_gl.glCloseGate(
@@ -1197,20 +1218,29 @@ class GptLiveConversation extends ChangeNotifier
         closed: _closed,
         timerArmed: _closeTimer != null,
       ),
-      () =>
-          _startingRun != null ? 1 : ((_closed || _closeTimer != null) ? 2 : 0),
+      2,
     );
     if (closeGate == 1) {
       await _finish('close_requested');
       return;
     }
     if (closeGate == 2) return;
-    // No channel to say goodbye on: tear down now.
-    final sent = _active && _send({'type': 'session.close'});
-    if (_glBool(
-      () => rust_gl.glCloseFinishNow(active: _active, sent: sent),
-      () => !_active || !sent,
-    )) {
+    // Precompute both finish-now branches before sending, so the plan
+    // cannot throw after session.close is already on the wire.
+    final finishIfSent = _glBool(
+      () => rust_gl.glCloseFinishNow(active: _active, sent: true),
+    );
+    final finishIfUnsent = _glBool(
+      () => rust_gl.glCloseFinishNow(active: _active, sent: false),
+    );
+    final bool sent;
+    try {
+      sent = _active && _send({'type': 'session.close'});
+    } on _GlPlanError {
+      await _finish('close_requested');
+      rethrow;
+    }
+    if (sent ? finishIfSent : finishIfUnsent) {
       await _finish('close_requested');
       return;
     }
@@ -1233,18 +1263,23 @@ class GptLiveConversation extends ChangeNotifier
   /// vendor session does not linger), then closes the peer and stops the
   /// tracks without waiting.
   @override
-  Future<void> forceClose(String reason, [int? usageSeconds]) {
-    if (_glBool(
-      () => rust_gl.glForceSend(
-        closed: _closed,
-        timerArmed: _closeTimer != null,
-        active: _active,
-      ),
-      () => !_closed && _closeTimer == null && _active,
-    )) {
-      _send({'type': 'session.close'});
+  Future<void> forceClose(String reason, [int? usageSeconds]) async {
+    _GlPlanError? planError;
+    try {
+      if (_glBool(
+        () => rust_gl.glForceSend(
+          closed: _closed,
+          timerArmed: _closeTimer != null,
+          active: _active,
+        ),
+      )) {
+        _send({'type': 'session.close'});
+      }
+    } on _GlPlanError catch (e) {
+      planError = e;
     }
-    return _finish(reason, usageSeconds);
+    await _finish(reason, usageSeconds);
+    if (planError != null) throw planError;
   }
 
   /// Finalizes the session exactly once (Desktop's `finish`): stops the
@@ -1261,11 +1296,19 @@ class GptLiveConversation extends ChangeNotifier
       _run++;
       _startingRun = null;
     }
-    if (_glBool(
-      () => rust_gl.glFinishAlready(closed: _closed),
-      () => _closed,
-    )) {
-      return _finishing ?? Future<void>.value();
+    _GlPlanError? planError;
+    var already = _closed;
+    try {
+      already = _glBool(() => rust_gl.glFinishAlready(closed: _closed));
+    } on _GlPlanError catch (e) {
+      // Fence: fall through to full teardown on plain state, rethrow
+      // after cleanup/onClosed below.
+      planError = e;
+    }
+    if (already) {
+      final done = _finishing ?? Future<void>.value();
+      if (planError == null) return done;
+      return done.then((_) => throw planError!);
     }
     _closed = true;
     _active = false;
@@ -1283,19 +1326,17 @@ class GptLiveConversation extends ChangeNotifier
     _peer = null;
     return _finishing = () async {
       await _release(channel, peer, microphone);
-      if (_glBool(
-        () => rust_gl.glMicClear(
-          identicalMic: identical(_microphone, microphone),
-        ),
-        () => identical(_microphone, microphone),
-      )) {
-        _microphone = null;
-      }
+      // Plain identical check: cleanup must not plan-throw.
+      if (identical(_microphone, microphone)) _microphone = null;
       _finishing = null;
       if (!_disposed) {
-        notifyListeners();
-        onClosed?.call(reason, usageSeconds);
+        try {
+          notifyListeners();
+        } finally {
+          onClosed?.call(reason, usageSeconds);
+        }
       }
+      if (planError != null) throw planError;
     }();
   }
 
@@ -1328,14 +1369,21 @@ class GptLiveConversation extends ChangeNotifier
 
   @override
   void dispose() {
-    if (_glBool(
-      () => rust_gl.glDisposeGate(disposed: _disposed),
-      () => _disposed,
-    )) {
-      return;
+    if (_disposed) return;
+    _GlPlanError? planError;
+    try {
+      if (_glBool(() => rust_gl.glDisposeGate(disposed: _disposed))) {
+        return;
+      }
+    } on _GlPlanError catch (e) {
+      planError = e;
     }
     _disposed = true;
-    unawaited(forceClose('disposed'));
-    super.dispose();
+    try {
+      unawaited(forceClose('disposed'));
+    } finally {
+      super.dispose();
+    }
+    if (planError != null) throw planError;
   }
 }
