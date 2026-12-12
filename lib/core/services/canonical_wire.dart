@@ -29,26 +29,15 @@ import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart' show resolvePreferredLocale;
 import '../utils/rust_fallback_counter.dart';
 
-bool _rustCanonicalInitStarted = false;
-
 /// Pure decision pieces live in Rust (`rust/src/api/canonical.rs`) as
-/// flag/code crossings; any native failure falls back to the Dart
-/// originals below. Key formatting, receipt shaping, and stateful
-/// bookkeeping never leave this file.
-void _noteRustCanonicalFailure() {
-  if (!_rustCanonicalInitStarted) {
-    _rustCanonicalInitStarted = true;
-    RustLib.init().catchError((_) {
-      RustFallbackCounter.record(
-        RustFallbackModule.canonicalWire,
-        RustFallbackReason.initFailed,
-      );
-    });
-  }
-}
-
+/// flag/code crossings. The cn cluster is Rust-only (jalur cepat): a
+/// native failure, decline, or malformed plan throws instead of falling
+/// back to a Dart duplicate. The ca pieces below still fall back. Key
+/// formatting, receipt shaping, and stateful bookkeeping never leave
+/// this file.
+///
 /// Validates a Rust index plan before any side effect: decline `[-1]`
-/// and malformed plans return null (Dart original runs); [header] leading
+/// and malformed plans return null (the caller throws); [header] leading
 /// code slots are skipped, the tail must be strictly increasing indices
 /// in range.
 List<int>? _cnIndices(List<int> plan, int count, {int header = 0}) {
@@ -211,38 +200,24 @@ class CanonicalWireRefusal implements Exception {
   /// null when it is any other error. Lets a view show [message] in its own
   /// language instead of the device language the service used.
   static CanonicalWireRefusal? fromData(Object? data) {
-    if (data is Map) {
-      try {
-        // Flag-only: reason/kind equality and method/subject text stay Dart.
-        final reasonMatches = data['reason'] == canonicalRefusalReason;
-        final kindIndex = reasonMatches
-            ? CanonicalRefusalKind.values.indexWhere(
-                (value) => value.name == data['kind'],
-              )
-            : -1;
-        final code = rust_canonical.cnRefusalCode(
-          reasonMatches: reasonMatches,
-          kindIndex: kindIndex,
-        );
-        if (code == 0) return null;
-        if (code >= 1 && code <= CanonicalRefusalKind.values.length) {
-          return CanonicalWireRefusal(
-            CanonicalRefusalKind.values[code - 1],
-            data['method']?.toString() ?? '',
-            subject: data['subject']?.toString() ?? '',
-          );
-        }
-      } catch (_) {
-        _noteRustCanonicalFailure();
-      }
+    if (data is! Map) return null;
+    // Flag-only: reason/kind equality and method/subject text stay Dart.
+    final reasonMatches = data['reason'] == canonicalRefusalReason;
+    final kindIndex = reasonMatches
+        ? CanonicalRefusalKind.values.indexWhere(
+            (value) => value.name == data['kind'],
+          )
+        : -1;
+    final code = rust_canonical.cnRefusalCode(
+      reasonMatches: reasonMatches,
+      kindIndex: kindIndex,
+    );
+    if (code == 0) return null;
+    if (code < 1 || code > CanonicalRefusalKind.values.length) {
+      throw StateError('cnRefusalCode decline/out-of-range: $code');
     }
-    if (data is! Map || data['reason'] != canonicalRefusalReason) return null;
-    final kind = CanonicalRefusalKind.values
-        .where((value) => value.name == data['kind'])
-        .firstOrNull;
-    if (kind == null) return null;
     return CanonicalWireRefusal(
-      kind,
+      CanonicalRefusalKind.values[code - 1],
       data['method']?.toString() ?? '',
       subject: data['subject']?.toString() ?? '',
     );
@@ -340,19 +315,16 @@ const _canonicalSources = <String>{
 /// Whether a `config.set` for [key] can be sent on a session-authority
 /// socket; a control for one that cannot is hidden or disabled there.
 bool canonicalConfigAvailable(String key, {String? scope}) {
-  try {
-    // Flag-only: key/scope set membership stays Dart, guarded in order.
-    final code = rust_canonical.cnConfigCode(
-      keyInSet: canonicalConfigKeys.contains(key),
-      hasScope: scope != null,
-      keyScoped: scope != null && canonicalScopedConfigKeys.contains(key),
-    );
-    if (code == 0 || code == 1) return code == 1;
-  } catch (_) {
-    _noteRustCanonicalFailure();
+  // Flag-only: key/scope set membership stays Dart, guarded in order.
+  final code = rust_canonical.cnConfigCode(
+    keyInSet: canonicalConfigKeys.contains(key),
+    hasScope: scope != null,
+    keyScoped: scope != null && canonicalScopedConfigKeys.contains(key),
+  );
+  if (code != 0 && code != 1) {
+    throw StateError('cnConfigCode decline/out-of-range: $code');
   }
-  return canonicalConfigKeys.contains(key) &&
-      (scope == null || canonicalScopedConfigKeys.contains(key));
+  return code == 1;
 }
 
 /// The composer picker's `config.set key=model` value (a model name, then
@@ -360,66 +332,39 @@ bool canonicalConfigAvailable(String key, {String? scope}) {
 /// model mutation payload; null for a value with any other flag, which has
 /// no canonical field.
 Map<String, dynamic>? canonicalModelPick(Object? value) {
-  try {
-    // Flag-only: trim/split/equality and model/provider text stay Dart,
-    // flags guarded in the Dart original's short-circuit order.
-    final tokens = (value?.toString() ?? '').trim().split(RegExp(r'\s+'));
-    final firstEmpty = tokens.first.isEmpty;
-    final firstStartsDash = !firstEmpty && tokens.first.startsWith('-');
-    var flags = tokens.sublist(1);
-    final lastIsSession =
-        !firstEmpty &&
-        !firstStartsDash &&
-        flags.isNotEmpty &&
-        flags.last == '--session';
-    if (lastIsSession) flags = flags.sublist(0, flags.length - 1);
-    final flag0IsProvider =
-        !firstEmpty &&
-        !firstStartsDash &&
-        flags.length == 2 &&
-        flags[0] == '--provider';
-    final code = rust_canonical.cnModelPickCode(
-      tokenCount: tokens.length,
-      firstEmpty: firstEmpty,
-      firstStartsDash: firstStartsDash,
-      lastIsSession: lastIsSession,
-      flagCount: flags.length,
-      flag0IsProvider: flag0IsProvider,
-      providerEmpty: flag0IsProvider && flags[1].isEmpty,
-      providerStartsDash: flag0IsProvider && flags[1].startsWith('-'),
-    );
-    if (code == 0) return null;
-    if (code == 1 && tokens.length == (lastIsSession ? 2 : 1)) {
-      return {'model': tokens.first};
-    }
-    if (code == 2 && tokens.length == (lastIsSession ? 4 : 3)) {
-      return {'model': tokens.first, 'provider': tokens[2]};
-    }
-  } catch (_) {
-    _noteRustCanonicalFailure();
-  }
-  return _canonicalModelPickDart(value);
-}
-
-Map<String, dynamic>? _canonicalModelPickDart(Object? value) {
+  // Flag-only: trim/split/equality and model/provider text stay Dart,
+  // flags guarded in the Dart original's short-circuit order. The
+  // canonical model mutation is always session-scoped policy, so a
+  // trailing `--session` is stripped once before the flag count.
   final tokens = (value?.toString() ?? '').trim().split(RegExp(r'\s+'));
-  if (tokens.isEmpty || tokens.first.isEmpty || tokens.first.startsWith('-')) {
-    return null;
-  }
-  final model = tokens.first;
+  final firstEmpty = tokens.first.isEmpty;
+  final firstStartsDash = !firstEmpty && tokens.first.startsWith('-');
   var flags = tokens.sublist(1);
-  // The canonical model mutation is always session-scoped policy.
-  if (flags.isNotEmpty && flags.last == '--session') {
-    flags = flags.sublist(0, flags.length - 1);
-  }
-  if (flags.isEmpty) return {'model': model};
-  if (flags.length != 2 ||
-      flags[0] != '--provider' ||
-      flags[1].isEmpty ||
-      flags[1].startsWith('-')) {
-    return null;
-  }
-  return {'model': model, 'provider': flags[1]};
+  final lastIsSession =
+      !firstEmpty &&
+      !firstStartsDash &&
+      flags.isNotEmpty &&
+      flags.last == '--session';
+  if (lastIsSession) flags = flags.sublist(0, flags.length - 1);
+  final flag0IsProvider =
+      !firstEmpty &&
+      !firstStartsDash &&
+      flags.length == 2 &&
+      flags[0] == '--provider';
+  final code = rust_canonical.cnModelPickCode(
+    tokenCount: tokens.length,
+    firstEmpty: firstEmpty,
+    firstStartsDash: firstStartsDash,
+    lastIsSession: lastIsSession,
+    flagCount: flags.length,
+    flag0IsProvider: flag0IsProvider,
+    providerEmpty: flag0IsProvider && flags[1].isEmpty,
+    providerStartsDash: flag0IsProvider && flags[1].startsWith('-'),
+  );
+  if (code == 0) return null;
+  if (code == 1) return {'model': tokens.first};
+  if (code == 2) return {'model': tokens.first, 'provider': flags[1]};
+  throw StateError('cnModelPickCode decline/out-of-range: $code');
 }
 
 /// A request as it goes on the wire, with the producer's own call kept for
@@ -503,44 +448,6 @@ class CanonicalWire {
     String sessionId,
     Map<String, dynamic> prompt,
   ) {
-    try {
-      // Flag-only shape code: kind equality and every value stay Dart.
-      final isClarify = kind == 'clarify';
-      final choices = prompt['choices'];
-      final choicesIsList = choices is List;
-      final code = rust_canonical.cnPromptRequestCode(
-        isClarify: isClarify,
-        choicesIsList: choicesIsList,
-        choicesHasAlways:
-            !isClarify && choicesIsList && choices.contains('always'),
-        answersPresent: isClarify && prompt['answers'] != null,
-        questionsIsList: isClarify && prompt['questions'] is List,
-        multiSelectTrue:
-            isClarify &&
-            prompt['questions'] is! List &&
-            prompt['multi_select'] == true,
-        editPresent: !isClarify && prompt['edit'] != null,
-      );
-      final valid = isClarify
-          ? const {1, 3, 5, 7}.contains(code)
-          : const {0, 8, 16, 24}.contains(code);
-      if (valid &&
-          (code & 2 != 0) == (isClarify && prompt['answers'] != null) &&
-          (code & 4 != 0) == (isClarify && prompt['questions'] is List) &&
-          (code & 16 != 0) == (!isClarify && prompt['edit'] != null)) {
-        return _promptRequestParamsDart(kind, sessionId, prompt);
-      }
-    } catch (_) {
-      _noteRustCanonicalFailure();
-    }
-    return _promptRequestParamsDart(kind, sessionId, prompt);
-  }
-
-  static Map<String, dynamic> _promptRequestParamsDart(
-    String kind,
-    String sessionId,
-    Map<String, dynamic> prompt,
-  ) {
     final choices = prompt['choices'] is List
         ? List<dynamic>.from(prompt['choices'] as List)
         : const <dynamic>[];
@@ -574,138 +481,64 @@ class CanonicalWire {
   /// The open prompts of a `session.resume` / `session.create` snapshot as
   /// `open_requests` rows, after recording them.
   List<Map<String, dynamic>> _adoptSnapshotPrompts(Map<String, dynamic> value) {
-    try {
-      // Flag-only index plan: kind/id equality, payload and generations
-      // stay Dart, guarded in the Dart original's short-circuit order.
-      final sessionId = value['session_id'];
-      final hasSession = sessionId is String;
-      final prompts = hasSession ? value['prompts'] : null;
-      final hasPrompts = prompts is List;
-      final rawPrompts = hasPrompts ? prompts : const <dynamic>[];
-      final isMap = <bool>[];
-      final kindCodes = <int>[];
-      final idIsString = <bool>[];
-      final generationIsInt = <bool>[];
-      final generations = <int>[];
-      for (final raw in rawPrompts) {
-        final map = raw is Map;
-        final kind = map ? raw['kind'] : null;
-        final kindCode = kind == 'approval'
-            ? 1
-            : kind == 'clarify'
-            ? 2
-            : 0;
-        final idOk = kindCode != 0 && raw['prompt_id'] is String;
-        final generation = idOk
-            ? (raw as Map)['execution_generation'] ??
-                  value['execution_generation']
-            : null;
-        isMap.add(map);
-        kindCodes.add(kindCode);
-        idIsString.add(idOk);
-        generationIsInt.add(generation is int);
-        generations.add(generation is int ? generation : 0);
-      }
-      final plan = rust_canonical.cnSnapshotPromptsPlan(
-        hasSession: hasSession,
-        hasPrompts: hasPrompts,
-        isMap: isMap,
-        kindCodes: kindCodes,
-        idIsString: idIsString,
-        generationIsInt: generationIsInt,
-      );
-      final indices = _cnIndices(plan, rawPrompts.length);
-      if (indices != null &&
-          indices.every(
-            (i) => generationIsInt[i] && kindCodes[i] != 0 && idIsString[i],
-          )) {
-        if (!hasSession || !hasPrompts) return const [];
-        return [
-          for (final i in indices)
-            () {
-              final prompt = Map<String, dynamic>.from(rawPrompts[i] as Map);
-              final kind = kindCodes[i] == 1 ? 'approval' : 'clarify';
-              final id = prompt['prompt_id'] as String;
-              _prompts[id] = _Prompt(
-                kind,
-                sessionId,
-                generations[i],
-                prompt,
-              );
-              return {
-                'id': id,
-                'method': kind,
-                'params': promptRequestParams(kind, sessionId, prompt),
-              };
-            }(),
-        ];
-      }
-    } catch (_) {
-      _noteRustCanonicalFailure();
-    }
-    return _adoptSnapshotPromptsDart(value);
-  }
-
-  List<Map<String, dynamic>> _adoptSnapshotPromptsDart(
-    Map<String, dynamic> value,
-  ) {
+    // Flag-only index plan: kind/id equality, payload and generations
+    // stay Dart, guarded in the Dart original's short-circuit order.
     final sessionId = value['session_id'];
-    final prompts = value['prompts'];
-    if (!_caBool(
-      () => rust_ca.caSnapshotGate(
-        sessionString: sessionId is String,
-        promptsList: sessionId is String && prompts is List,
-      ),
-      () => sessionId is String && prompts is List,
-    )) {
-      return const [];
+    final hasSession = sessionId is String;
+    final prompts = hasSession ? value['prompts'] : null;
+    final hasPrompts = prompts is List;
+    final rawPrompts = hasPrompts ? prompts : const <dynamic>[];
+    final isMap = <bool>[];
+    final kindCodes = <int>[];
+    final idIsString = <bool>[];
+    final generationIsInt = <bool>[];
+    final generations = <int>[];
+    for (final raw in rawPrompts) {
+      final map = raw is Map;
+      final kind = map ? raw['kind'] : null;
+      final kindCode = kind == 'approval'
+          ? 1
+          : kind == 'clarify'
+          ? 2
+          : 0;
+      final idOk = kindCode != 0 && raw['prompt_id'] is String;
+      final generation = idOk
+          ? (raw as Map)['execution_generation'] ??
+                value['execution_generation']
+          : null;
+      isMap.add(map);
+      kindCodes.add(kindCode);
+      idIsString.add(idOk);
+      generationIsInt.add(generation is int);
+      generations.add(generation is int ? generation : 0);
     }
-    final rows = <Map<String, dynamic>>[];
-    for (final raw in prompts as List) {
-      final prompt = raw is Map ? Map<String, dynamic>.from(raw) : null;
-      final kind = prompt?['kind'];
-      final id = prompt?['prompt_id'];
-      final generation = prompt == null
-          ? null
-          : prompt['execution_generation'] ?? value['execution_generation'];
-      // Flags guarded in the original short-circuit order; the
-      // kind/id text and generation stay Dart.
-      final rawMap = raw is Map;
-      final kindString = rawMap && kind is String;
-      final idString = kindString && id is String;
-      final generationInt = idString && generation is int;
-      final kindKnown =
-          generationInt && (kind == 'approval' || kind == 'clarify');
-      if (!_caBool(
-        () => rust_ca.caSnapshotRowKeep(
-          rawMap: rawMap,
-          kindString: kindString,
-          idString: idString,
-          generationInt: generationInt,
-          kindKnown: kindKnown,
-        ),
-        () =>
-            raw is Map &&
-            kind is String &&
-            id is String &&
-            generation is int &&
-            (kind == 'approval' || kind == 'clarify'),
-      )) {
-        continue;
-      }
-      _prompts[id as String] = _Prompt(
-        kind as String,
-        sessionId as String,
-        generation as int,
-        prompt!,
-      );
-      rows.add({
-        'id': id,
-        'method': kind,
-        'params': promptRequestParams(kind, sessionId, prompt),
-      });
+    final plan = rust_canonical.cnSnapshotPromptsPlan(
+      hasSession: hasSession,
+      hasPrompts: hasPrompts,
+      isMap: isMap,
+      kindCodes: kindCodes,
+      idIsString: idIsString,
+      generationIsInt: generationIsInt,
+    );
+    final indices = _cnIndices(plan, rawPrompts.length);
+    if (indices == null) {
+      throw StateError('cnSnapshotPromptsPlan decline/malformed: $plan');
     }
-    return rows;
+    if (!hasSession || !hasPrompts) return const [];
+    return [
+      for (final i in indices)
+        () {
+          final prompt = Map<String, dynamic>.from(rawPrompts[i] as Map);
+          final kind = kindCodes[i] == 1 ? 'approval' : 'clarify';
+          final id = prompt['prompt_id'] as String;
+          _prompts[id] = _Prompt(kind, sessionId, generations[i], prompt);
+          return {
+            'id': id,
+            'method': kind,
+            'params': promptRequestParams(kind, sessionId, prompt),
+          };
+        }(),
+    ];
   }
 
   /// A live `approval.request` / `clarify.request` event: the server-request
@@ -717,68 +550,29 @@ class CanonicalWire {
     Map<String, dynamic> payload,
     Object? envelopeGeneration,
   ) {
-    try {
-      // Flag-only: type equality and id/generation/payload stay Dart,
-      // guarded in the Dart original's short-circuit order.
-      final kindCode = type == 'approval.request'
-          ? 1
-          : type == 'clarify.request'
-          ? 2
-          : 0;
-      final hasSession = kindCode != 0 && sessionId != null;
-      final idIsString = hasSession && payload['prompt_id'] is String;
-      final generation = envelopeGeneration ?? payload['execution_generation'];
-      final code = rust_canonical.cnPromptEventCode(
-        kindCode: kindCode,
-        hasSession: hasSession,
-        idIsString: idIsString,
-        generationIsInt: idIsString && generation is int,
-      );
-      if (code == 0) return null;
-      if ((code == 1 || code == 2) &&
-          code == kindCode &&
-          sessionId != null &&
-          payload['prompt_id'] is String &&
-          generation is int) {
-        final id = payload['prompt_id'] as String;
-        final kind = code == 1 ? 'approval' : 'clarify';
-        _prompts[id] = _Prompt(kind, sessionId, generation, payload);
-        return (
-          id: id,
-          method: kind,
-          params: promptRequestParams(kind, sessionId, payload),
-        );
-      }
-    } catch (_) {
-      _noteRustCanonicalFailure();
-    }
-    final id = payload['prompt_id'];
+    // Flag-only: type equality and id/generation/payload stay Dart,
+    // guarded in the Dart original's short-circuit order.
+    final kindCode = type == 'approval.request'
+        ? 1
+        : type == 'clarify.request'
+        ? 2
+        : 0;
+    final hasSession = kindCode != 0 && sessionId != null;
+    final idIsString = hasSession && payload['prompt_id'] is String;
     final generation = envelopeGeneration ?? payload['execution_generation'];
-    final typeKnown = type == 'approval.request' || type == 'clarify.request';
-    final sessionPresent = typeKnown && sessionId != null;
-    final idString = sessionPresent && id is String;
-    if (!_caBool(
-      () => rust_ca.caPromptEventKeep(
-        typeKnown: typeKnown,
-        sessionPresent: sessionPresent,
-        idString: idString,
-        generationInt: idString && generation is int,
-      ),
-      () =>
-          (type == 'approval.request' || type == 'clarify.request') &&
-          sessionId != null &&
-          id is String &&
-          generation is int,
-    )) {
-      return null;
-    }
-    final kind = type.substring(0, type.length - '.request'.length);
-    _prompts[id as String] = _Prompt(
-      kind,
-      sessionId!,
-      generation as int,
-      payload,
+    final code = rust_canonical.cnPromptEventCode(
+      kindCode: kindCode,
+      hasSession: hasSession,
+      idIsString: idIsString,
+      generationIsInt: idIsString && generation is int,
     );
+    if (code == 0) return null;
+    if (code != 1 && code != 2) {
+      throw StateError('cnPromptEventCode decline/out-of-range: $code');
+    }
+    final id = payload['prompt_id'] as String;
+    final kind = code == 1 ? 'approval' : 'clarify';
+    _prompts[id] = _Prompt(kind, sessionId!, generation as int, payload);
     return (
       id: id,
       method: kind,
@@ -810,133 +604,52 @@ class CanonicalWire {
   /// `session.info` states it, `session.updated` is another viewer's
   /// committed edit (never moves it backwards).
   void noteEvent(String type, String? sessionId, Map<String, dynamic> payload) {
-    if (sessionId != null) {
-      try {
-        // Flag-only: equality and the confirmation token/payload stay
-        // Dart, guarded in the Dart original's short-circuit order; only
-        // flags and revision counts cross.
-        final owner = _owner(sessionId, null);
-        final revisionValue = payload['revision'];
-        final revisionIsInt = revisionValue is int;
-        final eventCode = !revisionIsInt
-            ? 0
-            : type == 'session.info'
-            ? 1
-            : type == 'session.updated'
-            ? 2
-            : 0;
-        final sameSession =
-            eventCode == 2 && (payload['session_id'] ?? sessionId) == sessionId;
-        final current = eventCode == 2 && sameSession
-            ? _revisions[owner]
-            : null;
-        final confirmOpModel =
-            eventCode == 2 && payload['operation'] == 'model';
-        final confirmStatus =
-            confirmOpModel && payload['status'] == 'confirmation_required';
-        final confirmIsString =
-            confirmStatus && payload['confirm'] is String;
-        final confirmPayloadIsMap =
-            confirmIsString && payload['payload'] is Map;
-        final code = rust_canonical.cnNoteEventCode(
-          hasSession: true,
-          revisionIsInt: revisionIsInt,
-          eventCode: eventCode,
-          sameSession: sameSession,
-          hasCurrent: current != null,
-          currentRevision: current ?? 0,
-          revision: revisionIsInt ? revisionValue : 0,
-          confirmOpModel: confirmOpModel,
-          confirmStatus: confirmStatus,
-          confirmIsString: confirmIsString,
-          confirmPayloadIsMap: confirmPayloadIsMap,
-        );
-        if (const {0, 1, 3, 4, 7}.contains(code) &&
-            (code & 1 == 0 || revisionIsInt) &&
-            (code & 4 == 0 || confirmPayloadIsMap)) {
-          if (code & 1 != 0) {
-            final revision = revisionValue as int;
-            _revisions[owner] = revision;
-            if (code & 2 != 0) _retireSuperseded(owner, revision);
-          }
-          if (code & 4 != 0) {
-            _modelConfirmations[_confirmationKey(
-              owner,
-              Map<String, dynamic>.from(payload['payload'] as Map),
-            )] = (token: payload['confirm'] as String, sent: false);
-          }
-          return;
-        }
-      } catch (_) {
-        _noteRustCanonicalFailure();
-      }
-    }
-    final revision = payload['revision'];
-    final owner = sessionId == null ? null : _owner(sessionId, null);
-    // Route 0 drop, 1 session.info, 2 newer session.updated,
-    // 3 keep; flags guarded in the original short-circuit
-    // order, revision counts only cross.
-    final routeSession = sessionId != null;
-    final routeRevisionInt = routeSession && revision is int;
-    final routeUpdated = routeRevisionInt && type == 'session.updated';
-    final routeSame =
-        routeUpdated && (payload['session_id'] ?? sessionId) == sessionId;
-    final routeCurrent = routeSame ? _revisions[owner] : null;
-    final route = _caCode(
-      () => rust_ca.caNoteEventRoute(
-        sessionPresent: routeSession,
-        revisionInt: routeRevisionInt,
-        eventCode: !routeRevisionInt
-            ? 0
-            : type == 'session.info'
-            ? 1
-            : routeUpdated
-            ? 2
-            : 0,
-        sameSession: routeSame,
-        hasCurrent: routeSame && routeCurrent != null,
-        current: routeCurrent ?? 0,
-        revision: revision is int ? revision : 0,
-      ),
-      () => sessionId == null || revision is! int
-          ? 0
-          : type == 'session.info'
-          ? 1
-          : type == 'session.updated' &&
-                (payload['session_id'] ?? sessionId) == sessionId &&
-                revision > (_revisions[_owner(sessionId, null)] ?? -1)
-          ? 2
-          : 3,
-    );
-    if (route == 0) return;
-    if (route == 1) {
-      _revisions[owner!] = revision as int;
-    } else if (route == 2) {
-      _revisions[owner!] = revision as int;
-      _retireSuperseded(owner, revision);
-    }
-    final confirmUpdated = type == 'session.updated';
-    final confirmOpModel = confirmUpdated && payload['operation'] == 'model';
+    if (sessionId == null) return;
+    // Flag-only: equality and the confirmation token/payload stay Dart,
+    // guarded in the Dart original's short-circuit order; only flags
+    // and revision counts cross.
+    final owner = _owner(sessionId, null);
+    final revisionValue = payload['revision'];
+    final revisionIsInt = revisionValue is int;
+    final eventCode = !revisionIsInt
+        ? 0
+        : type == 'session.info'
+        ? 1
+        : type == 'session.updated'
+        ? 2
+        : 0;
+    final sameSession =
+        eventCode == 2 && (payload['session_id'] ?? sessionId) == sessionId;
+    final current = eventCode == 2 && sameSession ? _revisions[owner] : null;
+    final confirmOpModel = eventCode == 2 && payload['operation'] == 'model';
     final confirmStatus =
         confirmOpModel && payload['status'] == 'confirmation_required';
-    final confirmString = confirmStatus && payload['confirm'] is String;
-    if (_caBool(
-      () => rust_ca.caNoteConfirmation(
-        isUpdated: confirmUpdated,
-        opModel: confirmOpModel,
-        statusConfirmation: confirmStatus,
-        confirmString: confirmString,
-        payloadMap: confirmString && payload['payload'] is Map,
-      ),
-      () =>
-          type == 'session.updated' &&
-          payload['operation'] == 'model' &&
-          payload['status'] == 'confirmation_required' &&
-          payload['confirm'] is String &&
-          payload['payload'] is Map,
-    )) {
+    final confirmIsString = confirmStatus && payload['confirm'] is String;
+    final confirmPayloadIsMap = confirmIsString && payload['payload'] is Map;
+    final code = rust_canonical.cnNoteEventCode(
+      hasSession: true,
+      revisionIsInt: revisionIsInt,
+      eventCode: eventCode,
+      sameSession: sameSession,
+      hasCurrent: current != null,
+      currentRevision: current ?? 0,
+      revision: revisionIsInt ? revisionValue : 0,
+      confirmOpModel: confirmOpModel,
+      confirmStatus: confirmStatus,
+      confirmIsString: confirmIsString,
+      confirmPayloadIsMap: confirmPayloadIsMap,
+    );
+    if (!const {0, 1, 3, 4, 7}.contains(code)) {
+      throw StateError('cnNoteEventCode decline/out-of-range: $code');
+    }
+    if (code & 1 != 0) {
+      final revision = revisionValue as int;
+      _revisions[owner] = revision;
+      if (code & 2 != 0) _retireSuperseded(owner, revision);
+    }
+    if (code & 4 != 0) {
       _modelConfirmations[_confirmationKey(
-        owner!,
+        owner,
         Map<String, dynamic>.from(payload['payload'] as Map),
       )] = (
         token: payload['confirm'] as String,
@@ -973,94 +686,34 @@ class CanonicalWire {
     final key = jsonEncode([owner, operation, _sorted(payload)]);
     final revision = _revisions[owner];
     final generation = withGeneration ? generationFor(sessionId) : null;
-    // Rust decides prune/retained/fence; Dart applies it to its maps and
-    // keeps the original below as fallback.
-    String? action;
-    try {
-      // Flag-only index plan: key/owner equality stays Dart, guarded;
-      // the whole plan is validated before the first prune.
-      final keys = _mutations.keys.toList();
-      final isKey = [for (final other in keys) other == key];
-      final sameOwner = [
-        for (var i = 0; i < keys.length; i++)
-          !isKey[i] && (jsonDecode(keys[i]) as List).first == owner,
-      ];
-      final plan = rust_canonical.cnMutationPlan(
-        isKey: isKey,
-        sameOwner: sameOwner,
-        hasRevision: revision != null,
-        withGeneration: withGeneration,
-        hasGeneration: withGeneration && generation != null,
-      );
-      final prune = plan.isEmpty
-          ? null
-          : _cnIndices(plan, keys.length, header: 1);
-      final code = plan.isEmpty ? -1 : plan.first;
-      final retained = isKey.contains(true);
-      final consistent =
-          (code == 0) == retained &&
-          (code != 1 || (!retained && revision == null)) &&
-          (code != 2 ||
-              (!retained &&
-                  revision != null &&
-                  withGeneration &&
-                  generation == null)) &&
-          (code != 3 ||
-              (!retained &&
-                  revision != null &&
-                  !(withGeneration && generation == null)));
-      if (prune != null &&
-          code >= 0 &&
-          code <= 3 &&
-          consistent &&
-          prune.every((i) => sameOwner[i] && !isKey[i])) {
-        for (final i in prune) {
-          _mutations.remove(keys[i]);
-        }
-        action = const ['retained', 'revision', 'generation', 'create'][code];
-      }
-    } catch (_) {
-      _noteRustCanonicalFailure();
+    // Rust decides prune/retained/fence; Dart applies it to its maps.
+    // Flag-only index plan: key/owner equality stays Dart, guarded;
+    // the whole plan is validated before the first prune.
+    final keys = _mutations.keys.toList();
+    final isKey = [for (final other in keys) other == key];
+    final sameOwner = [
+      for (var i = 0; i < keys.length; i++)
+        !isKey[i] && (jsonDecode(keys[i]) as List).first == owner,
+    ];
+    final plan = rust_canonical.cnMutationPlan(
+      isKey: isKey,
+      sameOwner: sameOwner,
+      hasRevision: revision != null,
+      withGeneration: withGeneration,
+      hasGeneration: withGeneration && generation != null,
+    );
+    final prune = plan.isEmpty
+        ? null
+        : _cnIndices(plan, keys.length, header: 1);
+    final code = plan.isEmpty ? -1 : plan.first;
+    if (prune == null || code < 0 || code > 3) {
+      throw StateError('cnMutationPlan decline/malformed: $plan');
     }
-    if (action == null) {
-      // Only a session's very next control may retry an ambiguous one.
-      _mutations.removeWhere(
-        (other, _) => _caBool(
-          () => rust_ca.caMutationPrune(
-            sameKey: other == key,
-            sameOwner:
-                other != key && (jsonDecode(other) as List).first == owner,
-          ),
-          () => other != key && (jsonDecode(other) as List).first == owner,
-        ),
-      );
-      final retained = _mutations.containsKey(key);
-      final actionCode = _caCode(
-        () => rust_ca.caMutationActionCode(
-          retained: retained,
-          hasRevision: !retained && revision != null,
-          withGeneration: !retained && revision != null && withGeneration,
-          hasGeneration:
-              !retained &&
-              revision != null &&
-              withGeneration &&
-              generation != null,
-        ),
-        () => retained
-            ? 0
-            : revision == null
-            ? 1
-            : withGeneration && generation == null
-            ? 2
-            : 3,
-      );
-      action = const [
-        'retained',
-        'revision',
-        'generation',
-        'create',
-      ][actionCode];
+    // Only a session's very next control may retry an ambiguous one.
+    for (final i in prune) {
+      _mutations.remove(keys[i]);
     }
+    final action = const ['retained', 'revision', 'generation', 'create'][code];
     if (action == 'retained') return _mutations[key]!;
     if (action == 'revision') {
       throw CanonicalFencesNeeded(
@@ -1145,184 +798,144 @@ class CanonicalWire {
   CanonicalRequest prepare(String method, Map<String, dynamic> params) {
     CanonicalRequest same([Map<String, dynamic>? wire]) =>
         CanonicalRequest._(method, params, method, wire ?? params);
-    try {
-      // Flag/code-only dispatch: method name, payload and session stay
-      // Dart, guarded; Dart builds payloads from its own params.
-      final methodCode = switch (method) {
-        'config.set' => 1,
-        'session.title' => 2,
-        'session.archive' => 3,
-        'session.compress' => 4,
-        'session.branch' ||
-        'session.branch_stored' ||
-        'session.branch_whole' => 5,
-        'session.cwd.set' => 6,
-        'session.workspace.move' => 7,
-        'session.activate' => 8,
-        'session.resume' => 9,
-        'session.create' => 10,
-        'session.interrupt' || 'session.redirect' || 'session.steer' => 11,
-        'approval.respond' => 12,
-        'clarify.respond' => 13,
-        'clarify.lock' => 14,
-        'prompt.submit' => 15,
-        'bot_relay.deliver' => 16,
-        _ => 0,
-      };
-      final isUnserved =
-          methodCode == 0 && canonicalUnservedMethods.contains(method);
-      final startsConnect =
-          methodCode == 0 && !isUnserved && method.startsWith('connect');
-      final isOwnerVerb =
-          startsConnect && canonicalOwnerConnectionVerbs.contains(method);
-      final owner = params['owner'];
-      final submissionId = params['submission_id'] ?? params['input_id'];
-      final action = rust_canonical.cnPrepareCode(
-        methodCode: methodCode,
-        branchThroughNonnull:
-            methodCode == 5 && params['through_message_id'] != null,
-        branchCountNonnull: methodCode == 5 && params['count'] != null,
-        resumeHasLazy: methodCode == 9 && params.containsKey('lazy'),
-        resumeHasInline: methodCode == 9 && params.containsKey('inline_images'),
-        generationIsInt:
-            methodCode == 11 && params['execution_generation'] is int,
-        submissionIdOk:
-            methodCode == 15 &&
-            submissionId is String &&
-            submissionId.isNotEmpty,
-        startsConnect: startsConnect,
-        isOwnerVerb: isOwnerVerb,
-        isUnserved: isUnserved,
-        ownerIsSession:
-            startsConnect &&
-            !isOwnerVerb &&
-            owner is Map &&
-            owner['type'] == 'session',
-      );
-      final expectedAction = switch (methodCode) {
-        1 => 13,
-        2 => 1,
-        3 => 2,
-        4 => 3,
-        5 =>
-          params['through_message_id'] == null && params['count'] != null
-              ? 11
-              : 4,
-        6 => 5,
-        7 => 6,
-        8 => 7,
-        9 =>
-          params.containsKey('lazy') || params.containsKey('inline_images')
-              ? 8
-              : 0,
-        10 => 14,
-        11 => params['execution_generation'] is int ? 0 : 9,
-        12 || 13 => 15,
-        14 => 16,
-        15 => submissionId is String && submissionId.isNotEmpty ? 0 : 10,
-        16 => 17,
-        _ =>
-          isUnserved ||
-                  (startsConnect &&
-                      !isOwnerVerb &&
-                      owner is Map &&
-                      owner['type'] == 'session')
-              ? 12
-              : 0,
-      };
-      if (action == expectedAction) {
-        switch (action) {
-          case 0:
-            return same();
-          case 1:
-            return _mutate(method, params, 'rename', {
-              'title': params['title'],
-            }, withGeneration: false);
-          case 2:
-            return _mutate(method, params, 'archive', {
-              'archived': params['archived'],
-            }, withGeneration: false);
-          case 3:
-            final focus = params['focus_topic'];
-            return _mutate(method, params, 'compress', {
-              if (focus is String && focus.isNotEmpty) 'focus': focus,
-            }, withGeneration: true);
-          case 4:
-            final through = params['through_message_id'];
-            final title = params['title'] ?? params['name'];
-            return _mutate(
-              method,
-              params,
-              'branch',
-              {
-                if (title is String && title.isNotEmpty) 'title': title,
-                if (through is int && through > 0)
-                  'through_message_id': through,
-              },
-              withGeneration: true,
-              session: params['parent_session_id'] ?? params['session_id'],
-            );
-          case 5:
-            return _mutate(method, params, 'workspace', {
-              'cwd': params['cwd'],
-            }, withGeneration: true);
-          case 6:
-            return _mutate(
-              method,
-              params,
-              'workspace',
-              {'cwd': params['cwd']},
-              withGeneration: true,
-              session: params['session_key'] ?? params['session_id'],
-            );
-          case 7:
-            return CanonicalRequest._(method, params, 'session.resume', {
-              'session_id': params['session_id'],
-              if (params['profile'] != null) 'profile': params['profile'],
-            });
-          case 8:
-            return same({
-              for (final entry in params.entries)
-                if (entry.key != 'lazy' && entry.key != 'inline_images')
-                  entry.key: entry.value,
-              if (params.containsKey('lazy')) 'omit_messages': false,
-            });
-          case 9:
-            final sessionId = params['session_id'];
-            final generation = sessionId is String
-                ? generationFor(sessionId)
-                : null;
-            if (generation == null) {
-              throw CanonicalWireRefusal(
-                CanonicalRefusalKind.generationUnavailable,
-                method,
-              );
-            }
-            return same({...params, 'execution_generation': generation});
-          case 10:
-            return same({...params, 'submission_id': _newId()});
-          case 11:
-            throw CanonicalWireRefusal(
-              CanonicalRefusalKind.messageNotSaved,
-              method,
-            );
-          case 12:
-            throw CanonicalWireRefusal(
-              CanonicalRefusalKind.method,
-              method,
-              subject: method,
-            );
-          default:
-            // 13-17: Dart branch bodies below.
-            break;
+    // Flag/code-only dispatch: method name, payload and session stay
+    // Dart, guarded; Dart builds payloads from its own params. Actions
+    // 13-17 fall through to the Dart bodies below.
+    final methodCode = switch (method) {
+      'config.set' => 1,
+      'session.title' => 2,
+      'session.archive' => 3,
+      'session.compress' => 4,
+      'session.branch' ||
+      'session.branch_stored' ||
+      'session.branch_whole' => 5,
+      'session.cwd.set' => 6,
+      'session.workspace.move' => 7,
+      'session.activate' => 8,
+      'session.resume' => 9,
+      'session.create' => 10,
+      'session.interrupt' || 'session.redirect' || 'session.steer' => 11,
+      'approval.respond' => 12,
+      'clarify.respond' => 13,
+      'clarify.lock' => 14,
+      'prompt.submit' => 15,
+      'bot_relay.deliver' => 16,
+      _ => 0,
+    };
+    final isUnserved =
+        methodCode == 0 && canonicalUnservedMethods.contains(method);
+    final startsConnect =
+        methodCode == 0 && !isUnserved && method.startsWith('connect');
+    final isOwnerVerb =
+        startsConnect && canonicalOwnerConnectionVerbs.contains(method);
+    final owner = params['owner'];
+    final submissionId = params['submission_id'] ?? params['input_id'];
+    final action = rust_canonical.cnPrepareCode(
+      methodCode: methodCode,
+      branchThroughNonnull:
+          methodCode == 5 && params['through_message_id'] != null,
+      branchCountNonnull: methodCode == 5 && params['count'] != null,
+      resumeHasLazy: methodCode == 9 && params.containsKey('lazy'),
+      resumeHasInline: methodCode == 9 && params.containsKey('inline_images'),
+      generationIsInt:
+          methodCode == 11 && params['execution_generation'] is int,
+      submissionIdOk:
+          methodCode == 15 && submissionId is String && submissionId.isNotEmpty,
+      startsConnect: startsConnect,
+      isOwnerVerb: isOwnerVerb,
+      isUnserved: isUnserved,
+      ownerIsSession:
+          startsConnect &&
+          !isOwnerVerb &&
+          owner is Map &&
+          owner['type'] == 'session',
+    );
+    if (action < 0 || action > 17) {
+      throw StateError('cnPrepareCode decline/out-of-range: $action');
+    }
+    switch (action) {
+      case 0:
+        return same();
+      case 1:
+        return _mutate(method, params, 'rename', {
+          'title': params['title'],
+        }, withGeneration: false);
+      case 2:
+        return _mutate(method, params, 'archive', {
+          'archived': params['archived'],
+        }, withGeneration: false);
+      case 3:
+        final focus = params['focus_topic'];
+        return _mutate(method, params, 'compress', {
+          if (focus is String && focus.isNotEmpty) 'focus': focus,
+        }, withGeneration: true);
+      case 4:
+        final through = params['through_message_id'];
+        final title = params['title'] ?? params['name'];
+        return _mutate(
+          method,
+          params,
+          'branch',
+          {
+            if (title is String && title.isNotEmpty) 'title': title,
+            if (through is int && through > 0) 'through_message_id': through,
+          },
+          withGeneration: true,
+          session: params['parent_session_id'] ?? params['session_id'],
+        );
+      case 5:
+        return _mutate(method, params, 'workspace', {
+          'cwd': params['cwd'],
+        }, withGeneration: true);
+      case 6:
+        return _mutate(
+          method,
+          params,
+          'workspace',
+          {'cwd': params['cwd']},
+          withGeneration: true,
+          session: params['session_key'] ?? params['session_id'],
+        );
+      case 7:
+        return CanonicalRequest._(method, params, 'session.resume', {
+          'session_id': params['session_id'],
+          if (params['profile'] != null) 'profile': params['profile'],
+        });
+      case 8:
+        return same({
+          for (final entry in params.entries)
+            if (entry.key != 'lazy' && entry.key != 'inline_images')
+              entry.key: entry.value,
+          if (params.containsKey('lazy')) 'omit_messages': false,
+        });
+      case 9:
+        final sessionId = params['session_id'];
+        final generation = sessionId is String
+            ? generationFor(sessionId)
+            : null;
+        if (generation == null) {
+          throw CanonicalWireRefusal(
+            CanonicalRefusalKind.generationUnavailable,
+            method,
+          );
         }
-      }
-    } on CanonicalWireRefusal {
-      rethrow;
-    } on CanonicalFencesNeeded {
-      rethrow;
-    } catch (_) {
-      _noteRustCanonicalFailure();
+        return same({...params, 'execution_generation': generation});
+      case 10:
+        return same({...params, 'submission_id': _newId()});
+      case 11:
+        throw CanonicalWireRefusal(
+          CanonicalRefusalKind.messageNotSaved,
+          method,
+        );
+      case 12:
+        throw CanonicalWireRefusal(
+          CanonicalRefusalKind.method,
+          method,
+          subject: method,
+        );
+      default:
+        // 13-17: Dart branch bodies below.
+        break;
     }
     switch (method) {
       case 'config.set':
@@ -1475,7 +1088,6 @@ class CanonicalWire {
       case 'bot_relay.deliver':
         return same(_botDelivery(params));
     }
-    final owner = params['owner'];
     if (canonicalUnservedMethods.contains(method) ||
         method.startsWith('connect') &&
             owner is Map &&
@@ -1491,166 +1103,110 @@ class CanonicalWire {
   }
 
   Map<String, dynamic> _create(String method, Map<String, dynamic> input) {
-    try {
-      // Flag/code/index plan: key names and values stay Dart; Dart runs
-      // the original mutations in original order after validation.
-      final keys = input.keys.toList();
-      int keyCode(String key) => switch (key) {
-        'reasoning_effort' => 1,
-        'fast' => 2,
-        'room_plumbing' => 3,
-        'service_tier' => 4,
-        'cwd_explicit' => 5,
-        'source' => 6,
-        'reasoning' => 7,
-        'follow_profile_config' => 8,
-        _ => _createKeys.contains(key) ? 9 : 0,
-      };
-      final effort = input['reasoning_effort'];
-      final picked = input['service_tier'];
-      final pickedNonempty = picked is String && picked.isNotEmpty;
-      final fast = input['fast'];
-      final plan = rust_canonical.cnCreatePlan(
-        keyCodes: [for (final key in keys) keyCode(key)],
-        roomPlumbingTrue: input['room_plumbing'] == true,
-        effortNonempty: effort is String && effort.isNotEmpty,
-        pickedTierNonempty: pickedNonempty,
-        fastCode: pickedNonempty
-            ? 0
-            : fast == true
-            ? 1
-            : fast == false
-            ? -1
-            : 0,
-        cwdExplicitIsBool: input['cwd_explicit'] is bool,
-        sourceCanonical: _canonicalSources.contains(input['source']),
+    // Flag/code/index plan: key names and values stay Dart; Dart runs
+    // the original mutations in original order after validation. The
+    // legacy keys (reasoning_effort/fast/room_plumbing) code 1-3 and
+    // are never unsupported; only code 0 is.
+    final keys = input.keys.toList();
+    int keyCode(String key) => switch (key) {
+      'reasoning_effort' => 1,
+      'fast' => 2,
+      'room_plumbing' => 3,
+      'service_tier' => 4,
+      'cwd_explicit' => 5,
+      'source' => 6,
+      'reasoning' => 7,
+      'follow_profile_config' => 8,
+      _ => _createKeys.contains(key) ? 9 : 0,
+    };
+    final codes = [for (final key in keys) keyCode(key)];
+    final effort = input['reasoning_effort'];
+    final effortNonempty = effort is String && effort.isNotEmpty;
+    final picked = input['service_tier'];
+    final pickedNonempty = picked is String && picked.isNotEmpty;
+    final fast = input['fast'];
+    final fastCode = pickedNonempty
+        ? 0
+        : fast == true
+        ? 1
+        : fast == false
+        ? -1
+        : 0;
+    final roomPlumbingTrue = input['room_plumbing'] == true;
+    final cwdExplicitIsBool = input['cwd_explicit'] is bool;
+    final sourceCanonical = _canonicalSources.contains(input['source']);
+    final plan = rust_canonical.cnCreatePlan(
+      keyCodes: codes,
+      roomPlumbingTrue: roomPlumbingTrue,
+      effortNonempty: effortNonempty,
+      pickedTierNonempty: pickedNonempty,
+      fastCode: fastCode,
+      cwdExplicitIsBool: cwdExplicitIsBool,
+      sourceCanonical: sourceCanonical,
+    );
+    if (plan.length == 1 && plan.single == -1) {
+      RustFallbackCounter.record(
+        RustFallbackModule.canonicalWire,
+        RustFallbackReason.declineNeg,
       );
-      final unsupportedIdx = plan.length < 2
-          ? null
-          : _cnIndices(plan, keys.length, header: 2);
-      if (unsupportedIdx != null &&
-          (plan[0] == 0 || plan[0] == 1) &&
-          (plan[0] == 1) == unsupportedIdx.isNotEmpty &&
-          unsupportedIdx.every((i) => !_createKeys.contains(keys[i])) &&
-          keys.where((k) => !_createKeys.contains(k)).length ==
-              unsupportedIdx.length) {
-        final params = {...input};
-        final effortValue = params.remove('reasoning_effort');
-        final fastValue = params.remove('fast');
-        final pickedValue = params['service_tier'];
-        final roomPlumbing = params.remove('room_plumbing');
-        final mask = plan[1];
-        if (mask & 1 != 0 && roomPlumbing == true) {
-          params['follow_profile_config'] = true;
-        }
-        if (mask & 2 != 0 && effortValue is String && effortValue.isNotEmpty) {
-          params['reasoning'] = effortValue;
-        }
-        if (!(pickedValue is String && pickedValue.isNotEmpty)) {
-          params.remove('service_tier');
-          if (mask & 4 != 0 && fastValue == true) {
-            params['service_tier'] = 'priority';
-          }
-          if (mask & 8 != 0 && fastValue == false) {
-            params['service_tier'] = 'normal';
-          }
-        }
-        if (mask & 32 != 0) params.remove('cwd_explicit');
-        if (plan[0] == 1) {
-          throw CanonicalWireRefusal(
-            CanonicalRefusalKind.sessionOptions,
-            method,
-            subject: [for (final i in unsupportedIdx) keys[i]].join(', '),
-          );
-        }
-        if (mask & 16 != 0) params['source'] = 'gui';
-        return params;
-      }
-    } on CanonicalWireRefusal {
-      rethrow;
-    } catch (_) {
-      _noteRustCanonicalFailure();
+      throw StateError('cnCreatePlan decline');
     }
-    return _createDart(method, input);
-  }
-
-  Map<String, dynamic> _createDart(String method, Map<String, dynamic> input) {
+    final unsupportedIdx = plan.length < 2
+        ? null
+        : _cnIndices(plan, keys.length, header: 2);
+    final outcome = plan.isEmpty ? -1 : plan[0];
+    final mask = plan.length < 2 ? -1 : plan[1];
+    // Mask bits 0-5 must agree with the guarded Dart flags they encode.
+    final expectedMask =
+        (roomPlumbingTrue ? 1 : 0) |
+        (effortNonempty ? 2 : 0) |
+        (fastCode == 1 ? 4 : 0) |
+        (fastCode == -1 ? 8 : 0) |
+        (outcome == 0 && !sourceCanonical ? 16 : 0) |
+        (!cwdExplicitIsBool ? 32 : 0);
+    if (unsupportedIdx == null ||
+        (outcome != 0 && outcome != 1) ||
+        (outcome == 1) == unsupportedIdx.isEmpty ||
+        mask != expectedMask ||
+        unsupportedIdx.length != codes.where((code) => code == 0).length ||
+        !unsupportedIdx.every((i) => codes[i] == 0)) {
+      RustFallbackCounter.record(
+        RustFallbackModule.canonicalWire,
+        RustFallbackReason.outOfRange,
+      );
+      throw StateError('cnCreatePlan out-of-range/malformed: $plan');
+    }
     final params = {...input};
-    final effort = params.remove('reasoning_effort');
-    final fast = params.remove('fast');
-    final picked = params['service_tier'];
+    final effortValue = params.remove('reasoning_effort');
+    final fastValue = params.remove('fast');
+    final pickedValue = params['service_tier'];
     final roomPlumbing = params.remove('room_plumbing');
-    // Mutation and throw order is the original's; only flags
-    // and the unsupported count cross to Rust.
-    if (_caBool(
-      () =>
-          rust_ca.caCreateRoomPlumbing(roomPlumbingTrue: roomPlumbing == true),
-      () => roomPlumbing == true,
-    )) {
+    if (mask & 1 != 0 && roomPlumbing == true) {
       params['follow_profile_config'] = true;
     }
-    if (_caBool(
-      () => rust_ca.caCreateReasoning(
-        effortString: effort is String,
-        effortEmpty: effort is String && effort.isEmpty,
-      ),
-      () => effort is String && effort.isNotEmpty,
-    )) {
-      params['reasoning'] = effort;
+    if (mask & 2 != 0 && effortValue is String && effortValue.isNotEmpty) {
+      params['reasoning'] = effortValue;
     }
-    final pickedKept = picked is String && picked.isNotEmpty;
-    final tierCode = _caCode(
-      () => rust_ca.caCreateTierCode(
-        pickedString: picked is String,
-        pickedEmpty: picked is String && picked.isEmpty,
-        fastTrue: !pickedKept && fast == true,
-        fastFalse: !pickedKept && fast != true && fast == false,
-      ),
-      () => picked is String && picked.isNotEmpty
-          ? 0
-          : fast == true
-          ? 1
-          : fast == false
-          ? 2
-          : 3,
-    );
-    if (tierCode != 0) {
+    if (!(pickedValue is String && pickedValue.isNotEmpty)) {
       params.remove('service_tier');
-      if (tierCode == 1) params['service_tier'] = 'priority';
-      if (tierCode == 2) params['service_tier'] = 'normal';
+      if (mask & 4 != 0 && fastValue == true) {
+        params['service_tier'] = 'priority';
+      }
+      if (mask & 8 != 0 && fastValue == false) {
+        params['service_tier'] = 'normal';
+      }
     }
-    if (_caBool(
-      () => rust_ca.caCreateCwdExplicitDrop(
-        isBool: params['cwd_explicit'] is bool,
-      ),
-      () => params['cwd_explicit'] is! bool,
-    )) {
-      params.remove('cwd_explicit');
-    }
-    final unsupported = [
-      for (final key in params.keys)
-        if (!_createKeys.contains(key)) key,
-    ];
-    if (_caBool(
-      () => rust_ca.caCreateUnsupported(count: unsupported.length),
-      () => unsupported.isNotEmpty,
-    )) {
+    if (mask & 32 != 0) params.remove('cwd_explicit');
+    if (outcome == 1) {
       throw CanonicalWireRefusal(
         CanonicalRefusalKind.sessionOptions,
         method,
-        subject: unsupported.join(', '),
+        subject: [for (final i in unsupportedIdx) keys[i]].join(', '),
       );
     }
     // 'desktop' is the legacy surface hint; the canonical graphical-chat
     // surface is 'gui'.
-    if (_caBool(
-      () => rust_ca.caCreateSourceGui(
-        knownSource: _canonicalSources.contains(params['source']),
-      ),
-      () => !_canonicalSources.contains(params['source']),
-    )) {
-      params['source'] = 'gui';
-    }
+    if (mask & 16 != 0) params['source'] = 'gui';
     return params;
   }
 
@@ -1661,83 +1217,51 @@ class CanonicalWire {
     final approval = method == 'approval.respond';
     final named = params['prompt_id'] ?? params['request_id'];
     final requested = params['session_id'];
-    _Prompt? prompt;
-    String? id;
-    try {
-      // Flag-only selection plan: id/session/kind equality and
-      // generations stay Dart, guarded; [0] is the stale refusal.
-      final entries = _prompts.entries.toList();
-      final namedBranch = named is String && named.isNotEmpty;
-      final requestedIsString = requested is String;
-      final wantKind = approval ? 'approval' : 'clarify';
-      final namedMatch = [
-        for (final entry in entries) namedBranch && entry.key == named,
-      ];
-      final sessionMatch = [
-        for (final entry in entries)
-          !namedBranch &&
-              requestedIsString &&
-              entry.value.sessionId == requested,
-      ];
-      final kindMatch = [
-        for (var i = 0; i < entries.length; i++)
-          (namedMatch[i] || sessionMatch[i]) &&
-              entries[i].value.kind == wantKind,
-      ];
-      final requestedMatch = [
-        for (var i = 0; i < entries.length; i++)
-          namedMatch[i] &&
-              requestedIsString &&
-              entries[i].value.sessionId == requested,
-      ];
-      final plan = rust_canonical.cnPromptResponsePlan(
-        namedBranch: namedBranch,
-        requestedIsString: requestedIsString,
-        namedMatch: namedMatch,
-        sessionMatch: sessionMatch,
-        kindMatch: kindMatch,
-        requestedMatch: requestedMatch,
-      );
-      if (plan.length == 1 && plan.single == 0) {
-        throw CanonicalWireRefusal(CanonicalRefusalKind.promptStale, method);
-      }
-      if (plan.length == 2 &&
-          plan.first == 1 &&
-          plan[1] >= 0 &&
-          plan[1] < entries.length &&
-          kindMatch[plan[1]]) {
-        id = entries[plan[1]].key;
-        prompt = entries[plan[1]].value;
-      }
-    } on CanonicalWireRefusal {
-      rethrow;
-    } catch (_) {
-      _noteRustCanonicalFailure();
+    // Flag-only selection plan: id/session/kind equality and
+    // generations stay Dart, guarded; [0] is the stale refusal.
+    final entries = _prompts.entries.toList();
+    final namedBranch = named is String && named.isNotEmpty;
+    final requestedIsString = requested is String;
+    final wantKind = approval ? 'approval' : 'clarify';
+    final namedMatch = [
+      for (final entry in entries) namedBranch && entry.key == named,
+    ];
+    final sessionMatch = [
+      for (final entry in entries)
+        !namedBranch && requestedIsString && entry.value.sessionId == requested,
+    ];
+    final kindMatch = [
+      for (var i = 0; i < entries.length; i++)
+        (namedMatch[i] || sessionMatch[i]) && entries[i].value.kind == wantKind,
+    ];
+    final requestedMatch = [
+      for (var i = 0; i < entries.length; i++)
+        namedMatch[i] &&
+            requestedIsString &&
+            entries[i].value.sessionId == requested,
+    ];
+    final plan = rust_canonical.cnPromptResponsePlan(
+      namedBranch: namedBranch,
+      requestedIsString: requestedIsString,
+      namedMatch: namedMatch,
+      sessionMatch: sessionMatch,
+      kindMatch: kindMatch,
+      requestedMatch: requestedMatch,
+    );
+    if (plan.length == 1 && plan.single == 0) {
+      throw CanonicalWireRefusal(CanonicalRefusalKind.promptStale, method);
     }
-    if (prompt != null) {
-      // Rust plan already selected this prompt.
-    } else if (named is String && named.isNotEmpty) {
-      id = named;
-      prompt = _prompts[named];
-    } else if (requested is String) {
-      // The legacy call names only the session: its one open prompt.
-      final open = [
-        for (final entry in _prompts.entries)
-          if (entry.value.sessionId == requested &&
-              entry.value.kind == (approval ? 'approval' : 'clarify'))
-            entry,
-      ];
-      if (open.length == 1) {
-        id = open.single.key;
-        prompt = open.single.value;
-      }
+    if (plan.length != 2 ||
+        plan.first != 1 ||
+        plan[1] < 0 ||
+        plan[1] >= entries.length) {
+      throw StateError('cnPromptResponsePlan decline/malformed: $plan');
     }
+    final id = entries[plan[1]].key;
+    final prompt = entries[plan[1]].value;
     // Flags guarded in the original short-circuit order;
     // generationFor runs at its original point, ids stay Dart.
-    final staleHasPrompt = prompt != null;
-    final staleHasId = staleHasPrompt && id != null;
-    final staleKindMatches =
-        staleHasId && prompt.kind == (approval ? 'approval' : 'clarify');
+    final staleKindMatches = prompt.kind == wantKind;
     final staleRequestedString = staleKindMatches && requested is String;
     final staleSessionMatches =
         staleRequestedString && requested == prompt.sessionId;
@@ -1747,17 +1271,15 @@ class CanonicalWire {
         prompt.generation == generationFor(prompt.sessionId);
     if (_caBool(
       () => rust_ca.caPromptResponseStale(
-        hasPrompt: staleHasPrompt,
-        hasId: staleHasId,
+        hasPrompt: true,
+        hasId: true,
         kindMatches: staleKindMatches,
         requestedString: staleRequestedString,
         sessionMatches: staleSessionMatches,
         generationMatches: staleGenerationMatches,
       ),
       () =>
-          prompt == null ||
-          id == null ||
-          prompt.kind != (approval ? 'approval' : 'clarify') ||
+          prompt.kind != wantKind ||
           (requested is String && requested != prompt.sessionId) ||
           prompt.generation != generationFor(prompt.sessionId),
     )) {
@@ -1766,7 +1288,7 @@ class CanonicalWire {
     final field = approval ? 'choice' : 'answer';
     final value = params[field];
     return {
-      'session_id': prompt!.sessionId,
+      'session_id': prompt.sessionId,
       'execution_generation': prompt.generation,
       'prompt_id': id,
       field:
@@ -1794,41 +1316,6 @@ class CanonicalWire {
   // `from_*` sender fields: a bot author keyed by the sender's connection,
   // and the message's `(@handle)` stamp qualified with that connection.
   static Map<String, dynamic> _botDelivery(Map<String, dynamic> params) {
-    try {
-      // Flag-only shape code: sender text, trim and regex stay Dart.
-      final hasFrom = params.keys.any((key) => key.startsWith('from_'));
-      final profile = hasFrom
-          ? (params['from_profile']?.toString() ?? '').trim()
-          : '';
-      final handle = profile.isNotEmpty
-          ? (params['from_handle']?.toString() ?? '').trim().replaceFirst(
-              RegExp('^@'),
-              '',
-            )
-          : '';
-      final connection = profile.isNotEmpty
-          ? (params['from_connection']?.toString() ?? '').trim()
-          : '';
-      final code = rust_canonical.cnBotDeliveryCode(
-        hasFromPrefix: hasFrom,
-        profileNonempty: profile.isNotEmpty,
-        handleRelayOk: profile.isNotEmpty && _relayHandle.hasMatch(handle),
-        connectionRelayOk:
-            profile.isNotEmpty && _relayHandle.hasMatch(connection),
-        messageIsString: profile.isNotEmpty && params['message'] is String,
-      );
-      if (const {0, 1, 3, 7}.contains(code) &&
-          (code == 0) == !hasFrom &&
-          (code & 2 != 0) == profile.isNotEmpty) {
-        return _botDeliveryDart(params);
-      }
-    } catch (_) {
-      _noteRustCanonicalFailure();
-    }
-    return _botDeliveryDart(params);
-  }
-
-  static Map<String, dynamic> _botDeliveryDart(Map<String, dynamic> params) {
     // Route 0 no sender fields, 1 empty profile, 2 stamp the
     // author; sender text, trim and regex stay Dart.
     final hasFrom = params.keys.any((key) => key.startsWith('from_'));
@@ -1920,61 +1407,35 @@ class CanonicalWire {
   // value-setting request of the same owner; branch/compress stay retained
   // (a new request id there would run a second time).
   void _retireSuperseded(String owner, int revision) {
-    if (_mutations.isNotEmpty) {
-      try {
-        // Flag-only index plan: owner/operation equality stays Dart,
-        // guarded in the original && order; validated before removal.
-        final entries = _mutations.entries.toList();
-        const values = {'rename', 'archive', 'model', 'reasoning', 'workspace'};
-        final sameOwner = <bool>[];
-        final valueOp = <bool>[];
-        final expected = <int>[];
-        for (final entry in entries) {
-          final parts = jsonDecode(entry.key) as List;
-          final same = parts[0] == owner;
-          final value = same && values.contains(parts[1]);
-          sameOwner.add(same);
-          valueOp.add(value);
-          expected.add(value ? entry.value['expected_revision'] as int : 0);
-        }
-        final plan = rust_canonical.cnRetireSupersededPlan(
-          sameOwner: sameOwner,
-          valueOp: valueOp,
-          expectedRevisions: Int64List.fromList(expected),
-          revision: revision,
-        );
-        final indices = _cnIndices(plan, entries.length);
-        if (indices != null &&
-            indices.every((i) => valueOp[i] && expected[i] < revision)) {
-          for (final i in indices) {
-            _mutations.remove(entries[i].key);
-          }
-          return;
-        }
-      } catch (_) {
-        _noteRustCanonicalFailure();
-      }
-    }
+    if (_mutations.isEmpty) return;
+    // Flag-only index plan: owner/operation equality stays Dart,
+    // guarded in the original && order; validated before removal.
+    final entries = _mutations.entries.toList();
     const values = {'rename', 'archive', 'model', 'reasoning', 'workspace'};
-    _mutations.removeWhere((key, mutation) {
-      final parts = jsonDecode(key) as List;
-      // The expected-revision cast stays guarded behind the
-      // owner and operation checks, as in the original.
-      final sameOwner = parts[0] == owner;
-      final opValue = sameOwner && values.contains(parts[1]);
-      return _caBool(
-        () => rust_ca.caRetireSuperseded(
-          sameOwner: sameOwner,
-          opValue: opValue,
-          expected: opValue ? mutation['expected_revision'] as int : 0,
-          revision: revision,
-        ),
-        () =>
-            parts[0] == owner &&
-            values.contains(parts[1]) &&
-            (mutation['expected_revision'] as int) < revision,
-      );
-    });
+    final sameOwner = <bool>[];
+    final valueOp = <bool>[];
+    final expected = <int>[];
+    for (final entry in entries) {
+      final parts = jsonDecode(entry.key) as List;
+      final same = parts[0] == owner;
+      final value = same && values.contains(parts[1]);
+      sameOwner.add(same);
+      valueOp.add(value);
+      expected.add(value ? entry.value['expected_revision'] as int : 0);
+    }
+    final plan = rust_canonical.cnRetireSupersededPlan(
+      sameOwner: sameOwner,
+      valueOp: valueOp,
+      expectedRevisions: Int64List.fromList(expected),
+      revision: revision,
+    );
+    final indices = _cnIndices(plan, entries.length);
+    if (indices == null) {
+      throw StateError('cnRetireSupersededPlan decline/malformed: $plan');
+    }
+    for (final i in indices) {
+      _mutations.remove(entries[i].key);
+    }
   }
 
   /// The owner's error for [request]: a typed refusal settles a retained
@@ -1985,113 +1446,56 @@ class CanonicalWire {
       request.params['session_id'],
       request.params['profile'],
     );
-    try {
-      // Flag-only: operation/reason text and the error payload stay
-      // Dart, guarded in the Dart original's short-circuit order.
-      final hasOperation = request.operation != null;
-      final data = hasOperation ? error['data'] : null;
-      final reasonIsString = data is Map && data['reason'] is String;
-      final revisionValue = reasonIsString ? data['revision'] : null;
-      final revisionIsInt = revisionValue is int;
-      final current = revisionIsInt ? _revisions[owner] : null;
-      final code = rust_canonical.cnFailureCode(
-        hasOperation: hasOperation,
-        reasonIsString: reasonIsString,
-        revisionIsInt: revisionIsInt,
-        hasCurrent: current != null,
-        currentRevision: current ?? 0,
-        revision: revisionIsInt ? revisionValue : 0,
-      );
-      if (code == 0 && !reasonIsString) return;
-      if ((code == 1 || code == 2) &&
-          reasonIsString &&
-          (code == 1 || revisionIsInt)) {
-        _settleConfirmation(request.params);
-        _forget(request.params);
-        if (code == 2) _revisions[owner] = revisionValue as int;
-        return;
-      }
-    } catch (_) {
-      _noteRustCanonicalFailure();
-    }
-    final data = error['data'];
-    final reason = data is Map ? data['reason'] : null;
-    if (!_caBool(
-      () => rust_ca.caFailureApply(
-        opPresent: request.operation != null,
-        reasonString: request.operation != null && reason is String,
-      ),
-      () => request.operation != null && reason is String,
-    )) {
-      return; // transport: the outcome is unknown
+    // Flag-only: operation/reason text and the error payload stay Dart,
+    // guarded in the Dart original's short-circuit order.
+    final hasOperation = request.operation != null;
+    final data = hasOperation ? error['data'] : null;
+    final reasonIsString = data is Map && data['reason'] is String;
+    final revisionValue = reasonIsString ? data['revision'] : null;
+    final revisionIsInt = revisionValue is int;
+    final current = revisionIsInt ? _revisions[owner] : null;
+    final code = rust_canonical.cnFailureCode(
+      hasOperation: hasOperation,
+      reasonIsString: reasonIsString,
+      revisionIsInt: revisionIsInt,
+      hasCurrent: current != null,
+      currentRevision: current ?? 0,
+      revision: revisionIsInt ? revisionValue : 0,
+    );
+    if (code == 0) return;
+    if (code != 1 && code != 2) {
+      throw StateError('cnFailureCode decline/out-of-range: $code');
     }
     _settleConfirmation(request.params);
     _forget(request.params);
-    final revision = data is Map ? data['revision'] : null;
-    // The revision fence rises strictly, never sideways.
-    if (_caBool(
-      () => rust_ca.caFailureRevisionApply(
-        revisionInt: revision is int,
-        hasCurrent: revision is int && _revisions[owner] != null,
-        current: revision is int ? (_revisions[owner] ?? 0) : 0,
-        revision: revision is int ? revision : 0,
-      ),
-      () => revision is int && revision > (_revisions[owner] ?? -1),
-    )) {
-      _revisions[owner] = revision as int;
-    }
+    if (code == 2) _revisions[owner] = revisionValue as int;
   }
 
   /// Whether a fence refusal of [request] may be sent once more at the
   /// fences the owner named: re-applying a value pick is harmless.
   bool retryableFence(CanonicalRequest request, Object? error) {
     if (error is! Map) return false;
-    try {
-      // Flag-only: operation/data/revision/reason equality stays Dart,
-      // guarded in the Dart original's short-circuit order.
-      final opIsValuePick = const {
-        'model',
-        'reasoning',
-      }.contains(request.operation);
-      final data = opIsValuePick ? error['data'] : null;
-      final revisionIsInt = data is Map && data['revision'] is int;
-      final code = rust_canonical.cnRetryableFenceCode(
-        opIsValuePick: opIsValuePick,
-        dataIsMap: data is Map,
-        revisionIsInt: revisionIsInt,
-        reasonMatches:
-            revisionIsInt &&
-            (data['reason'] == 'revision_conflict' ||
-                data['reason'] == 'stale_generation'),
-      );
-      if (code == 0 || code == 1) return code == 1;
-    } catch (_) {
-      _noteRustCanonicalFailure();
-    }
-    final data = error['data'];
-    final opValuePick = const {
+    // Flag-only: operation/data/revision/reason equality stays Dart,
+    // guarded in the Dart original's short-circuit order.
+    final opIsValuePick = const {
       'model',
       'reasoning',
     }.contains(request.operation);
-    final dataMap = opValuePick && data is Map;
-    final revisionInt = dataMap && data['revision'] is int;
-    return _caBool(
-      () => rust_ca.caRetryableFence(
-        opValuePick: opValuePick,
-        dataMap: dataMap,
-        revisionInt: revisionInt,
-        reasonKnown:
-            revisionInt &&
-            (data['reason'] == 'revision_conflict' ||
-                data['reason'] == 'stale_generation'),
-      ),
-      () =>
-          const {'model', 'reasoning'}.contains(request.operation) &&
-          data is Map &&
-          data['revision'] is int &&
+    final data = opIsValuePick ? error['data'] : null;
+    final revisionIsInt = data is Map && data['revision'] is int;
+    final code = rust_canonical.cnRetryableFenceCode(
+      opIsValuePick: opIsValuePick,
+      dataIsMap: data is Map,
+      revisionIsInt: revisionIsInt,
+      reasonMatches:
+          revisionIsInt &&
           (data['reason'] == 'revision_conflict' ||
               data['reason'] == 'stale_generation'),
     );
+    if (code != 0 && code != 1) {
+      throw StateError('cnRetryableFenceCode decline/out-of-range: $code');
+    }
+    return code == 1;
   }
 
   /// Sends [method] through the guard over [wire] and returns the JSON-RPC

@@ -16,6 +16,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/services/canonical_wire.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/ws_client.dart';
 import 'package:hermes_android/nextgen/data/chat_controller.dart';
@@ -526,5 +527,170 @@ void main() {
         expect(create.params['source'], 'desktop');
       },
     );
+  });
+
+  // Characterization of the legacy session.create transform (reasoning_effort
+  // / fast / room_plumbing have no canonical field): recorded from the Dart
+  // original before the cn plan path became the only path, key order and
+  // refusal subject included.
+  group('session.create canonical transform (characterization)', () {
+    Map<String, dynamic> create(Map<String, dynamic> input) => CanonicalWire(
+      generationFor: (_) => null,
+    ).prepare('session.create', input).params;
+
+    test('effort + fast + desktop source + non-bool cwd_explicit', () {
+      final params = create({
+        'source': 'desktop',
+        'reasoning_effort': 'high',
+        'fast': true,
+        'cwd_explicit': 'yes',
+        'title': 'T',
+      });
+      expect(params.keys.toList(), [
+        'source',
+        'title',
+        'reasoning',
+        'service_tier',
+      ]);
+      expect(params, {
+        'source': 'gui',
+        'title': 'T',
+        'reasoning': 'high',
+        'service_tier': 'priority',
+      });
+    });
+
+    test('fast false becomes the normal tier; absent source becomes gui', () {
+      final params = create({'fast': false, 'title': 'T'});
+      expect(params.keys.toList(), ['title', 'service_tier', 'source']);
+      expect(params, {'title': 'T', 'service_tier': 'normal', 'source': 'gui'});
+    });
+
+    test('a picked service_tier wins over fast; empty pick does not', () {
+      final picked = create({
+        'service_tier': 'flex',
+        'fast': true,
+        'source': 'cli',
+      });
+      expect(picked.keys.toList(), ['service_tier', 'source']);
+      expect(picked, {'service_tier': 'flex', 'source': 'cli'});
+
+      final empty = create({'service_tier': '', 'fast': true, 'source': 'cli'});
+      expect(empty.keys.toList(), ['source', 'service_tier']);
+      expect(empty, {'source': 'cli', 'service_tier': 'priority'});
+    });
+
+    test('room_plumbing true sets follow_profile_config, false drops', () {
+      final on = create({'room_plumbing': true, 'source': 'cli', 'title': 'T'});
+      expect(on.keys.toList(), ['source', 'title', 'follow_profile_config']);
+      expect(on, {
+        'source': 'cli',
+        'title': 'T',
+        'follow_profile_config': true,
+      });
+
+      final existing = create({
+        'follow_profile_config': false,
+        'room_plumbing': true,
+        'source': 'cli',
+      });
+      expect(existing.keys.toList(), ['follow_profile_config', 'source']);
+      expect(existing['follow_profile_config'], isTrue);
+
+      final off = create({'room_plumbing': false, 'source': 'cli'});
+      expect(off, {'source': 'cli'});
+      final nonBool = create({'room_plumbing': 'yes', 'source': 'cli'});
+      expect(nonBool, {'source': 'cli'});
+    });
+
+    test('reasoning_effort overwrites reasoning in place', () {
+      final params = create({
+        'reasoning': 'low',
+        'reasoning_effort': 'high',
+        'source': 'cli',
+      });
+      expect(params.keys.toList(), ['reasoning', 'source']);
+      expect(params, {'reasoning': 'high', 'source': 'cli'});
+
+      final empty = create({
+        'reasoning': 'low',
+        'reasoning_effort': '',
+        'source': 'cli',
+      });
+      expect(empty, {'reasoning': 'low', 'source': 'cli'});
+    });
+
+    test('bogus keys refuse by name, legacy keys never named', () {
+      expect(
+        () => create({
+          'bogus': 1,
+          'fast': true,
+          'reasoning_effort': 'high',
+          'room_plumbing': true,
+          'also_bad': 2,
+          'source': 'desktop',
+        }),
+        throwsA(
+          isA<CanonicalWireRefusal>()
+              .having(
+                (e) => e.kind,
+                'kind',
+                CanonicalRefusalKind.sessionOptions,
+              )
+              .having((e) => e.method, 'method', 'session.create')
+              .having((e) => e.subject, 'subject', 'bogus, also_bad'),
+        ),
+      );
+    });
+
+    test('key order: removals keep place, additions append in order', () {
+      final params = create({
+        'title': 'T',
+        'source': 'desktop',
+        'cwd': '/x',
+        'reasoning_effort': 'high',
+        'fast': false,
+        'model': 'm',
+      });
+      expect(params.keys.toList(), [
+        'title',
+        'source',
+        'cwd',
+        'model',
+        'reasoning',
+        'service_tier',
+      ]);
+      expect(params['source'], 'gui');
+      expect(params['service_tier'], 'normal');
+    });
+
+    test('bool cwd_explicit is kept, canonical source is kept', () {
+      expect(create({'cwd_explicit': true, 'source': 'cli'}), {
+        'cwd_explicit': true,
+        'source': 'cli',
+      });
+      expect(create({'cwd_explicit': false, 'source': 'tui'}), {
+        'cwd_explicit': false,
+        'source': 'tui',
+      });
+    });
+
+    test('input is not mutated, on success or refusal', () {
+      final input = <String, dynamic>{
+        'source': 'desktop',
+        'reasoning_effort': 'high',
+        'fast': true,
+        'room_plumbing': true,
+        'cwd_explicit': 'yes',
+      };
+      final before = Map<String, dynamic>.of(input);
+      create(input);
+      expect(input, before);
+      expect(input.keys.toList(), before.keys.toList());
+
+      final refused = <String, dynamic>{'bogus': 1, 'fast': true};
+      expect(() => create(refused), throwsA(isA<CanonicalWireRefusal>()));
+      expect(refused, {'bogus': 1, 'fast': true});
+    });
   });
 }
