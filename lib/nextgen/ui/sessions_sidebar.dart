@@ -18,7 +18,6 @@ import '../../core/services/composer_draft_store.dart';
 import '../../core/services/dashboard_api_client.dart';
 import '../../core/services/server_profile_switcher.dart';
 import '../../core/utils/session_sources.dart';
-import '../../core/utils/rust_fallback_counter.dart';
 import '../../core/widgets/copy_session_id.dart';
 import '../../core/widgets/new_chat_sheet.dart' show ProjectPickerSheet;
 import '../../core/widgets/server_profile_sheet.dart';
@@ -29,51 +28,25 @@ import 'nextgen_scope.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
 import '../../src/rust/api/sessions_sidebar.dart' as rust_ss;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustSsInitStarted = false;
+/// SS1 sidebar decisions are Rust-only (jalur cepat): no Dart fallback
+/// duplicate, no latch, no fallback-counter record. A native throw is
+/// tagged [_SsPlanError] so catch-all callers (refresh/loadMore) rethrow
+/// it fail-loud after their cleanup instead of masking it as a load
+/// error; code sites validate 0..max via [_ss2Plan] before side effects.
+class _SsPlanError extends StateError {
+  _SsPlanError(super.message);
+}
 
-/// Sidebar decisions live in Rust (`rust/src/api/sessions_sidebar.rs`);
-/// any native failure falls back to the Dart original. The fallback is
-/// lazy so it never runs when Rust answers, and it is the original
-/// expression, never this wrapper.
-bool _ssBool(bool Function() call, bool Function() fallback) {
+bool _ssBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.sessionsSidebar,
-      RustFallbackReason.boolThrow,
-    );
-    _noteRustSsFailure();
-    return fallback();
+  } catch (e) {
+    throw _SsPlanError('ss1 native failure: $e');
   }
 }
 
-int _ssCode(int Function() call, int Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.sessionsSidebar,
-      RustFallbackReason.codeThrow,
-    );
-    _noteRustSsFailure();
-    return fallback();
-  }
-}
-
-void _noteRustSsFailure() {
-  if (!_rustSsInitStarted) {
-    _rustSsInitStarted = true;
-    RustLib.init().catchError((_) {
-      RustFallbackCounter.record(
-        RustFallbackModule.sessionsSidebar,
-        RustFallbackReason.initFailed,
-      );
-    });
-  }
-}
+int _ssCode(int Function() call, int max) => _ss2Plan(call, max);
 
 /// SS2 sidebar plans are Rust-only (jalur cepat): no Dart fallback
 /// duplicate, no latch. Decline (-1) / out-of-range is a contract breach
@@ -81,10 +54,15 @@ void _noteRustSsFailure() {
 /// Decline is unreachable from legitimate callers (bool-only, literal
 /// stage/action, enum index, or loop-bounded pages).
 int _ss2Plan(Object Function() call, int max) {
-  final v = call();
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _SsPlanError('ss2 plan native failure: $e');
+  }
   final code = v is int ? v : (v as dynamic).toInt() as int;
   if (code < 0 || code > max) {
-    throw StateError('ss2 plan decline/out-of-range: $code (max $max)');
+    throw _SsPlanError('ss2 plan decline/out-of-range: $code (max $max)');
   }
   return code;
 }
@@ -141,9 +119,6 @@ class NgSessionsModel extends ChangeNotifier {
         sameIdentity:
             sessionSearchIdentity(value.connection) == searchAccess.identity,
       ),
-      () =>
-          identical(value.gateway, _scope.gateway) &&
-          sessionSearchIdentity(value.connection) == searchAccess.identity,
     );
     final plan = _ss2Plan(
       () => rust_ss.ss2ScopeSwapPlan(
@@ -189,9 +164,6 @@ class NgSessionsModel extends ChangeNotifier {
       containsId: _removedDuringRead?.contains(row.id) == true,
       containsLineage: _removedDuringRead?.contains(row.lineageRootId) == true,
     ),
-    () =>
-        _removedDuringRead?.contains(row.id) == true ||
-        _removedDuringRead?.contains(row.lineageRootId) == true,
   );
 
   void _projectSearch(Iterable<SessionSearchHit> hits) {
@@ -218,10 +190,6 @@ class NgSessionsModel extends ChangeNotifier {
         showSubagents: _showSubagents,
       ),
     ),
-    () =>
-        !isCronSession(session) &&
-        (query.isNotEmpty ||
-            !isInternalListingSession(session, showSubagents: _showSubagents)),
   );
 
   void browseCrons(bool value) {
@@ -267,10 +235,6 @@ class NgSessionsModel extends ChangeNotifier {
           sessionTitle: event.type == 'session.title',
           paused: paused,
         ),
-        () =>
-            (event.type == 'sessions.changed' ||
-                event.type == 'session.title') &&
-            !paused,
       )) {
         return;
       }
@@ -295,7 +259,6 @@ class NgSessionsModel extends ChangeNotifier {
       isCurrent: s.id == currentId,
       seenUnread: seen.chats.isUnread(s),
     ),
-    () => s.id != currentId && seen.chats.isUnread(s),
   );
 
   /// The highlight [s] gets in the list.
@@ -306,13 +269,7 @@ class NgSessionsModel extends ChangeNotifier {
         unread: isUnread(s),
         active: s.isActive,
       ),
-      () => (needsYou ?? scope.gateway.needsYou).contains(s.id)
-          ? 0
-          : !isUnread(s)
-          ? 3
-          : s.isActive
-          ? 2
-          : 1,
+      3,
     );
     return NgChatAttention.values[code];
   }
@@ -336,7 +293,6 @@ class NgSessionsModel extends ChangeNotifier {
       final a = attentionOf(s, needsYou: needsYou);
       if (_ssBool(
         () => rust_ss.ssAttentionBetter(candidate: a.index, top: top.index),
-        () => a.index < top.index,
       )) {
         top = a;
       }
@@ -352,7 +308,6 @@ class NgSessionsModel extends ChangeNotifier {
         idNull: id == null,
         idEmpty: id?.isEmpty ?? false,
       ),
-      () => id == null || id.isEmpty,
     );
     final i = refused ? -1 : sessions.indexWhere((s) => s.id == id);
     final row = i >= 0 ? sessions[i] : null;
@@ -363,7 +318,6 @@ class NgSessionsModel extends ChangeNotifier {
             () => rust_ss.ssActivityFromLastActive(
               lastActivePositive: row.lastActive > 0,
             ),
-            () => row.lastActive > 0,
           )
         ? row.lastActive
         : row.startedAt;
@@ -375,7 +329,6 @@ class NgSessionsModel extends ChangeNotifier {
               unread: row.unread,
               lastReadBeforeActivity: (row.lastReadAt ?? 0) < activity,
             ),
-            () => row.unread || (row.lastReadAt ?? 0) < activity,
           )
         : false;
     final plan = _ss2Plan(
@@ -396,7 +349,6 @@ class NgSessionsModel extends ChangeNotifier {
               () => rust_ss.ssLookedAtIsActivity(
                 activityAfterNow: activity > now,
               ),
-              () => activity > now,
             )
             ? activity
             : now,
@@ -533,11 +485,6 @@ class NgSessionsModel extends ChangeNotifier {
         accessActive: access.isActive,
         accessValue: access.value,
       ),
-      () =>
-          generation == _generation &&
-          identical(access, searchAccess) &&
-          access.isActive &&
-          access.value,
     );
     final browsingCrons = _browsingCrons;
     loading = true;
@@ -699,7 +646,6 @@ class NgSessionsModel extends ChangeNotifier {
           rowPresent: row != null,
           rowUnread: row != null && seen.chats.isUnread(row),
         ),
-        () => current != null && row != null && seen.chats.isUnread(row),
       )) {
         markRead(current);
       }
@@ -732,6 +678,7 @@ class NgSessionsModel extends ChangeNotifier {
             ? e.message
             : ngL.ng_release_message_search_unavailable;
       }
+      if (e is _SsPlanError) planError ??= e;
       if (planError != null) throw planError;
     } finally {
       // Fence: cleanup only for the current generation, even on throw.
@@ -822,7 +769,6 @@ class NgSessionsModel extends ChangeNotifier {
             pageNonempty: page.sessions.isNotEmpty,
             pageHasMore: page.hasMore,
           ),
-          () => page.sessions.isNotEmpty && page.hasMore,
         );
         // pages == 9 here is the last fetched page; 10 would be the
         // valid loop termination, not a decline.
@@ -842,7 +788,7 @@ class NgSessionsModel extends ChangeNotifier {
           break;
         }
       }
-    } catch (_) {
+    } catch (e) {
       Object? planError;
       var failPlan = generation == _generation ? 4 : 0;
       try {
@@ -862,6 +808,7 @@ class NgSessionsModel extends ChangeNotifier {
         planError = err;
       }
       if (failPlan & 4 != 0) hasMore = false;
+      if (e is _SsPlanError) planError ??= e;
       if (planError != null) throw planError;
     } finally {
       try {
@@ -1022,11 +969,7 @@ String ngSessionTitle(Session s) {
       titleNonempty: s.title.trim().isNotEmpty,
       previewNonempty: s.preview.trim().isNotEmpty,
     ),
-    () => s.title.trim().isNotEmpty
-        ? 0
-        : s.preview.trim().isNotEmpty
-        ? 1
-        : 2,
+    2,
   );
   if (source == 0) return s.title.trim();
   if (source == 1) return s.preview.trim();
@@ -1112,7 +1055,6 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
       if (_ssBool(
         () =>
             rust_ss.ssScrollLoadMore(extentAfter: _scroll.position.extentAfter),
-        () => _scroll.position.extentAfter < 400,
       )) {
         widget.model.loadMore();
       }
@@ -1484,9 +1426,10 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
       } catch (err) {
         planError = err;
       }
-      if (failPlan & 4 != 0 && mounted) {
+      if (failPlan & 4 != 0 && mounted && e is! _SsPlanError) {
         ngToast(context, '$e'.replaceFirst('Exception: ', ''));
       }
+      if (e is _SsPlanError) planError ??= e;
       if (planError != null) throw planError;
     }
   }
