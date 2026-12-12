@@ -855,6 +855,13 @@ class _BotEditFormState extends State<BotEditForm> {
         _mcp = d.mcpServers;
       });
     } catch (e) {
+      // BS1 plan throws arrive as StateError from the loadAdvanced
+      // closure's ownership gate; fence them fail-loud, never as a
+      // load-error line.
+      if (e is StateError) {
+        if (mounted) setState(() => _loading = false);
+        rethrow;
+      }
       if (!mounted) return;
       setState(() {
         _loading = false;
