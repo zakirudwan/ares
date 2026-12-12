@@ -13,29 +13,17 @@ import '../services/local_runtime_platform.dart';
 import '../services/provider_oauth_flow_store.dart';
 import 'provider_browser_oauth_screen.dart';
 import '../../src/rust/api/provider_oauth_screen.dart' as rust_pos;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _posNativeFailed = false;
-void _posNoteFailure(Object error) {
-  if (_posNativeFailed) return;
-  _posNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _posNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _posNativeFailed = false;
-      });
+final class _PosPlanError extends StateError {
+  _PosPlanError(super.message);
 }
 
-bool _posBool(bool Function() call, bool Function() fallback) {
-  if (_posNativeFailed) return fallback();
+/// Rust-only decision; a native failure is fail-loud, never a Dart fallback.
+bool _posBool(bool Function() call) {
   try {
     return call();
   } catch (e) {
-    _posNoteFailure(e);
-    return fallback();
+    throw _PosPlanError('provider_oauth plan failed: $e');
   }
 }
 
@@ -110,10 +98,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
   void initState() {
     super.initState();
     final key = _flowKey;
-    if (_posBool(
-      () => rust_pos.posHasKey(hasKey: key != null),
-      () => key != null,
-    )) {
+    if (_posBool(() => rust_pos.posHasKey(hasKey: key != null))) {
       ProviderOAuthScreen._mountedFlowKeys.add(key!);
     }
     WidgetsBinding.instance.addObserver(this);
@@ -138,12 +123,10 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
             port: origin.port,
             useHttps: _posBool(
               () => rust_pos.posHttpsScheme(isHttps: origin.scheme == 'https'),
-              () => origin.scheme == 'https',
             ),
             pathPrefix:
                 _posBool(
                   () => rust_pos.posPathPrefixEmpty(isRoot: origin.path == '/'),
-                  () => origin.path == '/',
                 )
                 ? ''
                 : origin.path,
@@ -162,12 +145,13 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
           _OAuthNotice.authRequired,
         null => null,
       };
+    } on _PosPlanError {
+      rethrow;
     } catch (_) {
       _unavailable = _OAuthNotice.transportInitFailed;
     }
     if (_posBool(
       () => rust_pos.posUnavailable(hasUnavailable: _unavailable != null),
-      () => _unavailable != null,
     )) {
       _loading = false;
     } else {
@@ -187,7 +171,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         newLocal: newLocal,
         idEqual: idEqual,
       ),
-      () => oldLocal && newLocal && idEqual,
     );
     if (sameDevice) {
       // A parent rebuild, including a loopback port/token rotation while the
@@ -202,7 +185,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
           portDiffers: portDiffers,
           tokenDiffers: tokenDiffers,
         ),
-        () => portDiffers || tokenDiffers,
       );
       final identicalClient = identical(
         oldWidget.dashboardClient,
@@ -210,14 +192,12 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       );
       final clientMoved = _posBool(
         () => rust_pos.posClientMoved(identicalClient: identicalClient),
-        () => !identicalClient,
       );
       final adoptClient = _posBool(
         () => rust_pos.posAdoptClient(
           clientMoved: clientMoved,
           hasClient: widget.dashboardClient != null,
         ),
-        () => clientMoved && widget.dashboardClient != null,
       );
       if (adoptClient) {
         _generation++;
@@ -229,7 +209,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
           clientAdopted: adoptClient,
           endpointMoved: endpointMoved,
         ),
-        () => !adoptClient && endpointMoved,
       )) {
         _bindOwnedClient(widget.connection);
       }
@@ -239,7 +218,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
           foreground: _foreground,
           hasSession: session != null,
         ),
-        () => _foreground && session != null,
       )) {
         unawaited(_poll(_generation, session!));
       }
@@ -252,27 +230,20 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         connectionDiffers: connectionDiffers,
         clientDiffers: clientDiffers,
       ),
-      () => connectionDiffers || clientDiffers,
     )) {
-      final oldKey = oldWidget.flowStore?.keyFor(oldWidget.connection);
-      if (_posBool(
-        () => rust_pos.posHasKey(hasKey: oldKey != null),
-        () => oldKey != null,
-      )) {
-        ProviderOAuthScreen._mountedFlowKeys.remove(oldKey);
-      }
-      final newKey = _flowKey;
-      if (_posBool(
-        () => rust_pos.posHasKey(hasKey: newKey != null),
-        () => newKey != null,
-      )) {
-        ProviderOAuthScreen._mountedFlowKeys.add(newKey!);
-      }
       _retire(
         close: oldWidget.dashboardClient == null,
         store: oldWidget.flowStore,
         connection: oldWidget.connection,
       );
+      final oldKey = oldWidget.flowStore?.keyFor(oldWidget.connection);
+      if (oldKey != null) {
+        ProviderOAuthScreen._mountedFlowKeys.remove(oldKey);
+      }
+      final newKey = _flowKey;
+      if (newKey != null) {
+        ProviderOAuthScreen._mountedFlowKeys.add(newKey);
+      }
       _providers = const [];
       _provider = null;
       _message = null;
@@ -292,54 +263,51 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     ProviderOAuthFlowStore? store,
     SavedConnection? connection,
   }) {
-    _generation++;
-    _pollTimer?.cancel();
-    _expiryTimer?.cancel();
     final client = _client;
     final session = _session;
     final starting = _starting;
     final providerId = _provider?.id;
+    final effectiveStore = store ?? widget.flowStore;
+    final effectiveConnection = connection ?? widget.connection;
+    // Evaluate every plan decision before mutating state, so a plan failure
+    // cannot strand the store, host session, or owned client.
+    final clearStore = _posBool(
+      () => rust_pos.posClearStore(
+        preserve: preserve,
+        hasStore: effectiveStore != null,
+      ),
+    );
+    final cancelOnRetire = _posBool(
+      () => rust_pos.posCancelOnRetire(
+        preserve: preserve,
+        hasSession: session != null,
+        hasClient: client != null,
+      ),
+    );
+    final closeClient = _posBool(
+      () => rust_pos.posCloseClient(close: close, hasClient: client != null),
+    );
+    _generation++;
+    _pollTimer?.cancel();
+    _expiryTimer?.cancel();
     _session = null;
     _starting = null;
     _client = null;
-    if (_posBool(
-      () => rust_pos.posClearStore(preserve: preserve, hasStore: true),
-      () => !preserve,
-    )) {
-      final effectiveStore = store ?? widget.flowStore;
-      final effectiveConnection = connection ?? widget.connection;
-      if (_posBool(
-        () => rust_pos.posClearStore(
-          preserve: preserve,
-          hasStore: effectiveStore != null,
+    if (clearStore) {
+      _ignorePreferenceWrite(
+        effectiveStore!.clear(
+          effectiveConnection,
+          providerId: providerId,
+          sessionId: session?.id,
         ),
-        () => !preserve && effectiveStore != null,
-      )) {
-        _ignorePreferenceWrite(
-          effectiveStore!.clear(
-            effectiveConnection,
-            providerId: providerId,
-            sessionId: session?.id,
-          ),
-        );
-      }
+      );
     }
     unawaited(() async {
-      if (_posBool(
-        () => rust_pos.posCancelOnRetire(
-          preserve: preserve,
-          hasSession: session != null,
-          hasClient: client != null,
-        ),
-        () => !preserve && session != null && client != null,
-      )) {
+      if (cancelOnRetire) {
         await _cancelHost(client!, session!.id);
       }
       await starting;
-      if (_posBool(
-        () => rust_pos.posCloseClient(close: close, hasClient: client != null),
-        () => close && client != null,
-      )) {
+      if (closeClient) {
         client!.close();
       }
     }());
@@ -347,14 +315,32 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
 
   @override
   void dispose() {
+    try {
+      _disposeInner();
+    } on _PosPlanError {
+      // Plain cleanup fence: a plan failure must not strand timers, the
+      // owned client, or the mounted-flow key.
+      _generation++;
+      _pollTimer?.cancel();
+      _expiryTimer?.cancel();
+      final key = _flowKey;
+      if (key != null) ProviderOAuthScreen._mountedFlowKeys.remove(key);
+      if (widget.dashboardClient == null) _client?.close();
+      _session = null;
+      _starting = null;
+      _client = null;
+      rethrow;
+    } finally {
+      WidgetsBinding.instance.removeObserver(this);
+      super.dispose();
+    }
+  }
+
+  void _disposeInner() {
     final key = _flowKey;
-    if (_posBool(
-      () => rust_pos.posHasKey(hasKey: key != null),
-      () => key != null,
-    )) {
+    if (key != null) {
       ProviderOAuthScreen._mountedFlowKeys.remove(key);
     }
-    WidgetsBinding.instance.removeObserver(this);
     // Removing the entire app/activity tree is not a route cancellation. Keep
     // the host session for cold restoration; an intentional pop still retires
     // it because this route is no longer current by the time it is disposed.
@@ -363,17 +349,14 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         hasStore: widget.flowStore != null,
         routeCurrent: _route?.isCurrent ?? false,
       ),
-      () => widget.flowStore != null && (_route?.isCurrent ?? false),
     );
     _retire(close: widget.dashboardClient == null, preserve: preserve);
-    super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = _posBool(
       () => rust_pos.posForeground(resumed: state == AppLifecycleState.resumed),
-      () => state == AppLifecycleState.resumed,
     );
     if (!_foreground) {
       _pollTimer?.cancel();
@@ -403,10 +386,11 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
             portDiffers: portDiffers,
             tokenDiffers: tokenDiffers,
           ),
-          () => current != null && (portDiffers || tokenDiffers),
         )) {
           _bindOwnedClient(current!);
         }
+      } on _PosPlanError {
+        rethrow;
       } catch (_) {
         // Keep the existing client. A later catalog read can still see a
         // credential the host already stored.
@@ -419,7 +403,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         hasSession: session != null,
         alreadyPolling: identical(_polling, session),
       ),
-      () => _foreground && session != null && !identical(_polling, session),
     )) {
       unawaited(_poll(_generation, session!, fromResume: true));
     }
@@ -428,21 +411,18 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
   void _bindOwnedClient(SavedConnection connection) {
     final replacement = DashboardClient.fromConnection(connection);
     final previous = _client;
-    _generation++;
-    _pollTimer?.cancel();
-    _polling = null;
-    _client = replacement;
-    if (_posBool(
+    final closePrevious = _posBool(
       () => rust_pos.posClosePrevious(
         owned: widget.dashboardClient == null,
         hasPrevious: previous != null,
         identicalClient: identical(previous, replacement),
       ),
-      () =>
-          widget.dashboardClient == null &&
-          previous != null &&
-          !identical(previous, replacement),
-    )) {
+    );
+    _generation++;
+    _pollTimer?.cancel();
+    _polling = null;
+    _client = replacement;
+    if (closePrevious) {
       previous!.close();
     }
   }
@@ -454,7 +434,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         mounted: mounted,
         generationEqual: generationEqual,
       ),
-      () => mounted && generationEqual,
     );
   }
 
@@ -476,8 +455,13 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         _loading = false;
       });
       _restorePendingFlow(generation);
+    } on _PosPlanError {
+      if (mounted && generation == _generation) {
+        setState(() => _loading = false);
+      }
+      rethrow;
     } catch (_) {
-      if (!_current(generation)) return;
+      if (!(mounted && generation == _generation)) return;
       setState(() {
         _loading = false;
         _unavailable = _OAuthNotice.catalogFailed;
@@ -492,7 +476,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         localDevice: widget.connection.isLocalDevice,
         pkceFlow: pkceFlow,
       ),
-      () => widget.connection.isLocalDevice && pkceFlow,
     );
   }
 
@@ -504,7 +487,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         hasReason: hasReason,
         phoneBrowser: phoneBrowser,
       ),
-      () => hasReason && !phoneBrowser,
     );
   }
 
@@ -514,7 +496,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         localDevice: widget.connection.isLocalDevice,
         disabled: _disabled(provider),
       ),
-      () => widget.connection.isLocalDevice && _disabled(provider),
     )) {
       return null;
     }
@@ -530,7 +511,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
   Future<void> _openPhoneBrowser(OAuthProvider provider) async {
     if (_posBool(
       () => rust_pos.posOpenBlocked(busy: _busy, hasSession: _session != null),
-      () => _busy || _session != null,
     )) {
       return;
     }
@@ -553,7 +533,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     setState(() => _busy = false);
     if (_posBool(
       () => rust_pos.posConnectedReload(connectedTrue: connected == true),
-      () => connected == true,
     )) {
       unawaited(_loadCatalog());
     }
@@ -569,12 +548,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         hasSession: _session != null,
         hasProvider: _provider != null,
       ),
-      () =>
-          store == null ||
-          !_current(generation) ||
-          _busy ||
-          _session != null ||
-          _provider != null,
     )) {
       return;
     }
@@ -590,7 +563,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         matchCount: matches.length,
         hasDisabledReason: hasDisabledReason,
       ),
-      () => matches.length != 1 || hasDisabledReason,
     )) {
       _ignorePreferenceWrite(
         store.clear(widget.connection, providerId: pending.providerId),
@@ -616,7 +588,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     if (_posBool(
       () =>
           rust_pos.posPollForeground(foreground: _foreground, hasSession: true),
-      () => _foreground,
     )) {
       unawaited(_poll(generation, session));
     }
@@ -630,7 +601,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
           foreground: _current(generation),
           hasSession: identical(_session, session),
         ),
-        () => _current(generation) && identical(_session, session),
       )) {
         unawaited(_finish(_OAuthNotice.expired, cancel: true));
       }
@@ -649,15 +619,11 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         hasSession: _session != null,
         disabled: _disabled(provider),
       ),
-      () => _busy || _session != null || _disabled(provider),
     )) {
       return;
     }
     final store = widget.flowStore;
-    if (_posBool(
-      () => rust_pos.posHasKey(hasKey: store != null),
-      () => store != null,
-    )) {
+    if (_posBool(() => rust_pos.posHasKey(hasKey: store != null))) {
       _ignorePreferenceWrite(store!.begin(widget.connection, provider.id));
     }
     setState(() {
@@ -673,12 +639,8 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     _starting = flight;
     unawaited(
       flight.whenComplete(() {
-        if (_posBool(
-          () => rust_pos.posClientMoved(
-            identicalClient: !identical(_starting, flight),
-          ),
-          () => identical(_starting, flight),
-        )) {
+        // Plain fence: cleanup must not depend on the plan.
+        if (identical(_starting, flight)) {
           _starting = null;
         }
       }),
@@ -691,6 +653,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     int generation,
   ) async {
     String? sessionId;
+    var adopted = false;
     try {
       final data = await client.startProviderOAuth(provider.id);
       final rawId = data['session_id'];
@@ -701,7 +664,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
           isString: rawId is String,
           valid: validId,
         ),
-        () => validId,
       )) {
         sessionId = rawId as String;
       }
@@ -710,12 +672,8 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
           mounted: mounted,
           generationEqual: generation == _generation,
         ),
-        () => _current(generation),
       )) {
-        if (_posBool(
-          () => rust_pos.posHasKey(hasKey: sessionId != null),
-          () => sessionId != null,
-        )) {
+        if (_posBool(() => rust_pos.posHasKey(hasKey: sessionId != null))) {
           await _cancelHost(client, sessionId!);
         }
         return;
@@ -731,10 +689,19 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         _session = session;
         _busy = false;
       });
+      adopted = true;
       _armSession(generation, session);
+    } on _PosPlanError {
+      // Only cancel a host session that was never adopted locally; an
+      // adopted session stays live in UI/store/expiry.
+      if (!adopted && sessionId != null) await _cancelHost(client, sessionId);
+      if (mounted && generation == _generation) {
+        setState(() => _busy = false);
+      }
+      rethrow;
     } catch (_) {
       if (sessionId != null) await _cancelHost(client, sessionId);
-      if (!_current(generation)) return;
+      if (!(mounted && generation == _generation)) return;
       final store = widget.flowStore;
       if (store != null) {
         _ignorePreferenceWrite(
@@ -749,16 +716,16 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
   }
 
   void _schedulePoll(int generation) {
-    _pollTimer?.cancel();
     final session = _session;
-    if (_posBool(
+    final blocked = _posBool(
       () => rust_pos.posScheduleBlocked(
         hasSession: session != null,
         foreground: _foreground,
         alreadyPolling: identical(_polling, session),
       ),
-      () => session == null || !_foreground || identical(_polling, session),
-    )) {
+    );
+    _pollTimer?.cancel();
+    if (blocked) {
       return;
     }
     _pollTimer = Timer(
@@ -778,10 +745,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         identicalSession: identical(_session, session),
         alreadyPolling: identical(_polling, session),
       ),
-      () =>
-          !_current(generation) ||
-          !identical(_session, session) ||
-          identical(_polling, session),
     )) {
       return;
     }
@@ -811,8 +774,11 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
             await _finish(_OAuthNotice.hostFailed, cancel: true);
           }
       }
+    } on _PosPlanError {
+      rethrow;
     } catch (_) {
-      if (_current(generation) && identical(_session, session)) {
+      if ((mounted && generation == _generation) &&
+          identical(_session, session)) {
         if (await _adoptSavedLogin(generation)) return;
         // The check that runs as the browser closes is the one that drops.
         // Retry it once. Any other failure still ends the attempt immediately.
@@ -821,7 +787,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
             fromResume: fromResume,
             failures: _pollTransportFailures,
           ),
-          () => fromResume && _pollTransportFailures < 1,
         )) {
           _pollTransportFailures++;
           _polling = null;
@@ -852,7 +817,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         hasClient: client != null,
         current: _current(generation),
       ),
-      () => providerId == null || client == null || !_current(generation),
     )) {
       return false;
     }
@@ -870,12 +834,13 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
             statusKnown: provider.statusKnown,
             loggedIn: provider.loggedIn,
           ),
-          () => idEqual && provider.statusKnown && provider.loggedIn,
         );
       });
-      if (!_posBool(() => rust_pos.posHasKey(hasKey: saved), () => saved)) {
+      if (!_posBool(() => rust_pos.posHasKey(hasKey: saved))) {
         return false;
       }
+    } on _PosPlanError {
+      rethrow;
     } catch (_) {
       return false;
     }
@@ -915,7 +880,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
           statusKnown: statusKnown,
           loggedIn: loggedIn,
         ),
-        () => matches.length != 1 || !statusKnown || !loggedIn,
       )) {
         throw const FormatException('Account status unconfirmed');
       }
@@ -937,8 +901,13 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       // The host has confirmed credentials. Do not infer an account identity,
       // but do invalidate model discovery through the account that signed in.
       widget.onProviderChanged?.call();
+    } on _PosPlanError {
+      if (mounted && generation == _generation) {
+        setState(() => _busy = false);
+      }
+      rethrow;
     } catch (_) {
-      if (!_current(generation)) return;
+      if (!(mounted && generation == _generation)) return;
       // Approval is durable on the host. A transient catalog/readback failure
       // (notably while a local runtime changes its loopback endpoint on
       // resume) must not erase the restorable session before Connected.
@@ -970,13 +939,23 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     final generation = _generation;
     final providerId = _provider?.id;
     final store = widget.flowStore;
-    if (_posBool(
+    final finishClear = _posBool(
       () => rust_pos.posFinishClear(
         preservePending: preservePending,
         hasStore: store != null,
       ),
-      () => !preservePending && store != null,
-    )) {
+    );
+    final finishBusy = _posBool(
+      () => rust_pos.posFinishBusy(cancel: cancel, keepBusy: keepBusy),
+    );
+    final finishCancel = _posBool(
+      () => rust_pos.posFinishCancel(
+        cancel: cancel,
+        hasSession: session != null,
+        hasClient: client != null,
+      ),
+    );
+    if (finishClear) {
       _ignorePreferenceWrite(
         store!.clear(
           widget.connection,
@@ -989,32 +968,22 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     _expiryTimer?.cancel();
     setState(() {
       _session = null;
-      _busy = _posBool(
-        () => rust_pos.posFinishBusy(cancel: cancel, keepBusy: keepBusy),
-        () => cancel || keepBusy,
-      );
+      _busy = finishBusy;
       _message = message;
       _cancellationUnconfirmed = false;
     });
-    if (_posBool(
-      () => rust_pos.posFinishCancel(
-        cancel: cancel,
-        hasSession: session != null,
-        hasClient: client != null,
-      ),
-      () => cancel && session != null && client != null,
-    )) {
+    if (finishCancel) {
       try {
         await client!.cancelProviderOAuth(session!.id);
       } catch (_) {
-        if (_current(generation)) {
+        if ((mounted && generation == _generation)) {
           setState(() {
             _cancellationUnconfirmed = true;
           });
         }
       }
     }
-    if (_current(generation)) {
+    if ((mounted && generation == _generation)) {
       setState(() {
         _busy = keepBusy;
       });
@@ -1036,7 +1005,8 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
               ));
       if (!opened) throw StateError('Browser unavailable');
     } catch (_) {
-      if (_current(generation) && identical(_session, session)) {
+      if ((mounted && generation == _generation) &&
+          identical(_session, session)) {
         setState(() {
           _message = _OAuthNotice.browserFailed;
           _cancellationUnconfirmed = false;
@@ -1072,7 +1042,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         hasProvider: _provider != null,
         retryableNotice: retryableNotice,
       ),
-      () => !_busy && _session == null && _provider != null && retryableNotice,
     );
   }
 
@@ -1219,11 +1188,6 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
                             hasSession: _session != null,
                             disabled: _disabled(provider),
                           ),
-                          () =>
-                              _unavailable == null &&
-                              !_busy &&
-                              _session == null &&
-                              !_disabled(provider),
                         )
                         ? () => _start(provider)
                         : null,

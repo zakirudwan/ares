@@ -14,34 +14,25 @@ import 'connection_mutation_barrier.dart';
 import 'mobile_push_api.dart';
 import 'notification_prefs.dart';
 import '../../src/rust/api/mobile_push.dart' as rust_mp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _mpNativeFailed = false;
-void _mpNoteFailure(Object error) {
-  if (_mpNativeFailed) return;
-  _mpNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _mpNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _mpNativeFailed = false;
-      });
+final class _MpPlanError extends StateError {
+  _MpPlanError(super.message);
 }
 
 /// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _mpPlan(Object Function() call, int Function() fallback, int max) {
-  if (_mpNativeFailed) return fallback();
+/// out-of-range, or a native failure is fail-loud, never a Dart fallback.
+int _mpPlan(Object Function() call, int max) {
+  final Object v;
   try {
-    final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    v = call();
   } catch (e) {
-    _mpNoteFailure(e);
-    return fallback();
+    throw _MpPlanError('mobile_push plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _MpPlanError('mobile_push plan decline/out-of-range: $code');
+  }
+  return code;
 }
 
 int _mpStateMask(Map<String, dynamic> state, bool hasTap) => _mpPlan(
@@ -51,11 +42,6 @@ int _mpStateMask(Map<String, dynamic> state, bool hasTap) => _mpPlan(
     hasTap: hasTap,
     revocations: (state['revocations'] as List? ?? []).length,
   ),
-  () =>
-      (state['enabled'] == true ? 1 : 0) |
-      (state['enabled'] == true && state['active'] == true ? 2 : 0) |
-      (hasTap ? 4 : 0) |
-      ((state['revocations'] as List? ?? []).isNotEmpty ? 8 : 0),
   15,
 );
 
@@ -66,11 +52,6 @@ int _mpKindsMask(NotificationPrefs prefs) => _mpPlan(
     turnError: prefs.kindEnabled(HermesNotificationKind.turnError),
     input: prefs.kindEnabled(HermesNotificationKind.input),
   ),
-  () =>
-      (prefs.enabled ? 1 : 0) |
-      (prefs.kindEnabled(HermesNotificationKind.turnDone) ? 2 : 0) |
-      (prefs.kindEnabled(HermesNotificationKind.turnError) ? 4 : 0) |
-      (prefs.kindEnabled(HermesNotificationKind.input) ? 8 : 0),
   15,
 );
 
@@ -175,7 +156,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
       () => rust_mp.mpCredPre(
         mutationCurrent: ConnectionMutationBarrier.isCurrent(id, mutation),
       ),
-      () => ConnectionMutationBarrier.isCurrent(id, mutation) ? 1 : 0,
       1,
     );
     if (pre == 0) return false;
@@ -187,12 +167,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
             sameManager: identical(manager, _manager),
             mutationCurrent: ConnectionMutationBarrier.isCurrent(id, mutation),
           ),
-          () =>
-              !_closed &&
-                  identical(manager, _manager) &&
-                  ConnectionMutationBarrier.isCurrent(id, mutation)
-              ? 1
-              : 0,
           1,
         ) ==
         1;
@@ -213,7 +187,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _initialize() async {
     if (_mpPlan(
           () => rust_mp.mpInitPlan(supported: supported, closed: _closed),
-          () => !supported ? 0 : (_closed ? 1 : 2),
           2,
         ) ==
         0) {
@@ -225,7 +198,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
     await NotificationPrefsStore.load();
     if (_mpPlan(
           () => rust_mp.mpInitPlan(supported: supported, closed: _closed),
-          () => !supported ? 0 : (_closed ? 1 : 2),
           2,
         ) ==
         1) {
@@ -251,14 +223,13 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> syncPreferences(NotificationPrefs prefs) async {
     if (_mpPlan(
           () => rust_mp.mpSyncGate(supported: supported, closed: _closed),
-          () => supported && !_closed ? 1 : 0,
           1,
         ) ==
         0) {
       return;
     }
+    final mask = _mpKindsMask(prefs);
     try {
-      final mask = _mpKindsMask(prefs);
       await _call('preferences', {
         'master': mask & 1 != 0,
         'kinds': _mpKinds(mask),
@@ -273,7 +244,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
     if (_mpPlan(
           () =>
               rust_mp.mpLifecycle(resumed: state == AppLifecycleState.resumed),
-          () => state == AppLifecycleState.resumed ? 1 : 0,
           1,
         ) ==
         1) {
@@ -284,7 +254,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
   Future<List<String>> distributors() async {
     if (_mpPlan(
           () => rust_mp.mpSyncGate(supported: supported, closed: false),
-          () => supported ? 1 : 0,
           1,
         ) ==
         0) {
@@ -298,7 +267,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
   Future<List<Map<String, dynamic>>> transportOptions() async {
     if (_mpPlan(
           () => rust_mp.mpSyncGate(supported: supported, closed: false),
-          () => supported ? 1 : 0,
           1,
         ) ==
         0) {
@@ -330,14 +298,9 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
       // The settings surface reads this safe, local validation message rather
       // than exposing platform/server exception bodies that may contain secrets.
       error = e.message;
-      if (_mpPlan(
-            () => rust_mp.mpEnableValidate(closed: _closed),
-            () => !_closed ? 1 : 0,
-            1,
-          ) ==
-          1) {
-        notifyListeners();
-      }
+      // Plain fence: notify must not depend on the plan (mpEnableValidate
+      // is exactly !closed), or a plan failure would mask this validation.
+      if (!_closed) notifyListeners();
       rethrow;
     }
     return _enable(connection, distributor, ids, 'explicit');
@@ -354,7 +317,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
             supported: supported,
             hasManager: _manager != null,
           ),
-          () => supported && _manager != null ? 1 : 0,
           1,
         ) ==
         0) {
@@ -377,17 +339,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
               hasConn: conn != null,
               bindingEq: conn != null && binding(conn) == fingerprint,
             ),
-            () =>
-                !_closed &&
-                    epoch == _epoch &&
-                    ConnectionMutationBarrier.isCurrent(
-                      connection.id,
-                      mutationEpoch,
-                    ) &&
-                    _connection(connection.id) != null &&
-                    binding(_connection(connection.id)!) == fingerprint
-                ? 1
-                : 0,
             1,
           ) ==
           1;
@@ -403,14 +354,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
               mutationEpoch,
             ),
           ),
-          () =>
-              !_closed &&
-                  ConnectionMutationBarrier.isCurrent(
-                    connection.id,
-                    mutationEpoch,
-                  )
-              ? 1
-              : 0,
           1,
         ) ==
         0) {
@@ -466,7 +409,17 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
       if (!current()) return;
       _state = state;
     } catch (e) {
-      final currentBefore = current();
+      bool currentBefore;
+      try {
+        currentBefore = current();
+      } on _MpPlanError {
+        if (epoch == _epoch && !_closed) {
+          status = _strings.release_core_cloud_status_error;
+          error = _message(e, _strings);
+          notifyListeners();
+        }
+        rethrow;
+      }
       if (currentBefore) {
         // A connector error can occur after native consent was durably stored.
         // Reflect that authority so Disable is still visible and effective.
@@ -478,7 +431,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
                   currentBefore: currentBefore,
                   currentAfter: currentAfter,
                 ),
-                () => currentBefore && currentAfter ? 1 : 0,
                 1,
               ) ==
               1) {
@@ -488,7 +440,13 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
           /* preserve original, non-secret error below */
         }
       }
-      if (current()) {
+      bool stillCurrent;
+      try {
+        stillCurrent = current();
+      } on _MpPlanError {
+        stillCurrent = epoch == _epoch && !_closed;
+      }
+      if (stillCurrent) {
         status = _strings.release_core_cloud_status_error;
         error = _message(e, _strings);
         notifyListeners();
@@ -496,15 +454,12 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
       rethrow;
     } finally {
       client.close();
-      final fin = _mpPlan(
-        () =>
-            rust_mp.mpEnableFinally(epochEq: epoch == _epoch, closed: _closed),
-        () => epoch != _epoch ? 0 : (_closed ? 1 : 3),
-        3,
-      );
-      if (fin & 1 != 0) {
+      // Plain fence (mpEnableFinally: clear iff epoch current, notify iff
+      // also open): a plan throw here would mask the original error/return
+      // and strand _enablingConnection.
+      if (epoch == _epoch) {
         _enablingConnection = null;
-        if (fin & 2 != 0) notifyListeners();
+        if (!_closed) notifyListeners();
       }
     }
     if (current()) await refresh();
@@ -513,6 +468,12 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
   /// Invalidates in-flight Dart callbacks synchronously; native consent, queued
   /// hints and notifications are revoked before attempting authenticated DELETE.
   Future<void> disable() async {
+    // Gate first: a plan failure must not clear local state/notify while
+    // native consent was never revoked.
+    final gate = _mpPlan(
+      () => rust_mp.mpDisableGate(supported: supported, closed: _closed),
+      1,
+    );
     ++_epoch;
     _enablingConnection = null;
     _tap = null;
@@ -520,12 +481,7 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
     status = _strings.off;
     error = null;
     notifyListeners();
-    if (_mpPlan(
-          () => rust_mp.mpDisableGate(supported: supported, closed: _closed),
-          () => supported && !_closed ? 1 : 0,
-          1,
-        ) ==
-        0) {
+    if (gate == 0) {
       return;
     }
     try {
@@ -551,7 +507,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
             enabled: enabled,
             enabling: enabling,
           ),
-          () => supported && !_closed && !enabled && !enabling ? 1 : 0,
           1,
         ) ==
         0) {
@@ -575,19 +530,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
               hasConn: conn != null,
               bindingEq: conn != null && binding(conn) == fingerprint,
             ),
-            () =>
-                !_closed &&
-                    epoch == _epoch &&
-                    !enabled &&
-                    !enabling &&
-                    ConnectionMutationBarrier.isCurrent(
-                      connection.id,
-                      mutation,
-                    ) &&
-                    _connection(connection.id) != null &&
-                    binding(_connection(connection.id)!) == fingerprint
-                ? 1
-                : 0,
             1,
           ) ==
           1;
@@ -608,8 +550,10 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
               null,
             )
           : null;
+    } on _MpPlanError {
+      rethrow;
     } catch (e) {
-      return current()
+      return (epoch == _epoch && !_closed)
           ? MobilePushAvailability._(
               _strings.release_core_cloud_status_error,
               _message(e, _strings),
@@ -629,11 +573,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
         endpointNull: _state['endpoint'] == null,
         hasError: _state['error'] != null,
       ),
-      () => !supported || _closed
-          ? 0
-          : (enabled && (_state['endpoint'] == null || _state['error'] != null)
-                ? 2
-                : 1),
       2,
     );
     if (retryPlan == 0) return;
@@ -644,13 +583,8 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
       }
       await refresh();
     } catch (e) {
-      if (_mpPlan(
-            () =>
-                rust_mp.mpEpochGate(closed: _closed, epochEq: epoch == _epoch),
-            () => !_closed && epoch == _epoch ? 1 : 0,
-            1,
-          ) ==
-          1) {
+      // Plain fence in catch (mpEpochGate is !closed && epochEq).
+      if (!_closed && epoch == _epoch) {
         error = _message(e, _strings);
         status = _strings.release_core_cloud_status_error;
         notifyListeners();
@@ -668,7 +602,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
             closed: _closed,
             hasFlight: _flight != null,
           ),
-          () => !supported || _closed ? 0 : (_flight != null ? 1 : 2),
           2,
         ) ==
         0) {
@@ -682,7 +615,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
             closed: _closed,
             hasFlight: _flight != null,
           ),
-          () => !supported || _closed ? 0 : (_flight != null ? 1 : 2),
           2,
         ) ==
         1) {
@@ -692,12 +624,9 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
     _flight = flight;
     flight.whenComplete(() {
       if (identical(_flight, flight)) _flight = null;
-      if (_mpPlan(
-            () => rust_mp.mpDrainLoop(dirty: _dirty, closed: _closed),
-            () => _dirty && !_closed ? 1 : 0,
-            1,
-          ) ==
-          1) {
+      // Plain fence (mpDrainLoop is dirty && !closed): a plan throw in
+      // whenComplete would be unhandled and lose the dirty tail.
+      if (_dirty && !_closed) {
         unawaited(refresh());
       }
     }).ignore();
@@ -707,7 +636,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _drain() async {
     while (_mpPlan(
           () => rust_mp.mpDrainLoop(dirty: _dirty, closed: _closed),
-          () => _dirty && !_closed ? 1 : 0,
           1,
         ) ==
         1) {
@@ -726,7 +654,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
             dirty: _dirty,
             closed: _closed,
           ),
-          () => epoch != _epoch ? 0 : (_dirty && !_closed ? 1 : 2),
           2,
         );
         if (pre == 0) continue;
@@ -750,28 +677,12 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
               enabledEq: live != null && live['enabled'] == _state['enabled'],
               snapshotThrew: snapshotThrew,
             ),
-            () =>
-                epoch != _epoch ||
-                    (!snapshotThrew &&
-                        (live!['nonce'] != _state['nonce'] ||
-                            live['revision'] != _state['revision'] ||
-                            live['enabled'] != _state['enabled']))
-                ? 0
-                : 1,
             1,
           );
           if (post == 0) continue;
         }
         _dirty = false;
-        if (_mpPlan(
-              () => rust_mp.mpEpochGate(
-                closed: _closed,
-                epochEq: epoch == _epoch,
-              ),
-              () => !_closed && epoch == _epoch ? 1 : 0,
-              1,
-            ) ==
-            1) {
+        if (!_closed && epoch == _epoch) {
           error = _message(e, _strings);
           status = _strings.release_core_cloud_status_error;
           notifyListeners();
@@ -785,7 +696,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
         _mpPlan(
           () =>
               rust_mp.mpCurrentStage(closed: _closed, epochEq: epoch == _epoch),
-          () => !_closed && epoch == _epoch ? 1 : 0,
           1,
         ) ==
         1;
@@ -827,23 +737,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
                 (expected['session_scope'] ?? 'explicit'),
             revisionEq: live['revision'] == expected['revision'],
           ),
-          () =>
-              !_closed &&
-                  epoch == _epoch &&
-                  credOk &&
-                  liveEnabled &&
-                  scopeOk &&
-                  c != null &&
-                  !ConnectionMutationBarrier.isPending(c.id) &&
-                  binding(c) == expected['binding'] &&
-                  live['installation'] == expected['installation'] &&
-                  live['nonce'] == expected['nonce'] &&
-                  live['generation'] == expected['generation'] &&
-                  (live['session_scope'] ?? 'explicit') ==
-                      (expected['session_scope'] ?? 'explicit') &&
-                  live['revision'] == expected['revision']
-              ? 1
-              : 0,
           1,
         ) ==
         1;
@@ -854,7 +747,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
     final snapshot = await _call('snapshot');
     if (_mpPlan(
           () => rust_mp.mpEpochGate(closed: _closed, epochEq: epoch == _epoch),
-          () => !_closed && epoch == _epoch ? 1 : 0,
           1,
         ) ==
         0) {
@@ -881,15 +773,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
               c != null && ConnectionMutationBarrier.isPending(c.id),
           bindingEq: c != null && binding(c) == item['binding'],
         ),
-        () => !credOk
-            ? 0
-            : (_closed || epoch != _epoch
-                  ? 1
-                  : (c == null ||
-                            ConnectionMutationBarrier.isPending(c.id) ||
-                            binding(c) != item['binding']
-                        ? 0
-                        : 2)),
         2,
       );
       if (revPlan == 0) continue;
@@ -902,7 +785,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
                 closed: _closed,
                 epochEq: epoch == _epoch,
               ),
-              () => !_closed && epoch == _epoch ? 1 : 0,
               1,
             ) ==
             0) {
@@ -916,13 +798,14 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
                 closed: _closed,
                 epochEq: epoch == _epoch,
               ),
-              () => !_closed && epoch == _epoch ? 1 : 0,
               1,
             ) ==
             0) {
           return;
         }
         _state = revoked;
+      } on _MpPlanError {
+        rethrow;
       } catch (_) {
         /* durable record retained for next foreground retry */
       } finally {
@@ -934,7 +817,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
         enabled: enabled,
         pendingRevocations: pendingRevocations,
       ),
-      () => enabled ? 2 : (pendingRevocations > 0 ? 1 : 0),
       2,
     );
     if (refreshState != 2) {
@@ -959,17 +841,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
         bindingEq:
             connection != null && binding(connection) == snapshot['binding'],
       ),
-      () => !credOk
-          ? 0
-          : (_closed || epoch != _epoch
-                ? 1
-                : (connection != null &&
-                          ConnectionMutationBarrier.isPending(connection.id)
-                      ? 2
-                      : (connection == null ||
-                                binding(connection) != snapshot['binding']
-                            ? 3
-                            : 4))),
       4,
     );
     if (connPlan <= 2) return;
@@ -997,18 +868,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
             _needsRegistrationRecovery(state),
         generationZero: state['generation'] == 0,
       ),
-      () {
-        if (stage == 0 && state['error'] != null) return 0;
-        if (stage == 0 && state['endpoint'] == null) return 1;
-        if (stage == 0 &&
-            state['active'] != true &&
-            _needsRegistrationRecovery(state)) {
-          return 2;
-        }
-        if (stage <= 1 && state['generation'] == 0) return 3;
-        if (stage <= 2 && state['active'] != true) return 4;
-        return 5;
-      },
       5,
     );
     try {
@@ -1053,14 +912,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
                 revisionEq:
                     response['registration_revision'] == state['revision'],
               ),
-              () =>
-                  generation is int &&
-                      generation > 0 &&
-                      response['status'] == 'pending' &&
-                      response['registration_nonce'] == state['nonce'] &&
-                      response['registration_revision'] == state['revision']
-                  ? 1
-                  : 0,
               1,
             ) ==
             0) {
@@ -1089,13 +940,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
                       expires is int &&
                       expires <= DateTime.now().millisecondsSinceEpoch ~/ 1000,
                 ),
-                () =>
-                    hint['generation'] == state['generation'] &&
-                        hint['registration_nonce'] == state['nonce'] &&
-                        expires is int &&
-                        expires > DateTime.now().millisecondsSinceEpoch ~/ 1000
-                    ? 1
-                    : 0,
                 1,
               ) ==
               0) {
@@ -1117,12 +961,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
                       response['generation'] is int &&
                       response['generation'] == state['generation'],
                 ),
-                () =>
-                    response['status'] == 'active' &&
-                        response['generation'] is int &&
-                        response['generation'] == state['generation']
-                    ? 1
-                    : 0,
                 1,
               ) ==
               0) {
@@ -1204,13 +1042,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
             pendingUntilIsInt: until is int,
             pendingUntilLeNow: until is int && until <= now,
           ),
-          () {
-            if (attempt) return 1;
-            if (generationZero) return 0;
-            if (hasExpired) return 1;
-            if (until is int) return until <= now ? 1 : 0;
-            return !hasLiveProof ? 1 : 0;
-          },
           1,
         ) ==
         1;
@@ -1229,7 +1060,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
       final cursorNew = page < 100 && visited.add(cursor);
       final pagePlan = _mpPlan(
         () => rust_mp.mpEventsPage(page: page, cursorNew: cursorNew),
-        () => page >= 100 ? 0 : (!cursorNew ? 1 : 2),
         2,
       );
       if (pagePlan == 0) {
@@ -1248,9 +1078,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
           hasMoreIsBool: response['has_more'] is bool,
           hasMore: response['has_more'] == true,
         ),
-        () => response['events'] is! List || response['has_more'] is! bool
-            ? 0
-            : (response['has_more'] == true ? 2 : 1),
         2,
       );
       if (respPlan == 0) {
@@ -1284,26 +1111,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
                 expires is num &&
                 expires <= DateTime.now().millisecondsSinceEpoch / 1000,
           ),
-          () =>
-              MobilePushApi.validIdentifier(
-                    event['event_id'],
-                    maxLength: 256,
-                  ) &&
-                  MobilePushApi.validIdentifier(event['session_id']) &&
-                  (!explicit ||
-                      (state['sessions'] as List).contains(
-                        event['session_id'],
-                      )) &&
-                  const [
-                    'turn_done',
-                    'turn_error',
-                    'input',
-                    'input_resolved',
-                  ].contains(event['kind']) &&
-                  expires is num &&
-                  expires > DateTime.now().millisecondsSinceEpoch / 1000
-              ? 1
-              : 0,
           1,
         );
         if (accept == 0) continue;
@@ -1318,8 +1125,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
   /// authenticated event feed; no arbitrary URL, message body, or auto-approval.
   Future<MobilePushRoute?> takePendingNotificationRoute() async {
     final tap = _tap;
-    // Tap is nulled before any check, as before.
-    _tap = null;
     final state = Map<String, dynamic>.from(_state);
     final epoch = _epoch;
     final tapExpires = tap?['expires_at'];
@@ -1334,17 +1139,9 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
             tapExpires is num &&
             tapExpires <= DateTime.now().millisecondsSinceEpoch / 1000,
       ),
-      () =>
-          tap != null &&
-              tap['nonce'] == state['nonce'] &&
-              tap['revision'] == state['revision'] &&
-              tap['generation'] == state['generation'] &&
-              tapExpires is num &&
-              tapExpires > DateTime.now().millisecondsSinceEpoch / 1000
-          ? 1
-          : 0,
       1,
     );
+    _tap = null;
     if (tapPlan == 0) return null;
     final currentOk = await _current(state, epoch);
     final event = events
@@ -1359,14 +1156,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
             prefsEnabled: notificationPrefs.value.enabled,
             kindEnabled: event != null && _kindEnabled(event['kind']),
           ),
-          () =>
-              currentOk &&
-                  event != null &&
-                  connection != null &&
-                  notificationPrefs.value.enabled &&
-                  _kindEnabled(event['kind'])
-              ? 1
-              : 0,
           1,
         ) ==
         0) {
@@ -1409,23 +1198,6 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
             HermesNotificationKind.input,
           ),
         ),
-        () => switch (kind) {
-          'turn_done' =>
-            notificationPrefs.value.kindEnabled(HermesNotificationKind.turnDone)
-                ? 1
-                : 0,
-          'turn_error' =>
-            notificationPrefs.value.kindEnabled(
-                  HermesNotificationKind.turnError,
-                )
-                ? 1
-                : 0,
-          'input' || 'input_resolved' =>
-            notificationPrefs.value.kindEnabled(HermesNotificationKind.input)
-                ? 1
-                : 0,
-          _ => 0,
-        },
         1,
       ) ==
       1;
@@ -1447,53 +1219,42 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
             kindEnabled: kindEnabled,
             expiresGtNow: expiresGtNow,
           ),
-          () => current && prefsEnabled && kindEnabled && expiresGtNow ? 1 : 0,
           1,
         ) ==
         1;
   }
 
   static String _message(Object error, AppLocalizations strings) {
-    final code = _mpPlan(
-      () => rust_mp.mpMessageCode(
-        isState: error is StateError,
-        msgEq:
-            error is StateError &&
-            error.message ==
-                'Allow Android notifications before enabling mobile push.',
-        isFormat: error is FormatException,
-        isPlatform: error is PlatformException,
-        codeUnavailable:
-            error is PlatformException &&
-            error.code == 'push_transport_unavailable',
-        codeChoice:
-            error is PlatformException && error.code == 'push_transport_choice',
-        codeMissing:
-            error is PlatformException &&
-            error.code == 'push_transport_missing',
-        isDashboard: error is DashboardHttpException,
-        status: error is DashboardHttpException ? error.statusCode : 0,
-      ),
-      () {
-        if (error is StateError &&
-            error.message ==
-                'Allow Android notifications before enabling mobile push.') {
-          return 0;
-        }
-        if (error is FormatException) return 1;
-        if (error is PlatformException) {
-          if (error.code == 'push_transport_unavailable') return 2;
-          if (error.code == 'push_transport_choice') return 3;
-          if (error.code == 'push_transport_missing') return 4;
-        }
-        if (error is DashboardHttpException) {
-          if (error.statusCode == 404) return 5;
-          if (error.statusCode == 401 || error.statusCode == 403) return 6;
-        }
-        return 7;
-      },
-      7,
-    );
+    // Fence: _message runs inside catch blocks; a plan failure must not mask
+    // the original error. Generic not-ready, never the exception body.
+    final int code;
+    try {
+      code = _mpPlan(
+        () => rust_mp.mpMessageCode(
+          isState: error is StateError,
+          msgEq:
+              error is StateError &&
+              error.message ==
+                  'Allow Android notifications before enabling mobile push.',
+          isFormat: error is FormatException,
+          isPlatform: error is PlatformException,
+          codeUnavailable:
+              error is PlatformException &&
+              error.code == 'push_transport_unavailable',
+          codeChoice:
+              error is PlatformException &&
+              error.code == 'push_transport_choice',
+          codeMissing:
+              error is PlatformException &&
+              error.code == 'push_transport_missing',
+          isDashboard: error is DashboardHttpException,
+          status: error is DashboardHttpException ? error.statusCode : 0,
+        ),
+        7,
+      );
+    } on _MpPlanError {
+      return strings.rel_svc_push_not_ready;
+    }
     // Never surface server/platform exception bodies (endpoint/auth secrets).
     return switch (code) {
       0 => strings.rel_svc_push_allow_android_notifications_retry,
