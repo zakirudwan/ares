@@ -23,43 +23,44 @@ import 'widgets.dart';
 import '../nextgen_l10n.dart';
 import '../../src/rust/api/model_sheet.dart' as rust_msh;
 import '../../src/rust/api/model_wheel.dart' as rust_mw;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
 part 'model_wheel_sheet.dart';
 
-bool _rustMwInitStarted = false;
+// Rust-only decisions (jalur cepat): native failure or an out-of-range
+// code is a loud plan error, never a silent Dart fallback. Doubles keep
+// Rust's documented NaN propagation (geometry), so no finite guard.
+final class _MwPlanError extends StateError {
+  _MwPlanError(super.message);
+}
 
-void _noteRustMwFailure() {
-  if (!_rustMwInitStarted) {
-    _rustMwInitStarted = true;
-    RustLib.init().catchError((_) {});
+bool _mwBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _MwPlanError('model_sheet plan failed: $e');
   }
 }
 
-bool _mwBool(bool Function() call, bool Function() fallback) {
+int _mwCode(int Function() call, int max) => _mwCodeMin(call, 0, max);
+
+int _mwCodeMin(int Function() call, int min, int max) {
+  final int v;
   try {
-    return call();
-  } catch (_) {
-    _noteRustMwFailure();
-    return fallback();
+    v = call();
+  } catch (e) {
+    throw _MwPlanError('model_sheet plan failed: $e');
   }
+  if (v < min || v > max) {
+    throw _MwPlanError('model_sheet code $v outside $min..$max');
+  }
+  return v;
 }
 
-int _mwCode(int Function() call, int Function() fallback) {
+double _mwDouble(double Function() call) {
   try {
     return call();
-  } catch (_) {
-    _noteRustMwFailure();
-    return fallback();
-  }
-}
-
-double _mwDouble(double Function() call, double Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    _noteRustMwFailure();
-    return fallback();
+  } catch (e) {
+    throw _MwPlanError('model_sheet plan failed: $e');
   }
 }
 
@@ -79,7 +80,7 @@ String ngEffortLabel(String? wire) {
   final entry = ngEfforts.where((e) => e.$1 == wire).firstOrNull;
   final code = _mwCode(
     () => rust_msh.mshEffortLabelCode(found: entry != null),
-    () => entry != null ? 1 : 0,
+    1,
   );
   return code == 1 ? entry!.$2 : ngL.ng_default;
 }
@@ -100,15 +101,7 @@ String ngRouteEffortLabel(String? effort, String? wire) {
       pickedFound: picked != null,
       sentFound: sent != null,
     ),
-    () => clamp == null
-        ? 0
-        : picked != null && sent != null
-        ? 1
-        : picked != null
-        ? 2
-        : sent != null
-        ? 3
-        : 4,
+    4,
   );
   return switch (code) {
     1 => '$picked→$sent',
@@ -146,11 +139,7 @@ List<NgProviderModels> parseModelOptions(Map<String, dynamic> data) {
         slugPresent: slugRaw != null,
         idPresent: idRaw != null,
       ),
-      () => slugRaw != null
-          ? 1
-          : idRaw != null
-          ? 2
-          : 0,
+      2,
     );
     final slug = slugSource == 1
         ? slugRaw.toString()
@@ -167,7 +156,7 @@ List<NgProviderModels> parseModelOptions(Map<String, dynamic> data) {
         slugEmpty: slug?.isEmpty ?? false,
         slugSeen: slugSeen,
       ),
-      () => slug != null && slug.isNotEmpty && !slugSeen ? 1 : 0,
+      1,
     );
     if (rowCode == 0) continue;
     seen.add(slug!);
@@ -185,15 +174,7 @@ List<NgProviderModels> parseModelOptions(Map<String, dynamic> data) {
           idPresent: modelIdRaw != null,
           namePresent: modelNameRaw != null,
         ),
-        () => m is Map
-            ? modelIdRaw != null
-                  ? 1
-                  : modelNameRaw != null
-                  ? 2
-                  : 0
-            : m != null
-            ? 3
-            : 0,
+        3,
       );
       final id = switch (idSource) {
         1 => modelIdRaw.toString(),
@@ -215,13 +196,7 @@ List<NgProviderModels> parseModelOptions(Map<String, dynamic> data) {
           unavailableContains: unavailableContains,
           alreadyInModels: alreadyInModels,
         ),
-        () =>
-            id != null &&
-                id.isNotEmpty &&
-                !unavailableContains &&
-                !alreadyInModels
-            ? 1
-            : 0,
+        1,
       );
       if (modelCode == 1) models.add(id!);
     }
@@ -233,11 +208,7 @@ List<NgProviderModels> parseModelOptions(Map<String, dynamic> data) {
         namePresent: name != null,
         nameEmpty: name?.isEmpty ?? false,
       ),
-      () => models.isEmpty
-          ? 0
-          : name != null && name.isNotEmpty
-          ? 2
-          : 1,
+      2,
     );
     if (providerCode == 0) continue;
     out.add(NgProviderModels(slug, providerCode == 2 ? name! : slug, models));
@@ -289,7 +260,6 @@ Future<NgModelPickerData> _loadNgModelPickerData(BuildContext context) async {
             providerPresent: pinnedProvider != null,
             modelPresent: pinnedModel != null,
           ),
-          () => pinnedProvider != null && pinnedModel != null,
         )
         ? (provider: pinnedProvider!, model: pinnedModel!)
         : null,
@@ -305,7 +275,6 @@ Future<NgModelPickerData> _loadNgModelPickerData(BuildContext context) async {
           () => rust_msh.mshVisibleProviderShown(
             hasVisibleModels: byProvider[p.slug] != null,
           ),
-          () => byProvider[p.slug] != null,
         ))
           NgProviderModels(p.slug, p.name, byProvider[p.slug]!),
     ],
@@ -353,7 +322,7 @@ Future<void> _pickNgModelChoice(
           confirmedTrue: confirmed == true,
           mounted: context.mounted,
         ),
-        () => confirmed != true || !context.mounted ? 1 : 2,
+        2,
       );
       if (confirmCode == 1) return;
       result = await chat.setModel(
@@ -369,14 +338,7 @@ Future<void> _pickNgModelChoice(
       NgModelSwitchNeedsConfirmation() => 2,
       NgModelSwitchFailed() => 3,
     };
-    final outcome = _mwCode(
-      () => rust_msh.mshPickOutcomeCode(kind: kind),
-      () => kind == 0
-          ? 0
-          : kind == 1
-          ? 1
-          : 2,
-    );
+    final outcome = _mwCode(() => rust_msh.mshPickOutcomeCode(kind: kind), 2);
     if (outcome == 0) {
       await NextGenPreferences.pushRecentModel(prefs, choice.key);
       if (context.mounted) Navigator.pop(context);
@@ -394,6 +356,8 @@ Future<void> _pickNgModelChoice(
       };
       ngToast(context, message);
     }
+  } on _MwPlanError {
+    rethrow;
   } catch (e) {
     if (context.mounted) ngToast(context, ngL.ng_couldn_t_switch_model(e));
   }
@@ -409,7 +373,7 @@ Future<void> showNgModelSheet(BuildContext context, NgChatController chat) {
           prefPresent: wheelPref != null,
           prefValue: wheelPref ?? false,
         ),
-        () => wheelPref == null || wheelPref ? 1 : 0,
+        1,
       ) ==
       1;
   return showNgSheet<void>(
@@ -451,15 +415,7 @@ Widget? ngModelCapabilityBadge(
       onDevice: cap?.onDevice ?? false,
       toolsCode: toolsCode,
     ),
-    () => caps == null
-        ? 0
-        : cap!.onDevice
-        ? 1
-        : toolsCode == 2
-        ? 2
-        : toolsCode == 1
-        ? 3
-        : 0,
+    3,
   );
   if (badgeCode == 0) return null;
   final key = ValueKey('ng-model-badge-${choice.key}');
@@ -535,16 +491,15 @@ class _ModelSheetState extends State<_ModelSheet> {
           _visibility = data.visibility;
         });
       }
+    } on _MwPlanError {
+      rethrow;
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }
   }
 
   Future<void> _pick(NgModelChoice choice) async {
-    if (!_mwBool(
-      () => rust_msh.mshPickAllowed(switching: _switching),
-      () => !_switching,
-    )) {
+    if (!_mwBool(() => rust_msh.mshPickAllowed(switching: _switching))) {
       return;
     }
     setState(() => _switching = true);
@@ -560,7 +515,7 @@ class _ModelSheetState extends State<_ModelSheet> {
     final starred = [...NextGenPreferences.starredModels(prefs)];
     final toggleCode = _mwCode(
       () => rust_msh.mshStarToggleCode(contains: starred.contains(key)),
-      () => starred.contains(key) ? 0 : 1,
+      1,
     );
     if (toggleCode == 0) {
       starred.remove(key);
@@ -605,7 +560,6 @@ class _ModelSheetState extends State<_ModelSheet> {
             filterPresent: _providerFilter != null,
             slugEq: p.slug == _providerFilter,
           ),
-          () => _providerFilter == null || p.slug == _providerFilter,
         ))
           p,
     ];
@@ -635,11 +589,6 @@ class _ModelSheetState extends State<_ModelSheet> {
           providerNameContains: providerNameContains,
           providerContains: providerContains,
         ),
-        () =>
-            q.isEmpty ||
-            modelContains ||
-            providerNameContains ||
-            providerContains,
       );
     }
 
@@ -650,9 +599,6 @@ class _ModelSheetState extends State<_ModelSheet> {
           providerPresent: chat.provider != null,
           providerEq: chat.provider == m.provider,
         ),
-        () =>
-            m.model == chat.model &&
-            (chat.provider == null || chat.provider == m.provider),
       );
       final isStarred = starred.contains(m.key);
       return ListTile(
@@ -689,11 +635,7 @@ class _ModelSheetState extends State<_ModelSheet> {
           ),
           onPressed: () => _toggleStar(m.key),
         ),
-        onTap:
-            _mwBool(
-              () => rust_msh.mshPickAllowed(switching: _switching),
-              () => !_switching,
-            )
+        onTap: _mwBool(() => rust_msh.mshPickAllowed(switching: _switching))
             ? () => _pick(m)
             : null,
       );
@@ -708,15 +650,7 @@ class _ModelSheetState extends State<_ModelSheet> {
             ? hiddenByUser
             : false,
       ),
-      () => _error != null
-          ? 0
-          : shownProviders == null
-          ? 1
-          : shownProviders.isEmpty
-          ? hiddenByUser
-                ? 2
-                : 3
-          : 4,
+      4,
     );
     final anyStarredInAll = q.isEmpty ? starred.any(all.containsKey) : false;
     final anyRecentUnstarredInAll = q.isEmpty
@@ -763,7 +697,6 @@ class _ModelSheetState extends State<_ModelSheet> {
             () => rust_msh.mshCloudRowShown(
               isLocalDevice: NgScope.of(context).connection.isLocalDevice,
             ),
-            () => NgScope.of(context).connection.isLocalDevice,
           ))
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -807,7 +740,6 @@ class _ModelSheetState extends State<_ModelSheet> {
                         () => rust_msh.mshEffortChipSelected(
                           eq: chat.reasoningEffort == wire,
                         ),
-                        () => chat.reasoningEffort == wire,
                       ),
                       showCheckmark: false,
                       shape: const StadiumBorder(),
@@ -843,7 +775,6 @@ class _ModelSheetState extends State<_ModelSheet> {
               providersPresent: shownProviders != null,
               providerCount: shownProviders?.length ?? 0,
             ),
-            () => shownProviders != null && shownProviders.length > 1,
           ))
             SizedBox(
               height: 44,
@@ -860,7 +791,6 @@ class _ModelSheetState extends State<_ModelSheet> {
                         () => rust_msh.mshFilterAllSelected(
                           filterPresent: _providerFilter != null,
                         ),
-                        () => _providerFilter == null,
                       ),
                       showCheckmark: false,
                       shape: const StadiumBorder(),
@@ -877,7 +807,6 @@ class _ModelSheetState extends State<_ModelSheet> {
                           () => rust_msh.mshFilterChipSelected(
                             eq: _providerFilter == p.slug,
                           ),
-                          () => _providerFilter == p.slug,
                         ),
                         showCheckmark: false,
                         shape: const StadiumBorder(),
@@ -886,7 +815,7 @@ class _ModelSheetState extends State<_ModelSheet> {
                             () => rust_msh.mshFilterToggleCode(
                               currentEq: _providerFilter == p.slug,
                             ),
-                            () => _providerFilter == p.slug ? 0 : 1,
+                            1,
                           );
                           _providerFilter = toggle == 0 ? null : p.slug;
                         }),
@@ -925,7 +854,6 @@ class _ModelSheetState extends State<_ModelSheet> {
                   qEmpty: q.isEmpty,
                   anyStarredInAll: anyStarredInAll,
                 ),
-                () => q.isEmpty && anyStarredInAll,
               )) ...[
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16),
@@ -939,7 +867,6 @@ class _ModelSheetState extends State<_ModelSheet> {
                   qEmpty: q.isEmpty,
                   anyRecentUnstarredInAll: anyRecentUnstarredInAll,
                 ),
-                () => q.isEmpty && anyRecentUnstarredInAll,
               )) ...[
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16),
@@ -951,15 +878,11 @@ class _ModelSheetState extends State<_ModelSheet> {
                       inAll: all[k] != null,
                       isStarred: starred.contains(k),
                     ),
-                    () => all[k] != null && !starred.contains(k),
                   ))
                     modelTile(all[k]!),
               ],
             ],
-            if (_mwBool(
-              () => rust_msh.mshNoMatchShown(anyMatch: anyMatch),
-              () => !anyMatch,
-            ))
+            if (_mwBool(() => rust_msh.mshNoMatchShown(anyMatch: anyMatch)))
               Padding(
                 padding: const EdgeInsets.all(20),
                 child: Text(
