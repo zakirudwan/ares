@@ -12,44 +12,53 @@ import 'render_contract.dart';
 import 'render_scope.dart';
 import 'rich_blocks.dart';
 import '../../src/rust/api/rich_transcript.dart' as rust_rt;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-// Latched after the first native failure so hot render paths do not pay a
-// throw (and an init attempt) on every call; cleared if init lands.
-bool _rtNativeFailed = false;
-
-void _rtNoteFailure(Object error) {
-  if (_rtNativeFailed) return;
-  _rtNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _rtNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _rtNativeFailed = false;
-      });
+// RT rich-transcript decisions are Rust-only (jalur cepat): native failure
+// or out-of-range code throws _RtPlanError fail-loud instead of recomputing
+// in Dart. This is a hot render path, so a permanently failed native init
+// throws on every build/paint by design (main() awaits RustLib.init()).
+// rtFenceRoute max 4 relies on the cleanCode chain staying within 1..4;
+// rtStepIndex/rtInitialIndex dynamic max relies on _load() always returning
+// at least one revision. Fences keep _parsing/_index/_pinned/_missing from
+// being left half-mutated when a decision throws.
+class _RtPlanError extends StateError {
+  _RtPlanError(super.message);
 }
 
-bool _rtBool(bool Function() call, bool Function() fallback) {
-  if (_rtNativeFailed) return fallback();
+bool _rtBool(bool Function() call) {
   try {
     return call();
   } catch (e) {
-    _rtNoteFailure(e);
-    return fallback();
+    throw _RtPlanError('rt native failure: $e');
   }
 }
 
-int _rtCode(Object Function() call, int Function() fallback) {
-  if (_rtNativeFailed) return fallback();
+int _rtCode(Object Function() call, int max) {
+  final int code;
   try {
-    final value = call();
-    return value is int ? value : (value as dynamic).toInt() as int;
+    final v = call();
+    code = v is int ? v : (v as dynamic).toInt() as int;
   } catch (e) {
-    _rtNoteFailure(e);
-    return fallback();
+    throw _RtPlanError('rt code native failure: $e');
   }
+  if (code < 0 || code > max) {
+    throw _RtPlanError('rt code out-of-range: $code (max $max)');
+  }
+  return code;
+}
+
+int _rtSignedCode(Object Function() call) {
+  final int code;
+  try {
+    final v = call();
+    code = v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    throw _RtPlanError('rt sign native failure: $e');
+  }
+  if (code != -1 && code != 1) {
+    throw _RtPlanError('rt sign out-of-range: $code');
+  }
+  return code;
 }
 
 /// An HTML widget file as the gateway returned it.
@@ -80,7 +89,6 @@ List<Widget> richProseWidgets({
   final singleProse = pieces.length == 1 && pieces.single is ProsePiece;
   if (_rtBool(
     () => rust_rt.rtSingleProse(len: pieces.length, isProse: singleProse),
-    () => singleProse,
   )) {
     return [markdown(text)];
   }
@@ -91,13 +99,12 @@ List<Widget> richProseWidgets({
         isProse: piece is ProsePiece,
         isRich: piece is RichPiece,
       ),
-      () => piece is ProsePiece ? 0 : (piece is RichPiece ? 1 : 2),
+      2,
     );
     if (route == 0) {
       final prose = piece as ProsePiece;
       if (_rtBool(
         () => rust_rt.rtProseSkip(trimEmpty: prose.text.trim().isEmpty),
-        () => prose.text.trim().isEmpty,
       )) {
         continue;
       }
@@ -113,10 +120,7 @@ List<Widget> richProseWidgets({
       );
     }
   }
-  if (_rtBool(
-    () => rust_rt.rtWidgetsFallback(len: widgets.length),
-    () => widgets.isEmpty,
-  )) {
+  if (_rtBool(() => rust_rt.rtWidgetsFallback(len: widgets.length))) {
     return [markdown(text)];
   }
   return widgets;
@@ -156,7 +160,7 @@ class RichFence extends StatelessWidget {
         detection: detection != null,
         cleanCode: cleanCode,
       ),
-      () => detection != null ? 0 : cleanCode,
+      4,
     );
     if (route == 0) {
       return ArtifactRevisionCard(
@@ -168,25 +172,15 @@ class RichFence extends StatelessWidget {
     }
     if (route == 1) {
       final model = parseMermaid(code);
-      if (_rtBool(
-        () => rust_rt.rtModelShown(notNull: model != null),
-        () => model != null,
-      )) {
+      if (_rtBool(() => rust_rt.rtModelShown(notNull: model != null))) {
         return DiagramView(model: model!);
       }
     }
     if (route == 2) {
-      final drawing =
-          _rtBool(
-            () => rust_rt.rtSvgDrawGate(len: code.length),
-            () => code.length <= artifactRenderChars,
-          )
+      final drawing = _rtBool(() => rust_rt.rtSvgDrawGate(len: code.length))
           ? _drawings.lookup(code, () => parseSafeSvg(code))
           : null;
-      if (_rtBool(
-        () => rust_rt.rtModelShown(notNull: drawing != null),
-        () => drawing != null,
-      )) {
+      if (_rtBool(() => rust_rt.rtModelShown(notNull: drawing != null))) {
         return SafeSvgView(drawing: drawing!);
       }
       return Column(
@@ -196,10 +190,7 @@ class RichFence extends StatelessWidget {
     }
     if (route == 3) {
       final cards = parseListings(code);
-      if (_rtBool(
-        () => rust_rt.rtListingShown(count: cards.length),
-        () => cards.isNotEmpty,
-      )) {
+      if (_rtBool(() => rust_rt.rtListingShown(count: cards.length))) {
         return ListingSet(cards: cards);
       }
     }
@@ -249,7 +240,7 @@ class RichPieceView extends StatelessWidget {
               scopeNull: scope == null,
               shows: shows,
             ),
-            () => scope == null || !shows ? 1 : 2,
+            2,
           );
           if (route == 1) {
             return Text(value.raw);
@@ -302,14 +293,7 @@ class AlertBanner extends StatelessWidget {
         warning: alert.type == 'warning',
         caution: alert.type == 'caution',
       ),
-      () => switch (alert.type) {
-        'note' => 0,
-        'tip' => 1,
-        'important' => 2,
-        'warning' => 3,
-        'caution' => 4,
-        _ => 5,
-      },
+      5,
     );
     final label = switch (labelCode) {
       0 => l.release_preview_note,
@@ -401,10 +385,7 @@ class _ResizableMarkdownTableState extends State<ResizableMarkdownTable> {
   @override
   Widget build(BuildContext context) {
     final headers = widget.table.headers;
-    if (_rtBool(
-      () => rust_rt.rtTableEmpty(empty: headers.isEmpty),
-      () => headers.isEmpty,
-    )) {
+    if (_rtBool(() => rust_rt.rtTableEmpty(empty: headers.isEmpty))) {
       return const SizedBox.shrink();
     }
     final scheme = Theme.of(context).colorScheme;
@@ -417,7 +398,7 @@ class _ResizableMarkdownTableState extends State<ResizableMarkdownTable> {
                   () => rust_rt.rtTableAvailableCode(
                     bounded: box.hasBoundedWidth,
                   ),
-                  () => box.hasBoundedWidth ? 0 : 1,
+                  1,
                 ) ==
                 0
             ? box.maxWidth
@@ -433,17 +414,13 @@ class _ResizableMarkdownTableState extends State<ResizableMarkdownTable> {
                 cellLen: i < row.length ? row[i].length : 0,
                 longest: longest,
               ),
-              () => i < row.length && row[i].length > longest,
             )) {
               longest = row[i].length;
             }
           }
           widths.add(
             _resized[i] ??
-                ((_rtCode(
-                              () => rust_rt.rtTableColCode(longest: longest),
-                              () => longest > 40 ? 0 : 1,
-                            ) ==
+                ((_rtCode(() => rust_rt.rtTableColCode(longest: longest), 1) ==
                             0
                         ? 240.0
                         : 160.0) *
@@ -453,7 +430,6 @@ class _ResizableMarkdownTableState extends State<ResizableMarkdownTable> {
         final natural = widths.fold<double>(0, (sum, width) => sum + width);
         if (_rtBool(
           () => rust_rt.rtTableSpread(natural: natural, available: available),
-          () => natural < available,
         )) {
           final extra = (available - natural) / headers.length;
           for (var i = 0; i < widths.length; i++) {
@@ -463,7 +439,6 @@ class _ResizableMarkdownTableState extends State<ResizableMarkdownTable> {
         final total = widths.fold<double>(0, (sum, width) => sum + width);
         final overflow = _rtBool(
           () => rust_rt.rtTableOverflow(total: total, available: available),
-          () => total > available + 0.5,
         );
         return SizedBox(
           width: available,
@@ -565,7 +540,6 @@ class _ResizableMarkdownTableState extends State<ResizableMarkdownTable> {
             index: index,
             headersLen: widget.table.headers.length,
           ),
-          () => header && index < widget.table.headers.length - 1,
         ))
           PositionedDirectional(
             end: 0,
@@ -577,13 +551,10 @@ class _ResizableMarkdownTableState extends State<ResizableMarkdownTable> {
                 key: Key('table-resize-$index'),
                 behavior: HitTestBehavior.opaque,
                 onHorizontalDragUpdate: (details) {
-                  final sign = _rtCode(
+                  final sign = _rtSignedCode(
                     () => rust_rt.rtTableSign(
                       rtl: Directionality.of(context) == TextDirection.rtl,
                     ),
-                    () => Directionality.of(context) == TextDirection.rtl
-                        ? -1
-                        : 1,
                   );
                   setState(() {
                     _resized[index] = (width + details.delta.dx * sign).clamp(
@@ -619,7 +590,7 @@ class DiagramView extends StatelessWidget {
                       () => rust_rt.rtDiagramCode(
                         sequence: model.kind == 'sequence',
                       ),
-                      () => model.kind == 'sequence' ? 0 : 1,
+                      1,
                     ) ==
                     0
                 ? context.sharedL10n.render_sequence_outline
@@ -629,7 +600,7 @@ class DiagramView extends StatelessWidget {
             Text(node.label, key: Key('diagram-${node.id}')),
           for (final edge in model.edges)
             Text(
-              '${edge.from} → ${edge.to}${_rtBool(() => rust_rt.rtFieldShown(notNull: edge.label != null), () => edge.label != null) ? ' ${edge.label}' : ''}',
+              '${edge.from} → ${edge.to}${_rtBool(() => rust_rt.rtFieldShown(notNull: edge.label != null)) ? ' ${edge.label}' : ''}',
             ),
         ],
       ),
@@ -677,13 +648,7 @@ class _SvgPainter extends CustomPainter {
           line: op.name == 'line',
           text: op.name == 'text',
         ),
-        () => switch (op.name) {
-          'rect' => 0,
-          'circle' => 1,
-          'line' => 2,
-          'text' => 3,
-          _ => 4,
-        },
+        4,
       )) {
         case 0:
           final rect = Rect.fromLTWH(
@@ -746,12 +711,10 @@ class ListingSet extends StatelessWidget {
                   Text(card.address),
                   if (_rtBool(
                     () => rust_rt.rtFieldShown(notNull: card.price != null),
-                    () => card.price != null,
                   ))
                     Text(card.price!),
                   if (_rtBool(
                     () => rust_rt.rtFieldShown(notNull: card.note != null),
-                    () => card.note != null,
                   ))
                     Text(card.note!),
                 ],
@@ -804,10 +767,7 @@ int debugBackgroundPageParses = 0;
 /// for a longer one. `ready` is false while a longer page has not been
 /// parsed yet; [parseSandboxedPage] parses it.
 ({SandboxDocument? document, bool ready}) readSandboxedPage(String content) {
-  if (_rtBool(
-    () => rust_rt.rtPageInline(len: content.length),
-    () => content.length <= sandboxInlineParseChars,
-  )) {
+  if (_rtBool(() => rust_rt.rtPageInline(len: content.length))) {
     final document = _pages.lookup(content, () {
       debugInlinePageParses++;
       return parseSandboxedHtml(content);
@@ -817,10 +777,7 @@ int debugBackgroundPageParses = 0;
   final hit = _pages.peek(content);
   return (
     document: hit?.value,
-    ready: _rtBool(
-      () => rust_rt.rtPageHitReady(hit: hit != null),
-      () => hit != null,
-    ),
+    ready: _rtBool(() => rust_rt.rtPageHitReady(hit: hit != null)),
   );
 }
 
@@ -831,10 +788,7 @@ SandboxDocument? _parseInBackground(String content) =>
 /// parse runs per content at a time.
 Future<SandboxDocument?> parseSandboxedPage(String content) {
   final ready = readSandboxedPage(content);
-  if (_rtBool(
-    () => rust_rt.rtParseReady(ready: ready.ready),
-    () => ready.ready,
-  )) {
+  if (_rtBool(() => rust_rt.rtParseReady(ready: ready.ready))) {
     return Future.value(ready.document);
   }
   final key = '${artifactContentHash(content)}:${content.length}';
@@ -882,7 +836,7 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
     final page = readSandboxedPage(revision.content);
     final route = _rtCode(
       () => rust_rt.rtReadPageRoute(ready: page.ready, parsing: _parsing),
-      () => page.ready ? 0 : (_parsing ? 2 : 1),
+      2,
     );
     if (route == 0) {
       _page = page.document;
@@ -891,8 +845,15 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
     }
     if (route == 1) {
       _parsing = true;
+      final Future<SandboxDocument?> parsing;
+      try {
+        parsing = parseSandboxedPage(revision.content);
+      } catch (_) {
+        _parsing = false;
+        rethrow;
+      }
       unawaited(
-        parseSandboxedPage(revision.content).whenComplete(() {
+        parsing.whenComplete(() {
           _parsing = false;
           if (mounted) setState(() {});
         }),
@@ -901,7 +862,6 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
     return _rtBool(
           () =>
               rust_rt.rtCachedPage(revisionEq: _pageRevision == revision.index),
-          () => _pageRevision == revision.index,
         )
         ? _page
         : null;
@@ -928,7 +888,6 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
         codeNeq: codeNeq,
         slugNeq: slugNeq,
       ),
-      () => corpusNeq || codeNeq || slugNeq,
     )) {
       _sync();
     }
@@ -937,39 +896,45 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
   String get _currentHash => artifactContentHash(widget.code.trim());
 
   void _sync() {
-    _revisions = _load();
+    final revisions = _load();
     final pinned = _pinned == null
         ? -1
-        : _revisions.indexWhere((revision) => revision.hash == _pinned);
-    if (_rtBool(
-      () => rust_rt.rtPinnedFound(pinned: pinned),
-      () => pinned >= 0,
-    )) {
-      _index = pinned;
+        : revisions.indexWhere((revision) => revision.hash == _pinned);
+    final int index;
+    final String? nextPinned;
+    if (_rtBool(() => rust_rt.rtPinnedFound(pinned: pinned))) {
+      index = pinned;
+      nextPinned = _pinned;
     } else {
-      _pinned = null;
-      _index = _initial();
+      nextPinned = null;
+      index = _initial(revisions);
     }
+    _revisions = revisions;
+    _pinned = nextPinned;
+    _index = index;
   }
 
-  void _step(int delta) => setState(() {
-    _index = _rtCode(
+  void _step(int delta) {
+    final nextIndex = _rtCode(
       () => rust_rt.rtStepIndex(
         index: _index,
         delta: delta,
         len: _revisions.length,
       ),
-      () => (_index + delta).clamp(0, _revisions.length - 1),
+      _revisions.length - 1,
     );
-    final hash = _revisions[_index].hash;
-    _pinned =
+    final hash = _revisions[nextIndex].hash;
+    final pinned =
         _rtBool(
           () => rust_rt.rtPinAfterStep(hashEqCurrent: hash == _currentHash),
-          () => hash != _currentHash,
         )
         ? hash
         : null;
-  });
+    setState(() {
+      _index = nextIndex;
+      _pinned = pinned;
+    });
+  }
 
   /// The stored revisions of this artefact, plus this fence as a
   /// provisional last revision when none of them is this fence's text (an
@@ -980,10 +945,7 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
     final hash = _currentHash;
     var stored = const <ArtifactRevision>[];
     for (final artifact in artifactHistoryFromText(widget.corpus)) {
-      if (_rtBool(
-        () => rust_rt.rtSlugMatch(eq: artifact.slug == slug),
-        () => artifact.slug == slug,
-      )) {
+      if (_rtBool(() => rust_rt.rtSlugMatch(eq: artifact.slug == slug))) {
         stored = artifact.revisions;
         break;
       }
@@ -992,7 +954,6 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
       () => rust_rt.rtLoadAppend(
         anyHashEq: stored.any((revision) => revision.hash == hash),
       ),
-      () => !stored.any((revision) => revision.hash == hash),
     )) {
       // fall through to append
     } else {
@@ -1009,12 +970,12 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
     ];
   }
 
-  int _initial() {
+  int _initial(List<ArtifactRevision> revisions) {
     final hash = _currentHash;
-    final match = _revisions.indexWhere((revision) => revision.hash == hash);
+    final match = revisions.indexWhere((revision) => revision.hash == hash);
     return _rtCode(
-      () => rust_rt.rtInitialIndex(matchIndex: match, len: _revisions.length),
-      () => match < 0 ? _revisions.length - 1 : match,
+      () => rust_rt.rtInitialIndex(matchIndex: match, len: revisions.length),
+      revisions.length - 1,
     );
   }
 
@@ -1023,19 +984,13 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
     final l = context.sharedL10n;
     final revision = _revisions[_index];
     final content = revision.content;
-    final tooLarge = _rtBool(
-      () => rust_rt.rtTooLarge(len: content.length),
-      () => content.length > artifactRenderChars,
-    );
+    final tooLarge = _rtBool(() => rust_rt.rtTooLarge(len: content.length));
     final html =
         _rtBool(
           () => rust_rt.rtHtmlGate(
             tooLarge: tooLarge,
             isHtml: revision.detection.kind == GeneratedArtifactKind.html,
           ),
-          () =>
-              !tooLarge &&
-              revision.detection.kind == GeneratedArtifactKind.html,
         )
         ? _readPage(revision)
         : null;
@@ -1045,15 +1000,12 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
             tooLarge: tooLarge,
             isSvg: revision.detection.kind == GeneratedArtifactKind.svg,
           ),
-          () =>
-              !tooLarge && revision.detection.kind == GeneratedArtifactKind.svg,
         )
         ? _drawings.lookup(content, () => parseSafeSvg(content))
         : null;
     final source =
         _rtBool(
           () => rust_rt.rtSourceFallback(hashEq: revision.hash == _currentHash),
-          () => revision.hash == _currentHash,
         )
         ? widget.fallback
         : SelectableText(
@@ -1073,11 +1025,7 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
               spacing: 8,
               children: [
                 TextButton(
-                  onPressed:
-                      _rtBool(
-                        () => rust_rt.rtPrevEnabled(index: _index),
-                        () => _index != 0,
-                      )
+                  onPressed: _rtBool(() => rust_rt.rtPrevEnabled(index: _index))
                       ? () => _step(-1)
                       : null,
                   child: Text(l.render_previous_revision),
@@ -1089,7 +1037,6 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
                           index: _index,
                           len: _revisions.length,
                         ),
-                        () => _index != _revisions.length - 1,
                       )
                       ? () => _step(1)
                       : null,
@@ -1121,7 +1068,6 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
             ),
             if (_rtBool(
               () => rust_rt.rtTooLongShown(tooLarge: tooLarge, source: _source),
-              () => tooLarge && !_source,
             ))
               Text(l.render_artifact_too_long),
             if (_rtCode(
@@ -1130,9 +1076,7 @@ class _ArtifactRevisionCardState extends State<ArtifactRevisionCard> {
                     htmlNull: html == null,
                     svgNull: svg == null,
                   ),
-                  () => _source || (html == null && svg == null)
-                      ? 0
-                      : (html != null ? 1 : 2),
+                  2,
                 ) ==
                 0)
               source
@@ -1205,14 +1149,7 @@ class _SandboxPreviewCardState extends State<SandboxPreviewCard> {
           tooLong: status == 'too_long',
           noGesture: status == 'no_gesture',
         ),
-        () => switch (status) {
-          _sent => 0,
-          'undelivered' => 1,
-          'throttled' => 2,
-          'too_long' => 3,
-          'no_gesture' => 4,
-          _ => 5,
-        },
+        5,
       )) {
         0 => l.render_widget_sent,
         1 => l.render_widget_not_sent,
@@ -1227,7 +1164,6 @@ class _SandboxPreviewCardState extends State<SandboxPreviewCard> {
     final htmlOk = reader != null && htmlFilePath(widget.file);
     if (_rtBool(
       () => rust_rt.rtLoadRefused(readerNull: reader == null, htmlOk: htmlOk),
-      () => reader == null || !htmlOk,
     )) {
       setState(() {
         _loaded = true;
@@ -1241,13 +1177,13 @@ class _SandboxPreviewCardState extends State<SandboxPreviewCard> {
         ? null
         : await parseSandboxedPage(source.text);
     if (!mounted) return;
+    final missing = _rtBool(
+      () => rust_rt.rtMissing(documentNull: document == null),
+    );
     setState(() {
       _loaded = true;
       _document = document;
-      _missing = _rtBool(
-        () => rust_rt.rtMissing(documentNull: document == null),
-        () => document == null,
-      );
+      _missing = missing;
       _truncated = source?.truncated ?? false;
     });
   }
@@ -1271,17 +1207,13 @@ class _SandboxPreviewCardState extends State<SandboxPreviewCard> {
     );
     if (_rtBool(
       () => rust_rt.rtSendRejected(accepted: decision is IntentAccepted),
-      () => decision is! IntentAccepted,
     )) {
       final reason = decision is IntentRejected ? decision.error : 'invalid';
       setState(() => _status = reason);
       return;
     }
     final deliver = widget.onIntent;
-    if (_rtBool(
-      () => rust_rt.rtDeliverMissing(deliverNull: deliver == null),
-      () => deliver == null,
-    )) {
+    if (_rtBool(() => rust_rt.rtDeliverMissing(deliverNull: deliver == null))) {
       setState(() => _status = 'undelivered');
       return;
     }
@@ -1333,7 +1265,7 @@ class _SandboxPreviewCardState extends State<SandboxPreviewCard> {
                               () => rust_rt.rtLabelCode(
                                 empty: control.label.isEmpty,
                               ),
-                              () => control.label.isEmpty ? 0 : 1,
+                              1,
                             ) ==
                             0
                         ? control.prompt
@@ -1369,14 +1301,10 @@ class InspectedImageTile extends StatelessWidget {
                 sourceNull: sourcePath == null,
                 outputNotNull: output != null,
               ),
-              () => sourcePath == null && output != null,
             )
             ? inspectedImagePath(output!)
             : null);
-    if (_rtBool(
-      () => rust_rt.rtMissing(documentNull: path == null),
-      () => path == null,
-    )) {
+    if (_rtBool(() => rust_rt.rtMissing(documentNull: path == null))) {
       return const SizedBox.shrink();
     }
     final name = path!.split('/').last;
@@ -1405,7 +1333,7 @@ String? inspectedImagePath(String text) {
     0,
     _rtCode(
       () => rust_rt.rtInspectHeadLen(len: text.length),
-      () => text.length > toolInspectChars ? toolInspectChars : text.length,
+      (text.length < 2048 ? text.length : 2048),
     ),
   );
   return _inspectedPaths.lookup(head, () {
@@ -1415,7 +1343,6 @@ String? inspectedImagePath(String text) {
         pathNull: path == null,
         hasScheme: path != null && path.contains('://'),
       ),
-      () => path == null || path.contains('://'),
     )) {
       return null;
     }
@@ -1441,7 +1368,6 @@ int _lastImageExtensionEnd(String text, int start, int end) {
               extLen: extension.length,
               end: end,
             ),
-            () => dot + 1 + extension.length <= end,
           ) &&
           _matchesLowerAt(text, dot + 1, extension)) {
         return dot + 1 + extension.length;
@@ -1458,7 +1384,6 @@ bool _matchesLowerAt(String text, int at, String lower) {
       lowerLen: lower.length,
       textLen: text.length,
     ),
-    () => at < 0 || at + lower.length > text.length,
   )) {
     return false;
   }
@@ -1483,14 +1408,11 @@ String? _firstImagePath(String text) {
     while (at < text.length && !isMarkupSpace(text.codeUnitAt(at))) {
       at++;
     }
-    if (_rtBool(
-      () => rust_rt.rtTokenBreak(start: start, at: at),
-      () => start == at,
-    )) {
+    if (_rtBool(() => rust_rt.rtTokenBreak(start: start, at: at))) {
       break;
     }
     final own = _lastImageExtensionEnd(text, start, at);
-    if (_rtBool(() => rust_rt.rtFound(index: own), () => own >= 0)) {
+    if (_rtBool(() => rust_rt.rtFound(index: own))) {
       return text.substring(start, own);
     }
     // `Screenshot path:` may join this token to the next one, with or
@@ -1506,7 +1428,6 @@ String? _firstImagePath(String text) {
         space: spaceAt,
         pathMatch: pathMatch,
       ),
-      () => endsScreenshot && at + 6 <= text.length && spaceAt && pathMatch,
     )) {
       var from = at + 6;
       while (from < text.length && isMarkupSpace(text.codeUnitAt(from))) {
@@ -1517,7 +1438,7 @@ String? _firstImagePath(String text) {
         to++;
       }
       final joined = _lastImageExtensionEnd(text, from, to);
-      if (_rtBool(() => rust_rt.rtFound(index: joined), () => joined >= 0)) {
+      if (_rtBool(() => rust_rt.rtFound(index: joined))) {
         return text.substring(from, joined);
       }
     }
