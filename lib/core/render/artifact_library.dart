@@ -286,14 +286,9 @@ bool isLikelyProseCodeBlock(String language, String code) {
 /// [lowerAscii] is a lower-case ASCII pattern; [text] is compared without
 /// regard to ASCII case, in place, so offsets stay those of [text].
 bool _matchesAt(String text, int at, String lowerAscii) {
-  if (_alBool(
-    () => rust_al.alMatchesBounds(
-      at: at,
-      patLen: lowerAscii.length,
-      textLen: text.length,
-    ),
-    () => at < 0 || at + lowerAscii.length > text.length,
-  )) {
+  // Hot scan: bounds arithmetic stays in Dart; an FFI call per
+  // character blew the R1 render budget once native core loaded.
+  if (at < 0 || at + lowerAscii.length > text.length) {
     return false;
   }
   for (var i = 0; i < lowerAscii.length; i++) {
@@ -330,10 +325,7 @@ bool _looksLikeHtmlDocument(String text) {
       final next = at + 5;
       if (next < text.length) {
         final c = text.codeUnitAt(next);
-        if (_alBool(
-          () => rust_al.alTagNext(c: c),
-          () => c == 0x3e || isMarkupSpace(c),
-        )) {
+        if (c == 0x3e || isMarkupSpace(c)) {
           return true;
         }
       }
@@ -868,37 +860,17 @@ List<_BracketLink> _bracketLinks(String text, {required bool image}) {
     final labelEnd = nextClose(labelStart);
     final labelLength = labelEnd - labelStart;
     var next = at + 1;
-    if (_alBool(
-      () => rust_al.alBracketLabelGate(
-        labelEnd: labelEnd,
-        textLen: text.length,
-        image: image,
-        labelLen: labelLength,
-        parenEq:
-            labelEnd + 1 < text.length && text.codeUnitAt(labelEnd + 1) == 0x28,
-      ),
-      () =>
-          labelEnd < text.length &&
-          (image || labelLength > 0) &&
-          labelLength <= markdownLinkLabelMaxChars &&
-          labelEnd + 1 < text.length &&
-          text.codeUnitAt(labelEnd + 1) == 0x28,
-    )) {
+    // Hot scan gate in Dart (per '[' candidate); see _matchesAt.
+    if (labelEnd < text.length &&
+        (image || labelLength > 0) &&
+        labelLength <= markdownLinkLabelMaxChars &&
+        labelEnd + 1 < text.length &&
+        text.codeUnitAt(labelEnd + 1) == 0x28) {
       final targetStart = labelEnd + 2;
       final targetEnd = nextStop(targetStart);
-      if (_alBool(
-        () => rust_al.alBracketTargetGate(
-          targetEnd: targetEnd,
-          targetStart: targetStart,
-          textLen: text.length,
-          closeEq:
-              targetEnd < text.length && text.codeUnitAt(targetEnd) == 0x29,
-        ),
-        () =>
-            targetEnd > targetStart &&
-            targetEnd < text.length &&
-            text.codeUnitAt(targetEnd) == 0x29,
-      )) {
+      if (targetEnd > targetStart &&
+          targetEnd < text.length &&
+          text.codeUnitAt(targetEnd) == 0x29) {
         found.add((
           start: at,
           end: targetEnd + 1,
@@ -940,18 +912,9 @@ bool _packageDownload(String value) {
 String _cleanArtifactValue(String value) {
   var trimmed = value.trim();
   for (var i = 0; i < 3; i++) {
-    if (_alBool(
-      () => rust_al.alCleanQuoteGate(
-        len: trimmed.length,
-        firstQuote: trimmed.isNotEmpty && '"\'`'.contains(trimmed[0]),
-        firstEqLast:
-            trimmed.isNotEmpty && trimmed[0] == trimmed[trimmed.length - 1],
-      ),
-      () =>
-          trimmed.length >= 2 &&
-          '"\'`'.contains(trimmed[0]) &&
-          trimmed[0] == trimmed[trimmed.length - 1],
-    )) {
+    if (trimmed.length >= 2 &&
+        '"\'`'.contains(trimmed[0]) &&
+        trimmed[0] == trimmed[trimmed.length - 1]) {
       trimmed = trimmed.substring(1, trimmed.length - 1).trim();
       continue;
     }
@@ -979,27 +942,14 @@ IndexedArtifactKind? _kindFor(String value, {required bool explicit}) {
   // the image check still runs there in the original.
   final imageExtExplicit =
       !package && !isHttp && explicit && !fileExt && _imageExt.hasMatch(value);
-  final code = _alCode(
-    () => rust_al.alKindCode(
-      explicit: explicit,
-      package: package,
-      isHttp: isHttp,
-      fileExt: fileExt,
-      imageExt: imageExt || imageExtExplicit,
-    ),
-    () {
-      if (!explicit && _packageDownload(value)) return -1;
-      if (isHttp) {
-        return _fileExt.hasMatch(value)
-            ? (_imageExt.hasMatch(value) ? 0 : 1)
-            : 2;
-      }
-      if (explicit || _fileExt.hasMatch(value)) {
-        return _imageExt.hasMatch(value) ? 0 : 1;
-      }
-      return -1;
-    },
-  );
+  // Per-match hot path: decision from precomputed flags in Dart.
+  final code = package
+      ? -1
+      : isHttp
+      ? (fileExt ? (imageExt ? 0 : 1) : 2)
+      : (explicit || fileExt)
+      ? ((imageExt || imageExtExplicit) ? 0 : 1)
+      : -1;
   return switch (code) {
     0 => IndexedArtifactKind.image,
     1 => IndexedArtifactKind.file,
@@ -1016,10 +966,7 @@ void _pushIndexed(
   required double timestamp,
   bool explicit = false,
 }) {
-  if (_alBool(
-    () => rust_al.alPushGate(rawLen: raw.length),
-    () => raw.length > indexedValueMaxChars,
-  )) {
+  if (raw.length > indexedValueMaxChars) {
     return;
   }
   final value = _cleanArtifactValue(raw);
@@ -1067,13 +1014,7 @@ void _fromProse(
   }
   for (final link in _bracketLinks(text, image: false)) {
     final start = link.start;
-    if (_alBool(
-      () => rust_al.alBracketImageSkip(
-        start: start,
-        prevBang: start > 0 && text.codeUnitAt(start - 1) == 0x21,
-      ),
-      () => start > 0 && text.codeUnitAt(start - 1) == 0x21,
-    )) {
+    if (start > 0 && text.codeUnitAt(start - 1) == 0x21) {
       continue;
     }
     _pushIndexed(
@@ -1210,12 +1151,7 @@ List<IndexedArtifact> indexArtifactsFromMessages({
   final values = found.values.toList()
     ..sort((a, b) {
       final byTime = b.timestamp.compareTo(a.timestamp);
-      return _alBool(
-            () => rust_al.alSortUseId(byTime: byTime),
-            () => byTime == 0,
-          )
-          ? a.id.compareTo(b.id)
-          : byTime;
+      return byTime == 0 ? a.id.compareTo(b.id) : byTime;
     });
   return values;
 }

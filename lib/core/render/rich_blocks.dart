@@ -1123,17 +1123,8 @@ List<TranscriptPiece> _piecesFromProse(String text, {bool tablesOnly = false}) {
   final kept = <_Hit>[];
   var cursor = 0;
   for (final hit in matches) {
-    final keepPlan = _rblPlan(
-      () => rust_rbl.rblHitKeep(
-        start: hit.start,
-        cursor: cursor,
-        end: hit.end,
-        textLen: text.length,
-      ),
-      () => hit.start >= cursor && hit.end <= text.length ? 1 : 0,
-      1,
-    );
-    if (keepPlan == 0) continue;
+    // Hot scan: one FFI per hit blew R1 on maths-dense text.
+    if (hit.start < cursor || hit.end > text.length) continue;
     kept.add(hit);
     cursor = hit.end;
   }
@@ -1178,21 +1169,9 @@ String? _alertHeader(String line) {
       }
     }
   }
-  // Hot scan guard: a non-alert line is plan code 0 by construction.
-  final plan = !restSpaceOnly
-      ? 0
-      : _rblPlan(
-          () => rust_rbl.rblAlertHeader(
-            startsGt: startsGt,
-            bracketFound: bracketFound,
-            closeFound: closeFound,
-            typeKnown: typeKnown,
-            restSpaceOnly: restSpaceOnly,
-          ),
-          () => restSpaceOnly ? 1 : 0,
-          1,
-        );
-  return plan == 1 ? type : null;
+  // Hot scan: restSpaceOnly already implies every header fact, so
+  // the per-line decision stays in Dart (FFI per line blew R1).
+  return restSpaceOnly ? type : null;
 }
 
 /// GitHub-style alert blocks, read one line at a time. The old pattern

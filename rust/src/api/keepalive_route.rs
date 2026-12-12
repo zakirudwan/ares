@@ -6,12 +6,13 @@
 
 /// AppLifecycleState index to action: 0 foreground (stop),
 /// 1 backgrounded (follow work), -1 decline unknown index.
-/// resumed=0, inactive=1, paused=2, detached=3, hidden=4.
+/// detached=0, resumed=1, inactive=2, hidden=3, paused=4
+/// (dart:ui declaration order; verified against the live enum).
 #[flutter_rust_bridge::frb(sync)]
 pub fn keepalive_lifecycle_code(state_index: i32) -> i32 {
     match state_index {
-        0 | 3 => 0,
-        1 | 2 | 4 => 1,
+        0 | 1 => 0,
+        2 | 3 | 4 => 1,
         _ => -1,
     }
 }
@@ -82,9 +83,9 @@ mod tests {
     #[test]
     fn decisions() {
         assert_eq!(keepalive_lifecycle_code(0), 0);
-        assert_eq!(keepalive_lifecycle_code(3), 0);
-        assert_eq!(keepalive_lifecycle_code(1), 1);
+        assert_eq!(keepalive_lifecycle_code(1), 0);
         assert_eq!(keepalive_lifecycle_code(2), 1);
+        assert_eq!(keepalive_lifecycle_code(3), 1);
         assert_eq!(keepalive_lifecycle_code(4), 1);
         assert_eq!(keepalive_lifecycle_code(9), -1);
         assert_eq!(keepalive_follow_code(true, true, false, false, false), 1);

@@ -522,6 +522,10 @@ final class WorkspaceTarget {
 
   /// Synchronous admission/consumer fence, including socket and live binding.
   void checkCurrent() {
+    // Pane/selection/socket fence: identity facts only Dart can see.
+    // It must run unconditionally; the Rust gate below decides
+    // binding/profile/cwd and cannot observe a pane invalidation.
+    _check();
     final id = route.storedSessionId;
     final gate = _rwPlan(
       () => rust_workspace.rwTargetCurrent(
@@ -545,7 +549,6 @@ final class WorkspaceTarget {
             _binding.cwd != canonicalCwd,
       ),
       () {
-        _check();
         if (id != null && !identical(_socket.workspaceBinding(id), _binding)) {
           _fail(WorkspaceFailure.stale);
         }

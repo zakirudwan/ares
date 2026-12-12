@@ -14,7 +14,7 @@ import 'package:hermes_android/src/rust/frb_generated.dart' show RustLib;
 /// An explicit library (the live harness's HERMES_LIVE_RUST_LIB define or
 /// the HERMES_RUST_LIB env) is authoritative: a missing file or a failed
 /// load throws, so evidence can never silently come from another library.
-/// Implicit candidates pick the newest build and fall through on failure.
+/// Implicit candidates prefer the release build and fall through on failure.
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   const defined = String.fromEnvironment('HERMES_LIVE_RUST_LIB');
   final explicit = defined.isNotEmpty
@@ -28,12 +28,12 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     await testMain();
     return;
   }
-  final candidates =
-      [
-          'rust/target/release/libares_rust.so',
-          'rust/target/debug/libares_rust.so',
-        ].map(File.new).where((f) => f.existsSync()).toList()
-        ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+  // Release first: perf-budget tests must measure the shipped core,
+  // not a newer debug build that happens to sit beside it.
+  final candidates = [
+    'rust/target/release/libares_rust.so',
+    'rust/target/debug/libares_rust.so',
+  ].map(File.new).where((f) => f.existsSync()).toList();
   for (final candidate in candidates) {
     try {
       await RustLib.init(externalLibrary: ExternalLibrary.open(candidate.path));
