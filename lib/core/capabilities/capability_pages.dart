@@ -1,52 +1,39 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
-import '../utils/rust_fallback_counter.dart';
 import 'capability_admin.dart';
 import '../../src/rust/api/capability_pages.dart' as rust_cp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustCpInitStarted = false;
+/// CP1 capability page decisions are Rust-only (jalur cepat): no Dart
+/// fallback duplicate, no latch/counter. A native throw is tagged
+/// [_CpPlanError] so catch-alls can fence it (cleanup, then rethrow)
+/// instead of masking it as a gateway error. Code range is validated
+/// against the legitimate max; decline/out-of-range is unreachable from
+/// legitimate callers (bool-only args).
+class _CpPlanError extends StateError {
+  _CpPlanError(super.message);
+}
 
-/// Capability page decisions live in Rust
-/// (`rust/src/api/capability_pages.rs`); any native failure falls back to
-/// the Dart original. The fallback is lazy so it never runs when Rust
-/// answers, and it is the original expression, never this wrapper.
-bool _cpBool(bool Function() call, bool Function() fallback) {
+bool _cpBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.capabilityPages,
-      RustFallbackReason.boolThrow,
-    );
-    _noteRustCpFailure();
-    return fallback();
+  } catch (e) {
+    throw _CpPlanError('cp1 native failure: $e');
   }
 }
 
-int _cpCode(int Function() call, int Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.capabilityPages,
-      RustFallbackReason.codeThrow,
-    );
-    _noteRustCpFailure();
-    return fallback();
-  }
-}
+int _cpCode(Object Function() call, int max) => _cp2Plan(call, max);
 
-void _noteRustCpFailure() {
-  if (!_rustCpInitStarted) {
-    _rustCpInitStarted = true;
-    RustLib.init().catchError((_) {
-      RustFallbackCounter.record(
-        RustFallbackModule.capabilityPages,
-        RustFallbackReason.initFailed,
-      );
-    });
+/// Policy numbers keep HEAD semantics: the parsed value passes through
+/// as-is (negative/huge is legitimate, validated downstream on save)
+/// and -1 means parse failure. Only a native throw is tagged; there is
+/// deliberately no range check here.
+int _cpPolicyNumber(Object Function() call) {
+  try {
+    final v = call();
+    return v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    throw _CpPlanError('cp1 policy native failure: $e');
   }
 }
 
@@ -56,10 +43,15 @@ void _noteRustCpFailure() {
 /// Decline is unreachable from legitimate callers (bool-only or literal
 /// in-range args; the one chained installCode is validated by range here).
 int _cp2Plan(Object Function() call, int max) {
-  final v = call();
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _CpPlanError('cp plan native failure: $e');
+  }
   final code = v is int ? v : (v as dynamic).toInt() as int;
   if (code < 0 || code > max) {
-    throw StateError('cp2 plan decline/out-of-range: $code (max $max)');
+    throw _CpPlanError('cp plan decline/out-of-range: $code (max $max)');
   }
   return code;
 }
@@ -205,6 +197,10 @@ class _SkillsTabState extends State<_SkillsTab> {
         _loading = false;
       });
     } catch (error) {
+      if (error is _CpPlanError) {
+        if (mounted) setState(() => _loading = false);
+        rethrow;
+      }
       final plan = _cp2Plan(
         () => rust_cp.cp2SkillsLoadPlan(mounted: mounted, failed: true),
         2,
@@ -226,6 +222,7 @@ class _SkillsTabState extends State<_SkillsTab> {
       );
       if (plan == 1) await _load();
     } catch (error) {
+      if (error is _CpPlanError) rethrow;
       final plan = _cp2Plan(
         () => rust_cp.cp2SkillsRunPlan(mounted: mounted, failed: true),
         2,
@@ -252,13 +249,7 @@ class _SkillsTabState extends State<_SkillsTab> {
                 blocked: result.scan.blocked,
                 caution: result.scan.caution,
               ),
-              () => result.installed
-                  ? 0
-                  : result.scan.blocked
-                  ? 1
-                  : result.scan.caution
-                  ? 2
-                  : 3,
+              3,
             );
       final installPlan = _cp2Plan(
         () => rust_cp.cp2SkillInstallPlan(
@@ -289,6 +280,7 @@ class _SkillsTabState extends State<_SkillsTab> {
       });
       await _load();
     } catch (error) {
+      if (error is _CpPlanError) rethrow;
       final plan = _cp2Plan(
         () => rust_cp.cp2SkillInstallPlan(
           mounted: mounted,
@@ -412,8 +404,6 @@ class _SkillsTabState extends State<_SkillsTab> {
                 cautionPresent: _cautionFor != null,
                 trimEqualsCaution: _identifier.text.trim() == _cautionFor,
               ),
-              () =>
-                  _cautionFor != null && _identifier.text.trim() == _cautionFor,
             ))
               TextButton(
                 key: const Key('hub-force'),
@@ -451,9 +441,7 @@ class _SkillsTabState extends State<_SkillsTab> {
                                   locked: skill.locked,
                                   editable: skill.editable,
                                 ),
-                                () =>
-                                    (skill.locked ? 1 : 0) |
-                                    (skill.editable ? 2 : 0),
+                                3,
                               ) &
                               1 !=
                           0
@@ -469,8 +457,7 @@ class _SkillsTabState extends State<_SkillsTab> {
                             locked: skill.locked,
                             editable: skill.editable,
                           ),
-                          () =>
-                              (skill.locked ? 1 : 0) | (skill.editable ? 2 : 0),
+                          3,
                         ) &
                         2 !=
                     0) ...[
@@ -545,6 +532,7 @@ class _PluginsTabState extends State<_PluginsTab> {
       if (plan == 0) return;
       setState(() => _plugins = plugins);
     } catch (error) {
+      if (error is _CpPlanError) rethrow;
       final plan = _cp2Plan(
         () => rust_cp.cp2PluginsLoadGuardPlan(
           mounted: mounted,
@@ -565,6 +553,7 @@ class _PluginsTabState extends State<_PluginsTab> {
     try {
       await action();
     } catch (error) {
+      if (error is _CpPlanError) rethrow;
       final plan = _cp2Plan(
         () => rust_cp.cp2PluginsLoadGuardPlan(
           mounted: mounted,
@@ -584,37 +573,27 @@ class _PluginsTabState extends State<_PluginsTab> {
       3,
     );
     if (plan & 1 == 0) return;
+    // Hoisted before setState: a plan throw must not leave partial state.
+    final pending = _cpBool(
+      () => rust_cp.cpPluginPending(
+        consentRequired: result.consentRequired,
+        scanBlocked: result.scanBlocked,
+      ),
+    );
+    final noticeCode = _cpCode(
+      () => rust_cp.cpPluginNoticeCode(
+        ok: result.ok,
+        consentRequired: result.consentRequired,
+        scanBlocked: result.scanBlocked,
+        messagePresent: result.message != null,
+      ),
+      4,
+    );
     setState(() {
       _consent = result.consentRequired;
       _scanBlocked = result.scanBlocked;
-      _pendingName =
-          _cpBool(
-            () => rust_cp.cpPluginPending(
-              consentRequired: result.consentRequired,
-              scanBlocked: result.scanBlocked,
-            ),
-            () => result.consentRequired || result.scanBlocked,
-          )
-          ? name
-          : null;
+      _pendingName = pending ? name : null;
       _lines = result.lines;
-      final noticeCode = _cpCode(
-        () => rust_cp.cpPluginNoticeCode(
-          ok: result.ok,
-          consentRequired: result.consentRequired,
-          scanBlocked: result.scanBlocked,
-          messagePresent: result.message != null,
-        ),
-        () => result.ok
-            ? 0
-            : result.consentRequired
-            ? 1
-            : result.scanBlocked
-            ? 2
-            : result.message != null
-            ? 3
-            : 4,
-      );
       _notice = noticeCode == 0
           ? null
           : noticeCode == 1
@@ -700,10 +679,7 @@ class _PluginsTabState extends State<_PluginsTab> {
                         consent: _consent,
                         scanBlocked: _scanBlocked,
                       ),
-                      () =>
-                          (_pendingName != null ? 1 : 0) |
-                          ((_pendingName != null && _scanBlocked) ? 2 : 0) |
-                          ((_pendingName != null && _consent) ? 4 : 0),
+                      7,
                     ) &
                     1 !=
                 0)
@@ -734,10 +710,7 @@ class _PluginsTabState extends State<_PluginsTab> {
                         consent: _consent,
                         scanBlocked: _scanBlocked,
                       ),
-                      () =>
-                          (_pendingName != null ? 1 : 0) |
-                          ((_pendingName != null && _scanBlocked) ? 2 : 0) |
-                          ((_pendingName != null && _consent) ? 4 : 0),
+                      7,
                     ) &
                     2 !=
                 0)
@@ -758,7 +731,7 @@ class _PluginsTabState extends State<_PluginsTab> {
                         () => rust_cp.cpMcpSpecCode(
                           urlTrimEmpty: !plugin.hasDesktopHalf,
                         ),
-                        () => plugin.hasDesktopHalf ? 1 : 0,
+                        1,
                       ) ==
                       1
                   ? context.sharedL10n.rel_ops_cap_desktop_grants(
@@ -828,7 +801,7 @@ class _PluginsTabState extends State<_PluginsTab> {
           if (_cpCode(
                 () =>
                     rust_cp.cpMcpSpecCode(urlTrimEmpty: !plugin.hasDesktopHalf),
-                () => plugin.hasDesktopHalf ? 1 : 0,
+                1,
               ) ==
               1)
             TextButton(
@@ -873,6 +846,7 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
     try {
       await action();
     } catch (error) {
+      if (error is _CpPlanError) rethrow;
       final plan = _cp2Plan(
         () => rust_cp.cp2ConnectorsLoadPlan(mounted: mounted, failed: true),
         2,
@@ -920,6 +894,7 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
       if (plan == 0) return;
       setState(() => _servers = servers);
     } catch (error) {
+      if (error is _CpPlanError) rethrow;
       final plan = _cp2Plan(
         () => rust_cp.cp2ConnectorsLoadPlan(mounted: mounted, failed: true),
         2,
@@ -965,7 +940,7 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                       () => rust_cp.cpMcpSpecCode(
                         urlTrimEmpty: _url.text.trim().isEmpty,
                       ),
-                      () => _url.text.trim().isEmpty ? 0 : 1,
+                      1,
                     ) ==
                     0
                 ? McpServerSpec.stdio(command: _command.text.trim())
@@ -982,6 +957,7 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
               }
               if (plan & 2 != 0) await _load();
             } catch (error) {
+              if (error is _CpPlanError) rethrow;
               final plan = _cp2Plan(
                 () => rust_cp.cp2McpAddPlan(stage: 1, mounted: mounted),
                 7,
@@ -1036,11 +1012,7 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                                   ok: probe.ok,
                                   errorPresent: probe.error != null,
                                 ),
-                                () => probe.ok
-                                    ? 0
-                                    : probe.error != null
-                                    ? 1
-                                    : 2,
+                                2,
                               ) ==
                               0
                           ? context.sharedL10n.rel_ops_cap_probe_result(
@@ -1127,7 +1099,7 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                         () => rust_cp.cpAccountTitleCode(
                           aliasEmpty: account.alias.isEmpty,
                         ),
-                        () => account.alias.isEmpty ? 1 : 0,
+                        1,
                       ) ==
                       1
                   ? account.connector
@@ -1192,7 +1164,7 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                           revisionPresent: _grant!.revision != null,
                           allowedIsTrue: false,
                         ),
-                        () => _grant!.revision == null ? 0 : 2,
+                        2,
                       ) ==
                       0
                   ? null
@@ -1203,11 +1175,7 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                                 revisionPresent: _grant!.revision != null,
                                 allowedIsTrue: allowed == true,
                               ),
-                              () => _grant!.revision == null
-                                  ? 0
-                                  : allowed == true
-                                  ? 1
-                                  : 2,
+                              2,
                             ) ==
                             1) {
                           _disabled.remove(tool);
@@ -1222,11 +1190,7 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                 grantPresent: _grant != null,
                 revisionPresent: _grant?.revision != null,
               ),
-              () => _grant == null
-                  ? 0
-                  : _grant!.revision != null
-                  ? 2
-                  : 1,
+              2,
             ) ==
             2)
           TextButton(
@@ -1239,7 +1203,6 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                       connectorPresent: connector != null,
                       revisionPresent: revision != null,
                     ),
-                    () => connector == null || revision == null,
                   ) ||
                   connector == null ||
                   revision == null) {
@@ -1269,11 +1232,7 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                 grantPresent: _grant != null,
                 revisionPresent: _grant?.revision != null,
               ),
-              () => _grant == null
-                  ? 0
-                  : _grant!.revision != null
-                  ? 2
-                  : 1,
+              2,
             ) ==
             1)
           Text(
@@ -1311,6 +1270,7 @@ class _BackendsTabState extends State<_BackendsTab> {
     try {
       await action();
     } catch (error) {
+      if (error is _CpPlanError) rethrow;
       final plan = _cp2Plan(
         () => rust_cp.cp2BackendsLoadPlan(
           mounted: mounted,
@@ -1343,6 +1303,7 @@ class _BackendsTabState extends State<_BackendsTab> {
         _backends = backends;
       });
     } catch (error) {
+      if (error is _CpPlanError) rethrow;
       final plan = _cp2Plan(
         () => rust_cp.cp2BackendsLoadPlan(
           mounted: mounted,
@@ -1392,9 +1353,7 @@ class _BackendsTabState extends State<_BackendsTab> {
                               active: provider.active,
                               setupKeyPresent: provider.setupKey != null,
                             ),
-                            () =>
-                                (provider.active ? 1 : 0) |
-                                (provider.setupKey != null ? 2 : 0),
+                            3,
                           ) &
                           1 !=
                       0
@@ -1428,9 +1387,7 @@ class _BackendsTabState extends State<_BackendsTab> {
                         active: provider.active,
                         setupKeyPresent: provider.setupKey != null,
                       ),
-                      () =>
-                          (provider.active ? 1 : 0) |
-                          (provider.setupKey != null ? 2 : 0),
+                      3,
                     ) &
                     2 !=
                 0)
@@ -1468,9 +1425,7 @@ class _BackendsTabState extends State<_BackendsTab> {
                             active: backend.active,
                             detailEmpty: backend.detail.isEmpty,
                           ),
-                          () =>
-                              (backend.active ? 1 : 0) |
-                              (backend.detail.isEmpty ? 2 : 0),
+                          3,
                         ) &
                         1 !=
                     0
@@ -1493,9 +1448,7 @@ class _BackendsTabState extends State<_BackendsTab> {
                                             active: backend.active,
                                             detailEmpty: backend.detail.isEmpty,
                                           ),
-                                          () =>
-                                              (backend.active ? 1 : 0) |
-                                              (backend.detail.isEmpty ? 2 : 0),
+                                          3,
                                         ) &
                                         2 !=
                                     0
@@ -1613,11 +1566,17 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
     // HEAD rechecks mounted after await _load and returns before clearing
     // busy when unmounted; keep that quirk (finishPlan bit 2 is the
     // pre-await snapshot and must not gate this).
-    if (!mounted) return;
+    if (!mounted) {
+      if (failure is _CpPlanError) throw failure;
+      return;
+    }
     setState(() {
       _busy = false;
-      if (failure != null) _error = _capabilityError(context, failure);
+      if (failure != null && failure is! _CpPlanError) {
+        _error = _capabilityError(context, failure);
+      }
     });
+    if (failure is _CpPlanError) throw failure;
   }
 
   Future<void> _remove(VaultItem item) => _run(() async {
@@ -1752,6 +1711,7 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
         _error = null;
       });
     } catch (error) {
+      if (error is _CpPlanError) rethrow;
       if (mounted) setState(() => _error = _capabilityError(context, error));
     }
   }
@@ -1824,11 +1784,7 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
                             removable: item.removable,
                             busy: _busy,
                           ),
-                          () => !item.removable
-                              ? 0
-                              : _busy
-                              ? 1
-                              : 2,
+                          2,
                         ) !=
                         0
                     ? IconButton(
@@ -1841,11 +1797,7 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
                                     removable: item.removable,
                                     busy: _busy,
                                   ),
-                                  () => !item.removable
-                                      ? 0
-                                      : _busy
-                                      ? 1
-                                      : 2,
+                                  2,
                                 ) ==
                                 1
                             ? null
@@ -1864,11 +1816,7 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
                     installed: source.installed,
                     unlocked: source.unlocked,
                   ),
-                  () => !source.installed
-                      ? 0
-                      : source.unlocked
-                      ? 2
-                      : 1,
+                  2,
                 )) {
                   2 => context.sharedL10n.rel_ops_cap_unlocked,
                   1 => context.sharedL10n.rel_ops_cap_locked,
@@ -1881,7 +1829,6 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
                         installed: source.installed,
                         busy: _busy,
                       ),
-                      () => source.installed && !_busy,
                     )
                     ? (enabled) => _run(() async {
                         final plan = _cp2Plan(
@@ -1908,13 +1855,7 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
                             unlocked: source.unlocked,
                             busy: _busy,
                           ),
-                          () => !source.needsUnlock
-                              ? 0
-                              : _busy
-                              ? (source.unlocked ? 3 : 4)
-                              : source.unlocked
-                              ? 1
-                              : 2,
+                          4,
                         ) !=
                         0
                     ? TextButton(
@@ -1977,13 +1918,7 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
                   isAddress: _kind == 'address',
                   isPayment: _kind == 'payment',
                 ),
-                () => _kind == 'login'
-                    ? 0
-                    : _kind == 'address'
-                    ? 1
-                    : _kind == 'payment'
-                    ? 2
-                    : 3,
+                3,
               ) ==
               0) ...[
             TextField(
@@ -2016,13 +1951,7 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
                   isAddress: _kind == 'address',
                   isPayment: _kind == 'payment',
                 ),
-                () => _kind == 'login'
-                    ? 0
-                    : _kind == 'address'
-                    ? 1
-                    : _kind == 'payment'
-                    ? 2
-                    : 3,
+                3,
               ) ==
               1) ...[
             TextField(
@@ -2056,13 +1985,7 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
                   isAddress: _kind == 'address',
                   isPayment: _kind == 'payment',
                 ),
-                () => _kind == 'login'
-                    ? 0
-                    : _kind == 'address'
-                    ? 1
-                    : _kind == 'payment'
-                    ? 2
-                    : 3,
+                3,
               ) ==
               2) ...[
             TextField(
@@ -2236,6 +2159,9 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
       _limit.text = '${policy.checkpointLimit}';
       setState(() => _policy = policy);
     } catch (error) {
+      // Fence: a stage-0 plan throw is rethrown after metrics, not masked
+      // as a gateway error line.
+      if (error is _CpPlanError) planError = error;
       try {
         final plan = _cp2Plan(
           () => rust_cp.cp2PolicyLoadPlan(
@@ -2311,26 +2237,26 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
     if (current == null) return null;
     return AgentPolicy(
       approvalMode: current.approvalMode,
-      approvalTimeout: _cpCode(() {
+      approvalTimeout: _cpPolicyNumber(() {
         final parsed = int.tryParse(_timeout.text.trim());
         return rust_cp.cpPolicyNumber(
           parseOk: parsed != null,
           value: parsed ?? 0,
         );
-      }, () => int.tryParse(_timeout.text.trim()) ?? -1),
+      }),
       confirmMcpReload: current.confirmMcpReload,
       allowlist: [
         for (final line in _allowlist.text.split('\n'))
           if (line.trim().isNotEmpty) line.trim(),
       ],
       checkpointsEnabled: current.checkpointsEnabled,
-      checkpointLimit: _cpCode(() {
+      checkpointLimit: _cpPolicyNumber(() {
         final parsed = int.tryParse(_limit.text.trim());
         return rust_cp.cpPolicyNumber(
           parseOk: parsed != null,
           value: parsed ?? 0,
         );
-      }, () => int.tryParse(_limit.text.trim()) ?? -1),
+      }),
       browserPrivateUrls: current.browserPrivateUrls,
       realBrowserProfile: current.realBrowserProfile,
     );
@@ -2503,6 +2429,7 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
                     try {
                       await _save(edited);
                     } catch (error) {
+                      if (error is _CpPlanError) rethrow;
                       final plan = _cp2Plan(
                         () => rust_cp.cp2PolicySavePlan(
                           stage: 2,
@@ -2538,7 +2465,6 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
                             enabled: enabled,
                             currentSend: _metrics!.send,
                           ),
-                          () => enabled && _metrics!.send,
                         ),
                       );
                       final plan = _cp2Plan(
