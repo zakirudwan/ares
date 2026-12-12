@@ -966,8 +966,11 @@ class _NgChatViewState extends State<NgChatView>
     // once another route covers the chat (a pushed page, a sheet, a dialog,
     // a menu), it may not keep a live microphone behind it.
     if (ModalRoute.isCurrentOf(context) == false) {
-      _teardownLiveVoice('routeChanged');
-      _cancelDictation();
+      try {
+        _teardownLiveVoice('routeChanged');
+      } finally {
+        _cancelDictation();
+      }
     }
   }
 
@@ -1875,9 +1878,12 @@ class _NgChatViewState extends State<NgChatView>
       // and stop the tracks on a real background. `inactive` alone is not
       // one: the OS microphone prompt on first use puts the app there while
       // the session it is granting is still starting.
-      _teardownLiveVoice('background');
-      _cancelDictation();
-      if (chat.running) _companionLeftDuringTurn = true;
+      try {
+        _teardownLiveVoice('background');
+      } finally {
+        _cancelDictation();
+        if (chat.running) _companionLeftDuringTurn = true;
+      }
     } else if (lifecyclePlan == 2) {
       setState(() {
         _companionLeftDuringTurn = false;

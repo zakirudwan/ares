@@ -53,11 +53,22 @@ void _noteRustKbFailure() {
 /// silent Dart recomputation. Decline is unreachable at the count sites
 /// (selection/fresh/bulk counts are lengths, subsets, or a cursor that
 /// only advances), so a -1 there is a contract breach, not a fallback.
+/// Tagged so catch-all callers (reload/bulk/detail) can rethrow a plan
+/// contract breach fail-loud instead of toasting it as a board failure.
+class _KbPlanError extends StateError {
+  _KbPlanError(super.message);
+}
+
 int _kb2Plan(Object Function() call, int max) {
-  final v = call();
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _KbPlanError('kb2 plan native failure: $e');
+  }
   final code = v is int ? v : (v as dynamic).toInt() as int;
   if (code < 0 || code > max) {
-    throw StateError('kb2 plan decline/out-of-range: $code (max $max)');
+    throw _KbPlanError('kb2 plan decline/out-of-range: $code (max $max)');
   }
   return code;
 }
@@ -556,7 +567,11 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         _failure = WorkspaceFailure.unavailable;
         _errorDetail = e.detail;
       });
-    } catch (_) {
+    } catch (e) {
+      if (e is _KbPlanError) {
+        if (mounted) setState(() => _loading = false);
+        rethrow;
+      }
       if (_kbBool(
         () => rust_kb.kbReloadDrop(
           mounted: mounted,
@@ -799,6 +814,8 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         if (_selectedIds.isEmpty) _selectionMode = false;
       });
       _maybeFocusInitialCard(snap);
+    } on _KbPlanError {
+      rethrow;
     } catch (_) {
       // The next frame or the poll tries again.
     }
@@ -984,6 +1001,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       if (!mounted || !target.isCurrent) return;
       await _reload(silent: true);
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       _toast(_describeError(e));
     }
   }
@@ -1086,6 +1104,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       await _reload(silent: true);
       if (planError != null) throw planError;
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       if (planError != null && identical(e, planError)) rethrow;
       if (reloading) rethrow;
       // Fence: if the epoch-toast plan itself throws, toast the original
@@ -1166,6 +1185,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       await _reload(silent: true);
       if (planError != null) throw planError;
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       if (planError != null && identical(e, planError)) rethrow;
       if (reloading) rethrow;
       if (epoch == _boardEpoch) _toast(_describeError(e));
@@ -1219,6 +1239,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       await _reload(silent: true);
       if (planError != null) throw planError;
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       if (planError != null && identical(e, planError)) rethrow;
       if (reloading) rethrow;
       if (epoch == _boardEpoch) _toast(_describeError(e));
@@ -1307,6 +1328,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       await _reload(silent: true);
       if (planError != null) throw planError;
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       if (planError != null && identical(e, planError)) rethrow;
       if (reloading) rethrow;
       if (epoch == _boardEpoch) _toast(_describeError(e));
@@ -1366,6 +1388,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       );
       await _reload(silent: true);
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       _toast(_describeError(e));
     }
   }
@@ -3760,6 +3783,10 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       });
       _configureLogPolling(detail.task.status == 'running');
     } catch (e) {
+      if (e is _KbPlanError) {
+        if (mounted) setState(() => _loading = false);
+        rethrow;
+      }
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -3787,6 +3814,8 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       if (mounted && target.isCurrent) {
         setState(() => _log = log);
       }
+    } on _KbPlanError {
+      rethrow;
     } catch (_) {}
   }
 
@@ -3824,6 +3853,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       await widget.onChanged();
       await _loadAll(silent: true);
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       final text = widget.describeError(e);
       setState(() => _error = text);
       _msg(text);
@@ -3891,6 +3921,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       await widget.onChanged();
       await _loadAll(silent: true);
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       _msg(widget.describeError(e));
     }
   }
@@ -3933,6 +3964,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       await widget.onChanged();
       await _loadAll(silent: true);
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       _msg(widget.describeError(e));
     }
   }
@@ -3973,6 +4005,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       await widget.onChanged();
       await _loadAll(silent: true);
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       _msg(widget.describeError(e));
     }
   }
@@ -3990,6 +4023,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       await widget.onChanged();
       await _loadAll(silent: true);
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       _msg(widget.describeError(e));
     }
   }
@@ -4041,6 +4075,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       await widget.onChanged();
       await _loadAll(silent: true);
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       _msg(widget.describeError(e));
     }
   }
@@ -4055,6 +4090,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       if (!mounted || !target.isCurrent) return;
       setState(() => _estimate = est);
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       _msg(widget.describeError(e));
     }
   }
@@ -4094,6 +4130,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       _msg(context.sharedL10n.ng_board_uploaded(file.name));
       await _loadAll(silent: true);
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       if (planError != null && identical(e, planError)) rethrow;
       _msg(widget.describeError(e));
     }
@@ -4112,6 +4149,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       await widget.onChanged();
       await _loadAll(silent: true);
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       _msg(widget.describeError(e));
     }
   }
@@ -4129,6 +4167,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
       await widget.onChanged();
       await _loadAll(silent: true);
     } catch (e) {
+      if (e is _KbPlanError) rethrow;
       _msg(widget.describeError(e));
     }
   }
