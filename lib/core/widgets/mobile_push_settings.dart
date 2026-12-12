@@ -6,17 +6,32 @@ import '../services/mobile_push_service.dart';
 import '../services/notification_prefs.dart';
 import 'markdown_link_handler.dart';
 import '../../src/rust/api/mobile_push_settings.dart' as rust_mpush;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _mpushBool(bool Function() c, bool Function() f) {
-  try { return c(); } catch (_) { _noteMpush(); return f(); }
+final class _MpushPlanError extends StateError {
+  _MpushPlanError(super.message);
 }
-int _mpushInt(int Function() c, int Function() f) {
-  try { return c(); } catch (_) { _noteMpush(); return f(); }
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _mpushBool(bool Function() c) {
+  try {
+    return c();
+  } catch (e) {
+    throw _MpushPlanError('mobile_push_settings plan failed: $e');
+  }
 }
-bool _mpushInit = false;
-void _noteMpush() {
-  if (!_mpushInit) { _mpushInit = true; RustLib.init().catchError((_) {}); }
+
+/// Rust plan code validated to 0..1; decline/out-of-range throws.
+int _mpushInt(int Function() c) {
+  final int v;
+  try {
+    v = c();
+  } catch (e) {
+    throw _MpushPlanError('mobile_push_settings plan failed: $e');
+  }
+  if (v < 0 || v > 1) {
+    throw _MpushPlanError('mobile_push_settings plan out-of-range: $v');
+  }
+  return v;
 }
 
 /// Explicit opt-in, deliberately separate from local notification preferences.
@@ -55,13 +70,19 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
   }
 
   void _changed() {
-    if (_mpushBool(() => rust_mpush.mpushChangedGate(mounted: mounted), () => mounted)) setState(() => availability = null);
+    if (mounted) setState(() => availability = null);
   }
 
   @override
   void didUpdateWidget(covariant MobilePushSettings oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_mpushBool(() => rust_mpush.mpushBindingChanged(neq: MobilePushService.binding(oldWidget.connection) != MobilePushService.binding(widget.connection)), () => MobilePushService.binding(oldWidget.connection) != MobilePushService.binding(widget.connection))) {
+    if (_mpushBool(
+      () => rust_mpush.mpushBindingChanged(
+        neq:
+            MobilePushService.binding(oldWidget.connection) !=
+            MobilePushService.binding(widget.connection),
+      ),
+    )) {
       ++operation;
       busy = false;
       message = null;
@@ -72,15 +93,24 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
   Future<void> _load() async {
     try {
       await service.initialize(widget.connectionManager);
-      if (!_mpushBool(() => rust_mpush.mpushLoadFirstMounted(mounted: mounted), () => mounted)) return;
+      if (!_mpushBool(() => rust_mpush.mpushLoadFirstMounted(mounted: mounted))) {
+        return;
+      }
       final options = await service.transportOptions();
-      if (!_mpushBool(() => rust_mpush.mpushLoadSecondMounted(mounted: mounted), () => mounted)) return;
+      if (!_mpushBool(
+        () => rust_mpush.mpushLoadSecondMounted(mounted: mounted),
+      )) {
+        return;
+      }
       setState(() {
         transports = options;
         ready = true;
       });
+    } on _MpushPlanError {
+      if (mounted) setState(() => ready = true);
+      rethrow;
     } catch (_) {
-      if (_mpushBool(() => rust_mpush.mpushLoadCatchMounted(mounted: mounted), () => mounted)) {
+      if (mounted) {
         setState(() {
           ready = true;
           message = context.sharedL10n.rel_svc_push_availability_read_failed;
@@ -98,15 +128,17 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
     });
     try {
       await action();
+    } on _MpushPlanError {
+      rethrow;
     } catch (_) {
-      if (_mpushBool(() => rust_mpush.mpushRunCatchGate(mounted: mounted, ticketEq: ticket == operation), () => mounted && ticket == operation)) {
+      if (mounted && ticket == operation) {
         setState(
           () => message =
               service.error ?? context.sharedL10n.rel_svc_push_setup_failed,
         );
       }
     } finally {
-      if (_mpushBool(() => rust_mpush.mpushRunFinallyGate(mounted: mounted, ticketEq: ticket == operation), () => mounted && ticket == operation)) setState(() => busy = false);
+      if (mounted && ticket == operation) setState(() => busy = false);
     }
   }
 
@@ -114,29 +146,54 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
     final ticket = operation;
     final connection = widget.connection;
     final fingerprint = MobilePushService.binding(connection);
-    bool current() => _mpushBool(() => rust_mpush.mpushRefreshCurrent(mounted: mounted, ticketEq: ticket == operation, bindingEq: MobilePushService.binding(widget.connection) == fingerprint), () => mounted && ticket == operation && MobilePushService.binding(widget.connection) == fingerprint);
+    bool current() => _mpushBool(
+      () => rust_mpush.mpushRefreshCurrent(
+        mounted: mounted,
+        ticketEq: ticket == operation,
+        bindingEq: MobilePushService.binding(widget.connection) == fingerprint,
+      ),
+    );
     await _load();
-    if (_mpushBool(() => rust_mpush.mpushRefreshStale(current: current()), () => !current())) return;
-    if (_mpushBool(() => rust_mpush.mpushRefreshEnabled(enabled: service.enabled), () => service.enabled)) {
+    if (_mpushBool(() => rust_mpush.mpushRefreshStale(current: current()))) {
+      return;
+    }
+    if (_mpushBool(
+      () => rust_mpush.mpushRefreshEnabled(enabled: service.enabled),
+    )) {
       await service.retry();
     } else {
       await service.refresh();
-      if (_mpushBool(() => rust_mpush.mpushRefreshStale(current: current()), () => !current())) return;
+      if (_mpushBool(() => rust_mpush.mpushRefreshStale(current: current()))) {
+        return;
+      }
       final result = await service.checkAvailability(connection);
-      if (_mpushBool(() => rust_mpush.mpushRefreshStale(current: current()), () => !current())) return;
+      if (_mpushBool(() => rust_mpush.mpushRefreshStale(current: current()))) {
+        return;
+      }
       setState(() => availability = result);
     }
   }
 
   String? _boundConnectionLabel(String boundId) {
-    if (_mpushBool(() => rust_mpush.mpushBoundIdEmpty(isEmpty: boundId.isEmpty), () => boundId.isEmpty)) return null;
+    if (_mpushBool(
+      () => rust_mpush.mpushBoundIdEmpty(isEmpty: boundId.isEmpty),
+    )) {
+      return null;
+    }
     final raw = widget.connectionManager
         .getConnections()
         .where((c) => c.id == boundId)
         .firstOrNull
         ?.label
         .trim();
-    return _mpushBool(() => rust_mpush.mpushBoundLabelPresent(present: raw != null, notEmpty: raw?.isNotEmpty ?? false), () => raw != null && raw.isNotEmpty) ? raw : null;
+    return _mpushBool(
+          () => rust_mpush.mpushBoundLabelPresent(
+            present: raw != null,
+            notEmpty: raw?.isNotEmpty ?? false,
+          ),
+        )
+        ? raw
+        : null;
   }
 
   @override
@@ -148,16 +205,38 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_mpushBool(() => rust_mpush.mpushSupported(supported: service.supported), () => service.supported)) return const SizedBox.shrink();
+    if (!_mpushBool(
+      () => rust_mpush.mpushSupported(supported: service.supported),
+    )) {
+      return const SizedBox.shrink();
+    }
     final l10n = context.sharedL10n;
-    final on = _mpushBool(() => rust_mpush.mpushOn(enabled: service.enabled, enabling: service.enabling), () => service.enabled || service.enabling);
-    final boundId = _mpushInt(() => rust_mpush.mpushBoundIdCode(enabling: service.enabling), () => service.enabling ? 0 : 1) == 0
+    final on = _mpushBool(
+      () => rust_mpush.mpushOn(
+        enabled: service.enabled,
+        enabling: service.enabling,
+      ),
+    );
+    final boundId =
+        _mpushInt(
+              () => rust_mpush.mpushBoundIdCode(enabling: service.enabling),
+            ) ==
+            0
         ? service.pendingConnectionId
         : service.connectionId;
-    final another = _mpushBool(() => rust_mpush.mpushAnother(on_: on, boundNeq: boundId != widget.connection.id), () => on && boundId != widget.connection.id);
-    final boundLabel = _mpushBool(() => rust_mpush.mpushBoundLabelShown(another: another), () => another) ? _boundConnectionLabel(boundId) : null;
+    final another = _mpushBool(
+      () => rust_mpush.mpushAnother(
+        on_: on,
+        boundNeq: boundId != widget.connection.id,
+      ),
+    );
+    final boundLabel =
+        _mpushBool(() => rust_mpush.mpushBoundLabelShown(another: another))
+        ? _boundConnectionLabel(boundId)
+        : null;
     final rawStatus = availability?.status ?? service.status;
-    final statusText = _mpushBool(() => rust_mpush.mpushStatusBound(another: another), () => another)
+    final statusText =
+        _mpushBool(() => rust_mpush.mpushStatusBound(another: another))
         ? l10n.rel_svc_push_status_bound(
             boundLabel ?? l10n.rel_svc_push_another_saved_connection,
             widget.connection.label,
@@ -180,7 +259,9 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
                   contentPadding: EdgeInsets.zero,
                   title: Text(l10n.rel_svc_push_background_notifications),
                   subtitle: Text(
-                    _mpushBool(() => rust_mpush.mpushSubtitleBound(another: another), () => another)
+                    _mpushBool(
+                          () => rust_mpush.mpushSubtitleBound(another: another),
+                        )
                         ? l10n.rel_svc_push_bound_subtitle(
                             boundLabel ??
                                 l10n.rel_svc_push_another_saved_connection,
@@ -190,13 +271,29 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
                             widget.connection.label,
                           ),
                   ),
-                  value: _mpushBool(() => rust_mpush.mpushSwitchValue(on_: on, another: another), () => on && !another),
+                  value: _mpushBool(
+                    () =>
+                        rust_mpush.mpushSwitchValue(on_: on, another: another),
+                  ),
                   // Opt-out stays actionable through capabilities, permission, native
                   // registration and HTTP. It must never wait for _run's old future.
-                  onChanged: _mpushBool(() => rust_mpush.mpushSwitchDisabled(another: another, on_: on, ready: ready, busy: busy), () => another || (!on && (!ready || busy)))
+                  onChanged:
+                      _mpushBool(
+                        () => rust_mpush.mpushSwitchDisabled(
+                          another: another,
+                          on_: on,
+                          ready: ready,
+                          busy: busy,
+                        ),
+                      )
                       ? null
                       : (value) => _run(
-                          _mpushInt(() => rust_mpush.mpushSwitchActionCode(value: value), () => value ? 0 : 1) == 0
+                          _mpushInt(
+                                    () => rust_mpush.mpushSwitchActionCode(
+                                      value: value,
+                                    ),
+                                  ) ==
+                                  0
                               ? () => service.enableAutomatic(
                                   widget.connection,
                                   distributor: distributor,
@@ -206,27 +303,47 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
                 ),
               ),
               Text(statusText, key: const Key('mobile-push-status')),
-              if (_mpushBool(() => rust_mpush.mpushBusyVisible(busy: busy), () => busy)) ...[
+              if (_mpushBool(
+                () => rust_mpush.mpushBusyVisible(busy: busy),
+              )) ...[
                 const SizedBox(height: 8),
                 const LinearProgressIndicator(),
               ],
-              if (_mpushBool(() => rust_mpush.mpushAnotherWarning(another: another), () => another)) ...[
+              if (_mpushBool(
+                () => rust_mpush.mpushAnotherWarning(another: another),
+              )) ...[
                 const SizedBox(height: 8),
                 Text(
-                  _mpushBool(() => rust_mpush.mpushBoundWarningNamed(present: boundLabel != null), () => boundLabel != null)
+                  _mpushBool(
+                        () => rust_mpush.mpushBoundWarningNamed(
+                          present: boundLabel != null,
+                        ),
+                      )
                       ? l10n.rel_svc_push_bound_warning_named(boundLabel!)
                       : l10n.rel_svc_push_bound_warning,
                   key: const Key('mobile-push-another-warning'),
                 ),
               ],
-              if (_mpushBool(() => rust_mpush.mpushLocalMuteWarning(enabled: service.enabled, another: another, prefsEnabled: prefs.enabled), () => service.enabled && !another && !prefs.enabled)) ...[
+              if (_mpushBool(
+                () => rust_mpush.mpushLocalMuteWarning(
+                  enabled: service.enabled,
+                  another: another,
+                  prefsEnabled: prefs.enabled,
+                ),
+              )) ...[
                 const SizedBox(height: 8),
                 Text(
                   l10n.rel_svc_push_local_notifications_muted,
                   key: const Key('mobile-push-local-mute-warning'),
                 ),
               ],
-              if (_mpushBool(() => rust_mpush.mpushLegacyVisible(enabled: service.enabled, another: another, scopeExplicit: service.sessionScope == 'explicit'), () => service.enabled && !another && service.sessionScope == 'explicit')) ...[
+              if (_mpushBool(
+                () => rust_mpush.mpushLegacyVisible(
+                  enabled: service.enabled,
+                  another: another,
+                  scopeExplicit: service.sessionScope == 'explicit',
+                ),
+              )) ...[
                 const SizedBox(height: 8),
                 Text(
                   l10n.rel_svc_push_legacy_subscription(
@@ -234,11 +351,21 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
                   ),
                 ),
               ],
-              if (_mpushBool(() => rust_mpush.mpushAuthorizedVisible(enabled: service.enabled, another: another, scopeAuthorized: service.sessionScope == 'authorized'), () => service.enabled && !another && service.sessionScope == 'authorized')) ...[
+              if (_mpushBool(
+                () => rust_mpush.mpushAuthorizedVisible(
+                  enabled: service.enabled,
+                  another: another,
+                  scopeAuthorized: service.sessionScope == 'authorized',
+                ),
+              )) ...[
                 const SizedBox(height: 8),
                 Text(l10n.rel_svc_push_authorized_binding),
               ],
-              if (_mpushBool(() => rust_mpush.mpushRevocationVisible(count: service.pendingRevocations), () => service.pendingRevocations > 0)) ...[
+              if (_mpushBool(
+                () => rust_mpush.mpushRevocationVisible(
+                  count: service.pendingRevocations,
+                ),
+              )) ...[
                 const SizedBox(height: 8),
                 Text(
                   l10n.rel_svc_push_revocation_pending,
@@ -261,15 +388,27 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
                 children: [
                   OutlinedButton(
                     key: const Key('mobile-push-refresh-retry'),
-                    onPressed: _mpushBool(() => rust_mpush.mpushRefreshDisabled(busy: busy, ready: ready), () => busy || !ready) ? null : () => _run(_refresh),
+                    onPressed:
+                        _mpushBool(
+                          () => rust_mpush.mpushRefreshDisabled(
+                            busy: busy,
+                            ready: ready,
+                          ),
+                        )
+                        ? null
+                        : () => _run(_refresh),
                     child: Text(l10n.rel_svc_push_refresh_retry),
                   ),
-                  if (_mpushBool(() => rust_mpush.mpushDisableVisible(on_: on), () => on))
+                  if (_mpushBool(() => rust_mpush.mpushDisableVisible(on_: on)))
                     TextButton(
                       key: const Key('mobile-push-disable-revoke'),
                       onPressed: () => _run(service.disable),
                       child: Text(
-                        _mpushBool(() => rust_mpush.mpushDisableNamed(another: another), () => another)
+                        _mpushBool(
+                              () => rust_mpush.mpushDisableNamed(
+                                another: another,
+                              ),
+                            )
                             ? l10n.rel_svc_push_disable_named(
                                 boundLabel ??
                                     l10n.rel_svc_push_other_connection,
@@ -296,7 +435,15 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
                   Text(l10n.rel_svc_push_automatic_explanation),
                   DropdownButtonFormField<String>(
                     key: ValueKey(distributor),
-                    initialValue: _mpushInt(() => rust_mpush.mpushDistributorInitialCode(present: distributor != null), () => distributor != null ? 0 : 1) == 0 ? distributor : 'automatic',
+                    initialValue:
+                        _mpushInt(
+                              () => rust_mpush.mpushDistributorInitialCode(
+                                present: distributor != null,
+                              ),
+                            ) ==
+                            0
+                        ? distributor
+                        : 'automatic',
                     decoration: InputDecoration(
                       labelText: l10n.rel_svc_push_transport_label,
                     ),
@@ -306,7 +453,15 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
                         value: 'automatic',
                         child: Text(l10n.rel_svc_push_automatic_recommended),
                       ),
-                      if (_mpushBool(() => rust_mpush.mpushSelectedUnavailable(unavailable: distributor != null && !transports.any((option) => option['id'] == distributor)), () => distributor != null && !transports.any((option) => option['id'] == distributor)))
+                      if (_mpushBool(
+                        () => rust_mpush.mpushSelectedUnavailable(
+                          unavailable:
+                              distributor != null &&
+                              !transports.any(
+                                (option) => option['id'] == distributor,
+                              ),
+                        ),
+                      ))
                         DropdownMenuItem(
                           value: distributor,
                           enabled: false,
@@ -321,15 +476,30 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
                           ),
                         ),
                     ],
-                    onChanged: _mpushBool(() => rust_mpush.mpushTransportDisabled(on_: on, busy: busy), () => on || busy)
+                    onChanged:
+                        _mpushBool(
+                          () => rust_mpush.mpushTransportDisabled(
+                            on_: on,
+                            busy: busy,
+                          ),
+                        )
                         ? null
                         : (value) => setState(
-                            () => distributor = _mpushBool(() => rust_mpush.mpushDistributorAuto(isAutomatic: value == 'automatic'), () => value == 'automatic')
+                            () => distributor =
+                                _mpushBool(
+                                  () => rust_mpush.mpushDistributorAuto(
+                                    isAutomatic: value == 'automatic',
+                                  ),
+                                )
                                 ? null
                                 : value,
                           ),
                   ),
-                  if (_mpushBool(() => rust_mpush.mpushNoTransport(isEmpty: transports.isEmpty), () => transports.isEmpty))
+                  if (_mpushBool(
+                    () => rust_mpush.mpushNoTransport(
+                      isEmpty: transports.isEmpty,
+                    ),
+                  ))
                     Text(l10n.rel_svc_push_no_transport_detected),
                 ],
               ),

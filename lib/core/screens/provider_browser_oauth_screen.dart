@@ -14,32 +14,32 @@ import '../services/connection_manager.dart';
 import '../services/hermes_deeplink.dart';
 import '../services/local_runtime_platform.dart';
 import '../../src/rust/api/provider_browser_oauth.dart' as rust_pob;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _pobInitStarted = false;
-void _noteRustPobFailure() {
-  if (!_pobInitStarted) {
-    _pobInitStarted = true;
-    RustLib.init().catchError((_) {});
+final class _PobPlanError extends StateError {
+  _PobPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _pobBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _PobPlanError('provider_browser_oauth plan failed: $e');
   }
 }
 
-bool _pobBool(bool Function() call, bool Function() fallback) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _pobCode(int Function() call, int max) {
+  final int v;
   try {
-    return call();
-  } catch (_) {
-    _noteRustPobFailure();
-    return fallback();
+    v = call();
+  } catch (e) {
+    throw _PobPlanError('provider_browser_oauth plan failed: $e');
   }
-}
-
-int _pobCode(int Function() call, int Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    _noteRustPobFailure();
-    return fallback();
+  if (v < 0 || v > max) {
+    throw _PobPlanError('provider_browser_oauth plan out-of-range: $v');
   }
+  return v;
 }
 
 enum _BrowserNotice {
@@ -130,12 +130,6 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         newLocal: widget.connection.isLocalDevice,
         sameId: oldWidget.connection.id == widget.connection.id,
       ),
-      () =>
-          clientChanged &&
-          !providerChanged &&
-          oldWidget.connection.isLocalDevice &&
-          widget.connection.isLocalDevice &&
-          oldWidget.connection.id == widget.connection.id,
     );
     if (_pobBool(
       () => rust_pob.pobRestartNeeded(
@@ -143,15 +137,14 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         clientChanged: clientChanged,
         embeddedRotation: embeddedEndpointRotation,
       ),
-      () => providerChanged || (clientChanged && !embeddedEndpointRotation),
     )) {
-      _retire();
-      if (_pobBool(
+      final closeOwned = _pobBool(
         () => rust_pob.pobCloseOwned(
           hasExternalClient: oldWidget.dashboardClient != null,
         ),
-        () => oldWidget.dashboardClient == null,
-      )) {
+      );
+      _retire();
+      if (closeOwned) {
         _client.close();
       }
       _connection = widget.connection;
@@ -176,6 +169,14 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
   void _rotateEmbeddedClient({required bool closeOld}) {
     // The stable on-device account survives loopback port/token rotation. Keep
     // its Hermes-owned session, fence old I/O, and resume on the new endpoint.
+    final session = _session;
+    final rotateCode = _pobCode(
+      () => rust_pob.pobRotateCode(
+        approved: _approved,
+        hasSession: session != null,
+      ),
+      2,
+    );
     _generation++;
     _pollTimer?.cancel();
     _expiryTimer?.cancel();
@@ -184,14 +185,6 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     if (closeOld) oldClient.close();
     _polling = false;
     _submitting = false;
-    final session = _session;
-    final rotateCode = _pobCode(
-      () => rust_pob.pobRotateCode(
-        approved: _approved,
-        hasSession: session != null,
-      ),
-      () => _approved ? 0 : (session != null ? 1 : 2),
-    );
     if (rotateCode == 0) {
       unawaited(_readback(_generation));
     } else if (rotateCode == 1 && session != null) {
@@ -231,13 +224,14 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     super.dispose();
   }
 
+  bool _plainCurrent(int generation) => mounted && generation == _generation;
+
   bool _current(int generation) => _pobBool(
     () => rust_pob.pobCurrent(
       mounted: mounted,
       generation: generation,
       current: _generation,
     ),
-    () => mounted && generation == _generation,
   );
 
   Future<void> _start() async {
@@ -272,8 +266,14 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       });
       _schedulePoll(generation);
       _consumeReturn();
+    } on _PobPlanError {
+      if (_plainCurrent(generation)) setState(() => _busy = false);
+      rethrow;
+    } on OAuthUrlPlanError {
+      if (_plainCurrent(generation)) setState(() => _busy = false);
+      rethrow;
     } catch (_) {
-      if (!_current(generation)) return;
+      if (!_plainCurrent(generation)) return;
       setState(() {
         _busy = false;
         _message = _BrowserNotice.startFailed;
@@ -292,7 +292,6 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         polling: _polling,
         submitting: _submitting,
       ),
-      () => _foreground && !_polling && !_submitting,
     )) {
       return;
     }
@@ -312,7 +311,6 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         polling: sameSession && _polling,
         submitting: sameSession && !_polling && _submitting,
       ),
-      () => current && sameSession && !_polling && !_submitting,
     )) {
       return;
     }
@@ -338,26 +336,23 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         case OAuthLoginStatus.error:
           await _finish(_BrowserNotice.hostFailed, cancel: true);
       }
+    } on _PobPlanError {
+      rethrow;
     } catch (_) {
       // A Custom Tab return can drop this status read while the host finishes
       // the callback and rotates its loopback endpoint. Keep the same session
       // for the next poll. Denial, expiry, and explicit host errors still end it.
-      final current = _current(generation);
+      final current = _plainCurrent(generation);
       if (_pobBool(
         () => rust_pob.pobRetainSession(
           current: current,
           sameSession: current && identical(_session, session),
         ),
-        () => current && identical(_session, session),
       )) {
         retainSession = true;
       }
     } finally {
-      if (_pobBool(
-        () =>
-            rust_pob.pobClearFlag(generation: generation, current: _generation),
-        () => generation == _generation,
-      )) {
+      if (generation == _generation) {
         _polling = false;
       }
     }
@@ -398,7 +393,6 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
           statusKnown: statusKnown,
           loggedIn: statusKnown && matches.single.loggedIn,
         ),
-        () => single && statusKnown && matches.single.loggedIn,
       )) {
         throw const FormatException('Account status unconfirmed');
       }
@@ -412,15 +406,21 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
           _message = _BrowserNotice.connected;
           _busy = false;
         });
+      } on _PobPlanError {
+        if (_plainCurrent(generation)) setState(() => _busy = false);
+        rethrow;
       } catch (_) {
-        if (!_current(generation)) return;
+        if (!_plainCurrent(generation)) return;
         setState(() {
           _message = _BrowserNotice.modelRefreshFailed;
           _busy = false;
         });
       }
+    } on _PobPlanError {
+      if (_plainCurrent(generation)) setState(() => _busy = false);
+      rethrow;
     } catch (_) {
-      if (!_current(generation)) return;
+      if (!_plainCurrent(generation)) return;
       setState(() {
         _message = _BrowserNotice.verificationUnavailable;
         _busy = false;
@@ -430,6 +430,14 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
 
   Future<void> _finish(_BrowserNotice notice, {bool cancel = false}) async {
     final session = _session;
+    final cancelHost =
+        _pobBool(
+          () => rust_pob.pobCancelHost(
+            cancel: cancel,
+            hasSession: session != null,
+          ),
+        ) &&
+        session != null;
     final generation = ++_generation;
     _pollTimer?.cancel();
     _expiryTimer?.cancel();
@@ -440,14 +448,7 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         _message = notice;
       });
     }
-    if (_pobBool(
-          () => rust_pob.pobCancelHost(
-            cancel: cancel,
-            hasSession: session != null,
-          ),
-          () => cancel && session != null,
-        ) &&
-        session != null) {
+    if (cancelHost) {
       await _cancelHost(session.id);
     }
     // Keep the local generation fence monotonic even if cancellation is slow.
@@ -459,15 +460,11 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     if (session == null) return;
     if (!_pobBool(
       () => rust_pob.pobSubmitEntry(hasSession: true, submitting: _submitting),
-      () => !_submitting,
     )) {
       return;
     }
     final cleaned = value.trim();
-    if (_pobBool(
-      () => rust_pob.pobCodeRejected(length: cleaned.length),
-      () => cleaned.isEmpty || cleaned.length > 16384,
-    )) {
+    if (_pobBool(() => rust_pob.pobCodeRejected(length: cleaned.length))) {
       setState(() => _message = _BrowserNotice.codeRequired);
       return;
     }
@@ -499,11 +496,7 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
           statusCode: statusCode,
           ok: statusCode == 0 && result['ok'] == true,
         ),
-        () => statusCode == 0 && result['ok'] == true
-            ? 0
-            : statusCode >= 1 && statusCode <= 4
-            ? statusCode
-            : 5,
+        5,
       );
       switch (submitCode) {
         case 0:
@@ -519,18 +512,21 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         default:
           await _finish(_BrowserNotice.hostFailed, cancel: true);
       }
+    } on _PobPlanError {
+      if (_plainCurrent(generation)) setState(() => _busy = false);
+      rethrow;
     } catch (_) {
       // Returning from a Custom Tab can race the embedded runtime's loopback resume.
       // Keep the server session: its callback may already have completed. The next
       // bounded poll performs approval/readback; persistent failures still offer Retry.
-      if (_current(generation) && identical(_session, session)) {
+      if (_plainCurrent(generation) && identical(_session, session)) {
         setState(() => _busy = false);
         _schedulePoll(generation);
       }
     } finally {
       if (generation == _generation) {
         _submitting = false;
-        if (_current(generation) && _session != null) {
+        if (_plainCurrent(generation) && _session != null) {
           setState(() => _busy = false);
           _schedulePoll(generation);
         }
@@ -544,7 +540,6 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     if (!_pobBool(
       () =>
           rust_pob.pobConsumeReturn(hasSession: true, submitting: _submitting),
-      () => !_submitting,
     )) {
       return;
     }
@@ -566,13 +561,7 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
               ));
       if (!opened) throw StateError('Browser unavailable');
     } catch (_) {
-      if (_pobBool(
-        () => rust_pob.pobBrowserFailedNotice(
-          mounted: mounted,
-          sameSession: mounted && identical(_session, session),
-        ),
-        () => mounted && identical(_session, session),
-      )) {
+      if (mounted && identical(_session, session)) {
         setState(() => _message = _BrowserNotice.browserFailed);
       }
     }
@@ -584,7 +573,6 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       () => rust_pob.pobForeground(
         lifecycleCode: state == AppLifecycleState.resumed ? 0 : 1,
       ),
-      () => state == AppLifecycleState.resumed,
     );
     if (!_foreground) {
       _pollTimer?.cancel();
@@ -613,16 +601,14 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
                     !portChanged &&
                     current.deploymentToken != captured.deploymentToken,
               ),
-              () =>
-                  current != null &&
-                  (portChanged ||
-                      current.deploymentToken != captured.deploymentToken),
             ) &&
             current != null) {
           _connection = current;
           _rotateEmbeddedClient(closeOld: widget.dashboardClient == null);
           return;
         }
+      } on _PobPlanError {
+        rethrow;
       } catch (_) {
         // The bounded poll below retains the existing retry/failure behavior.
       }
@@ -632,21 +618,17 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     final session = _session;
     if (_pobBool(
       () => rust_pob.pobResumePoll(
-        hasSession: true,
+        hasSession: session != null,
         polling: _polling,
         submitting: _submitting,
       ),
-      () => session != null && !_polling && !_submitting,
     )) {
       unawaited(_poll(generation, session!));
     }
   }
 
   void _retry() {
-    final code = _pobCode(
-      () => rust_pob.pobRetryCode(approved: _approved),
-      () => _approved ? 0 : 1,
-    );
+    final code = _pobCode(() => rust_pob.pobRetryCode(approved: _approved), 1);
     if (code == 0) {
       unawaited(_readback(_generation));
     } else {
@@ -686,7 +668,6 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
             () => rust_pob.pobRetryVisible(
               isConnectedNotice: message == _BrowserNotice.connected,
             ),
-            () => message != _BrowserNotice.connected,
           ))
             TextButton(
               onPressed: _busy ? null : _retry,
@@ -707,7 +688,6 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
                     () => rust_pob.pobAnthropicInstruction(
                       isAnthropic: widget.provider.id == 'anthropic',
                     ),
-                    () => widget.provider.id == 'anthropic',
                   ))
                     Text(context.l10n.provider_oauth_anthropic_instruction),
                   Text(session.authorizationUrl.host),

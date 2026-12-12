@@ -3,15 +3,9 @@ library;
 
 import 'provider_oauth.dart';
 import '../../src/rust/api/oauth_url.dart' as rust_oauth;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustOauthInitStarted = false;
-
-void _noteRustOauthFailure() {
-  if (!_rustOauthInitStarted) {
-    _rustOauthInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+final class OAuthUrlPlanError extends StateError {
+  OAuthUrlPlanError(super.message);
 }
 
 class OAuthBrowserSession {
@@ -59,9 +53,10 @@ bool _loopbackHost(String host) =>
 
 /// Provider pages are HTTPS, except an explicitly loopback-literal test/development IdP.
 Uri? safeProviderAuthorizationUrl(String value) {
+  final uri = Uri.tryParse(value);
+  final int code;
   try {
-    final uri = Uri.tryParse(value);
-    final code = rust_oauth.oauthUrlCode(
+    code = rust_oauth.oauthUrlCode(
       allowHttpLoopback: true,
       valueLen: value.length,
       hasBadChars: value.contains(RegExp(r'[\s\x00-\x1f\x7f\\]')),
@@ -76,29 +71,13 @@ Uri? safeProviderAuthorizationUrl(String value) {
       hasPort: uri?.hasPort ?? false,
       port: uri?.port ?? 0,
     );
-    if (code >= 0) return code == 1 ? uri : null;
-  } catch (_) {
-    _noteRustOauthFailure();
+  } catch (e) {
+    throw OAuthUrlPlanError('oauth_url plan failed: $e');
   }
-  if (value.length > 16384 || value.contains(RegExp(r'[\s\x00-\x1f\x7f\\]'))) {
-    return null;
+  if (code < 0 || code > 1) {
+    throw OAuthUrlPlanError('oauth_url plan decline/out-of-range: $code');
   }
-  final uri = Uri.tryParse(value);
-  if (uri == null ||
-      !uri.hasAuthority ||
-      uri.host.isEmpty ||
-      uri.userInfo.isNotEmpty ||
-      uri.hasFragment) {
-    return null;
-  }
-  final loopback = _loopbackHost(uri.host);
-  if (uri.scheme == 'http') {
-    return loopback ? uri : null;
-  }
-  if (uri.scheme != 'https' || (uri.hasPort && uri.port != 443 && !loopback)) {
-    return null;
-  }
-  return uri;
+  return code == 1 ? uri : null;
 }
 
 class ProviderOAuthReturn {
