@@ -16,29 +16,28 @@ import 'turn_notification_service.dart';
 import 'connection_mutation_barrier.dart';
 import 'server_profile_switcher.dart';
 import '../../src/rust/api/gateway_turn_application.dart' as rust_gta;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _gtaNativeFailed = false;
-void _gtaNoteFailure(Object error) {
-  if (_gtaNativeFailed) return;
-  _gtaNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _gtaNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _gtaNativeFailed = false;
-      });
+final class _GtaPlanError extends StateError {
+  _GtaPlanError(super.message);
 }
 
-bool _gtaBool(bool Function() call, bool Function() fallback) {
-  if (_gtaNativeFailed) return fallback();
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _gtaBool(bool Function() call) {
   try {
     return call();
   } catch (e) {
-    _gtaNoteFailure(e);
-    return fallback();
+    if (e is _GtaPlanError) rethrow;
+    throw _GtaPlanError('gateway_turn_application plan failed: $e');
+  }
+}
+
+/// Plain fence for cleanup paths that must never throw (settle/detach/
+/// close-error handling): plan failure keeps the plain Dart decision.
+bool _gtaBoolPlain(bool Function() call, bool plain) {
+  try {
+    return _gtaBool(call);
+  } on _GtaPlanError {
+    return plain;
   }
 }
 
@@ -197,7 +196,6 @@ Future<GatewayTurnRecoveryState> submitGuardedGatewayTurn(
   final may = isGuarded && maySubmit();
   if (!_gtaBool(
     () => rust_gta.gtaGuardedAdmit(isGuarded: isGuarded, maySubmit: may),
-    () => isGuarded && may,
   )) {
     return Future.error(const GatewayTurnAdmissionRevoked());
   }
@@ -238,7 +236,6 @@ class GatewayTurnApplicationController {
     );
     return _gtaBool(
       () => rust_gta.gtaSlotMatches(equal: equal, hasPrefix: hasPrefix),
-      () => equal || hasPrefix,
     );
   }
 
@@ -250,8 +247,10 @@ class GatewayTurnApplicationController {
     String nextSlot,
     String nextKey,
   ) {
+    // Fence: evaluate every prune decision before mutating any registry,
+    // so a plan throw cannot leave a half-pruned scope behind.
     final activeSiblingSlots = <String>{};
-    var removedSession = false;
+    final normalRemovals = <(String, String)>[];
     for (final entry in _normalScopeBySlot.entries.toList(growable: false)) {
       final slot = entry.key;
       final scopeKey = entry.value;
@@ -259,7 +258,6 @@ class GatewayTurnApplicationController {
         () => rust_gta.gtaPruneSkipForeign(
           matches: _slotMatchesConnection(slot, next.id),
         ),
-        () => !_slotMatchesConnection(slot, next.id),
       )) {
         continue;
       }
@@ -268,7 +266,6 @@ class GatewayTurnApplicationController {
           slotEqual: slot == nextSlot,
           scopeEqual: scopeKey == nextKey,
         ),
-        () => slot == nextSlot && scopeKey == nextKey,
       )) {
         continue;
       }
@@ -290,25 +287,14 @@ class GatewayTurnApplicationController {
           hasActiveTurn: siblingActiveTurn,
           sameServerAccess: sameAccess,
         ),
-        () =>
-            slotDiffers &&
-            supportsSwitching &&
-            hasExisting &&
-            hasCurrentAccount &&
-            siblingActiveTurn &&
-            sameAccess,
       );
       if (preserveRunningSibling) {
         activeSiblingSlots.add(slot);
         continue;
       }
-      _normalScopeBySlot.remove(slot);
-      final removed = _normalSessions.remove(scopeKey);
-      if (removed != null) {
-        removedSession = true;
-        unawaited(removed.close());
-      }
+      normalRemovals.add((slot, scopeKey));
     }
+    final presentationRemovals = <(String, String)>[];
     for (final entry in _presentationScopeBySlot.entries.toList(
       growable: false,
     )) {
@@ -318,7 +304,6 @@ class GatewayTurnApplicationController {
         () => rust_gta.gtaPruneSkipForeign(
           matches: _slotMatchesConnection(slot, next.id),
         ),
-        () => !_slotMatchesConnection(slot, next.id),
       )) {
         continue;
       }
@@ -327,7 +312,6 @@ class GatewayTurnApplicationController {
           slotEqual: slot == nextSlot,
           scopeEqual: scopeKey == nextKey,
         ),
-        () => slot == nextSlot && scopeKey == nextKey,
       )) {
         continue;
       }
@@ -335,17 +319,29 @@ class GatewayTurnApplicationController {
         () => rust_gta.gtaPresentationSkipActive(
           isActiveSibling: activeSiblingSlots.contains(slot),
         ),
-        () => activeSiblingSlots.contains(slot),
       )) {
         continue;
       }
+      presentationRemovals.add((slot, scopeKey));
+    }
+    final removedSession = normalRemovals.any(
+      (removal) => _normalSessions.containsKey(removal.$2),
+    );
+    final notifyRemoved = _gtaBool(
+      () => rust_gta.gtaNotifyRemoved(removedSession: removedSession),
+    );
+    for (final (slot, scopeKey) in normalRemovals) {
+      _normalScopeBySlot.remove(slot);
+      final removed = _normalSessions.remove(scopeKey);
+      if (removed != null) {
+        unawaited(removed.close());
+      }
+    }
+    for (final (slot, scopeKey) in presentationRemovals) {
       _presentationScopeBySlot.remove(slot);
       _presentations.remove(scopeKey)?.close();
     }
-    if (_gtaBool(
-      () => rust_gta.gtaNotifyRemoved(removedSession: removedSession),
-      () => removedSession,
-    )) {
+    if (notifyRemoved) {
       _notifyActivityListeners();
     }
   }
@@ -387,22 +383,6 @@ class GatewayTurnApplicationController {
         deploymentTokenEqual: deploymentTokenEqual,
         clientCertificateEqual: clientCertificateEqual,
       ),
-      () =>
-          idEqual &&
-          singleLoginEqual &&
-          hostEqual &&
-          portEqual &&
-          httpsEqual &&
-          gatewayPrefixEqual &&
-          dashboardPrefixEqual &&
-          dashboardPortEqual &&
-          dashboardProxiedEqual &&
-          desktopUrlEqual &&
-          dashboardUsernameEqual &&
-          dashboardPasswordEqual &&
-          apiKeyEqual &&
-          deploymentTokenEqual &&
-          clientCertificateEqual,
     );
   }
 
@@ -428,10 +408,7 @@ class GatewayTurnApplicationController {
            ));
 
   GatewayTurnApplicationSession sessionFor(SavedConnection connection) {
-    if (!_gtaBool(
-      () => rust_gta.gtaRequireOpen(closed: _closed),
-      () => !_closed,
-    )) {
+    if (!_gtaBool(() => rust_gta.gtaRequireOpen(closed: _closed))) {
       throw StateError('Gateway turn application owner is closed.');
     }
     final key = _connectionScopeKey(connection);
@@ -447,37 +424,47 @@ class GatewayTurnApplicationController {
         hasMutation: hasMutation,
         isCurrent: mutationCurrent,
       ),
-      () => hasMutation && !mutationCurrent,
     )) {
-      final previous = _sessions.remove(key);
-      if (_gtaBool(
+      // Fence: evaluate hasPrevious before removing the previous session.
+      final previous = _sessions[key];
+      final hasPrevious = _gtaBool(
         () => rust_gta.gtaHasPrevious(hasPrevious: previous != null),
-        () => previous != null,
-      )) {
+      );
+      _sessions.remove(key);
+      if (hasPrevious) {
         _forwardedSessions.remove(previous);
         unawaited(previous!.close());
       }
     }
+    // Fence: evaluate forwarding plans before registering/creating the
+    // session, so a plan throw cannot strand a session without forwarding.
+    final existing = _sessions[key];
+    final forward =
+        _gtaBool(
+          () => rust_gta.gtaForwardActivity(
+            listenerCount: _activityListeners.length,
+          ),
+        ) &&
+        !_gtaBool(
+          () => rust_gta.gtaAlreadyForwarded(
+            forwarded:
+                existing != null && _forwardedSessions.contains(existing),
+          ),
+        );
     _sessionMutations[key] = ConnectionMutationBarrier.capture(connection.id);
     final session = _sessions.putIfAbsent(
       key,
       () => _sessionFactory(connection),
     );
-    if (_gtaBool(
-      () =>
-          rust_gta.gtaForwardActivity(listenerCount: _activityListeners.length),
-      () => _activityListeners.isNotEmpty,
-    )) {
-      _forwardActivityFrom(session);
+    if (forward) {
+      session.addTurnActivityListener(_notifyActivityListeners);
+      _forwardedSessions.add(session);
     }
     return session;
   }
 
   ChatPresentationRegistry presentationFor(SavedConnection connection) {
-    if (!_gtaBool(
-      () => rust_gta.gtaRequireOpen(closed: _closed),
-      () => !_closed,
-    )) {
+    if (!_gtaBool(() => rust_gta.gtaRequireOpen(closed: _closed))) {
       throw StateError('Gateway turn application owner is closed.');
     }
     final key = _connectionScopeKey(connection);
@@ -500,10 +487,7 @@ class GatewayTurnApplicationController {
     NormalGatewayHistory? history,
     TurnNotificationService? notifications,
   }) {
-    if (!_gtaBool(
-      () => rust_gta.gtaRequireOpen(closed: _closed),
-      () => !_closed,
-    )) {
+    if (!_gtaBool(() => rust_gta.gtaRequireOpen(closed: _closed))) {
       throw StateError('Gateway turn application owner is closed.');
     }
     final key = _connectionScopeKey(connection);
@@ -518,13 +502,14 @@ class GatewayTurnApplicationController {
         scopeDiffers: scopeDiffers,
         lostCurrentAccount: lostCurrentAccount,
       ),
-      () => old != null && (scopeDiffers || lostCurrentAccount),
     )) {
-      final previous = _normalSessions.remove(old);
-      if (_gtaBool(
+      // Fence: evaluate hasPrevious before removing the previous session.
+      final previous = _normalSessions[old];
+      final hasPrevious = _gtaBool(
         () => rust_gta.gtaHasPrevious(hasPrevious: previous != null),
-        () => previous != null,
-      )) {
+      );
+      _normalSessions.remove(old);
+      if (hasPrevious) {
         unawaited(previous!.close());
       }
       _notifyActivityListeners();
@@ -579,13 +564,14 @@ class GatewayTurnApplicationController {
   );
 
   void setLifecycle({required bool background, bool? backgroundWorkEnabled}) {
-    _background = background;
-    if (_gtaBool(
+    // Fence: evaluate the plan before mutating any lifecycle state.
+    final applyBackgroundWork = _gtaBool(
       () => rust_gta.gtaApplyBackgroundWork(
         provided: backgroundWorkEnabled != null,
       ),
-      () => backgroundWorkEnabled != null,
-    )) {
+    );
+    _background = background;
+    if (applyBackgroundWork) {
       _backgroundWorkEnabled = backgroundWorkEnabled!;
     }
     for (final session in _normalSessions.values) {
@@ -597,26 +583,32 @@ class GatewayTurnApplicationController {
   }
 
   void revokeConnection(String connectionId) {
-    for (final slot in _presentationScopeBySlot.keys.toList(growable: false)) {
-      if (_slotMatchesConnection(slot, connectionId)) {
-        _presentations.remove(_presentationScopeBySlot.remove(slot))?.close();
-      }
-    }
-    var removedSession = false;
-    for (final slot in _normalScopeBySlot.keys.toList(growable: false)) {
-      if (_slotMatchesConnection(slot, connectionId)) {
-        final scope = _normalScopeBySlot.remove(slot);
-        final session = _normalSessions.remove(scope);
-        if (session != null) {
-          removedSession = true;
-          unawaited(session.close());
-        }
-      }
-    }
-    if (_gtaBool(
+    // Fence: evaluate every match + the notify plan before mutating.
+    final presentationRemovals = <String>[
+      for (final slot in _presentationScopeBySlot.keys)
+        if (_slotMatchesConnection(slot, connectionId)) slot,
+    ];
+    final normalRemovals = <String>[
+      for (final slot in _normalScopeBySlot.keys)
+        if (_slotMatchesConnection(slot, connectionId)) slot,
+    ];
+    final removedSession = normalRemovals.any(
+      (slot) => _normalSessions.containsKey(_normalScopeBySlot[slot]),
+    );
+    final notifyRemoved = _gtaBool(
       () => rust_gta.gtaNotifyRemoved(removedSession: removedSession),
-      () => removedSession,
-    )) {
+    );
+    for (final slot in presentationRemovals) {
+      _presentations.remove(_presentationScopeBySlot.remove(slot))?.close();
+    }
+    for (final slot in normalRemovals) {
+      final scope = _normalScopeBySlot.remove(slot);
+      final session = _normalSessions.remove(scope);
+      if (session != null) {
+        unawaited(session.close());
+      }
+    }
+    if (notifyRemoved) {
       _notifyActivityListeners();
     }
   }
@@ -626,32 +618,35 @@ class GatewayTurnApplicationController {
       final matchesAny = connectionIds.any(
         (id) => _slotMatchesConnection(slot, id),
       );
-      return _gtaBool(
-        () => rust_gta.gtaSlotRetained(matchesAny: matchesAny),
-        () => matchesAny,
-      );
+      return _gtaBool(() => rust_gta.gtaSlotRetained(matchesAny: matchesAny));
     }
 
-    for (final slot in _presentationScopeBySlot.keys.toList(growable: false)) {
-      if (!retained(slot)) {
-        _presentations.remove(_presentationScopeBySlot.remove(slot))?.close();
-      }
-    }
-    var removedSession = false;
-    for (final slot in _normalScopeBySlot.keys.toList(growable: false)) {
-      if (!retained(slot)) {
-        final scope = _normalScopeBySlot.remove(slot);
-        final session = _normalSessions.remove(scope);
-        if (session != null) {
-          removedSession = true;
-          unawaited(session.close());
-        }
-      }
-    }
-    if (_gtaBool(
+    // Fence: evaluate every retain decision + the notify plan first.
+    final presentationRemovals = <String>[
+      for (final slot in _presentationScopeBySlot.keys)
+        if (!retained(slot)) slot,
+    ];
+    final normalRemovals = <String>[
+      for (final slot in _normalScopeBySlot.keys)
+        if (!retained(slot)) slot,
+    ];
+    final removedSession = normalRemovals.any(
+      (slot) => _normalSessions.containsKey(_normalScopeBySlot[slot]),
+    );
+    final notifyRemoved = _gtaBool(
       () => rust_gta.gtaNotifyRemoved(removedSession: removedSession),
-      () => removedSession,
-    )) {
+    );
+    for (final slot in presentationRemovals) {
+      _presentations.remove(_presentationScopeBySlot.remove(slot))?.close();
+    }
+    for (final slot in normalRemovals) {
+      final scope = _normalScopeBySlot.remove(slot);
+      final session = _normalSessions.remove(scope);
+      if (session != null) {
+        unawaited(session.close());
+      }
+    }
+    if (notifyRemoved) {
       _notifyActivityListeners();
     }
   }
@@ -669,7 +664,6 @@ class GatewayTurnApplicationController {
         recoveryActive: recoveryActive,
         normalActive: normalActive,
       ),
-      () => _legacyTurns.isNotEmpty || recoveryActive || normalActive,
     );
   }
 
@@ -681,10 +675,7 @@ class GatewayTurnApplicationController {
   /// for [endLegacyTurn]; after [close] it returns an inert token.
   Object beginLegacyTurn() {
     final token = Object();
-    if (!_gtaBool(
-      () => rust_gta.gtaBeginLegacy(closed: _closed),
-      () => !_closed,
-    )) {
+    if (!_gtaBool(() => rust_gta.gtaBeginLegacy(closed: _closed))) {
       return token;
     }
     _legacyTurns.add(token);
@@ -696,29 +687,36 @@ class GatewayTurnApplicationController {
   /// ended twice are no-ops — a settle racing app shutdown must never
   /// throw from a `finally`.
   void endLegacyTurn(Object token) {
-    final removed = _legacyTurns.remove(token);
-    if (!_gtaBool(
-      () => rust_gta.gtaEndLegacyNotify(removed: removed),
-      () => removed,
-    )) {
-      return;
+    // Plain fence: settle cleanup must never throw from a finally, so a
+    // plan failure falls back to the plain removed decision, token still
+    // released and listeners still notified.
+    var notify = _legacyTurns.contains(token);
+    try {
+      notify = _gtaBool(() => rust_gta.gtaEndLegacyNotify(removed: notify));
+    } on _GtaPlanError {
+      // keep the plain decision
     }
+    _legacyTurns.remove(token);
+    if (!notify) return;
     _notifyActivityListeners();
   }
 
   /// Registers an app-level observer notified when [hasActiveTurn] may have
   /// changed, across every session — including sessions created later.
   Object addTurnActivityListener(void Function() listener) {
-    if (!_gtaBool(
-      () => rust_gta.gtaRequireOpen(closed: _closed),
-      () => !_closed,
-    )) {
+    if (!_gtaBool(() => rust_gta.gtaRequireOpen(closed: _closed))) {
       throw StateError('Gateway turn application owner is closed.');
     }
     final token = Object();
     _activityListeners[token] = listener;
-    for (final session in _sessions.values) {
-      _forwardActivityFrom(session);
+    try {
+      for (final session in _sessions.values) {
+        _forwardActivityFrom(session);
+      }
+    } on _GtaPlanError {
+      // Fence: do not leave a half-registered listener behind.
+      _activityListeners.remove(token);
+      rethrow;
     }
     return token;
   }
@@ -737,12 +735,11 @@ class GatewayTurnApplicationController {
       () => rust_gta.gtaAlreadyForwarded(
         forwarded: _forwardedSessions.contains(session),
       ),
-      () => _forwardedSessions.contains(session),
     )) {
       return;
     }
-    _forwardedSessions.add(session);
     session.addTurnActivityListener(_notifyActivityListeners);
+    _forwardedSessions.add(session);
   }
 
   void _notifyActivityListeners() {
@@ -754,11 +751,16 @@ class GatewayTurnApplicationController {
   int get retainedSessionCount => _sessions.length;
 
   Future<void> close() async {
-    if (_gtaBool(() => rust_gta.gtaCloseNoop(closed: _closed), () => _closed)) {
+    if (_gtaBool(() => rust_gta.gtaCloseNoop(closed: _closed))) {
       return;
     }
-    _closed = true;
+    // Fence: evaluate every plan before mutating, so a plan throw cannot
+    // strand live sessions behind a closed flag.
     final hadTrackedTurns = hasActiveTurn;
+    final closeNotify = _gtaBool(
+      () => rust_gta.gtaCloseNotify(hadTrackedTurns: hadTrackedTurns),
+    );
+    _closed = true;
     for (final presentation in _presentations.values) {
       presentation.close();
     }
@@ -773,10 +775,7 @@ class GatewayTurnApplicationController {
     _sessionMutations.clear();
     // Listeners must observe the true→false flip even when both a legacy
     // send and a retained recovery session were active at shutdown.
-    if (_gtaBool(
-      () => rust_gta.gtaCloseNotify(hadTrackedTurns: hadTrackedTurns),
-      () => hadTrackedTurns,
-    )) {
+    if (closeNotify) {
       _notifyActivityListeners();
     }
     Object? firstError;
@@ -788,19 +787,32 @@ class GatewayTurnApplicationController {
       try {
         await session.close();
       } catch (error, stack) {
-        if (_gtaBool(
-          () => rust_gta.gtaKeepFirstError(hasFirst: firstError != null),
-          () => firstError == null,
-        )) {
+        // Plain fence: a plan throw here must not mask the close error or
+        // stop closing the remaining sessions.
+        var keepFirst = firstError == null;
+        try {
+          keepFirst = _gtaBool(
+            () => rust_gta.gtaKeepFirstError(hasFirst: firstError != null),
+          );
+        } on _GtaPlanError {
+          // keep the plain decision
+        }
+        if (keepFirst) {
           firstError = error;
           firstStack = stack;
         }
       }
     }
-    if (_gtaBool(
-      () => rust_gta.gtaHasPrevious(hasPrevious: firstError != null),
-      () => firstError != null,
-    )) {
+    // Plain fence: the first close error wins over a plan throw.
+    var hasFirst = firstError != null;
+    try {
+      hasFirst = _gtaBool(
+        () => rust_gta.gtaHasPrevious(hasPrevious: firstError != null),
+      );
+    } on _GtaPlanError {
+      // keep the plain decision
+    }
+    if (hasFirst) {
       Error.throwWithStackTrace(firstError!, firstStack!);
     }
   }
@@ -829,7 +841,6 @@ class _CoordinatorGatewayTurnApplicationSession
       () => rust_gta.gtaDispatcherClear(
         listenerCount: _asyncEventListeners.length,
       ),
-      () => _asyncEventListeners.isEmpty,
     )) {
       _client.setAsyncEventListener(null);
       return;
@@ -843,10 +854,7 @@ class _CoordinatorGatewayTurnApplicationSession
   }
 
   void _requireOpen() {
-    if (!_gtaBool(
-      () => rust_gta.gtaRequireOpen(closed: _closed),
-      () => !_closed,
-    )) {
+    if (!_gtaBool(() => rust_gta.gtaRequireOpen(closed: _closed))) {
       throw StateError('Gateway turn application session is closed.');
     }
   }
@@ -858,11 +866,22 @@ class _CoordinatorGatewayTurnApplicationSession
   ) {
     _requireOpen();
     final token = Object();
+    final previous = _asyncEventListeners[localSessionId];
     _asyncEventListeners[localSessionId] = _ApplicationAsyncEventRegistration(
       token,
       listener,
     );
-    _syncAsyncEventDispatcher();
+    try {
+      _syncAsyncEventDispatcher();
+    } on _GtaPlanError {
+      // Fence: restore the previous registration, dispatcher untouched.
+      if (previous == null) {
+        _asyncEventListeners.remove(localSessionId);
+      } else {
+        _asyncEventListeners[localSessionId] = previous;
+      }
+      rethrow;
+    }
     _client.replayServerRequestsForSession(localSessionId);
     return token;
   }
@@ -872,9 +891,9 @@ class _CoordinatorGatewayTurnApplicationSession
     // close() synchronously clears this owner's registrations/dispatcher.
     // A retained route may detach later, including during registry shutdown.
     // Cleanup is not admission and must not touch a replacement's requests.
-    if (_gtaBool(
+    if (_gtaBoolPlain(
       () => rust_gta.gtaRemoveIgnoredClosed(closed: _closed),
-      () => _closed,
+      _closed,
     )) {
       return;
     }
@@ -882,18 +901,24 @@ class _CoordinatorGatewayTurnApplicationSession
     final hasCurrent = current != null;
     final identicalToken =
         current != null && identical(current.token, registration);
-    if (!_gtaBool(
+    if (!_gtaBoolPlain(
       () => rust_gta.gtaRemoveAsyncApplies(
         hasCurrent: hasCurrent,
         identicalToken: identicalToken,
       ),
-      () => hasCurrent && identicalToken,
+      hasCurrent && identicalToken,
     )) {
       return;
     }
     _asyncEventListeners.remove(localSessionId);
     _client.rejectServerRequestsForSession(localSessionId);
-    _syncAsyncEventDispatcher();
+    try {
+      _syncAsyncEventDispatcher();
+    } on _GtaPlanError {
+      // Plain fence: the dispatcher closure reads the listener map at
+      // event time, so the removed listener is already unreachable and
+      // other sessions keep routing. Cleanup detach must not throw.
+    }
   }
 
   @override
@@ -921,9 +946,9 @@ class _CoordinatorGatewayTurnApplicationSession
 
   @override
   void removeTurnSettledListener(String localSessionId, Object registration) {
-    if (_gtaBool(
+    if (_gtaBoolPlain(
       () => rust_gta.gtaRemoveIgnoredClosed(closed: _closed),
-      () => _closed,
+      _closed,
     )) {
       return;
     }
@@ -954,7 +979,6 @@ class _CoordinatorGatewayTurnApplicationSession
         hasRequestId: hasRequestId,
         ownsRequest: ownsRequest,
       ),
-      () => hasRequestId && ownsRequest,
     )) {
       return false;
     }
@@ -974,10 +998,7 @@ class _CoordinatorGatewayTurnApplicationSession
   }) async {
     _requireOpen();
     final ownsRequest = _client.ownsServerRequest(requestId, 'clarify');
-    if (!_gtaBool(
-      () => rust_gta.gtaOwnedProceeds(ownsRequest: ownsRequest),
-      () => ownsRequest,
-    )) {
+    if (!_gtaBool(() => rust_gta.gtaOwnedProceeds(ownsRequest: ownsRequest))) {
       return false;
     }
     await _client.respondToClarify(
@@ -994,10 +1015,7 @@ class _CoordinatorGatewayTurnApplicationSession
     required String opId,
     required Map<String, dynamic> result,
   }) async {
-    if (_gtaBool(
-      () => rust_gta.gtaRespondRefusedClosed(closed: _closed),
-      () => _closed,
-    )) {
+    if (_gtaBool(() => rust_gta.gtaRespondRefusedClosed(closed: _closed))) {
       return false;
     }
     return _client.respondToConnection(
@@ -1013,10 +1031,7 @@ class _CoordinatorGatewayTurnApplicationSession
     required String requestId,
     required Map<String, dynamic> result,
   }) {
-    if (_gtaBool(
-      () => rust_gta.gtaRespondRefusedClosed(closed: _closed),
-      () => _closed,
-    )) {
+    if (_gtaBool(() => rust_gta.gtaRespondRefusedClosed(closed: _closed))) {
       return false;
     }
     return _client.respondToSetupBeat(
@@ -1034,7 +1049,6 @@ class _CoordinatorGatewayTurnApplicationSession
     return _gtaBool(
       () =>
           rust_gta.gtaHoldsSetupBeat(closed: _closed, clientHolds: clientHolds),
-      () => !_closed && clientHolds,
     );
   }
 
@@ -1045,10 +1059,7 @@ class _CoordinatorGatewayTurnApplicationSession
   }) async {
     _requireOpen();
     final ownsRequest = _client.ownsServerRequest(requestId, 'sudo');
-    if (!_gtaBool(
-      () => rust_gta.gtaOwnedProceeds(ownsRequest: ownsRequest),
-      () => ownsRequest,
-    )) {
+    if (!_gtaBool(() => rust_gta.gtaOwnedProceeds(ownsRequest: ownsRequest))) {
       return false;
     }
     await _client.respondToSudo(requestId: requestId, password: password);
@@ -1062,10 +1073,7 @@ class _CoordinatorGatewayTurnApplicationSession
   }) async {
     _requireOpen();
     final ownsRequest = _client.ownsServerRequest(requestId, 'secret');
-    if (!_gtaBool(
-      () => rust_gta.gtaOwnedProceeds(ownsRequest: ownsRequest),
-      () => ownsRequest,
-    )) {
+    if (!_gtaBool(() => rust_gta.gtaOwnedProceeds(ownsRequest: ownsRequest))) {
       return false;
     }
     await _client.respondToSecret(requestId: requestId, value: value);
@@ -1161,7 +1169,7 @@ class _CoordinatorGatewayTurnApplicationSession
 
   @override
   Future<void> close() async {
-    if (_gtaBool(() => rust_gta.gtaCloseNoop(closed: _closed), () => _closed)) {
+    if (_gtaBool(() => rust_gta.gtaCloseNoop(closed: _closed))) {
       return;
     }
     _closed = true;
@@ -1185,9 +1193,9 @@ class _CoordinatorGatewayTurnApplicationSession
 
   @override
   void removeSessionBoundListener(String localSessionId, Object registration) {
-    if (_gtaBool(
+    if (_gtaBoolPlain(
       () => rust_gta.gtaRemoveIgnoredClosed(closed: _closed),
-      () => _closed,
+      _closed,
     )) {
       return;
     }
@@ -1213,18 +1221,15 @@ String _connectionScopeKey(SavedConnection connection) {
       hasDeploymentToken: hasDeploymentToken,
       headersEmpty: headersEmpty,
     ),
-    () => !hasCertificate && !hasDeploymentToken && headersEmpty,
   );
   final includeTokenHeaders = _gtaBool(
     () => rust_gta.gtaDigestIncludesTokenHeaders(
       hasDeploymentToken: hasDeploymentToken,
       headersNotEmpty: !headersEmpty,
     ),
-    () => hasDeploymentToken || !headersEmpty,
   );
   final includeCertificate = _gtaBool(
     () => rust_gta.gtaScopeIncludesCertificate(hasCertificate: hasCertificate),
-    () => hasCertificate,
   );
   final credentialDigest = sha256
       .convert(
