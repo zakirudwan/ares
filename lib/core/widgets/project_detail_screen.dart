@@ -38,24 +38,37 @@ import 'hermes_components.dart';
 import 'package:hermes_android/core/l10n/l10n.dart';
 
 import '../../src/rust/api/project_detail.dart' as rust_pd;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _pdBool(bool Function() call, bool Function() fallback) {
+/// Rust-only plan failure: native throw or out-of-range code.
+/// Fail-loud; catch sites fence busy flags and rethrow, never treat a
+/// plan failure as a load/move/manage failure worth retrying.
+class _PdPlanError extends StateError {
+  _PdPlanError(super.message);
+}
+
+bool _pdBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+  } on _PdPlanError {
+    rethrow;
+  } catch (e) {
+    throw _PdPlanError('pd bool plan failed: $e');
   }
 }
 
-int _pdCode(int Function() call, int Function() fallback) {
+int _pdCode(int Function() call, int max) {
+  final int value;
   try {
-    return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    value = call();
+  } on _PdPlanError {
+    rethrow;
+  } catch (e) {
+    throw _PdPlanError('pd code plan failed: $e');
   }
+  if (value < 0 || value > max) {
+    throw _PdPlanError('pd code out of range: $value (max $max)');
+  }
+  return value;
 }
 
 /// Reads one project's chats. Mirrors `ProjectsRepository.projectSessions` so
@@ -162,23 +175,20 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
   Future<void> _load({required bool refresh}) async {
     try {
       final view = await widget.loadSessions(refresh: refresh);
-      if (!_pdBool(
-        () => rust_pd.pdLoadApply(mounted: mounted),
-        () => mounted,
-      )) {
+      if (!_pdBool(() => rust_pd.pdLoadApply(mounted: mounted))) {
         return;
       }
       setState(() {
         _view = view;
         _loading = false;
       });
+    } on _PdPlanError {
+      if (mounted) setState(() => _loading = false);
+      rethrow;
     } catch (error) {
-      if (!_pdBool(
-        () => rust_pd.pdLoadApply(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
-      }
+      // Plain mounted check: a plan call here could throw inside
+      // the catch and leave busy flags stuck.
+      if (!mounted) return;
       // The repository already reports failures inside the view; this guards
       // the loader contract itself so a throw cannot leave a stuck skeleton.
       setState(() {
@@ -219,7 +229,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                   archived: project.archived,
                   sameProject: project.id == widget.projectId,
                 ),
-                () => !project.archived && project.id != widget.projectId,
               ))
                 ListTile(
                   leading: const Icon(Icons.folder_outlined),
@@ -235,7 +244,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
     );
     if (_pdBool(
       () => rust_pd.pdMoveAbort(targetNull: target == null, mounted: mounted),
-      () => target == null || !mounted,
     )) {
       return;
     }
@@ -245,10 +253,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
   Future<void> _moveSession(Session session, _MoveTarget target) async {
     try {
       final reason = await widget.onMoveSession!(session, target.projectId);
-      if (!_pdBool(
-        () => rust_pd.pdLoadApply(mounted: mounted),
-        () => mounted,
-      )) {
+      if (!_pdBool(() => rust_pd.pdLoadApply(mounted: mounted))) {
         return;
       }
       if (_pdBool(
@@ -256,7 +261,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
           mounted: mounted,
           reasonPresent: reason != null,
         ),
-        () => mounted && reason != null,
       )) {
         if (!mounted) return;
         // The gateway could not perform this move (e.g. a stock gateway
@@ -270,23 +274,18 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         return;
       }
       await _load(refresh: true);
-      if (!_pdBool(
-        () => rust_pd.pdReloadAfter(mounted: mounted),
-        () => mounted,
-      )) {
+      if (!_pdBool(() => rust_pd.pdReloadAfter(mounted: mounted))) {
         return;
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.moved_to(target.label))),
       );
+    } on _PdPlanError {
+      rethrow;
     } catch (_) {
-      if (!_pdBool(
-        () => rust_pd.pdLoadApply(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
-      }
+      // Plain mounted check: a plan call here could throw inside
+      // the catch and leave busy flags stuck.
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -308,7 +307,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         callbackPresent: rename != null,
         managing: _managing,
       ),
-      () => rename == null || _managing,
     )) {
       return;
     }
@@ -335,7 +333,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
               final value = draft.trim();
               if (_pdBool(
                 () => rust_pd.pdRenameSubmit(trimmedNonempty: value.isNotEmpty),
-                () => value.isNotEmpty,
               )) {
                 Navigator.pop(dialogContext, value);
               }
@@ -351,26 +348,24 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         mounted: mounted,
         sameName: name == _projectName,
       ),
-      () => name == null || !mounted || name == _projectName,
     )) {
       return;
     }
     setState(() => _managing = true);
     try {
       await rename!(name!);
-      if (_pdBool(() => rust_pd.pdLoadApply(mounted: mounted), () => mounted)) {
+      if (_pdBool(() => rust_pd.pdLoadApply(mounted: mounted))) {
         setState(() {
           _projectName = name;
           _managing = false;
         });
       }
+    } on _PdPlanError {
+      if (mounted) setState(() => _managing = false);
+      rethrow;
     } catch (_) {
-      if (!_pdBool(
-        () => rust_pd.pdLoadApply(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
-      }
+      // Plain mounted check: a plan call here could throw inside
+      // the catch and leave busy flags stuck.
       if (!mounted) return;
       setState(() => _managing = false);
       _showManagementError('rename', _renameProject);
@@ -402,7 +397,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         confirmedTrue: confirmed == true,
         mounted: mounted,
       ),
-      () => confirmed == true && mounted,
     )) {
       await _archiveProject();
     }
@@ -415,37 +409,30 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         callbackPresent: archive != null,
         managing: _managing,
       ),
-      () => archive == null || _managing,
     )) {
       return;
     }
     setState(() => _managing = true);
     try {
       await archive!();
-      if (!_pdBool(
-        () => rust_pd.pdLoadApply(mounted: mounted),
-        () => mounted,
-      )) {
+      if (!_pdBool(() => rust_pd.pdLoadApply(mounted: mounted))) {
         return;
       }
       if (!mounted) return;
       final navigator = Navigator.of(context);
-      if (_pdCode(
-            () => rust_pd.pdSettleCode(canPop: navigator.canPop()),
-            () => navigator.canPop() ? 0 : 1,
-          ) ==
+      if (_pdCode(() => rust_pd.pdSettleCode(canPop: navigator.canPop()), 1) ==
           0) {
         navigator.pop(true);
       } else {
         setState(() => _managing = false);
       }
+    } on _PdPlanError {
+      if (mounted) setState(() => _managing = false);
+      rethrow;
     } catch (_) {
-      if (!_pdBool(
-        () => rust_pd.pdLoadApply(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
-      }
+      // Plain mounted check: a plan call here could throw inside
+      // the catch and leave busy flags stuck.
+      if (!mounted) return;
       setState(() => _managing = false);
       _showManagementError('archive', _archiveProject);
     }
@@ -498,7 +485,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         confirmedTrue: confirmed == true,
         mounted: mounted,
       ),
-      () => confirmed == true && mounted,
     )) {
       await _deleteProject();
     }
@@ -511,25 +497,18 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         callbackPresent: delete != null,
         deleting: _deleting,
       ),
-      () => delete == null || _deleting,
     )) {
       return;
     }
     setState(() => _deleting = true);
     try {
       await delete!();
-      if (!_pdBool(
-        () => rust_pd.pdLoadApply(mounted: mounted),
-        () => mounted,
-      )) {
+      if (!_pdBool(() => rust_pd.pdLoadApply(mounted: mounted))) {
         return;
       }
       if (!mounted) return;
       final navigator = Navigator.of(context);
-      if (_pdCode(
-            () => rust_pd.pdSettleCode(canPop: navigator.canPop()),
-            () => navigator.canPop() ? 0 : 1,
-          ) ==
+      if (_pdCode(() => rust_pd.pdSettleCode(canPop: navigator.canPop()), 1) ==
           0) {
         navigator.pop(true);
       } else {
@@ -538,13 +517,12 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         // settle instead of leaving an infinite progress indicator.
         setState(() => _deleting = false);
       }
+    } on _PdPlanError {
+      if (mounted) setState(() => _deleting = false);
+      rethrow;
     } catch (_) {
-      if (!_pdBool(
-        () => rust_pd.pdLoadApply(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
-      }
+      // Plain mounted check: a plan call here could throw inside
+      // the catch and leave busy flags stuck.
       if (!mounted) return;
       setState(() => _deleting = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -570,10 +548,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         archive: widget.onArchiveProject != null,
         delete: widget.onDeleteProject != null,
       ),
-      () =>
-          (widget.onRenameProject != null ? 1 : 0) |
-          (widget.onArchiveProject != null ? 2 : 0) |
-          (widget.onDeleteProject != null ? 4 : 0),
+      7,
     );
     final hasActions = actionsMask != 0;
 
@@ -601,7 +576,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                             mounted: mounted,
                             sameProject: snapshot.id == widget.projectId,
                           ),
-                          () => mounted && snapshot.id == widget.projectId,
                         )) {
                           return;
                         }
@@ -610,10 +584,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                     ),
                   ),
                 );
-                if (_pdBool(
-                  () => rust_pd.pdReloadAfter(mounted: mounted),
-                  () => mounted,
-                )) {
+                if (_pdBool(() => rust_pd.pdReloadAfter(mounted: mounted))) {
                   await _load(refresh: true);
                 }
               },
@@ -621,7 +592,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
           if (hasActions)
             if (_pdBool(
               () => rust_pd.pdBusy(deleting: _deleting, managing: _managing),
-              () => _deleting || _managing,
             ))
               const Padding(
                 padding: EdgeInsets.all(HermesSpacing.md),
@@ -692,17 +662,13 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
       floatingActionButton:
           !_pdBool(
             () => rust_pd.pdFabShown(callbackPresent: widget.onNewChat != null),
-            () => widget.onNewChat != null,
           )
           ? null
           : FloatingActionButton.extended(
               key: kProjectNewChatButtonKey,
               onPressed: () async {
                 await widget.onNewChat?.call();
-                if (_pdBool(
-                  () => rust_pd.pdReloadAfter(mounted: mounted),
-                  () => mounted,
-                )) {
+                if (_pdBool(() => rust_pd.pdReloadAfter(mounted: mounted))) {
                   await _load(refresh: true);
                 }
               },
@@ -722,13 +688,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         sessionsEmpty: view?.sessions.isEmpty ?? true,
         stale: view?.isStale ?? false,
       ),
-      () => (_loading || view == null)
-          ? 0
-          : view.support == ProjectsSupport.unsupported
-          ? 1
-          : (view.error != null && view.sessions.isEmpty && !view.isStale)
-          ? 2
-          : 3,
+      3,
     );
     if (bodyCode == 0) {
       return const Padding(
@@ -776,14 +736,13 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
     final filtered = filterProjectSessions(sessions, _searchQuery);
     final querying = _pdBool(
       () => rust_pd.pdQuerying(trimmedNonempty: _searchQuery.trim().isNotEmpty),
-      () => _searchQuery.trim().isNotEmpty,
     );
     final chatsCode = _pdCode(
       () => rust_pd.pdChatsCode(
         sessionsEmpty: sessions.isEmpty,
         filteredEmpty: filtered.isEmpty,
       ),
-      () => sessions.isEmpty ? 0 : (filtered.isEmpty ? 1 : 2),
+      2,
     );
 
     return RefreshIndicator(
@@ -797,7 +756,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
           // An empty project keeps its honest "No chats yet" state.
           if (_pdBool(
             () => rust_pd.pdSearchShown(sessionsEmpty: sessions.isEmpty),
-            () => sessions.isNotEmpty,
           ))
             SliverToBoxAdapter(
               child: Padding(
@@ -862,9 +820,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                     openPresent: widget.onOpenSession != null,
                     movePresent: widget.onMoveSession != null,
                   ),
-                  () =>
-                      (widget.onOpenSession != null ? 1 : 0) |
-                      (widget.onMoveSession != null ? 2 : 0),
+                  3,
                 );
                 return Padding(
                   padding: const EdgeInsets.fromLTRB(
@@ -920,7 +876,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                   ),
                   Text(
                     // The server's count, not the rows we happen to hold.
-                    '${_pdCode(() => rust_pd.pdCountSource(treePresent: tree != null), () => tree != null ? 0 : 1) == 0 ? tree!.sessionCount : view.sessions.length}',
+                    '${_pdCode(() => rust_pd.pdCountSource(treePresent: tree != null), 1) == 0 ? tree!.sessionCount : view.sessions.length}',
                     style: tokens.typography.title.copyWith(
                       color: tokens.accent,
                     ),
@@ -934,7 +890,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
               treePresent: tree != null,
               reposEmpty: tree?.repos.isEmpty ?? true,
             ),
-            () => tree != null && tree.repos.isNotEmpty,
           )) ...[
             SectionHeader(title: context.l10n.repositories),
             for (final repo in tree!.repos)
@@ -954,9 +909,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                               stale: view.isStale,
                               callbackPresent: widget.onNewLaneChat != null,
                             ),
-                            () => (view.isStale || widget.onNewLaneChat == null)
-                                ? 0
-                                : 1,
+                            1,
                           ) ==
                           0
                       ? null
@@ -966,7 +919,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                         () => rust_pd.pdReviewShown(
                           workspacePresent: widget.workspace != null,
                         ),
-                        () => widget.workspace != null,
                       )
                       ? null
                       : (session, path) {
@@ -984,11 +936,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                                                 path != null &&
                                                 isSafeWorkspacePath(path),
                                           ),
-                                          () =>
-                                              (path != null &&
-                                                  isSafeWorkspacePath(path))
-                                              ? 0
-                                              : 1,
+                                          1,
                                         ) ==
                                         0
                                     ? path
@@ -998,7 +946,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                                           () => rust_pd.pdReviewBaselineCode(
                                             pathPresent: path != null,
                                           ),
-                                          () => path != null ? 1 : 0,
+                                          1,
                                         ) ==
                                         0
                                     ? null
@@ -1018,7 +966,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
           ],
           if (_pdBool(
             () => rust_pd.pdLocationShown(pathPresent: tree?.path != null),
-            () => tree?.path != null,
           )) ...[
             SectionHeader(title: context.l10n.location),
             Padding(
@@ -1050,7 +997,6 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
           trimmedNonempty: path?.trim().isNotEmpty ?? false,
           contains: path != null && paths.contains(path),
         ),
-        () => path != null && path.trim().isNotEmpty && !paths.contains(path),
       )) {
         paths.add(path!);
       }
@@ -1060,7 +1006,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
     final settingsFolders = _settingsFolders;
     if (_pdCode(
           () => rust_pd.pdFilesSource(settingsPresent: settingsFolders != null),
-          () => settingsFolders != null ? 0 : 1,
+          1,
         ) ==
         0) {
       for (final folder in settingsFolders!) {
@@ -1089,7 +1035,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
         pathsEmpty: paths.isEmpty,
         createPresent: createFiles != null,
       ),
-      () => (paths.isEmpty ? 1 : 0) | (createFiles != null ? 2 : 0),
+      3,
     );
     return RefreshIndicator(
       onRefresh: () => _load(refresh: true),
@@ -1198,7 +1144,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                       titleTrimEmpty: false,
                       active: false,
                     ),
-                    () => sessions.isEmpty ? 1 : 0,
+                    7,
                   ) &
                   1 !=
               0)
@@ -1238,9 +1184,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                                                   .isEmpty,
                                               active: false,
                                             ),
-                                            () => session.title.trim().isEmpty
-                                                ? 2
-                                                : 0,
+                                            7,
                                           ) &
                                           2 !=
                                       0
@@ -1267,7 +1211,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                                         titleTrimEmpty: false,
                                         active: session.isActive,
                                       ),
-                                      () => session.isActive ? 4 : 0,
+                                      7,
                                     ) &
                                     4 !=
                                 0
@@ -1280,7 +1224,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                                         titleTrimEmpty: false,
                                         active: session.isActive,
                                       ),
-                                      () => session.isActive ? 4 : 0,
+                                      7,
                                     ) &
                                     4 !=
                                 0
@@ -1351,10 +1295,7 @@ class _SessionCard extends StatelessWidget {
         movePresent: onMove != null,
         previewNonempty: session.preview.isNotEmpty,
       ),
-      () =>
-          (session.isActive ? 1 : 0) |
-          (onMove != null ? 2 : 0) |
-          (session.preview.isNotEmpty ? 4 : 0),
+      7,
     );
 
     return HermesCard(
@@ -1430,15 +1371,7 @@ class _RepoCard extends StatelessWidget {
       openPresent: onOpen != null,
       titleEmpty: titleEmpty,
     ),
-    () =>
-        (lane.isMain ? 1 : 0) |
-        (lane.path != null ? 2 : 0) |
-        ((onNew != null && lane.path != null && isSafeWorkspacePath(lane.path!))
-            ? 4
-            : 0) |
-        ((onReview != null && lane.sessions.isNotEmpty) ? 8 : 0) |
-        (onOpen != null ? 16 : 0) |
-        (titleEmpty ? 32 : 0),
+    63,
   );
 
   @override
