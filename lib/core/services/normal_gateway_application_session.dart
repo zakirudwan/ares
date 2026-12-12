@@ -32,24 +32,14 @@ import 'server_profile_switcher.dart';
 import 'connection_mutation_barrier.dart';
 import '../../src/rust/api/session.dart' as rust_session;
 import '../../src/rust/api/normal_gateway.dart' as rust_ng;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'ws_client.dart';
 import 'system_sleep_gate.dart';
-
-bool _rustSessionInitStarted = false;
-
-void _noteRustSessionFailure() {
-  if (!_rustSessionInitStarted) {
-    _rustSessionInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
 
 /// Rust-only plan failure: native throw, decline (-1), or out-of-range
 /// code. Fail-loud; callers fence cleanup/suppress-recovery and rethrow,
 /// never swallow into a retry/resend. Decisions live in Rust
-/// (`rust/src/api/normal_gateway.rs`); no Dart fallback. The 10
-/// `rust_session.*` sites are a separate cluster and keep their latch.
+/// (`rust/src/api/normal_gateway.rs`, `rust/src/api/session.rs`); no
+/// Dart fallback.
 class _NgPlanError extends StateError {
   _NgPlanError(super.message);
 }
@@ -100,6 +90,19 @@ int _ngPlan(Object Function() call, int max) {
     throw _NgPlanError('ng plan out of range: $code (max $max)');
   }
   return code;
+}
+
+/// Rust session plan (JSON/nullable) validated before any side effect;
+/// native failure, decline (null), or malformed shape throws
+/// [_NgPlanError] so existing NG fences catch it.
+T _rsPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on _NgPlanError {
+    rethrow;
+  } catch (e) {
+    throw _NgPlanError('rs plan failed: $e');
+  }
 }
 
 typedef NormalGatewayPromptSubmit =
@@ -325,8 +328,15 @@ class NormalGatewayApplicationSession {
       // only socket-owned requests (including transformed identities). Resume
       // state is reduced after its await/generation check, never via a stale
       // synthetic terminal side-channel.
-      if (_interactive(event.type)) {
-        receiveEvent(local, event);
+      try {
+        if (_interactive(event.type)) {
+          receiveEvent(local, event);
+        }
+      } on _NgPlanError {
+        // Plan failure must not silently drop an interactive event:
+        // schedule history recovery, then fail loud.
+        _aliases[local]?.requestRecovery();
+        rethrow;
       }
     }, acceptsSession: _aliases.containsKey);
     client?.setConnectionListener(connectionChanged);
@@ -433,10 +443,8 @@ class NormalGatewayApplicationSession {
     owner = owner._root;
     if (_closed) return owner;
     final other = _aliases[stored];
-    var coalescing = other != null && !identical(other, owner);
-    bool? notify;
-    try {
-      final row = Map<String, dynamic>.from(
+    final row = _rsPlan(
+      () => Map<String, dynamic>.from(
         jsonDecode(
               rust_session.sessionBindPlan(
                 otherExists: other != null,
@@ -445,16 +453,16 @@ class NormalGatewayApplicationSession {
               ),
             )
             as Map,
-      );
-      coalescing = row['coalescing'] == true;
-      notify = row['notify'] == true;
-    } catch (_) {
-      _noteRustSessionFailure();
+      ),
+    );
+    if (row['coalescing'] is! bool || row['notify'] is! bool) {
+      throw _NgPlanError('rs bind plan malformed: $row');
     }
+    final coalescing = row['coalescing'] as bool;
+    final notify = row['notify'] as bool;
     if (coalescing) {
       owner = _coalesce(owner, other!, stored);
     }
-    final changed = owner.storedSessionId != stored || !identical(other, owner);
     owner.storedSessionId = stored;
     _aliases[stored] = owner;
     unawaited(
@@ -485,7 +493,7 @@ class NormalGatewayApplicationSession {
     // A notification route can attach to this same owner while its previous
     // ChatScreen remains mounted. An unchanged binding is not a state change,
     // and synchronous fan-out here would dirty that sibling during its build.
-    if (notify ?? (changed && !coalescing)) owner._notify();
+    if (notify) owner._notify();
     return owner;
   }
 
@@ -496,30 +504,34 @@ class NormalGatewayApplicationSession {
   ) {
     // A published stored id can be opened before its original create reply.
     // Preserve the ongoing operation, never combine two turn generations.
-    int winnerCode;
-    try {
-      winnerCode = rust_session.sessionCoalesceWinner(
+    final winnerCode = _ngCode(
+      () => rust_session.sessionCoalesceWinner(
         sourceWireEmitted: source.wireEmitted,
         sourceActive: source.snapshot.hasActiveTurn,
         canonicalWireEmitted: canonical.wireEmitted,
         canonicalActive: canonical.snapshot.hasActiveTurn,
-      );
-    } catch (_) {
-      _noteRustSessionFailure();
-      final sourceOnWire = source.wireEmitted && source.snapshot.hasActiveTurn;
-      final canonicalOnWire =
-          canonical.wireEmitted && canonical.snapshot.hasActiveTurn;
-      winnerCode = sourceOnWire && canonicalOnWire
-          ? 2
-          : sourceOnWire || !canonical.snapshot.hasActiveTurn
-          ? 0
-          : 1;
-    }
+      ),
+      2,
+    );
     if (winnerCode == 2) {
       throw StateError('Cannot combine independently emitted gateway turns.');
     }
     final winner = winnerCode == 0 ? source : canonical;
     final loser = identical(winner, source) ? canonical : source;
+    // Settled-id plan computed before any merge mutation: a plan throw
+    // here leaves both owners untouched, never half-merged.
+    final settledIds = _rsPlan(() {
+      final plan = rust_session.sessionSettledIdsPlan(
+        loserJson: jsonEncode(loser._settledWireTurnIds.toList()),
+        winnerJson: jsonEncode(winner._settledWireTurnIds.toList()),
+      );
+      if (plan == null) throw _NgPlanError('rs settled plan declined');
+      final ids = List<String>.from(jsonDecode(plan) as List);
+      if (ids.length > 32) {
+        throw _NgPlanError('rs settled plan over cap: ${ids.length}');
+      }
+      return ids;
+    });
     // Merge presentation first: a rejected old prompt cannot borrow a newer
     // canonical composer's authority during its rejection callback.
     presentation?.bind(source.localSessionId, stored);
@@ -541,28 +553,9 @@ class NormalGatewayApplicationSession {
     loser._historyConfirmationRows = [];
     loser._historyPresentation.clear();
     loser._historyPresentationObservation = 0;
-    try {
-      final plan = rust_session.sessionSettledIdsPlan(
-        loserJson: jsonEncode(loser._settledWireTurnIds.toList()),
-        winnerJson: jsonEncode(winner._settledWireTurnIds.toList()),
-      );
-      if (plan == null) throw StateError('settled plan unavailable');
-      winner._settledWireTurnIds
-        ..clear()
-        ..addAll((jsonDecode(plan) as List).cast<String>());
-    } catch (_) {
-      _noteRustSessionFailure();
-      final settledIds = {
-        ...loser._settledWireTurnIds,
-        ...winner._settledWireTurnIds,
-      };
-      winner._settledWireTurnIds
-        ..clear()
-        ..addAll(settledIds);
-      while (winner._settledWireTurnIds.length > 32) {
-        winner._settledWireTurnIds.remove(winner._settledWireTurnIds.first);
-      }
-    }
+    winner._settledWireTurnIds
+      ..clear()
+      ..addAll(settledIds);
     // Empty-create proof belongs to the original admission only. In
     // particular it cannot seed an already-active canonical unknown floor.
     if (!identical(winner, source) || canonical.turnId != null) {
@@ -622,7 +615,11 @@ class NormalGatewayApplicationSession {
       // Prefer an emitted receipt for display identity, but retain every
       // unresolved WAL. A failed retirement followed by a crash cannot prove
       // that its write-ahead receipt never reached the wire.
-      try {
+      // Restore order plan validated as a permutation before mutating
+      // markers; a plan throw leaves markers untouched and the finally
+      // below still notifies + schedules recovery (fail-loud, no
+      // fallback sort).
+      final order = _rsPlan(() {
         final plan = rust_session.sessionRestoreOrderPlan(
           rowsJson: jsonEncode([
             for (final marker in markers)
@@ -633,23 +630,19 @@ class NormalGatewayApplicationSession {
               },
           ]),
         );
-        if (plan == null) throw StateError('restore plan unavailable');
-        final order = (jsonDecode(plan) as List).cast<int>();
-        final sorted = [for (final i in order) markers[i]];
-        markers
-          ..clear()
-          ..addAll(sorted);
-      } catch (_) {
-        _noteRustSessionFailure();
-        markers.sort((a, b) {
-          final emitted = (b.phase == 'emitted' ? 1 : 0).compareTo(
-            a.phase == 'emitted' ? 1 : 0,
-          );
-          if (emitted != 0) return emitted;
-          final created = b.createdAt.compareTo(a.createdAt);
-          return created != 0 ? created : a.key.compareTo(b.key);
-        });
-      }
+        if (plan == null) throw _NgPlanError('rs restore plan declined');
+        final order = List<int>.from(jsonDecode(plan) as List);
+        if (order.length != markers.length ||
+            order.toSet().length != order.length ||
+            order.any((i) => i < 0 || i >= markers.length)) {
+          throw _NgPlanError('rs restore plan not a permutation: $order');
+        }
+        return order;
+      });
+      final sorted = [for (final i in order) markers[i]];
+      markers
+        ..clear()
+        ..addAll(sorted);
       for (final marker in markers) {
         final chat = chatFor(
           marker.localSessionId,
@@ -4868,175 +4861,80 @@ class _ReceivedTurnPersistence {
 }
 
 Map<String, dynamic> _eventPlan(String type) {
-  try {
-    return Map<String, dynamic>.from(
+  final plan = _rsPlan(
+    () => Map<String, dynamic>.from(
       jsonDecode(rust_session.sessionEventPlan(kind: type)) as Map,
-    );
-  } catch (_) {
-    _noteRustSessionFailure();
+    ),
+  );
+  const keys = [
+    'auxiliary',
+    'interactive',
+    'input_update',
+    'clarify_remaining',
+    'cancel_expire',
+    'subagent',
+    'failure',
+    'terminal',
+    'body',
+    'reconciling_resume',
+    'observation',
+  ];
+  if (keys.any((k) => plan[k] is! bool)) {
+    throw _NgPlanError('rs event plan malformed: $plan');
   }
-  return _eventPlanDart(type);
+  return plan;
 }
 
-Map<String, dynamic> _eventPlanDart(String type) {
-  final interactive = _interactiveDart(type);
-  return {
-    'auxiliary': const {
-      'notification.show',
-      'notification.clear',
-      'background.complete',
-      'btw.complete',
-      'review.summary',
-      'connection.request',
-      'connection.update',
-    }.contains(type),
-    'interactive': interactive,
-    'input_update': interactive && !type.endsWith('.request'),
-    'clarify_remaining': type == 'clarify.remaining',
-    'cancel_expire': type == 'request.cancel' || type.endsWith('.expire'),
-    'subagent': type.startsWith('subagent.'),
-    'failure': const {'error', 'turn.error'}.contains(type),
-    'terminal': const {
-      'message.complete',
-      'turn.end',
-      'turn.error',
-      'error',
-    }.contains(type),
-    'body':
-        type.startsWith('message.') ||
-        type.startsWith('tool.') ||
-        type.startsWith('reasoning.'),
-    'reconciling_resume': type == 'message.delta' || type.startsWith('tool.'),
-    'observation':
-        type.startsWith('tool.') ||
-        const {
-          'message.delta',
-          'message.interim',
-          'message.complete',
-        }.contains(type),
-  };
-}
-
-bool _interactive(String type) {
-  try {
-    return rust_session.sessionInteractive(kind: type);
-  } catch (_) {
-    _noteRustSessionFailure();
-  }
-  return _interactiveDart(type);
-}
-
-bool _interactiveDart(String type) => const {
-  'approval.request',
-  'setup_beat.request',
-  'clarify.request',
-  'clarify.remaining',
-  'sudo.request',
-  'secret.request',
-  'sudo.expire',
-  'secret.expire',
-  'request.cancel',
-}.contains(type);
+bool _interactive(String type) =>
+    _ngBool(() => rust_session.sessionInteractive(kind: type));
 
 int? _numericFloor(List<Map<String, dynamic>> rows) {
-  try {
-    final floor = rust_session.sessionNumericFloor(rowsJson: jsonEncode(rows));
-    if (floor != null) return floor < 0 ? null : floor;
-  } catch (_) {
-    _noteRustSessionFailure();
+  final floor = _rsPlan(
+    () => rust_session.sessionNumericFloor(rowsJson: jsonEncode(rows)),
+  );
+  if (floor == null || floor < -1) {
+    throw _NgPlanError('rs numeric floor declined: $floor');
   }
-  return _numericFloorDart(rows);
-}
-
-int? _numericFloorDart(List<Map<String, dynamic>> rows) {
-  var floor = 0;
-  for (final row in rows) {
-    final id = row['id'];
-    final value = id is int ? id : int.tryParse(id?.toString() ?? '');
-    if (value == null || value < 0) return null;
-    if (value > floor) floor = value;
-  }
-  return floor;
+  return floor < 0 ? null : floor;
 }
 
 // A fresh displayable response, never proof of a successful terminal outcome.
 bool _responseRow(Map<String, dynamic> row, int floor) {
-  try {
-    final ok = rust_session.sessionResponseRow(
-      rowJson: jsonEncode(row),
-      floor: floor,
-    );
-    if (ok != null) return ok;
-  } catch (_) {
-    _noteRustSessionFailure();
-  }
-  return _responseRowDart(row, floor);
-}
-
-bool _responseRowDart(Map<String, dynamic> row, int floor) {
-  final id = int.tryParse(row['id']?.toString() ?? '');
-  return id != null && id > floor && _displayableResponseRow(row);
+  final ok = _rsPlan(
+    () =>
+        rust_session.sessionResponseRow(rowJson: jsonEncode(row), floor: floor),
+  );
+  if (ok == null) throw _NgPlanError('rs response row declined');
+  return ok;
 }
 
 bool _displayableResponseRow(Map<String, dynamic> row) {
-  try {
-    final ok = rust_session.sessionDisplayableResponseRow(
-      rowJson: jsonEncode(row),
-    );
-    if (ok != null) return ok;
-  } catch (_) {
-    _noteRustSessionFailure();
-  }
-  return _displayableResponseRowDart(row);
-}
-
-bool _displayableResponseRowDart(Map<String, dynamic> row) {
-  final role = row['role'];
-  return (role == 'assistant' || role == 'agent') &&
-      (row['tool_calls'] == null ||
-          row['tool_calls'] is List && (row['tool_calls'] as List).isEmpty) &&
-      row['tool_call_id'] == null &&
-      row['_gateway_interim'] != true &&
-      row['interim'] != true &&
-      row['is_interim'] != true &&
-      row['finish_reason'] != 'tool_calls' &&
-      (row['content']?.toString().trim().isNotEmpty ?? false);
+  final ok = _rsPlan(
+    () => rust_session.sessionDisplayableResponseRow(rowJson: jsonEncode(row)),
+  );
+  if (ok == null) throw _NgPlanError('rs displayable row declined');
+  return ok;
 }
 
 String? _failure(Map<String, dynamic> state) {
-  try {
-    final decision = rust_session.sessionFailure(stateJson: jsonEncode(state));
-    if (decision != null) {
-      if (decision.isEmpty) return null;
-      if (decision.startsWith('error:')) return decision.substring(6);
-      final rest = decision.substring(7);
-      final split = rest.indexOf(':');
-      final status = rest.substring(0, split);
-      final present = rest[split + 1] == '1';
-      final message = rest.substring(split + 3);
-      return present
-          ? message
-          : serviceStrings.rel_svc_misc_gateway_turn_status(status);
-    }
-  } catch (_) {
-    _noteRustSessionFailure();
+  final decision = _rsPlan(
+    () => rust_session.sessionFailure(stateJson: jsonEncode(state)),
+  );
+  if (decision == null) throw _NgPlanError('rs failure plan declined');
+  if (decision.isEmpty) return null;
+  if (decision.startsWith('error:')) return decision.substring(6);
+  if (!decision.startsWith('status:')) {
+    throw _NgPlanError('rs failure plan malformed: $decision');
   }
-  return _failureDart(state);
-}
-
-String? _failureDart(Map<String, dynamic> state) {
-  final status = state['status']?.toString().toLowerCase();
-  final error = state['error']?.toString().trim() ?? '';
-  if (error.isNotEmpty) return error;
-  if (const {
-    'error',
-    'failed',
-    'interrupted',
-    'cancelled',
-    'canceled',
-  }.contains(status)) {
-    return state['message']?.toString() ??
-        serviceStrings.rel_svc_misc_gateway_turn_status(status ?? '');
+  final rest = decision.substring(7);
+  final split = rest.indexOf(':');
+  if (split < 0 || rest.length < split + 3 || rest[split + 2] != ':') {
+    throw _NgPlanError('rs failure plan malformed: $decision');
   }
-  return null;
+  final status = rest.substring(0, split);
+  final present = rest[split + 1] == '1';
+  final message = rest.substring(split + 3);
+  return present
+      ? message
+      : serviceStrings.rel_svc_misc_gateway_turn_status(status);
 }
