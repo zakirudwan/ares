@@ -13,41 +13,37 @@ import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
 import 'widgets.dart';
 import '../../src/rust/api/local_runtime_screen.dart' as rust_lrs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _lrsNativeFailed = false;
-void _lrsNoteFailure(Object error) {
-  if (_lrsNativeFailed) return;
-  _lrsNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _lrsNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _lrsNativeFailed = false;
-      });
+// LR local-runtime-screen decisions are Rust-only (jalur cepat): native
+// failure or out-of-range code throws _LrsPlanError fail-loud instead of
+// recomputing in Dart. Catch-alls in _import/_startOnly/_loadModel/
+// _useThisDevice rethrow it (finally still clears _busyAction); build and
+// callback throws are deliberate. A negative recommended context length
+// from the bridge is a contract breach and throws, unlike the old fallback.
+class _LrsPlanError extends StateError {
+  _LrsPlanError(super.message);
 }
 
-bool _lrsBool(bool Function() call, bool Function() fallback) {
-  if (_lrsNativeFailed) return fallback();
+bool _lrsBool(bool Function() call) {
   try {
     return call();
   } catch (e) {
-    _lrsNoteFailure(e);
-    return fallback();
+    throw _LrsPlanError('lrs native failure: $e');
   }
 }
 
-int _lrsCode(Object Function() call, int Function() fallback) {
-  if (_lrsNativeFailed) return fallback();
+int _lrsCode(Object Function() call, int max) {
+  final Object v;
   try {
-    final v = call();
-    return v is int ? v : (v as dynamic).toInt() as int;
+    v = call();
   } catch (e) {
-    _lrsNoteFailure(e);
-    return fallback();
+    throw _LrsPlanError('lrs code native failure: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _LrsPlanError('lrs code out-of-range: $code (max $max)');
+  }
+  return code;
 }
 
 /// Pick and verify the same pinned GGUF without changing the resumable downloader.
@@ -55,10 +51,7 @@ int _lrsCode(Object Function() call, int Function() fallback) {
 /// the native bridge's app-private `files/local-models` directory.
 Future<bool> importPinnedLocalGguf(LocalRuntimeController controller) async {
   final model = controller.capabilities.model;
-  if (_lrsBool(
-    () => rust_lrs.lrsModelMissing(hasModel: model != null),
-    () => model == null,
-  )) {
+  if (_lrsBool(() => rust_lrs.lrsModelMissing(hasModel: model != null))) {
     throw StateError('This build has no pinned GGUF model.');
   }
   final picked = await FilePicker.pickFiles(
@@ -73,7 +66,6 @@ Future<bool> importPinnedLocalGguf(LocalRuntimeController controller) async {
       hasPath: sourcePath != null,
       pathLen: sourcePath?.length ?? 0,
     ),
-    () => sourcePath != null && sourcePath.isNotEmpty,
   )) {
     return false;
   }
@@ -161,6 +153,8 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
     try {
       await (widget.importModel ??
           () => importPinnedLocalGguf(widget.controller))();
+    } on _LrsPlanError {
+      rethrow;
     } catch (e) {
       if (mounted) setState(() => _actionError = '$e');
     } finally {
@@ -176,7 +170,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
         mounted: mounted,
         okTrue: result['ok'] == true,
       ),
-      () => mounted && result['ok'] != true,
     )) {
       return;
     }
@@ -194,7 +187,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
         okTrue: res['ok'] == true,
         paused: res['downloadState'] == 'paused',
       ),
-      () => res['ok'] != true && res['downloadState'] != 'paused',
     )) {
       final err = res['error']?.toString();
       if (_lrsBool(
@@ -202,7 +194,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
           hasError: err != null,
           errorLen: err?.length ?? 0,
         ),
-        () => err != null && err.isNotEmpty,
       )) {
         setState(() => _actionError = err);
       }
@@ -219,13 +210,14 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
       if (!mounted) return;
       if (_lrsBool(
         () => rust_lrs.lrsStartFailed(ok: res.ok, cancelled: res.cancelled),
-        () => !res.ok && !res.cancelled,
       )) {
         setState(
           () => _actionError =
               res.errorMessage ?? 'Could not start Local Hermes.',
         );
       }
+    } on _LrsPlanError {
+      rethrow;
     } catch (e) {
       if (mounted) setState(() => _actionError = '$e');
     } finally {
@@ -241,16 +233,15 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
     try {
       final result = await widget.controller.loadLocalModel();
       if (!mounted) return;
-      if (_lrsBool(
-        () => rust_lrs.lrsOkFailed(okTrue: result['ok'] == true),
-        () => result['ok'] != true,
-      )) {
+      if (_lrsBool(() => rust_lrs.lrsOkFailed(okTrue: result['ok'] == true))) {
         setState(
           () => _actionError =
               result['error']?.toString() ??
               'Could not load the on-device model.',
         );
       }
+    } on _LrsPlanError {
+      rethrow;
     } catch (e) {
       if (mounted) setState(() => _actionError = '$e');
     } finally {
@@ -283,9 +274,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
           installed: widget.controller.status.modelInstalled,
           loaded: widget.controller.status.localModelLoaded,
         ),
-        () =>
-            widget.controller.status.modelInstalled &&
-            !widget.controller.status.localModelLoaded,
       )) {
         final loaded = await widget.controller.loadLocalModel();
         if (loaded['ok'] != true) {
@@ -303,11 +291,12 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
       );
       if (!_lrsBool(
         () => rust_lrs.lrsBindUsable(mounted: mounted, hasSaved: saved != null),
-        () => mounted && saved != null,
       )) {
         return;
       }
       widget.onConnected(saved!);
+    } on _LrsPlanError {
+      rethrow;
     } catch (e) {
       if (mounted) setState(() => _actionError = '$e');
     } finally {
@@ -335,7 +324,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
           () => rust_lrs.lrsRamLabelPresent(
             len: model.ramRequirementLabel.length,
           ),
-          () => model.ramRequirementLabel.isNotEmpty,
         )
         ? '${model.ramRequirementLabel} · ${model.capabilityLabel}'
         : model.capabilityLabel;
@@ -345,10 +333,7 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
   static String _formatBytes(int bytes) {
     const gib = 1024 * 1024 * 1024;
     const mib = 1024 * 1024;
-    final code = _lrsCode(
-      () => rust_lrs.lrsFormatBytesCode(bytes: bytes),
-      () => bytes <= 0 ? 0 : (bytes >= gib ? 1 : (bytes >= mib ? 2 : 3)),
-    );
+    final code = _lrsCode(() => rust_lrs.lrsFormatBytesCode(bytes: bytes), 3);
     if (code == 0) return '0 B';
     if (code == 1) {
       return '${(bytes / gib).toStringAsFixed(2)} GiB';
@@ -367,7 +352,7 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
         _lrsCode(
           () =>
               rust_lrs.lrsSidePaddingMilli(widthMilli: (width * 1000).round()),
-          () => (math.max(20.0, (width - 640) / 2) * 1000).round(),
+          math.max(20000, ((width * 1000).round() - 640000) ~/ 2),
         ) /
         1000;
 
@@ -530,9 +515,9 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                           c,
                           ngL.ng_local_context_window,
                           caps.basicChatTextOnly
-                              ? '${_lrsCode(() => rust_lrs.lrsContextLength(nCtx: status.nCtx, recommended: caps.recommendedContextLength), () => status.nCtx > 0 ? status.nCtx : caps.recommendedContextLength)} tokens (no tools, non-thinking)'
+                              ? '${_lrsCode(() => rust_lrs.lrsContextLength(nCtx: status.nCtx, recommended: caps.recommendedContextLength), math.max(status.nCtx, caps.recommendedContextLength))} tokens (no tools, non-thinking)'
                               : ngL.ng_local_context_tokens(
-                                  '${_lrsCode(() => rust_lrs.lrsContextLength(nCtx: status.nCtx, recommended: caps.recommendedContextLength), () => status.nCtx > 0 ? status.nCtx : caps.recommendedContextLength)}',
+                                  '${_lrsCode(() => rust_lrs.lrsContextLength(nCtx: status.nCtx, recommended: caps.recommendedContextLength), math.max(status.nCtx, caps.recommendedContextLength))}',
                                 ),
                         ),
                       ],
@@ -562,8 +547,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                             sufficient: caps.storageSufficient,
                             notInstalled: !status.modelInstalled,
                           ),
-                          () =>
-                              !caps.storageSufficient && !status.modelInstalled,
                         )) ...[
                           const SizedBox(height: 8),
                           Text(
@@ -575,7 +558,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                           () => rust_lrs.lrsMemoryWarning(
                             sufficient: caps.memorySufficient,
                           ),
-                          () => !caps.memorySufficient,
                         )) ...[
                           const SizedBox(height: 8),
                           Text(
@@ -596,7 +578,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                             modelCount: models.length,
                             hasModel: model != null,
                           ),
-                          () => models.length > 1 && model != null,
                         )) ...[
                           DropdownButtonFormField<String>(
                             key: const ValueKey('ng-local-model-picker'),
@@ -625,7 +606,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                                         hasId: id != null,
                                         different: id != model?.id,
                                       ),
-                                      () => id != null && id != model?.id,
                                     )) {
                                       unawaited(_selectModel(id!));
                                     }
@@ -670,7 +650,7 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            '${model.filename} · ${model.license} · rev ${_lrsBool(() => rust_lrs.lrsRevisionTruncate(len: model!.revision.length), () => model!.revision.length > 8) ? model.revision.substring(0, 8) : model.revision}',
+                            '${model.filename} · ${model.license} · rev ${_lrsBool(() => rust_lrs.lrsRevisionTruncate(len: model!.revision.length)) ? model.revision.substring(0, 8) : model.revision}',
                             style: NgType.caption.copyWith(color: c.text3),
                           ),
                           const SizedBox(height: 8),
@@ -690,7 +670,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                             downloading: status.isDownloading,
                             paused: status.isPaused,
                           ),
-                          () => status.isDownloading || status.isPaused,
                         )) ...[
                           const SizedBox(height: 14),
                           LinearProgressIndicator(
@@ -716,9 +695,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                                 installed: status.modelInstalled,
                                 downloading: status.isDownloading,
                               ),
-                              () =>
-                                  !status.modelInstalled &&
-                                  !status.isDownloading,
                             ))
                               FilledButton.icon(
                                 key: const ValueKey('ng-local-download-btn'),
@@ -746,9 +722,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                                 installed: status.modelInstalled,
                                 downloading: status.isDownloading,
                               ),
-                              () =>
-                                  !status.modelInstalled &&
-                                  !status.isDownloading,
                             ))
                               OutlinedButton.icon(
                                 key: const ValueKey('ng-local-import-btn'),
@@ -757,7 +730,6 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                                       () => rust_lrs.lrsActionEnabled(
                                         busy: _busyAction,
                                       ),
-                                      () => !_busyAction,
                                     )
                                     ? _import
                                     : null,
