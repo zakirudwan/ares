@@ -20,33 +20,53 @@ import 'model_sheet.dart' show ngEfforts;
 import 'nextgen_scope.dart';
 import 'widgets.dart';
 import '../../src/rust/api/models_page.dart' as rust_md;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _mdBool(bool Function() call, bool Function() fallback) {
+// MD models-page decisions are Rust-only (jalur cepat): native failure or
+// out-of-range code throws _MdPlanError fail-loud instead of recomputing in
+// Dart. No catch-all/busy state in this file; build/handler throws are
+// deliberate, decisions are evaluated before mutation (didUpdateWidget
+// throws before dispose; a _commit/_saveFallbacks throw after the change
+// was sent only loses the toast). mdUsageRemaining
+// max 100 relies on the upstream catalog_check clamp of usedPercent to
+// 0..100; mdUsageFraction must be finite within 0..1.
+class _MdPlanError extends StateError {
+  _MdPlanError(super.message);
+}
+
+bool _mdBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+  } catch (e) {
+    throw _MdPlanError('md native failure: $e');
   }
 }
 
-int _mdCode(int Function() call, int Function() fallback) {
+int _mdCode(Object Function() call, int max) {
+  final int code;
   try {
-    return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    final v = call();
+    code = v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    throw _MdPlanError('md code native failure: $e');
   }
+  if (code < 0 || code > max) {
+    throw _MdPlanError('md code out-of-range: $code (max $max)');
+  }
+  return code;
 }
 
-double _mdNum(double Function() call, double Function() fallback) {
+double _mdNum(Object Function() call) {
+  final double value;
   try {
-    return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    final v = call();
+    value = v is num ? v.toDouble() : (v as dynamic).toDouble() as double;
+  } catch (e) {
+    throw _MdPlanError('md num native failure: $e');
   }
+  if (!value.isFinite || value < 0 || value > 1) {
+    throw _MdPlanError('md num out-of-range: $value');
+  }
+  return value;
 }
 
 /// The name and one-line description of a helper task. Hermes's own tasks
@@ -81,20 +101,14 @@ double _mdNum(double Function() call, double Function() fallback) {
 // `web_extract` as `Web extract`, for tasks this app has no name for.
 String _readableKey(String key) {
   final words = key.replaceAll(RegExp(r'[_\-]+'), ' ').trim();
-  return _mdBool(
-        () => rust_md.mdReadableFallback(wordsEmpty: words.isEmpty),
-        () => words.isEmpty,
-      )
+  return _mdBool(() => rust_md.mdReadableFallback(wordsEmpty: words.isEmpty))
       ? key
       : words[0].toUpperCase() + words.substring(1);
 }
 
 String _effortName(String wire) {
   final found = ngEfforts.where((e) => e.$1 == wire).firstOrNull;
-  return _mdBool(
-        () => rust_md.mdEffortFallback(found: found != null),
-        () => found == null,
-      )
+  return _mdBool(() => rust_md.mdEffortFallback(found: found != null))
       ? wire
       : found!.$2;
 }
@@ -132,9 +146,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
         clientChanged: !identical(oldWidget.client, widget.client),
         connectionChanged: oldWidget.connection != widget.connection,
       ),
-      () =>
-          !identical(oldWidget.client, widget.client) ||
-          oldWidget.connection != widget.connection,
     )) {
       // Answers still on their way for the old gateway die with its controller.
       _c.dispose();
@@ -164,7 +175,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
         mounted: mounted,
         sameController: identical(c, _c),
       ),
-      () => !mounted || !identical(c, _c),
     )) {
       return;
     }
@@ -194,7 +204,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
           mounted: mounted,
           sameController: identical(c, _c),
         ),
-        () => agreed != true || !mounted || !identical(c, _c),
       )) {
         return;
       }
@@ -204,7 +213,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
           mounted: mounted,
           sameController: identical(c, _c),
         ),
-        () => !mounted || !identical(c, _c),
       )) {
         return;
       }
@@ -212,10 +220,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
     if (!mounted) return;
     ngToast(
       context,
-      _mdCode(
-                () => rust_md.mdSavedCode(isSaved: result is NgModelSaved),
-                () => result is NgModelSaved ? 0 : 1,
-              ) ==
+      _mdCode(() => rust_md.mdSavedCode(isSaved: result is NgModelSaved), 1) ==
               0
           ? saved
           : ngL.model_management_unavailable,
@@ -232,7 +237,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
         mainNull: main == null,
         canChange: c.canChangeMain,
       ),
-      () => catalog == null || main == null || !c.canChangeMain,
     )) {
       return;
     }
@@ -249,7 +253,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
         mounted: mounted,
         sameController: identical(c, _c),
       ),
-      () => pick is! NgPickModel || !mounted || !identical(c, _c),
     )) {
       return;
     }
@@ -258,9 +261,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
         providerSame: (pick as NgPickModel).provider == main.provider,
         modelSame: pick.model == main.model,
       ),
-      () =>
-          (pick as NgPickModel).provider == main.provider &&
-          pick.model == main.model,
     )) {
       return;
     }
@@ -281,7 +281,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
         endpoint: task.endpoint,
         canEdit: c.canEditAux,
       ),
-      () => catalog == null || task.endpoint || !c.canEditAux,
     )) {
       return;
     }
@@ -294,7 +293,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
       selectedProvider:
           _mdCode(
                 () => rust_md.mdAuxSelectedCode(usesDefault: task.usesDefault),
-                () => task.usesDefault ? 0 : 1,
+                1,
               ) ==
               0
           ? null
@@ -302,7 +301,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
       selectedModel:
           _mdCode(
                 () => rust_md.mdAuxSelectedCode(usesDefault: task.usesDefault),
-                () => task.usesDefault ? 0 : 1,
+                1,
               ) ==
               0
           ? null
@@ -317,7 +316,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
         mounted: mounted,
         sameController: identical(c, _c),
       ),
-      () => pick == null || !mounted || !identical(c, _c),
     )) {
       return;
     }
@@ -335,7 +333,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
             providerSame: provider == task.provider,
             modelSame: model == task.model,
           ),
-          () => provider == task.provider && model == task.model,
         )) {
           return;
         }
@@ -360,7 +357,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
         catalogNull: catalog == null,
         canEdit: c.canEditFallbacks,
       ),
-      () => catalog == null || !c.canEditFallbacks,
     )) {
       return;
     }
@@ -375,7 +371,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
         isPick: pick is NgPickModel,
         sameController: identical(c, _c),
       ),
-      () => pick is NgPickModel && identical(c, _c),
     )) {
       c.addFallback((pick as NgPickModel).provider, pick.model);
     }
@@ -391,10 +386,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
         index: index,
         length: c.fallbackDraft.length,
       ),
-      () =>
-          catalog == null ||
-          !c.canEditFallbacks ||
-          index >= c.fallbackDraft.length,
     )) {
       return;
     }
@@ -423,11 +414,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
             index < c.fallbackDraft.length &&
             identical(c.fallbackDraft[index], entry),
       ),
-      () =>
-          pick is NgPickModel &&
-          identical(c, _c) &&
-          index < c.fallbackDraft.length &&
-          identical(c.fallbackDraft[index], entry),
     )) {
       c.replaceFallback(index, (pick as NgPickModel).provider, pick.model);
     }
@@ -441,17 +427,13 @@ class _NgModelsPageState extends State<NgModelsPage> {
         mounted: mounted,
         sameController: identical(c, _c),
       ),
-      () => !mounted || !identical(c, _c),
     )) {
       return;
     }
     if (!mounted) return;
     ngToast(
       context,
-      _mdCode(
-                () => rust_md.mdSavedCode(isSaved: result is NgModelSaved),
-                () => result is NgModelSaved ? 0 : 1,
-              ) ==
+      _mdCode(() => rust_md.mdSavedCode(isSaved: result is NgModelSaved), 1) ==
               0
           ? ngL.fallback_saved
           : ngL.fallback_save_failed,
@@ -460,10 +442,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
 
   void _browse(NgCatalogProvider provider) {
     final catalog = _c.catalog;
-    if (_mdBool(
-      () => rust_md.mdBrowseRefused(catalogNull: catalog == null),
-      () => catalog == null,
-    )) {
+    if (_mdBool(() => rust_md.mdBrowseRefused(catalogNull: catalog == null))) {
       return;
     }
     showNgModelChoice(
@@ -502,7 +481,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
                     saving: _c.saving,
                     loading: _c.loading,
                   ),
-                  () => _c.saving || _c.loading,
                 )
                 ? const LinearProgressIndicator(minHeight: 2)
                 : null,
@@ -540,11 +518,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         dataNull: main == null,
         loading: _c.mainLoading,
       ),
-      () => _c.mainFailed || (main == null && !_c.mainLoading)
-          ? 0
-          : main == null
-          ? 1
-          : 2,
+      2,
     );
     return [
       NgSectionLabel(ngL.ng_models_default),
@@ -557,11 +531,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         _Unavailable(
           key: const ValueKey('ng-models-default-unavailable'),
           text: ngL.model_management_unavailable,
-          onRetry:
-              _mdBool(
-                () => rust_md.mdRetryEnabled(saving: _c.saving),
-                () => !_c.saving,
-              )
+          onRetry: _mdBool(() => rust_md.mdRetryEnabled(saving: _c.saving))
               ? _c.load
               : null,
         )
@@ -593,12 +563,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         fast: entry?.fast == true,
         limited: entry?.limited == true,
       ),
-      () =>
-          (main.tools == true ? 1 : 0) |
-          (main.vision == true ? 2 : 0) |
-          (reasoning == true ? 4 : 0) |
-          (entry?.fast == true ? 8 : 0) |
-          (entry?.limited == true ? 16 : 0),
+      31,
     );
     final pills = [
       if (pillMask & 1 != 0) NgPill(ngL.ng_tools),
@@ -613,21 +578,13 @@ class _NgModelsPageState extends State<NgModelsPage> {
         configContext: main.configContext,
         autoContext: main.autoContext,
       ),
-      () =>
-          main.configContext > 0 &&
-          main.autoContext > 0 &&
-          main.autoContext != main.configContext,
     );
     final priceCode = _mdCode(
       () => rust_md.mdPriceCode(
         pricePresent: price != null,
         free: price?.free ?? false,
       ),
-      () => price == null
-          ? 0
-          : price.free
-          ? 1
-          : 2,
+      2,
     );
     final priceFacts = _mdCode(
       () => rust_md.mdPriceFactsMask(
@@ -635,10 +592,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         outputShown: price?.output.isNotEmpty ?? false,
         cachePresent: price?.cache != null,
       ),
-      () =>
-          ((price?.input.isNotEmpty ?? false) ? 1 : 0) |
-          ((price?.output.isNotEmpty ?? false) ? 2 : 0) |
-          (price?.cache != null ? 4 : 0),
+      7,
     );
     final facts = [
       if (main.effectiveContext > 0)
@@ -672,7 +626,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
         endpointOnly: _c.endpointOnlyHere,
         catalogPresent: catalog != null,
       ),
-      () => !_c.endpointOnlyHere && catalog != null,
     );
     final noteCode = _mdCode(
       () => rust_md.mdNoteCode(
@@ -681,13 +634,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         catalogNull: catalog == null,
         catalogFailed: _c.catalogFailed,
       ),
-      () => !_c.routeVerified
-          ? 1
-          : _c.endpointOnlyHere
-          ? 2
-          : catalog == null && _c.catalogFailed
-          ? 3
-          : 0,
+      3,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -759,11 +706,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         dataNull: config == null,
         loading: _c.fallbackLoading,
       ),
-      () => _c.fallbackFailed || (config == null && !_c.fallbackLoading)
-          ? 0
-          : config == null
-          ? 1
-          : 2,
+      2,
     );
     return [
       NgSectionLabel(ngL.fallback_title),
@@ -772,11 +715,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         _Unavailable(
           key: const ValueKey('ng-fallback-unavailable'),
           text: ngL.fallback_unavailable,
-          onRetry:
-              _mdBool(
-                () => rust_md.mdRetryEnabled(saving: _c.saving),
-                () => !_c.saving,
-              )
+          onRetry: _mdBool(() => rust_md.mdRetryEnabled(saving: _c.saving))
               ? _c.load
               : null,
         )
@@ -812,15 +751,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
                                   index: i,
                                   length: rows.length,
                                 ),
-                                () =>
-                                    (edit &&
-                                            _c.catalog != null &&
-                                            !_c.fallbackLocked(rows[i])
-                                        ? 1
-                                        : 0) |
-                                    (edit && i > 0 ? 2 : 0) |
-                                    (edit && i < rows.length - 1 ? 4 : 0) |
-                                    (edit ? 8 : 0),
+                                15,
                               ) &
                               1 !=
                           0
@@ -835,15 +766,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
                                   index: i,
                                   length: rows.length,
                                 ),
-                                () =>
-                                    (edit &&
-                                            _c.catalog != null &&
-                                            !_c.fallbackLocked(rows[i])
-                                        ? 1
-                                        : 0) |
-                                    (edit && i > 0 ? 2 : 0) |
-                                    (edit && i < rows.length - 1 ? 4 : 0) |
-                                    (edit ? 8 : 0),
+                                15,
                               ) &
                               2 !=
                           0
@@ -858,15 +781,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
                                   index: i,
                                   length: rows.length,
                                 ),
-                                () =>
-                                    (edit &&
-                                            _c.catalog != null &&
-                                            !_c.fallbackLocked(rows[i])
-                                        ? 1
-                                        : 0) |
-                                    (edit && i > 0 ? 2 : 0) |
-                                    (edit && i < rows.length - 1 ? 4 : 0) |
-                                    (edit ? 8 : 0),
+                                15,
                               ) &
                               4 !=
                           0
@@ -881,15 +796,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
                                   index: i,
                                   length: rows.length,
                                 ),
-                                () =>
-                                    (edit &&
-                                            _c.catalog != null &&
-                                            !_c.fallbackLocked(rows[i])
-                                        ? 1
-                                        : 0) |
-                                    (edit && i > 0 ? 2 : 0) |
-                                    (edit && i < rows.length - 1 ? 4 : 0) |
-                                    (edit ? 8 : 0),
+                                15,
                               ) &
                               8 !=
                           0
@@ -908,7 +815,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
                         edit: edit,
                         catalogPresent: _c.catalog != null,
                       ),
-                      () => edit && _c.catalog != null,
                     )
                     ? _addFallback
                     : null,
@@ -921,7 +827,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
             catalogNull: _c.catalog == null,
             catalogFailed: _c.catalogFailed,
           ),
-          () => _c.catalog == null && _c.catalogFailed,
         ))
           _Note(ngL.fallback_discovery_unavailable),
         if (_c.fallbackDirty)
@@ -996,11 +901,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         dataNull: tasks == null,
         loading: _c.auxLoading,
       ),
-      () => _c.auxFailed || (tasks == null && !_c.auxLoading)
-          ? 0
-          : tasks == null
-          ? 1
-          : 2,
+      2,
     );
     return [
       NgSectionLabel(ngL.auxiliary_models),
@@ -1009,11 +910,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         _Unavailable(
           key: const ValueKey('ng-aux-unavailable'),
           text: ngL.auxiliary_unavailable,
-          onRetry:
-              _mdBool(
-                () => rust_md.mdRetryEnabled(saving: _c.saving),
-                () => !_c.saving,
-              )
+          onRetry: _mdBool(() => rust_md.mdRetryEnabled(saving: _c.saving))
               ? _c.load
               : null,
         )
@@ -1041,7 +938,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
         endpoint: task.endpoint,
         catalogPresent: catalog != null,
       ),
-      () => !task.endpoint && catalog != null,
     );
     final auxValueCode = _mdCode(
       () => rust_md.mdAuxValueCode(
@@ -1049,11 +945,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         usesDefault: task.usesDefault,
         effectiveNull: task.effectiveModel == null,
       ),
-      () => task.endpoint
-          ? 0
-          : task.usesDefault && task.effectiveModel == null
-          ? 1
-          : 2,
+      2,
     );
     // The value is a pill so it reads as a setting, apart from the task's
     // name and description above it.
@@ -1077,11 +969,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         modelEmpty: model.isEmpty,
         endpoint: task.endpoint,
       ),
-      () => model.isEmpty && !task.endpoint
-          ? 0
-          : model.isNotEmpty
-          ? 1
-          : 2,
+      2,
     );
     final value = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1098,7 +986,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
                 tone:
                     _mdCode(
                           () => rust_md.mdAuxToneCode(endpoint: task.endpoint),
-                          () => task.endpoint ? 0 : 1,
+                          1,
                         ) ==
                         0
                     ? NgTone.neutral
@@ -1126,7 +1014,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
               editable: editable,
               canEdit: _c.canEditAux,
             ),
-            () => editable && _c.canEditAux,
           )
           ? () => _changeAux(task)
           : null,
@@ -1144,7 +1031,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
                       detailPresent: hint != null,
                       detailNonempty: hint?.isNotEmpty ?? false,
                     ),
-                    () => hint != null && hint.isNotEmpty,
                   )) ...[
                     const SizedBox(height: 2),
                     Text(hint!, style: NgType.caption.copyWith(color: c.text3)),
@@ -1177,13 +1063,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         catalogLoading: _c.catalogLoading,
         providersEmpty: catalog?.providers.isEmpty ?? false,
       ),
-      () => catalog == null && !_c.catalogLoading
-          ? 0
-          : catalog == null
-          ? 1
-          : catalog.providers.isEmpty
-          ? 2
-          : 3,
+      3,
     );
     return [
       NgSectionLabel(ngL.ng_models_providers),
@@ -1191,11 +1071,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
         _Unavailable(
           key: const ValueKey('ng-providers-unavailable'),
           text: ngL.fallback_discovery_unavailable,
-          onRetry:
-              _mdBool(
-                () => rust_md.mdRetryEnabled(saving: _c.saving),
-                () => !_c.saving,
-              )
+          onRetry: _mdBool(() => rust_md.mdRetryEnabled(saving: _c.saving))
               ? _c.load
               : null,
         )
@@ -1224,7 +1100,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
                         () => rust_md.mdProviderTapEnabled(
                           modelsEmpty: provider.models.isEmpty,
                         ),
-                        () => provider.models.isNotEmpty,
                       )
                       ? () => _browse(provider)
                       : null,
@@ -1250,7 +1125,6 @@ class _NgModelsPageState extends State<NgModelsPage> {
                         () => rust_md.mdFlowStorePresent(
                           preferencesNull: preferences == null,
                         ),
-                        () => preferences != null,
                       )
                       ? ProviderOAuthFlowStore(preferences!)
                       : null,
@@ -1285,7 +1159,7 @@ final _rowTitle = NgType.label.copyWith(
 /// [rows] with a hairline between each pair, for rows of several lines.
 List<Widget> _separated(BuildContext context, List<Widget> rows) => [
   for (final (i, row) in rows.indexed) ...[
-    if (_mdBool(() => rust_md.mdSeparator(index: i), () => i > 0))
+    if (_mdBool(() => rust_md.mdSeparator(index: i)))
       Divider(height: 1, color: NgColors.of(context).stroke),
     row,
   ],
@@ -1420,7 +1294,6 @@ class _RouteText extends StatelessWidget {
             detailPresent: detail != null,
             detailNonempty: detail?.isNotEmpty ?? false,
           ),
-          () => detail != null && detail!.isNotEmpty,
         )) ...[
           const SizedBox(height: 2),
           Text(detail!, style: NgType.caption.copyWith(color: c.text3)),
@@ -1553,7 +1426,7 @@ class _ProviderRow extends StatelessWidget {
     final p = provider;
     final pillsMask = _mdCode(
       () => rust_md.mdProviderPillsMask(inUse: inUse, limited: p.limited),
-      () => (inUse ? 1 : 0) | (p.limited ? 2 : 0),
+      3,
     );
     return InkWell(
       onTap: onTap,
@@ -1605,7 +1478,6 @@ class _ProviderRow extends StatelessWidget {
                 limited: p.limited,
                 untilPresent: p.limitedUntil != null,
               ),
-              () => p.limited && p.limitedUntil != null,
             ))
               _small(
                 c,
@@ -1625,7 +1497,6 @@ class _ProviderRow extends StatelessWidget {
                           () => rust_md.mdAccountLabelFallback(
                             labelEmpty: account.label.isEmpty,
                           ),
-                          () => account.label.isEmpty,
                         )
                         ? '${ngL.provider_quota_account} ${i + 1}'
                         : account.label,
@@ -1643,7 +1514,6 @@ class _ProviderRow extends StatelessWidget {
                   stateLimited: account.state == 'limited',
                   resetsPresent: account.resetsAt != null,
                 ),
-                () => account.state == 'limited' && account.resetsAt != null,
               ))
                 _small(
                   c,
@@ -1692,7 +1562,7 @@ class _UsageBar extends StatelessWidget {
                 Text(
                   ngL.provider_quota_percent(
                     '$used',
-                    '${_mdCode(() => rust_md.mdUsageRemaining(usedRounded: used), () => 100 - used)}',
+                    '${_mdCode(() => rust_md.mdUsageRemaining(usedRounded: used), 100)}',
                   ),
                   style: NgType.caption.copyWith(color: c.text3),
                 ),
@@ -1705,14 +1575,9 @@ class _UsageBar extends StatelessWidget {
             child: LinearProgressIndicator(
               value: _mdNum(
                 () => rust_md.mdUsageFraction(usedPercent: window.usedPercent),
-                () => window.usedPercent / 100,
               ),
               minHeight: 4,
-              color:
-                  _mdBool(
-                    () => rust_md.mdUsageWarning(usedRounded: used),
-                    () => used >= 90,
-                  )
+              color: _mdBool(() => rust_md.mdUsageWarning(usedRounded: used))
                   ? c.warning
                   : c.accent,
               backgroundColor: c.surface3,
