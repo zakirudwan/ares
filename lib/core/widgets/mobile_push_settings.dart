@@ -93,7 +93,9 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
   Future<void> _load() async {
     try {
       await service.initialize(widget.connectionManager);
-      if (!_mpushBool(() => rust_mpush.mpushLoadFirstMounted(mounted: mounted))) {
+      if (!_mpushBool(
+        () => rust_mpush.mpushLoadFirstMounted(mounted: mounted),
+      )) {
         return;
       }
       final options = await service.transportOptions();
@@ -484,16 +486,16 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
                           ),
                         )
                         ? null
-                        : (value) => setState(
-                            () => distributor =
-                                _mpushBool(
-                                  () => rust_mpush.mpushDistributorAuto(
-                                    isAutomatic: value == 'automatic',
-                                  ),
-                                )
-                                ? null
-                                : value,
-                          ),
+                        : (value) {
+                            final automatic = _mpushBool(
+                              () => rust_mpush.mpushDistributorAuto(
+                                isAutomatic: value == 'automatic',
+                              ),
+                            );
+                            setState(
+                              () => distributor = automatic ? null : value,
+                            );
+                          },
                   ),
                   if (_mpushBool(
                     () => rust_mpush.mpushNoTransport(

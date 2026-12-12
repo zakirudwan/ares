@@ -154,8 +154,10 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       _connected = false;
       unawaited(_start());
     } else if (embeddedEndpointRotation) {
-      _connection = widget.connection;
-      _rotateEmbeddedClient(closeOld: oldWidget.dashboardClient == null);
+      _rotateEmbeddedClient(
+        closeOld: oldWidget.dashboardClient == null,
+        connection: widget.connection,
+      );
     }
     if (oldWidget.deepLinks != widget.deepLinks) {
       (oldWidget.deepLinks ?? HermesDeepLinkService.shared).pendingOAuthReturn
@@ -166,7 +168,10 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     }
   }
 
-  void _rotateEmbeddedClient({required bool closeOld}) {
+  void _rotateEmbeddedClient({
+    required bool closeOld,
+    required SavedConnection connection,
+  }) {
     // The stable on-device account survives loopback port/token rotation. Keep
     // its Hermes-owned session, fence old I/O, and resume on the new endpoint.
     final session = _session;
@@ -177,6 +182,7 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       ),
       2,
     );
+    _connection = connection;
     _generation++;
     _pollTimer?.cancel();
     _expiryTimer?.cancel();
@@ -245,12 +251,14 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       _connected = false;
       _message = null;
     });
+    OAuthBrowserSession? created;
     try {
       final data = await _client.startProviderOAuth(
         widget.provider.id,
         mobileBrowserReturn: _connection.isLocalDevice,
       );
       final session = OAuthBrowserSession.fromJson(data);
+      created = session;
       if (!_current(generation)) {
         await _cancelHost(session.id);
         return;
@@ -260,13 +268,16 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         _busy = false;
       });
       _expiryTimer = Timer(session.lifetime, () {
-        if (_current(generation) && identical(_session, session)) {
+        if (_plainCurrent(generation) && identical(_session, session)) {
           unawaited(_finish(_BrowserNotice.expired, cancel: true));
         }
       });
       _schedulePoll(generation);
       _consumeReturn();
     } on _PobPlanError {
+      if (created != null && !identical(_session, created)) {
+        unawaited(_cancelHost(created.id));
+      }
       if (_plainCurrent(generation)) setState(() => _busy = false);
       rethrow;
     } on OAuthUrlPlanError {
@@ -282,17 +293,19 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
   }
 
   void _schedulePoll(int generation) {
-    _pollTimer?.cancel();
     final session = _session;
-    if (session == null) return;
-    if (!_pobBool(
-      () => rust_pob.pobSchedulePoll(
-        hasSession: true,
-        foreground: _foreground,
-        polling: _polling,
-        submitting: _submitting,
-      ),
-    )) {
+    final allowed =
+        session != null &&
+        _pobBool(
+          () => rust_pob.pobSchedulePoll(
+            hasSession: true,
+            foreground: _foreground,
+            polling: _polling,
+            submitting: _submitting,
+          ),
+        );
+    _pollTimer?.cancel();
+    if (!allowed) {
       return;
     }
     _pollTimer = Timer(
@@ -373,9 +386,9 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
   }
 
   Future<void> _readback(int generation) async {
-    if (!_current(generation)) return;
-    setState(() => _busy = true);
     try {
+      if (!_current(generation)) return;
+      setState(() => _busy = true);
       final catalog = await _client.getProviderOAuthCatalog();
       if (!_current(generation)) return;
       final rows = catalog['providers'];
@@ -476,6 +489,7 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       _busy = true;
       _message = null;
     });
+    var planFailed = false;
     try {
       final result = await _client.submitProviderOAuth(
         widget.provider.id,
@@ -513,6 +527,7 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
           await _finish(_BrowserNotice.hostFailed, cancel: true);
       }
     } on _PobPlanError {
+      planFailed = true;
       if (_plainCurrent(generation)) setState(() => _busy = false);
       rethrow;
     } catch (_) {
@@ -528,7 +543,7 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         _submitting = false;
         if (_plainCurrent(generation) && _session != null) {
           setState(() => _busy = false);
-          _schedulePoll(generation);
+          if (!planFailed) _schedulePoll(generation);
         }
       }
     }
@@ -603,8 +618,10 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
               ),
             ) &&
             current != null) {
-          _connection = current;
-          _rotateEmbeddedClient(closeOld: widget.dashboardClient == null);
+          _rotateEmbeddedClient(
+            closeOld: widget.dashboardClient == null,
+            connection: current,
+          );
           return;
         }
       } on _PobPlanError {
