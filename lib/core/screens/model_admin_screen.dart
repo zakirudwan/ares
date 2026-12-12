@@ -4,66 +4,64 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
-import '../utils/rust_fallback_counter.dart';
 import '../services/connection_manager.dart';
 import '../services/model_admin.dart';
 import '../services/remote_model_admin.dart';
 import '../../src/rust/api/model_admin.dart' as rust_ma;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustMaInitStarted = false;
+/// MA1 model-admin decisions are Rust-only (jalur cepat): no Dart
+/// duplicate, no latch. A native throw is tagged
+/// [_MaPlanError] so catch-alls can fence it (cleanup, then rethrow)
+/// instead of masking it as a gateway error. Code range is validated
+/// against the legitimate max; decline/out-of-range is unreachable
+/// from legitimate callers.
+class _MaPlanError extends StateError {
+  _MaPlanError(super.message);
+}
 
-/// Model admin decisions live in Rust (`rust/src/api/model_admin.rs`);
-/// any native failure falls back to the Dart original. The fallback is
-/// lazy so it never runs when Rust answers, and it is the original
-/// expression, never this wrapper.
-bool _maBool(bool Function() call, bool Function() fallback) {
+bool _maBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.modelAdmin,
-      RustFallbackReason.boolThrow,
-    );
-    _noteRustMaFailure();
-    return fallback();
+  } catch (e) {
+    throw _MaPlanError('ma1 native failure: $e');
   }
 }
 
-int _maCode(int Function() call, int Function() fallback) {
+int _maCode(Object Function() call, int max) => _ma2Plan(call, max);
+
+/// Signed codes keep HEAD semantics: -1 is a legitimate no-row answer
+/// (preset row mask), validated to [min]..[max]; only a native throw
+/// or out-of-range is tagged.
+int _maSignedCode(Object Function() call, int min, int max) {
+  final Object v;
   try {
-    return call();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.modelAdmin,
-      RustFallbackReason.codeThrow,
-    );
-    _noteRustMaFailure();
-    return fallback();
+    v = call();
+  } catch (e) {
+    throw _MaPlanError('ma1 native failure: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < min || code > max) {
+    throw _MaPlanError('ma1 code out-of-range: $code ($min..$max)');
+  }
+  return code;
 }
 
-void _noteRustMaFailure() {
-  if (!_rustMaInitStarted) {
-    _rustMaInitStarted = true;
-    RustLib.init().catchError((_) {
-      RustFallbackCounter.record(
-        RustFallbackModule.modelAdmin,
-        RustFallbackReason.initFailed,
-      );
-    });
-  }
-}
-
-/// MA2 model-admin plans are Rust-only (jalur cepat): no Dart fallback
+/// MA2 model-admin plans are Rust-only (jalur cepat): no Dart
 /// duplicate, no latch. The plan code is validated to 0..max before any
 /// side effect; decline (-1) / out-of-range is a contract breach and
-/// throws fail-loud, and a native throw propagates.
+/// throws fail-loud tagged [_MaPlanError], as does a native throw.
+/// That includes build sites: a plan throw there is intentional
+/// Rust-only behaviour, never a silent Dart recomputation.
 int _ma2Plan(Object Function() call, int max) {
-  final v = call();
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _MaPlanError('ma plan native failure: $e');
+  }
   final code = v is int ? v : (v as dynamic).toInt() as int;
   if (code < 0 || code > max) {
-    throw StateError('ma2 plan decline/out-of-range: $code (max $max)');
+    throw _MaPlanError('ma plan decline/out-of-range: $code (max $max)');
   }
   return code;
 }
@@ -99,6 +97,8 @@ class PreferencesModelPresetStore implements ModelPresetStore {
       if (plan & 1 != 0 && decoded is Map) {
         return decoded.map((key, value) => MapEntry(key.toString(), value));
       }
+    } on _MaPlanError {
+      rethrow;
     } catch (_) {
       return {};
     }
@@ -109,16 +109,14 @@ class PreferencesModelPresetStore implements ModelPresetStore {
   ModelPreset? read(String provider, String model) {
     final row = _all()[MemoryModelPresetStore.keyFor(provider, model)];
     final effort = row is Map ? row['effort']?.toString() : null;
-    final mask = _maCode(
+    final mask = _maSignedCode(
       () => rust_ma.maPresetRowMask(
         rowIsMap: row is Map,
         effortValid: reasoningEffortLevels.contains(effort),
         fastIsBool: row is Map && row['fast'] is bool,
       ),
-      () => row is! Map
-          ? -1
-          : (reasoningEffortLevels.contains(effort) ? 1 : 0) +
-                (row['fast'] is bool ? 2 : 0),
+      -1,
+      3,
     );
     final readPlan = _ma2Plan(
       () => rust_ma.ma2PresetStoreReadPlan(
@@ -167,7 +165,7 @@ class PreferencesModelPresetStore implements ModelPresetStore {
         effortPresent: stored?.effort != null,
         fastPresent: stored?.fast != null,
       ),
-      () => (stored?.effort != null ? 1 : 0) + (stored?.fast != null ? 2 : 0),
+      3,
     );
     next[MemoryModelPresetStore.keyFor(provider, model)] = {
       if (includeMask & 1 != 0 && stored?.effort != null)
@@ -205,7 +203,6 @@ class _SlotFields {
             basePresent: base != null,
             enabledPresent: base?['enabled'] != null,
           ),
-          () => base == null || base['enabled'] == null,
         )
         ? true
         : base!['enabled'],
@@ -408,21 +405,16 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             7,
           );
           if (plan & 1 == 0) return;
+          final keepCode = _maCode(
+            () => rust_ma.maKeepOrFirstCode(
+              currentInList: keys.any((key) => key.envKey == _selectedKey),
+              listEmpty: keys.isEmpty,
+            ),
+            2,
+          );
           setState(() {
             _keys = keys;
-            _selectedKey =
-                _maCode(
-                      () => rust_ma.maKeepOrFirstCode(
-                        currentInList: keys.any(
-                          (key) => key.envKey == _selectedKey,
-                        ),
-                        listEmpty: keys.isEmpty,
-                      ),
-                      () => keys.any((key) => key.envKey == _selectedKey)
-                          ? 0
-                          : (keys.isEmpty ? 2 : 1),
-                    ) ==
-                    0
+            _selectedKey = keepCode == 0
                 ? _selectedKey
                 : keys.firstOrNull?.envKey;
           });
@@ -510,6 +502,14 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             7,
           );
           if (plan & 1 == 0) return;
+          final presets = _amounts(state);
+          final keepCode = _maCode(
+            () => rust_ma.maKeepOrFirstCode(
+              currentInList: presets.contains(_amount),
+              listEmpty: presets.isEmpty,
+            ),
+            2,
+          );
           setState(() {
             _billing = state;
             _subscription = subscription;
@@ -518,20 +518,7 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
             _previewName = null;
             _previewPrice = null;
             _previewWhen = null;
-            final presets = _amounts(state);
-            _amount =
-                _maCode(
-                      () => rust_ma.maKeepOrFirstCode(
-                        currentInList: presets.contains(_amount),
-                        listEmpty: presets.isEmpty,
-                      ),
-                      () => presets.contains(_amount)
-                          ? 0
-                          : (presets.isEmpty ? 2 : 1),
-                    ) ==
-                    0
-                ? _amount
-                : presets.firstOrNull;
+            _amount = keepCode == 0 ? _amount : presets.firstOrNull;
           });
       }
     });
@@ -600,10 +587,7 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                         active != null &&
                         presets[active] is Map,
                   ),
-                  () =>
-                      presets is Map && active != null && presets[active] is Map
-                      ? 1
-                      : 0,
+                  1,
                 ) ==
                 1 &&
             presets is Map &&
@@ -618,6 +602,13 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       ),
       15,
     );
+    final applyMask = _maCode(
+      () => rust_ma.maMixtureApplyMask(
+        enabledIsTrue: preset['enabled'] == true,
+        policyIsSilent: preset['degraded_reference_policy'] == 'silent',
+      ),
+      3,
+    );
     final aggregator = applyPlan & 4 != 0 && preset['aggregator'] is Map
         ? Map<String, dynamic>.from(preset['aggregator'] as Map)
         : const <String, dynamic>{};
@@ -629,15 +620,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
     if (applyPlan & 2 == 0) return;
     setState(() {
       _mixture = mixture;
-      final applyMask = _maCode(
-        () => rust_ma.maMixtureApplyMask(
-          enabledIsTrue: preset['enabled'] == true,
-          policyIsSilent: preset['degraded_reference_policy'] == 'silent',
-        ),
-        () =>
-            (preset['enabled'] == true ? 1 : 0) +
-            (preset['degraded_reference_policy'] == 'silent' ? 2 : 0),
-      );
       _mixtureEnabled = applyMask & 1 != 0;
       _policy = applyMask & 2 != 0 ? 'silent' : 'loud';
       _aggregator.provider.text = aggregator['provider']?.toString() ?? '';
@@ -684,6 +666,8 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       }
       if (plan & 2 != 0) setState(() => _error = error.localized(l));
       if (planError != null) throw planError;
+    } on _MaPlanError {
+      rethrow;
     } catch (_) {
       Object? planError;
       var plan = mounted ? 4 : 0;
@@ -748,7 +732,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         agreedIsTrue: agreed == true,
         mounted: mounted,
       ),
-      () => agreed == true && mounted,
     );
   }
 
@@ -772,7 +755,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               isString: amount is String,
               nonEmpty: amount is String && amount.isNotEmpty,
             ),
-            () => amount is String && amount.isNotEmpty,
           ) &&
           amount is String)
         amount,
@@ -918,7 +900,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                 busy: _busy,
                 selectedPresent: _selectedKey != null,
               ),
-              () => _busy || _selectedKey == null,
             )
             ? null
             : () => _run(() async {
@@ -957,7 +938,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                 busy: _busy,
                 selectedPresent: _selectedKey != null,
               ),
-              () => _busy || _selectedKey == null,
             )
             ? null
             : () => _run(() async {
@@ -1106,9 +1086,7 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     transportEmpty: result.transport.isEmpty,
                     reachable: result.reachable,
                   ),
-                  () =>
-                      (result.transport.isEmpty ? 1 : 0) +
-                      (result.reachable ? 2 : 0),
+                  3,
                 );
                 final transport = testMask & 1 != 0
                     ? l.rel_admin_auto_lower
@@ -1172,7 +1150,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                 busy: _busy,
                 idEmpty: _endpointId.isEmpty,
               ),
-              () => _busy || _endpointId.isEmpty,
             )
             ? null
             : () => _run(() async {
@@ -1215,7 +1192,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                 busy: _busy,
                 idEmpty: _endpointId.isEmpty,
               ),
-              () => _busy || _endpointId.isEmpty,
             )
             ? null
             : () => _run(() async {
@@ -1288,9 +1264,7 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                       disconnectable: account.disconnectable,
                       busy: _busy,
                     ),
-                    () => !(account.disconnectable && account.loggedIn)
-                        ? 0
-                        : (_busy ? 2 : 1),
+                    2,
                   ) !=
                   0
               ? TextButton(
@@ -1431,7 +1405,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                         presetPresent: preset != null,
                         presetEmpty: preset?.isEmpty ?? false,
                       ),
-                      () => preset == null || preset.isEmpty,
                     ) ||
                     preset == null) {
                   throw const ModelAdminException(
@@ -1509,7 +1482,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               blockedPresent: _blocked != null,
               blockedNonEmpty: _blocked?.isNotEmpty ?? false,
             ),
-            () => _blocked != null && _blocked!.isNotEmpty,
           ) &&
           _blocked != null)
         Text(
@@ -1524,7 +1496,7 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                   () => rust_ma.maDropdownKeepCode(
                     inList: _backends.any((row) => row['name'] == _backend),
                   ),
-                  () => _backends.any((row) => row['name'] == _backend) ? 0 : 1,
+                  1,
                 ) ==
                 0
             ? _backend
@@ -1554,7 +1526,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                 busy: _busy,
                 backendPresent: _backend != null,
               ),
-              () => _busy || _backend == null,
             )
             ? null
             : () => _run(() async {
@@ -1565,9 +1536,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                             availableIsTrue: backend['available'] == true,
                             nameIsString: backend['name'] is String,
                           ),
-                          () =>
-                              backend['available'] == true &&
-                              backend['name'] is String,
                         ) &&
                         backend['name'] is String)
                       backend['name'] as String,
@@ -1731,9 +1699,7 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                       (route) => route['name'] == _defaultRoute,
                     ),
                   ),
-                  () => _routes.any((route) => route['name'] == _defaultRoute)
-                      ? 0
-                      : 1,
+                  1,
                 ) ==
                 0
             ? _defaultRoute
@@ -1892,7 +1858,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                 busy: _busy,
                 mixturePresent: _mixture != null,
               ),
-              () => _busy || _mixture == null,
             )
             ? null
             : () => _run(() async {
@@ -1983,14 +1948,7 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         rawHasDollar: amount.startsWith(dollar),
         baseContainsUsd: base.toUpperCase().contains('USD'),
       ),
-      () {
-        final kind = shown.isNotEmpty
-            ? 1
-            : (amount.isEmpty ? 0 : (amount.startsWith(dollar) ? 2 : 3));
-        return kind == 0 || base.toUpperCase().contains('USD')
-            ? kind
-            : kind + 4;
-      },
+      7,
     );
     if (code % 4 == 0) return '';
     return code >= 4 ? '$base USD' : base;
@@ -2022,7 +1980,7 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         priceEmpty: price.isEmpty,
         whenEmpty: when.isEmpty,
       ),
-      () => price.isEmpty ? (when.isEmpty ? 0 : 1) : (when.isEmpty ? 2 : 3),
+      3,
     );
     return switch (code) {
       0 => l.rel_admin_plan_confirm(name),
@@ -2041,7 +1999,7 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         retry: retry,
         storedNonEmpty: stored.isNotEmpty,
       ),
-      () => _chargeUnknown && !retry ? 0 : (retry && stored.isNotEmpty ? 1 : 2),
+      2,
     );
     final gatePlan = _ma2Plan(
       () => rust_ma.ma2BuyCreditsPlan(
@@ -2194,15 +2152,15 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
   ) {
     final l = context.sharedL10n;
     final outcome = watched['outcome']?.toString();
-    final outcomeCode = _maCode(
-      () => rust_ma.maWatchedChargeCode(
-        isSettled: outcome == 'settled',
-        isUnknown: outcome == 'unknown',
-      ),
-      () => outcome == 'settled' ? 0 : (outcome == 'unknown' ? 1 : 2),
-    );
     final int plan;
     try {
+      final outcomeCode = _maCode(
+        () => rust_ma.maWatchedChargeCode(
+          isSettled: outcome == 'settled',
+          isUnknown: outcome == 'unknown',
+        ),
+        2,
+      );
       plan = _ma2Plan(
         () => rust_ma.ma2WatchedChargePlan(outcomeCode: outcomeCode),
         15,
@@ -2288,7 +2246,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                   amountPresent: _amount != null,
                   chargeUnknown: _chargeUnknown,
                 ),
-                () => _busy || _amount == null || _chargeUnknown,
               )
               ? null
               : () => _run(() async {
@@ -2316,7 +2273,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     keyPresent: _chargeKey != null,
                     amountPresent: _chargeAmount != null,
                   ),
-                  () => _busy || _chargeKey == null || _chargeAmount == null,
                 )
                 ? null
                 : () => _run(() async {
@@ -2343,10 +2299,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               reloadToIsString:
                   reload is Map && reload['reload_to_usd'] is String,
             ),
-            () =>
-                reload is Map &&
-                reload['threshold_usd'] is String &&
-                reload['reload_to_usd'] is String,
           ) &&
           reload is Map) ...[
         SwitchListTile(
@@ -2463,10 +2415,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                   isCurrentTrue: tier['is_current'] == true,
                   tierIdIsString: tier['tier_id'] is String,
                 ),
-                () =>
-                    tier['is_enabled'] == true &&
-                    tier['is_current'] != true &&
-                    tier['tier_id'] is String,
               ) &&
               tier['tier_id'] is String)
             ListTile(
@@ -2498,9 +2446,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                             okIsTrue: preview['ok'] == true,
                             canCommit: planChangeCanCommit(effect),
                           ),
-                          () =>
-                              preview['ok'] == true &&
-                              planChangeCanCommit(effect),
                         );
                         final previewPlan = _ma2Plan(
                           () => rust_ma.ma2PlanChangePlan(
@@ -2552,7 +2497,6 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
               canCommit: planChangeCanCommit(_previewEffect),
               tierPresent: _previewTier != null,
             ),
-            () => planChangeCanCommit(_previewEffect) && _previewTier != null,
           ) &&
           _previewTier != null)
         FilledButton(
