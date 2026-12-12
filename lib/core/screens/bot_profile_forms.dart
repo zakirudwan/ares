@@ -1101,7 +1101,13 @@ class _BotEditFormState extends State<BotEditForm> {
       _busy = true;
       _error = null;
     });
-    final result = await widget.onSubmit(edit);
+    final BotFormResult result;
+    try {
+      result = await widget.onSubmit(edit);
+    } catch (_) {
+      if (mounted) setState(() => _busy = false);
+      rethrow;
+    }
     if (!mounted) return;
     switch (result) {
       case BotFormDone() || BotFormDropped():
@@ -1548,7 +1554,13 @@ class _BotCreateFormState extends State<BotCreateForm> {
       _busy = true;
       _error = null;
     });
-    final result = await widget.onSubmit(draft);
+    final BotFormResult result;
+    try {
+      result = await widget.onSubmit(draft);
+    } catch (_) {
+      if (mounted) setState(() => _busy = false);
+      rethrow;
+    }
     if (!mounted) return;
     switch (result) {
       case BotFormDone() || BotFormDropped():

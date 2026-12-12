@@ -11,7 +11,6 @@ import '../services/bot_desktop_session.dart';
 import '../services/bot_sections.dart';
 import '../services/remote_workspace.dart';
 import '../theme/hermes_theme.dart';
-import '../utils/rust_fallback_counter.dart';
 import '../widgets/bot_desktop_viewer.dart';
 import '../../nextgen/data/chat_controller.dart';
 import '../../nextgen/data/nextgen_gateway.dart';
@@ -19,64 +18,61 @@ import '../../nextgen/ui/chat_view.dart';
 import '../../nextgen/ui/nextgen_scope.dart';
 import 'bot_profile_forms.dart';
 import '../../src/rust/api/bots_screen.dart' as rust_bots;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustBotsInitStarted = false;
+/// BS1 bots-screen decisions are Rust-only (jalur cepat): no Dart
+/// fallback duplicate, no latch/counter. A native throw is tagged
+/// [_BsPlanError] so catch-alls can fence it (cleanup, then rethrow)
+/// instead of masking it as a gateway error. Code range is validated
+/// against the legitimate max; decline/out-of-range is unreachable
+/// from legitimate callers.
+class _BsPlanError extends StateError {
+  _BsPlanError(super.message);
+}
 
-/// Bots-screen decisions live in Rust (`rust/src/api/bots_screen.rs`); any
-/// native failure falls back to the Dart original. The fallback is lazy so
-/// it never runs when Rust answers, and it is the original expression,
-/// never this wrapper.
-bool _bsBool(bool Function() call, bool Function() fallback) {
+bool _bsBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.bots,
-      RustFallbackReason.boolThrow,
-    );
-    _noteRustBotsFailure();
-    return fallback();
+  } catch (e) {
+    throw _BsPlanError('bs1 native failure: $e');
   }
 }
 
-int _bsCode(int Function() call, int Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.bots,
-      RustFallbackReason.codeThrow,
-    );
-    _noteRustBotsFailure();
-    return fallback();
-  }
-}
+int _bsCode(Object Function() call, int max) => _bs2Plan(call, max);
 
-void _noteRustBotsFailure() {
-  if (!_rustBotsInitStarted) {
-    _rustBotsInitStarted = true;
-    RustLib.init().catchError((_) {
-      RustFallbackCounter.record(
-        RustFallbackModule.bots,
-        RustFallbackReason.initFailed,
-      );
-    });
+/// Signed codes keep HEAD semantics: -1 is a legitimate no-op/drop
+/// answer (section move target, stop-screen plan), validated to
+/// [min]..[max]; only a native throw or out-of-range is tagged.
+int _bsSignedCode(Object Function() call, int min, int max) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _BsPlanError('bs1 native failure: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < min || code > max) {
+    throw _BsPlanError('bs1 code out-of-range: $code ($min..$max)');
+  }
+  return code;
 }
 
 /// BS2 bots-screen plans are Rust-only (jalur cepat): no Dart fallback
 /// duplicate, no latch, no fallback-counter record. The plan code is
 /// validated to 0..max before any side effect; decline (-1) /
 /// out-of-range is a contract breach and throws fail-loud, and a native
-/// throw propagates. That includes the search listener and build sites:
-/// a plan throw there is intentional Rust-only behaviour, never a silent
-/// Dart recomputation.
+/// throw propagates tagged [_BsPlanError]. That includes the search
+/// listener and build sites: a plan throw there is intentional
+/// Rust-only behaviour, never a silent Dart recomputation.
 int _bs2Plan(Object Function() call, int max) {
-  final v = call();
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _BsPlanError('bs plan native failure: $e');
+  }
   final code = v is int ? v : (v as dynamic).toInt() as int;
   if (code < 0 || code > max) {
-    throw StateError('bs2 plan decline/out-of-range: $code (max $max)');
+    throw _BsPlanError('bs plan decline/out-of-range: $code (max $max)');
   }
   return code;
 }
@@ -276,17 +272,21 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // In the background the user can neither see nor drive the screen.
-    if (_bsBool(
-      () => rust_bots.bsLifecycleEnd(
-        paused: state == AppLifecycleState.paused,
-        hidden: state == AppLifecycleState.hidden,
-        detached: state == AppLifecycleState.detached,
-      ),
-      () =>
-          state == AppLifecycleState.paused ||
-          state == AppLifecycleState.hidden ||
-          state == AppLifecycleState.detached,
-    )) {
+    final bool end;
+    try {
+      end = _bsBool(
+        () => rust_bots.bsLifecycleEnd(
+          paused: state == AppLifecycleState.paused,
+          hidden: state == AppLifecycleState.hidden,
+          detached: state == AppLifecycleState.detached,
+        ),
+      );
+    } on _BsPlanError {
+      // Gate unknown: releasing the lease is the safe side, then fail loud.
+      unawaited(_endSession(BotDesktopClose.background));
+      rethrow;
+    }
+    if (end) {
       unawaited(_endSession(BotDesktopClose.background));
     }
   }
@@ -403,7 +403,11 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         _loading = false;
         _failure = e.reason;
       });
-    } catch (_) {
+    } catch (e) {
+      if (e is _BsPlanError) {
+        if (mounted) setState(() => _loading = false);
+        rethrow;
+      }
       if (!mounted || !identical(token, _token)) return;
       setState(() {
         _loading = false;
@@ -424,7 +428,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
       isCurrent: target.isCurrent,
       profileEqual: true,
     ),
-    () => mounted && identical(target, _target) && target.isCurrent,
   );
 
   bool _ownsScreen(WorkspaceTarget target, String bot) => _bsBool(
@@ -434,11 +437,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
       isCurrent: target.isCurrent,
       profileEqual: _screenProfile == bot,
     ),
-    () =>
-        mounted &&
-        identical(target, _target) &&
-        target.isCurrent &&
-        _screenProfile == bot,
   );
 
   bool _ownsRoutines(WorkspaceTarget target, String bot) => _bsBool(
@@ -448,11 +446,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
       isCurrent: target.isCurrent,
       profileEqual: _routinesProfile == bot,
     ),
-    () =>
-        mounted &&
-        identical(target, _target) &&
-        target.isCurrent &&
-        _routinesProfile == bot,
   );
 
   /// Reads the stored pictures of the bots that have one (Desktop's
@@ -685,7 +678,12 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         continue;
       }
       _backfilled.add(backfillKey);
-      if (!await _fileBots(target, [bot], id, refresh: false)) return;
+      try {
+        if (!await _fileBots(target, [bot], id, refresh: false)) return;
+      } catch (_) {
+        _backfilled.remove(backfillKey);
+        rethrow;
+      }
     }
   }
 
@@ -819,16 +817,14 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
 
   void _moveSection(String id, int delta) {
     final from = _sections.indexWhere((s) => s.id == id);
-    final to = _bsCode(
+    final to = _bsSignedCode(
       () => rust_bots.bsMoveSectionTarget(
         from: from,
         delta: delta,
         len: _sections.length,
       ),
-      () {
-        final raw = from + delta;
-        return from < 0 || raw < 0 || raw >= _sections.length ? -1 : raw;
-      },
+      -1,
+      _sections.length - 1,
     );
     if (to < 0) return;
     setState(() {
@@ -886,8 +882,11 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
           ),
         ),
       );
-    await _fileBots(target, members, null);
-    _sectionDeletes.remove(section.id);
+    try {
+      await _fileBots(target, members, null);
+    } finally {
+      _sectionDeletes.remove(section.id);
+    }
   }
 
   Future<void> _openMoveTo(BotRosterProfile bot) async {
@@ -937,13 +936,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         isFresh: choice == fresh,
         isNone: choice == none,
       ),
-      () => choice == null || !_owns(target)
-          ? 0
-          : choice == fresh
-          ? 1
-          : choice == none
-          ? 2
-          : 3,
+      3,
     );
     if (movePlan == 0) return;
     if (movePlan == 1) return _newSection(bot);
@@ -999,9 +992,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
           descriptionPresent: edit.description != null,
           advanced: edit.advanced,
         ),
-        () =>
-            (edit.look != null || edit.lookRemove.isNotEmpty ? 1 : 0) |
-            (edit.description != null || edit.advanced ? 2 : 0),
+        3,
       );
       if (saveSteps & 1 != 0) {
         final saved = await target.botSaveLook(
@@ -1040,7 +1031,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
             messagePresent: message != null,
             modelPresent: edit.model != null,
           ),
-          () => message != null && edit.model != null,
         )) {
           final ok = await _confirm(
             title: l10n.ng_bots_model_confirm_title,
@@ -1093,7 +1083,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         currentRequest: _roomsRequest,
         owns: _owns(target),
       ),
-      () => request == _roomsRequest && _owns(target),
     );
     setState(() => _roomsLoading = true);
     try {
@@ -1107,7 +1096,18 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         _roomsLoading = false;
       });
     } catch (e) {
-      if (!current()) return;
+      if (e is _BsPlanError) {
+        if (mounted) setState(() => _roomsLoading = false);
+        rethrow;
+      }
+      final bool isCurrent;
+      try {
+        isCurrent = current();
+      } on _BsPlanError {
+        if (mounted) setState(() => _roomsLoading = false);
+        rethrow;
+      }
+      if (!isCurrent) return;
       setState(() {
         _roomsLoading = false;
         _roomsCaps = null;
@@ -1127,7 +1127,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         currentRequest: _routinesRequest,
         owns: _ownsRoutines(target, bot),
       ),
-      () => request == _routinesRequest && _ownsRoutines(target, bot),
     );
     setState(() => _routinesLoading = true);
     try {
@@ -1139,7 +1138,14 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         _routinesLoading = false;
       });
     } on WorkspaceException catch (e) {
-      if (!current()) return;
+      final bool isCurrent;
+      try {
+        isCurrent = current();
+      } on _BsPlanError {
+        if (mounted) setState(() => _routinesLoading = false);
+        rethrow;
+      }
+      if (!isCurrent) return;
       setState(() {
         _routinesLoading = false;
         _routines = const [];
@@ -1147,8 +1153,19 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
           e.reason.name,
         );
       });
-    } catch (_) {
-      if (!current()) return;
+    } catch (e) {
+      if (e is _BsPlanError) {
+        if (mounted) setState(() => _routinesLoading = false);
+        rethrow;
+      }
+      final bool isCurrent;
+      try {
+        isCurrent = current();
+      } on _BsPlanError {
+        if (mounted) setState(() => _routinesLoading = false);
+        rethrow;
+      }
+      if (!isCurrent) return;
       setState(() => _routinesLoading = false);
     }
   }
@@ -1163,7 +1180,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         currentRequest: _screenRequest,
         owns: _ownsScreen(target, bot),
       ),
-      () => request == _screenRequest && _ownsScreen(target, bot),
     );
     try {
       final status = await target.displayStatus(bot);
@@ -1180,13 +1196,31 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         _cancelThumbnail();
       }
     } on WorkspaceException catch (e) {
-      if (!current()) return;
+      final bool isCurrent;
+      try {
+        isCurrent = current();
+      } on _BsPlanError {
+        if (mounted) setState(() => _display = null);
+        rethrow;
+      }
+      if (!isCurrent) return;
       setState(() {
         _display = null;
         _errorDetail = context.sharedL10n.ng_bots_desktop_failed(e.reason.name);
       });
-    } catch (_) {
-      if (!current()) return;
+    } catch (e) {
+      if (e is _BsPlanError) {
+        if (mounted) setState(() => _display = null);
+        rethrow;
+      }
+      final bool isCurrent;
+      try {
+        isCurrent = current();
+      } on _BsPlanError {
+        if (mounted) setState(() => _display = null);
+        rethrow;
+      }
+      if (!isCurrent) return;
       setState(() => _display = null);
     }
   }
@@ -1201,7 +1235,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
           currentRequest: _thumbnailRequest,
           owns: _ownsScreen(target, bot),
         ),
-        () => request == _thumbnailRequest && _ownsScreen(target, bot),
       )) {
         return;
       }
@@ -1210,7 +1243,8 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         _thumbnailSuppressed = thumb.suppressed != null;
         _showThumbnail(thumb.bytes);
       });
-    } catch (_) {
+    } catch (e) {
+      if (e is _BsPlanError) rethrow;
       // Thumbnail poll must not spam errors; leave the last frame.
     }
   }
@@ -1218,7 +1252,14 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
   void _scheduleThumbnail(WorkspaceTarget target, String bot) {
     _cancelThumbnail();
     _thumbnailTimer = Timer.periodic(const Duration(seconds: 4), (timer) {
-      if (!_ownsScreen(target, bot)) {
+      final bool ownsScreen;
+      try {
+        ownsScreen = _ownsScreen(target, bot);
+      } on _BsPlanError {
+        timer.cancel();
+        rethrow;
+      }
+      if (!ownsScreen) {
         timer.cancel();
         return;
       }
@@ -1254,6 +1295,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
       if (!_ownsScreen(target, bot)) return;
       apply(target, bot, value);
     } catch (e) {
+      if (e is _BsPlanError) rethrow;
       if (_ownsScreen(target, bot)) _toast('$failure: $e');
     } finally {
       if (mounted) setState(() => _screenBusy = false);
@@ -1295,15 +1337,24 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         // Fence: compute the trim gate (lineCount as it will be after the
         // add) before setState, so a plan throw leaves lines untouched
         // and no setState half-applied.
-        final trim =
-            _bs2Plan(
-              () => rust_bots.bs2InstallLinesTrim(
-                lineCount: install.lines.length + 1,
-                keep: _BotInstall.keep,
-              ),
-              1,
-            ) ==
-            1;
+        final bool trim;
+        try {
+          trim =
+              _bs2Plan(
+                () => rust_bots.bs2InstallLinesTrim(
+                  lineCount: install.lines.length + 1,
+                  keep: _BotInstall.keep,
+                ),
+                1,
+              ) ==
+              1;
+        } on _BsPlanError {
+          _installFailed(
+            install,
+            context.sharedL10n.ng_bots_install_failed_error('bs plan'),
+          );
+          rethrow;
+        }
         setState(() {
           install.lines.add(line);
           if (trim) install.lines.removeAt(0);
@@ -1356,19 +1407,22 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     int code,
     DisplayStatus? status,
   ) {
-    final installPlan = _bsCode(
-      () => rust_bots.bsInstallDonePlan(
-        code: code,
-        installed: status?.installed == true,
-      ),
-      () => code == 0 && status?.installed == true
-          ? 0
-          : code == -1
-          ? 1
-          : code == -2
-          ? 2
-          : 3,
-    );
+    final int installPlan;
+    try {
+      installPlan = _bsCode(
+        () => rust_bots.bsInstallDonePlan(
+          code: code,
+          installed: status?.installed == true,
+        ),
+        3,
+      );
+    } on _BsPlanError {
+      _installFailed(
+        install,
+        context.sharedL10n.ng_bots_install_failed_error('bs plan'),
+      );
+      rethrow;
+    }
     if (installPlan != 0) {
       _installFailed(install, switch (installPlan) {
         1 => context.sharedL10n.ng_bots_install_cancelled,
@@ -1379,10 +1433,20 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     }
     if (identical(_install, install)) _stopInstallWatch();
     if (!mounted) return;
+    final bool ownsScreen;
+    try {
+      ownsScreen = _ownsScreen(target, install.bot);
+    } on _BsPlanError {
+      _installFailed(
+        install,
+        context.sharedL10n.ng_bots_install_failed_error('bs plan'),
+      );
+      rethrow;
+    }
     setState(() {
       install.running = false;
       if (identical(_install, install)) _install = null;
-      if (_ownsScreen(target, install.bot)) _display = status;
+      if (ownsScreen) _display = status;
     });
     _toast(context.sharedL10n.ng_bots_install_done(install.bot));
   }
@@ -1405,13 +1469,19 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
       barrierDismissible: false,
       builder: (_) => _SudoPasswordDialog(bot: install.bot),
     );
-    if (_bsBool(
-      () => rust_bots.bsSudoAnswerGate(
-        mounted: mounted,
-        passwordNonempty: password != null && password.isNotEmpty,
-      ),
-      () => mounted && password != null && password.isNotEmpty,
-    )) {
+    final bool answer;
+    try {
+      answer = _bsBool(
+        () => rust_bots.bsSudoAnswerGate(
+          mounted: mounted,
+          passwordNonempty: password != null && password.isNotEmpty,
+        ),
+      );
+    } on _BsPlanError {
+      request.skip();
+      rethrow;
+    }
+    if (answer) {
       request.answer(password!);
     } else {
       request.skip();
@@ -1444,18 +1514,15 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
           : context.sharedL10n.ng_bots_stop_body,
       confirmLabel: context.sharedL10n.ng_stop,
     );
-    final stopPlan = _bsCode(
+    final stopPlan = _bsSignedCode(
       () => rust_bots.bsStopScreenPlan(
         confirmed: confirmed,
         mounted: mounted,
         profileUnchanged: _screenProfile == profile,
         humanHeld: humanHeld,
       ),
-      () => !confirmed || !mounted || _screenProfile != profile
-          ? -1
-          : humanHeld
-          ? 1
-          : 0,
+      -1,
+      1,
     );
     if (stopPlan < 0) return;
     await _screenAction(
@@ -1507,12 +1574,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
               WidgetsBinding.instance.lifecycleState ==
               AppLifecycleState.resumed,
         ),
-        () =>
-            !mounted ||
-            !_ownsScreen(target, profile) ||
-            !(WidgetsBinding.instance.lifecycleState == null ||
-                WidgetsBinding.instance.lifecycleState ==
-                    AppLifecycleState.resumed),
       )) {
         await session.close();
         return;
@@ -1533,6 +1594,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
       await _endSession(BotDesktopClose.handedBack);
     } catch (e) {
       await session?.close();
+      if (e is _BsPlanError) rethrow;
       if (_ownsScreen(target, profile)) {
         _toast(l10n.ng_bots_take_over_failed('$e'));
         unawaited(_loadScreen(target));
@@ -1697,6 +1759,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
           _toast(context.sharedL10n.ng_bots_chat_open_failed(e.reason.name));
         }
       } catch (e, stack) {
+        if (e is _BsPlanError) rethrow;
         if (identical(e, planError)) {
           Error.throwWithStackTrace(e, planStack ?? stack);
         }
@@ -1810,16 +1873,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
           _BotsTab.routines => 3,
         },
       ),
-      () => tab == _tab
-          ? 0
-          : target == null
-          ? 1
-          : switch (tab) {
-              _BotsTab.rooms => 2,
-              _BotsTab.routines => 3,
-              _BotsTab.screen => 4,
-              _BotsTab.roster => 5,
-            },
+      5,
     );
     if (tabPlan == 0) return;
     setState(() => _tab = tab);
@@ -2298,11 +2352,29 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
             _toast(l10n.ng_bots_room_created);
             await _loadRooms(target);
           } on WorkspaceException catch (e) {
-            if (!_owns(target)) return;
+            final bool owns;
+            try {
+              owns = _owns(target);
+            } on _BsPlanError {
+              if (mounted) setState(() => _roomsLoading = false);
+              rethrow;
+            }
+            if (!owns) return;
             setState(() => _roomsLoading = false);
             _toast(l10n.ng_bots_room_refused(e.reason.name));
           } catch (e) {
-            if (!_owns(target)) return;
+            if (e is _BsPlanError) {
+              if (mounted) setState(() => _roomsLoading = false);
+              rethrow;
+            }
+            final bool owns;
+            try {
+              owns = _owns(target);
+            } on _BsPlanError {
+              if (mounted) setState(() => _roomsLoading = false);
+              rethrow;
+            }
+            if (!owns) return;
             setState(() => _roomsLoading = false);
             _toast(l10n.ng_bots_room_failed('$e'));
           }
@@ -2839,15 +2911,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         isRemove: action == 'remove',
         confirmed: false,
       ),
-      () => target == null || profile == null
-          ? 0
-          : action == 'remove'
-          ? 1
-          : action == 'pause'
-          ? 2
-          : action == 'resume'
-          ? 3
-          : 5,
+      5,
     );
     if (_bs2Plan(
               () => rust_bots.bs2RoutineActionDrop(
@@ -2887,7 +2951,18 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
       if (!_ownsRoutines(target, profile)) return;
       await _loadRoutines(target);
     } catch (e) {
-      if (_ownsRoutines(target, profile)) {
+      if (e is _BsPlanError) {
+        if (mounted) setState(() => _routinesLoading = false);
+        rethrow;
+      }
+      final bool ownsRoutines;
+      try {
+        ownsRoutines = _ownsRoutines(target, profile);
+      } on _BsPlanError {
+        if (mounted) setState(() => _routinesLoading = false);
+        rethrow;
+      }
+      if (ownsRoutines) {
         setState(() => _routinesLoading = false);
         final verb = switch (action) {
           'pause' => l10n.ng_pause,
@@ -3253,22 +3328,21 @@ class _CreateRoomSheetState extends State<_CreateRoomSheet> {
                           nameTrimEmpty: _nameInput.text.trim().isEmpty,
                           membersCount: members.length,
                         ),
-                        () =>
-                            !_busy &&
-                            _nameInput.text.trim().isNotEmpty &&
-                            members.isNotEmpty,
                       )
                       ? null
                       : () async {
                           setState(() => _busy = true);
                           final roomId =
                               'room-${_nameInput.text.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]+'), '-')}';
-                          await widget.onCreate(
-                            _nameInput.text.trim(),
-                            roomId,
-                            members,
-                          );
-                          if (mounted) setState(() => _busy = false);
+                          try {
+                            await widget.onCreate(
+                              _nameInput.text.trim(),
+                              roomId,
+                              members,
+                            );
+                          } finally {
+                            if (mounted) setState(() => _busy = false);
+                          }
                         },
                   child: _busy
                       ? const CircularProgressIndicator()
@@ -3456,11 +3530,6 @@ class _RoutineDialogState extends State<_RoutineDialog> {
       instructionNonempty: _instructionInput.text.trim().isNotEmpty,
       scheduleNonempty: _schedule.isNotEmpty,
     ),
-    () =>
-        !_busy &&
-        _titleInput.text.trim().isNotEmpty &&
-        _instructionInput.text.trim().isNotEmpty &&
-        _schedule.isNotEmpty,
   );
 
   Future<void> _submit() async {
@@ -3478,7 +3547,13 @@ class _RoutineDialogState extends State<_RoutineDialog> {
       _busy = true;
       _error = null;
     });
-    final error = await widget.onAdd(draft);
+    final String? error;
+    try {
+      error = await widget.onAdd(draft);
+    } catch (_) {
+      if (mounted) setState(() => _busy = false);
+      rethrow;
+    }
     if (!mounted) return;
     if (error == null) {
       Navigator.of(context).pop();
@@ -4072,15 +4147,7 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
         blocked: driver?.blocked ?? false,
         working: driver?.working ?? false,
       ),
-      () => driver == null
-          ? 0
-          : driver.running && driver.blocked
-          ? 1
-          : driver.running && driver.working
-          ? 2
-          : driver.running
-          ? 3
-          : 4,
+      4,
     );
     final status = switch (driverPlan) {
       1 => context.sharedL10n.ng_bots_room_blocked,
