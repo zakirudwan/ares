@@ -25,14 +25,13 @@ import 'package:uuid/uuid.dart';
 import '../../l10n/app_localizations.dart';
 import '../../src/rust/api/canonical.dart' as rust_canonical;
 import '../../src/rust/api/canonical_adapt.dart' as rust_ca;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart' show resolvePreferredLocale;
 import '../utils/rust_fallback_counter.dart';
 
-/// Pure decision pieces live in Rust (`rust/src/api/canonical.rs`) as
-/// flag/code crossings. The cn cluster is Rust-only (jalur cepat): a
-/// native failure, decline, or malformed plan throws instead of falling
-/// back to a Dart duplicate. The ca pieces below still fall back. Key
+/// Pure decision pieces live in Rust (`rust/src/api/canonical.rs` and
+/// `canonical_adapt.rs`) as flag/code crossings. Both clusters are
+/// Rust-only (jalur cepat): a native failure, decline, or malformed
+/// plan/code throws instead of falling back to a Dart duplicate. Key
 /// formatting, receipt shaping, and stateful bookkeeping never leave
 /// this file.
 ///
@@ -52,77 +51,10 @@ List<int>? _cnIndices(List<int> plan, int count, {int header = 0}) {
   return plan.sublist(header);
 }
 
-// Latched after the first native failure; cleared only when init lands
-// (or twice-init proves Rust is already up after an uninitialized failure).
-bool _caNativeFailed = false;
-void _caNoteFailure(Object error) {
-  if (_caNativeFailed) return;
-  _caNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _caNativeFailed = false;
-        RustFallbackCounter.record(
-          RustFallbackModule.canonicalWire,
-          RustFallbackReason.latchOff,
-        );
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) {
-          _caNativeFailed = false;
-          RustFallbackCounter.record(
-            RustFallbackModule.canonicalWire,
-            RustFallbackReason.latchOff,
-          );
-        } else {
-          RustFallbackCounter.record(
-            RustFallbackModule.canonicalWire,
-            RustFallbackReason.initFailed,
-          );
-        }
-      });
-}
-
-bool _caBool(bool Function() call, bool Function() fallback) {
-  if (_caNativeFailed) {
-    RustFallbackCounter.record(
-      RustFallbackModule.canonicalWire,
-      RustFallbackReason.latchOn,
-    );
-    return fallback();
-  }
-  try {
-    return call();
-  } catch (e) {
-    RustFallbackCounter.record(
-      RustFallbackModule.canonicalWire,
-      RustFallbackReason.boolThrow,
-    );
-    _caNoteFailure(e);
-    return fallback();
-  }
-}
-
-int _caCode(Object Function() call, int Function() fallback) {
-  if (_caNativeFailed) {
-    RustFallbackCounter.record(
-      RustFallbackModule.canonicalWire,
-      RustFallbackReason.latchOn,
-    );
-    return fallback();
-  }
-  try {
-    final v = call();
-    return v is int ? v : (v as dynamic).toInt() as int;
-  } catch (e) {
-    RustFallbackCounter.record(
-      RustFallbackModule.canonicalWire,
-      RustFallbackReason.codeThrow,
-    );
-    _caNoteFailure(e);
-    return fallback();
-  }
-}
+// ca codes cross as i64 (PlatformInt64: int native, BigInt web);
+// normalize once, fail-loud -- no Dart fallback duplicate.
+int _caCode(Object value) =>
+    value is int ? value : (value as dynamic).toInt() as int;
 
 /// What a refusal before the wire is about.
 enum CanonicalRefusalKind {
@@ -583,21 +515,19 @@ class CanonicalWire {
   /// A settled prompt's id, when [type] is `approval.settled` /
   /// `clarify.settled` for one this socket holds.
   String? settlePromptEvent(String type, Map<String, dynamic> payload) {
-    // The remove side effect runs before the decision, exactly
-    // once: the fallback reads its captured result and never
-    // removes a second time. Only flags cross to Rust.
+    // Peek, decide, then remove: a native throw must not consume
+    // the held prompt. Only flags cross to Rust.
     final typeSettled = type.endsWith('.settled');
     final id = typeSettled ? payload['prompt_id'] : null;
-    final removed = typeSettled && id is String && _prompts.remove(id) != null;
-    final keep = _caBool(
-      () => rust_ca.caSettlePromptKeep(
-        typeSettled: typeSettled,
-        idString: typeSettled && id is String,
-        removed: removed,
-      ),
-      () => typeSettled && id is String && removed,
+    final held = typeSettled && id is String && _prompts.containsKey(id);
+    final keep = rust_ca.caSettlePromptKeep(
+      typeSettled: typeSettled,
+      idString: typeSettled && id is String,
+      removed: held,
     );
-    return keep ? id as String : null;
+    if (!keep) return null;
+    _prompts.remove(id);
+    return id as String;
   }
 
   /// Revisions the owner announces between this socket's own requests:
@@ -771,19 +701,14 @@ class CanonicalWire {
       payload,
     );
     final confirmation = _modelConfirmations[key];
-    if (!_caBool(
-      () => rust_ca.caConfirmedApply(
-        hasConfirmation: confirmation != null,
-        confirmFlag:
-            confirmation != null && params['confirm_expensive_model'] == true,
-        alreadySent:
-            confirmation != null &&
-            params['confirm_expensive_model'] != true &&
-            confirmation.sent,
-      ),
-      () =>
+    if (!rust_ca.caConfirmedApply(
+      hasConfirmation: confirmation != null,
+      confirmFlag:
+          confirmation != null && params['confirm_expensive_model'] == true,
+      alreadySent:
           confirmation != null &&
-          (params['confirm_expensive_model'] == true || confirmation.sent),
+          params['confirm_expensive_model'] != true &&
+          confirmation.sent,
     )) {
       return payload;
     }
@@ -1269,19 +1194,13 @@ class CanonicalWire {
         staleKindMatches &&
         !(staleRequestedString && !staleSessionMatches) &&
         prompt.generation == generationFor(prompt.sessionId);
-    if (_caBool(
-      () => rust_ca.caPromptResponseStale(
-        hasPrompt: true,
-        hasId: true,
-        kindMatches: staleKindMatches,
-        requestedString: staleRequestedString,
-        sessionMatches: staleSessionMatches,
-        generationMatches: staleGenerationMatches,
-      ),
-      () =>
-          prompt.kind != wantKind ||
-          (requested is String && requested != prompt.sessionId) ||
-          prompt.generation != generationFor(prompt.sessionId),
+    if (rust_ca.caPromptResponseStale(
+      hasPrompt: true,
+      hasId: true,
+      kindMatches: staleKindMatches,
+      requestedString: staleRequestedString,
+      sessionMatches: staleSessionMatches,
+      generationMatches: staleGenerationMatches,
     )) {
       throw CanonicalWireRefusal(CanonicalRefusalKind.promptStale, method);
     }
@@ -1291,17 +1210,16 @@ class CanonicalWire {
       'session_id': prompt.sessionId,
       'execution_generation': prompt.generation,
       'prompt_id': id,
-      field:
-          _caCode(
-                () => rust_ca.caPromptValueCode(
-                  approval: approval,
-                  valueString: !approval && value is String,
-                ),
-                () => approval || value is String ? 0 : 1,
-              ) ==
-              0
-          ? value
-          : jsonEncode(value ?? ''),
+      field: switch (_caCode(
+        rust_ca.caPromptValueCode(
+          approval: approval,
+          valueString: !approval && value is String,
+        ),
+      )) {
+        0 => value,
+        1 => jsonEncode(value ?? ''),
+        final code => throw StateError('caPromptValueCode out-of-range: $code'),
+      },
       if (approval && params['profile'] != null) 'profile': params['profile'],
     };
   }
@@ -1323,16 +1241,14 @@ class CanonicalWire {
         ? (params['from_profile']?.toString() ?? '').trim()
         : '';
     final route = _caCode(
-      () => rust_ca.caBotDeliveryRoute(
+      rust_ca.caBotDeliveryRoute(
         hasFrom: hasFrom,
         profileEmpty: hasFrom && profile.isEmpty,
       ),
-      () => !hasFrom
-          ? 0
-          : profile.isEmpty
-          ? 1
-          : 2,
     );
+    if (route < 0 || route > 2) {
+      throw StateError('caBotDeliveryRoute out-of-range: $route');
+    }
     if (route == 0) return params;
     final rest = {
       for (final entry in params.entries)
@@ -1351,16 +1267,10 @@ class CanonicalWire {
     final message = rest['message'];
     return {
       ...rest,
-      if (_caBool(
-        () => rust_ca.caBotStamp(
-          messageString: message is String,
-          handleOk: message is String && _relayHandle.hasMatch(handle),
-          connectionOk:
-              message is String &&
-              _relayHandle.hasMatch(handle) &&
-              _relayHandle.hasMatch(connection),
-        ),
-        () =>
+      if (rust_ca.caBotStamp(
+        messageString: message is String,
+        handleOk: message is String && _relayHandle.hasMatch(handle),
+        connectionOk:
             message is String &&
             _relayHandle.hasMatch(handle) &&
             _relayHandle.hasMatch(connection),
@@ -1552,12 +1462,9 @@ class CanonicalWire {
         final reply = await wire(resume.method, resume.params, own: false);
         // live() is evaluated here, after the await, guarded
         // behind the error check as in the original.
-        if (_caBool(
-          () => rust_ca.caRunAdopt(
-            errorPresent: reply['error'] != null,
-            live: reply['error'] == null && live(),
-          ),
-          () => reply['error'] == null && live(),
+        if (rust_ca.caRunAdopt(
+          errorPresent: reply['error'] != null,
+          live: reply['error'] == null && live(),
         )) {
           adoptGeneration(reply['result']);
           adaptResult(resume, reply['result']);
@@ -1576,20 +1483,12 @@ class CanonicalWire {
     var reply = await wire(request.method, request.params, own: true);
     // live() and retryableFence stay guarded behind the error
     // check, evaluated after the await at the original point.
-    if (_caBool(
-      () {
-        final errorPresent = reply['error'] != null;
-        final liveNow = errorPresent && live();
-        return rust_ca.caRunRetry(
-          errorPresent: errorPresent,
-          live: liveNow,
-          retryable: liveNow && retryableFence(request, reply['error']),
-        );
-      },
-      () =>
-          reply['error'] != null &&
-          live() &&
-          retryableFence(request, reply['error']),
+    final retryErrorPresent = reply['error'] != null;
+    final retryLive = retryErrorPresent && live();
+    if (rust_ca.caRunRetry(
+      errorPresent: retryErrorPresent,
+      live: retryLive,
+      retryable: retryLive && retryableFence(request, reply['error']),
     )) {
       failed(request, reply['error']);
       try {
@@ -1601,36 +1500,29 @@ class CanonicalWire {
     }
     if (!live()) return reply;
     final error = reply['error'];
-    if (_caBool(
-      () => rust_ca.caRunFailed(errorPresent: error != null),
-      () => error != null,
-    )) {
+    if (rust_ca.caRunFailed(errorPresent: error != null)) {
       failed(request, error);
       return reply;
     }
     final result = reply['result'];
     adoptGeneration(result);
     final adapted = adaptResult(request, result);
-    return _caCode(
-              () => rust_ca.caRunAdaptedReply(
-                identical: identical(adapted, result),
-              ),
-              () => identical(adapted, result) ? 0 : 1,
-            ) ==
-            0
-        ? reply
-        : {...reply, 'result': adapted};
+    return switch (_caCode(
+      rust_ca.caRunAdaptedReply(identical: identical(adapted, result)),
+    )) {
+      0 => reply,
+      1 => {...reply, 'result': adapted},
+      final code => throw StateError('caRunAdaptedReply out-of-range: $code'),
+    };
   }
 
   /// The owner's result for [request], in the shape the producer's own
   /// method answered with on a legacy gateway.
   Object? adaptResult(CanonicalRequest request, Object? value) {
-    if (_caCode(
-          () => rust_ca.caValueRoute(isMap: value is Map),
-          () => value is Map ? 0 : 1,
-        ) !=
-        0) {
-      return value;
+    final valueRoute = _caCode(rust_ca.caValueRoute(isMap: value is Map));
+    if (valueRoute == 1) return value;
+    if (valueRoute != 0) {
+      throw StateError('caValueRoute out-of-range: $valueRoute');
     }
     final result = Map<String, dynamic>.from(value as Map);
     final sessionId = result['session_id'];
@@ -1641,24 +1533,10 @@ class CanonicalWire {
     // flag/count only and Dart keeps writing its own map.
     final owner = sessionId is String ? _owner(sessionId, profile) : null;
     final current = owner == null ? null : _revisions[owner];
-    if (_caBool(
-      () => rust_ca.caRevisionApply(
-        sessionString: sessionId is String,
-        revisionInt: revision is int,
-        mutation: mutation,
-        hasCurrent: current != null,
-        current: current ?? 0,
-        revision: revision is int ? revision : 0,
-      ),
-      () =>
-          sessionId is String &&
-          revision is int &&
-          (!mutation || revision >= (current ?? -1)),
-    )) {
-      _revisions[owner!] = revision as int;
-    }
+    // Route first: a native throw must not leave the revision
+    // already applied (receipt-hoist fence).
     final route = _caCode(
-      () => rust_ca.caAdaptRoute(
+      rust_ca.caAdaptRoute(
         mutation: mutation,
         snapshot:
             request.method == 'session.resume' ||
@@ -1667,39 +1545,42 @@ class CanonicalWire {
             request.sourceMethod == 'clarify.lock' &&
             request.method == 'clarify.respond',
       ),
-      () => mutation
-          ? 0
-          : (request.method == 'session.resume' ||
-                request.method == 'session.create')
-          ? 1
-          : (request.sourceMethod == 'clarify.lock' &&
-                request.method == 'clarify.respond')
-          ? 2
-          : 3,
     );
+    if (route < 0 || route > 3) {
+      throw StateError('caAdaptRoute out-of-range: $route');
+    }
+    if (rust_ca.caRevisionApply(
+      sessionString: sessionId is String,
+      revisionInt: revision is int,
+      mutation: mutation,
+      hasCurrent: current != null,
+      current: current ?? 0,
+      revision: revision is int ? revision : 0,
+    )) {
+      _revisions[owner!] = revision as int;
+    }
     if (route == 0) {
+      // Shape decided before any receipt side effect (hoist fence).
+      final shape = _receiptShapeCode(request, result);
       _receiptSideEffects(request, result);
-      return _receiptShapeDart(request, result);
+      return _receiptShape(request, result, shape);
     }
     if (route == 1) {
+      final open = result['open_requests'];
+      final openCode = _caCode(
+        rust_ca.caOpenRequestsCode(isList: open is List),
+      );
+      if (openCode != 0 && openCode != 1) {
+        throw StateError('caOpenRequestsCode out-of-range: $openCode');
+      }
       final prompts = _adoptSnapshotPrompts(result);
-      if (_caBool(
-        () => rust_ca.caSnapshotReturn(promptsEmpty: prompts.isEmpty),
-        () => prompts.isEmpty,
-      )) {
+      if (rust_ca.caSnapshotReturn(promptsEmpty: prompts.isEmpty)) {
         return result;
       }
-      final open = result['open_requests'];
       return {
         ...result,
         'open_requests': [
-          ...(_caCode(
-                    () => rust_ca.caOpenRequestsCode(isList: open is List),
-                    () => open is List ? 0 : 1,
-                  ) ==
-                  0
-              ? open as List
-              : const []),
+          ...(openCode == 0 ? open as List : const []),
           ...prompts,
         ],
       };
@@ -1718,29 +1599,24 @@ class CanonicalWire {
     Map<String, dynamic> value,
   ) {
     final wire = request.params;
+    final revision = value['revision'];
+    // Decisions hoisted before forget/settle: a native throw must
+    // not half-apply receipt bookkeeping.
+    final retire = rust_ca.caReceiptRetire(revisionInt: revision is int);
+    final keepConfirmation = rust_ca.caConfirmationKeep(
+      opModel: request.operation == 'model',
+      statusConfirmation: value['status'] == 'confirmation_required',
+      confirmString: value['confirm'] is String,
+    );
     _forget(wire);
     _settleConfirmation(wire);
-    final revision = value['revision'];
-    if (_caBool(
-      () => rust_ca.caReceiptRetire(revisionInt: revision is int),
-      () => revision is int,
-    )) {
+    if (retire) {
       _retireSuperseded(
         _owner(wire['session_id'], wire['profile']),
         revision as int,
       );
     }
-    if (_caBool(
-      () => rust_ca.caConfirmationKeep(
-        opModel: request.operation == 'model',
-        statusConfirmation: value['status'] == 'confirmation_required',
-        confirmString: value['confirm'] is String,
-      ),
-      () =>
-          request.operation == 'model' &&
-          value['status'] == 'confirmation_required' &&
-          value['confirm'] is String,
-    )) {
+    if (keepConfirmation) {
       // Nothing was written: keep the owner's token for the confirmed resend.
       _modelConfirmations[_confirmationKey(
         _owner(wire['session_id'], wire['profile']),
@@ -1752,13 +1628,9 @@ class CanonicalWire {
     }
   }
 
-  Map<String, dynamic> _receiptShapeDart(
-    CanonicalRequest request,
-    Map<String, dynamic> value,
-  ) {
-    final wire = request.params;
+  int _receiptShapeCode(CanonicalRequest request, Map<String, dynamic> value) {
     final shape = _caCode(
-      () => rust_ca.caReceiptShapeCode(
+      rust_ca.caReceiptShapeCode(
         opModel: request.operation == 'model',
         statusConfirmation: value['status'] == 'confirmation_required',
         confirmString: value['confirm'] is String,
@@ -1766,19 +1638,19 @@ class CanonicalWire {
         statusDeferred: value['status'] == 'deferred',
         opReasoning: request.operation == 'reasoning',
       ),
-      () =>
-          request.operation == 'model' &&
-              value['status'] == 'confirmation_required' &&
-              value['confirm'] is String
-          ? 0
-          : request.operation == 'branch'
-          ? 1
-          : request.operation == 'model' && value['status'] == 'deferred'
-          ? 2
-          : request.operation == 'reasoning'
-          ? 3
-          : 4,
     );
+    if (shape < 0 || shape > 4) {
+      throw StateError('caReceiptShapeCode out-of-range: $shape');
+    }
+    return shape;
+  }
+
+  Map<String, dynamic> _receiptShape(
+    CanonicalRequest request,
+    Map<String, dynamic> value,
+    int shape,
+  ) {
+    final wire = request.params;
     if (shape == 0) {
       return {...value, 'confirm_required': true};
     }
