@@ -663,7 +663,7 @@ class NormalGatewayApplicationSession {
       _initialized = loaded;
       if (!_closed) {
         for (final chat in chats) {
-          chat._notify();
+          chat._notifyBestEffort();
           chat.requestRecovery();
         }
       }
@@ -671,8 +671,17 @@ class NormalGatewayApplicationSession {
   }
 
   void receiveEvent(String localSessionId, StreamEvent event) {
-    if (_ngBool(() => rust_ng.ngReceiveAccepted(closed: _closed))) {
-      _aliases[localSessionId]?._event(event);
+    try {
+      if (_ngBool(() => rust_ng.ngReceiveAccepted(closed: _closed))) {
+        _aliases[localSessionId]?._event(event);
+      }
+    } on _NgPlanError {
+      // Boundary fence: a plan throw mid-reducer may have dropped a
+      // terminal/interactive event. Schedule history recovery for the
+      // owning chat (plain gate inside requestRecovery), then rethrow
+      // fail-loud; never silently lose the event.
+      _aliases[localSessionId]?.requestRecovery();
+      rethrow;
     }
   }
 
@@ -682,37 +691,73 @@ class NormalGatewayApplicationSession {
     final connected = state == DesktopConnectionState.connected;
     // Precompute every mask before any per-chat mutation: a plan throw
     // must not leave half the chats notified and the rest stale.
-    final masks = [
-      for (final chat in chats)
-        _ngCode(
-          () => rust_ng.ngConnectionMask(
-            state: state.index,
-            changed: changed,
-            wireEmitted: chat.wireEmitted,
-            active: chat.snapshot.hasActiveTurn,
-          ),
-          15,
-        ),
-    ];
-    _connectionState = state;
-    if (connected) _retryRetirements();
     final chatList = chats.toList();
+    Object? maskPlanError;
+    StackTrace? maskPlanTrace;
+    List<int> masks;
+    try {
+      masks = [
+        for (final chat in chatList)
+          _ngCode(
+            () => rust_ng.ngConnectionMask(
+              state: state.index,
+              changed: changed,
+              wireEmitted: chat.wireEmitted,
+              active: chat._plainActive,
+            ),
+            15,
+          ),
+      ];
+    } on _NgPlanError catch (e, st) {
+      maskPlanError = e;
+      maskPlanTrace = st;
+      masks = [
+        for (final chat in chatList)
+          (connected ? 1 : 2) |
+              (!connected && chat.wireEmitted && chat._plainActive ? 4 : 0) |
+              (connected && changed ? 8 : 0),
+      ];
+    }
+    _connectionState = state;
+    // Per-chat fence: a plan throw for one chat must not strand the
+    // rest unnotified/unrecovered. Collect the first, finish the
+    // loop, then rethrow fail-loud.
+    Object? firstPlanError = maskPlanError;
+    StackTrace? firstPlanTrace = maskPlanTrace;
+    void fence(void Function() body) {
+      try {
+        body();
+      } on _NgPlanError catch (e, st) {
+        firstPlanError ??= e;
+        firstPlanTrace ??= st;
+      }
+    }
+
+    if (connected) fence(_retryRetirements);
     for (var i = 0; i < chatList.length; i++) {
       final chat = chatList[i];
       final mask = masks[i];
-      if (mask & 2 != 0) {
-        chat._pendingInput.clear(); // exact socket identity is no longer valid
-        chat._parkAttention(); // ...but nothing was answered
+      fence(() {
+        if (mask & 2 != 0) {
+          chat._pendingInput
+              .clear(); // exact socket identity is no longer valid
+          chat._parkAttention(); // ...but nothing was answered
 
-        if (mask & 4 != 0) {
-          chat.phase = NormalGatewayTurnPhase.reconciling;
+          if (mask & 4 != 0) {
+            chat.phase = NormalGatewayTurnPhase.reconciling;
+          }
         }
-      }
-      chat._notify();
+      });
+      fence(chat._notify);
       if (mask & 8 != 0) {
-        chat._retry = 0;
-        chat.requestRecovery();
+        fence(() {
+          chat._retry = 0;
+          chat.requestRecovery();
+        });
       }
+    }
+    if (firstPlanError != null) {
+      Error.throwWithStackTrace(firstPlanError!, firstPlanTrace!);
     }
   }
 
@@ -779,6 +824,11 @@ class NormalGatewayApplicationSession {
     }
   }
 
+  bool get _plainCanRecover =>
+      !_closed &&
+      !SystemSleepGate.instance.value &&
+      (!_background || _backgroundWorkEnabled);
+
   bool get _canRecover => _ngBool(
     () => rust_ng.ngCanRecover(
       closed: _closed,
@@ -794,13 +844,21 @@ class NormalGatewayApplicationSession {
   }
 
   void _retryRetirements() {
-    if (!_ngBool(
-      () => rust_ng.ngRetryRetirements(
-        canRecover: _canRecover,
-        retiring: _retiring,
-        markers: _retiringMarkers.length,
-      ),
-    )) {
+    bool allowed;
+    try {
+      allowed = _ngBool(
+        () => rust_ng.ngRetryRetirements(
+          canRecover: _canRecover,
+          retiring: _retiring,
+          markers: _retiringMarkers.length,
+        ),
+      );
+    } on _NgPlanError {
+      // Plain gate persis Rust: retirement cleanup must not strand
+      // markers because the plan failed in a timer/listener context.
+      allowed = _plainCanRecover && !_retiring && _retiringMarkers.isNotEmpty;
+    }
+    if (!allowed) {
       return;
     }
     _retirementTimer?.cancel();
@@ -2063,6 +2121,25 @@ class NormalGatewayChatOwner {
     _session._recordActivity(record);
   }
 
+  /// Plain active persis Rust ng_active_turn (phase 1..4); snapshot
+  /// itself evaluates plans, so fence paths must use this.
+  bool get _plainActive => phase.index >= 1 && phase.index <= 4;
+
+  bool _plainCurrent(int generation) =>
+      !_session._closed && _redirect == null && generation == _generation;
+
+  /// Notify whose plan failure must not break the caller: post-wire,
+  /// cleanup, and admission paths where state is already correct and
+  /// a throw would strand phase/flight or convert sent into rejected.
+  /// Only [_NgPlanError] is swallowed; listener errors propagate.
+  void _notifyBestEffort() {
+    try {
+      _notify();
+    } on _NgPlanError {
+      // State already committed plain; next transition re-notifies.
+    }
+  }
+
   bool _current(int generation) => _ngBool(
     () => rust_ng.ngCurrent(
       closed: _session._closed,
@@ -2106,7 +2183,9 @@ class NormalGatewayChatOwner {
     _status = null;
     // A new turn supersedes the last one's failure.
     _failureFrame = null;
-    _notify();
+    // Admission already committed; a notify plan throw must not
+    // strand phase=preparing with the token never handed out.
+    _notifyBestEffort();
     return _reservation;
   }
 
@@ -2122,7 +2201,7 @@ class NormalGatewayChatOwner {
     }
     _reservation = null;
     phase = NormalGatewayTurnPhase.idle;
-    _notify();
+    _notifyBestEffort();
   }
 
   bool get canSteer => _redirect != null
@@ -2180,8 +2259,10 @@ class NormalGatewayChatOwner {
       throw StateError('This gateway does not support steering');
     }
     final generation = _generation;
+    bool? steerAccepted;
     final flight = _steerFlight = Object();
-    _notify();
+    // A notify plan throw here must not strand _steerFlight forever.
+    _notifyBestEffort();
     try {
       final preGate = _ngPlan(
         () => rust_ng.ng2SteerConfirm(
@@ -2196,6 +2277,7 @@ class NormalGatewayChatOwner {
       );
       if (preGate == 0) return false;
       final accepted = await send!(sessionId: localSessionId, text: guidance);
+      steerAccepted = accepted;
       final acceptedGate = _ngPlan(
         () => rust_ng.ng2SteerConfirm(
           phase: 1,
@@ -2252,10 +2334,38 @@ class NormalGatewayChatOwner {
         '_normal_projection_id': const Uuid().v4(),
       });
       return true;
+    } on _NgPlanError {
+      if (steerAccepted == true) {
+        // Guidance already accepted: false/rejection invites a
+        // duplicate steer retry (no idempotency key). Decide plain
+        // persis the confirm gate; documented fail-loud carve-out.
+        if (_plainCurrent(generation) &&
+            _plainActive &&
+            !_settling &&
+            _terminalReceipt?.generation != generation) {
+          _ownedSuccessfulCompletion = false;
+          final assistant = _display.lastIndexWhere(
+            (row) => row['role'] == 'assistant',
+          );
+          _display.insert(assistant < 0 ? _display.length : assistant, {
+            'role': 'user',
+            'display_kind': 'steer',
+            'content': guidance,
+            ChatMessageTime.observedAtKey:
+                DateTime.now().millisecondsSinceEpoch,
+            ChatMessageTime.sourceKey: 'sent',
+            '_normal_projection_id': const Uuid().v4(),
+          });
+          return true;
+        }
+        throw StateError('The run ended before steering could be confirmed.');
+      }
+      if (steerAccepted == false) return false;
+      rethrow;
     } finally {
       if (identical(_steerFlight, flight)) {
         _steerFlight = null;
-        _notify();
+        _notifyBestEffort();
       }
     }
   }
@@ -2353,8 +2463,15 @@ class NormalGatewayChatOwner {
       '_gateway_pending_response': true,
     });
     _receivedObservation = null;
-    _boundSettledPresentation();
-    _notify();
+    try {
+      _boundSettledPresentation();
+    } on _NgPlanError {
+      // Bounding is optional housekeeping; pra-try after reservation
+      // consumed it must not strand phase=submitting.
+    }
+    // Pra-try: reservation consumed + phase=submitting already; a
+    // notify plan throw must not strand the turn outside the fence.
+    _notifyBestEffort();
     try {
       if (beforeSend != null && !await beforeSend()) {
         throw StateError('Notification admission revoked');
@@ -2481,7 +2598,11 @@ class NormalGatewayChatOwner {
                 if (_current(generation)) _event(event);
               },
         onSent: () {
-          if (!_current(generation) || !snapshot.hasActiveTurn) return;
+          // Plain-first: the prompt is already on the wire. A plan
+          // throw evaluating current must not leave wireEmitted=false
+          // (resend-duplicate risk); commit wire state plain, notify
+          // best-effort below.
+          if (!_plainCurrent(generation) || !_plainActive) return;
           wireEmitted = true;
           for (final row in _display.where((row) => row['role'] == 'user')) {
             ChatMessageTime.observe(row, source: ChatMessageTimeSource.sent);
@@ -2494,7 +2615,7 @@ class NormalGatewayChatOwner {
           unawaited(
             _session.pendingStore.put(_marker!).catchError((Object _) {}),
           );
-          _notify();
+          _notifyBestEffort();
         },
       );
       if (_current(generation)) _submissionPending = false;
@@ -2512,6 +2633,27 @@ class NormalGatewayChatOwner {
       _notify();
       requestRecovery();
     } catch (error) {
+      if (error is _NgPlanError) {
+        // Plan failure born in the try body (finishCode, onSent,
+        // _current, requestRecovery): never settle-false/resend.
+        // Plain fence, then rethrow fail-loud.
+        if (_plainCurrent(generation)) {
+          _submissionPending = false;
+          if (wireEmitted && _plainActive) {
+            phase = NormalGatewayTurnPhase.reconciling;
+            _notifyBestEffort();
+            requestRecovery();
+          } else if (!wireEmitted) {
+            phase = NormalGatewayTurnPhase.failed;
+            _error = error.toString();
+            final marker = _marker;
+            _marker = null;
+            if (marker != null) _session._retirePreWireMarker(marker);
+            _notifyBestEffort();
+          }
+        }
+        rethrow;
+      }
       final int catchCode;
       try {
         catchCode = _ngCode(() {
@@ -2531,15 +2673,26 @@ class NormalGatewayChatOwner {
         // Plan failure deciding the catch: never settle false or resend.
         // Clear the pending flag; an emitted wire goes reconciling plain.
         // Plain current/active persis Rust, no plan re-evaluation.
-        final plainCurrent =
-            !_session._closed && _redirect == null && generation == _generation;
+        final plainCurrent = _plainCurrent(generation);
         if (plainCurrent) _submissionPending = false;
-        if (plainCurrent &&
-            wireEmitted &&
-            phase.index >= 1 &&
-            phase.index <= 4) {
+        if (plainCurrent && wireEmitted && _plainActive) {
           phase = NormalGatewayTurnPhase.reconciling;
-          _notify();
+          _notifyBestEffort();
+          requestRecovery();
+        } else if (plainCurrent &&
+            _plainActive &&
+            !wireEmitted &&
+            !_settling &&
+            _handoffRejection == null) {
+          // Pra-wire mirror of catchCode 4: original error never
+          // reached the wire, so fail + retire instead of stranding
+          // phase=submitting. Plan error still rethrows fail-loud.
+          phase = NormalGatewayTurnPhase.failed;
+          _error = error.toString();
+          final marker = _marker;
+          _marker = null;
+          if (marker != null) _session._retirePreWireMarker(marker);
+          _notifyBestEffort();
         }
         rethrow;
       }
@@ -2549,7 +2702,7 @@ class NormalGatewayChatOwner {
       if (catchCode == 2 || catchCode == 3) {
         phase = NormalGatewayTurnPhase.reconciling;
         if (catchCode == 2) _error = error.toString();
-        _notify();
+        _notifyBestEffort();
         requestRecovery();
         return;
       }
@@ -2617,6 +2770,15 @@ class NormalGatewayChatOwner {
   }
 
   void _event(StreamEvent event) {
+    try {
+      _eventBody(event);
+    } on _NgPlanError {
+      requestRecovery();
+      rethrow;
+    }
+  }
+
+  void _eventBody(StreamEvent event) {
     // Event routing gate plan (Rust `ng_event_gate_code`): 0 drop
     // closed, 1 auxiliary, 2 interactive, 3 subagent, 4 detached
     // failure, 5 drop main gate, 6 continue to the body. Flags
@@ -3489,22 +3651,37 @@ class NormalGatewayChatOwner {
 
   void requestRecovery() {
     final redirect = _redirect != null;
-    final active = !redirect && snapshot.hasActiveTurn;
-    final gate = _ngCode(() {
-      final code = rust_ng.ngRecoveryGateCode(
-        redirectPresent: redirect,
-        active: active,
-        wireEmitted: !redirect && wireEmitted,
-        terminalReceiptPresent: !redirect && _terminalReceipt != null,
-        settling: !redirect && _settling,
-        canRecover:
-            active && (wireEmitted || _terminalReceipt != null) && !_settling
-            ? _session._canRecover
-            : false,
-      );
-      if (code < 0) throw StateError('decline');
-      return code;
-    }, 3);
+    final active = !redirect && _plainActive;
+    int gate;
+    try {
+      gate = _ngCode(() {
+        final code = rust_ng.ngRecoveryGateCode(
+          redirectPresent: redirect,
+          active: active,
+          wireEmitted: !redirect && wireEmitted,
+          terminalReceiptPresent: !redirect && _terminalReceipt != null,
+          settling: !redirect && _settling,
+          canRecover:
+              active && (wireEmitted || _terminalReceipt != null) && !_settling
+              ? _session._canRecover
+              : false,
+        );
+        if (code < 0) throw StateError('decline');
+        return code;
+      }, 3);
+    } on _NgPlanError {
+      // Plain gate persis Rust: called from listeners/timers, a plan
+      // throw must not break the retry chain or the caller's loop.
+      if (redirect) {
+        gate = 0;
+      } else if (!active || (!wireEmitted && _terminalReceipt == null)) {
+        gate = 1;
+      } else if (_settling || !_session._plainCanRecover) {
+        gate = 2;
+      } else {
+        gate = 3;
+      }
+    }
     if (gate == 0) return _root.requestRecovery();
     if (gate == 1) {
       // Nothing left to recover: the turn is over (or never reached the
@@ -3546,7 +3723,15 @@ class NormalGatewayChatOwner {
   }
 
   Future<void> _recover() async {
-    if (_recovering || !_session._canRecover) return;
+    bool canRecover;
+    try {
+      canRecover = _session._canRecover;
+    } on _NgPlanError {
+      // Plain persis Rust: unawaited entry must not die on plan
+      // failure and strand the queued recovery.
+      canRecover = _session._plainCanRecover;
+    }
+    if (_recovering || !canRecover) return;
     _recovering = true;
     _recoveryQueued = false;
     final generation = _generation;
@@ -4393,9 +4578,12 @@ class NormalGatewayChatOwner {
       if (gate == 0) return;
       _cleanCompletedEmptySubmission(fresh.rows);
       _notify();
+    } on _NgPlanError {
+      // Fail-loud: a plan failure is not a best-effort refresh miss.
+      rethrow;
     } catch (_) {
       // Best-effort refresh (unawaited): keep the received final
-      // response; a plan throw here must not crash the settle path.
+      // response on ordinary history-read failures.
     }
   }
 
