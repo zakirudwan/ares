@@ -30,95 +30,94 @@ void _noteRustGatewayBoundedFailure() {
   }
 }
 
-/// Gateway turn decisions live in Rust (`rust/src/api/gateway_turn.rs`);
-/// any native failure falls back to the Dart original passed in. The
-/// fallback is the original expression, never this wrapper.
-bool _gatewayTurnBool(bool Function() call, bool fallback) {
+/// Rust-only plan failure: native throw, decline (-1/null), or
+/// out-of-range code. Fail-loud; callers fence cleanup/announce-uncertain
+/// and rethrow, never swallow into a discard/rejected state. Decisions
+/// live in Rust (`rust/src/api/gateway_turn.rs`); no Dart fallback.
+/// Bounded gateway sites (`rust_gateway.*`) are a separate cluster and
+/// keep their Dart arithmetic via [_noteRustGatewayBoundedFailure].
+class _GtcPlanError extends StateError {
+  _GtcPlanError(super.message);
+}
+
+bool _gtcBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
-    return fallback;
+  } on _GtcPlanError {
+    rethrow;
+  } catch (e) {
+    throw _GtcPlanError('gtc bool plan failed: $e');
   }
 }
 
-int _gatewayTurnCode(int Function() call, int fallback) {
+int _gtcCode(int Function() call, int max) {
+  final int value;
   try {
-    return call();
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
-    return fallback;
+    value = call();
+  } on _GtcPlanError {
+    rethrow;
+  } catch (e) {
+    throw _GtcPlanError('gtc code plan failed: $e');
   }
+  if (value < 0 || value > max) {
+    throw _GtcPlanError('gtc code out of range: $value (max $max)');
+  }
+  return value;
 }
 
-/// Lazy-fallback variant for plans whose Dart original short-circuits:
-/// the fallback runs only when Rust declines or fails, never eagerly.
-int _gatewayTurnCodeLazy(int Function() call, int Function() fallback) {
+/// Count/version/timestamp with no upper bound; Option-null decline throws.
+int _gtcCount(Object? Function() call) {
+  final Object? raw;
   try {
-    return call();
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
-    return fallback();
+    raw = call();
+  } on _GtcPlanError {
+    rethrow;
+  } catch (e) {
+    throw _GtcPlanError('gtc count plan failed: $e');
   }
+  if (raw == null) throw _GtcPlanError('gtc count declined');
+  final value = raw is int ? raw : (raw as dynamic).toInt() as int;
+  if (value < 0) throw _GtcPlanError('gtc count negative: $value');
+  return value;
 }
 
-bool _gtc2NativeFailed = false;
-void _gtc2NoteFailure(Object error) {
-  if (_gtc2NativeFailed) return;
-  _gtc2NativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _gtc2NativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _gtc2NativeFailed = false;
-      });
-}
-
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure latches native off and runs the
-/// verbatim Dart fallback lazily (never this wrapper, never recursive).
-int _gtc2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_gtc2NativeFailed) return fallback();
+/// Rust plan code validated to 0..max before any side effect; decline
+/// (-1), out-of-range, or native failure throws [_GtcPlanError].
+int _gtcPlan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    if (code < 0 || code > max) {
-      _gtc2NativeFailed = true;
-      return fallback();
-    }
-    return code;
+    code = v is int ? v : (v as dynamic).toInt() as int;
+  } on _GtcPlanError {
+    rethrow;
   } catch (e) {
-    _gtc2NoteFailure(e);
-    return fallback();
+    throw _GtcPlanError('gtc plan failed: $e');
   }
+  if (code < 0 || code > max) {
+    throw _GtcPlanError('gtc plan out of range: $code (max $max)');
+  }
+  return code;
 }
 
-bool _gatewayTurnCanReconcile(bool sameClient, bool connected) =>
-    _gatewayTurnBool(
-      () => rust_turn.gatewayTurnCanReconcileSameClient(
-        sameClient: sameClient,
-        connected: connected,
-      ),
-      sameClient && connected,
-    );
+bool _gatewayTurnCanReconcile(bool sameClient, bool connected) => _gtcBool(
+  () => rust_turn.gatewayTurnCanReconcileSameClient(
+    sameClient: sameClient,
+    connected: connected,
+  ),
+);
 
-bool _gatewayTurnActionIsReconcile(GatewayTurnRecoveryState state) =>
-    _gatewayTurnBool(
-      () => rust_turn.gatewayTurnActionIsReconcile(
-        requiredActionCode: state.requiredAction.index,
-      ),
-      state.requiredAction == GatewayTurnRecoveryAction.reconcile,
-    );
+bool _gatewayTurnActionIsReconcile(GatewayTurnRecoveryState state) => _gtcBool(
+  () => rust_turn.gatewayTurnActionIsReconcile(
+    requiredActionCode: state.requiredAction.index,
+  ),
+);
 
 bool _gatewayTurnAdmissionRevoked(bool Function()? maySubmit) {
   final result = maySubmit?.call();
-  return _gatewayTurnBool(
+  return _gtcBool(
     () => rust_turn.gatewayTurnAdmissionRevoked(
       maySubmitCode: result == null ? -1 : (result ? 1 : 0),
     ),
-    result == false,
   );
 }
 
@@ -281,14 +280,14 @@ class GatewayTurnCoordinatorRegistry {
     String localSessionId,
     GatewayTurnSettledCallback listener,
   ) {
-    final gate = _gatewayTurnCodeLazy(() {
+    final gate = _gtcCode(() {
       final c = rust_turn.gtRegistryListenerGate(
         identityOk: _boundedIdentity(localSessionId),
         closed: _closed,
       );
       if (c < 0 || c > 2) throw StateError('decline');
       return c;
-    }, () => !_boundedIdentity(localSessionId) ? 0 : (_closed ? 1 : 2));
+    }, 2);
     if (gate == 0) {
       throw ArgumentError.value(
         localSessionId,
@@ -312,20 +311,13 @@ class GatewayTurnCoordinatorRegistry {
   /// Removes a route's listener only when [registration] still owns it.
   void removeTurnSettledListener(String localSessionId, Object registration) {
     final current = _turnSettledListeners[localSessionId];
-    if (_gtc2Plan(
+    if (_gtcPlan(
           () => rust_turn.gtc2ListenerPlan(
             registered: current != null,
             sameToken:
                 current != null && identical(current.token, registration),
             closed: _closed,
           ),
-          () => current != null && identical(current.token, registration)
-              ? 1
-              : _closed
-              ? 3
-              : current != null
-              ? 2
-              : 0,
           3,
         ) !=
         1) {
@@ -337,11 +329,10 @@ class GatewayTurnCoordinatorRegistry {
   /// True when any retained coordinator has an unresolved turn. The
   /// background keep-alive policy uses this to bound the foreground
   /// service to user-visible work instead of merely-live sockets.
-  bool get hasActiveTurn => _gatewayTurnBool(
+  bool get hasActiveTurn => _gtcBool(
     () => rust_turn.gatewayTurnAnyActive(
       activeFlags: _coordinators.values.map((c) => c.hasActiveTurn).toList(),
     ),
-    _coordinators.values.any((c) => c.hasActiveTurn),
   );
 
   /// Registers an app-level observer notified whenever any coordinator's
@@ -378,14 +369,14 @@ class GatewayTurnCoordinatorRegistry {
     String localSessionId,
     GatewayTurnSessionBoundCallback listener,
   ) {
-    final gate = _gatewayTurnCodeLazy(() {
+    final gate = _gtcCode(() {
       final c = rust_turn.gtRegistryListenerGate(
         identityOk: _boundedIdentity(localSessionId),
         closed: _closed,
       );
       if (c < 0 || c > 2) throw StateError('decline');
       return c;
-    }, () => !_boundedIdentity(localSessionId) ? 0 : (_closed ? 1 : 2));
+    }, 2);
     if (gate == 0) {
       throw ArgumentError.value(
         localSessionId,
@@ -411,13 +402,12 @@ class GatewayTurnCoordinatorRegistry {
   /// Removes a route's listener only when [registration] still owns it.
   void removeSessionBoundListener(String localSessionId, Object registration) {
     final current = _sessionBoundListeners[localSessionId];
-    if (!_gatewayTurnBool(
+    if (!_gtcBool(
       () => rust_turn.gatewayTurnListenerRemovable(
         currentPresent: current != null,
         tokenIdentical:
             current != null && identical(current.token, registration),
       ),
-      current != null && identical(current.token, registration),
     )) {
       return;
     }
@@ -425,20 +415,13 @@ class GatewayTurnCoordinatorRegistry {
   }
 
   Future<GatewayTurnCoordinator> open(String localSessionId) {
-    if (_gtc2Plan(
+    if (_gtcPlan(
           () => rust_turn.gtc2OpenPlan(
             identityBounded: _boundedIdentity(localSessionId),
             registered: _coordinators.containsKey(localSessionId),
             identicalExisting: _coordinators[localSessionId] != null,
             closed: _closed,
           ),
-          () => !_boundedIdentity(localSessionId)
-              ? 0
-              : _closed
-              ? 3
-              : _coordinators[localSessionId] != null
-              ? 1
-              : 2,
           3,
         ) ==
         0) {
@@ -501,13 +484,12 @@ class GatewayTurnCoordinatorRegistry {
       // A fail-closed state that could not be sealed durably is an absorbing
       // same-process stop. Keep this exact coordinator registered until an
       // explicit registry close resets its lifecycle.
-      final openErrorPlan = _gtc2Plan(
+      final openErrorPlan = _gtcPlan(
         () => rust_turn.gtc2OpenErrorPlan(
           poisonedUnpersisted: coordinator._isPoisoned,
           closeOk: true,
           registeredSame: identical(_coordinators[localSessionId], coordinator),
         ),
-        () => coordinator._isPoisoned ? 2 : 1,
         2,
       );
       if (openErrorPlan == 2) {
@@ -539,17 +521,12 @@ class GatewayTurnCoordinatorRegistry {
     final coordinator = await open(localSessionId);
     // maySubmit is consulted exactly once here, after open, as HEAD does.
     final revokedAfterOpen = _gatewayTurnAdmissionRevoked(maySubmit);
-    final admissionPlan = _gtc2Plan(
+    final admissionPlan = _gtcPlan(
       () => rust_turn.gtc2SubmitAdmissionPlan(
         revokedBefore: false,
         revokedAfterOpen: revokedAfterOpen,
         closed: _closed,
       ),
-      () => revokedAfterOpen
-          ? 1
-          : _closed
-          ? 2
-          : 0,
       2,
     );
     if (admissionPlan == 1) {
@@ -613,13 +590,10 @@ class GatewayTurnCoordinatorRegistry {
   }
 
   Future<void> close(String localSessionId) {
-    _sessionGenerations[localSessionId] = _gatewayTurnCode(
-      () =>
-          rust_turn.gatewayTurnNextGeneration(
-            current: _sessionGenerations[localSessionId] ?? 0,
-          ) ??
-          ((_sessionGenerations[localSessionId] ?? 0) + 1),
-      (_sessionGenerations[localSessionId] ?? 0) + 1,
+    _sessionGenerations[localSessionId] = _gtcCount(
+      () => rust_turn.gatewayTurnNextGeneration(
+        current: _sessionGenerations[localSessionId] ?? 0,
+      ),
     );
     _turnSettledListeners.remove(localSessionId);
     _sessionBoundListeners.remove(localSessionId);
@@ -629,7 +603,7 @@ class GatewayTurnCoordinatorRegistry {
       try {
         await coordinator.close();
       } finally {
-        if (_gtc2Plan(
+        if (_gtcPlan(
                   () => rust_turn.gtc2RegistryClosePlan(
                     found: true,
                     identicalRegistered: identical(
@@ -638,11 +612,6 @@ class GatewayTurnCoordinatorRegistry {
                     ),
                     closeThrew: false,
                   ),
-                  () =>
-                      1 |
-                      (identical(_coordinators[localSessionId], coordinator)
-                          ? 2
-                          : 0),
                   7,
                 ) &
                 2 !=
@@ -654,13 +623,12 @@ class GatewayTurnCoordinatorRegistry {
   }
 
   Future<void> closeAll() {
-    final entryPlan = _gtc2Plan(
+    final entryPlan = _gtcPlan(
       () => rust_turn.gtc2CloseAllPlan(
         closedAlready: _closed,
         coordinatorCount: _coordinators.length,
         firstErrorPresent: false,
       ),
-      () => _closed ? 0 : 1,
       2,
     );
     if (entryPlan == 0) return _tail;
@@ -684,13 +652,12 @@ class GatewayTurnCoordinatorRegistry {
         }
       }
       _coordinators.clear();
-      final closePlan = _gtc2Plan(
+      final closePlan = _gtcPlan(
         () => rust_turn.gtc2CloseAllPlan(
           closedAlready: false,
           coordinatorCount: errorCount,
           firstErrorPresent: firstError != null,
         ),
-        () => firstError != null ? 2 : 1,
         2,
       );
       if (closePlan == 2) {
@@ -701,17 +668,12 @@ class GatewayTurnCoordinatorRegistry {
 
   Future<WsClient> _leaseFreshSocket() async {
     final client = await freshSocketFactory();
-    if (_gtc2Plan(
+    if (_gtcPlan(
           () => rust_turn.gtc2LeaseSocketPlan(
             reusedTransport: _leasedSockets[client] == true,
             closed: _closed,
             connected: client.isConnected,
           ),
-          () => _leasedSockets[client] == true
-              ? 1
-              : _closed
-              ? 2
-              : 0,
           2,
         ) ==
         1) {
@@ -726,7 +688,7 @@ class GatewayTurnCoordinatorRegistry {
     int requestedGeneration,
     int requestedRegistryGeneration,
   ) {
-    if (_gtc2Plan(
+    if (_gtcPlan(
           () => rust_turn.gtc2RequireOpenPlan(
             closed: _closed,
             generationSame:
@@ -735,13 +697,6 @@ class GatewayTurnCoordinatorRegistry {
                     requestedGeneration,
             poisoned: false,
           ),
-          () =>
-              _closed ||
-                  _generation != requestedRegistryGeneration ||
-                  (_sessionGenerations[localSessionId] ?? 0) !=
-                      requestedGeneration
-              ? 1
-              : 0,
           2,
         ) !=
         0) {
@@ -818,12 +773,11 @@ class GatewayTurnCoordinator {
   /// and with the transport gone there is nothing to protect — reconcile
   /// runs on resume (never an auto-resend), so an FGS on a dead connection
   /// would pin the process for a socket that cannot deliver anything.
-  bool get hasActiveTurn => _gatewayTurnBool(
+  bool get hasActiveTurn => _gtcBool(
     () => rust_turn.gatewayTurnCoordinatorActive(
       stateCount: _states.length,
       clientConnected: _client?.isConnected == true,
     ),
-    _states.isNotEmpty && _client?.isConnected == true,
   );
 
   void _notifyTurnActivity() => onTurnActivityChanged?.call(hasActiveTurn);
@@ -857,14 +811,12 @@ class GatewayTurnCoordinator {
   GatewayTurnRecoveryState? stateFor(String clientTurnId) {
     final local = _states[clientTurnId] ?? _settledTombstones[clientTurnId];
     final processFailure = _processPoisonedFailure;
-    final source = _gatewayTurnCode(
+    final source = _gtcCode(
       () => rust_turn.gatewayTurnStateForSource(
         localPresent: local != null,
         poisonedIdEqual: processFailure?.clientTurnId == clientTurnId,
       ),
-      local != null
-          ? 0
-          : (processFailure?.clientTurnId == clientTurnId ? 1 : 2),
+      2,
     );
     return switch (source) {
       0 => local,
@@ -884,29 +836,19 @@ class GatewayTurnCoordinator {
       observers: _observers.length,
       activeTurnMappings: _clientTurnByTurnId.length,
       durableTimestampFloors: _durableTimestampFloors.length,
-      retainedEventCount: _gatewayTurnCode(
-        () =>
-            rust_turn.gatewayTurnRetainedEventCount(
-              eventCounts: Int64List.fromList(
-                retained.map((state) => state.eventsBySeq.length).toList(),
-              ),
-            ) ??
-            retained.fold<int>(
-              0,
-              (total, state) => total + state.eventsBySeq.length,
-            ),
-        retained.fold<int>(
-          0,
-          (total, state) => total + state.eventsBySeq.length,
+      retainedEventCount: _gtcCount(
+        () => rust_turn.gatewayTurnRetainedEventCount(
+          eventCounts: Int64List.fromList(
+            retained.map((state) => state.eventsBySeq.length).toList(),
+          ),
         ),
       ),
-      retainedSnapshots: _gatewayTurnCode(
+      retainedSnapshots: _gtcCount(
         () => rust_turn.gatewayTurnRetainedSnapshotCount(
           presentFlags: retained
               .map((state) => state.snapshot != null)
               .toList(),
         ),
-        retained.where((state) => state.snapshot != null).length,
       ),
       poisoned: _isPoisoned,
     );
@@ -916,18 +858,13 @@ class GatewayTurnCoordinator {
 
   Future<void> ensureOpen() => _serialized(() async {
     _requireOperational();
-    if (_gtc2Plan(
+    if (_gtcPlan(
               () => rust_turn.gtc2EnsureOpenPlan(
                 hasClient: _client != null,
                 identicalClient: _client != null,
                 connected: _client?.isConnected == true,
                 closed: _closed,
               ),
-              () => _closed
-                  ? 3
-                  : _client?.isConnected == true
-                  ? 0
-                  : 1,
               3,
             ) ==
             0 &&
@@ -947,15 +884,13 @@ class GatewayTurnCoordinator {
     if (_gatewayTurnAdmissionRevoked(maySubmit)) {
       throw const GatewayTurnAdmissionRevoked();
     }
-    final transportGate = _gatewayTurnCode(
+    final transportGate = _gtcCode(
       () => rust_turn.gatewayTurnTransportGate(
         clientConnected: _client?.isConnected == true,
         runtimePresent: _runtimeBinding != null,
         attachmentsPresent: attachments.isNotEmpty,
       ),
-      _client?.isConnected == true && _runtimeBinding != null
-          ? 0
-          : (attachments.isNotEmpty ? 2 : 1),
+      2,
     );
     if (transportGate == 2) {
       throw const GatewayTurnCoordinatorException(
@@ -973,27 +908,23 @@ class GatewayTurnCoordinator {
     final durable = _durableBinding!;
     // The desktop surface hint delivers files; no Android note is appended.
     final promptText = text;
-    if (!_gatewayTurnBool(
+    if (!_gtcBool(
       () => rust_turn.gatewayTurnPromptWithinLimit(
         promptBytes: utf8.encode(promptText).length,
         maxPromptBytes: runtime.capability.maxPromptBytes!,
       ),
-      utf8.encode(promptText).length <= runtime.capability.maxPromptBytes!,
     )) {
       throw ArgumentError.value(text, 'text', 'Prompt exceeds gateway limit.');
     }
     final wireAttachments = _validatedAttachments(attachments, runtime);
 
     final clientTurnId = uuidFactory();
-    if (!_gatewayTurnBool(
+    if (!_gtcBool(
       () => rust_turn.gatewayTurnNewClientTurnIdOk(
         canonicalOk: _canonicalV4Uuid(clientTurnId),
         inActive: _states.containsKey(clientTurnId),
         inTombstones: _settledTombstones.containsKey(clientTurnId),
       ),
-      _canonicalV4Uuid(clientTurnId) &&
-          !_states.containsKey(clientTurnId) &&
-          !_settledTombstones.containsKey(clientTurnId),
     )) {
       throw StateError('The coordinator UUID source returned an invalid ID.');
     }
@@ -1009,22 +940,42 @@ class GatewayTurnCoordinator {
     try {
       await _persistDurableState(durable, state);
     } catch (_) {
-      if (_gtc2Plan(
-            () => rust_turn.gtc2DiscardPlan(
-              submitted: false,
-              persisted: false,
-              poisoned: _isPoisoned,
-            ),
-            () => _isPoisoned ? 2 : 1,
-            2,
-          ) !=
-          0) {
+      try {
+        if (_gtcPlan(
+              () => rust_turn.gtc2DiscardPlan(
+                submitted: false,
+                persisted: false,
+                poisoned: _isPoisoned,
+              ),
+              2,
+            ) !=
+            0) {
+          _discardUnsubmittedState(state);
+        }
+      } on _GtcPlanError {
+        // Never dispatched: discarding the local reservation is safe.
         _discardUnsubmittedState(state);
       }
       rethrow;
     }
     _requireNotPoisoned();
-    if (_gatewayTurnAdmissionRevoked(maySubmit)) {
+    bool admissionRevoked;
+    try {
+      admissionRevoked = _gatewayTurnAdmissionRevoked(maySubmit);
+    } on _GtcPlanError {
+      // Admission check failed after WAL, before dispatch: remove the
+      // write-ahead and local reservation, then fail loud. Never submit.
+      await journal.remove(
+        _entryFromState(
+          durable,
+          state,
+          updatedAtEpochMs: _nowEpochMs(),
+        ).entryIdentity,
+      );
+      _discardUnsubmittedState(state);
+      rethrow;
+    }
+    if (admissionRevoked) {
       // This exact write-ahead was never dispatched. Remove it before releasing
       // the local reservation; a failed durable removal stays fail-closed.
       await journal.remove(
@@ -1048,27 +999,28 @@ class GatewayTurnCoordinator {
       });
       result = _resultOrThrow('prompt.submit', response);
     } on JsonRpcError catch (error, stack) {
-      final submitAction = _gatewayTurnCode(
-        () => rust_turn.gatewayTurnSubmitErrorAction(
-          isJsonRpc: true,
-          ambiguous: _ambiguousJsonRpcFailure(error),
-          isCoordinatorException: false,
-          isIo: false,
-          isTimeout: false,
-          canReconcile: _gatewayTurnCanReconcile(
-            identical(_client, client),
-            client.isConnected,
+      int submitAction;
+      try {
+        submitAction = _gtcCode(
+          () => rust_turn.gatewayTurnSubmitErrorAction(
+            isJsonRpc: true,
+            ambiguous: _ambiguousJsonRpcFailure(error),
+            isCoordinatorException: false,
+            isIo: false,
+            isTimeout: false,
+            canReconcile: _gatewayTurnCanReconcile(
+              identical(_client, client),
+              client.isConnected,
+            ),
           ),
-        ),
-        !_ambiguousJsonRpcFailure(error)
-            ? 0
-            : _gatewayTurnCanReconcile(
-                identical(_client, client),
-                client.isConnected,
-              )
-            ? 1
-            : 2,
-      );
+          3,
+        );
+      } on _GtcPlanError {
+        // Post-dispatch plan failure: ack is uncertain, never
+        // discard/remove/reject; announce durable state first.
+        _announceUncertainSubmission(state);
+        rethrow;
+      }
       if (submitAction == 0) {
         await _detachRejectedSubmissionAttachments(
           client: client,
@@ -1111,49 +1063,61 @@ class GatewayTurnCoordinator {
     } on GatewayTurnCoordinatorException {
       // A malformed/missing acknowledgement is ambiguous. Resolve only from
       // server authority; this path never writes prompt.submit again.
-      final submitAction = _gatewayTurnCode(
-        () => rust_turn.gatewayTurnSubmitErrorAction(
-          isJsonRpc: false,
-          ambiguous: false,
-          isCoordinatorException: true,
-          isIo: false,
-          isTimeout: false,
-          canReconcile: _gatewayTurnCanReconcile(
-            identical(_client, client),
-            client.isConnected,
+      int submitAction;
+      try {
+        submitAction = _gtcCode(
+          () => rust_turn.gatewayTurnSubmitErrorAction(
+            isJsonRpc: false,
+            ambiguous: false,
+            isCoordinatorException: true,
+            isIo: false,
+            isTimeout: false,
+            canReconcile: _gatewayTurnCanReconcile(
+              identical(_client, client),
+              client.isConnected,
+            ),
           ),
-        ),
-        _gatewayTurnCanReconcile(identical(_client, client), client.isConnected)
-            ? 1
-            : 2,
-      );
+          3,
+        );
+      } on _GtcPlanError {
+        // Post-dispatch plan failure: ack is uncertain, never
+        // discard/remove/reject; announce durable state first.
+        _announceUncertainSubmission(state);
+        rethrow;
+      }
       _announceUncertainSubmission(state);
       if (submitAction == 1) {
         return _reconcileSubmittedState(state, attachments);
       }
       rethrow;
+    } on _GtcPlanError {
+      // Plan failure inside dispatch (e.g. _resultOrThrow): ack uncertain,
+      // never failReconcile/discard; announce durable state first.
+      _announceUncertainSubmission(state);
+      rethrow;
     } catch (error, stack) {
-      final submitAction = _gatewayTurnCode(
-        () => rust_turn.gatewayTurnSubmitErrorAction(
-          isJsonRpc: false,
-          ambiguous: false,
-          isCoordinatorException: false,
-          isIo: error is IOException,
-          isTimeout: error is TimeoutException,
-          canReconcile: _gatewayTurnCanReconcile(
-            identical(_client, client),
-            client.isConnected,
+      int submitAction;
+      try {
+        submitAction = _gtcCode(
+          () => rust_turn.gatewayTurnSubmitErrorAction(
+            isJsonRpc: false,
+            ambiguous: false,
+            isCoordinatorException: false,
+            isIo: error is IOException,
+            isTimeout: error is TimeoutException,
+            canReconcile: _gatewayTurnCanReconcile(
+              identical(_client, client),
+              client.isConnected,
+            ),
           ),
-        ),
-        error is IOException || error is TimeoutException
-            ? _gatewayTurnCanReconcile(
-                    identical(_client, client),
-                    client.isConnected,
-                  )
-                  ? 1
-                  : 2
-            : 3,
-      );
+          3,
+        );
+      } on _GtcPlanError {
+        // Post-dispatch plan failure: ack is uncertain, never
+        // discard/remove/reject; announce durable state first.
+        _announceUncertainSubmission(state);
+        rethrow;
+      }
       if (submitAction == 1 || submitAction == 2) {
         _announceUncertainSubmission(state);
         if (submitAction == 1) {
@@ -1167,24 +1131,25 @@ class GatewayTurnCoordinator {
       Error.throwWithStackTrace(error, stack);
     }
     final ack = GatewayTurnAck.fromWire(result);
-    final ackAction = _gatewayTurnCode(
-      () => rust_turn.gatewayTurnAckAction(
-        ackPresent: ack != null,
-        ackIdEqual: ack?.clientTurnId == clientTurnId,
-        canReconcile: _gatewayTurnCanReconcile(
-          identical(_client, client),
-          client.isConnected,
+    int ackAction;
+    try {
+      ackAction = _gtcCode(
+        () => rust_turn.gatewayTurnAckAction(
+          ackPresent: ack != null,
+          ackIdEqual: ack?.clientTurnId == clientTurnId,
+          canReconcile: _gatewayTurnCanReconcile(
+            identical(_client, client),
+            client.isConnected,
+          ),
         ),
-      ),
-      ack == null
-          ? (_gatewayTurnCanReconcile(
-                  identical(_client, client),
-                  client.isConnected,
-                )
-                ? 1
-                : 2)
-          : (ack.clientTurnId != clientTurnId ? 3 : 0),
-    );
+        3,
+      );
+    } on _GtcPlanError {
+      // Post-dispatch plan failure: ack is uncertain, never
+      // discard/remove/reject; announce durable state first.
+      _announceUncertainSubmission(state);
+      rethrow;
+    }
     if (ackAction == 1 || ackAction == 2) {
       _announceUncertainSubmission(state);
       if (ackAction == 1) {
@@ -1223,15 +1188,20 @@ class GatewayTurnCoordinator {
   /// as unsent.
   void _announceUncertainSubmission(GatewayTurnRecoveryState submitted) {
     final current = _states[submitted.clientTurnId];
-    if (!_gatewayTurnBool(
-      () => rust_turn.gatewayTurnShouldAnnounceUncertain(
-        currentPresent: current != null,
-        ackUncertain: current?.ackUncertain == true,
-      ),
-      current != null && current.ackUncertain,
-    )) {
-      return;
+    bool shouldAnnounce;
+    try {
+      shouldAnnounce = _gtcBool(
+        () => rust_turn.gatewayTurnShouldAnnounceUncertain(
+          currentPresent: current != null,
+          ackUncertain: current?.ackUncertain == true,
+        ),
+      );
+    } on _GtcPlanError {
+      // Fence: announcing ack-uncertain must not depend on the plan that
+      // just failed; plain Dart check, durable state stays authoritative.
+      shouldAnnounce = current != null && current.ackUncertain;
     }
+    if (!shouldAnnounce) return;
     try {
       _observers[submitted.clientTurnId]?.call(current!);
     } catch (_) {
@@ -1248,7 +1218,7 @@ class GatewayTurnCoordinator {
     required GatewayTurnAttachmentKind kind,
   }) => _serialized(() async {
     _requireOperational();
-    if (!_gatewayTurnBool(
+    if (!_gtcBool(
       () => rust_turn.gatewayTurnStageInputOk(
         clientIdOk: _boundedIdentity(clientAttachmentId),
         nameOk: _boundedIdentity(name),
@@ -1257,12 +1227,6 @@ class GatewayTurnCoordinator {
         dataUrlPrefixOk: dataUrl.startsWith('data:'),
         dataUrlBase64MarkerOk: dataUrl.contains(';base64,'),
       ),
-      _boundedIdentity(clientAttachmentId) &&
-          _boundedIdentity(name) &&
-          byteLength > 0 &&
-          _validMediaType(mediaType) &&
-          dataUrl.startsWith('data:') &&
-          dataUrl.contains(';base64,'),
     )) {
       throw ArgumentError('Invalid recovery attachment.');
     }
@@ -1284,7 +1248,7 @@ class GatewayTurnCoordinator {
       0,
       (total, receipt) => total + receipt.byteLength,
     );
-    if (!_gatewayTurnBool(
+    if (!_gtcBool(
       () =>
           rust_turn.gatewayTurnStageWithinLimits(
             byteLength: byteLength,
@@ -1298,19 +1262,16 @@ class GatewayTurnCoordinator {
               _stagedAttachments.length < capability.maxAttachments! &&
               stagedBytes + byteLength <=
                   capability.maxAttachmentRegistryBytes!),
-      byteLength <= itemLimit &&
-          _stagedAttachments.length < capability.maxAttachments! &&
-          stagedBytes + byteLength <= capability.maxAttachmentRegistryBytes!,
     )) {
       throw ArgumentError('Attachment exceeds negotiated recovery limits.');
     }
 
     final method =
-        _gatewayTurnCode(
+        _gtcCode(
               () => rust_turn.gatewayTurnAttachmentMethodCode(
                 kindCode: kind.index,
               ),
-              kind.index,
+              1,
             ) ==
             GatewayTurnAttachmentKind.image.index
         ? 'image.attach_bytes'
@@ -1336,13 +1297,12 @@ class GatewayTurnCoordinator {
         expectedByteLength: byteLength,
         kind: kind,
       );
-      if (_gtc2Plan(
+      if (_gtcPlan(
             () => rust_turn.gtc2AttachmentPlan(
               duplicate: _stagedAttachments.containsKey(receipt.attachmentId),
               consumed: false,
               stagedCount: _stagedAttachments.length,
             ),
-            () => _stagedAttachments.containsKey(receipt.attachmentId) ? 1 : 0,
             3,
           ) ==
           1) {
@@ -1388,13 +1348,11 @@ class GatewayTurnCoordinator {
         'attachment_id': receipt.attachmentId,
       });
       final result = _resultOrThrow('attachment.detach', response);
-      if (!_gatewayTurnBool(
+      if (!_gtcBool(
         () => rust_turn.gatewayTurnDetachResultOk(
           detachedTrue: result['detached'] == true,
           attachmentIdEqual: result['attachment_id'] == receipt.attachmentId,
         ),
-        result['detached'] == true &&
-            result['attachment_id'] == receipt.attachmentId,
       )) {
         throw const GatewayTurnCoordinatorException(
           GatewayTurnCoordinatorFailure.invalidResponse,
@@ -1408,17 +1366,12 @@ class GatewayTurnCoordinator {
     GatewayTurnStateCallback? onState,
   }) => _serialized(() async {
     _requireOperational();
-    if (_gtc2Plan(
+    if (_gtcPlan(
               () => rust_turn.gtc2RecoverPlan(
                 hasPending: _states.isNotEmpty,
                 closed: _closed,
                 clientConnected: _client?.isConnected == true,
               ),
-              () => _closed
-                  ? 2
-                  : _states.isNotEmpty || _client?.isConnected == true
-                  ? 0
-                  : 1,
               2,
             ) !=
             0 ||
@@ -1435,19 +1388,12 @@ class GatewayTurnCoordinator {
         final client = _client;
         final runtime = _runtimeBinding;
         final state = _states[clientTurnId];
-        if (_gtc2Plan(
+        if (_gtcPlan(
                   () => rust_turn.gtc2InterruptPlan(
                     found: state != null,
                     settled: state?.isTerminal == true,
                     closed: _closed,
                   ),
-                  () => state == null
-                      ? 2
-                      : state.isTerminal
-                      ? 1
-                      : _closed
-                      ? 2
-                      : 0,
                   2,
                 ) !=
                 0 ||
@@ -1460,11 +1406,11 @@ class GatewayTurnCoordinator {
             GatewayTurnCoordinatorFailure.transportUnavailable,
           );
         }
-        final interruptIdKind = _gatewayTurnCode(
+        final interruptIdKind = _gtcCode(
           () => rust_turn.gatewayTurnInterruptIdKind(
             turnIdPresent: state.turnId != null,
           ),
-          state.turnId != null ? 0 : 1,
+          1,
         );
         final params = <String, dynamic>{
           'session_id': runtime.runtimeSessionId,
@@ -1543,16 +1489,13 @@ class GatewayTurnCoordinator {
     _requireOperational();
     final generatedMobileSessionId = previous == null;
     final mobileSessionId = previous?.mobileSessionId ?? uuidFactory();
-    if (!_gatewayTurnBool(
+    if (!_gtcBool(
       () => rust_turn.gatewayTurnMobileUuidOk(
         generated: generatedMobileSessionId,
         selectedCheckOk: generatedMobileSessionId
             ? _canonicalV4Uuid(mobileSessionId)
             : _canonicalPersistedUuid(mobileSessionId),
       ),
-      generatedMobileSessionId
-          ? _canonicalV4Uuid(mobileSessionId)
-          : _canonicalPersistedUuid(mobileSessionId),
     )) {
       throw StateError('The coordinator mobile UUID is invalid.');
     }
@@ -1597,7 +1540,7 @@ class GatewayTurnCoordinator {
         // durable turns: a stock gateway WITH pending turns is not a
         // calm "server just doesn't offer recovery" state. The invariant
         // is clean absence only.
-        final cleanAbsence = _gatewayTurnBool(
+        final cleanAbsence = _gtcBool(
           () => rust_turn.gatewayTurnCleanAbsence(
             failureCode: failure.index,
             lacksCleanly: _readyLacksRecoveryContractCleanly(
@@ -1605,8 +1548,6 @@ class GatewayTurnCoordinator {
               readyFrame,
             ),
           ),
-          failure == GatewayTurnCoordinatorFailure.unsupportedCapability &&
-              _readyLacksRecoveryContractCleanly(ready.failure, readyFrame),
         );
         throw GatewayTurnCoordinatorException(
           failure,
@@ -1625,24 +1566,20 @@ class GatewayTurnCoordinator {
         expectedStoredSessionId: previous?.storedSessionId,
         minimumBindingVersion: previous == null
             ? null
-            : _gatewayTurnCode(
-                () =>
-                    rust_turn.gatewayTurnMinimumBindingVersion(
-                      previousPresent: true,
-                      previousVersion: previous.bindingVersion,
-                    ) ??
-                    previous.bindingVersion + 1,
-                previous.bindingVersion + 1,
+            : _gtcCount(
+                () => rust_turn.gatewayTurnMinimumBindingVersion(
+                  previousPresent: true,
+                  previousVersion: previous.bindingVersion,
+                ),
               ),
       );
-      if (!_gatewayTurnBool(
+      if (!_gtcBool(
         () => rust_turn.gatewayTurnBindingOk(
           bindingPresent: binding != null,
           capabilitySupported: binding == null
               ? false
               : _coordinatorCapabilitySupported(binding.capability),
         ),
-        binding != null && _coordinatorCapabilitySupported(binding.capability),
       )) {
         throw const GatewayTurnCoordinatorException(
           GatewayTurnCoordinatorFailure.invalidBinding,
@@ -1698,23 +1635,14 @@ class GatewayTurnCoordinator {
       return GatewayTurnCoordinatorFailure.unsupportedCapability;
     }
     final entries = await journal.loadForBinding(previous);
-    final failureCode = _gatewayTurnCode(
+    final failureCode = _gtcCode(
       () => rust_turn.gatewayTurnUnsupportedReadyFailureCode(
         previousPresent: true,
         nonTerminalCount: entries.where((entry) => !entry.isTerminal).length,
         ackUncertainCount: entries.where((entry) => entry.ackUncertain).length,
         failureCount: entries.where((entry) => entry.failure != null).length,
       ),
-      entries.any(
-            (entry) =>
-                !entry.isTerminal ||
-                entry.ackUncertain ||
-                entry.failure != null,
-          )
-          ? GatewayTurnCoordinatorFailure
-                .unsupportedCapabilityWithPendingTurns
-                .index
-          : GatewayTurnCoordinatorFailure.unsupportedCapability.index,
+      3,
     );
     return GatewayTurnCoordinatorFailure.values[failureCode];
   }
@@ -1727,13 +1655,12 @@ class GatewayTurnCoordinator {
     final recovered = <GatewayTurnRecoveryState>[];
     for (final entry in entries) {
       _durableTimestampFloors[entry.clientTurnId] = entry.updatedAtEpochMs;
-      if (_gatewayTurnBool(
+      if (_gtcBool(
         () => rust_turn.gatewayTurnRecoveryObserverRegistered(
           onStatePresent: onState != null,
           failurePresent: entry.failure != null,
           isTerminal: entry.isTerminal,
         ),
-        onState != null && entry.failure == null && !entry.isTerminal,
       )) {
         _observers[entry.clientTurnId] = onState!;
       }
@@ -1811,20 +1738,14 @@ class GatewayTurnCoordinator {
         final response = await client.send('turn.reconcile', params);
         result = _resultOrThrow('turn.reconcile', response);
       } on JsonRpcError catch (error) {
-        final errorAction = _gatewayTurnCode(
+        final errorAction = _gtcCode(
           () => rust_turn.gatewayTurnReconcileErrorAction(
             isConnectionClosed: error.reason == 'connection_closed',
             isTimeoutMessage: error.message == 'Timeout',
             isTurnUnknown: error.reason == 'turn_unknown',
             isReplayPruned: error.reason == 'turn_replay_pruned',
           ),
-          error.reason == 'connection_closed' || error.message == 'Timeout'
-              ? 0
-              : error.reason == 'turn_unknown'
-              ? 1
-              : error.reason == 'turn_replay_pruned'
-              ? 2
-              : 3,
+          3,
         );
         if (errorAction == 0) {
           rethrow;
@@ -1855,12 +1776,11 @@ class GatewayTurnCoordinator {
         );
       }
       final pageBytes = utf8.encode(jsonEncode(result)).length;
-      if (!_gatewayTurnBool(
+      if (!_gtcBool(
         () => rust_turn.gatewayTurnReconcilePageBytesOk(
           pageBytes: pageBytes,
           maxPageBytes: runtime.capability.reconcileMaxPageBytes!,
         ),
-        pageBytes <= runtime.capability.reconcileMaxPageBytes!,
       )) {
         state = state.failReconcile(
           GatewayTurnRecoveryFailure.protocolViolation,
@@ -1877,7 +1797,7 @@ class GatewayTurnCoordinator {
         expectedTurnId: pinnedTurnId,
         expectedClientTurnId: state.clientTurnId,
       );
-      if (!_gatewayTurnBool(
+      if (!_gtcBool(
         () =>
             rust_turn.gatewayTurnReconcilePageOk(
               pagePresent: page != null,
@@ -1890,9 +1810,6 @@ class GatewayTurnCoordinator {
             (page != null &&
                 page.events.length <= runtime.capability.reconcileMaxEvents! &&
                 !(page.hasMore && page.nextAfterSeq <= cursor)),
-        page != null &&
-            page.events.length <= runtime.capability.reconcileMaxEvents! &&
-            !(page.hasMore && page.nextAfterSeq <= cursor),
       )) {
         state = state.failReconcile(
           GatewayTurnRecoveryFailure.protocolViolation,
@@ -1909,13 +1826,12 @@ class GatewayTurnCoordinator {
         await _persistWireStateOrClose(state, client);
         _requireHealthy(state);
       }
-      if (_gatewayTurnBool(
+      if (_gtcBool(
         () => rust_turn.gatewayTurnReconcileShouldPersist(
           durableCursorPresent: durableCursor != null,
           lastSeq: state.lastSeq,
           durableLastSeq: durableCursor?.lastSeq ?? 0,
         ),
-        durableCursor == null || state.lastSeq >= durableCursor.lastSeq,
       )) {
         await _persistWireStateOrClose(state, client);
         durableCursor = null;
@@ -1946,7 +1862,7 @@ class GatewayTurnCoordinator {
         : _clientTurnByTurnId[parsed.turnId] ??
               _clientTurnIdForTurnId(parsed.turnId);
     var state = clientTurnId == null ? null : _states[clientTurnId];
-    final liveAction = _gatewayTurnCode(
+    final liveAction = _gtcCode(
       () => rust_turn.gatewayTurnLiveEventAction(
         sameClient: true,
         runtimePresent: true,
@@ -1956,9 +1872,7 @@ class GatewayTurnCoordinator {
         clientTurnFound: clientTurnId != null,
         statePresent: state != null,
       ),
-      parsed == null
-          ? (GatewayTurnEvent.allowedTypes.contains(event.type) ? 1 : 0)
-          : (clientTurnId == null || state == null ? 1 : 2),
+      2,
     );
     if (liveAction == 0) {
       return;
@@ -1978,16 +1892,13 @@ class GatewayTurnCoordinator {
     try {
       final previousSeq = state!.lastSeq;
       state = _applyBoundedEvent(state, parsed!, runtime.capability);
-      if (_gatewayTurnBool(
+      if (_gtcBool(
         () => rust_turn.gatewayTurnShouldObserveLiveMessage(
           lastSeq: state!.lastSeq,
           previousSeq: previousSeq,
           isFailClosed: state.isFailClosed,
           isMessageType: parsed.type.startsWith('message.'),
         ),
-        state.lastSeq > previousSeq &&
-            !state.isFailClosed &&
-            parsed.type.startsWith('message.'),
       )) {
         state = state.observeLiveMessage(parsed.messageId, receivedAt);
       }
@@ -2020,22 +1931,21 @@ class GatewayTurnCoordinator {
   }
 
   Future<void> _markTransportLost(WsClient source) async {
-    if (_gtc2Plan(
-              () => rust_turn.gtc2TransportLostPlan(
-                sourceIdentical: identical(_client, source),
-                hasPending: _states.isNotEmpty,
-                closed: _closed,
-              ),
-              () =>
-                  (identical(_client, source) ? 1 : 0) |
-                  (identical(_client, source) && _states.isNotEmpty ? 2 : 0) |
-                  (identical(_client, source) ? 4 : 0),
-              7,
-            ) &
-            1 ==
-        0) {
-      return;
+    int transportLostPlan;
+    try {
+      transportLostPlan = _gtcPlan(
+        () => rust_turn.gtc2TransportLostPlan(
+          sourceIdentical: identical(_client, source),
+          hasPending: _states.isNotEmpty,
+          closed: _closed,
+        ),
+        7,
+      );
+    } on _GtcPlanError {
+      // Plain Dart fence: identical source still loses transport.
+      transportLostPlan = identical(_client, source) ? 7 : 0;
     }
+    if (transportLostPlan & 1 == 0) return;
     _client = null;
     _runtimeBinding = null;
     _invalidateStagedAttachments();
@@ -2071,21 +1981,26 @@ class GatewayTurnCoordinator {
     for (final entry in _states.entries.toList(growable: false)) {
       final previous = entry.value;
       final state = previous.markDisconnected();
-      final disconnectAction = _gatewayTurnCode(
-        () => rust_turn.gatewayTurnDisconnectAction(
-          isTerminal: previous.isTerminal,
-          isFailClosed: previous.isFailClosed,
-          ackUncertainChanged: state.ackUncertain != previous.ackUncertain,
-          reconcilePendingChanged:
-              state.reconcilePending != previous.reconcilePending,
-        ),
-        previous.isTerminal || previous.isFailClosed
+      int disconnectAction;
+      try {
+        disconnectAction = _gtcCode(
+          () => rust_turn.gatewayTurnDisconnectAction(
+            isTerminal: previous.isTerminal,
+            isFailClosed: previous.isFailClosed,
+            ackUncertainChanged: state.ackUncertain != previous.ackUncertain,
+            reconcilePendingChanged:
+                state.reconcilePending != previous.reconcilePending,
+          ),
+          2,
+        );
+      } on _GtcPlanError {
+        disconnectAction = previous.isTerminal || previous.isFailClosed
             ? 0
             : state.ackUncertain == previous.ackUncertain &&
                   state.reconcilePending == previous.reconcilePending
             ? 1
-            : 2,
-      );
+            : 2;
+      }
       if (disconnectAction == 0) {
         _settleState(previous);
         continue;
@@ -2112,14 +2027,19 @@ class GatewayTurnCoordinator {
     String? correlatedClientTurnId,
   }) async {
     final ownsSource = identical(_client, source);
-    final quarantineStates = _gatewayTurnBool(
-      () => rust_turn.gatewayTurnQuarantineStates(
-        ownsSource: ownsSource,
-        sourceOwnedAtDispatch: sourceOwnedAtDispatch,
-        clientPresent: _client != null,
-      ),
-      ownsSource || sourceOwnedAtDispatch && _client == null,
-    );
+    bool quarantineStates;
+    try {
+      quarantineStates = _gtcBool(
+        () => rust_turn.gatewayTurnQuarantineStates(
+          ownsSource: ownsSource,
+          sourceOwnedAtDispatch: sourceOwnedAtDispatch,
+          clientPresent: _client != null,
+        ),
+      );
+    } on _GtcPlanError {
+      quarantineStates =
+          ownsSource || (sourceOwnedAtDispatch && _client == null);
+    }
     if (ownsSource) {
       _client = null;
       _runtimeBinding = null;
@@ -2188,13 +2108,18 @@ class GatewayTurnCoordinator {
         await action();
       } catch (_) {
         try {
-          if (_gatewayTurnCode(
-                () => rust_turn.gatewayTurnSocketErrorAction(
-                  sameClient: identical(_client, source),
-                ),
-                identical(_client, source) ? 0 : 1,
-              ) ==
-              0) {
+          int socketAction;
+          try {
+            socketAction = _gtcCode(
+              () => rust_turn.gatewayTurnSocketErrorAction(
+                sameClient: identical(_client, source),
+              ),
+              1,
+            );
+          } on _GtcPlanError {
+            socketAction = identical(_client, source) ? 0 : 1;
+          }
+          if (socketAction == 0) {
             await _markTransportLost(source);
           } else {
             source.onConnectionChanged = null;
@@ -2355,17 +2280,12 @@ class GatewayTurnCoordinator {
   }
 
   void _remember(GatewayTurnRecoveryState state) {
-    final rememberPlan = _gtc2Plan(
+    final rememberPlan = _gtcPlan(
       () => rust_turn.gtc2RememberPlan(
         known: _states.containsKey(state.clientTurnId),
         retentionFull: _settledTombstones.length > maxSettledTombstones,
         settled: state.isTerminal,
       ),
-      () => _settledTombstones.length > maxSettledTombstones
-          ? state.isTerminal
-                ? 1
-                : 2
-          : 0,
       2,
     );
     // Retention cap: settled tombstones are evicted first. HEAD evicts in
@@ -2388,14 +2308,21 @@ class GatewayTurnCoordinator {
     // original looked the observer up after the persist await, so an
     // observer registered while persisting still gets notified (and one
     // removed while persisting does not).
-    final gate = _gatewayTurnCodeLazy(() {
-      final c = rust_turn.gtPersistNotifyPlan(
-        durablePresent: durable != null,
-        observerPresent: false,
-      );
-      if (c < 0 || c > 2) throw StateError('decline');
-      return c;
-    }, () => durable == null ? 0 : 2);
+    int gate;
+    try {
+      gate = _gtcCode(() {
+        final c = rust_turn.gtPersistNotifyPlan(
+          durablePresent: durable != null,
+          observerPresent: false,
+        );
+        if (c < 0 || c > 2) throw StateError('decline');
+        return c;
+      }, 2);
+    } on _GtcPlanError {
+      // Gate failed before persist: poison unpersisted failure first.
+      _poisonIfUnpersistedFailure(state);
+      rethrow;
+    }
     if (gate == 0) {
       _poisonIfUnpersistedFailure(state);
       throw const GatewayTurnCoordinatorException(
@@ -2405,16 +2332,25 @@ class GatewayTurnCoordinator {
     await _persistDurableState(durable!, state);
     // Phase 2: re-evaluate observer presence after the await, in both the
     // Rust call and the lazy Dart fallback (never eagerly before persist).
-    final plan = _gtc2Plan(
-      () => rust_turn.gtc2SettlePlan(
-        done: true,
-        hasListener: _observers[state.clientTurnId] != null,
-        alreadySettled: false,
-        persisted: true,
-      ),
-      () => 1 | (_observers[state.clientTurnId] != null ? 2 : 0),
-      7,
-    );
+    int plan;
+    try {
+      plan = _gtcPlan(
+        () => rust_turn.gtc2SettlePlan(
+          done: true,
+          hasListener: _observers[state.clientTurnId] != null,
+          alreadySettled: false,
+          persisted: true,
+        ),
+        7,
+      );
+    } on _GtcPlanError {
+      // Already persisted: notify observer, settle-if-done, fail loud.
+      try {
+        _observers[state.clientTurnId]?.call(state);
+      } catch (_) {}
+      _settleIfDone(state);
+      rethrow;
+    }
     if (plan & 2 != 0) {
       try {
         _observers[state.clientTurnId]?.call(state);
@@ -2506,10 +2442,10 @@ class GatewayTurnCoordinator {
   }
 
   void _settleState(GatewayTurnRecoveryState state) {
-    _states.remove(state.clientTurnId);
     final turnId = state.turnId;
-    final cleanupMask = _gatewayTurnCodeLazy(
-      () {
+    int cleanupMask;
+    try {
+      cleanupMask = _gtcCode(() {
         final c = rust_turn.gtSettleCleanupMask(
           turnPresent: turnId != null,
           mappingMatchesGuarded:
@@ -2518,11 +2454,16 @@ class GatewayTurnCoordinator {
         );
         if (c < 0 || c > 1) throw StateError('decline');
         return c;
-      },
-      () => turnId != null && _clientTurnByTurnId[turnId] == state.clientTurnId
+      }, 1);
+    } on _GtcPlanError {
+      // Cleanup must still run; plain Dart mask.
+      cleanupMask =
+          turnId != null && _clientTurnByTurnId[turnId] == state.clientTurnId
           ? 1
-          : 0,
-    );
+          : 0;
+    }
+    // Cleanup mask computed before any mutation (fence).
+    _states.remove(state.clientTurnId);
     if (cleanupMask & 1 != 0) {
       _clientTurnByTurnId.remove(turnId);
     }
@@ -2559,12 +2500,10 @@ class GatewayTurnCoordinator {
   }
 
   void _discardUnsubmittedState(GatewayTurnRecoveryState state) {
-    _states.remove(state.clientTurnId);
-    _observers.remove(state.clientTurnId);
-    _durableTimestampFloors.remove(state.clientTurnId);
     final turnId = state.turnId;
-    final cleanupMask = _gatewayTurnCodeLazy(
-      () {
+    int cleanupMask;
+    try {
+      cleanupMask = _gtcCode(() {
         final c = rust_turn.gtSettleCleanupMask(
           turnPresent: turnId != null,
           mappingMatchesGuarded:
@@ -2573,11 +2512,18 @@ class GatewayTurnCoordinator {
         );
         if (c < 0 || c > 1) throw StateError('decline');
         return c;
-      },
-      () => turnId != null && _clientTurnByTurnId[turnId] == state.clientTurnId
+      }, 1);
+    } on _GtcPlanError {
+      // Cleanup must still run; plain Dart mask.
+      cleanupMask =
+          turnId != null && _clientTurnByTurnId[turnId] == state.clientTurnId
           ? 1
-          : 0,
-    );
+          : 0;
+    }
+    // Cleanup mask computed before any mutation (fence).
+    _states.remove(state.clientTurnId);
+    _observers.remove(state.clientTurnId);
+    _durableTimestampFloors.remove(state.clientTurnId);
     if (cleanupMask & 1 != 0) {
       _clientTurnByTurnId.remove(turnId);
     }
@@ -2585,11 +2531,18 @@ class GatewayTurnCoordinator {
   }
 
   void _releaseAllMemory() {
-    final releaseMask = _gatewayTurnCodeLazy(() {
-      final c = rust_turn.gtReleaseAllMask(statesNonempty: _states.isNotEmpty);
-      if (c < 0 || c > 1) throw StateError('decline');
-      return c;
-    }, () => _states.isNotEmpty ? 1 : 0);
+    int releaseMask;
+    try {
+      releaseMask = _gtcCode(() {
+        final c = rust_turn.gtReleaseAllMask(
+          statesNonempty: _states.isNotEmpty,
+        );
+        if (c < 0 || c > 1) throw StateError('decline');
+        return c;
+      }, 1);
+    } on _GtcPlanError {
+      releaseMask = _states.isNotEmpty ? 1 : 0;
+    }
     _states.clear();
     _clientTurnByTurnId.clear();
     _observers.clear();
@@ -2609,15 +2562,20 @@ class GatewayTurnCoordinator {
   bool get _isPoisoned => _processPoisonedFailure != null;
 
   void _poisonIfUnpersistedFailure(GatewayTurnRecoveryState state) {
-    if (!_gatewayTurnBool(
-      () => rust_turn.gatewayTurnShouldRecordPoison(
-        isFailClosed: state.isFailClosed,
-        alreadyPoisoned: _isPoisoned,
-      ),
-      state.isFailClosed && !_isPoisoned,
-    )) {
-      return;
+    bool shouldRecord;
+    try {
+      shouldRecord = _gtcBool(
+        () => rust_turn.gatewayTurnShouldRecordPoison(
+          isFailClosed: state.isFailClosed,
+          alreadyPoisoned: _isPoisoned,
+        ),
+      );
+    } on _GtcPlanError {
+      // Poison recording runs inside failure paths; plain Dart check so
+      // a plan failure never masks the original error.
+      shouldRecord = state.isFailClosed && !_isPoisoned;
     }
+    if (!shouldRecord) return;
     journal.recordProcessPoison(
       connectionId: connectionId,
       endpointDigest: endpointDigest,
@@ -2666,10 +2624,7 @@ class GatewayTurnCoordinator {
 
   int _nowEpochMs() {
     final value = clock().toUtc().millisecondsSinceEpoch;
-    if (!_gatewayTurnBool(
-      () => rust_turn.gatewayTurnEpochMsOk(value: value),
-      value > 0,
-    )) {
+    if (!_gtcBool(() => rust_turn.gatewayTurnEpochMsOk(value: value))) {
       throw StateError('Coordinator clock is invalid.');
     }
     return value;
@@ -2873,7 +2828,7 @@ class GatewayTurnCoordinator {
 
   void _consumeAttachments(Iterable<GatewayTurnAttachmentReceipt> attachments) {
     for (final receipt in attachments) {
-      if (_gtc2Plan(
+      if (_gtcPlan(
             () => rust_turn.gtc2AttachmentPlan(
               duplicate: _stagedAttachments.containsKey(receipt.attachmentId),
               consumed: identical(
@@ -2882,13 +2837,6 @@ class GatewayTurnCoordinator {
               ),
               stagedCount: _stagedAttachments.length,
             ),
-            () => identical(_stagedAttachments[receipt.attachmentId], receipt)
-                ? _stagedAttachments.containsKey(receipt.attachmentId)
-                      ? 3
-                      : 2
-                : _stagedAttachments.containsKey(receipt.attachmentId)
-                ? 1
-                : 0,
             3,
           ) >=
           2) {
@@ -2941,15 +2889,13 @@ class GatewayTurnCoordinator {
     Map<String, dynamic> response,
   ) {
     final error = response['error'];
-    final resultAction = _gatewayTurnCode(
+    final resultAction = _gtcCode(
       () => rust_turn.gatewayTurnResultAction(
         errorPresent: error != null,
         errorIsMap: error is Map,
         resultIsMap: response['result'] is Map,
       ),
-      error != null
-          ? (error is Map ? 1 : 2)
-          : (response['result'] is Map ? 0 : 2),
+      2,
     );
     if (resultAction != 0) {
       if (resultAction == 1) {
@@ -2971,9 +2917,8 @@ class GatewayTurnCoordinator {
   }
 
   void _requireHealthy(GatewayTurnRecoveryState state) {
-    if (!_gatewayTurnBool(
+    if (!_gtcBool(
       () => rust_turn.gatewayTurnHealthyOk(isFailClosed: state.isFailClosed),
-      !state.isFailClosed,
     )) {
       throw const GatewayTurnCoordinatorException(
         GatewayTurnCoordinatorFailure.invalidResponse,
@@ -2990,12 +2935,12 @@ class GatewayTurnCoordinator {
   }
 
   void _requireOperational() {
-    final action = _gatewayTurnCode(
+    final action = _gtcCode(
       () => rust_turn.gatewayTurnOperationalAction(
         closed: _closed,
         poisoned: _isPoisoned,
       ),
-      _closed ? 1 : (_isPoisoned ? 2 : 0),
+      2,
     );
     if (action == 1) {
       throw const GatewayTurnCoordinatorException(
@@ -3153,14 +3098,12 @@ bool _ambiguousJsonRpcFailureDart(JsonRpcError error) {
 /// Whether the gateway returned an authoritative rejection rather than an
 /// ambiguous transport outcome. This never grants automatic resubmission; it
 /// only lets the composer restore the user's local draft for an explicit edit.
-bool gatewayTurnSubmissionWasDefinitelyRejected(Object error) =>
-    _gatewayTurnBool(
-      () => rust_turn.gatewayTurnDefinitelyRejected(
-        isJsonRpc: error is JsonRpcError,
-        ambiguous: error is JsonRpcError && _ambiguousJsonRpcFailure(error),
-      ),
-      error is JsonRpcError && !_ambiguousJsonRpcFailure(error),
-    );
+bool gatewayTurnSubmissionWasDefinitelyRejected(Object error) => _gtcBool(
+  () => rust_turn.gatewayTurnDefinitelyRejected(
+    isJsonRpc: error is JsonRpcError,
+    ambiguous: error is JsonRpcError && _ambiguousJsonRpcFailure(error),
+  ),
+);
 
 bool _coordinatorCapabilitySupported(GatewayTurnRecoveryCapability capability) {
   try {
@@ -3338,12 +3281,11 @@ bool _readyLacksRecoveryContractCleanlyDart(
       !capabilities.containsKey('turn_recovery');
 }
 
-int _causalTimestamp(int? durablePrior, int current) => _gatewayTurnCode(
+int _causalTimestamp(int? durablePrior, int current) => _gtcCount(
   () => rust_turn.gatewayTurnCausalTimestamp(
     durablePrior: durablePrior,
     current: current,
   ),
-  durablePrior != null && durablePrior > current ? durablePrior : current,
 );
 
 bool _boundedIdentity(String value) {
