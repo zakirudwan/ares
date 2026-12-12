@@ -45,54 +45,61 @@ void _noteRustSessionFailure() {
   }
 }
 
-bool _ng2NativeFailed = false;
-void _ng2NoteFailure(Object error) {
-  if (_ng2NativeFailed) return;
-  _ng2NativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _ng2NativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _ng2NativeFailed = false;
-      });
+/// Rust-only plan failure: native throw, decline (-1), or out-of-range
+/// code. Fail-loud; callers fence cleanup/suppress-recovery and rethrow,
+/// never swallow into a retry/resend. Decisions live in Rust
+/// (`rust/src/api/normal_gateway.rs`); no Dart fallback. The 10
+/// `rust_session.*` sites are a separate cluster and keep their latch.
+class _NgPlanError extends StateError {
+  _NgPlanError(super.message);
 }
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _ng2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_ng2NativeFailed) return fallback();
+bool _ngBool(bool Function() call) {
+  try {
+    return call();
+  } on _NgPlanError {
+    rethrow;
+  } catch (e) {
+    throw _NgPlanError('ng bool plan failed: $e');
+  }
+}
+
+int _ngCode(int Function() call, int max) => _ngCodeMin(call, 0, max);
+
+int _ngSignedCode(int Function() call, int min, int max) =>
+    _ngCodeMin(call, min, max);
+
+int _ngCodeMin(int Function() call, int min, int max) {
+  final int value;
+  try {
+    value = call();
+  } on _NgPlanError {
+    rethrow;
+  } catch (e) {
+    throw _NgPlanError('ng code plan failed: $e');
+  }
+  if (value < min || value > max) {
+    throw _NgPlanError('ng code out of range: $value ($min..$max)');
+  }
+  return value;
+}
+
+/// Rust plan code validated to 0..max before any side effect; decline
+/// (-1), out-of-range, or native failure throws [_NgPlanError].
+int _ngPlan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    code = v is int ? v : (v as dynamic).toInt() as int;
+  } on _NgPlanError {
+    rethrow;
   } catch (e) {
-    _ng2NoteFailure(e);
-    return fallback();
+    throw _NgPlanError('ng plan failed: $e');
   }
-}
-
-/// Normal gateway decisions live in Rust (`rust/src/api/normal_gateway.rs`);
-/// any native failure falls back to the Dart original. The fallback is
-/// lazy so it never runs when Rust answers, and it is the original
-/// expression, never this wrapper.
-bool _ngBool(bool Function() call, bool Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    _noteRustSessionFailure();
-    return fallback();
+  if (code < 0 || code > max) {
+    throw _NgPlanError('ng plan out of range: $code (max $max)');
   }
-}
-
-int _ngCode(int Function() call, int Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    _noteRustSessionFailure();
-    return fallback();
-  }
+  return code;
 }
 
 typedef NormalGatewayPromptSubmit =
@@ -223,19 +230,10 @@ class NormalGatewayChatSnapshot {
     this.receivedOutcomes = const [],
     this.failureFrame,
   });
-  bool get hasActiveTurn => _ngBool(
-    () => rust_ng.ngActiveTurn(phase: phase.index),
-    () => const {
-      NormalGatewayTurnPhase.preparing,
-      NormalGatewayTurnPhase.submitting,
-      NormalGatewayTurnPhase.running,
-      NormalGatewayTurnPhase.reconciling,
-    }.contains(phase),
-  );
-  bool get reconciling => _ngBool(
-    () => rust_ng.ngReconciling(phase: phase.index),
-    () => phase == NormalGatewayTurnPhase.reconciling,
-  );
+  bool get hasActiveTurn =>
+      _ngBool(() => rust_ng.ngActiveTurn(phase: phase.index));
+  bool get reconciling =>
+      _ngBool(() => rust_ng.ngReconciling(phase: phase.index));
 }
 
 /// One stock client and independent history client per configuration scope.
@@ -673,10 +671,7 @@ class NormalGatewayApplicationSession {
   }
 
   void receiveEvent(String localSessionId, StreamEvent event) {
-    if (_ngBool(
-      () => rust_ng.ngReceiveAccepted(closed: _closed),
-      () => !_closed,
-    )) {
+    if (_ngBool(() => rust_ng.ngReceiveAccepted(closed: _closed))) {
       _aliases[localSessionId]?._event(event);
     }
   }
@@ -684,24 +679,27 @@ class NormalGatewayApplicationSession {
   void connectionChanged(DesktopConnectionState state) {
     if (_closed) return;
     final changed = _connectionState != state;
-    _connectionState = state;
     final connected = state == DesktopConnectionState.connected;
-    if (connected) _retryRetirements();
-    for (final chat in chats) {
-      final mask = _ngCode(
-        () => rust_ng.ngConnectionMask(
-          state: state.index,
-          changed: changed,
-          wireEmitted: chat.wireEmitted,
-          active: chat.snapshot.hasActiveTurn,
+    // Precompute every mask before any per-chat mutation: a plan throw
+    // must not leave half the chats notified and the rest stale.
+    final masks = [
+      for (final chat in chats)
+        _ngCode(
+          () => rust_ng.ngConnectionMask(
+            state: state.index,
+            changed: changed,
+            wireEmitted: chat.wireEmitted,
+            active: chat.snapshot.hasActiveTurn,
+          ),
+          15,
         ),
-        () =>
-            (connected ? 1 : 2) |
-            (!connected && chat.wireEmitted && chat.snapshot.hasActiveTurn
-                ? 4
-                : 0) |
-            (connected && changed ? 8 : 0),
-      );
+    ];
+    _connectionState = state;
+    if (connected) _retryRetirements();
+    final chatList = chats.toList();
+    for (var i = 0; i < chatList.length; i++) {
+      final chat = chatList[i];
+      final mask = masks[i];
       if (mask & 2 != 0) {
         chat._pendingInput.clear(); // exact socket identity is no longer valid
         chat._parkAttention(); // ...but nothing was answered
@@ -720,7 +718,6 @@ class NormalGatewayApplicationSession {
 
   void setLifecycle({required bool background, bool? backgroundWorkEnabled}) {
     final wasBackground = _background;
-    final returning = wasBackground && !background;
     _background = background;
     if (backgroundWorkEnabled != null) {
       _backgroundWorkEnabled = backgroundWorkEnabled;
@@ -731,7 +728,6 @@ class NormalGatewayApplicationSession {
         background: background,
         sleeping: SystemSleepGate.instance.value,
       ),
-      () => returning && !SystemSleepGate.instance.value,
     )) {
       // A legacy gateway never says a request was answered on another
       // device; ask which are still open (no answer is sent).
@@ -744,12 +740,13 @@ class NormalGatewayApplicationSession {
   /// socket), or it is back: recovery resumes from history and the stored
   /// session ids, never by sending a prompt again.
   void _onSystemSleep() {
-    final sleepCode = _ngCode(
+    final sleepCode = _ngSignedCode(
       () => rust_ng.ngSleepCode(
         closed: _closed,
         sleeping: SystemSleepGate.instance.value,
       ),
-      () => _closed ? -1 : (SystemSleepGate.instance.value ? 0 : 1),
+      -1,
+      1,
     );
     if (sleepCode < 0) return;
     if (sleepCode == 0) {
@@ -789,10 +786,6 @@ class NormalGatewayApplicationSession {
       background: _background,
       backgroundWork: _backgroundWorkEnabled,
     ),
-    () =>
-        !_closed &&
-        !SystemSleepGate.instance.value &&
-        (!_background || _backgroundWorkEnabled),
   );
 
   void _retirePreWireMarker(NormalGatewayPendingMarker marker) {
@@ -807,7 +800,6 @@ class NormalGatewayApplicationSession {
         retiring: _retiring,
         markers: _retiringMarkers.length,
       ),
-      () => _canRecover && !_retiring && _retiringMarkers.isNotEmpty,
     )) {
       return;
     }
@@ -833,22 +825,40 @@ class NormalGatewayApplicationSession {
       }
     } finally {
       _retiring = false;
-      final drainMask = _ngCode(
-        () => rust_ng.ngDrainMask(
-          canRecover: _canRecover,
-          markers: _retiringMarkers.length,
-        ),
-        () =>
+      // Plain fence: a plan throw here must not strand retirement
+      // markers without a retry timer (unawaited caller).
+      var drainMask = 0;
+      try {
+        drainMask = _ngCode(
+          () => rust_ng.ngDrainMask(
+            canRecover: _canRecover,
+            markers: _retiringMarkers.length,
+          ),
+          3,
+        );
+      } on _NgPlanError {
+        // Plain _canRecover persis Rust, no plan re-evaluation.
+        final plainCanRecover =
+            !_closed &&
+            !SystemSleepGate.instance.value &&
+            (!_background || _backgroundWorkEnabled);
+        drainMask =
             (_retiringMarkers.isEmpty ? 1 : 0) |
-            (_canRecover && _retiringMarkers.isNotEmpty ? 2 : 0),
-      );
+            (plainCanRecover && _retiringMarkers.isNotEmpty ? 2 : 0);
+      }
       if (drainMask & 1 != 0) _retirementRetry = 0;
       if (drainMask & 2 != 0) {
         final retryBefore = _retirementRetry++;
-        final delay = _ngCode(
-          () => rust_ng.ngDrainDelayMs(retryBefore: retryBefore),
-          () => (500 * (1 << retryBefore.clamp(0, 6))).clamp(500, 30000),
-        );
+        var delay = (500 * (1 << retryBefore.clamp(0, 6))).clamp(500, 30000);
+        try {
+          delay = _ngCodeMin(
+            () => rust_ng.ngDrainDelayMs(retryBefore: retryBefore),
+            500,
+            30000,
+          );
+        } on _NgPlanError {
+          // Plain delay above stands.
+        }
         _retirementTimer = Timer(
           Duration(milliseconds: delay),
           _retryRetirements,
@@ -879,8 +889,6 @@ class NormalGatewayApplicationSession {
               now: now,
               notBefore: notBefore ?? 0,
             ),
-            () =>
-                pending.flights == 0 && (notBefore == null || now >= notBefore),
           );
         })
         .toList(growable: false);
@@ -1183,7 +1191,7 @@ class NormalGatewayChatOwner {
   );
 
   bool get _hasReceivedPresentation =>
-      _ng2Plan(
+      _ngPlan(
         () => rust_ng.ng2HasReceivedPresentation(
           runsNonempty: _timeline.runs.isNotEmpty,
           toolsNonempty: _tools.isNotEmpty,
@@ -1194,17 +1202,6 @@ class NormalGatewayChatOwner {
                 (row['content']?.toString().isNotEmpty ?? false),
           ),
         ),
-        () =>
-            _timeline.runs.isNotEmpty ||
-                _tools.isNotEmpty ||
-                _hasTurnSubagentPresentation ||
-                [..._priorDisplay, ..._display].any(
-                  (row) =>
-                      row['role'] == 'assistant' &&
-                      (row['content']?.toString().isNotEmpty ?? false),
-                )
-            ? 1
-            : 0,
         1,
       ) ==
       1;
@@ -1238,13 +1235,7 @@ class NormalGatewayChatOwner {
         alreadyKnown: _kanbanSessionIds.contains(id),
         countBefore: _kanbanSessionIds.length,
       ),
-      () =>
-          stored is! String ||
-              id.isEmpty ||
-              id == storedSessionId ||
-              _kanbanSessionIds.contains(id)
-          ? 0
-          : (_kanbanSessionIds.length + 1 > 16 ? 2 : 1),
+      2,
     );
     if (observeCode == 0) return false;
     _kanbanSessionIds.add(id);
@@ -1297,13 +1288,7 @@ class NormalGatewayChatOwner {
                           wireEmitted: wireEmitted,
                           draftAllowed: _draftRestoreAllowed,
                         ),
-                        () =>
-                            (_terminalReceipt?.completed == false ? 1 : 0) |
-                            (phase == NormalGatewayTurnPhase.failed &&
-                                    !wireEmitted &&
-                                    _draftRestoreAllowed
-                                ? 2
-                                : 0),
+                        3,
                       ) &
                       1 !=
                   0
@@ -1320,13 +1305,7 @@ class NormalGatewayChatOwner {
                           wireEmitted: wireEmitted,
                           draftAllowed: _draftRestoreAllowed,
                         ),
-                        () =>
-                            (_terminalReceipt?.completed == false ? 1 : 0) |
-                            (phase == NormalGatewayTurnPhase.failed &&
-                                    !wireEmitted &&
-                                    _draftRestoreAllowed
-                                ? 2
-                                : 0),
+                        3,
                       ) &
                       2 !=
                   0
@@ -1415,7 +1394,7 @@ class NormalGatewayChatOwner {
     NormalGatewayHistoryRead? read,
     List<Map<String, dynamic>>? confirmedRows,
   }) {
-    final entryGate = _ng2Plan(
+    final entryGate = _ngPlan(
       () => rust_ng.ng2HistoryRead(
         phase: 1,
         closed: _redirect == null && _session._closed,
@@ -1427,11 +1406,6 @@ class NormalGatewayChatOwner {
         superseded: false,
         active: _redirect == null && snapshot.hasActiveTurn,
       ),
-      () => _redirect != null
-          ? 0
-          : _session._closed || snapshot.hasActiveTurn
-          ? 1
-          : 2,
       2,
     );
     if (entryGate == 0) {
@@ -1703,14 +1677,7 @@ class NormalGatewayChatOwner {
                   .where((scope) => !covered.contains(scope))
                   .length,
             ),
-            () {
-              final uncovered = fact.scopes
-                  .where((scope) => !covered.contains(scope))
-                  .length;
-              return uncovered <= 0
-                  ? 0
-                  : (uncovered >= fact.scopes.length ? 1 : 2);
-            },
+            2,
           ) !=
           0)
         if (!fact.scopes.any(covered.contains))
@@ -1782,28 +1749,20 @@ class NormalGatewayChatOwner {
         0,
         (sum, t) => sum + t.retainedToolIdentityCount,
       );
-      final boundMask = _ngCode(
-        () {
-          final code = rust_ng.ngBoundSettledMask(
-            rows: rows,
-            tools: tools,
-            runs: runs,
-            textUnits: textUnits,
-            evicted: evicted,
-            maxRuns: ChatTimeline.maxRuns,
-            maxText: ChatTimeline.maxTextCodeUnits,
-            maxEvicted: ChatTimeline.maxEvictedTools,
-          );
-          if (code < 0) throw StateError('decline');
-          return code;
-        },
-        () =>
-            (rows > 256 ? 1 : 0) |
-            (tools > 512 ? 2 : 0) |
-            (runs > ChatTimeline.maxRuns ? 4 : 0) |
-            (textUnits > ChatTimeline.maxTextCodeUnits ? 8 : 0) |
-            (evicted > ChatTimeline.maxEvictedTools ? 16 : 0),
-      );
+      final boundMask = _ngCode(() {
+        final code = rust_ng.ngBoundSettledMask(
+          rows: rows,
+          tools: tools,
+          runs: runs,
+          textUnits: textUnits,
+          evicted: evicted,
+          maxRuns: ChatTimeline.maxRuns,
+          maxText: ChatTimeline.maxTextCodeUnits,
+          maxEvicted: ChatTimeline.maxEvictedTools,
+        );
+        if (code < 0) throw StateError('decline');
+        return code;
+      }, 31);
       if (boundMask == 0) break;
       _settledPresentation.removeAt(0);
     }
@@ -1864,12 +1823,6 @@ class NormalGatewayChatOwner {
           _historyObservation,
         ),
       ),
-      () =>
-          !wireEmitted &&
-          _marker == null &&
-          other.storedSessionId == stored &&
-          other._historyKnown &&
-          other._historyObservation > _historyObservation,
     )) {
       return;
     }
@@ -1918,43 +1871,24 @@ class NormalGatewayChatOwner {
         anchor ?? (update.childSessionId == null ? null : received);
     final incomingIsNewer =
         previous == null || received >= previous.observation;
-    final mergeMask = _ngCode(
-      () {
-        final code = rust_ng.ngChildMergeMask(
-          hasPrevious: previous != null,
-          incomingNewer: incomingIsNewer,
-          prevAnchorPresent: previous?.anchor != null,
-          incomingAnchorPresent: incomingAnchor != null,
-          incomingAnchorLess:
-              incomingAnchor != null &&
-              previous?.anchor != null &&
-              incomingAnchor < previous!.anchor!,
-          anchorsEqual:
-              previous?.anchor != null &&
-              incomingAnchor != null &&
-              previous!.anchor == incomingAnchor,
-        );
-        if (code < 0) throw StateError('decline');
-        return code;
-      },
-      () {
-        final anchorIncoming =
-            previous?.anchor == null ||
-            (incomingAnchor != null &&
-                previous?.anchor != null &&
-                incomingAnchor < previous!.anchor!);
-        return (previous != null && incomingIsNewer ? 1 : 0) |
-            (previous != null && !incomingIsNewer ? 2 : 0) |
-            (incomingIsNewer ? 4 : 0) |
-            (anchorIncoming ? 8 : 0) |
-            (anchorIncoming ||
-                    (previous?.anchor != null &&
-                        incomingAnchor != null &&
-                        previous!.anchor == incomingAnchor)
-                ? 16
-                : 0);
-      },
-    );
+    final mergeMask = _ngCode(() {
+      final code = rust_ng.ngChildMergeMask(
+        hasPrevious: previous != null,
+        incomingNewer: incomingIsNewer,
+        prevAnchorPresent: previous?.anchor != null,
+        incomingAnchorPresent: incomingAnchor != null,
+        incomingAnchorLess:
+            incomingAnchor != null &&
+            previous?.anchor != null &&
+            incomingAnchor < previous!.anchor!,
+        anchorsEqual:
+            previous?.anchor != null &&
+            incomingAnchor != null &&
+            previous!.anchor == incomingAnchor,
+      );
+      if (code < 0) throw StateError('decline');
+      return code;
+    }, 31);
     final firstAnchor = mergeMask & 8 != 0 ? incomingAnchor : previous!.anchor;
     final firstChild = mergeMask & 16 != 0
         ? update.childSessionId
@@ -1986,7 +1920,7 @@ class NormalGatewayChatOwner {
   }
 
   void _notify({bool meaningfulActivity = false}) {
-    final entryGate = _ng2Plan(
+    final entryGate = _ngPlan(
       () => rust_ng.ng2NotifyGate(
         phase: 0,
         closed: _session._closed,
@@ -1995,7 +1929,6 @@ class NormalGatewayChatOwner {
         revisionMatches: false,
         listenerSame: false,
       ),
-      () => _session._closed || _redirect != null ? 0 : 1,
       2,
     );
     if (entryGate == 0) return;
@@ -2008,7 +1941,7 @@ class NormalGatewayChatOwner {
     for (final entry in _listeners.entries.toList(growable: false)) {
       final current = _current(generation);
       final revisionMatches = revision == _notificationRevision;
-      final stepGate = _ng2Plan(
+      final stepGate = _ngPlan(
         () => rust_ng.ng2NotifyGate(
           phase: 1,
           closed: false,
@@ -2020,22 +1953,16 @@ class NormalGatewayChatOwner {
               revisionMatches &&
               identical(_listeners[entry.key], entry.value),
         ),
-        () => !current || !revisionMatches
-            ? 0
-            : identical(_listeners[entry.key], entry.value)
-            ? 2
-            : 1,
         2,
       );
       if (stepGate == 0) return;
       if (stepGate == 2) entry.value(state);
     }
-    final finalGate = _ng2Plan(
+    final finalGate = _ngPlan(
       () => rust_ng.ng2NotifyFinal(
         current: _current(generation),
         revisionMatches: revision == _notificationRevision,
       ),
-      () => _current(generation) && revision == _notificationRevision ? 1 : 0,
       1,
     );
     if (finalGate == 1) {
@@ -2052,45 +1979,11 @@ class NormalGatewayChatOwner {
     if (_session._closed || id == null) return;
     // Reservation/preparation is not submitted work. In particular, opening a
     // chat or cancelling preparation must not resurrect its preceding turn.
-    final stateCode = _ng2Plan(
+    final stateCode = _ngPlan(
       () => rust_ng.ng2ActivityState(
         phase: phase.index,
         pendingInput: _pendingInput.isNotEmpty,
       ),
-      () {
-        final state = switch (phase) {
-          NormalGatewayTurnPhase.idle ||
-          NormalGatewayTurnPhase.preparing => null,
-          NormalGatewayTurnPhase.submitting =>
-            OperationalActivityState.submitted,
-          NormalGatewayTurnPhase.running => OperationalActivityState.running,
-          NormalGatewayTurnPhase.reconciling =>
-            OperationalActivityState.reconciling,
-          NormalGatewayTurnPhase.reconciledUnknown =>
-            OperationalActivityState.unknown,
-          NormalGatewayTurnPhase.completed =>
-            OperationalActivityState.completed,
-          NormalGatewayTurnPhase.failed => OperationalActivityState.failed,
-        };
-        if (state == null) return 0;
-        final active = const {
-          OperationalActivityState.submitted,
-          OperationalActivityState.running,
-          OperationalActivityState.reconciling,
-        }.contains(state);
-        final effective = active && _pendingInput.isNotEmpty
-            ? OperationalActivityState.needsInput
-            : state;
-        return switch (effective) {
-          OperationalActivityState.submitted => 1,
-          OperationalActivityState.running => 2,
-          OperationalActivityState.needsInput => 3,
-          OperationalActivityState.reconciling => 4,
-          OperationalActivityState.unknown => 5,
-          OperationalActivityState.completed => 6,
-          OperationalActivityState.failed => 7,
-        };
-      },
       7,
     );
     if (stateCode == 0) return;
@@ -2110,7 +2003,7 @@ class NormalGatewayChatOwner {
         restoredLocalId ??
         (previous?.turnId == id ? previous!.localSessionId : localSessionId);
     final unchanged =
-        _ng2Plan(
+        _ngPlan(
           () => rust_ng.ng2ActivityUnchanged(
             hasPrevious: previous != null,
             turnEqual: previous != null && previous.turnId == id,
@@ -2121,20 +2014,11 @@ class NormalGatewayChatOwner {
                 previous != null && previous.lineageRootId == _lineageRootId,
             stateEqual: previous != null && previous.state == effectiveState,
           ),
-          () =>
-              previous != null &&
-                  previous.turnId == id &&
-                  previous.localSessionId == local &&
-                  previous.storedSessionId == storedSessionId &&
-                  previous.lineageRootId == _lineageRootId &&
-                  previous.state == effectiveState
-              ? 1
-              : 0,
           1,
         ) ==
         1;
     final now = _session._activityNowEpochMs();
-    final heartbeatMask = _ng2Plan(
+    final heartbeatMask = _ngPlan(
       () => rust_ng.ng2ActivityHeartbeat(
         unchanged: unchanged,
         active: active,
@@ -2144,20 +2028,6 @@ class NormalGatewayChatOwner {
             .activityHeartbeatInterval
             .inMilliseconds,
       ),
-      () {
-        final heartbeat =
-            unchanged &&
-            active &&
-            meaningfulActivity &&
-            now - previous!.updatedAtEpochMs >=
-                NormalGatewayApplicationSession
-                    .activityHeartbeatInterval
-                    .inMilliseconds;
-        final early = unchanged && !heartbeat;
-        return (heartbeat ? 1 : 0) |
-            (early ? 2 : 0) |
-            (early && meaningfulActivity ? 4 : 0);
-      },
       7,
     );
     final heartbeat = heartbeatMask & 1 != 0;
@@ -2165,17 +2035,12 @@ class NormalGatewayChatOwner {
       if (heartbeatMask & 4 != 0) _session._retryActivity();
       return;
     }
-    final updatedPick = _ng2Plan(
+    final updatedPick = _ngPlan(
       () => rust_ng.ng2ActivityUpdatedPick(
         hasExplicit: updatedAtEpochMs != null,
         unchanged: unchanged,
         heartbeat: heartbeat,
       ),
-      () => updatedAtEpochMs != null
-          ? 0
-          : unchanged && !heartbeat
-          ? 1
-          : 2,
       2,
     );
     final record = OperationalActivityRecord(
@@ -2204,7 +2069,6 @@ class NormalGatewayChatOwner {
       redirected: _redirect != null,
       generationEqual: generation == _generation,
     ),
-    () => !_session._closed && _redirect == null && generation == _generation,
   );
 
   bool _submissionCurrent(int generation) {
@@ -2222,11 +2086,6 @@ class NormalGatewayChatOwner {
         active: snapshot.hasActiveTurn,
         steerFlight: _steerFlight != null,
       ),
-      () =>
-          _session._closed ||
-          !_session._initialized ||
-          snapshot.hasActiveTurn ||
-          _steerFlight != null,
     )) {
       return null;
     }
@@ -2258,9 +2117,6 @@ class NormalGatewayChatOwner {
         identical: identical(_reservation, reservation),
         phase: phase.index,
       ),
-      () =>
-          !identical(_reservation, reservation) ||
-          phase != NormalGatewayTurnPhase.preparing,
     )) {
       return;
     }
@@ -2282,13 +2138,6 @@ class NormalGatewayChatOwner {
                 : (_terminalReceipt!.generation == _generation ? 1 : 2),
             steerFlight: _steerFlight != null,
           ),
-          () =>
-              _session.hasCurrentAccount &&
-              phase == NormalGatewayTurnPhase.running &&
-              wireEmitted &&
-              !_settling &&
-              _terminalReceipt?.generation != _generation &&
-              _steerFlight == null,
         );
 
   /// Slash commands are a transport capability, not a turn capability: an
@@ -2311,7 +2160,7 @@ class NormalGatewayChatOwner {
   /// prompt reservation, completion receipt or permission to resend.
   Future<bool> steer(String text) async {
     final guidance = text.trim();
-    final entryGate = _ng2Plan(
+    final entryGate = _ngPlan(
       () => rust_ng.ng2SteerEntry(
         redirected: _redirect != null,
         canSteer: _redirect == null && canSteer,
@@ -2322,13 +2171,6 @@ class NormalGatewayChatOwner {
             guidance.isNotEmpty &&
             _session._steer == null,
       ),
-      () => _redirect != null
-          ? 0
-          : !canSteer || guidance.isEmpty
-          ? 1
-          : _session._steer == null
-          ? 2
-          : 3,
       3,
     );
     if (entryGate == 0) return _root.steer(text);
@@ -2341,7 +2183,7 @@ class NormalGatewayChatOwner {
     final flight = _steerFlight = Object();
     _notify();
     try {
-      final preGate = _ng2Plan(
+      final preGate = _ngPlan(
         () => rust_ng.ng2SteerConfirm(
           phase: 0,
           current: _current(generation),
@@ -2350,12 +2192,11 @@ class NormalGatewayChatOwner {
           settling: false,
           terminalGeneration: false,
         ),
-        () => !_current(generation) || !snapshot.hasActiveTurn ? 0 : 1,
         1,
       );
       if (preGate == 0) return false;
       final accepted = await send!(sessionId: localSessionId, text: guidance);
-      final acceptedGate = _ng2Plan(
+      final acceptedGate = _ngPlan(
         () => rust_ng.ng2SteerConfirm(
           phase: 1,
           current: false,
@@ -2364,11 +2205,10 @@ class NormalGatewayChatOwner {
           settling: false,
           terminalGeneration: false,
         ),
-        () => !accepted ? 0 : 1,
         1,
       );
       if (acceptedGate == 0) return false;
-      final confirmGate = _ng2Plan(
+      final confirmGate = _ngPlan(
         () => rust_ng.ng2SteerConfirm(
           phase: 2,
           current: _current(generation),
@@ -2377,13 +2217,6 @@ class NormalGatewayChatOwner {
           settling: _settling,
           terminalGeneration: _terminalReceipt?.generation == generation,
         ),
-        () =>
-            !_current(generation) ||
-                !snapshot.hasActiveTurn ||
-                _settling ||
-                _terminalReceipt?.generation == generation
-            ? 0
-            : 1,
         1,
       );
       if (confirmGate == 0) {
@@ -2403,12 +2236,11 @@ class NormalGatewayChatOwner {
       final assistant = _display.lastIndexWhere(
         (row) => row['role'] == 'assistant',
       );
-      final insertIndex = _ng2Plan(
+      final insertIndex = _ngPlan(
         () => rust_ng.ng2SteerInsert(
           assistantIndex: assistant,
           len: _display.length,
         ),
-        () => assistant < 0 ? _display.length : assistant,
         _display.length,
       );
       _display.insert(insertIndex, {
@@ -2431,7 +2263,7 @@ class NormalGatewayChatOwner {
   /// An interrupt ack is not a terminal receipt. Keep the marker active until
   /// the terminal event or an authoritative resume/history reconciliation.
   Future<bool> interrupt() async {
-    final gate = _ng2Plan(
+    final gate = _ngPlan(
       () => rust_ng.ng2InterruptGate(
         redirected: _redirect != null,
         active: _redirect == null && snapshot.hasActiveTurn,
@@ -2442,11 +2274,6 @@ class NormalGatewayChatOwner {
             wireEmitted &&
             _session.client != null,
       ),
-      () => _redirect != null
-          ? 0
-          : !snapshot.hasActiveTurn || !wireEmitted
-          ? 1
-          : 2,
       2,
     );
     if (gate == 0) return _root.interrupt();
@@ -2677,9 +2504,7 @@ class NormalGatewayChatOwner {
           active: snapshot.hasActiveTurn,
           settling: _settling,
         ),
-        () => _current(generation) && snapshot.hasActiveTurn && !_settling
-            ? 1
-            : 0,
+        1,
       );
       if (finishCode != 1) return;
       // A completed RPC future is NOT terminal evidence (including test seams).
@@ -2687,8 +2512,9 @@ class NormalGatewayChatOwner {
       _notify();
       requestRecovery();
     } catch (error) {
-      final catchCode = _ngCode(
-        () {
+      final int catchCode;
+      try {
+        catchCode = _ngCode(() {
           final code = rust_ng.ngSubmitCatchCode(
             handoffPresent: _handoffRejection != null,
             current: _current(generation),
@@ -2700,17 +2526,23 @@ class NormalGatewayChatOwner {
           );
           if (code < 0) throw StateError('decline');
           return code;
-        },
-        () => _handoffRejection != null
-            ? 0
-            : (!_current(generation) || !snapshot.hasActiveTurn || _settling)
-            ? 1
-            : wireEmitted
-            ? (error is JsonRpcError && error.reason == 'stream_terminal'
-                  ? 3
-                  : 2)
-            : 4,
-      );
+        }, 4);
+      } on _NgPlanError {
+        // Plan failure deciding the catch: never settle false or resend.
+        // Clear the pending flag; an emitted wire goes reconciling plain.
+        // Plain current/active persis Rust, no plan re-evaluation.
+        final plainCurrent =
+            !_session._closed && _redirect == null && generation == _generation;
+        if (plainCurrent) _submissionPending = false;
+        if (plainCurrent &&
+            wireEmitted &&
+            phase.index >= 1 &&
+            phase.index <= 4) {
+          phase = NormalGatewayTurnPhase.reconciling;
+          _notify();
+        }
+        rethrow;
+      }
       if (catchCode == 0) throw _handoffRejection!;
       if (_current(generation)) _submissionPending = false;
       if (catchCode == 1) return;
@@ -2762,7 +2594,7 @@ class NormalGatewayChatOwner {
         hasMarker: _marker != null,
         sameKey: _marker?.key == marker.key,
       ),
-      () => _marker == null ? 0 : (_marker!.key == marker.key ? 1 : 2),
+      2,
     );
     if (restoreCode != 0) {
       if (restoreCode == 2) {
@@ -2811,41 +2643,22 @@ class NormalGatewayChatOwner {
         eventWire &&
         !eventSettling &&
         _terminalReceipt != null;
-    final eventGate = _ngCode(
-      () {
-        final code = rust_ng.ngEventGateCode(
-          closed: eventClosed,
-          auxiliary: eventAuxiliary,
-          interactive: eventInteractive,
-          subagent: eventSubagent,
-          failureFrame: eventFailure,
-          active: eventActive,
-          preparing: eventPreparing,
-          wireEmitted: eventWire,
-          settling: eventSettling,
-          terminalReceiptPresent: eventReceipt,
-        );
-        if (code < 0 || code > 6) throw StateError('decline');
-        return code;
-      },
-      () => eventClosed
-          ? 0
-          : eventAuxiliary
-          ? 1
-          : eventInteractive
-          ? 2
-          : eventSubagent
-          ? 3
-          : eventFailure && !eventActive
-          ? 4
-          : !eventActive ||
-                eventPreparing ||
-                !eventWire ||
-                eventSettling ||
-                eventReceipt
-          ? 5
-          : 6,
-    );
+    final eventGate = _ngCode(() {
+      final code = rust_ng.ngEventGateCode(
+        closed: eventClosed,
+        auxiliary: eventAuxiliary,
+        interactive: eventInteractive,
+        subagent: eventSubagent,
+        failureFrame: eventFailure,
+        active: eventActive,
+        preparing: eventPreparing,
+        wireEmitted: eventWire,
+        settling: eventSettling,
+        terminalReceiptPresent: eventReceipt,
+      );
+      if (code < 0 || code > 6) throw StateError('decline');
+      return code;
+    }, 6);
     if (eventGate == 0) return;
     // Context compression moved the chat to a continuation session: its
     // Kanban dock must count cards stamped with the new id as well. Told at
@@ -2885,35 +2698,20 @@ class NormalGatewayChatOwner {
           interactiveClarify && remaining.isNotEmpty && previous != null;
       final interactiveCancel =
           !interactiveClarify && plan['cancel_expire'] == true;
-      final interactiveMask = _ngCode(
-        () {
-          final code = rust_ng.ngEventInteractiveMask(
-            inputUpdate: interactiveInputUpdate,
-            clarifyRemaining: interactiveClarify,
-            remainingEmpty: interactiveRemainingEmpty,
-            previousPresent: interactivePrevious,
-            questionsList: interactivePrevious && questions is List,
-            cancelExpire: interactiveCancel,
-            settledFalse: interactiveCancel && event.data['settled'] == false,
-            idPresent: !interactiveClarify && !interactiveCancel && id != null,
-          );
-          if (code < 0 || code > 127) throw StateError('decline');
-          return code;
-        },
-        () =>
-            (interactiveInputUpdate ? 1 : 0) |
-            (interactiveClarify && remaining.isEmpty ? 2 : 0) |
-            (interactiveClarify &&
-                    remaining.isNotEmpty &&
-                    previous != null &&
-                    questions is List
-                ? 4
-                : 0) |
-            (interactiveClarify ? 8 : 0) |
-            (interactiveCancel && event.data['settled'] == false ? 16 : 0) |
-            (interactiveCancel && event.data['settled'] != false ? 32 : 0) |
-            (!interactiveClarify && !interactiveCancel && id != null ? 64 : 0),
-      );
+      final interactiveMask = _ngCode(() {
+        final code = rust_ng.ngEventInteractiveMask(
+          inputUpdate: interactiveInputUpdate,
+          clarifyRemaining: interactiveClarify,
+          remainingEmpty: interactiveRemainingEmpty,
+          previousPresent: interactivePrevious,
+          questionsList: interactivePrevious && questions is List,
+          cancelExpire: interactiveCancel,
+          settledFalse: interactiveCancel && event.data['settled'] == false,
+          idPresent: !interactiveClarify && !interactiveCancel && id != null,
+        );
+        if (code < 0 || code > 127) throw StateError('decline');
+        return code;
+      }, 127);
       if (interactiveMask & 1 != 0) {
         _inputUpdates.add(event);
         if (_inputUpdates.length > 64) _inputUpdates.removeAt(0);
@@ -3003,31 +2801,22 @@ class NormalGatewayChatOwner {
                 (entry) =>
                     entry.key != activityIndex && !entry.value.isComplete,
               ));
-      final subagentMask = _ngCode(
-        () {
-          final code = rust_ng.ngEventSubagentMask(
-            updatePresent: update != null,
-            presentation: update != null && subagentPresentation,
-            current: update != null && subagentCurrent,
-            activityIndexNegative: subagentCurrent && activityIndex < 0,
-            mergedComplete: subagentMergedComplete,
-            statusKindSubagent:
-                subagentCurrent &&
-                subagentMergedComplete &&
-                _status?.kind == 'subagent',
-            activeAfter: subagentActiveAfter,
-          );
-          if (code < 0 || code > 63) throw StateError('decline');
-          return code;
-        },
-        () =>
-            (update != null && subagentPresentation ? 1 : 0) |
-            (subagentCurrent && activityIndex < 0 ? 2 : 0) |
-            (subagentCurrent && activityIndex >= 0 ? 4 : 0) |
-            (subagentStatusGate && subagentActiveAfter ? 8 : 0) |
-            (subagentStatusGate && !subagentActiveAfter ? 16 : 0) |
-            (update != null ? 32 : 0),
-      );
+      final subagentMask = _ngCode(() {
+        final code = rust_ng.ngEventSubagentMask(
+          updatePresent: update != null,
+          presentation: update != null && subagentPresentation,
+          current: update != null && subagentCurrent,
+          activityIndexNegative: subagentCurrent && activityIndex < 0,
+          mergedComplete: subagentMergedComplete,
+          statusKindSubagent:
+              subagentCurrent &&
+              subagentMergedComplete &&
+              _status?.kind == 'subagent',
+          activeAfter: subagentActiveAfter,
+        );
+        if (code < 0 || code > 63) throw StateError('decline');
+        return code;
+      }, 63);
       if (subagentMask & 1 != 0) {
         _hasTurnSubagentPresentation = true;
       }
@@ -3072,33 +2861,20 @@ class NormalGatewayChatOwner {
     final wireIdEqual = wirePresent && wireIdPresent && _wireTurnId == wireTurn;
     final wireComplete = event.type == 'message.complete';
     final wireSaw = !wirePresent && _sawResponseActivity;
-    final wireMask = _ngCode(
-      () {
-        final code = rust_ng.ngEventWireMask(
-          wireTurnPresent: wirePresent,
-          settledContains: wireSettled,
-          wireIdPresent: wireIdPresent,
-          wireIdEqual: wireIdEqual,
-          terminal: terminal,
-          failureFrame: failureFrame,
-          messageComplete: wireComplete,
-          sawResponseActivity: wireSaw,
-        );
-        if (code < 0 || code > 31) throw StateError('decline');
-        return code;
-      },
-      () {
-        if (wireSettled || (wirePresent && wireIdPresent && !wireIdEqual)) {
-          return 16;
-        }
-        final adopt = wirePresent && !wireIdPresent && !terminal;
-        final owns = wirePresent ? (wireIdEqual || adopt) : wireSaw;
-        return (adopt ? 1 : 0) |
-            (failureFrame ? 2 : 0) |
-            (owns ? 4 : 0) |
-            (wireComplete && !owns ? 8 : 0);
-      },
-    );
+    final wireMask = _ngCode(() {
+      final code = rust_ng.ngEventWireMask(
+        wireTurnPresent: wirePresent,
+        settledContains: wireSettled,
+        wireIdPresent: wireIdPresent,
+        wireIdEqual: wireIdEqual,
+        terminal: terminal,
+        failureFrame: failureFrame,
+        messageComplete: wireComplete,
+        sawResponseActivity: wireSaw,
+      );
+      if (code < 0 || code > 31) throw StateError('decline');
+      return code;
+    }, 31);
     if (wireMask & 16 != 0) return;
     if (wireMask & 1 != 0) _wireTurnId ??= wireTurn;
     // The live turn's failure, for the card once the turn has settled as
@@ -3124,26 +2900,19 @@ class NormalGatewayChatOwner {
       event.data,
     );
     final bodyPhase = phase.index;
-    final bodyMask = _ngCode(
-      () {
-        final code = rust_ng.ngEventBodyMask(
-          terminal: terminal,
-          body: bodyPlan,
-          phase: bodyPhase,
-          reconcilingResume: bodyResume,
-          hasAssistantRow: bodyHasAssistant,
-          reasoningPresent: reasoning != null,
-          observation: bodyObservation,
-        );
-        if (code < 0 || code > 15) throw StateError('decline');
-        return code;
-      },
-      () =>
-          (!terminal && bodyPlan ? 1 : 0) |
-          (bodyPhase == 4 && bodyResume ? 2 : 0) |
-          (!bodyHasAssistant && bodyPlan ? 4 : 0) |
-          (reasoning != null || bodyObservation ? 8 : 0),
-    );
+    final bodyMask = _ngCode(() {
+      final code = rust_ng.ngEventBodyMask(
+        terminal: terminal,
+        body: bodyPlan,
+        phase: bodyPhase,
+        reconcilingResume: bodyResume,
+        hasAssistantRow: bodyHasAssistant,
+        reasoningPresent: reasoning != null,
+        observation: bodyObservation,
+      );
+      if (code < 0 || code > 15) throw StateError('decline');
+      return code;
+    }, 15);
     if (bodyMask & 1 != 0) {
       // New body activity after a completion is not covered by that earlier
       // persistence proof. A subsequent valid completion may establish a new
@@ -3184,30 +2953,15 @@ class NormalGatewayChatOwner {
       'message.complete' => 4,
       _ => event.type.startsWith('tool.') ? 5 : 0,
     };
-    final dispatch = _ngCode(
-      () {
-        final code = rust_ng.ngEventBodyDispatchCode(
-          reasoningPresent: reasoning != null,
-          assistantPresent: assistant != null,
-          typeCode: dispatchTypeCode,
-        );
-        if (code < 0 || code > 6) throw StateError('decline');
-        return code;
-      },
-      () => reasoning != null && assistant != null
-          ? 0
-          : event.type == 'message.start' && assistant != null
-          ? 1
-          : event.type == 'message.delta' && assistant != null
-          ? 2
-          : event.type == 'message.interim' && assistant != null
-          ? 3
-          : event.type == 'message.complete' && assistant != null
-          ? 4
-          : event.type.startsWith('tool.')
-          ? 5
-          : 6,
-    );
+    final dispatch = _ngCode(() {
+      final code = rust_ng.ngEventBodyDispatchCode(
+        reasoningPresent: reasoning != null,
+        assistantPresent: assistant != null,
+        typeCode: dispatchTypeCode,
+      );
+      if (code < 0 || code > 6) throw StateError('decline');
+      return code;
+    }, 6);
     // Dispatch 0..4 guarantee the assistant row; the dummy
     // only keeps the type non-null for tool/status branches.
     final assistantRow = assistant ?? const <String, dynamic>{};
@@ -3372,40 +3126,24 @@ class NormalGatewayChatOwner {
             !completionWire && !completionExact && capturedPersistedTurn;
         final completionReceipt =
             ownsResponse && isSuccessfulResponseReceipt(event.data);
-        final completionMask = _ngCode(
-          () {
-            final code = rust_ng.ngEventCompletionMask(
-              wireTurnPresent: completionWire,
-              completionNonempty: completionText.isNotEmpty,
-              textEqualObserved: completionExact,
-              capturedPersisted: completionCaptured,
-              trimEqualObserved:
-                  completionCaptured &&
-                  completionText.isNotEmpty &&
-                  completionText.trim() == observedStream.trim(),
-              ownsResponse: ownsResponse,
-              receiptSuccess: completionReceipt,
-              publicDelivery:
-                  completionReceipt && isPublicDeliveryMessage(public),
-            );
-            if (code < 0 || code > 31) throw StateError('decline');
-            return code;
-          },
-          () {
-            final proven =
-                wireTurn != null ||
-                (completionText.isNotEmpty &&
-                    completionText == observedStream) ||
-                (capturedPersistedTurn &&
-                    completionText.isNotEmpty &&
-                    completionText.trim() == observedStream.trim());
-            return 4 |
-                (proven ? 1 : 0) |
-                (proven && completionReceipt ? 2 : 0) |
-                (completionReceipt && isPublicDeliveryMessage(public) ? 8 : 0) |
-                (completionReceipt ? 16 : 0);
-          },
-        );
+        final completionMask = _ngCode(() {
+          final code = rust_ng.ngEventCompletionMask(
+            wireTurnPresent: completionWire,
+            completionNonempty: completionText.isNotEmpty,
+            textEqualObserved: completionExact,
+            capturedPersisted: completionCaptured,
+            trimEqualObserved:
+                completionCaptured &&
+                completionText.isNotEmpty &&
+                completionText.trim() == observedStream.trim(),
+            ownsResponse: ownsResponse,
+            receiptSuccess: completionReceipt,
+            publicDelivery:
+                completionReceipt && isPublicDeliveryMessage(public),
+          );
+          if (code < 0 || code > 31) throw StateError('decline');
+          return code;
+        }, 31);
         target['_chat_response_complete'] = completionMask & 16 != 0;
         _ownedSuccessfulCompletion = completionMask & 2 != 0;
         _voiceFinalKnown = completionMask & 4 != 0;
@@ -3463,41 +3201,26 @@ class NormalGatewayChatOwner {
       final toolLengthAfter = !toolApplied
           ? 0
           : _tools.length + (toolIndex < 0 ? 1 : 0) - toolRemoved;
-      final toolMask = _ngCode(
-        () {
-          final code = rust_ng.ngEventToolMask(
-            toolComplete: toolComplete,
-            kanbanCardsNonempty: cards.isNotEmpty,
-            kanbanOverCap:
-                cards.isNotEmpty && _kanban.length + cards.length > 64,
-            updatePresent: toolUpdate != null,
-            updateExcluded: toolExcluded,
-            indexNegative: toolApplied && toolIndex < 0,
-            activityTerminal: toolApplied && toolActivity!.isTerminal,
-            statusKindTool:
-                toolApplied &&
-                toolActivity!.isTerminal &&
-                _status?.kind == 'tool',
-            toolIdPresent: toolApplied && toolActivity!.toolId != null,
-            assistantPresent: toolApplied && assistant != null,
-            toolsLengthAfter: toolLengthAfter,
-          );
-          if (code < 0 || code > 255) throw StateError('decline');
-          return code;
-        },
-        () =>
-            (cards.isNotEmpty ? 1 : 0) |
-            (cards.isNotEmpty && _kanban.length + cards.length > 64 ? 2 : 0) |
-            (toolApplied && toolIndex < 0 ? 4 : 0) |
-            (toolApplied && toolIndex >= 0 ? 8 : 0) |
-            (toolApplied &&
-                    (!toolActivity!.isTerminal || _status?.kind == 'tool')
-                ? 16
-                : 0) |
-            (toolApplied && toolActivity!.toolId != null ? 32 : 0) |
-            (toolApplied && assistant != null ? 64 : 0) |
-            (toolApplied && toolLengthAfter > 512 ? 128 : 0),
-      );
+      final toolMask = _ngCode(() {
+        final code = rust_ng.ngEventToolMask(
+          toolComplete: toolComplete,
+          kanbanCardsNonempty: cards.isNotEmpty,
+          kanbanOverCap: cards.isNotEmpty && _kanban.length + cards.length > 64,
+          updatePresent: toolUpdate != null,
+          updateExcluded: toolExcluded,
+          indexNegative: toolApplied && toolIndex < 0,
+          activityTerminal: toolApplied && toolActivity!.isTerminal,
+          statusKindTool:
+              toolApplied &&
+              toolActivity!.isTerminal &&
+              _status?.kind == 'tool',
+          toolIdPresent: toolApplied && toolActivity!.toolId != null,
+          assistantPresent: toolApplied && assistant != null,
+          toolsLengthAfter: toolLengthAfter,
+        );
+        if (code < 0 || code > 255) throw StateError('decline');
+        return code;
+      }, 255);
       if (toolMask & 1 != 0) {
         _kanban.addAll(cards);
         _kanbanRevision++;
@@ -3544,7 +3267,7 @@ class NormalGatewayChatOwner {
       final code = rust_ng.ngEventBoundCount(mode: 0, length: _display.length);
       if (code < 0 || code > _display.length) throw StateError('decline');
       return code;
-    }, () => _display.length > 256 ? _display.length - 256 : 0);
+    }, _display.length);
     if (displayExcess > 0) _display.removeRange(1, 1 + displayExcess);
     for (final row in _display) {
       for (final key in ['content', '_gateway_reasoning']) {
@@ -3559,7 +3282,7 @@ class NormalGatewayChatOwner {
               throw StateError('decline');
             }
             return code;
-          }, () => value.length > 262144 ? value.length - 262144 : 0);
+          }, value.length);
           if (valueExcess > 0) row[key] = value.substring(valueExcess);
         }
       }
@@ -3601,41 +3324,24 @@ class NormalGatewayChatOwner {
         event.type.startsWith('message.') ||
         event.type.startsWith('tool.') ||
         reasoning != null;
-    final tailMask = _ngCode(
-      () {
-        final code = rust_ng.ngEventTerminalMask(
-          wireTurnPresent: wirePresent,
-          wireIdEqual: tailEqual,
-          markersEmpty: tailMarkers,
-          lifecycleTerminal: tailLifecycle,
-          turnError: tailError,
-          failurePresent: failure != null,
-          terminal: terminal,
-          successReceipt: tailSuccess,
-          assistantPresent: tailAssistant,
-          assistantCompleteNotFalse: tailComplete,
-          assistantInterim: tailInterim,
-          meaningful: tailMeaningful,
-        );
-        if (code < 0 || code > 31) throw StateError('decline');
-        return code;
-      },
-      () =>
-          (tailOwned && (tailError || failure != null)
-              ? 1
-              : tailOwned
-              ? 2 |
-                    (tailSuccess &&
-                            tailAssistant &&
-                            tailComplete &&
-                            !tailInterim
-                        ? 4
-                        : 0)
-              : terminal
-              ? 8
-              : 0) |
-          (tailMeaningful ? 16 : 0),
-    );
+    final tailMask = _ngCode(() {
+      final code = rust_ng.ngEventTerminalMask(
+        wireTurnPresent: wirePresent,
+        wireIdEqual: tailEqual,
+        markersEmpty: tailMarkers,
+        lifecycleTerminal: tailLifecycle,
+        turnError: tailError,
+        failurePresent: failure != null,
+        terminal: terminal,
+        successReceipt: tailSuccess,
+        assistantPresent: tailAssistant,
+        assistantCompleteNotFalse: tailComplete,
+        assistantInterim: tailInterim,
+        meaningful: tailMeaningful,
+      );
+      if (code < 0 || code > 31) throw StateError('decline');
+      return code;
+    }, 31);
     if (tailMask & 4 != 0) {
       assistant!['_chat_response_complete'] = true;
     }
@@ -3682,35 +3388,20 @@ class NormalGatewayChatOwner {
     final gateTransformed = gateOpen && data['response_transformed'] == true;
     final gateReused = gateOpen && data['response_reused'] == true;
     final gateFlagged = gatePreviewed || gateTransformed || gateReused;
-    final gateCode = _ngCode(
-      () {
-        final code = rust_ng.ngCompletionTargetGateCode(
-          pendingIndexNegative: pendingIndex < 0,
-          pendingResponseTrue: gatePendingResponse,
-          contentNonempty: gateContentNonempty,
-          interimBoundaryTrue: gateInterimBoundary,
-          responsePreviewed: gatePreviewed,
-          responseTransformed: gateTransformed,
-          responseReused: gateReused,
-          rawTextEmpty: gateFlagged && rawCompleteText.isEmpty,
-        );
-        if (code < 0 || code > 2) throw StateError('decline');
-        return code;
-      },
-      () => pendingIndex < 0
-          ? 0
-          : pendingRow!['_gateway_pending_response'] != true ||
-                (pendingRow['content']?.toString() ?? '').isNotEmpty ||
-                pendingRow['_gateway_interim_boundary'] != true
-          ? 1
-          : data['response_previewed'] != true &&
-                data['response_transformed'] != true &&
-                data['response_reused'] != true
-          ? 1
-          : rawCompleteText.isEmpty
-          ? 1
-          : 2,
-    );
+    final gateCode = _ngCode(() {
+      final code = rust_ng.ngCompletionTargetGateCode(
+        pendingIndexNegative: pendingIndex < 0,
+        pendingResponseTrue: gatePendingResponse,
+        contentNonempty: gateContentNonempty,
+        interimBoundaryTrue: gateInterimBoundary,
+        responsePreviewed: gatePreviewed,
+        responseTransformed: gateTransformed,
+        responseReused: gateReused,
+        rawTextEmpty: gateFlagged && rawCompleteText.isEmpty,
+      );
+      if (code < 0 || code > 2) throw StateError('decline');
+      return code;
+    }, 2);
     if (gateCode == 0) return null;
     final pending = pendingRow!;
     // Flags describe the final response, but do not identify which interim
@@ -3731,29 +3422,19 @@ class NormalGatewayChatOwner {
           !candidateBreak && candidate['role'] == 'assistant';
       final candidateInterim =
           candidateAssistant && candidate['_gateway_interim'] == true;
-      final candidateCode = _ngCode(
-        () {
-          final code = rust_ng.ngCompletionCandidateCode(
-            roleUser: candidateUser,
-            displayKindSteer:
-                candidateUser && candidate['display_kind'] == 'steer',
-            roleAssistant: candidateAssistant,
-            interimTrue: candidateInterim,
-            contentEqual:
-                candidateInterim && candidate['content'] == rawCompleteText,
-          );
-          if (code < 0 || code > 2) throw StateError('decline');
-          return code;
-        },
-        () =>
-            candidate['role'] == 'user' && candidate['display_kind'] != 'steer'
-            ? 0
-            : candidate['role'] != 'assistant' ||
-                  candidate['_gateway_interim'] != true ||
-                  candidate['content'] != rawCompleteText
-            ? 1
-            : 2,
-      );
+      final candidateCode = _ngCode(() {
+        final code = rust_ng.ngCompletionCandidateCode(
+          roleUser: candidateUser,
+          displayKindSteer:
+              candidateUser && candidate['display_kind'] == 'steer',
+          roleAssistant: candidateAssistant,
+          interimTrue: candidateInterim,
+          contentEqual:
+              candidateInterim && candidate['content'] == rawCompleteText,
+        );
+        if (code < 0 || code > 2) throw StateError('decline');
+        return code;
+      }, 2);
       if (candidateCode == 0) break;
       if (candidateCode == 1) continue;
       final pendingReasoning = pending['_gateway_reasoning']?.toString() ?? '';
@@ -3791,26 +3472,17 @@ class NormalGatewayChatOwner {
     final holdActive = !holdRedirect && snapshot.hasActiveTurn;
     final holdWire = holdActive && wireEmitted;
     final holdTerminal = holdActive && !wireEmitted && _terminalReceipt != null;
-    final holdCode = _ngCode(
-      () {
-        final code = rust_ng.ngHoldReconcileCode(
-          redirectPresent: holdRedirect,
-          active: holdActive,
-          wireEmitted: holdWire,
-          terminalReceiptPresent: holdTerminal,
-          settling: holdActive && (holdWire || holdTerminal) && _settling,
-        );
-        if (code < 0 || code > 1) throw StateError('decline');
-        return code;
-      },
-      () =>
-          _redirect != null ||
-              !snapshot.hasActiveTurn ||
-              (!wireEmitted && _terminalReceipt == null) ||
-              _settling
-          ? 0
-          : 1,
-    );
+    final holdCode = _ngCode(() {
+      final code = rust_ng.ngHoldReconcileCode(
+        redirectPresent: holdRedirect,
+        active: holdActive,
+        wireEmitted: holdWire,
+        terminalReceiptPresent: holdTerminal,
+        settling: holdActive && (holdWire || holdTerminal) && _settling,
+      );
+      if (code < 0 || code > 1) throw StateError('decline');
+      return code;
+    }, 1);
     if (holdCode == 0) return;
     SystemSleepGate.instance.holdReconcile(this);
   }
@@ -3818,31 +3490,21 @@ class NormalGatewayChatOwner {
   void requestRecovery() {
     final redirect = _redirect != null;
     final active = !redirect && snapshot.hasActiveTurn;
-    final gate = _ngCode(
-      () {
-        final code = rust_ng.ngRecoveryGateCode(
-          redirectPresent: redirect,
-          active: active,
-          wireEmitted: !redirect && wireEmitted,
-          terminalReceiptPresent: !redirect && _terminalReceipt != null,
-          settling: !redirect && _settling,
-          canRecover:
-              active && (wireEmitted || _terminalReceipt != null) && !_settling
-              ? _session._canRecover
-              : false,
-        );
-        if (code < 0) throw StateError('decline');
-        return code;
-      },
-      () => _redirect != null
-          ? 0
-          : !snapshot.hasActiveTurn ||
-                (!wireEmitted && _terminalReceipt == null)
-          ? 1
-          : _settling || !_session._canRecover
-          ? 2
-          : 3,
-    );
+    final gate = _ngCode(() {
+      final code = rust_ng.ngRecoveryGateCode(
+        redirectPresent: redirect,
+        active: active,
+        wireEmitted: !redirect && wireEmitted,
+        terminalReceiptPresent: !redirect && _terminalReceipt != null,
+        settling: !redirect && _settling,
+        canRecover:
+            active && (wireEmitted || _terminalReceipt != null) && !_settling
+            ? _session._canRecover
+            : false,
+      );
+      if (code < 0) throw StateError('decline');
+      return code;
+    }, 3);
     if (gate == 0) return _root.requestRecovery();
     if (gate == 1) {
       // Nothing left to recover: the turn is over (or never reached the
@@ -3865,33 +3527,22 @@ class NormalGatewayChatOwner {
     final active = snapshot.hasActiveTurn;
     final settling = _settling;
     final terminal = _terminalReceipt != null;
-    return _ngCode(
-      () {
-        final code = rust_ng.ngRecoverGuardCode(
-          stage: stage,
-          current: current,
-          active: active,
-          settling: settling,
-          terminalReceiptPresent: terminal,
-          canRecover: current && active && !settling && !terminal
-              ? _session._canRecover
-              : false,
-          submissionWasPending: stage == 0 && submissionWasPending,
-          submissionPending: stage == 0 && _submissionPending,
-        );
-        if (code < 0) throw StateError('decline');
-        return code;
-      },
-      () => !current || !active || settling
-          ? 1
-          : terminal
-          ? 2
-          : !_session._canRecover
-          ? 1
-          : stage == 0 && (submissionWasPending || _submissionPending)
-          ? 1
-          : 0,
-    );
+    return _ngCode(() {
+      final code = rust_ng.ngRecoverGuardCode(
+        stage: stage,
+        current: current,
+        active: active,
+        settling: settling,
+        terminalReceiptPresent: terminal,
+        canRecover: current && active && !settling && !terminal
+            ? _session._canRecover
+            : false,
+        submissionWasPending: stage == 0 && submissionWasPending,
+        submissionPending: stage == 0 && _submissionPending,
+      );
+      if (code < 0) throw StateError('decline');
+      return code;
+    }, 2);
   }
 
   Future<void> _recover() async {
@@ -3902,6 +3553,7 @@ class NormalGatewayChatOwner {
     // Set once this attempt has read the turn's state from the gateway (or
     // settled it): after a pause, that is the reconcile keep-awake waits for.
     var observed = false;
+    Object? recoverPlanError;
 
     try {
       final terminal = _terminalReceipt;
@@ -3964,35 +3616,30 @@ class NormalGatewayChatOwner {
         ...?resumed.inflight,
         'status': resumed.inflight?['status'] ?? resumed.status,
       });
-      final prefetchCode = _ngCode(
-        () {
-          final code = rust_ng.ngRecoverPrefetchCode(
-            runningCode: resumed.running == null
-                ? 0
-                : (resumed.running! ? 1 : -1),
-            statusCode:
-                const {
-                  'running',
-                  'queued',
-                  'pending',
-                  'streaming',
-                }.contains(status)
-                ? 1
-                : status == 'idle'
-                ? 2
-                : const {'completed', 'complete', 'done'}.contains(status)
-                ? 3
-                : 0,
-            failurePresent: failure != null,
-            markersEmpty: _additionalRestoredMarkers.isEmpty,
-          );
-          if (code < 0) throw StateError('decline');
-          return code;
-        },
-        () => running || failure == null
-            ? 0
-            : (_additionalRestoredMarkers.isEmpty ? 1 : 2),
-      );
+      final prefetchCode = _ngCode(() {
+        final code = rust_ng.ngRecoverPrefetchCode(
+          runningCode: resumed.running == null
+              ? 0
+              : (resumed.running! ? 1 : -1),
+          statusCode:
+              const {
+                'running',
+                'queued',
+                'pending',
+                'streaming',
+              }.contains(status)
+              ? 1
+              : status == 'idle'
+              ? 2
+              : const {'completed', 'complete', 'done'}.contains(status)
+              ? 3
+              : 0,
+          failurePresent: failure != null,
+          markersEmpty: _additionalRestoredMarkers.isEmpty,
+        );
+        if (code < 0) throw StateError('decline');
+        return code;
+      }, 2);
       if (prefetchCode != 0) {
         await _settle(
           prefetchCode == 1 ? false : null,
@@ -4020,45 +3667,26 @@ class NormalGatewayChatOwner {
       // receipt settles through the same durable fresh-response-row authority
       // the resumed-completed path already uses.
       final settledByReceipt = completed || _ownedSuccessfulCompletion;
-      final outcome = _ngCode(
-        () {
-          final code = rust_ng.ngRecoverOutcomeMask(
-            running: running,
-            inactive: inactive,
-            completedStatus: completed,
-            ownedCompletion: _ownedSuccessfulCompletion,
-            markersNonempty: _additionalRestoredMarkers.isNotEmpty,
-            floorPresent: _floor != null,
-            hasResponseRow:
-                !(inactive &&
-                    !running &&
-                    _additionalRestoredMarkers.isNotEmpty) &&
-                settledByReceipt &&
-                !running &&
-                _floor != null &&
-                fresh.rows.any((row) => _responseRow(row, _floor!)),
-          );
-          if (code < 0) throw StateError('decline');
-          return code;
-        },
-        () =>
-            (running ? 1 : 0) |
-            (inactive && !running && _additionalRestoredMarkers.isNotEmpty
-                ? 2
-                : settledByReceipt &&
-                      !running &&
-                      _floor != null &&
-                      fresh.rows.any((row) => _responseRow(row, _floor!))
-                ? 4
-                : inactive &&
-                      !running &&
-                      (!settledByReceipt ||
-                          (_ownedSuccessfulCompletion &&
-                              !completed &&
-                              _floor == null))
-                ? 8
-                : 0),
-      );
+      final outcome = _ngCode(() {
+        final code = rust_ng.ngRecoverOutcomeMask(
+          running: running,
+          inactive: inactive,
+          completedStatus: completed,
+          ownedCompletion: _ownedSuccessfulCompletion,
+          markersNonempty: _additionalRestoredMarkers.isNotEmpty,
+          floorPresent: _floor != null,
+          hasResponseRow:
+              !(inactive &&
+                  !running &&
+                  _additionalRestoredMarkers.isNotEmpty) &&
+              settledByReceipt &&
+              !running &&
+              _floor != null &&
+              fresh.rows.any((row) => _responseRow(row, _floor!)),
+        );
+        if (code < 0) throw StateError('decline');
+        return code;
+      }, 15);
       if (outcome & 1 != 0) phase = NormalGatewayTurnPhase.running;
       if (outcome & 2 != 0) {
         // Authoritative idle releases all restored uncertainties, but cannot
@@ -4078,6 +3706,10 @@ class NormalGatewayChatOwner {
       } else {
         _notify(meaningfulActivity: running);
       }
+    } on _NgPlanError catch (e) {
+      // Plan failure: finally cleanup runs plain, recovery/retry are
+      // suppressed (no spin on a broken plan), then rethrow.
+      recoverPlanError = e;
     } catch (_) {
       // A failed resume/history read is unknown, never an empty completion.
     } finally {
@@ -4085,12 +3717,15 @@ class NormalGatewayChatOwner {
       // Guarded locals: a retired owner never reads the snapshot or
       // the recover gate, exactly like the original branches.
       final finallyRedirect = _redirect != null;
-      final finallyActive = !finallyRedirect && snapshot.hasActiveTurn;
+      // Plain active persis Rust: finally must not plan-throw.
+      final finallyActive =
+          !finallyRedirect && phase.index >= 1 && phase.index <= 4;
       final finallyWire = !finallyRedirect && wireEmitted;
       final finallyTerminal = !finallyRedirect && _terminalReceipt != null;
       final finallySettling = !finallyRedirect && _settling;
-      final finallyMask = _ngCode(
-        () {
+      var finallyMask = 0;
+      try {
+        finallyMask = _ngCode(() {
           final code = rust_ng.ngRecoverFinallyMask(
             redirectPresent: finallyRedirect,
             closed: _session._closed,
@@ -4112,20 +3747,15 @@ class NormalGatewayChatOwner {
           );
           if (code < 0) throw StateError('decline');
           return code;
-        },
-        () =>
+        }, 15);
+      } on _NgPlanError catch (e) {
+        recoverPlanError ??= e;
+        // Plain mask persis Rust; recovery bits stripped below.
+        finallyMask =
             (observed && !SystemSleepGate.instance.value ? 8 : 0) |
-            (_redirect != null
-                ? 1
-                : !_session._closed && _recoveryQueued && _session._canRecover
-                ? 2
-                : snapshot.hasActiveTurn &&
-                      (wireEmitted || _terminalReceipt != null) &&
-                      !_settling &&
-                      _session._canRecover
-                ? 4
-                : 0),
-      );
+            (finallyRedirect ? 1 : 0);
+      }
+      if (recoverPlanError != null) finallyMask &= ~6;
       if (finallyMask & 8 != 0) {
         SystemSleepGate.instance.releaseReconcile(this);
       }
@@ -4139,13 +3769,19 @@ class NormalGatewayChatOwner {
         requestRecovery();
       } else if (finallyMask & 4 != 0) {
         final retryBefore = _retry++;
-        final delayMs = _ngCode(() {
-          final code = rust_ng.ngRecoverRetryDelayMs(retryCount: retryBefore);
-          if (code < 0) throw StateError('decline');
-          return code;
-        }, () => (500 * (1 << retryBefore.clamp(0, 6))).clamp(500, 30000));
+        final delayMs = _ngCodeMin(
+          () {
+            final code = rust_ng.ngRecoverRetryDelayMs(retryCount: retryBefore);
+            if (code < 0) throw StateError('decline');
+            return code;
+          },
+          500,
+          30000,
+        );
         _retryTimer = Timer(Duration(milliseconds: delayMs), requestRecovery);
       }
+      final recoverError = recoverPlanError;
+      if (recoverError != null) throw recoverError;
     }
   }
 
@@ -4183,34 +3819,22 @@ class NormalGatewayChatOwner {
         settleAssistantComplete &&
         !settleAssistantInterim &&
         isPublicDeliveryMessage(settleAssistant!);
-    final settleEntryMask = _ngCode(
-      () {
-        final code = rust_ng.ngSettleEntryMask(
-          current: settleCurrent,
-          settling: settleSettling,
-          active: settleActive,
-          completedTri: completedTri,
-          voiceFinalKnown: _voiceFinalKnown,
-          voiceCompletionSeen: _voiceCompletionSeen,
-          wireEmitted: settleWire,
-          assistantComplete: settleAssistantComplete,
-          assistantInterim: settleAssistantInterim,
-          assistantPublic: settleAssistantPublic,
-        );
-        if (code < 0 || code > 7) throw StateError('decline');
-        return code;
-      },
-      () => !settleCurrent || settleSettling || !settleActive
-          ? 0
-          : 1 |
-                (settleWire &&
-                        settleAssistantComplete &&
-                        !settleAssistantInterim &&
-                        settleAssistantPublic
-                    ? 2
-                    : 0) |
-                (completed == false ? 4 : 0),
-    );
+    final settleEntryMask = _ngCode(() {
+      final code = rust_ng.ngSettleEntryMask(
+        current: settleCurrent,
+        settling: settleSettling,
+        active: settleActive,
+        completedTri: completedTri,
+        voiceFinalKnown: _voiceFinalKnown,
+        voiceCompletionSeen: _voiceCompletionSeen,
+        wireEmitted: settleWire,
+        assistantComplete: settleAssistantComplete,
+        assistantInterim: settleAssistantInterim,
+        assistantPublic: settleAssistantPublic,
+      );
+      if (code < 0 || code > 7) throw StateError('decline');
+      return code;
+    }, 7);
     if (settleEntryMask == 0) return;
     final settledTurnId = turnId;
     String? publicFinal = _voicePublicFinal;
@@ -4224,6 +3848,7 @@ class NormalGatewayChatOwner {
     final settledTitle = title;
     _terminalReceipt = (completed: completed, error: error, generation: owned);
     _settling = true;
+    Object? settlePlanError;
     _retryTimer?.cancel();
     _retryTimer = null;
     final marker = _marker;
@@ -4300,41 +3925,26 @@ class NormalGatewayChatOwner {
           publicFinal != null &&
           publicFinal.isNotEmpty;
       final lateAccount = latePublic && _session.hasCurrentAccount;
-      final settleLateMask = _ngCode(
-        () {
-          final code = rust_ng.ngSettleLateMask(
-            completedTri: completedTri,
-            settledTurnIdPresent: settledTurnId != null,
-            turnIdPresent: turnId != null,
-            wireIdPresent: _wireTurnId != null,
-            wireEmitted: lateWire,
-            displayNonempty: _display.isNotEmpty,
-            claimPresent: lateClaim,
-            floorPresent: lateFloor,
-            hasResponseRow: lateResponseRow,
-            settledWireEmitted: settledWireEmitted,
-            background: lateBackground,
-            kindEnabled: lateKindEnabled,
-            publicFinalNonempty: latePublic,
-            hasCurrentAccount: lateAccount,
-          );
-          if (code < 0 || code > 1023) throw StateError('decline');
-          return code;
-        },
-        () =>
-            (settledTurnId != null ? 1 : 0) |
-            (_wireTurnId != null ? 2 : 0) |
-            (!lateWire ? 4 : 0) |
-            (lateWire && turnId != null && _display.isNotEmpty ? 8 : 0) |
-            (lateWire ? 16 : 0) |
-            (lateClaim ? 32 : 0) |
-            (lateWire && !(lateFloor && lateResponseRow) ? 64 : 0) |
-            (settledWireEmitted && completed == true && !lateBackground
-                ? 128
-                : 0) |
-            (lateNotify && lateKindEnabled ? 256 : 0) |
-            (latePublic && lateAccount ? 512 : 0),
-      );
+      final settleLateMask = _ngCode(() {
+        final code = rust_ng.ngSettleLateMask(
+          completedTri: completedTri,
+          settledTurnIdPresent: settledTurnId != null,
+          turnIdPresent: turnId != null,
+          wireIdPresent: _wireTurnId != null,
+          wireEmitted: lateWire,
+          displayNonempty: _display.isNotEmpty,
+          claimPresent: lateClaim,
+          floorPresent: lateFloor,
+          hasResponseRow: lateResponseRow,
+          settledWireEmitted: settledWireEmitted,
+          background: lateBackground,
+          kindEnabled: lateKindEnabled,
+          publicFinalNonempty: latePublic,
+          hasCurrentAccount: lateAccount,
+        );
+        if (code < 0 || code > 1023) throw StateError('decline');
+        return code;
+      }, 1023);
       if (settleLateMask & 1 != 0) {
         _voiceTerminal = NormalGatewayTurnTerminal(
           turnId: settledTurnId!,
@@ -4464,19 +4074,41 @@ class NormalGatewayChatOwner {
           }
         }
       }
+    } on _NgPlanError catch (e) {
+      // Plan failure mid-settle: plain reconciling, finally cleanup
+      // runs, requestRecovery suppressed, then rethrow.
+      settlePlanError = e;
+      if (!_session._closed &&
+          _redirect == null &&
+          owned == _generation &&
+          phase.index >= 1 &&
+          phase.index <= 4) {
+        phase = NormalGatewayTurnPhase.reconciling;
+        _notify();
+      }
     } catch (_) {
       // Settle exit mask stage 0 (Rust `ng_settle_exit_mask`).
-      final catchCurrent = _current(owned);
-      final catchMask = _ngCode(() {
-        final code = rust_ng.ngSettleExitMask(
-          stage: 0,
-          current: catchCurrent,
-          active: catchCurrent && snapshot.hasActiveTurn,
-          recovering: false,
-        );
-        if (code < 0 || code > 15) throw StateError('decline');
-        return code;
-      }, () => catchCurrent && snapshot.hasActiveTurn ? 1 : 0);
+      // Plain current persis Rust: catch must not plan-throw.
+      final catchCurrent =
+          !_session._closed && _redirect == null && owned == _generation;
+      var catchMask = 0;
+      try {
+        catchMask = _ngCode(() {
+          final code = rust_ng.ngSettleExitMask(
+            stage: 0,
+            current: catchCurrent,
+            active: catchCurrent && phase.index >= 1 && phase.index <= 4,
+            recovering: false,
+          );
+          if (code < 0 || code > 15) throw StateError('decline');
+          return code;
+        }, 15);
+      } on _NgPlanError catch (e) {
+        settlePlanError ??= e;
+        catchMask = catchCurrent && phase.index >= 1 && phase.index <= 4
+            ? 1
+            : 0;
+      }
       if (catchMask & 1 != 0) {
         phase = NormalGatewayTurnPhase.reconciling;
         _notify();
@@ -4485,10 +4117,13 @@ class NormalGatewayChatOwner {
       // Settle exit mask stage 1: bit1 clear settling, bit2
       // request recovery, bit3 release reconcile (independent
       // of current).
-      final exitCurrent = _current(owned);
-      final exitActive = snapshot.hasActiveTurn;
-      final exitMask = _ngCode(
-        () {
+      // Plain current/active persis Rust: finally must not plan-throw.
+      final exitCurrent =
+          !_session._closed && _redirect == null && owned == _generation;
+      final exitActive = phase.index >= 1 && phase.index <= 4;
+      var exitMask = 0;
+      try {
+        exitMask = _ngCode(() {
           final code = rust_ng.ngSettleExitMask(
             stage: 1,
             current: exitCurrent,
@@ -4497,12 +4132,16 @@ class NormalGatewayChatOwner {
           );
           if (code < 0 || code > 15) throw StateError('decline');
           return code;
-        },
-        () =>
+        }, 15);
+      } on _NgPlanError catch (e) {
+        settlePlanError ??= e;
+        // Plain mask persis Rust stage 1.
+        exitMask =
             (exitCurrent ? 2 : 0) |
             (exitCurrent && exitActive && !_recovering ? 4 : 0) |
-            (!exitActive ? 8 : 0),
-      );
+            (!exitActive ? 8 : 0);
+      }
+      if (settlePlanError != null) exitMask &= ~4;
       if (exitMask & 2 != 0) _settling = false;
       // The recovery flight owns its retry/backoff. Requeueing from inside
       // it would spin on a permanently rejected tombstone write.
@@ -4512,6 +4151,8 @@ class NormalGatewayChatOwner {
       if (exitMask & 8 != 0) {
         SystemSleepGate.instance.releaseReconcile(this);
       }
+      final settleError = settlePlanError;
+      if (settleError != null) throw settleError;
     }
   }
 
@@ -4523,7 +4164,7 @@ class NormalGatewayChatOwner {
     final notice = background
         ? GatewayNotice.fromGatewayEvent(event.type, event.data)
         : null;
-    final kindCode = _ng2Plan(
+    final kindCode = _ngPlan(
       () => rust_ng.ng2AuxNotifyKind(
         background: background,
         isNotificationType: background && event.type == 'notification.show',
@@ -4534,13 +4175,6 @@ class NormalGatewayChatOwner {
         noticeBackground:
             notice != null && notice.kind == GatewayNoticeKind.background,
       ),
-      () => !background
-          ? 0
-          : notification != null
-          ? (notification.key.startsWith('credits.') ? 1 : 2)
-          : notice != null
-          ? (notice.kind == GatewayNoticeKind.background ? 3 : 2)
-          : 0,
       3,
     );
     if (kindCode == 0) return;
@@ -4579,7 +4213,7 @@ class NormalGatewayChatOwner {
     final background = _session._background;
     final alreadyNotified =
         parked == null && background && _notifiedAttention.contains(wire);
-    final entryGate = _ng2Plan(
+    final entryGate = _ngPlan(
       () => rust_ng.ng2AttentionEntry(
         parkedPresent: parked != null,
         background: parked == null && background,
@@ -4588,15 +4222,6 @@ class NormalGatewayChatOwner {
             ? _notifiedAttention.length + 1
             : _notifiedAttention.length,
       ),
-      () => parked != null
-          ? 0
-          : !background
-          ? 1
-          : alreadyNotified
-          ? 2
-          : _notifiedAttention.length + 1 > 256
-          ? 4
-          : 3,
       4,
     );
     if (entryGate == 0) {
@@ -4622,14 +4247,11 @@ class NormalGatewayChatOwner {
     String wire, {
     String? identity,
   }) {
-    final kindMask = _ng2Plan(
+    final kindMask = _ngPlan(
       () => rust_ng.ng2AttentionKind(
         isApproval: event.type == 'approval.request',
         hasIdentity: identity != null,
       ),
-      () =>
-          (event.type == 'approval.request' ? 1 : 0) |
-          (identity != null ? 6 : 0),
       7,
     );
     final eventId = kindMask & 4 != 0 ? identity! : requestId;
@@ -4759,21 +4381,21 @@ class NormalGatewayChatOwner {
       final current = _current(generation);
       final active = snapshot.hasActiveTurn;
       final accepted = current && !active && _acceptHistory(fresh);
-      final gate = _ng2Plan(
+      final gate = _ngPlan(
         () => rust_ng.ng2RefreshSettledGate(
           hasStored: true,
           current: current,
           active: active,
           accepted: accepted,
         ),
-        () => !current || active || !accepted ? 0 : 1,
         1,
       );
       if (gate == 0) return;
       _cleanCompletedEmptySubmission(fresh.rows);
       _notify();
     } catch (_) {
-      /* keep the received final response */
+      // Best-effort refresh (unawaited): keep the received final
+      // response; a plan throw here must not crash the settle path.
     }
   }
 
@@ -4799,7 +4421,7 @@ class NormalGatewayChatOwner {
         _timeline.runs.isNotEmpty ||
         _tools.isNotEmpty ||
         _hasTurnSubagentPresentation;
-    final entryGate = _ng2Plan(
+    final entryGate = _ngPlan(
       () => rust_ng.ng2CleanEmptyGate(
         phase: 0,
         completed: phase == NormalGatewayTurnPhase.completed,
@@ -4809,14 +4431,6 @@ class NormalGatewayChatOwner {
         pairOk: false,
         freshOk: false,
       ),
-      () =>
-          phase == NormalGatewayTurnPhase.completed &&
-              !floorBlocked &&
-              !hasPresentation &&
-              rows.isNotEmpty &&
-              !rows.length.isOdd
-          ? 1
-          : 0,
       1,
     );
     if (entryGate == 0) return false;
@@ -4826,7 +4440,7 @@ class NormalGatewayChatOwner {
           rows[i + 1]['role'] == 'assistant' &&
           !(rows[i + 1]['content']?.toString().isNotEmpty ?? false) &&
           !(rows[i + 1]['_gateway_reasoning']?.toString().isNotEmpty ?? false);
-      final pairGate = _ng2Plan(
+      final pairGate = _ngPlan(
         () => rust_ng.ng2CleanEmptyGate(
           phase: 1,
           completed: false,
@@ -4836,14 +4450,6 @@ class NormalGatewayChatOwner {
           pairOk: pairOk,
           freshOk: false,
         ),
-        () =>
-            rows[i]['role'] != 'user' ||
-                rows[i + 1]['role'] != 'assistant' ||
-                (rows[i + 1]['content']?.toString().isNotEmpty ?? false) ||
-                (rows[i + 1]['_gateway_reasoning']?.toString().isNotEmpty ??
-                    false)
-            ? 0
-            : 1,
         1,
       );
       if (pairGate == 0) return false;
@@ -4851,7 +4457,7 @@ class NormalGatewayChatOwner {
     final user = fresh.lastIndexWhere((row) => row['role'] == 'user');
     final freshOk =
         user >= 0 && fresh.skip(user + 1).any(_displayableResponseRow);
-    final tailGate = _ng2Plan(
+    final tailGate = _ngPlan(
       () => rust_ng.ng2CleanEmptyGate(
         phase: 2,
         completed: false,
@@ -4861,7 +4467,6 @@ class NormalGatewayChatOwner {
         pairOk: false,
         freshOk: freshOk,
       ),
-      () => freshOk ? 1 : 0,
       1,
     );
     return tailGate == 1;
@@ -4869,7 +4474,7 @@ class NormalGatewayChatOwner {
 
   NormalGatewayChatSnapshot? _rejectForHandoff() {
     final active = snapshot.hasActiveTurn;
-    final handoffMask = _ng2Plan(
+    final handoffMask = _ngPlan(
       () => rust_ng.ng2HandoffMask(
         active: active,
         listenersEmpty: active && _listeners.isEmpty,
@@ -4883,16 +4488,6 @@ class NormalGatewayChatOwner {
             _draftHandle != null,
         hasMarker: active && _marker != null,
       ),
-      () => !active
-          ? 0
-          : 1 |
-                (_listeners.isEmpty &&
-                        _draftRestoreAllowed &&
-                        _draftToRestore != null &&
-                        _draftHandle != null
-                    ? 2
-                    : 0) |
-                (_marker != null ? 4 : 0),
       7,
     );
     if (handoffMask & 1 == 0) return null;
@@ -4984,7 +4579,7 @@ class NormalGatewayHistoryRead {
   final int _generation;
   final int _observation;
 
-  int get _readMask => _ng2Plan(
+  int get _readMask => _ngPlan(
     () => rust_ng.ng2HistoryRead(
       phase: 0,
       closed: _owner._session._closed,
@@ -4996,20 +4591,6 @@ class NormalGatewayHistoryRead {
       superseded: _observation < _owner._historyObservation,
       active: false,
     ),
-    () {
-      final attached =
-          !_owner._session._closed &&
-          _owner._redirect == null &&
-          _owner.localSessionId == _local &&
-          _owner.storedSessionId == _binding &&
-          (_binding ?? _local) == _stored;
-      final superseded = _observation < _owner._historyObservation;
-      return (attached ? 1 : 0) |
-          (superseded ? 2 : 0) |
-          (attached && _owner._generation == _generation && !superseded
-              ? 4
-              : 0);
-    },
     7,
   );
 
