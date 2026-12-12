@@ -81,7 +81,6 @@ import '../../core/services/client_direct_voice_speaker.dart';
 import '../../core/services/connection_mutation_barrier.dart';
 import '../../core/services/gateway_wake_word.dart';
 import '../../src/rust/api/chat_view.dart' as rust_cv;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../../core/services/gpt_live_conversation.dart';
 
 import '../../core/services/voice_live_engine.dart';
@@ -121,50 +120,51 @@ import 'generation_speed_scope.dart';
 import '../../core/services/android_share_intent_service.dart';
 import '../../core/desktop/screen_capture.dart';
 
-bool _rustCvInitStarted = false;
+/// CV1 chat-view decisions are Rust-only (jalur cepat): no Dart fallback
+/// duplicate, no latch, no fallback-counter record. A native throw is a
+/// contract breach and throws fail-loud, tagged [_CvPlanError] so
+/// catch-all callers can rethrow it instead of swallowing it as an
+/// ordinary failure. Accepted side effect: where the old fallback
+/// silently recomputed the decision in Dart, a native failure now
+/// surfaces as a throw at the call site (listeners, build, lifecycle,
+/// and send paths included) — intentional Rust-only behaviour, never a
+/// silent Dart recomputation. Sites where a throw would skip a
+/// mandatory cleanup carry an explicit fence (cleanup, then rethrow):
+/// the `_loadBreakdown` catch-all and finally, and the background
+/// branch of `didChangeAppLifecycleState`.
+class _CvPlanError extends StateError {
+  _CvPlanError(super.message);
+}
 
-/// Chat-view decisions live in Rust (`rust/src/api/chat_view.rs`); any
-/// native failure falls back to the Dart original. The fallback is lazy
-/// so it never runs when Rust answers, and it is the original expression,
-/// never this wrapper.
-bool _cvBool(bool Function() call, bool Function() fallback) {
+bool _cvBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    _noteRustCvFailure();
-    return fallback();
+  } catch (e) {
+    throw _CvPlanError('cv1 native failure: $e');
   }
 }
 
-int _cvCode(int Function() call, int Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    _noteRustCvFailure();
-    return fallback();
-  }
-}
-
-void _noteRustCvFailure() {
-  if (!_rustCvInitStarted) {
-    _rustCvInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
+int _cvCode(Object Function() call, int max) => _cv2Plan(call, max);
 
 /// CV2 chat-view plans are Rust-only (jalur cepat): no Dart fallback
 /// duplicate, no latch, no fallback-counter record. The plan code is
 /// validated to 0..max before any side effect; decline (-1) /
-/// out-of-range is a contract breach and throws fail-loud, and a native
-/// throw propagates. That includes the scroll/ticker listeners and the
-/// build site: a plan throw there is intentional Rust-only behaviour,
-/// never a silent Dart recomputation. Sites where a throw would skip a
-/// mandatory cleanup carry an explicit fence (cleanup, then rethrow).
+/// out-of-range is a contract breach and a native throw is tagged the
+/// same way, both fail-loud as [_CvPlanError]. That includes the
+/// scroll/ticker listeners and the build site: a plan throw there is
+/// intentional Rust-only behaviour, never a silent Dart recomputation.
+/// Sites where a throw would skip a mandatory cleanup carry an
+/// explicit fence (cleanup, then rethrow).
 int _cv2Plan(Object Function() call, int max) {
-  final v = call();
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _CvPlanError('cv2 plan native failure: $e');
+  }
   final code = v is int ? v : (v as dynamic).toInt() as int;
   if (code < 0 || code > max) {
-    throw StateError('cv2 plan decline/out-of-range: $code (max $max)');
+    throw _CvPlanError('cv2 plan decline/out-of-range: $code (max $max)');
   }
   return code;
 }
@@ -314,12 +314,6 @@ class _NgChatViewState extends State<NgChatView>
         preparing: _preparing,
         draftOwnerCurrent: chat.draftOwnerCurrent,
       ),
-      () =>
-          !mounted ||
-          chat.running ||
-          _listening ||
-          _preparing ||
-          !chat.draftOwnerCurrent,
     )) {
       throw StateError('undelivered');
     }
@@ -408,13 +402,6 @@ class _NgChatViewState extends State<NgChatView>
         revisionUnchanged: revision == writer.revision,
         inputNonempty: _input.text.isNotEmpty,
       ),
-      () =>
-          !mounted ||
-          !writer.isCurrent ||
-          !chat.draftOwnerCurrent ||
-          text == null ||
-          revision != writer.revision ||
-          _input.text.isNotEmpty,
     )) {
       return;
     }
@@ -464,17 +451,6 @@ class _NgChatViewState extends State<NgChatView>
         revisionUnchanged: revision == writer.revision,
         inputNonempty: _input.text.isNotEmpty,
       ),
-      () =>
-          carried == null ||
-          !mounted ||
-          !writer.isCurrent ||
-          !chat.draftOwnerCurrent ||
-          !chat.isNew ||
-          _listening ||
-          _preparing ||
-          _drafts.isNotEmpty ||
-          revision != writer.revision ||
-          _input.text.isNotEmpty,
     )) {
       return;
     }
@@ -656,14 +632,6 @@ class _NgChatViewState extends State<NgChatView>
           liveActive: _liveEngine?.active ?? false,
           liveHoldsMic: _liveEngine?.holdsMicrophone ?? false,
         ),
-        () =>
-            _listening ||
-            _startingDictation ||
-            (_voiceComposerBound &&
-                (_voiceComposer.starting || _voiceComposer.releasing)) ||
-            _readAloud.readingKey != null ||
-            (_liveEngine?.active ?? false) ||
-            (_liveEngine?.holdsMicrophone ?? false),
       ),
     );
   }
@@ -676,29 +644,18 @@ class _NgChatViewState extends State<NgChatView>
     final gateway = chat.gateway;
     final target = event.profile;
     final plan = _cvCode(
-      () {
-        final c = rust_cv.cvWakeDetectedPlan(
-          mounted: mounted,
-          targetPresent: target != null,
-          profileDiffersGuarded:
-              mounted &&
-              target != null &&
-              wakeProfileKey(target) != wakeProfileKey(gateway.profile),
-          startNewSession: event.startNewSession,
-          isNew: chat.isNew,
-          hasOnNewChat: widget.onNewChat != null,
-        );
-        if (c < 0 || c > 3) throw StateError('decline');
-        return c;
-      },
-      () => !mounted
-          ? 0
-          : target != null &&
-                wakeProfileKey(target) != wakeProfileKey(gateway.profile)
-          ? 1
-          : event.startNewSession && !chat.isNew && widget.onNewChat != null
-          ? 2
-          : 3,
+      () => rust_cv.cvWakeDetectedPlan(
+        mounted: mounted,
+        targetPresent: target != null,
+        profileDiffersGuarded:
+            mounted &&
+            target != null &&
+            wakeProfileKey(target) != wakeProfileKey(gateway.profile),
+        startNewSession: event.startNewSession,
+        isNew: chat.isNew,
+        hasOnNewChat: widget.onNewChat != null,
+      ),
+      3,
     );
     if (plan == 0) return;
     if (plan == 1) {
@@ -735,22 +692,13 @@ class _NgChatViewState extends State<NgChatView>
             profile: profile,
           );
     final plan = _cvCode(
-      () {
-        final c = rust_cv.cvWakeRoutePlan(
-          scopePresent: scope != null,
-          matchPresentGuarded: scope != null && match != null,
-          barrierPendingGuarded:
-              match != null && ConnectionMutationBarrier.isPending(match.id),
-        );
-        if (c < 0 || c > 1) throw StateError('decline');
-        return c;
-      },
-      () =>
-          scope == null ||
-              match == null ||
-              ConnectionMutationBarrier.isPending(match.id)
-          ? 0
-          : 1,
+      () => rust_cv.cvWakeRoutePlan(
+        scopePresent: scope != null,
+        matchPresentGuarded: scope != null && match != null,
+        barrierPendingGuarded:
+            match != null && ConnectionMutationBarrier.isPending(match.id),
+      ),
+      1,
     );
     if (plan == 0) {
       ngToast(context, ngL.wake_word_other_profile(profile.trim()));
@@ -781,31 +729,17 @@ class _NgChatViewState extends State<NgChatView>
             profile: gateway.profile,
           );
     final plan = _cvCode(
-      () {
-        final c = rust_cv.cvWakeTakePlan(
-          mounted: mounted,
-          pendingPresentGuarded: mounted && pending != null,
-          pendingFreshGuarded: pending != null && pending.freshSession,
-          // `== false`, not `!= true`: no ModalRoute counts as current.
-          routeNotCurrentGuarded:
-              pending != null && ModalRoute.isCurrentOf(context) == false,
-          isNew: chat.isNew,
-          hasOnNewChat: widget.onNewChat != null,
-        );
-        if (c < 0 || c > 5) throw StateError('decline');
-        return c;
-      },
-      () => !mounted
-          ? 0
-          : pending == null
-          ? 1
-          : ModalRoute.isCurrentOf(context) == false
-          ? 2
-          : pending.freshSession && !chat.isNew && widget.onNewChat != null
-          ? 3
-          : chat.isNew || widget.onNewChat == null
-          ? 4
-          : 5,
+      () => rust_cv.cvWakeTakePlan(
+        mounted: mounted,
+        pendingPresentGuarded: mounted && pending != null,
+        pendingFreshGuarded: pending != null && pending.freshSession,
+        // `== false`, not `!= true`: no ModalRoute counts as current.
+        routeNotCurrentGuarded:
+            pending != null && ModalRoute.isCurrentOf(context) == false,
+        isNew: chat.isNew,
+        hasOnNewChat: widget.onNewChat != null,
+      ),
+      5,
     );
     if (plan == 3) {
       // The gateway opened on an existing chat: ask for the fresh one; its
@@ -835,13 +769,7 @@ class _NgChatViewState extends State<NgChatView>
         effectiveGptLive: _voiceMode.effectiveMode == 'gpt-live',
         listening: _listening,
       ),
-      () => !mounted || _liveEngine?.active == true
-          ? 0
-          : !_voiceMode.hasStatus || _voiceMode.effectiveMode == 'gpt-live'
-          ? 1
-          : !_listening
-          ? 2
-          : 3,
+      3,
     );
     if (plan == 1) {
       unawaited(_startVoiceConversation());
@@ -1123,23 +1051,15 @@ class _NgChatViewState extends State<NgChatView>
     final engine = _liveEngine;
     final delegationId = _liveDelegationId;
     final guardPlan = _cvCode(
-      () {
-        final c = rust_cv.cvLiveFeedPlan(
-          enginePresent: engine != null,
-          engineActiveGuarded: engine != null && engine.active,
-          delegationPresent: delegationId != null,
-          running: chat.running,
-          replyNonempty: false,
-          runningToolGuarded: false,
-        );
-        if (c < 0 || c > 5) throw StateError('decline');
-        return c;
-      },
-      () => engine == null || !engine.active || delegationId == null
-          ? 0
-          : chat.running
-          ? 3
-          : 5,
+      () => rust_cv.cvLiveFeedPlan(
+        enginePresent: engine != null,
+        engineActiveGuarded: engine != null && engine.active,
+        delegationPresent: delegationId != null,
+        running: chat.running,
+        replyNonempty: false,
+        runningToolGuarded: false,
+      ),
+      5,
     );
     if (guardPlan == 0) return;
 
@@ -1172,29 +1092,15 @@ class _NgChatViewState extends State<NgChatView>
     final turnReply = parts.where((p) => p.isNotEmpty).join('\n\n');
 
     final feedPlan = _cvCode(
-      () {
-        final c = rust_cv.cvLiveFeedPlan(
-          enginePresent: engine != null,
-          engineActiveGuarded: engine != null && engine.active,
-          delegationPresent: delegationId != null,
-          running: chat.running,
-          replyNonempty: turnReply.isNotEmpty,
-          runningToolGuarded: chat.running && runningTool != null,
-        );
-        if (c < 0 || c > 5) throw StateError('decline');
-        return c;
-      },
-      () => engine == null || !engine.active || delegationId == null
-          ? 0
-          : chat.running
-          ? (runningTool != null
-                ? 1
-                : turnReply.isNotEmpty
-                ? 2
-                : 3)
-          : turnReply.isNotEmpty
-          ? 4
-          : 5,
+      () => rust_cv.cvLiveFeedPlan(
+        enginePresent: engine != null,
+        engineActiveGuarded: engine != null && engine.active,
+        delegationPresent: delegationId != null,
+        running: chat.running,
+        replyNonempty: turnReply.isNotEmpty,
+        runningToolGuarded: chat.running && runningTool != null,
+      ),
+      5,
     );
     if (feedPlan == 0) return;
     if (feedPlan == 1 || feedPlan == 2 || feedPlan == 3) {
@@ -1229,9 +1135,7 @@ class _NgChatViewState extends State<NgChatView>
         graceExpired: graceExpired,
         spokenCursor: engine!.spokenCursor,
       ),
-      () => _liveTurnObserved || graceExpired
-          ? (engine!.spokenCursor == 0 ? 2 : 1)
-          : 0,
+      2,
     );
     if (settlePlan != 0) {
       if (settlePlan == 2) {
@@ -1415,18 +1319,6 @@ class _NgChatViewState extends State<NgChatView>
           ownerAccountEpoch,
         ),
       ),
-      () =>
-          mounted &&
-          identical(chat, ownerChat) &&
-          identical(_liveEngine, ownerEngine) &&
-          ownerEngine.active &&
-          ownerEngine.startEpoch == ownerEpoch &&
-          ownerChat.gateway.connection.id == ownerConnectionId &&
-          ownerChat.gateway.profile == ownerProfile &&
-          ConnectionMutationBarrier.isCurrent(
-            ownerConnectionId,
-            ownerAccountEpoch,
-          ),
     );
 
     unawaited(
@@ -1502,17 +1394,7 @@ class _NgChatViewState extends State<NgChatView>
         startingDictation: _startingDictation,
         paused: _voiceComposer.paused,
       ),
-      () => _readAloud.readingKey == null
-          ? 0
-          : _voiceComposer.listening
-          ? 1
-          : _voiceComposer.starting
-          ? 2
-          : _startingDictation
-          ? 4
-          : _voiceComposer.paused
-          ? 3
-          : 0,
+      4,
     );
     if (readAloudPlan == 1 || readAloudPlan == 2 || readAloudPlan == 4) {
       _dictationIntent++;
@@ -1565,8 +1447,6 @@ class _NgChatViewState extends State<NgChatView>
     _observeChatUsage();
     // Each finished turn changes the context: read the breakdown again.
     final wasRunningBeforeTransition = _wasRunning;
-    final started = !_wasRunning && chat.running;
-    final ended = _wasRunning && !chat.running;
     _wasRunning = chat.running;
     final runtimeId = chat.runtimeId;
     final runtimeBound =
@@ -1580,15 +1460,7 @@ class _NgChatViewState extends State<NgChatView>
         running: chat.running,
         runtimeBound: runtimeBound,
       ),
-      () =>
-          (started
-              ? 1
-              : ended
-              ? 2
-              : chat.running && runtimeBound
-              ? 4
-              : 0) |
-          (runtimeBound && !ended ? 8 : 0),
+      15,
     );
     if (transitionSteps & 1 != 0) {
       _breakdownConsecutiveErrors = 0;
@@ -1647,14 +1519,7 @@ class _NgChatViewState extends State<NgChatView>
         alreadyServed: _autoReadServed.contains(last.key),
         textTrimEmpty: text.isEmpty,
       ),
-      () =>
-          _liveEngine?.active == true ||
-              !autoSpeakRepliesEnabled.value ||
-              _autoReadServed.contains(last.key)
-          ? 0
-          : text.isEmpty
-          ? 1
-          : 2,
+      2,
     );
     if (autoReadPlan == 0) return;
     _autoReadServed.add(last.key);
@@ -1697,18 +1562,12 @@ class _NgChatViewState extends State<NgChatView>
     final current = chat.usage;
     final identicalCurrent = identical(current, _lastObservedUsage);
     final plan = _cvCode(
-      () {
-        final c = rust_cv.cvObserveUsagePlan(
-          identicalCurrent: identicalCurrent,
-          percentPresentGuarded:
-              !identicalCurrent && contextUsagePercent(_usageReading) != null,
-        );
-        if (c < 0 || c > 2) throw StateError('decline');
-        return c;
-      },
-      () => identicalCurrent
-          ? 0
-          : (contextUsagePercent(_usageReading) != null ? 2 : 1),
+      () => rust_cv.cvObserveUsagePlan(
+        identicalCurrent: identicalCurrent,
+        percentPresentGuarded:
+            !identicalCurrent && contextUsagePercent(_usageReading) != null,
+      ),
+      2,
     );
     if (plan == 0) return;
     _lastObservedUsage = current;
@@ -1731,12 +1590,6 @@ class _NgChatViewState extends State<NgChatView>
         consecutiveErrors: _breakdownConsecutiveErrors,
         maxErrors: _maxBreakdownPollErrors,
       ),
-      () =>
-          !mounted ||
-          !owner.running ||
-          owner.runtimeId == null ||
-          isContextBreakdownUnsupported(_breakdownScope(owner)) ||
-          _breakdownConsecutiveErrors >= _maxBreakdownPollErrors,
     )) {
       _breakdownPollTimer?.cancel();
       _breakdownPollTimer = null;
@@ -1753,12 +1606,6 @@ class _NgChatViewState extends State<NgChatView>
           consecutiveErrors: _breakdownConsecutiveErrors,
           maxErrors: _maxBreakdownPollErrors,
         ),
-        () =>
-            !mounted ||
-            !current.running ||
-            current.runtimeId == null ||
-            isContextBreakdownUnsupported(_breakdownScope(current)) ||
-            _breakdownConsecutiveErrors >= _maxBreakdownPollErrors,
       )) {
         _breakdownPollTimer?.cancel();
         _breakdownPollTimer = null;
@@ -1784,15 +1631,7 @@ class _NgChatViewState extends State<NgChatView>
         auto: auto,
         autoPages: _autoPages,
       ),
-      () =>
-          !_scroll.hasClients ||
-              !chat.hasOlder ||
-              chat.loadingOlder ||
-              _scroll.position.extentAfter >= 800
-          ? 0
-          : auto
-          ? (_autoPages >= 3 ? 0 : 2)
-          : 1,
+      2,
     );
     if (plan == 0) return;
     if (plan == 2) {
@@ -1851,28 +1690,35 @@ class _NgChatViewState extends State<NgChatView>
       _checkpoint?.cancel();
       unawaited(_draftWriter.flush());
     }
-    final lifecyclePlan = _cvCode(
-      () => rust_cv.cvLifecyclePlan(
-        paused: state == AppLifecycleState.paused,
-        hidden: state == AppLifecycleState.hidden,
-        detached: state == AppLifecycleState.detached,
-        resumed: state == AppLifecycleState.resumed,
-        leftDuringTurn: _companionLeftDuringTurn,
-        running: chat.running,
-        mounted: mounted,
-      ),
-      () =>
-          state == AppLifecycleState.paused ||
-              state == AppLifecycleState.hidden ||
-              state == AppLifecycleState.detached
-          ? 1
-          : state == AppLifecycleState.resumed &&
-                _companionLeftDuringTurn &&
-                !chat.running &&
-                mounted
-          ? 2
-          : 0,
-    );
+    final int lifecyclePlan;
+    try {
+      lifecyclePlan = _cvCode(
+        () => rust_cv.cvLifecyclePlan(
+          paused: state == AppLifecycleState.paused,
+          hidden: state == AppLifecycleState.hidden,
+          detached: state == AppLifecycleState.detached,
+          resumed: state == AppLifecycleState.resumed,
+          leftDuringTurn: _companionLeftDuringTurn,
+          running: chat.running,
+          mounted: mounted,
+        ),
+        2,
+      );
+    } on _CvPlanError {
+      // Fence: a plan throw on a real background must not skip the
+      // mandatory live-voice teardown; clean up, then fail loud.
+      if (state == AppLifecycleState.paused ||
+          state == AppLifecycleState.hidden ||
+          state == AppLifecycleState.detached) {
+        try {
+          _teardownLiveVoice('background');
+        } finally {
+          _cancelDictation();
+          if (chat.running) _companionLeftDuringTurn = true;
+        }
+      }
+      rethrow;
+    }
     if (lifecyclePlan == 1) {
       // The live session is tied to the foreground screen: close the peer
       // and stop the tracks on a real background. `inactive` alone is not
@@ -2217,11 +2063,6 @@ class _NgChatViewState extends State<NgChatView>
         composerBound: _voiceComposerBound,
         composerStarting: _voiceComposer.starting,
       ),
-      () =>
-          _decidingCommand ||
-          _listening ||
-          _startingDictation ||
-          (_voiceComposerBound && _voiceComposer.starting),
     )) {
       return;
     }
@@ -2238,14 +2079,7 @@ class _NgChatViewState extends State<NgChatView>
         writerCurrent: _draftWriter.isCurrent,
         running: chat.running,
       ),
-      () => !(text.isEmpty && _drafts.isEmpty)
-          ? 0
-          : !_listening &&
-                chat.queued.isNotEmpty &&
-                chat.draftOwnerCurrent &&
-                _draftWriter.isCurrent
-          ? (chat.running ? 2 : 3)
-          : 1,
+      3,
     );
     if (emptyEnterPlan != 0) {
       // Empty Enter delivers the client-held head. While idle it drains;
@@ -2282,26 +2116,14 @@ class _NgChatViewState extends State<NgChatView>
     // (Desktop's yieldParkedCardsToMessage).
     final yielded = chat.yieldSetupBeatToMessage();
     final sendTailPlan = _cvCode(
-      () {
-        final c = rust_cv.cvSendTailPlan(
-          yieldBeat: yielded,
-          running: chat.running,
-          draftsEmpty: _drafts.isEmpty,
-          draftsNonempty: _drafts.isNotEmpty,
-          textEmpty: text.isEmpty,
-        );
-        if (c < 0 || c > 4) throw StateError('decline');
-        return c;
-      },
-      () => yielded && chat.running && _drafts.isEmpty && text.isNotEmpty
-          ? 0
-          : _drafts.isNotEmpty && !chat.running
-          ? 1
-          : text.isEmpty
-          ? 2
-          : chat.running
-          ? 3
-          : 4,
+      () => rust_cv.cvSendTailPlan(
+        yieldBeat: yielded,
+        running: chat.running,
+        draftsEmpty: _drafts.isEmpty,
+        draftsNonempty: _drafts.isNotEmpty,
+        textEmpty: text.isEmpty,
+      ),
+      4,
     );
     if (sendTailPlan == 0) {
       _input.clear();
@@ -2345,37 +2167,23 @@ class _NgChatViewState extends State<NgChatView>
           storedUnchanged: stored == source.storedId,
           draftOwnerCurrent: source.draftOwnerCurrent,
         ),
-        () =>
-            !mounted ||
-            choice == null ||
-            source != chat ||
-            writer != _draftWriter ||
-            writer.revision != revision ||
-            stored != source.storedId ||
-            !source.draftOwnerCurrent,
       )) {
         return;
       }
       if (!mounted) return;
       final busyPlan = _cvCode(
-        () {
-          final c = rust_cv.cvBusyDispatchPlan(
-            choice: switch (choice) {
-              'steer' => 0,
-              'queue' => 1,
-              'stop' => 2,
-              _ => 3,
-            },
-            authority: source.gateway.sessionAuthority,
-            storedPresent: stored != null,
-            draftsNonempty: _drafts.isNotEmpty,
-          );
-          if (c < 0 || c > 2) throw StateError('decline');
-          return c;
-        },
-        () => choice == 'queue' && source.gateway.sessionAuthority
-            ? (stored == null || _drafts.isNotEmpty ? 0 : 1)
-            : 2,
+        () => rust_cv.cvBusyDispatchPlan(
+          choice: switch (choice) {
+            'steer' => 0,
+            'queue' => 1,
+            'stop' => 2,
+            _ => 3,
+          },
+          authority: source.gateway.sessionAuthority,
+          storedPresent: stored != null,
+          draftsNonempty: _drafts.isNotEmpty,
+        ),
+        2,
       );
       if (busyPlan == 0) {
         ngToast(context, l10n.ng_release_chat_gateway_queue_requirements);
@@ -2415,34 +2223,19 @@ class _NgChatViewState extends State<NgChatView>
     final writer = _draftWriter, cleared = writer.revision;
     final result = await owner.runDedicated(command);
     final resultPlan = _cvCode(
-      () {
-        final c = rust_cv.cvDedicatedResultPlan(
-          mounted: mounted,
-          ownerIdentical: identical(owner, widget.chat),
-          resultPresent: result != null,
-          writerSameGuarded: result == null && writer == _draftWriter,
-          revisionSameGuarded:
-              result == null &&
-              writer == _draftWriter &&
-              writer.revision == cleared,
-          inputEmpty: _input.text.isEmpty,
-          handoffPresentGuarded:
-              result != null && result.handoffSession != null,
-        );
-        if (c < 0 || c > 4) throw StateError('decline');
-        return c;
-      },
-      () => !mounted || !identical(owner, widget.chat)
-          ? 0
-          : result == null
-          ? (writer == _draftWriter &&
-                    writer.revision == cleared &&
-                    _input.text.isEmpty
-                ? 1
-                : 2)
-          : result.handoffSession != null
-          ? 3
-          : 4,
+      () => rust_cv.cvDedicatedResultPlan(
+        mounted: mounted,
+        ownerIdentical: identical(owner, widget.chat),
+        resultPresent: result != null,
+        writerSameGuarded: result == null && writer == _draftWriter,
+        revisionSameGuarded:
+            result == null &&
+            writer == _draftWriter &&
+            writer.revision == cleared,
+        inputEmpty: _input.text.isEmpty,
+        handoffPresentGuarded: result != null && result.handoffSession != null,
+      ),
+      4,
     );
     if (resultPlan == 0) return true;
     if (resultPlan == 1) {
@@ -2483,26 +2276,16 @@ class _NgChatViewState extends State<NgChatView>
     );
     final open = widget.onResume;
     final resumePlan = _cvCode(
-      () {
-        final c = rust_cv.cvResumeResultPlan(
-          mounted: mounted,
-          picked: picked != null,
-          hasOnResume: open != null,
-          writerSame: writer == _draftWriter,
-          revisionSameGuarded:
-              writer == _draftWriter && writer.revision == cleared,
-          inputEmpty: _input.text.isEmpty,
-        );
-        if (c < 0 || c > 3) throw StateError('decline');
-        return c;
-      },
-      () => !mounted
-          ? 0
-          : picked != null && open != null
-          ? 1
-          : picked != null
-          ? 2
-          : 3,
+      () => rust_cv.cvResumeResultPlan(
+        mounted: mounted,
+        picked: picked != null,
+        hasOnResume: open != null,
+        writerSame: writer == _draftWriter,
+        revisionSameGuarded:
+            writer == _draftWriter && writer.revision == cleared,
+        inputEmpty: _input.text.isEmpty,
+      ),
+      3,
     );
     if (resumePlan == 0) return;
     if (!mounted) return;
@@ -2663,29 +2446,16 @@ class _NgChatViewState extends State<NgChatView>
     int breakdownState() =>
         _breakdown == null ? 0 : (_breakdown == ContextReading.empty ? 1 : 2);
     final entryPlan = _cvCode(
-      () {
-        final c = rust_cv.cvBreakdownEntryPlan(
-          unsupported: isContextBreakdownUnsupported(initialScope),
-          runtimePresent: owner.runtimeId != null,
-          inFlight: _breakdownInFlight,
-          refreshAfterInFlight: refreshAfterInFlight,
-          fromPoll: fromPoll,
-          breakdownState: breakdownState(),
-          loading: _breakdownLoading,
-        );
-        if (c < 0 || c > 5) throw StateError('decline');
-        return c;
-      },
-      () => isContextBreakdownUnsupported(initialScope)
-          ? (!fromPoll &&
-                    (_breakdown != ContextReading.empty || _breakdownLoading)
-                ? 2
-                : 1)
-          : owner.runtimeId == null
-          ? 3
-          : _breakdownInFlight
-          ? (refreshAfterInFlight ? 5 : 4)
-          : 0,
+      () => rust_cv.cvBreakdownEntryPlan(
+        unsupported: isContextBreakdownUnsupported(initialScope),
+        runtimePresent: owner.runtimeId != null,
+        inFlight: _breakdownInFlight,
+        refreshAfterInFlight: refreshAfterInFlight,
+        fromPoll: fromPoll,
+        breakdownState: breakdownState(),
+        loading: _breakdownLoading,
+      ),
+      5,
     );
     if (entryPlan == 1 || entryPlan == 2) {
       _breakdownPollTimer?.cancel();
@@ -2716,42 +2486,22 @@ class _NgChatViewState extends State<NgChatView>
         currentGeneration: _breakdownGeneration,
         identicalOwner: identical(chat, owner),
       ),
-      () =>
-          mounted &&
-          generation == _breakdownGeneration &&
-          identical(chat, owner),
     );
     try {
       final id = owner.runtimeId;
       final still = stillCurrent();
       final scope = (still && id != null) ? _breakdownScope(owner) : null;
       final prePlan = _cvCode(
-        () {
-          final c = rust_cv.cvBreakdownPreAwaitPlan(
-            stillCurrent: still,
-            idPresent: id != null,
-            unsupportedNow:
-                scope != null && isContextBreakdownUnsupported(scope),
-            fromPoll: fromPoll,
-            breakdownState: breakdownState(),
-            loading: _breakdownLoading,
-            usable: _breakdown?.usable ?? false,
-          );
-          if (c < 0 || c > 6) throw StateError('decline');
-          return c;
-        },
-        () => !still
-            ? 0
-            : id == null
-            ? (!fromPoll && _breakdown == null ? 2 : 1)
-            : isContextBreakdownUnsupported(scope!)
-            ? (!fromPoll &&
-                      (_breakdown != ContextReading.empty || _breakdownLoading)
-                  ? 4
-                  : 3)
-            : ((_breakdown == null || !_breakdown!.usable) && !_breakdownLoading
-                  ? 6
-                  : 5),
+        () => rust_cv.cvBreakdownPreAwaitPlan(
+          stillCurrent: still,
+          idPresent: id != null,
+          unsupportedNow: scope != null && isContextBreakdownUnsupported(scope),
+          fromPoll: fromPoll,
+          breakdownState: breakdownState(),
+          loading: _breakdownLoading,
+          usable: _breakdown?.usable ?? false,
+        ),
+        6,
       );
       if (prePlan == 0 || prePlan == 1) return;
       if (prePlan == 2) {
@@ -2778,22 +2528,13 @@ class _NgChatViewState extends State<NgChatView>
       });
       final stillAfter = stillCurrent();
       final resultPlan = _cvCode(
-        () {
-          final c = rust_cv.cvBreakdownResultPlan(
-            stillCurrent: stillAfter,
-            scopeSame: stillAfter && identical(scope, _breakdownScope(owner)),
-            runtimePresent: owner.runtimeId != null,
-            runtimeSame: owner.runtimeId != null && owner.runtimeId == id,
-          );
-          if (c < 0 || c > 2) throw StateError('decline');
-          return c;
-        },
-        () => !stillAfter
-            ? 0
-            : (!identical(scope, _breakdownScope(owner)) ||
-                  (owner.runtimeId != null && owner.runtimeId != id))
-            ? 1
-            : 2,
+        () => rust_cv.cvBreakdownResultPlan(
+          stillCurrent: stillAfter,
+          scopeSame: stillAfter && identical(scope, _breakdownScope(owner)),
+          runtimePresent: owner.runtimeId != null,
+          runtimeSame: owner.runtimeId != null && owner.runtimeId == id,
+        ),
+        2,
       );
       if (resultPlan == 0) return;
       if (resultPlan == 1) {
@@ -2812,36 +2553,28 @@ class _NgChatViewState extends State<NgChatView>
         _breakdownLoading = false;
       });
     } catch (error) {
+      // CV1 plan throws are contract breaches, never a breakdown load
+      // failure to count/toast: fail loud (the finally fence still
+      // clears the in-flight flags).
+      if (error is _CvPlanError) rethrow;
       final still = stillCurrent();
       final requestScopePresent = requestScope != null;
       final requestScopeSame =
           requestScopePresent &&
           identical(requestScope, _breakdownScope(owner));
       final errorPlan = _cvCode(
-        () {
-          final c = rust_cv.cvBreakdownErrorPlan(
-            stillCurrent: still,
-            requestScopePresent: requestScopePresent,
-            requestScopeSame: requestScopeSame,
-            missingMethod:
-                still &&
-                !(requestScopePresent && !requestScopeSame) &&
-                missingRpcMethod(error),
-            errorsBefore: _breakdownConsecutiveErrors,
-            maxErrors: _maxBreakdownPollErrors,
-          );
-          if (c < 0 || c > 4) throw StateError('decline');
-          return c;
-        },
-        () => !still
-            ? 0
-            : (requestScopePresent && !requestScopeSame)
-            ? 1
-            : missingRpcMethod(error)
-            ? 2
-            : (_breakdownConsecutiveErrors + 1 >= _maxBreakdownPollErrors
-                  ? 4
-                  : 3),
+        () => rust_cv.cvBreakdownErrorPlan(
+          stillCurrent: still,
+          requestScopePresent: requestScopePresent,
+          requestScopeSame: requestScopeSame,
+          missingMethod:
+              still &&
+              !(requestScopePresent && !requestScopeSame) &&
+              missingRpcMethod(error),
+          errorsBefore: _breakdownConsecutiveErrors,
+          maxErrors: _maxBreakdownPollErrors,
+        ),
+        4,
       );
       if (errorPlan == 0) return;
       if (errorPlan == 1) {
@@ -2871,39 +2604,41 @@ class _NgChatViewState extends State<NgChatView>
       });
     } finally {
       final requestActive = requestId == _breakdownActiveRequest;
-      final refreshPending = _breakdownRefreshPending;
-      final still = requestActive && stillCurrent();
-      final unsupportedGuarded =
-          refreshPending &&
-          still &&
-          isContextBreakdownUnsupported(_breakdownScope(owner));
-      final finallyPlan = _cvCode(
-        () {
-          final c = rust_cv.cvBreakdownFinallyPlan(
+      try {
+        final refreshPending = _breakdownRefreshPending;
+        final still = requestActive && stillCurrent();
+        final unsupportedGuarded =
+            refreshPending &&
+            still &&
+            isContextBreakdownUnsupported(_breakdownScope(owner));
+        final finallyPlan = _cvCode(
+          () => rust_cv.cvBreakdownFinallyPlan(
             requestActive: requestActive,
             refreshPending: refreshPending,
             stillCurrent: still,
             unsupportedGuarded: unsupportedGuarded,
-          );
-          if (c < 0 || c > 3) throw StateError('decline');
-          return c;
-        },
-        () => !requestActive
-            ? 0
-            : (refreshPending && still && !unsupportedGuarded)
-            ? 1
-            : !still
-            ? 2
-            : 3,
-      );
-      if (finallyPlan != 0) {
-        _breakdownInFlight = false;
-        if (finallyPlan == 1) {
-          _breakdownRefreshPending = false;
-          unawaited(_loadBreakdown());
-        } else if (finallyPlan == 2) {
+          ),
+          3,
+        );
+        if (finallyPlan != 0) {
+          _breakdownInFlight = false;
+          if (finallyPlan == 1) {
+            _breakdownRefreshPending = false;
+            unawaited(_loadBreakdown());
+          } else if (finallyPlan == 2) {
+            _breakdownRefreshPending = false;
+          }
+        }
+      } on _CvPlanError {
+        // Fence: a plan throw must not skip clearing the in-flight
+        // flags for the active request (plan 0 = not the active
+        // request: leave another request's flags untouched), then
+        // fail loud.
+        if (requestActive) {
+          _breakdownInFlight = false;
           _breakdownRefreshPending = false;
         }
+        rethrow;
       }
     }
   }
@@ -3293,12 +3028,7 @@ class _NgChatViewState extends State<NgChatView>
         running: owner.running,
         cardPresent: card != null,
       ),
-      () => switch (resultCode) {
-        0 => composerFree ? 0 : (owner.running ? 1 : 2),
-        1 => composerFree ? 3 : (card != null ? 4 : 6),
-        2 => composerFree ? 5 : 6,
-        _ => 6,
-      },
+      6,
     );
     switch (outcomePlan) {
       case 0:
@@ -3441,13 +3171,6 @@ class _NgChatViewState extends State<NgChatView>
         releasing: _voiceComposer.releasing,
         liveActive: _liveEngine?.active == true,
       ),
-      () =>
-          isParkedAutomotive ||
-          _startingDictation ||
-          _voiceComposer.listening ||
-          _voiceComposer.starting ||
-          _voiceComposer.releasing ||
-          _liveEngine?.active == true,
     )) {
       return;
     }
@@ -4530,7 +4253,6 @@ class _NgChatViewState extends State<NgChatView>
         lastUserIndex: lastUser,
         hasLaterAssistant: hasLaterAssistant,
       ),
-      () => index >= 0 && index >= lastUser && !hasLaterAssistant,
     );
   }
 
