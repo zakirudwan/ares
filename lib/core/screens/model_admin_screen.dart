@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
+import '../utils/rust_fallback_counter.dart';
 import '../services/connection_manager.dart';
 import '../services/model_admin.dart';
 import '../services/remote_model_admin.dart';
@@ -20,6 +21,10 @@ bool _maBool(bool Function() call, bool Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.modelAdmin,
+      RustFallbackReason.boolThrow,
+    );
     _noteRustMaFailure();
     return fallback();
   }
@@ -29,6 +34,10 @@ int _maCode(int Function() call, int Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.modelAdmin,
+      RustFallbackReason.codeThrow,
+    );
     _noteRustMaFailure();
     return fallback();
   }
@@ -37,7 +46,12 @@ int _maCode(int Function() call, int Function() fallback) {
 void _noteRustMaFailure() {
   if (!_rustMaInitStarted) {
     _rustMaInitStarted = true;
-    RustLib.init().catchError((_) {});
+    RustLib.init().catchError((_) {
+      RustFallbackCounter.record(
+        RustFallbackModule.modelAdmin,
+        RustFallbackReason.initFailed,
+      );
+    });
   }
 }
 
@@ -49,9 +63,24 @@ void _ma2NoteFailure(Object error) {
   RustLib.init()
       .then((_) {
         _ma2NativeFailed = false;
+        RustFallbackCounter.record(
+          RustFallbackModule.modelAdmin,
+          RustFallbackReason.latchOff,
+        );
       })
       .catchError((Object e) {
-        if (e.toString().contains('twice')) _ma2NativeFailed = false;
+        if (e.toString().contains('twice')) {
+          _ma2NativeFailed = false;
+          RustFallbackCounter.record(
+            RustFallbackModule.modelAdmin,
+            RustFallbackReason.latchOff,
+          );
+        } else {
+          RustFallbackCounter.record(
+            RustFallbackModule.modelAdmin,
+            RustFallbackReason.initFailed,
+          );
+        }
       });
 }
 
@@ -59,16 +88,37 @@ void _ma2NoteFailure(Object error) {
 /// out-of-range, or a native failure latches native off and runs the
 /// verbatim Dart fallback lazily (never this wrapper, never recursive).
 int _ma2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_ma2NativeFailed) return fallback();
+  if (_ma2NativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.modelAdmin,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     final v = call();
     final code = v is int ? v : (v as dynamic).toInt() as int;
     if (code < 0 || code > max) {
+      if (code == -1) {
+        RustFallbackCounter.record(
+          RustFallbackModule.modelAdmin,
+          RustFallbackReason.declineNeg,
+        );
+      } else {
+        RustFallbackCounter.record(
+          RustFallbackModule.modelAdmin,
+          RustFallbackReason.outOfRange,
+        );
+      }
       _ma2NativeFailed = true;
       return fallback();
     }
     return code;
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.modelAdmin,
+      RustFallbackReason.nativeThrow,
+    );
     _ma2NoteFailure(e);
     return fallback();
   }

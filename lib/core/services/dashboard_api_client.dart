@@ -17,6 +17,7 @@ import 'connection_manager.dart';
 import 'hermes_sign_in.dart';
 import 'session_search_client.dart';
 import '../utils/session_sources.dart' as sources;
+import '../utils/rust_fallback_counter.dart';
 
 bool _daNativeFailed = false;
 void _daNoteFailure(Object error) {
@@ -26,28 +27,63 @@ void _daNoteFailure(Object error) {
   RustLib.init()
       .then((_) {
         _daNativeFailed = false;
+        RustFallbackCounter.record(
+          RustFallbackModule.dashboard,
+          RustFallbackReason.latchOff,
+        );
       })
       .catchError((Object e) {
-        if (e.toString().contains('twice')) _daNativeFailed = false;
+        if (e.toString().contains('twice')) {
+          _daNativeFailed = false;
+          RustFallbackCounter.record(
+            RustFallbackModule.dashboard,
+            RustFallbackReason.latchOff,
+          );
+        } else {
+          RustFallbackCounter.record(
+            RustFallbackModule.dashboard,
+            RustFallbackReason.initFailed,
+          );
+        }
       });
 }
 
 bool _daBool(bool Function() call, bool Function() fallback) {
-  if (_daNativeFailed) return fallback();
+  if (_daNativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.dashboard,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     return call();
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.dashboard,
+      RustFallbackReason.boolThrow,
+    );
     _daNoteFailure(e);
     return fallback();
   }
 }
 
 int _daCode(Object Function() call, int Function() fallback) {
-  if (_daNativeFailed) return fallback();
+  if (_daNativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.dashboard,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     final v = call();
     return v is int ? v : (v as dynamic).toInt() as int;
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.dashboard,
+      RustFallbackReason.codeThrow,
+    );
     _daNoteFailure(e);
     return fallback();
   }

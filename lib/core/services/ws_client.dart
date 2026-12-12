@@ -24,6 +24,7 @@ import 'gateway_headers.dart';
 import 'hermes_sign_in.dart';
 import 'phone_use_platform.dart';
 import 'tls_client_factory.dart';
+import '../utils/rust_fallback_counter.dart';
 import '../history/canonical_rewind.dart';
 import '../history/rewind_submit.dart'
     show isRejectedDeepTruncatePayload, stripRejectedDeepTruncate;
@@ -37,6 +38,10 @@ bool _wsBool(bool Function() call, bool Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.ws,
+      RustFallbackReason.boolThrow,
+    );
     _noteRustWsFailure();
     return fallback();
   }
@@ -46,6 +51,10 @@ int _wsCode(int Function() call, int Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.ws,
+      RustFallbackReason.codeThrow,
+    );
     _noteRustWsFailure();
     return fallback();
   }
@@ -54,7 +63,12 @@ int _wsCode(int Function() call, int Function() fallback) {
 void _noteRustWsFailure() {
   if (!_rustWsInitStarted) {
     _rustWsInitStarted = true;
-    RustLib.init().catchError((_) {});
+    RustLib.init().catchError((_) {
+      RustFallbackCounter.record(
+        RustFallbackModule.ws,
+        RustFallbackReason.initFailed,
+      );
+    });
   }
 }
 
@@ -66,21 +80,60 @@ void _ws2NoteFailure(Object error) {
   RustLib.init()
       .then((_) {
         _ws2NativeFailed = false;
+        RustFallbackCounter.record(
+          RustFallbackModule.ws,
+          RustFallbackReason.latchOff,
+        );
       })
       .catchError((Object e) {
-        if (e.toString().contains('twice')) _ws2NativeFailed = false;
+        if (e.toString().contains('twice')) {
+          _ws2NativeFailed = false;
+          RustFallbackCounter.record(
+            RustFallbackModule.ws,
+            RustFallbackReason.latchOff,
+          );
+        } else {
+          RustFallbackCounter.record(
+            RustFallbackModule.ws,
+            RustFallbackReason.initFailed,
+          );
+        }
       });
 }
 
 /// Rust plan code validated to 0..max before any side effect; decline (-1),
 /// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
 int _ws2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_ws2NativeFailed) return fallback();
+  if (_ws2NativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.ws,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     final v = call();
     final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    if (code < 0 || code > max) {
+      if (code == -1) {
+        RustFallbackCounter.record(
+          RustFallbackModule.ws,
+          RustFallbackReason.declineNeg,
+        );
+      } else {
+        RustFallbackCounter.record(
+          RustFallbackModule.ws,
+          RustFallbackReason.outOfRange,
+        );
+      }
+      return fallback();
+    }
+    return code;
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.ws,
+      RustFallbackReason.nativeThrow,
+    );
     _ws2NoteFailure(e);
     return fallback();
   }

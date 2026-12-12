@@ -27,6 +27,7 @@ import '../l10n/service_strings.dart';
 import '../models/client_certificate.dart';
 import 'gateway_headers.dart';
 import 'tls_client_factory.dart';
+import '../utils/rust_fallback_counter.dart';
 import '../../src/rust/api/hermes_sign_in.dart' as rust_hs;
 import '../../src/rust/api/projects_signin.dart' as rust_ps;
 import '../../src/rust/frb_generated.dart' show RustLib;
@@ -36,6 +37,10 @@ int? _psCode(int Function() f) {
     RustLib.init().catchError((Object _) {});
     return f();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.hermesSignIn,
+      RustFallbackReason.codeThrow,
+    );
     return null;
   }
 }
@@ -44,6 +49,10 @@ bool _hsBool(bool Function() call, bool Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.hermesSignIn,
+      RustFallbackReason.boolThrow,
+    );
     RustLib.init().catchError((Object _) {});
     return fallback();
   }
@@ -53,6 +62,10 @@ int _hsCode(int Function() call, int Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.hermesSignIn,
+      RustFallbackReason.codeThrow,
+    );
     RustLib.init().catchError((Object _) {});
     return fallback();
   }

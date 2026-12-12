@@ -27,6 +27,7 @@ import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
 import 'nextgen_projects.dart';
 import '../../core/services/system_sleep_gate.dart';
+import '../../core/utils/rust_fallback_counter.dart';
 
 bool _ngwNativeFailed = false;
 void _ngwNoteFailure(Object error) {
@@ -36,28 +37,63 @@ void _ngwNoteFailure(Object error) {
   RustLib.init()
       .then((_) {
         _ngwNativeFailed = false;
+        RustFallbackCounter.record(
+          RustFallbackModule.nextgenGateway,
+          RustFallbackReason.latchOff,
+        );
       })
       .catchError((Object e) {
-        if (e.toString().contains('twice')) _ngwNativeFailed = false;
+        if (e.toString().contains('twice')) {
+          _ngwNativeFailed = false;
+          RustFallbackCounter.record(
+            RustFallbackModule.nextgenGateway,
+            RustFallbackReason.latchOff,
+          );
+        } else {
+          RustFallbackCounter.record(
+            RustFallbackModule.nextgenGateway,
+            RustFallbackReason.initFailed,
+          );
+        }
       });
 }
 
 bool _ngwBool(bool Function() call, bool Function() fallback) {
-  if (_ngwNativeFailed) return fallback();
+  if (_ngwNativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.nextgenGateway,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     return call();
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.nextgenGateway,
+      RustFallbackReason.boolThrow,
+    );
     _ngwNoteFailure(e);
     return fallback();
   }
 }
 
 int _ngwCode(Object Function() call, int Function() fallback) {
-  if (_ngwNativeFailed) return fallback();
+  if (_ngwNativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.nextgenGateway,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     final v = call();
     return v is int ? v : (v as dynamic).toInt() as int;
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.nextgenGateway,
+      RustFallbackReason.codeThrow,
+    );
     _ngwNoteFailure(e);
     return fallback();
   }

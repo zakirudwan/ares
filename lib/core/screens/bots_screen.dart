@@ -11,6 +11,7 @@ import '../services/bot_desktop_session.dart';
 import '../services/bot_sections.dart';
 import '../services/remote_workspace.dart';
 import '../theme/hermes_theme.dart';
+import '../utils/rust_fallback_counter.dart';
 import '../widgets/bot_desktop_viewer.dart';
 import '../../nextgen/data/chat_controller.dart';
 import '../../nextgen/data/nextgen_gateway.dart';
@@ -30,6 +31,10 @@ bool _bsBool(bool Function() call, bool Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.bots,
+      RustFallbackReason.boolThrow,
+    );
     _noteRustBotsFailure();
     return fallback();
   }
@@ -39,6 +44,10 @@ int _bsCode(int Function() call, int Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.bots,
+      RustFallbackReason.codeThrow,
+    );
     _noteRustBotsFailure();
     return fallback();
   }
@@ -47,7 +56,12 @@ int _bsCode(int Function() call, int Function() fallback) {
 void _noteRustBotsFailure() {
   if (!_rustBotsInitStarted) {
     _rustBotsInitStarted = true;
-    RustLib.init().catchError((_) {});
+    RustLib.init().catchError((_) {
+      RustFallbackCounter.record(
+        RustFallbackModule.bots,
+        RustFallbackReason.initFailed,
+      );
+    });
   }
 }
 
@@ -59,21 +73,60 @@ void _bs2NoteFailure(Object error) {
   RustLib.init()
       .then((_) {
         _bs2NativeFailed = false;
+        RustFallbackCounter.record(
+          RustFallbackModule.bots,
+          RustFallbackReason.latchOff,
+        );
       })
       .catchError((Object e) {
-        if (e.toString().contains('twice')) _bs2NativeFailed = false;
+        if (e.toString().contains('twice')) {
+          _bs2NativeFailed = false;
+          RustFallbackCounter.record(
+            RustFallbackModule.bots,
+            RustFallbackReason.latchOff,
+          );
+        } else {
+          RustFallbackCounter.record(
+            RustFallbackModule.bots,
+            RustFallbackReason.initFailed,
+          );
+        }
       });
 }
 
 /// Rust plan code validated to 0..max before any side effect; decline (-1),
 /// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
 int _bs2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_bs2NativeFailed) return fallback();
+  if (_bs2NativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.bots,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     final v = call();
     final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    if (code < 0 || code > max) {
+      if (code == -1) {
+        RustFallbackCounter.record(
+          RustFallbackModule.bots,
+          RustFallbackReason.declineNeg,
+        );
+      } else {
+        RustFallbackCounter.record(
+          RustFallbackModule.bots,
+          RustFallbackReason.outOfRange,
+        );
+      }
+      return fallback();
+    }
+    return code;
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.bots,
+      RustFallbackReason.nativeThrow,
+    );
     _bs2NoteFailure(e);
     return fallback();
   }
@@ -3942,7 +3995,15 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
     if (target == null) return;
     setState(() => _sending = true);
     try {
-      await target.roomSend(widget.room.roomId, {'text': text});
+      // Hermes v1.0.2 groups.send requires a client event_id retry key
+      // and a payload thread_id; without either it refuses
+      // invalid_params (proven live 12 Dec 2026).
+      await target.roomSend(
+        widget.room.roomId,
+        {'text': text, 'thread_id': 'main'},
+        eventId:
+            'evt-${DateTime.now().millisecondsSinceEpoch}-${text.hashCode}',
+      );
       if (!mounted) return;
       _messageInput.clear();
       await _load();

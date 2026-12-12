@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
+import '../utils/rust_fallback_counter.dart';
 import 'capability_admin.dart';
 import '../../src/rust/api/capability_pages.dart' as rust_cp;
 import '../../src/rust/frb_generated.dart' show RustLib;
@@ -15,6 +16,10 @@ bool _cpBool(bool Function() call, bool Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.capabilityPages,
+      RustFallbackReason.boolThrow,
+    );
     _noteRustCpFailure();
     return fallback();
   }
@@ -24,6 +29,10 @@ int _cpCode(int Function() call, int Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.capabilityPages,
+      RustFallbackReason.codeThrow,
+    );
     _noteRustCpFailure();
     return fallback();
   }
@@ -32,7 +41,12 @@ int _cpCode(int Function() call, int Function() fallback) {
 void _noteRustCpFailure() {
   if (!_rustCpInitStarted) {
     _rustCpInitStarted = true;
-    RustLib.init().catchError((_) {});
+    RustLib.init().catchError((_) {
+      RustFallbackCounter.record(
+        RustFallbackModule.capabilityPages,
+        RustFallbackReason.initFailed,
+      );
+    });
   }
 }
 
@@ -44,9 +58,24 @@ void _cp2NoteFailure(Object error) {
   RustLib.init()
       .then((_) {
         _cp2NativeFailed = false;
+        RustFallbackCounter.record(
+          RustFallbackModule.capabilityPages,
+          RustFallbackReason.latchOff,
+        );
       })
       .catchError((Object e) {
-        if (e.toString().contains('twice')) _cp2NativeFailed = false;
+        if (e.toString().contains('twice')) {
+          _cp2NativeFailed = false;
+          RustFallbackCounter.record(
+            RustFallbackModule.capabilityPages,
+            RustFallbackReason.latchOff,
+          );
+        } else {
+          RustFallbackCounter.record(
+            RustFallbackModule.capabilityPages,
+            RustFallbackReason.initFailed,
+          );
+        }
       });
 }
 
@@ -54,16 +83,37 @@ void _cp2NoteFailure(Object error) {
 /// out-of-range, or a native failure latches native off and runs the
 /// verbatim Dart fallback lazily (never this wrapper, never recursive).
 int _cp2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_cp2NativeFailed) return fallback();
+  if (_cp2NativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.capabilityPages,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     final v = call();
     final code = v is int ? v : (v as dynamic).toInt() as int;
     if (code < 0 || code > max) {
+      if (code == -1) {
+        RustFallbackCounter.record(
+          RustFallbackModule.capabilityPages,
+          RustFallbackReason.declineNeg,
+        );
+      } else {
+        RustFallbackCounter.record(
+          RustFallbackModule.capabilityPages,
+          RustFallbackReason.outOfRange,
+        );
+      }
       _cp2NativeFailed = true;
       return fallback();
     }
     return code;
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.capabilityPages,
+      RustFallbackReason.nativeThrow,
+    );
     _cp2NoteFailure(e);
     return fallback();
   }

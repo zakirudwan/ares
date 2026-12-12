@@ -50,13 +50,19 @@ import '../../src/rust/api/chat_controller.dart' as rust_cc;
 import '../../src/rust/api/ws.dart' as rust_ws;
 import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
+import '../../core/utils/rust_fallback_counter.dart';
 
 bool _rustChatInitStarted = false;
 
 void _noteRustChatFailure() {
   if (!_rustChatInitStarted) {
     _rustChatInitStarted = true;
-    RustLib.init().catchError((_) {});
+    RustLib.init().catchError((_) {
+      RustFallbackCounter.record(
+        RustFallbackModule.chatController,
+        RustFallbackReason.initFailed,
+      );
+    });
   }
 }
 
@@ -68,6 +74,10 @@ bool _ccBool(bool Function() call, bool Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.chatController,
+      RustFallbackReason.boolThrow,
+    );
     _noteRustChatFailure();
     return fallback();
   }
@@ -77,6 +87,10 @@ int _ccCode(int Function() call, int Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.chatController,
+      RustFallbackReason.codeThrow,
+    );
     _noteRustChatFailure();
     return fallback();
   }
@@ -90,9 +104,24 @@ void _cc2NoteFailure(Object error) {
   RustLib.init()
       .then((_) {
         _cc2NativeFailed = false;
+        RustFallbackCounter.record(
+          RustFallbackModule.chatController,
+          RustFallbackReason.latchOff,
+        );
       })
       .catchError((Object e) {
-        if (e.toString().contains('twice')) _cc2NativeFailed = false;
+        if (e.toString().contains('twice')) {
+          _cc2NativeFailed = false;
+          RustFallbackCounter.record(
+            RustFallbackModule.chatController,
+            RustFallbackReason.latchOff,
+          );
+        } else {
+          RustFallbackCounter.record(
+            RustFallbackModule.chatController,
+            RustFallbackReason.initFailed,
+          );
+        }
       });
 }
 
@@ -100,16 +129,37 @@ void _cc2NoteFailure(Object error) {
 /// out-of-range, or a native failure latches native off and runs the
 /// verbatim Dart fallback lazily (never this wrapper, never recursive).
 int _cc2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_cc2NativeFailed) return fallback();
+  if (_cc2NativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.chatController,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     final v = call();
     final code = v is int ? v : (v as dynamic).toInt() as int;
     if (code < 0 || code > max) {
+      if (code == -1) {
+        RustFallbackCounter.record(
+          RustFallbackModule.chatController,
+          RustFallbackReason.declineNeg,
+        );
+      } else {
+        RustFallbackCounter.record(
+          RustFallbackModule.chatController,
+          RustFallbackReason.outOfRange,
+        );
+      }
       _cc2NativeFailed = true;
       return fallback();
     }
     return code;
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.chatController,
+      RustFallbackReason.nativeThrow,
+    );
     _cc2NoteFailure(e);
     return fallback();
   }

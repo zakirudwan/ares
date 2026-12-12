@@ -36,6 +36,7 @@ import 'gateway_headers.dart';
 import 'server_profile_switcher.dart';
 import 'tailnet_runtime.dart';
 import 'tailnet_settings.dart';
+import '../utils/rust_fallback_counter.dart';
 
 // Re-export for convenience
 export '../models/connection.dart';
@@ -52,6 +53,10 @@ T? _cm<T>(T Function() f) {
     RustLib.init().catchError((Object _) {});
     return f();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.connectionManager,
+      RustFallbackReason.nativeThrow,
+    );
     return null;
   }
 }
@@ -64,9 +69,24 @@ void _cm2NoteFailure(Object error) {
   RustLib.init()
       .then((_) {
         _cm2NativeFailed = false;
+        RustFallbackCounter.record(
+          RustFallbackModule.connectionManager,
+          RustFallbackReason.latchOff,
+        );
       })
       .catchError((Object e) {
-        if (e.toString().contains('twice')) _cm2NativeFailed = false;
+        if (e.toString().contains('twice')) {
+          _cm2NativeFailed = false;
+          RustFallbackCounter.record(
+            RustFallbackModule.connectionManager,
+            RustFallbackReason.latchOff,
+          );
+        } else {
+          RustFallbackCounter.record(
+            RustFallbackModule.connectionManager,
+            RustFallbackReason.initFailed,
+          );
+        }
       });
 }
 
@@ -74,16 +94,37 @@ void _cm2NoteFailure(Object error) {
 /// out-of-range, or a native failure latches native off and runs the
 /// verbatim Dart fallback lazily (never this wrapper, never recursive).
 int _cm2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_cm2NativeFailed) return fallback();
+  if (_cm2NativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.connectionManager,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     final v = call();
     final code = v is int ? v : (v as dynamic).toInt() as int;
     if (code < 0 || code > max) {
+      if (code == -1) {
+        RustFallbackCounter.record(
+          RustFallbackModule.connectionManager,
+          RustFallbackReason.declineNeg,
+        );
+      } else {
+        RustFallbackCounter.record(
+          RustFallbackModule.connectionManager,
+          RustFallbackReason.outOfRange,
+        );
+      }
       _cm2NativeFailed = true;
       return fallback();
     }
     return code;
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.connectionManager,
+      RustFallbackReason.nativeThrow,
+    );
     _cm2NoteFailure(e);
     return fallback();
   }

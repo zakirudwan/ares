@@ -27,6 +27,7 @@ import '../../src/rust/api/canonical.dart' as rust_canonical;
 import '../../src/rust/api/canonical_adapt.dart' as rust_ca;
 import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart' show resolvePreferredLocale;
+import '../utils/rust_fallback_counter.dart';
 
 bool _rustCanonicalInitStarted = false;
 
@@ -37,7 +38,12 @@ bool _rustCanonicalInitStarted = false;
 void _noteRustCanonicalFailure() {
   if (!_rustCanonicalInitStarted) {
     _rustCanonicalInitStarted = true;
-    RustLib.init().catchError((_) {});
+    RustLib.init().catchError((_) {
+      RustFallbackCounter.record(
+        RustFallbackModule.canonicalWire,
+        RustFallbackReason.initFailed,
+      );
+    });
   }
 }
 
@@ -67,28 +73,63 @@ void _caNoteFailure(Object error) {
   RustLib.init()
       .then((_) {
         _caNativeFailed = false;
+        RustFallbackCounter.record(
+          RustFallbackModule.canonicalWire,
+          RustFallbackReason.latchOff,
+        );
       })
       .catchError((Object e) {
-        if (e.toString().contains('twice')) _caNativeFailed = false;
+        if (e.toString().contains('twice')) {
+          _caNativeFailed = false;
+          RustFallbackCounter.record(
+            RustFallbackModule.canonicalWire,
+            RustFallbackReason.latchOff,
+          );
+        } else {
+          RustFallbackCounter.record(
+            RustFallbackModule.canonicalWire,
+            RustFallbackReason.initFailed,
+          );
+        }
       });
 }
 
 bool _caBool(bool Function() call, bool Function() fallback) {
-  if (_caNativeFailed) return fallback();
+  if (_caNativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.canonicalWire,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     return call();
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.canonicalWire,
+      RustFallbackReason.boolThrow,
+    );
     _caNoteFailure(e);
     return fallback();
   }
 }
 
 int _caCode(Object Function() call, int Function() fallback) {
-  if (_caNativeFailed) return fallback();
+  if (_caNativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.canonicalWire,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     final v = call();
     return v is int ? v : (v as dynamic).toInt() as int;
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.canonicalWire,
+      RustFallbackReason.codeThrow,
+    );
     _caNoteFailure(e);
     return fallback();
   }

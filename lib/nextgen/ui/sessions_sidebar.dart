@@ -18,6 +18,7 @@ import '../../core/services/composer_draft_store.dart';
 import '../../core/services/dashboard_api_client.dart';
 import '../../core/services/server_profile_switcher.dart';
 import '../../core/utils/session_sources.dart';
+import '../../core/utils/rust_fallback_counter.dart';
 import '../../core/widgets/copy_session_id.dart';
 import '../../core/widgets/new_chat_sheet.dart' show ProjectPickerSheet;
 import '../../core/widgets/server_profile_sheet.dart';
@@ -40,6 +41,10 @@ bool _ssBool(bool Function() call, bool Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.sessionsSidebar,
+      RustFallbackReason.boolThrow,
+    );
     _noteRustSsFailure();
     return fallback();
   }
@@ -49,6 +54,10 @@ int _ssCode(int Function() call, int Function() fallback) {
   try {
     return call();
   } catch (_) {
+    RustFallbackCounter.record(
+      RustFallbackModule.sessionsSidebar,
+      RustFallbackReason.codeThrow,
+    );
     _noteRustSsFailure();
     return fallback();
   }
@@ -57,7 +66,12 @@ int _ssCode(int Function() call, int Function() fallback) {
 void _noteRustSsFailure() {
   if (!_rustSsInitStarted) {
     _rustSsInitStarted = true;
-    RustLib.init().catchError((_) {});
+    RustLib.init().catchError((_) {
+      RustFallbackCounter.record(
+        RustFallbackModule.sessionsSidebar,
+        RustFallbackReason.initFailed,
+      );
+    });
   }
 }
 
@@ -69,9 +83,24 @@ void _ss2NoteFailure(Object error) {
   RustLib.init()
       .then((_) {
         _ss2NativeFailed = false;
+        RustFallbackCounter.record(
+          RustFallbackModule.sessionsSidebar,
+          RustFallbackReason.latchOff,
+        );
       })
       .catchError((Object e) {
-        if (e.toString().contains('twice')) _ss2NativeFailed = false;
+        if (e.toString().contains('twice')) {
+          _ss2NativeFailed = false;
+          RustFallbackCounter.record(
+            RustFallbackModule.sessionsSidebar,
+            RustFallbackReason.latchOff,
+          );
+        } else {
+          RustFallbackCounter.record(
+            RustFallbackModule.sessionsSidebar,
+            RustFallbackReason.initFailed,
+          );
+        }
       });
 }
 
@@ -79,16 +108,37 @@ void _ss2NoteFailure(Object error) {
 /// out-of-range, or a native failure latches native off and runs the
 /// verbatim Dart fallback lazily (never this wrapper, never recursive).
 int _ss2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_ss2NativeFailed) return fallback();
+  if (_ss2NativeFailed) {
+    RustFallbackCounter.record(
+      RustFallbackModule.sessionsSidebar,
+      RustFallbackReason.latchOn,
+    );
+    return fallback();
+  }
   try {
     final v = call();
     final code = v is int ? v : (v as dynamic).toInt() as int;
     if (code < 0 || code > max) {
+      if (code == -1) {
+        RustFallbackCounter.record(
+          RustFallbackModule.sessionsSidebar,
+          RustFallbackReason.declineNeg,
+        );
+      } else {
+        RustFallbackCounter.record(
+          RustFallbackModule.sessionsSidebar,
+          RustFallbackReason.outOfRange,
+        );
+      }
       _ss2NativeFailed = true;
       return fallback();
     }
     return code;
   } catch (e) {
+    RustFallbackCounter.record(
+      RustFallbackModule.sessionsSidebar,
+      RustFallbackReason.nativeThrow,
+    );
     _ss2NoteFailure(e);
     return fallback();
   }
