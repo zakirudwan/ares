@@ -1028,8 +1028,24 @@ class LocalRuntimeController extends ChangeNotifier {
         _liveToken = null;
       }
       _statusSub ??= _platform.statusStream().listen(
-        _onStatusEvent,
-        onError: (_) {},
+        (next) {
+          try {
+            _onStatusEvent(next);
+          } on _LrPlanError {
+            // Managed fail-loud: drop the live endpoint, surface via status.
+            _livePort = 0;
+            _liveToken = null;
+            _status = LocalRuntimeStatus.initial;
+            notifyListeners();
+            rethrow;
+          }
+        },
+        onError: (Object e) {
+          _livePort = 0;
+          _liveToken = null;
+          notifyListeners();
+          if (e is _LrPlanError) throw e;
+        },
       );
     } else {
       _status = LocalRuntimeStatus.initial;
@@ -1113,6 +1129,8 @@ class LocalRuntimeController extends ChangeNotifier {
     _operationGeneration++;
     _livePort = 0;
     _liveToken = null;
+    // Never delete the model under a running worker.
+    await _stopNative();
     final ok = await _platform.deleteModel(modelId: _capabilities.model?.id);
     _onStatusEvent(await _platform.getStatus());
     notifyListeners();
@@ -1221,8 +1239,11 @@ class LocalRuntimeController extends ChangeNotifier {
     try {
       result = await _platform.startRuntime(modelId: _capabilities.model?.id);
     } catch (_) {
-      // Native side may have started the worker before failing: compensate.
-      await _stopNative();
+      // Native side may have started the worker before failing: compensate
+      // best-effort so a stop failure never masks the original error.
+      try {
+        await _stopNative();
+      } catch (_) {}
       rethrow;
     }
     try {
@@ -1245,13 +1266,20 @@ class LocalRuntimeController extends ChangeNotifier {
           tokenNonempty: result.token != null && result.token!.isNotEmpty,
         ),
       )) {
-        // ok with a bad port/token means a worker is up but unusable: stop it.
-        if (result.ok) await _stopNative();
+        // Unconditional stop: !ok does not prove no worker was spawned.
         _livePort = 0;
         _liveToken = null;
+        await _stopNative();
         _onStatusEvent(await _platform.getStatus());
         notifyListeners();
-        return result;
+        // Never pass an invalid ok:true reply through to callers.
+        return LocalRuntimeStartResult(
+          ok: false,
+          generation: myGen,
+          errorCode: result.errorCode ?? 'invalid_start_reply',
+          errorMessage:
+              result.errorMessage ?? 'Local Hermes start reply was invalid.',
+        );
       }
       if (_lrBool(
         () => rust_lr.lrNativeAdvance(
@@ -1293,9 +1321,12 @@ class LocalRuntimeController extends ChangeNotifier {
       }
     } catch (_) {
       // Plan/health/status failure after a native start: never orphan worker.
+      // Best-effort stop so its failure never masks the original error.
       _livePort = 0;
       _liveToken = null;
-      await _stopNative();
+      try {
+        await _stopNative();
+      } catch (_) {}
       rethrow;
     }
     notifyListeners();

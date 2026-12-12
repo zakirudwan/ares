@@ -61,7 +61,7 @@ void main() {
       healthProbe: (_, _) async => true,
     );
     final res = await c.startRuntime();
-    expect(res.ok, isTrue); // native reply passed through
+    expect(res.ok, isFalse); // invalid ok:true never passed through
     expect(fake.stopCalls, 1);
     expect(c.livePort, 0);
   });
@@ -105,6 +105,23 @@ void main() {
     await expectLater(c.stopRuntime(), throwsStateError);
     await c.stopRuntime(); // must still reach the platform
     expect(fake.stopCalls, 2);
+  });
+
+  test('health probe throw compensates with stop', () async {
+    final fake = _Fake()
+      ..result = const LocalRuntimeStartResult(
+        ok: true,
+        port: 41234,
+        token: 't',
+        generation: 1,
+      );
+    final c = LocalRuntimeController(
+      platform: fake,
+      healthProbe: (_, _) async => throw StateError('probe boom'),
+    );
+    await expectLater(c.startRuntime(), throwsStateError);
+    expect(fake.stopCalls, 1);
+    expect(c.livePort, 0);
   });
 
   test('parse/getter decisions are Rust-backed', () {
