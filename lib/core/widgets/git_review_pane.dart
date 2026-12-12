@@ -223,15 +223,17 @@ class _GitReviewPaneState extends State<GitReviewPane> {
     // A Follow confirms one directory. Keeping that path would make every
     // later move look like the session changed.
     final pinned = expected ?? _expected;
-    if (_grBool(() => rust_gr.grExpectedPresent(present: expected != null))) {
-      _expected = null;
-    }
     setState(() {
       _busy = true;
       _message = null;
     });
     WorkspaceTarget? bound;
     try {
+      // Inside try: plan throw here must hit the fence below (busy reset),
+      // not escape after ++_epoch with _busy stuck true.
+      if (_grBool(() => rust_gr.grExpectedPresent(present: expected != null))) {
+        _expected = null;
+      }
       final target = await _pane.bind(widget.route, expectedCwd: pinned);
       if (!_owns(epoch)) return;
       bound = target;
