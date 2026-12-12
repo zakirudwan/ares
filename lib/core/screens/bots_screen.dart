@@ -65,71 +65,20 @@ void _noteRustBotsFailure() {
   }
 }
 
-bool _bs2NativeFailed = false;
-void _bs2NoteFailure(Object error) {
-  if (_bs2NativeFailed) return;
-  _bs2NativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _bs2NativeFailed = false;
-        RustFallbackCounter.record(
-          RustFallbackModule.bots,
-          RustFallbackReason.latchOff,
-        );
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) {
-          _bs2NativeFailed = false;
-          RustFallbackCounter.record(
-            RustFallbackModule.bots,
-            RustFallbackReason.latchOff,
-          );
-        } else {
-          RustFallbackCounter.record(
-            RustFallbackModule.bots,
-            RustFallbackReason.initFailed,
-          );
-        }
-      });
-}
-
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _bs2Plan(Object Function() call, int Function() fallback, int max) {
-  if (_bs2NativeFailed) {
-    RustFallbackCounter.record(
-      RustFallbackModule.bots,
-      RustFallbackReason.latchOn,
-    );
-    return fallback();
+/// BS2 bots-screen plans are Rust-only (jalur cepat): no Dart fallback
+/// duplicate, no latch, no fallback-counter record. The plan code is
+/// validated to 0..max before any side effect; decline (-1) /
+/// out-of-range is a contract breach and throws fail-loud, and a native
+/// throw propagates. That includes the search listener and build sites:
+/// a plan throw there is intentional Rust-only behaviour, never a silent
+/// Dart recomputation.
+int _bs2Plan(Object Function() call, int max) {
+  final v = call();
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw StateError('bs2 plan decline/out-of-range: $code (max $max)');
   }
-  try {
-    final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    if (code < 0 || code > max) {
-      if (code == -1) {
-        RustFallbackCounter.record(
-          RustFallbackModule.bots,
-          RustFallbackReason.declineNeg,
-        );
-      } else {
-        RustFallbackCounter.record(
-          RustFallbackModule.bots,
-          RustFallbackReason.outOfRange,
-        );
-      }
-      return fallback();
-    }
-    return code;
-  } catch (e) {
-    RustFallbackCounter.record(
-      RustFallbackModule.bots,
-      RustFallbackReason.nativeThrow,
-    );
-    _bs2NoteFailure(e);
-    return fallback();
-  }
+  return code;
 }
 
 /// Native Bot Mode workspace (`F11`): the bot roster, canonical bot chats,
@@ -244,13 +193,14 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     ConnectionMutationBarrier.addListener(_onAccountChanged);
     WidgetsBinding.instance.addObserver(this);
     _searchController.addListener(() {
+      // Fence: a BS2 plan throw in this listener is intentional Rust-only
+      // fail-loud; no Dart fallback recomputes the search gate.
       final next = _searchController.text.trim();
       if (_bs2Plan(
             () => rust_bots.bs2SearchApply(
               changed: next != _search,
               mounted: mounted,
             ),
-            () => (next != _search && mounted) ? 1 : 0,
             1,
           ) ==
           1) {
@@ -263,19 +213,25 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(covariant BotsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_bs2Plan(
-          () => rust_bots.bs2OwnerRouteChanged(
-            ownerSame: oldWidget.owner == widget.owner,
-            routeSame: oldWidget.route == widget.route,
-          ),
-          () =>
-              (oldWidget.owner != widget.owner ||
-                  oldWidget.route != widget.route)
-              ? 1
-              : 0,
-          1,
-        ) ==
-        1) {
+    // Fence (MA2 dispose pattern): on a plan throw the owner/route change
+    // is unknown, so run the full hand-back/reset cleanup first, then
+    // rethrow. No reload is started on the throw path.
+    Object? planError;
+    var changed = true;
+    try {
+      changed =
+          _bs2Plan(
+            () => rust_bots.bs2OwnerRouteChanged(
+              ownerSame: oldWidget.owner == widget.owner,
+              routeSame: oldWidget.route == widget.route,
+            ),
+            1,
+          ) ==
+          1;
+    } catch (e) {
+      planError = e;
+    }
+    if (changed) {
       _closePaneAfterHandBack();
       _pane = null;
       _target = null;
@@ -286,8 +242,9 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
       _sections = const [];
       _sectionDeletes.clear();
       _collapsed.clear();
-      unawaited(_load());
+      if (planError == null) unawaited(_load());
     }
+    if (planError != null) throw planError;
   }
 
   @override
@@ -402,7 +359,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                 existingPresent: existing != null,
                 isCurrent: existing != null && existing.isCurrent,
               ),
-              () => (existing != null && existing.isCurrent) ? 1 : 0,
               1,
             ) ==
             1 &&
@@ -501,6 +457,10 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
 
   /// Reads the stored pictures of the bots that have one (Desktop's
   /// `pullServerAvatars`), one at a time, on [target] only.
+  // Fence: the stale-drop plan sits inside a WorkspaceException-only try
+  // and the unsupported-stop plan inside its catch, so a BS2 plan throw
+  // at either site aborts the avatar walk hard (fail-loud). It is never
+  // converted into a silent return/continue.
   Future<void> _loadAvatars(
     WorkspaceTarget target,
     List<BotRosterProfile> roster,
@@ -515,7 +475,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
               hasAvatar: bot.hasAvatar,
               cached: _avatars.containsKey(bot.name),
             ),
-            () => (!bot.hasAvatar || _avatars.containsKey(bot.name)) ? 1 : 0,
             1,
           ) ==
           1) {
@@ -528,8 +487,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                 owns: _owns(target),
                 targetSame: identical(_avatarTarget, target),
               ),
-              () =>
-                  (!_owns(target) || !identical(_avatarTarget, target)) ? 1 : 0,
               1,
             ) ==
             1) {
@@ -544,9 +501,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                 owns: _owns(target),
                 unsupported: e.reason == WorkspaceFailure.unsupported,
               ),
-              () => (!_owns(target) || e.reason == WorkspaceFailure.unsupported)
-                  ? 1
-                  : 0,
               1,
             ) ==
             1) {
@@ -582,7 +536,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                 targetPresent: target != null,
                 owns: target != null && _owns(target),
               ),
-              () => (target == null || !_owns(target)) ? 1 : 0,
               1,
             ) ==
             1 ||
@@ -694,7 +647,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
               owns: _owns(target),
               scopeSame: scope == _sectionScope,
             ),
-            () => (!_owns(target) || scope != _sectionScope) ? 1 : 0,
             1,
           ) ==
           1) {
@@ -710,13 +662,16 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     final known = {for (final s in _sections) s.id};
     for (final bot in roster) {
       final id = bot.sectionId;
-      // _backfilled.add exactly once, guarded as HEAD; the fallback reads
-      // backfillAdded, so a native throw cannot poison it with a re-add.
+      // Fence: _backfilled.add runs only after the plan passes, so a plan
+      // throw cannot poison the set and suppress a later backfill. The
+      // plan sees the would-be add result via contains (no side effect);
+      // plan 0 implies backfillAdded, so the add below succeeds.
+      final backfillKey = '$scope|${bot.name}';
       final backfillAdded =
           id != null &&
           known.contains(id) &&
           bot.sectionName == null &&
-          _backfilled.add('$scope|${bot.name}');
+          !_backfilled.contains(backfillKey);
       if (_bs2Plan(
             () => rust_bots.bs2SectionBackfillSkip(
               idPresent: id != null,
@@ -724,18 +679,12 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
               sectionNamePresent: bot.sectionName != null,
               backfillAdded: backfillAdded,
             ),
-            () =>
-                (id == null ||
-                    !known.contains(id) ||
-                    bot.sectionName != null ||
-                    !backfillAdded)
-                ? 1
-                : 0,
             1,
           ) ==
           1) {
         continue;
       }
+      _backfilled.add(backfillKey);
       if (!await _fileBots(target, [bot], id, refresh: false)) return;
     }
   }
@@ -743,6 +692,11 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
   /// Desktop's `moveBotsToSection`: one look write per bot, in sequence,
   /// with the section's name riding along (null clears both). Shown at once,
   /// confirmed by the next roster read.
+  ///
+  /// Partial write, documented (no new rollback): a BS2 plan throw at a
+  /// later bot propagates after earlier bots were already shown filed and
+  /// written via `botSaveLook`; those earlier writes stand, the remaining
+  /// bots are not filed, and the trailing refresh does not run.
   Future<bool> _fileBots(
     WorkspaceTarget target,
     List<BotRosterProfile> bots,
@@ -758,10 +712,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
               sectionKnown:
                   sectionId != null && _sections.any((s) => s.id == sectionId),
             ),
-            () =>
-                (sectionId != null && !_sections.any((s) => s.id == sectionId))
-                ? 1
-                : 0,
             1,
           ) ==
           1) {
@@ -779,10 +729,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
               sectionIdSame: current.sectionId == sectionId,
               sectionNameSame: current.sectionName == name,
             ),
-            () =>
-                (current.sectionId == sectionId && current.sectionName == name)
-                ? 1
-                : 0,
             1,
           ) ==
           1) {
@@ -1295,7 +1241,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                 targetPresent: target != null,
                 botPresent: bot != null,
               ),
-              () => (target == null || bot == null) ? 1 : 0,
               1,
             ) ==
             1 ||
@@ -1333,9 +1278,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                 botPresent: bot != null,
                 installRunning: _install?.running == true,
               ),
-              () => (target == null || bot == null || _install?.running == true)
-                  ? 1
-                  : 0,
               1,
             ) ==
             1 ||
@@ -1350,19 +1292,21 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
       profileKey: profileKey,
       onLog: (line) {
         if (!mounted) return;
+        // Fence: compute the trim gate (lineCount as it will be after the
+        // add) before setState, so a plan throw leaves lines untouched
+        // and no setState half-applied.
+        final trim =
+            _bs2Plan(
+              () => rust_bots.bs2InstallLinesTrim(
+                lineCount: install.lines.length + 1,
+                keep: _BotInstall.keep,
+              ),
+              1,
+            ) ==
+            1;
         setState(() {
           install.lines.add(line);
-          if (_bs2Plan(
-                () => rust_bots.bs2InstallLinesTrim(
-                  lineCount: install.lines.length,
-                  keep: _BotInstall.keep,
-                ),
-                () => (install.lines.length > _BotInstall.keep) ? 1 : 0,
-                1,
-              ) ==
-              1) {
-            install.lines.removeAt(0);
-          }
+          if (trim) install.lines.removeAt(0);
         });
       },
       onDone: (code, status) => _installDone(target, install, code, status),
@@ -1538,9 +1482,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                 profilePresent: profile != null,
                 sessionPresent: _session != null,
               ),
-              () => (target == null || profile == null || _session != null)
-                  ? 1
-                  : 0,
               1,
             ) ==
             1 ||
@@ -1617,8 +1558,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                 mounted: mounted,
                 profileSame: _screenProfile == profile,
               ),
-              () =>
-                  (!confirmed || !mounted || _screenProfile != profile) ? 1 : 0,
               1,
             ) ==
             1 ||
@@ -1652,8 +1591,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                 mounted: mounted,
                 profileSame: _screenProfile == profile,
               ),
-              () =>
-                  (!confirmed || !mounted || _screenProfile != profile) ? 1 : 0,
               1,
             ) ==
             1 ||
@@ -1715,20 +1652,29 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
 
   void _openCanonicalChat(BotRosterProfile bot) {
     unawaited(() async {
+      // Fence: a BS2 plan throw is rethrown fail-loud, never swallowed by
+      // the generic catch below as a chat-open toast.
+      Object? planError;
+      StackTrace? planStack;
       try {
         final target = await _bound();
         final chat = await target.resolveCanonicalChat(bot.name);
         // The connection or account changed while the chat was resolved.
-        if (_bs2Plan(
-                  () => rust_bots.bs2ChatOpenDrop(
-                    mounted: mounted,
-                    owns: _owns(target),
-                  ),
-                  () => (!mounted || !_owns(target)) ? 1 : 0,
-                  1,
-                ) ==
-                1 ||
-            !mounted) {
+        int drop;
+        try {
+          drop = _bs2Plan(
+            () => rust_bots.bs2ChatOpenDrop(
+              mounted: mounted,
+              owns: _owns(target),
+            ),
+            1,
+          );
+        } catch (e, stack) {
+          planError = e;
+          planStack = stack;
+          rethrow;
+        }
+        if (drop == 1 || !mounted) {
           return;
         }
         final page = BotChatPage(
@@ -1750,7 +1696,10 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         if (mounted) {
           _toast(context.sharedL10n.ng_bots_chat_open_failed(e.reason.name));
         }
-      } catch (e) {
+      } catch (e, stack) {
+        if (identical(e, planError)) {
+          Error.throwWithStackTrace(e, planStack ?? stack);
+        }
         if (mounted) _toast(context.sharedL10n.ng_bots_chat_open_failed('$e'));
       }
     }());
@@ -2026,6 +1975,8 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
   /// The roster in Desktop's order (pinned, then newest activity), grouped
   /// into sections when there are any: sections in their order, then
   /// Unassigned. A search looks in every section and opens them all.
+  /// Fence: BS2 plan throws in build sites like this one are intentional
+  /// Rust-only fail-loud; no Dart fallback recomputes the gate.
   List<Widget> _rosterRows() {
     final rows = sortBotRoster(_visibleRoster);
     if (_sections.isEmpty) return [for (final bot in rows) _botCard(bot)];
@@ -2040,7 +1991,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                 rowCount: block.rows.length,
                 idPresent: block.id != null,
               ),
-              () => (block.rows.isNotEmpty || block.id != null) ? 1 : 0,
               1,
             ) ==
             1) ...[
@@ -2050,7 +2000,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                   searching: searching,
                   collapsed: _collapsed.contains(block.key),
                 ),
-                () => (searching || !_collapsed.contains(block.key)) ? 1 : 0,
                 1,
               ) ==
               1)
@@ -2405,7 +2354,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                     pickedPresent: n != null,
                     sameProfile: n != null && n == _screenProfile,
                   ),
-                  () => (n == null || n == _screenProfile) ? 1 : 0,
                   1,
                 ) ==
                 1) {
@@ -2429,7 +2377,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                 statusPresent: status != null,
                 screenBusy: _screenBusy,
               ),
-              () => (status == null && !_screenBusy) ? 1 : 0,
               1,
             ) ==
             1)
@@ -2495,9 +2442,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                     installed: installed,
                     missingCount: status.missing.length,
                   ),
-                  () => (!unsupported && !installed && status.missing.isEmpty)
-                      ? 1
-                      : 0,
                   1,
                 ) ==
                 1)
@@ -2599,7 +2543,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                     installed: installed,
                     running: running,
                   ),
-                  () => (!unsupported && installed && !running) ? 1 : 0,
                   1,
                 ) ==
                 1)
@@ -2614,7 +2557,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                     installed: installed,
                     running: running,
                   ),
-                  () => (!unsupported && installed && running) ? 1 : 0,
                   1,
                 ) ==
                 1)
@@ -2639,10 +2581,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                     humanHeld: humanHeld,
                     sessionPresent: _session != null,
                   ),
-                  () =>
-                      (!unsupported && running && humanHeld && _session == null)
-                      ? 1
-                      : 0,
                   1,
                 ) ==
                 1)
@@ -2669,7 +2607,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                     missingCount: status.missing.length,
                     unsupported: unsupported,
                   ),
-                  () => (status.missing.isNotEmpty && !unsupported) ? 1 : 0,
                   1,
                 ) ==
                 1)
@@ -2770,7 +2707,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                     pickedPresent: n != null,
                     sameProfile: n != null && n == _routinesProfile,
                   ),
-                  () => (n == null || n == _routinesProfile) ? 1 : 0,
                   1,
                 ) ==
                 1) {
@@ -2919,9 +2855,6 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                 targetPresent: target != null,
                 profilePresent: profile != null,
               ),
-              () => (routinePlan == 0 || target == null || profile == null)
-                  ? 1
-                  : 0,
               1,
             ) ==
             1 ||
