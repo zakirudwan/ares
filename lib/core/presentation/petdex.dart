@@ -10,22 +10,29 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/draft_pet.dart' as rust_dp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 
 import '../theme/hermes_theme.dart';
 
-void _ensureRustDp() {
-  RustLib.init().catchError((Object _) {});
+final class _PetPlanError extends StateError {
+  _PetPlanError(super.message);
 }
 
-int? _petGate(int Function() rust) {
+/// Rust-only plan code validated to 0..max; native failure throws
+/// fail-loud, no Dart fallback.
+int _petGate(int Function() rust, int max) {
+  final int code;
   try {
-    _ensureRustDp();
-    return rust();
-  } catch (_) {
-    return null;
+    code = rust();
+  } on _PetPlanError {
+    rethrow;
+  } catch (e) {
+    throw _PetPlanError('petdex.dart plan failed: $e');
   }
+  if (code < 0 || code > max) {
+    throw _PetPlanError('petdex.dart plan decline: $code (max $max)');
+  }
+  return code;
 }
 
 /// Only coarse, transient signals enter the pet. No messages or session IDs.
@@ -57,27 +64,25 @@ final class PetDraft {
     if (files == null || files.files.isEmpty) return null;
     final file = files.files.single;
     final stream = file.readStream;
-    if ((_petGate(
-              () => rust_dp.petFileGate(
-                size: file.size.toDouble(),
-                hasStream: stream != null,
-              ),
-            ) ??
-            ((file.size > 0 && file.size <= maxFileBytes && stream != null)
-                ? 1
-                : 0)) ==
+    if (_petGate(
+          () => rust_dp.petFileGate(
+            size: file.size.toDouble(),
+            hasStream: stream != null,
+          ),
+          1,
+        ) ==
         0) {
       throw const FormatException('Invalid image size');
     }
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in stream!) {
-      if ((_petGate(
-                () => rust_dp.petChunkGate(
-                  chunkLen: chunk.length.toDouble(),
-                  currentLen: bytes.length.toDouble(),
-                ),
-              ) ??
-              (chunk.length <= maxFileBytes - bytes.length ? 1 : 0)) ==
+      if (_petGate(
+            () => rust_dp.petChunkGate(
+              chunkLen: chunk.length.toDouble(),
+              currentLen: bytes.length.toDouble(),
+            ),
+            1,
+          ) ==
           0) {
         throw const FormatException('Image too large');
       }
@@ -87,24 +92,17 @@ final class PetDraft {
   }
 
   static Future<PetDraft> fromImageBytes(Uint8List bytes) async {
-    const png = [137, 80, 78, 71, 13, 10, 26, 10];
     final kind = _petGate(
       () => rust_dp.petImageKind(
         head: bytes.length >= 8 ? bytes.sublist(0, 8) : bytes,
       ),
+      2,
     );
     final bytesOk = _petGate(
       () => rust_dp.petBytesGate(len: bytes.length.toDouble()),
+      1,
     );
-    if ((bytesOk ??
-                (bytes.length >= 8 && bytes.length <= maxFileBytes ? 1 : 0)) ==
-            0 ||
-        (kind ??
-                ((listEquals(bytes.sublist(0, 8), png) ||
-                        (bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255))
-                    ? 1
-                    : 0)) ==
-            0) {
+    if (bytesOk == 0 || kind == 0) {
       throw const FormatException('Choose a PNG or JPEG');
     }
     final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
@@ -114,37 +112,35 @@ final class PetDraft {
     try {
       descriptor = await ui.ImageDescriptor.encoded(buffer);
       final width = descriptor.width, height = descriptor.height;
-      if ((_petGate(
-                () => rust_dp.petDimensionsGate(
-                  width: width.toDouble(),
-                  height: height.toDouble(),
-                ),
-              ) ??
-              ((width > 0 &&
-                      height > 0 &&
-                      width <= maxImageEdge &&
-                      height <= maxImageEdge &&
-                      width * height <= maxImagePixels)
-                  ? 1
-                  : 0)) ==
+      if (_petGate(
+            () => rust_dp.petDimensionsGate(
+              width: width.toDouble(),
+              height: height.toDouble(),
+            ),
+            1,
+          ) ==
           0) {
         throw const FormatException('Image dimensions too large');
       }
-      final ratio = edge / math.max(width, height);
-      List<int>? target;
+      final List<int> target;
       try {
-        _ensureRustDp();
         target = rust_dp.petTargetSize(
           width: width.toDouble(),
           height: height.toDouble(),
         );
-        if (target[0] <= 0 || target[1] <= 0) target = null;
-      } catch (_) {
-        target = null;
+      } catch (e) {
+        throw _PetPlanError('petdex.dart plan failed: $e');
+      }
+      if (target.length != 2 ||
+          target[0] < 1 ||
+          target[0] > edge ||
+          target[1] < 1 ||
+          target[1] > edge) {
+        throw _PetPlanError('petdex.dart plan decline: $target');
       }
       codec = await descriptor.instantiateCodec(
-        targetWidth: target?[0] ?? math.max(1, (width * ratio).round()),
-        targetHeight: target?[1] ?? math.max(1, (height * ratio).round()),
+        targetWidth: target[0],
+        targetHeight: target[1],
       );
       frame = (await codec.getNextFrame()).image;
       final w = frame.width, h = frame.height;
@@ -166,18 +162,10 @@ final class PetDraft {
               b: data.getUint8(i + 2),
               a: data.getUint8(i + 3),
             ),
+            216,
           );
-          if (quantized != null) {
-            if (quantized == 0) continue;
-            pixels[(top + y) * edge + left + x] = quantized;
-            visible = true;
-            continue;
-          }
-          if (data.getUint8(i + 3) < 128) continue;
-          final r = (data.getUint8(i) / 51).round();
-          final g = (data.getUint8(i + 1) / 51).round();
-          final b = (data.getUint8(i + 2) / 51).round();
-          pixels[(top + y) * edge + left + x] = 1 + r * 36 + g * 6 + b;
+          if (quantized == 0) continue;
+          pixels[(top + y) * edge + left + x] = quantized;
           visible = true;
         }
       }
@@ -194,17 +182,11 @@ final class PetDraft {
   static PetDraft? _restore(Object? value) {
     if (value is! String || value.length != edge * edge * 4 ~/ 3) return null;
     final pixels = base64Decode(value);
-    if ((_petGate(
-              () => rust_dp.petRestoreGate(
-                encodedLen: value.length,
-                pixels: pixels,
-              ),
-            ) ??
-            ((pixels.length == edge * edge &&
-                    !pixels.any((p) => p > 216) &&
-                    pixels.any((p) => p != 0))
-                ? 1
-                : 0)) ==
+    if (_petGate(
+          () =>
+              rust_dp.petRestoreGate(encodedLen: value.length, pixels: pixels),
+          1,
+        ) ==
         0) {
       return null;
     }
@@ -836,6 +818,8 @@ class _PetdexSettingsState extends State<PetdexSettings> {
     });
     try {
       await action();
+    } on _PetPlanError {
+      rethrow;
     } catch (_) {
       if (!mounted || owner != widget.controller) return;
       _error = picking

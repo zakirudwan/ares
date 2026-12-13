@@ -7,25 +7,41 @@ import 'connection_mutation_barrier.dart';
 import 'desktop_gateway_client.dart';
 import 'gpt_live_conversation.dart';
 import '../../src/rust/api/speech_live.dart' as rust_sl;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int? _sl(int Function() f) {
-  try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    return null;
-  }
+final class _SlPlanError extends StateError {
+  _SlPlanError(super.message);
 }
 
-List<String>? _slPlan(List<String> Function() f) {
+/// Rust-only plan code validated to 0..max; native failure throws
+/// fail-loud, no Dart fallback.
+int _sl(int Function() f, int max) {
+  final int code;
   try {
-    RustLib.init().catchError((Object _) {});
-    final plan = f();
-    return plan.first == '-1' ? null : plan;
-  } catch (_) {
-    return null;
+    code = f();
+  } on _SlPlanError {
+    rethrow;
+  } catch (e) {
+    throw _SlPlanError('voice_live_mode.dart plan failed: $e');
   }
+  if (code < 0 || code > max) {
+    throw _SlPlanError('voice_live_mode.dart plan decline: $code (max $max)');
+  }
+  return code;
+}
+
+/// Rust plan list; null only on the -1 decline (non-ASCII text, Dart
+/// Unicode trim stays exact). Native failure throws fail-loud.
+List<String>? _slPlan(List<String> Function() f) {
+  final List<String> plan;
+  try {
+    plan = f();
+  } catch (e) {
+    throw _SlPlanError('voice_live_mode.dart plan failed: $e');
+  }
+  if (plan.isEmpty) {
+    throw _SlPlanError('voice_live_mode.dart plan decline: empty');
+  }
+  return plan.first == '-1' ? null : plan;
 }
 
 /// Gateway-scoped `voice.voice_chat_mode` (`chained` | `gpt-live`) status and
@@ -151,21 +167,20 @@ class VoiceLiveModeController extends ChangeNotifier {
   bool get fellBackToChained => _modePlan[2] == 1;
 
   List<int> get _modePlan {
+    final List<int> plan;
     try {
-      RustLib.init().catchError((Object _) {});
-      return rust_sl.liveModePlan(
+      plan = rust_sl.liveModePlan(
         hasStatus: _status != null,
         isLive: _status?.isLive ?? false,
         available: _status?.available ?? false,
       );
-    } catch (_) {
-      return [
-        _status?.isLive == true ? 1 : 0,
-        (_status?.isLive == true && _status?.available == true) ? 1 : 0,
-        (_status?.isLive == true && _status?.available != true) ? 1 : 0,
-        _status?.available == true ? 1 : 0,
-      ];
+    } catch (e) {
+      throw _SlPlanError('voice_live_mode.dart plan failed: $e');
     }
+    if (plan.length != 4 || plan.any((code) => code < 0 || code > 1)) {
+      throw _SlPlanError('voice_live_mode.dart plan decline: $plan');
+    }
+    return plan;
   }
 
   /// Host-supplied reason why GPT-Live is unavailable, if any.
@@ -188,23 +203,9 @@ class VoiceLiveModeController extends ChangeNotifier {
   String get _flightKey => '${_scopeKey(connectionId, profile)}::$_writeEpoch';
 
   void _onAccountBarrier() {
-    if ((_sl(
-              () => rust_sl.liveBarrierCode(
-                disposed: _disposed,
-                isCurrent: ConnectionMutationBarrier.isCurrent(
-                  connectionId,
-                  _accountEpoch,
-                ),
-              ),
-            ) ??
-            ((!_disposed &&
-                    !ConnectionMutationBarrier.isCurrent(
-                      connectionId,
-                      _accountEpoch,
-                    ))
-                ? 1
-                : 0)) ==
-        1) {
+    // Plain fence: listener cleanup is never plan-gated.
+    if (!_disposed &&
+        !ConnectionMutationBarrier.isCurrent(connectionId, _accountEpoch)) {
       _accountEpoch = ConnectionMutationBarrier.capture(connectionId);
       clearStatus();
     }
@@ -212,11 +213,8 @@ class VoiceLiveModeController extends ChangeNotifier {
 
   /// Drops cached status on sign-out or account mutation.
   void clearStatus() {
-    if ((_sl(() => rust_sl.liveClearCode(disposed: _disposed)) ??
-            (_disposed ? 0 : 1)) !=
-        1) {
-      return;
-    }
+    // Plain fence: dropping cached status is cleanup, never plan-gated.
+    if (_disposed) return;
     _writeEpoch++;
     _inflight = null;
     _inflightKey = null;
@@ -229,15 +227,14 @@ class VoiceLiveModeController extends ChangeNotifier {
   /// Reads `/api/audio/voice-live/status` for `(connectionId, profile)`.
   Future<GptLiveStatus?> refresh() {
     final key = _flightKey;
-    final refreshCode =
-        _sl(
-          () => rust_sl.liveRefreshCode(
-            disposed: _disposed,
-            inflight: _inflight != null,
-            keyEq: _inflightKey == key,
-          ),
-        ) ??
-        (_disposed ? 0 : (_inflight != null && _inflightKey == key ? 1 : 2));
+    final refreshCode = _sl(
+      () => rust_sl.liveRefreshCode(
+        disposed: _disposed,
+        inflight: _inflight != null,
+        keyEq: _inflightKey == key,
+      ),
+      2,
+    );
     if (refreshCode == 0) return Future<GptLiveStatus?>.value(null);
     if (refreshCode == 1) {
       return _inflight!;
@@ -251,19 +248,21 @@ class VoiceLiveModeController extends ChangeNotifier {
   Future<GptLiveStatus?> _fetchStatus(String key) async {
     try {
       final parsed = parseGptLiveStatus(await transport.status());
-      if ((_sl(
-                () => rust_sl.liveFetchApplyCode(
-                  disposed: _disposed,
-                  keyEq: _flightKey == key,
-                ),
-              ) ??
-              ((!_disposed && _flightKey == key) ? 1 : 0)) ==
+      if (_sl(
+            () => rust_sl.liveFetchApplyCode(
+              disposed: _disposed,
+              keyEq: _flightKey == key,
+            ),
+            1,
+          ) ==
           1) {
         _status = parsed;
         _error = null;
         notifyListeners();
       }
       return parsed;
+    } on _SlPlanError {
+      rethrow;
     } catch (_) {
       return null;
     } finally {
@@ -278,20 +277,15 @@ class VoiceLiveModeController extends ChangeNotifier {
   /// refreshes the resolved status.
   Future<GptLiveStatus?> setMode(String mode) async {
     if (_disposed) return null;
-    final setCode =
-        _sl(
-          () => rust_sl.liveSetModeCode(
-            disposed: _disposed,
-            mode: mode,
-            liveAvailable: liveAvailable,
-            hasRpc: rpc != null,
-          ),
-        ) ??
-        (((mode == 'chained' || mode == 'gpt-live') &&
-                !(mode == 'gpt-live' && !liveAvailable) &&
-                rpc != null)
-            ? 1
-            : 0);
+    final setCode = _sl(
+      () => rust_sl.liveSetModeCode(
+        disposed: _disposed,
+        mode: mode,
+        liveAvailable: liveAvailable,
+        hasRpc: rpc != null,
+      ),
+      1,
+    );
     if (setCode != 1) return _status;
     final caller = rpc;
     if (caller == null) return _status;
@@ -309,6 +303,9 @@ class VoiceLiveModeController extends ChangeNotifier {
         _saving = false;
       }
       return await refresh();
+    } on _SlPlanError {
+      if (!_disposed) _saving = false;
+      rethrow;
     } catch (e) {
       if (!_disposed) {
         _saving = false;
@@ -322,14 +319,10 @@ class VoiceLiveModeController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    final key = _scopeKey(connectionId, profile);
-    if ((_sl(
-              () => rust_sl.liveDisposeCode(
-                sharedIdentical: identical(_shared[key], this),
-              ),
-            ) ??
-            (identical(_shared[key], this) ? 1 : 0)) ==
-        1) {
+    // Plain fence: dispose cleanup is never plan-gated. Profile was
+    // normalized at construction, so this key matches _scopeKey.
+    final key = '$connectionId::${profile ?? ''}';
+    if (identical(_shared[key], this)) {
       _shared.remove(key);
     }
     ConnectionMutationBarrier.removeListener(_onAccountBarrier);

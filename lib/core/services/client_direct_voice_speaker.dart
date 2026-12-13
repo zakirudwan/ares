@@ -9,15 +9,29 @@ import '../controllers/hands_free_conversation_controller.dart';
 import 'hands_free_speech.dart';
 
 import '../../src/rust/api/speaker_connector.dart' as rust_sc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int? _sc(int Function() f) {
+final class _ScPlanError extends StateError {
+  _ScPlanError(super.message);
+}
+
+/// Rust-only plan code validated to min..max; native failure throws
+/// fail-loud, no Dart fallback.
+int _sc(int Function() f, int max, {int min = 0}) {
+  final int code;
   try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    return null;
+    code = f();
+  } on _ScPlanError {
+    rethrow;
+  } catch (e) {
+    throw _ScPlanError('client_direct_voice_speaker.dart plan failed: $e');
   }
+  if (code < min || code > max) {
+    throw _ScPlanError(
+      'client_direct_voice_speaker.dart plan decline: $code '
+      '(min $min max $max)',
+    );
+  }
+  return code;
 }
 
 /// Playback boundary for provider-synthesised MP3 bytes. Kept injectable so a
@@ -47,20 +61,18 @@ class FlutterDirectVoiceAudioSink implements DirectVoiceAudioSink {
   @override
   Future<HandsFreeSpeechOutcome> play(Uint8List bytes) async {
     await stop();
-    final playCode =
-        _sc(() => rust_sc.sinkPlayCode(disposed: _disposed)) ??
-        (_disposed ? 1 : -1);
+    final playCode = _sc(
+      () => rust_sc.sinkPlayCode(disposed: _disposed),
+      1,
+      min: -1,
+    );
     if (playCode == 1) return HandsFreeSpeechOutcome.canceled;
     final player = _ensurePlayer();
     final completer = Completer<HandsFreeSpeechOutcome>();
     _active = completer;
     _subscription = player.onPlayerComplete.listen((_) {
-      final completeCode =
-          _sc(
-            () => rust_sc.sinkCompleteCode(isCompleted: completer.isCompleted),
-          ) ??
-          (completer.isCompleted ? 0 : 1);
-      if (completeCode == 1) {
+      // Plain fence: listener completion is cleanup, never plan-gated.
+      if (!completer.isCompleted) {
         completer.complete(HandsFreeSpeechOutcome.completed);
       }
     });
@@ -76,14 +88,9 @@ class FlutterDirectVoiceAudioSink implements DirectVoiceAudioSink {
     _subscription = null;
     // Nothing played yet: there is no player to stop, and none is opened.
     await _player?.stop();
-    final stopCode =
-        _sc(
-          () => rust_sc.sinkStopCode(
-            hasActive: active != null,
-            isCompleted: active?.isCompleted ?? false,
-          ),
-        ) ??
-        ((active != null && !active.isCompleted) ? 1 : 0);
+    // Plain fence: completing the active future is cleanup, never
+    // plan-gated (stop/dispose must always settle it).
+    final stopCode = (active != null && !active.isCompleted) ? 1 : 0;
     if (stopCode == 1) {
       active!.complete(HandsFreeSpeechOutcome.canceled);
     }
@@ -91,10 +98,8 @@ class FlutterDirectVoiceAudioSink implements DirectVoiceAudioSink {
 
   /// Ends playback and releases the native player, if one was opened.
   Future<void> dispose() async {
-    final disposeCode =
-        _sc(() => rust_sc.sinkDisposeCode(disposed: _disposed)) ??
-        (_disposed ? 0 : 1);
-    if (disposeCode == 0) return;
+    // Plain fence: dispose idempotence is cleanup, never plan-gated.
+    if (_disposed) return;
     _disposed = true;
     final player = _player;
     _player = null;
@@ -102,14 +107,9 @@ class FlutterDirectVoiceAudioSink implements DirectVoiceAudioSink {
     _active = null;
     await _subscription?.cancel();
     _subscription = null;
-    final stopCode =
-        _sc(
-          () => rust_sc.sinkStopCode(
-            hasActive: active != null,
-            isCompleted: active?.isCompleted ?? false,
-          ),
-        ) ??
-        ((active != null && !active.isCompleted) ? 1 : 0);
+    // Plain fence: completing the active future is cleanup, never
+    // plan-gated (stop/dispose must always settle it).
+    final stopCode = (active != null && !active.isCompleted) ? 1 : 0;
     if (stopCode == 1) {
       active!.complete(HandsFreeSpeechOutcome.canceled);
     }
@@ -162,16 +162,15 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
       return fallback.speak(text, isCurrent: isCurrent);
     }
     final bytes = await store.synthesize(text);
-    final route =
-        _sc(
-          () => rust_sc.speakerRouteCode(
-            hasVoice: true,
-            hasBytes: bytes != null,
-            bytesEmpty: bytes?.isEmpty ?? false,
-            isCurrent: bytes == null || bytes.isEmpty ? false : isCurrent(),
-          ),
-        ) ??
-        ((bytes == null || bytes.isEmpty) ? 1 : (!isCurrent() ? 2 : 3));
+    final route = _sc(
+      () => rust_sc.speakerRouteCode(
+        hasVoice: true,
+        hasBytes: bytes != null,
+        bytesEmpty: bytes?.isEmpty ?? false,
+        isCurrent: bytes == null || bytes.isEmpty ? false : isCurrent(),
+      ),
+      3,
+    );
     if (route == 0 || route == 1) {
       return fallback.speak(text, isCurrent: isCurrent);
     }
@@ -180,6 +179,8 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
     }
     try {
       return await _sink.play(bytes!);
+    } on _ScPlanError {
+      rethrow;
     } catch (_) {
       return HandsFreeSpeechOutcome.failed;
     }
@@ -195,12 +196,8 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
   /// fallback is the caller's: its flutter_tts engine outlives this speaker.
   Future<void> dispose() async {
     try {
-      final ownedCode =
-          _sc(
-            () => rust_sc.speakerOwnedCode(hasInjected: _injectedSink != null),
-          ) ??
-          (_injectedSink == null ? 1 : 0);
-      if (ownedCode == 1) await _ownedSink?.dispose();
+      // Plain fence: releasing the owned sink is cleanup, never plan-gated.
+      if (_injectedSink == null) await _ownedSink?.dispose();
     } catch (_) {
       // Releasing a player that never finished opening is best effort.
     }

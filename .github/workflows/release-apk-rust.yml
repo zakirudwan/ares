@@ -78,6 +78,11 @@ jobs:
       - name: Rust unit tests
         run: cargo test --release --manifest-path rust/Cargo.toml
 
+      # Rust-only Dart tests load the host cdylib via flutter_test_config;
+      # cargo test alone can leave a stale cached .so, so build it fresh.
+      - name: Build Rust core for Dart tests
+        run: cargo build --release --manifest-path rust/Cargo.toml
+
       - name: Install Flutter dependencies
         run: flutter pub get
 
