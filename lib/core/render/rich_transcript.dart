@@ -12,6 +12,7 @@ import 'render_contract.dart';
 import 'render_scope.dart';
 import 'rich_blocks.dart';
 import '../../src/rust/api/rich_transcript.dart' as rust_rt;
+import '../../src/rust/frb_generated.dart' show RustLib;
 
 // RT rich-transcript decisions are Rust-only (jalur cepat): native failure
 // or out-of-range code throws _RtPlanError fail-loud instead of recomputing
@@ -781,8 +782,12 @@ int debugBackgroundPageParses = 0;
   );
 }
 
-SandboxDocument? _parseInBackground(String content) =>
-    parseSandboxedHtml(content);
+Future<SandboxDocument?> _parseInBackground(String content) async {
+  // The compute isolate has its own RustLib state; plan decisions inside
+  // parseSandboxedHtml are Rust-only and throw without this init.
+  await RustLib.init();
+  return parseSandboxedHtml(content);
+}
 
 /// Parses [content] (off the UI thread when it is long) and caches it. One
 /// parse runs per content at a time.

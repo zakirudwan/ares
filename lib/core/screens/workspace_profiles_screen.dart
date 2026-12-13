@@ -9,23 +9,28 @@ import '../services/desktop_gateway_client.dart';
 import '../services/connection_manager.dart';
 import 'profile_admin_panel.dart';
 import '../../src/rust/api/workspace_profiles_screen.dart' as rust_wpr;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _wprInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteWpr();
-    return f();
-  }
+final class _WprPlanError extends StateError {
+  _WprPlanError(super.message);
 }
 
-bool _wprInit = false;
-void _noteWpr() {
-  if (!_wprInit) {
-    _wprInit = true;
-    RustLib.init().catchError((_) {});
+/// Rust-only plan code validated to min..max; native failure throws
+/// fail-loud, no Dart fallback.
+int _wprPlan(int Function() c, int max, {int min = 0}) {
+  final int code;
+  try {
+    code = c();
+  } on _WprPlanError {
+    rethrow;
+  } catch (e) {
+    throw _WprPlanError('workspace_profiles_screen.dart plan failed: $e');
   }
+  if (code < min || code > max) {
+    throw _WprPlanError(
+      'workspace_profiles_screen.dart plan decline: $code (min $min max $max)',
+    );
+  }
+  return code;
 }
 
 /// Administration has its own selection; it never switches the active chat.
@@ -78,11 +83,8 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
     super.initState();
     _bind();
     SharedPreferences.getInstance().then((p) {
-      if (_wprInt(
-            () => rust_wpr.wprStylesCode(mounted: mounted),
-            () => mounted ? 0 : 1,
-          ) ==
-          0) {
+      if (mounted) {
+        // fence plain: listener/future tidak plan-gated
         setState(() => _styles = ProfilePresentationStore(p));
       }
     });
@@ -94,11 +96,8 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
       widget.route.connectionId,
       _account,
     );
-    if (_wprInt(
-          () => rust_wpr.wprAccountCode(isCurrent: isCurrent),
-          () => isCurrent ? 0 : 1,
-        ) ==
-        0) {
+    if (isCurrent) {
+      // fence plain: listener tidak plan-gated
       return;
     }
     _pane.invalidate();
@@ -110,12 +109,12 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
     super.didUpdateWidget(oldWidget);
     final ownerEqual = widget.owner == oldWidget.owner;
     final routeEqual = ownerEqual ? widget.route == oldWidget.route : false;
-    if (_wprInt(
+    if (_wprPlan(
           () => rust_wpr.wprRebindCode(
             ownerEqual: ownerEqual,
             routeEqual: routeEqual,
           ),
-          () => ownerEqual && routeEqual ? 0 : 1,
+          1,
         ) ==
         1) {
       _pane.close();
@@ -141,13 +140,13 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
         ? DesktopGatewayClient.normalizedGatewayBaseUrl(widget.connection) ==
               widget.owner.expectedBaseUrl
         : false;
-    if (_wprInt(
+    if (_wprPlan(
           () => rust_wpr.wprSelectGuardCode(
             targetCurrent: targetCurrent,
             connectionIdEqual: idEqual,
             baseUrlEqual: baseUrlEqual,
           ),
-          () => targetCurrent && idEqual && baseUrlEqual ? 0 : 1,
+          1,
         ) ==
         1) {
       roster.chooseAgain();
@@ -177,12 +176,12 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
     final roster = await ProfileRoster.read(target);
     target.checkCurrent();
     final remembered = roster.appliesTo;
-    if (_wprInt(
+    if (_wprPlan(
           () => rust_wpr.wprRememberedCode(
             mounted: mounted,
             rememberedPresent: remembered != null,
           ),
-          () => mounted && remembered != null ? 0 : 1,
+          1,
         ) ==
         0) {
       _select(roster, remembered!);
@@ -217,11 +216,11 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
           ListTile(
             title: Text(widget.label),
             subtitle:
-                _wprInt(
+                _wprPlan(
                       () => rust_wpr.wprRouteSubtitleCode(
                         profilePresent: widget.route.profile != null,
                       ),
-                      () => widget.route.profile != null ? 1 : 0,
+                      1,
                     ) ==
                     0
                 ? null
@@ -231,16 +230,12 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
             child: FutureBuilder<ProfileRoster>(
               future: _snapshot,
               builder: (context, snapshot) {
-                final futureCode = _wprInt(
+                final futureCode = _wprPlan(
                   () => rust_wpr.wprFutureCode(
                     done: snapshot.connectionState == ConnectionState.done,
                     hasError: snapshot.hasError,
                   ),
-                  () => snapshot.connectionState != ConnectionState.done
-                      ? 0
-                      : snapshot.hasError
-                      ? 1
-                      : 2,
+                  2,
                 );
                 if (futureCode == 0) {
                   return const Center(child: CircularProgressIndicator());
@@ -251,7 +246,7 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
                       ? error.reason
                       : WorkspaceFailure.unavailable;
                   return Center(
-                    child: Text(switch (_wprInt(
+                    child: Text(switch (_wprPlan(
                       () => rust_wpr.wprErrorCode(
                         denied: why == WorkspaceFailure.denied,
                         unsupported: why == WorkspaceFailure.unsupported,
@@ -259,14 +254,7 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
                         mismatch: why == WorkspaceFailure.mismatch,
                         insecure: why == WorkspaceFailure.insecure,
                       ),
-                      () => switch (why) {
-                        WorkspaceFailure.denied => 0,
-                        WorkspaceFailure.unsupported => 1,
-                        WorkspaceFailure.stale ||
-                        WorkspaceFailure.mismatch => 2,
-                        WorkspaceFailure.insecure => 3,
-                        _ => 4,
-                      },
+                      4,
                     )) {
                       0 => l.ng_notify_permission_denied,
                       1 => l.ng_unsupported,
@@ -277,11 +265,11 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
                   );
                 }
                 final roster = snapshot.requireData;
-                if (_wprInt(
+                if (_wprPlan(
                       () => rust_wpr.wprBodyCode(
                         settingsPresent: _settings != null,
                       ),
-                      () => _settings != null ? 0 : 1,
+                      1,
                     ) ==
                     0) {
                   return Column(
@@ -308,16 +296,12 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
                         child: FutureBuilder<RemoteProfileAdmin>(
                           future: _settings,
                           builder: (_, s) {
-                            final settingsCode = _wprInt(
+                            final settingsCode = _wprPlan(
                               () => rust_wpr.wprFutureCode(
                                 done: s.connectionState == ConnectionState.done,
                                 hasError: s.hasError,
                               ),
-                              () => s.connectionState != ConnectionState.done
-                                  ? 0
-                                  : s.hasError
-                                  ? 1
-                                  : 2,
+                              2,
                             );
                             if (settingsCode == 0) {
                               return const Center(
@@ -354,17 +338,18 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
                 }
                 final names = roster.names.keys.toList();
                 return ListView.builder(
-                  itemCount: _wprInt(
+                  itemCount: _wprPlan(
                     () => rust_wpr.wprItemCount(namesLen: names.length),
-                    () => names.length + 1,
+                    names.length + 1,
+                    min: names.length + 1,
                   ),
                   itemBuilder: (_, i) =>
-                      _wprInt(
+                      _wprPlan(
                             () => rust_wpr.wprItemCode(
                               index: i,
                               namesLen: names.length,
                             ),
-                            () => i == names.length ? 0 : 1,
+                            1,
                           ) ==
                           0
                       ? ListTile(
@@ -385,36 +370,25 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
                                   .release_core_workspace_profiles_screen_new_profile_id,
                               widget.label,
                             );
-                            if (_wprInt(
+                            if (_wprPlan(
                                   () => rust_wpr.wprCreateCode(
                                     newNamePresent: newName != null,
                                     mounted: mounted,
                                   ),
-                                  () => newName != null && mounted ? 0 : 1,
+                                  1,
                                 ) ==
                                 1) {
                               return;
                             }
                             try {
                               await roster.create(newName!);
-                              if (_wprInt(
-                                    () => rust_wpr.wprCreateDoneCode(
-                                      mounted: mounted,
-                                    ),
-                                    () => mounted ? 0 : 1,
-                                  ) ==
-                                  0) {
+                              if (mounted) {
+                                // fence plain: post-await tidak plan-gated
                                 setState(_startRead);
                               }
                             } catch (e) {
-                              if (mounted &&
-                                  _wprInt(
-                                        () => rust_wpr.wprCreateErrorCode(
-                                          mounted: mounted,
-                                        ),
-                                        () => mounted ? 0 : 1,
-                                      ) ==
-                                      0) {
+                              if (mounted) {
+                                // fence plain: catch tidak plan-gated
                                 ScaffoldMessenger.of(this.context).showSnackBar(
                                   SnackBar(content: Text(profileError(e))),
                                 );
@@ -436,13 +410,12 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
                           ),
                           title: Text(names[i]),
                           subtitle:
-                              _wprInt(
+                              _wprPlan(
                                     () => rust_wpr.wprProfileSubtitleCode(
                                       descriptionLen:
                                           roster.names[names[i]]!.length,
                                     ),
-                                    () =>
-                                        roster.names[names[i]]!.isEmpty ? 0 : 1,
+                                    1,
                                   ) ==
                                   0
                               ? null

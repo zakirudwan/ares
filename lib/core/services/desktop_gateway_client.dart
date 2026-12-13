@@ -749,6 +749,13 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
         throw StateError('Paused while the computer sleeps.');
       }
       _ws = client;
+      // Fence plain: the connected callback fires before _ws is assigned,
+      // so its rebind guard sees the dropped socket and returns. Rebind
+      // again now that this socket owns the binding; single-flight in
+      // _resumeOrCreateSingle dedupes any overlap.
+      if (!_applicationOwnsRecovery && _storedSessionIds.isNotEmpty) {
+        unawaited(_rebindStoredSessions(client));
+      }
       return client;
     } catch (_) {
       client.close();

@@ -400,10 +400,9 @@ class AttachmentController extends ChangeNotifier {
 
   @override
   void dispose() {
-    if (!_active) {
-      super.dispose();
-      return;
-    }
+    // Fence plain: dispose is idempotent; a second call must not reach
+    // ChangeNotifier.dispose again.
+    if (!_active) return;
     _active = false;
     _generation++;
     final client = _activeClient;

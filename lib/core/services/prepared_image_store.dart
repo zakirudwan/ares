@@ -13,8 +13,8 @@ import 'hermes_sign_in.dart';
 import 'mobile_push_service.dart';
 import '../../src/rust/api/prepared_image_store.dart' as rust_pis;
 
-final class _PisPlanError extends StateError {
-  _PisPlanError(super.message);
+final class PisPlanError extends StateError {
+  PisPlanError(super.message);
 }
 
 /// Rust-only plan: native failure or decline/out-of-range throws loud.
@@ -24,10 +24,10 @@ int _pisPlan(Object Function() call, int max) {
     final v = call();
     code = v is int ? v : (v as dynamic).toInt() as int;
   } catch (e) {
-    throw _PisPlanError('prepared_image_store.dart plan failed: $e');
+    throw PisPlanError('prepared_image_store.dart plan failed: $e');
   }
   if (code < 0 || code > max) {
-    throw _PisPlanError(
+    throw PisPlanError(
       'prepared_image_store.dart plan decline/out-of-range: $code (max $max)',
     );
   }
@@ -512,7 +512,7 @@ class PreparedImageStore {
   Future<bool> hasRecoverable(PreparedImageTarget target) async {
     try {
       return (await list(target)).isNotEmpty;
-    } on _PisPlanError {
+    } on PisPlanError {
       rethrow;
     } catch (_) {
       return false;

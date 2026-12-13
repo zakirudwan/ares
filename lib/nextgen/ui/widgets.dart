@@ -868,10 +868,22 @@ String ngStamp(BuildContext context, DateTime time, {bool seconds = false}) {
   final fullLocale = Localizations.maybeLocaleOf(context)?.toString() ?? 'en';
   final languageLocale =
       Localizations.maybeLocaleOf(context)?.languageCode ?? 'en';
+  // Fence plain: localeExists throws LocaleDataException before
+  // initializeDateFormatting; that is a Dart fact, not a plan failure.
+  bool localeExists(String locale) {
+    try {
+      return DateFormat.localeExists(locale);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  final fullExists = localeExists(fullLocale);
+  final languageExists = localeExists(languageLocale);
   final localeCode = _nguiCode(
     () => rust_ngui.nguiStampLocaleCode(
-      fullExists: DateFormat.localeExists(fullLocale),
-      languageExists: DateFormat.localeExists(languageLocale),
+      fullExists: fullExists,
+      languageExists: languageExists,
     ),
     2,
   );
