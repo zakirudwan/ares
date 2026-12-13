@@ -12,34 +12,26 @@ import 'attachment_draft_service.dart';
 import 'hermes_sign_in.dart';
 import 'mobile_push_service.dart';
 import '../../src/rust/api/prepared_image_store.dart' as rust_pis;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _pisNativeFailed = false;
-void _pisNoteFailure(Object error) {
-  if (_pisNativeFailed) return;
-  _pisNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _pisNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _pisNativeFailed = false;
-      });
+final class _PisPlanError extends StateError {
+  _PisPlanError(super.message);
 }
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _pisPlan(Object Function() call, int Function() fallback, int max) {
-  if (_pisNativeFailed) return fallback();
+/// Rust-only plan: native failure or decline/out-of-range throws loud.
+int _pisPlan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    code = v is int ? v : (v as dynamic).toInt() as int;
   } catch (e) {
-    _pisNoteFailure(e);
-    return fallback();
+    throw _PisPlanError('prepared_image_store.dart plan failed: $e');
   }
+  if (code < 0 || code > max) {
+    throw _PisPlanError(
+      'prepared_image_store.dart plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 /// Local journal, not an outbox. Nothing here can send to a gateway. Only the
@@ -81,7 +73,6 @@ final class PreparedImageTarget {
             session.userId?.isNotEmpty == true,
         includeToken: url != null && session?.userId?.isNotEmpty != true,
       ),
-      () => url == null ? 0 : (session?.userId?.isNotEmpty != true ? 2 : 1),
       2,
     );
     if (plan == 0) return null;
@@ -139,7 +130,6 @@ class PreparedImageAttempt {
             adopted: adopted,
             legacy: !adopted && _legacy,
           ),
-          () => adopted || _legacy ? 0 : 1,
           1,
         ) ==
         0) {
@@ -178,18 +168,6 @@ class PreparedImageAttempt {
             sequenceIsInt: sequenceIsInt,
             epochIsInt: sequenceIsInt && resultMap['authority_epoch'] is int,
           ),
-          () =>
-              ref is Map &&
-                  ref['session_id'] == sessionId &&
-                  ref['profile_id'] is String &&
-                  (ref['profile_id'] as String).isNotEmpty &&
-                  result is Map &&
-                  result['admission_id'] is String &&
-                  (result['admission_id'] as String).isNotEmpty &&
-                  result['sequence'] is int &&
-                  result['authority_epoch'] is int
-              ? 1
-              : 0,
           1,
         ) ==
         1;
@@ -229,27 +207,6 @@ class PreparedImageAttempt {
                   'interrupted',
                 }.contains(resultMap['status']),
           ),
-          () =>
-              result is! Map ||
-                  (ref != null && !canonical) ||
-                  (result['session_id'] != null &&
-                      result['session_id'] != sessionId) ||
-                  (!canonical &&
-                      !_legacy &&
-                      (result['submission_id'] ?? result['admission_id']) !=
-                          id) ||
-                  !const {
-                    'queued',
-                    'started',
-                    'terminal',
-                    'unknown',
-                    'streaming',
-                    'steered',
-                    'redirected',
-                    'interrupted',
-                  }.contains(result['status'])
-              ? 0
-              : 1,
           1,
         ) ==
         0) {
@@ -300,9 +257,6 @@ class PreparedImageStore {
             flagA: spentContains,
             flagB: !spentContains && _preparing.contains(dir.path),
           ),
-          () => !_spent.contains(dir.path) && !_preparing.contains(dir.path)
-              ? 1
-              : 0,
           1,
         ) ==
         0) {
@@ -316,7 +270,6 @@ class PreparedImageStore {
             flagA: dirExists,
             flagB: spentAbsent,
           ),
-          () => dirExists && spentAbsent ? 1 : 0,
           1,
         ) ==
         1;
@@ -338,13 +291,6 @@ class PreparedImageStore {
             textSlash: textSlash,
             allImages: inRange && !textSlash && images.every((d) => d.isImage),
           ),
-          () =>
-              images.isNotEmpty &&
-                  images.length <= maxRemoteAttachmentDrafts &&
-                  !text.trimLeft().startsWith('/') &&
-                  images.every((d) => d.isImage)
-              ? 1
-              : 0,
           1,
         ) ==
         1;
@@ -374,16 +320,6 @@ class PreparedImageStore {
                       d.byteLength > maxNextGenAttachmentBytes,
                 ),
           ),
-          () =>
-              !supportsOk ||
-                  (beforeUpload?.text.length ?? 0) > _maxText ||
-                  drafts.any(
-                    (d) =>
-                        d.byteLength <= 0 ||
-                        d.byteLength > maxNextGenAttachmentBytes,
-                  )
-              ? 0
-              : 1,
           1,
         ) ==
         0) {
@@ -468,7 +404,6 @@ class PreparedImageStore {
             textLen: text.length,
             promptLen: prompt.length,
           ),
-          () => text.length > _maxText || prompt.length > _maxText ? 0 : 1,
           1,
         ) ==
         0) {
@@ -484,10 +419,6 @@ class PreparedImageStore {
             hasPublishedId: hasPublishedId,
             stagingPathEq: hasPublishedId && staging.path == '${root.path}/$id',
           ),
-          () =>
-              capture._publishedId != null && staging.path != '${root.path}/$id'
-              ? 0
-              : 1,
           1,
         ) ==
         0) {
@@ -524,14 +455,7 @@ class PreparedImageStore {
         : File('${dir.path}/before-upload.json');
     final data = jsonDecode(await manifest.readAsString()) as Map;
     final images = (data['images'] as List).cast<Map<String, dynamic>>();
-    if (_pisPlan(
-          () => rust_pis.pisReadImages(count: images.length),
-          () => images.isEmpty || images.length > maxRemoteAttachmentDrafts
-              ? 0
-              : 1,
-          1,
-        ) ==
-        0) {
+    if (_pisPlan(() => rust_pis.pisReadImages(count: images.length), 1) == 0) {
       throw const PreparedImageException();
     }
     final entryText = data['text'] as String;
@@ -543,18 +467,13 @@ class PreparedImageStore {
     final created = DateTime.fromMillisecondsSinceEpoch(data['created'] as int);
     final copyOnlyData = data['copyOnly'] == true;
     var copyOnly =
-        _pisPlan(
-          () => rust_pis.pisCopyOnly(phase: 0, flag: copyOnlyData),
-          () => copyOnlyData ? 1 : 0,
-          1,
-        ) ==
+        _pisPlan(() => rust_pis.pisCopyOnly(phase: 0, flag: copyOnlyData), 1) ==
         1;
     if (!copyOnly) {
       final legacyExists = await File('${dir.path}/legacy').exists();
       copyOnly =
           _pisPlan(
             () => rust_pis.pisCopyOnly(phase: 1, flag: legacyExists),
-            () => legacyExists ? 1 : 0,
             1,
           ) ==
           1;
@@ -593,6 +512,8 @@ class PreparedImageStore {
   Future<bool> hasRecoverable(PreparedImageTarget target) async {
     try {
       return (await list(target)).isNotEmpty;
+    } on _PisPlanError {
+      rethrow;
     } catch (_) {
       return false;
     }
@@ -637,7 +558,6 @@ class PreparedImageStore {
               available: available,
               stillEmpty: available && stillEmpty(),
             ),
-            () => !available || !stillEmpty() ? 0 : 1,
             1,
           ) ==
           0) {
@@ -659,7 +579,6 @@ class PreparedImageStore {
         (await sha256.bind(file.openRead()).single).toString() == image['sha'];
     return _pisPlan(
           () => rust_pis.pisMatches(lengthEq: lengthEq, hashEq: hashEq),
-          () => lengthEq && hashEq ? 1 : 0,
           1,
         ) ==
         1;
@@ -678,7 +597,6 @@ class PreparedImageStore {
               hasBound: bound != null,
               boundEq: bound != null && bound == target.key,
             ),
-            () => bound != null && bound != target.key ? 0 : 1,
             1,
           ) ==
           0) {
@@ -698,14 +616,6 @@ class PreparedImageStore {
             countEq:
                 textEq && !priorCopyOnly && drafts.length == prior.imageCount,
           ),
-          () =>
-              prior == null ||
-                  prior.target.key != target.key ||
-                  text != prior.text ||
-                  prior.copyOnly ||
-                  drafts.length != prior.imageCount
-              ? 0
-              : 1,
           1,
         ) ==
         0) {
@@ -726,7 +636,6 @@ class PreparedImageStore {
               indexEq: indexEq,
               matches: matches,
             ),
-            () => identicalEntry && indexEq && matches ? 1 : 0,
             1,
           ) ==
           0) {
@@ -735,18 +644,13 @@ class PreparedImageStore {
     }
     // An unchanged but already spent retry is never turned into a fresh send.
     final available = await _available(priorEntry._dir);
-    if (_pisPlan(
-          () => rust_pis.pisAdoptFinal(phase: 0, flag: available),
-          () => available ? 1 : 0,
-          1,
-        ) ==
+    if (_pisPlan(() => rust_pis.pisAdoptFinal(phase: 0, flag: available), 1) ==
         0) {
       throw const PreparedImageException();
     }
     final legacyExists = await File('${priorEntry._dir.path}/legacy').exists();
     if (_pisPlan(
           () => rust_pis.pisAdoptFinal(phase: 1, flag: legacyExists),
-          () => legacyExists ? 1 : 0,
           1,
         ) ==
         1) {
@@ -779,7 +683,6 @@ class PreparedImageStore {
                 dirExists: dirExists,
                 spentExists: spentExists,
               ),
-              () => !dirExists || spentExists ? 0 : 1,
               1,
             ) ==
             0) {
