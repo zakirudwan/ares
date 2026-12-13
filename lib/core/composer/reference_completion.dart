@@ -1,6 +1,5 @@
 import '../../l10n/app_localizations.dart';
 import '../../src/rust/api/reference_completion.dart' as rust_ref;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/service_strings.dart';
 
 const kReferenceKinds = ['file', 'folder', 'url', 'image', 'tool', 'git'];
@@ -85,24 +84,6 @@ List<ReferenceSuggestion> _starterSuggestionsOriginal(
     }
   }
   return rows;
-}
-
-/// `complete.path` word. A bare kind asks for that kind's listing.
-String _pathCompletionWordOriginal(String query) {
-  if (kReferenceKinds.contains(query)) return '@$query:';
-  return '@$query';
-}
-
-Map<String, dynamic> _pathCompletionParamsOriginal({
-  required String query,
-  String? sessionId,
-  String? cwd,
-}) {
-  return {
-    'word': _pathCompletionWordOriginal(query),
-    if (sessionId != null && sessionId.isNotEmpty) 'session_id': sessionId,
-    if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
-  };
 }
 
 List<ReferenceSuggestion> parseReferenceCompletions(Object? result) {
@@ -245,12 +226,17 @@ String _removeChipOriginal(String text, ReferenceChip chip) {
       .replaceAll('\n\n\n', '\n\n');
 }
 
-bool _rustRefInitStarted = false;
+final class ReferencePlanError extends StateError {
+  ReferencePlanError(super.message);
+}
 
-void _noteRustRefFailure() {
-  if (!_rustRefInitStarted) {
-    _rustRefInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _refPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ReferencePlanError {
+    rethrow;
+  } catch (e) {
+    throw ReferencePlanError('reference plan native failure: $e');
   }
 }
 
@@ -258,9 +244,13 @@ List<ReferenceSuggestion> starterSuggestions(
   String query, {
   AppLocalizations? strings,
 }) {
-  try {
-    final plan = rust_ref.referenceStarterPlan(query: query);
-    if (plan.isEmpty || plan.first >= 0) {
+  final plan = _refPlan(() => rust_ref.referenceStarterPlan(query: query));
+  if (!(plan.length == 1 && plan.first == -1)) {
+    if (plan.any((index) => index < 0 || index >= 8) ||
+        plan.toSet().length != plan.length) {
+      throw ReferencePlanError('reference starter plan malformed: $plan');
+    }
+    {
       final referenceMeta = _referenceMeta(strings ?? serviceStrings);
       const all = [...kReferenceKinds, ...kSimpleReferences];
       return [
@@ -277,19 +267,12 @@ List<ReferenceSuggestion> starterSuggestions(
           ),
       ];
     }
-  } catch (_) {
-    _noteRustRefFailure();
   }
   return _starterSuggestionsOriginal(query, strings: strings);
 }
 
 String pathCompletionWord(String query) {
-  try {
-    return rust_ref.referencePathWord(query: query);
-  } catch (_) {
-    _noteRustRefFailure();
-  }
-  return _pathCompletionWordOriginal(query);
+  return _refPlan(() => rust_ref.referencePathWord(query: query));
 }
 
 Map<String, dynamic> pathCompletionParams({
@@ -297,48 +280,57 @@ Map<String, dynamic> pathCompletionParams({
   String? sessionId,
   String? cwd,
 }) {
-  try {
-    final plan = rust_ref.referenceParamsPlan(
+  final plan = _refPlan(
+    () => rust_ref.referenceParamsPlan(
       sessionId: sessionId ?? '',
       cwd: cwd ?? '',
-    );
-    return {
-      'word': pathCompletionWord(query),
-      if (plan[0] == 1) 'session_id': sessionId,
-      if (plan[1] == 1) 'cwd': cwd,
-    };
-  } catch (_) {
-    _noteRustRefFailure();
-  }
-  return _pathCompletionParamsOriginal(
-    query: query,
-    sessionId: sessionId,
-    cwd: cwd,
+    ),
   );
+  if (plan.length != 2 || plan.any((flag) => flag != 0 && flag != 1)) {
+    throw ReferencePlanError('reference params plan malformed: $plan');
+  }
+  return {
+    'word': pathCompletionWord(query),
+    if (plan[0] == 1) 'session_id': sessionId,
+    if (plan[1] == 1) 'cwd': cwd,
+  };
 }
 
 ReferenceSuggestion _classifyWired(String text) {
-  try {
-    final plan = rust_ref.referenceClassifyPlan(text: text);
-    if (plan.length == 2) {
-      return ReferenceSuggestion(insert: text, label: plan[1], kind: plan[0]);
-    }
-  } catch (_) {
-    _noteRustRefFailure();
+  final plan = _refPlan(() => rust_ref.referenceClassifyPlan(text: text));
+  if (plan.length == 2) {
+    return ReferenceSuggestion(insert: text, label: plan[1], kind: plan[0]);
+  }
+  if (!(plan.length == 1 && plan.first.isEmpty)) {
+    throw ReferencePlanError('reference classify plan malformed: $plan');
   }
   return _classify(text);
 }
 
 List<ReferenceChip> referenceChips(String text) {
-  try {
-    final plan = rust_ref.referenceChipsPlan(text: text);
-    if (plan.isEmpty || plan.first >= 0) {
+  final plan = _refPlan(() => rust_ref.referenceChipsPlan(text: text));
+  if (!(plan.length == 1 && plan.first == -1)) {
+    if (plan.length % 3 != 0) {
+      throw ReferencePlanError('reference chips plan malformed: $plan');
+    }
+    {
       const all = [...kReferenceKinds, ...kSimpleReferences];
       final chips = <ReferenceChip>[];
       for (var i = 0; i + 2 < plan.length; i += 3) {
         final start = plan[i];
         final end = plan[i + 1];
+        if (start < 0 ||
+            end < start ||
+            end > text.length ||
+            plan[i + 2] < 0 ||
+            plan[i + 2] >= all.length) {
+          throw ReferencePlanError('reference chips plan malformed: $plan');
+        }
         final kind = all[plan[i + 2]];
+        if (plan[i + 2] < kReferenceKinds.length &&
+            start + kind.length + 2 > end) {
+          throw ReferencePlanError('reference chips plan malformed: $plan');
+        }
         final value = plan[i + 2] >= kReferenceKinds.length
             ? kind
             : _unquote(text.substring(start + kind.length + 2, end));
@@ -354,25 +346,24 @@ List<ReferenceChip> referenceChips(String text) {
       }
       return chips;
     }
-  } catch (_) {
-    _noteRustRefFailure();
   }
   return _referenceChipsOriginal(text);
 }
 
 String removeChip(String text, ReferenceChip chip) {
-  try {
-    final plan = rust_ref.referenceRemoveChipPlan(
+  final plan = _refPlan(
+    () => rust_ref.referenceRemoveChipPlan(
       text: text,
       start: chip.start,
       end: chip.end,
-    );
-    if (plan.length == 1 && plan.first.isNotEmpty) return plan.first;
-    if (plan.length == 1 && text.length == chip.end - chip.start) {
-      return plan.first;
-    }
-  } catch (_) {
-    _noteRustRefFailure();
+    ),
+  );
+  if (plan.length == 1 && plan.first.isNotEmpty) return plan.first;
+  if (plan.length == 1 && text.length == chip.end - chip.start) {
+    return plan.first;
+  }
+  if (!(plan.length == 1 && plan.first.isEmpty)) {
+    throw ReferencePlanError('reference remove chip plan malformed: $plan');
   }
   return _removeChipOriginal(text, chip);
 }

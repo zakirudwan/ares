@@ -2556,7 +2556,7 @@ class _NgChatViewState extends State<NgChatView>
       // CV1 plan throws are contract breaches, never a breakdown load
       // failure to count/toast: fail loud (the finally fence still
       // clears the in-flight flags).
-      if (error is _CvPlanError) rethrow;
+      if (error is _CvPlanError || error is ContextPlanError) rethrow;
       final still = stillCurrent();
       final requestScopePresent = requestScope != null;
       final requestScopeSame =

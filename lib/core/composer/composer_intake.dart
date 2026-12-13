@@ -3,16 +3,20 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import '../../src/rust/api/intake_pending.dart' as rust_intake;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../utils/large_paste.dart';
 import 'composer_drag.dart';
 
-bool _rustIntakeInitStarted = false;
+final class IntakePlanError extends StateError {
+  IntakePlanError(super.message);
+}
 
-void _noteRustIntakeFailure() {
-  if (!_rustIntakeInitStarted) {
-    _rustIntakeInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _intakePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on IntakePlanError {
+    rethrow;
+  } catch (e) {
+    throw IntakePlanError('intake plan native failure: $e');
   }
 }
 
@@ -66,15 +70,15 @@ class IntakePlan {
 
 /// A single pasted chunk that is a filesystem path or file URL, or null.
 String? clipboardPath(String text) {
-  try {
-    final plan = rust_intake.intakeClipboardPathPlan(text: text);
-    if (plan.isNotEmpty && plan.first == '1' && plan.length == 2) {
-      return plan[1];
-    }
-    if (plan.isNotEmpty && plan.first == '0') return null;
-  } catch (_) {
-    _noteRustIntakeFailure();
+  final plan = _intakePlan(
+    () => rust_intake.intakeClipboardPathPlan(text: text),
+  );
+  if (plan.length == 2 && plan.first == '1') return plan[1];
+  if (plan.length == 1 && plan.first == '0') return null;
+  if (!(plan.length == 1 && plan.first == '-1')) {
+    throw IntakePlanError('clipboard path plan malformed: $plan');
   }
+  // ["-1"] is the Rust decline; Dart computes.
   return _clipboardPathOriginal(text);
 }
 
@@ -95,11 +99,10 @@ String? _clipboardPathOriginal(String text) {
 }
 
 bool looksLikeImagePath(String path) {
-  try {
-    final code = rust_intake.intakeImageCode(path: path);
-    if (code >= 0) return code == 1;
-  } catch (_) {
-    _noteRustIntakeFailure();
+  final code = _intakePlan(() => rust_intake.intakeImageCode(path: path));
+  if (code == 0 || code == 1) return code == 1;
+  if (code != -1) {
+    throw IntakePlanError('intake image code out of range: $code');
   }
   return _looksLikeImagePathOriginal(path);
 }
@@ -113,23 +116,25 @@ bool _looksLikeImagePathOriginal(String path) {
 /// Classify a drag. Existence of a local file is the caller's check: a missing
 /// local path must not become an attachment.
 IntakePlan classifyDrag(ComposerDrag drag) {
-  try {
-    final plan = rust_intake.intakeDragPlan(
+  final plan = _intakePlan(
+    () => rust_intake.intakeDragPlan(
       onGateway: drag.onGateway,
       directory: drag.directory,
       path: drag.path,
+    ),
+  );
+  if (plan.length == 2 &&
+      plan[0] >= 0 &&
+      plan[0] < LocalIntake.values.length &&
+      (plan[1] == 0 || plan[1] == 1)) {
+    return IntakePlan(
+      LocalIntake.values[plan[0]],
+      path: drag.path,
+      directory: plan[1] == 1,
     );
-    if (plan.length == 2 &&
-        plan[0] >= 0 &&
-        plan[0] < LocalIntake.values.length) {
-      return IntakePlan(
-        LocalIntake.values[plan[0]],
-        path: drag.path,
-        directory: plan[1] == 1,
-      );
-    }
-  } catch (_) {
-    _noteRustIntakeFailure();
+  }
+  if (!(plan.length == 1 && plan.first == -1)) {
+    throw IntakePlanError('intake drag plan malformed: $plan');
   }
   return _classifyDragOriginal(drag);
 }
@@ -155,27 +160,31 @@ IntakePlan classifyPaste(
   required bool pathExists,
   required bool directory,
 }) {
-  try {
-    final plan = rust_intake.intakePastePlan(
+  final plan = _intakePlan(
+    () => rust_intake.intakePastePlan(
       inserted: inserted,
       threshold: largePasteAttachmentThreshold,
       pathExists: pathExists,
       directory: directory,
-    );
-    if (plan.isNotEmpty) {
-      final kind = int.tryParse(plan.first);
-      if (kind != null && kind >= 0 && kind < LocalIntake.values.length) {
-        final value = plan.length == 2 ? plan[1] : null;
-        return IntakePlan(
-          LocalIntake.values[kind],
-          path: kind == LocalIntake.pastedText.index ? null : value,
-          text: kind == LocalIntake.pastedText.index ? value : null,
-          directory: kind == LocalIntake.reference.index,
-        );
-      }
+    ),
+  );
+  if (!(plan.length == 1 && plan.first == '-1')) {
+    final kind = plan.isEmpty ? null : int.tryParse(plan.first);
+    if (kind == null ||
+        kind < 0 ||
+        kind >= LocalIntake.values.length ||
+        (kind == LocalIntake.leaveText.index
+            ? plan.length != 1
+            : plan.length != 2)) {
+      throw IntakePlanError('intake paste plan malformed: $plan');
     }
-  } catch (_) {
-    _noteRustIntakeFailure();
+    final value = plan.length == 2 ? plan[1] : null;
+    return IntakePlan(
+      LocalIntake.values[kind],
+      path: kind == LocalIntake.pastedText.index ? null : value,
+      text: kind == LocalIntake.pastedText.index ? value : null,
+      directory: kind == LocalIntake.reference.index,
+    );
   }
   return _classifyPasteOriginal(
     inserted,
@@ -219,16 +228,21 @@ class PastedChunk {
   /// earlier copy the person typed or pasted is never the first choice.
   /// -1 when the pasted text is gone.
   int offsetIn(String text) {
-    try {
-      final offset = rust_intake.pastedChunkOffset(
+    final offset = _intakePlan(
+      () => rust_intake.pastedChunkOffset(
         text: text,
         chunk: this.text,
         caret: caret,
-      );
-      if (offset >= -1) return offset;
-    } catch (_) {
-      _noteRustIntakeFailure();
+      ),
+    );
+    if (offset == -1 ||
+        (offset >= 0 && offset + this.text.length <= text.length)) {
+      return offset;
     }
+    if (offset != -2) {
+      throw IntakePlanError('pasted chunk offset out of range: $offset');
+    }
+    // -2 is the Rust decline; Dart computes.
     return _offsetInOriginal(text);
   }
 
@@ -263,19 +277,24 @@ class PastedChunk {
 
   /// A single insertion at the caret. One-character typing is ignored.
   static PastedChunk? detect(String before, int start, int end, String after) {
-    try {
-      final plan = rust_intake.pastedChunkDetectPlan(
+    final plan = _intakePlan(
+      () => rust_intake.pastedChunkDetectPlan(
         before: before,
         start: start,
         end: end,
         after: after,
-      );
-      if (plan.isNotEmpty && plan.first == '1' && plan.length == 4) {
-        return PastedChunk(plan[1], plan[2], int.parse(plan[3]));
+      ),
+    );
+    if (plan.length == 4 && plan.first == '1') {
+      final caret = int.tryParse(plan[3]);
+      if (caret == null || caret < 0 || caret > after.length) {
+        throw IntakePlanError('pasted chunk detect caret malformed: $plan');
       }
-      if (plan.isNotEmpty && plan.first == '0') return null;
-    } catch (_) {
-      _noteRustIntakeFailure();
+      return PastedChunk(plan[1], plan[2], caret);
+    }
+    if (plan.length == 1 && plan.first == '0') return null;
+    if (!(plan.length == 1 && plan.first == '-1')) {
+      throw IntakePlanError('pasted chunk detect plan malformed: $plan');
     }
     return _detectOriginal(before, start, end, after);
   }

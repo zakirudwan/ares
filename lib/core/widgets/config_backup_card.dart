@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/config_backup.dart';
+import '../services/config_backup_io.dart' show BackupIoPlanError;
 import '../services/config_backup_service.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
@@ -462,6 +463,9 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
         rethrow;
       }
     } on _CbcPlanError {
+      if (mounted) setState(() => _busy = false);
+      rethrow;
+    } on BackupIoPlanError {
       if (mounted) setState(() => _busy = false);
       rethrow;
     } catch (_) {

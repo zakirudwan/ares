@@ -300,7 +300,8 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
               _references = rowsCode == 0 ? starterSuggestions(at.query) : rows;
             });
           },
-          onError: (_) {
+          onError: (Object error) {
+            if (error is ReferencePlanError) throw error;
             if (!(mounted && generation == _generation)) {
               return;
             }

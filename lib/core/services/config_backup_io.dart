@@ -7,19 +7,31 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../src/rust/api/config_backup_io.dart' as rust_backup_io;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/service_strings.dart';
 import 'config_backup.dart';
 import 'config_backup_service.dart';
 import 'connection_manager.dart';
 
-bool _rustBackupIoInitStarted = false;
+final class BackupIoPlanError extends StateError {
+  BackupIoPlanError(super.message);
+}
 
-void _noteRustBackupIoFailure() {
-  if (!_rustBackupIoInitStarted) {
-    _rustBackupIoInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _backupIoPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on BackupIoPlanError {
+    rethrow;
+  } catch (e) {
+    throw BackupIoPlanError('backup io plan native failure: $e');
   }
+}
+
+int _backupIoCode(int Function() call) {
+  final code = _backupIoPlan(call);
+  if (code < 0 || code > 1) {
+    throw BackupIoPlanError('backup io code out of range: $code');
+  }
+  return code;
 }
 
 /// Platform-facing half of the backup feature: picking files, writing the
@@ -42,27 +54,20 @@ class ConfigBackupIo {
     String appVersion;
     try {
       final info = await PackageInfo.fromPlatform();
-      try {
-        appVersion = rust_backup_io.backupAppVersion(
+      appVersion = _backupIoPlan(
+        () => rust_backup_io.backupAppVersion(
           version: info.version,
           build: info.buildNumber,
           ok: true,
-        );
-      } catch (_) {
-        _noteRustBackupIoFailure();
-        appVersion = '${info.version}+${info.buildNumber}';
-      }
+        ),
+      );
+    } on BackupIoPlanError {
+      rethrow;
     } catch (_) {
-      try {
-        appVersion = rust_backup_io.backupAppVersion(
-          version: '',
-          build: '',
-          ok: false,
-        );
-      } catch (_) {
-        _noteRustBackupIoFailure();
-        appVersion = 'unknown';
-      }
+      appVersion = _backupIoPlan(
+        () =>
+            rust_backup_io.backupAppVersion(version: '', build: '', ok: false),
+      );
     }
     final backup = await _service.export(appVersion: appVersion);
     return ConfigBackupCodec.encrypt(backup, passphrase: passphrase);
@@ -72,13 +77,7 @@ class ConfigBackupIo {
   /// sheet. Returns the file name, or null when the user dismisses the sheet.
   Future<String?> deliverExport(String contents) async {
     final iso = DateTime.now().toIso8601String();
-    String stamp;
-    try {
-      stamp = rust_backup_io.backupStamp(iso: iso);
-    } catch (_) {
-      _noteRustBackupIoFailure();
-      stamp = iso.replaceAll(':', '-').split('.').first;
-    }
+    final stamp = _backupIoPlan(() => rust_backup_io.backupStamp(iso: iso));
     final directory = await getTemporaryDirectory();
     // Purge previous export files before writing a new one: the share
     // sheet gives no completion signal we can trust for deletion, so the
@@ -86,19 +85,12 @@ class ConfigBackupIo {
     // left an encrypted copy of all secrets in the cache forever.
     try {
       for (final stale in directory.listSync()) {
-        int? staleCode;
-        if (stale is File) {
-          try {
-            staleCode = rust_backup_io.backupStaleCode(path: stale.path);
-          } catch (_) {
-            _noteRustBackupIoFailure();
-          }
-        }
-        if (stale is File &&
-            (staleCode == 1 ||
-                (staleCode == null &&
-                    stale.path.contains('/hermes-config-') &&
-                    stale.path.endsWith('.json')))) {
+        final staleCode = stale is File
+            ? _backupIoCode(
+                () => rust_backup_io.backupStaleCode(path: stale.path),
+              )
+            : 0;
+        if (stale is File && staleCode == 1) {
           try {
             stale.deleteSync();
           } catch (_) {
@@ -106,16 +98,14 @@ class ConfigBackupIo {
           }
         }
       }
+    } on BackupIoPlanError {
+      rethrow;
     } catch (_) {
       // Cleanup is best-effort; the export itself must not fail on it.
     }
-    String fileName;
-    try {
-      fileName = rust_backup_io.backupFileName(stamp: stamp);
-    } catch (_) {
-      _noteRustBackupIoFailure();
-      fileName = 'hermes-config-$stamp.json';
-    }
+    final fileName = _backupIoPlan(
+      () => rust_backup_io.backupFileName(stamp: stamp),
+    );
     final file = File('${directory.path}/$fileName');
     await file.writeAsString(contents, flush: true);
 
@@ -125,17 +115,10 @@ class ConfigBackupIo {
         files: <XFile>[XFile(file.path, mimeType: 'application/json')],
       ),
     );
-    int? dismissedCode;
-    try {
-      dismissedCode = rust_backup_io.backupDismissedCode(
-        statusName: result.status.name,
-      );
-    } catch (_) {
-      _noteRustBackupIoFailure();
-    }
-    if (dismissedCode == 1 ||
-        (dismissedCode == null &&
-            result.status == ShareResultStatus.dismissed)) {
+    final dismissedCode = _backupIoCode(
+      () => rust_backup_io.backupDismissedCode(statusName: result.status.name),
+    );
+    if (dismissedCode == 1) {
       return null;
     }
     return file.uri.pathSegments.last;

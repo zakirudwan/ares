@@ -1,14 +1,18 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/context_status.dart' as rust_context;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustContextInitStarted = false;
+final class ContextPlanError extends StateError {
+  ContextPlanError(super.message);
+}
 
-void _noteRustContextFailure() {
-  if (!_rustContextInitStarted) {
-    _rustContextInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _ctxPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ContextPlanError {
+    rethrow;
+  } catch (e) {
+    throw ContextPlanError('context plan native failure: $e');
   }
 }
 
@@ -32,23 +36,23 @@ class StatusBarLayout {
       StatusBarLayout(Set<String>.of(kStatusHiddenByDefault));
 
   bool visible(String id) {
-    try {
-      return rust_context.statusVisibleCode(hidden: hidden.toList(), id: id) ==
-          1;
-    } catch (_) {
-      _noteRustContextFailure();
-      return !hidden.contains(id);
+    final code = _ctxPlan(
+      () => rust_context.statusVisibleCode(hidden: hidden.toList(), id: id),
+    );
+    if (code < 0 || code > 1) {
+      throw ContextPlanError('context visible code out of range: $code');
     }
+    return code == 1;
   }
 
   bool get isDefault {
-    try {
-      return rust_context.statusIsDefaultCode(hidden: hidden.toList()) == 1;
-    } catch (_) {
-      _noteRustContextFailure();
-      return hidden.length == kStatusHiddenByDefault.length &&
-          kStatusHiddenByDefault.every(hidden.contains);
+    final code = _ctxPlan(
+      () => rust_context.statusIsDefaultCode(hidden: hidden.toList()),
+    );
+    if (code < 0 || code > 1) {
+      throw ContextPlanError('context default code out of range: $code');
     }
+    return code == 1;
   }
 
   StatusBarLayout setVisible(String id, bool show) {
@@ -238,57 +242,53 @@ ContextReading parseContextBreakdown(Object? raw) {
 
 /// `87%` when reported, including zero. Empty when the field was omitted.
 int _derivedPercent(int used, int max) {
-  try {
-    final code = rust_context.contextDerivedPercent(
+  final code = _ctxPlan(
+    () => rust_context.contextDerivedPercent(
       used: used.toDouble(),
       max: max.toDouble(),
-    );
-    if (code >= 0) return code;
-    if (code == -1) return ((used / max) * 100).round().clamp(0, 100);
-  } catch (_) {
-    _noteRustContextFailure();
+    ),
+  );
+  if (code >= 0 && code <= 100) return code;
+  // -1 not derivable, -2 huge-count decline: Dart computes.
+  if (code == -1 || code == -2) {
+    return ((used / max) * 100).round().clamp(0, 100);
   }
-  return ((used / max) * 100).round().clamp(0, 100);
+  throw ContextPlanError('context derived percent out of range: $code');
 }
 
 String cacheHitLabel(double? pct) {
-  try {
-    final plan = rust_context.cacheHitLabel(
-      pct: pct ?? 0,
-      present: pct != null,
-    );
-    if (plan.isNotEmpty) return plan.first;
-  } catch (_) {
-    _noteRustContextFailure();
+  final plan = _ctxPlan(
+    () => rust_context.cacheHitLabel(pct: pct ?? 0, present: pct != null),
+  );
+  if (plan.length == 1) return plan.first;
+  if (plan.isNotEmpty) {
+    throw ContextPlanError('cache hit plan malformed: ${plan.length}');
   }
+  // Empty plan is the huge-count decline; Dart computes.
   if (pct == null || !pct.isFinite) return '';
   return '${pct.round()}%';
 }
 
 /// `42 t/s` once a positive average was reported. Zero and omissions stay blank.
 String tokensPerSecondLabel(double? tps) {
-  try {
-    final plan = rust_context.tokensPerSecondLabel(
-      tps: tps ?? 0,
-      present: tps != null,
-    );
-    if (plan.isNotEmpty) return plan.first;
-  } catch (_) {
-    _noteRustContextFailure();
+  final plan = _ctxPlan(
+    () =>
+        rust_context.tokensPerSecondLabel(tps: tps ?? 0, present: tps != null),
+  );
+  if (plan.length == 1) return plan.first;
+  if (plan.isNotEmpty) {
+    throw ContextPlanError('tokens per second plan malformed: ${plan.length}');
   }
   if (tps == null || !tps.isFinite || tps <= 0) return '';
   return '${tps.round()} t/s';
 }
 
 String formatDuration(int elapsedMs) {
-  try {
-    final label = rust_context.formatDurationLabel(
-      elapsedMs: elapsedMs.toDouble(),
-    );
-    if (label != '-1') return label;
-  } catch (_) {
-    _noteRustContextFailure();
-  }
+  final label = _ctxPlan(
+    () => rust_context.formatDurationLabel(elapsedMs: elapsedMs.toDouble()),
+  );
+  if (label != '-1') return label;
+  // '-1' is the huge-input decline; Dart computes below.
   final totalSeconds = elapsedMs <= 0 ? 0 : elapsedMs ~/ 1000;
   final seconds = totalSeconds % 60;
   final minutes = (totalSeconds ~/ 60) % 60;
@@ -301,17 +301,18 @@ String formatDuration(int elapsedMs) {
 String contextSummary(UsageReading usage) {
   final max = usage.contextMax;
   final used = usage.contextUsed;
-  try {
-    final plan = rust_context.contextSummaryLabel(
+  final plan = _ctxPlan(
+    () => rust_context.contextSummaryLabel(
       used: used?.toDouble() ?? 0,
       hasUsed: used != null,
       max: max?.toDouble() ?? 0,
       hasMax: max != null,
       estimated: usage.estimated,
-    );
-    if (plan.isNotEmpty) return plan.first;
-  } catch (_) {
-    _noteRustContextFailure();
+    ),
+  );
+  if (plan.length == 1) return plan.first;
+  if (plan.isNotEmpty) {
+    throw ContextPlanError('context summary plan malformed: ${plan.length}');
   }
   if (max == null || max <= 0 || used == null || used < 0) return '';
   final mark = usage.estimated ? '~' : '';
@@ -321,17 +322,17 @@ String contextSummary(UsageReading usage) {
 int? contextUsagePercent(UsageReading usage) {
   final reported = usage.contextPercent;
   if (reported != null) {
-    try {
-      final code = rust_context.contextReportedPercent(
+    final code = _ctxPlan(
+      () => rust_context.contextReportedPercent(
         reported: reported.toDouble(),
         present: true,
-      );
-      return code < 0 ? null : code;
-    } catch (_) {
-      _noteRustContextFailure();
+      ),
+    );
+    if (code == -1) return null;
+    if (code < 0 || code > 100) {
+      throw ContextPlanError('context reported percent out of range: $code');
     }
-    if (reported < 0) return null;
-    return reported.clamp(0, 100).toInt();
+    return code;
   }
   final used = usage.contextUsed;
   final max = usage.contextMax;
@@ -342,29 +343,22 @@ int? contextUsagePercent(UsageReading usage) {
 /// Whether [breakdown] carries a reported context window or percent figure
 /// (not just category labels).
 bool hasBreakdownContextWindow(ContextReading? breakdown) {
-  if (breakdown != null) {
-    try {
-      return rust_context.breakdownWindowCode(
-            usable: breakdown.usable,
-            percent: breakdown.contextPercent?.toDouble() ?? 0,
-            hasPercent: breakdown.contextPercent != null,
-            used: breakdown.contextUsed?.toDouble() ?? 0,
-            hasUsed: breakdown.contextUsed != null,
-            max: breakdown.contextMax?.toDouble() ?? 0,
-            hasMax: breakdown.contextMax != null,
-          ) ==
-          1;
-    } catch (_) {
-      _noteRustContextFailure();
-    }
+  if (breakdown == null) return false;
+  final code = _ctxPlan(
+    () => rust_context.breakdownWindowCode(
+      usable: breakdown.usable,
+      percent: breakdown.contextPercent?.toDouble() ?? 0,
+      hasPercent: breakdown.contextPercent != null,
+      used: breakdown.contextUsed?.toDouble() ?? 0,
+      hasUsed: breakdown.contextUsed != null,
+      max: breakdown.contextMax?.toDouble() ?? 0,
+      hasMax: breakdown.contextMax != null,
+    ),
+  );
+  if (code < 0 || code > 1) {
+    throw ContextPlanError('breakdown window code out of range: $code');
   }
-  if (breakdown == null || !breakdown.usable) return false;
-  if (breakdown.contextPercent != null && breakdown.contextPercent! >= 0) {
-    return true;
-  }
-  final used = breakdown.contextUsed;
-  final max = breakdown.contextMax;
-  return used != null && used >= 0 && max != null && max > 0;
+  return code == 1;
 }
 
 /// Picks one coherent context-window reading from [usage] and [breakdown],
@@ -377,19 +371,17 @@ UsageReading resolveContextUsageReading({
 }) {
   final usageHasWindow = contextUsagePercent(usage) != null;
   final breakdownHasWindow = hasBreakdownContextWindow(breakdown);
-  int? resolveCode;
-  try {
-    resolveCode = rust_context.resolveContextCode(
+  final resolveCode = _ctxPlan(
+    () => rust_context.resolveContextCode(
       usageHasWindow: usageHasWindow,
       breakdownHasWindow: breakdownHasWindow,
       preferUsage: preferUsageContext,
-    );
-  } catch (_) {
-    _noteRustContextFailure();
+    ),
+  );
+  if (resolveCode < 0 || resolveCode > 1) {
+    throw ContextPlanError('resolve context code out of range: $resolveCode');
   }
-  if (resolveCode == 0 ||
-      (resolveCode == null &&
-          (!breakdownHasWindow || (preferUsageContext && usageHasWindow)))) {
+  if (resolveCode == 0) {
     return usage;
   }
   return UsageReading(
