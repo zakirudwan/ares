@@ -15,14 +15,24 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/shortcuts.dart' as rust_shortcuts;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustShortcutsInitStarted = false;
+final class _ScPlanError extends StateError {
+  _ScPlanError(super.m);
+}
 
-void _rustShortcutsFallbackInit() {
-  if (_rustShortcutsInitStarted) return;
-  _rustShortcutsInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+T _sc<T>(T Function() f) {
+  try {
+    return f();
+  } on _ScPlanError {
+    rethrow;
+  } catch (e) {
+    throw _ScPlanError('shortcuts plan: $e');
+  }
+}
+
+int _scCode(int c, int max) {
+  if (c < 0 || c > max) throw _ScPlanError('shortcuts code $c');
+  return c;
 }
 
 /// Broadcasts whenever [ShortcutsStore] persists or resets a key chord.
@@ -35,15 +45,14 @@ final ValueNotifier<int> shortcutsStoreChanges = ValueNotifier<int>(0);
 /// twins: there Ctrl+letter is a text-editing command (Ctrl+K deletes to the
 /// end of the line, Ctrl+A moves to the line start) that the app must not
 /// steal from a focused text field.
-bool shortcutsAddCtrlTwins(TargetPlatform platform) {
-  try {
-    return rust_shortcuts.shortcutTwinsCode(platformIndex: platform.index) ==
-        1;
-  } catch (_) {
-    _rustShortcutsFallbackInit();
-  }
-  return platform != TargetPlatform.macOS && platform != TargetPlatform.iOS;
-}
+bool shortcutsAddCtrlTwins(TargetPlatform platform) =>
+    _scCode(
+      _sc(
+        () => rust_shortcuts.shortcutTwinsCode(platformIndex: platform.index),
+      ),
+      1,
+    ) ==
+    1;
 
 /// A stable identifier for a bindable action.
 enum ShortcutAction {
@@ -82,74 +91,37 @@ class KeyChord {
   String get keyName => _normalizedKeyName(key) ?? 'key:${key.keyId}';
 
   /// e.g. `meta+alt+shift+keyK`
-  String serialize() {
-    try {
-      return rust_shortcuts.shortcutSerialize(
-        meta: meta,
-        ctrl: ctrl,
-        shift: shift,
-        alt: alt,
-        keyName: keyName,
-      );
-    } catch (_) {
-      _rustShortcutsFallbackInit();
-    }
-    final parts = <String>[];
-    if (meta) parts.add('meta');
-    if (ctrl) parts.add('ctrl');
-    if (shift) parts.add('shift');
-    if (alt) parts.add('alt');
-    parts.add(keyName);
-    return parts.join('+');
-  }
+  String serialize() => _sc(
+    () => rust_shortcuts.shortcutSerialize(
+      meta: meta,
+      ctrl: ctrl,
+      shift: shift,
+      alt: alt,
+      keyName: keyName,
+    ),
+  );
 
   /// Parses a serialized chord. Returns null for an unparseable or empty
   /// value. The modifier order is normalized (meta, ctrl, shift, alt).
   static KeyChord? parse(String? raw) {
     if (raw == null) return null;
-    try {
-      final plan = rust_shortcuts.shortcutParsePlan(raw: raw);
-      if (plan.first == '0') return null;
-      final key = _keyByName(plan[5]);
-      if (key != null) {
-        return KeyChord(
-          key: key,
-          meta: plan[1] == '1',
-          ctrl: plan[2] == '1',
-          shift: plan[3] == '1',
-          alt: plan[4] == '1',
-        );
-      }
-    } catch (_) {
-      _rustShortcutsFallbackInit();
+    final plan = _sc(() => rust_shortcuts.shortcutParsePlan(raw: raw));
+    if (plan.isEmpty || (plan.first != '0' && plan.first != '1')) {
+      throw _ScPlanError('shortcut parse plan');
     }
-    final parts = raw.split('+').where((p) => p.isNotEmpty).toList();
-    if (parts.isEmpty) return null;
-    final modifiers = <String>{};
-    String? keyName;
-    for (final part in parts) {
-      switch (part) {
-        case 'meta':
-        case 'control':
-        case 'ctrl':
-        case 'shift':
-        case 'alt':
-          modifiers.add(part == 'control' ? 'ctrl' : part);
-          break;
-        default:
-          if (keyName != null) return null;
-          keyName = part;
-      }
+    if (plan.first == '0') return null;
+    if (plan.length != 6 ||
+        plan.sublist(1, 5).any((v) => v != '0' && v != '1')) {
+      throw _ScPlanError('shortcut parse plan');
     }
-    if (keyName == null) return null;
-    final key = _keyByName(keyName);
+    final key = _keyByName(plan[5]);
     if (key == null) return null;
     return KeyChord(
       key: key,
-      meta: modifiers.contains('meta'),
-      ctrl: modifiers.contains('ctrl'),
-      shift: modifiers.contains('shift'),
-      alt: modifiers.contains('alt'),
+      meta: plan[1] == '1',
+      ctrl: plan[2] == '1',
+      shift: plan[3] == '1',
+      alt: plan[4] == '1',
     );
   }
 
@@ -251,70 +223,20 @@ Map<String, LogicalKeyboardKey> get supportedShortcutKeys =>
     Map<String, LogicalKeyboardKey>.unmodifiable(_supportedKeys);
 
 /// Formats a [KeyChord] for human-readable badges (e.g. `⌘ K` or `Ctrl + K`).
-String formatKeyChord(KeyChord chord, {bool appleSymbols = false}) {
-  try {
-    return rust_shortcuts.shortcutFormatChord(
-      meta: chord.meta,
-      ctrl: chord.ctrl,
-      alt: chord.alt,
-      shift: chord.shift,
-      keyName: chord.keyName,
-      appleSymbols: appleSymbols,
-    );
-  } catch (_) {
-    _rustShortcutsFallbackInit();
-  }
-  final parts = <String>[];
-  if (chord.meta) parts.add(appleSymbols ? '⌘' : 'Cmd/Ctrl');
-  if (chord.ctrl) parts.add(appleSymbols ? '⌃' : 'Ctrl');
-  if (chord.alt) parts.add(appleSymbols ? '⌥' : 'Alt');
-  if (chord.shift) parts.add(appleSymbols ? '⇧' : 'Shift');
-  parts.add(formatShortcutKeyName(chord.keyName));
-  return appleSymbols ? parts.join(' ') : parts.join(' + ');
-}
+String formatKeyChord(KeyChord chord, {bool appleSymbols = false}) => _sc(
+  () => rust_shortcuts.shortcutFormatChord(
+    meta: chord.meta,
+    ctrl: chord.ctrl,
+    alt: chord.alt,
+    shift: chord.shift,
+    keyName: chord.keyName,
+    appleSymbols: appleSymbols,
+  ),
+);
 
 /// Human-friendly label for a canonical key name from [supportedShortcutKeys].
-String formatShortcutKeyName(String keyName) {
-  try {
-    return rust_shortcuts.shortcutFormatKeyName(keyName: keyName);
-  } catch (_) {
-    _rustShortcutsFallbackInit();
-  }
-  if (keyName.startsWith('key') && keyName.length == 4) {
-    return keyName.substring(3).toUpperCase();
-  }
-  if (keyName.startsWith('digit') && keyName.length == 6) {
-    return keyName.substring(5);
-  }
-  return switch (keyName) {
-    'comma' => ',',
-    'period' => '.',
-    'slash' => '/',
-    'semicolon' => ';',
-    'quoteSingle' => "'",
-    'backslash' => r'\',
-    'minus' => '-',
-    'equal' => '=',
-    'bracketLeft' => '[',
-    'bracketRight' => ']',
-    'backquote' => '`',
-    'enter' => 'Enter',
-    'space' => 'Space',
-    'escape' => 'Esc',
-    'tab' => 'Tab',
-    'arrowLeft' => '←',
-    'arrowRight' => '→',
-    'arrowUp' => '↑',
-    'arrowDown' => '↓',
-    'pageUp' => 'PgUp',
-    'pageDown' => 'PgDn',
-    'home' => 'Home',
-    'end' => 'End',
-    'insert' => 'Ins',
-    'delete' => 'Del',
-    _ => keyName,
-  };
-}
+String formatShortcutKeyName(String keyName) =>
+    _sc(() => rust_shortcuts.shortcutFormatKeyName(keyName: keyName));
 
 /// Registry: the stable actions, their defaults, and their labels.
 class ShortcutRegistry {
@@ -360,20 +282,11 @@ class ShortcutRegistry {
   static String label(ShortcutAction action) => labels[action] ?? action.name;
 
   static KeyChord defaultChord(ShortcutAction action) {
-    try {
-      final rustRaw = rust_shortcuts.shortcutDefaultRaw(
-        actionIndex: action.index,
-      );
-      final rustParsed = rustRaw.isEmpty ? null : KeyChord.parse(rustRaw);
-      if (rustParsed != null) return rustParsed;
-    } catch (_) {
-      _rustShortcutsFallbackInit();
-    }
-    final raw = defaults[action];
-    final parsed = raw == null ? null : KeyChord.parse(raw);
-    if (parsed == null) {
-      throw ArgumentError('Unknown default chord for $action');
-    }
+    final raw = _sc(
+      () => rust_shortcuts.shortcutDefaultRaw(actionIndex: action.index),
+    );
+    final parsed = raw.isEmpty ? null : KeyChord.parse(raw);
+    if (parsed == null) throw _ScPlanError('shortcut default decline $action');
     return parsed;
   }
 }
@@ -402,6 +315,8 @@ class ShortcutsStore {
         out[key] = value;
       }
       return Map<String, String>.unmodifiable(out);
+    } on _ScPlanError {
+      rethrow;
     } catch (_) {
       return <String, String>{};
     }
@@ -530,152 +445,63 @@ class ShortcutPlan {
     Map<String, String> customMap,
     TargetPlatform platform,
   ) {
-    try {
-      final plan = rust_shortcuts.shortcutPlanPlan(
-        custom: [
-          for (final action in ShortcutRegistry.actions)
-            customMap[action.id] ?? '',
-        ],
-        twins: shortcutsAddCtrlTwins(platform),
-      );
-      if (plan.first == '1') {
-        var at = 1;
-        int nextInt() => int.parse(plan[at++]);
-        final bindingCount = nextInt();
-        final bindings = <ShortcutBinding>[];
-        for (var i = 0; i < bindingCount; i++) {
-          final action = ShortcutRegistry.actions[nextInt()];
-          final chord = KeyChord.parse(plan[at++]);
-          final kind = ShortcutBindingKind.values[nextInt()];
-          if (chord == null) throw StateError('unparseable plan chord');
-          bindings.add(ShortcutBinding(action, chord, kind: kind));
-        }
-        final conflictCount = nextInt();
-        final conflicts = <ShortcutConflict>[];
-        for (var i = 0; i < conflictCount; i++) {
-          final first = ShortcutRegistry.actions[nextInt()];
-          final second = ShortcutRegistry.actions[nextInt()];
-          final chord = KeyChord.parse(plan[at++]);
-          if (chord == null) throw StateError('unparseable plan chord');
-          conflicts.add(ShortcutConflict(first, second, chord));
-        }
-        final revertedCount = nextInt();
-        final reverted = <ShortcutAction>{
-          for (var i = 0; i < revertedCount; i++)
-            ShortcutRegistry.actions[nextInt()],
-        };
-        return ShortcutPlan._(
-          bindings: List.unmodifiable(bindings),
-          conflicts: List.unmodifiable(conflicts),
-          reverted: Set.unmodifiable(reverted),
-        );
-      }
-    } catch (_) {
-      _rustShortcutsFallbackInit();
-    }
-    return _resolveDart(customMap, platform);
-  }
-
-  static ShortcutPlan _resolveDart(
-    Map<String, String> customMap,
-    TargetPlatform platform,
-  ) {
     final twins = shortcutsAddCtrlTwins(platform);
-    final custom = <ShortcutAction, KeyChord>{};
-    for (final action in ShortcutRegistry.actions) {
-      final parsed = KeyChord.parse(customMap[action.id]);
-      // Re-saving the default is not a customization: keep its Ctrl twin.
-      if (parsed != null && parsed != ShortcutRegistry.defaultChord(action)) {
-        custom[action] = parsed;
-      }
+    final plan = _sc(
+      () => rust_shortcuts.shortcutPlanPlan(
+        custom: [
+          for (final a in ShortcutRegistry.actions) customMap[a.id] ?? '',
+        ],
+        twins: twins,
+      ),
+    );
+    if (plan.isEmpty || plan.first != '1') {
+      throw _ScPlanError('shortcut plan decline');
     }
-    final reverted = <ShortcutAction>{};
+    var at = 1;
+    int nextInt() {
+      if (at >= plan.length) throw _ScPlanError('shortcut plan truncated');
+      final v = int.tryParse(plan[at++]);
+      if (v == null || v < 0) throw _ScPlanError('shortcut plan int');
+      return v;
+    }
+
+    String nextStr() {
+      if (at >= plan.length) throw _ScPlanError('shortcut plan truncated');
+      return plan[at++];
+    }
+
+    ShortcutAction nextAction() {
+      final v = nextInt();
+      if (v >= ShortcutRegistry.actions.length) {
+        throw _ScPlanError('shortcut action $v');
+      }
+      return ShortcutRegistry.actions[v];
+    }
+
+    final bindings = <ShortcutBinding>[];
+    for (var i = 0, n = nextInt(); i < n; i++) {
+      final a = nextAction();
+      final chord = KeyChord.parse(nextStr());
+      final k = nextInt();
+      if (k >= ShortcutBindingKind.values.length || chord == null) {
+        throw _ScPlanError('shortcut binding');
+      }
+      bindings.add(
+        ShortcutBinding(a, chord, kind: ShortcutBindingKind.values[k]),
+      );
+    }
     final conflicts = <ShortcutConflict>[];
-    final seen = <String>{};
-
-    List<ShortcutBinding> visible() {
-      final primary = <ShortcutBinding>[];
-      final twinBindings = <ShortcutBinding>[];
-      for (final action in ShortcutRegistry.actions) {
-        final customized =
-            custom.containsKey(action) && !reverted.contains(action);
-        final chord = customized
-            ? custom[action]!
-            : ShortcutRegistry.defaultChord(action);
-        primary.add(ShortcutBinding(action, chord));
-        if (!customized && twins && chord.meta && !chord.ctrl) {
-          twinBindings.add(
-            ShortcutBinding(
-              action,
-              KeyChord(
-                key: chord.key,
-                ctrl: true,
-                shift: chord.shift,
-                alt: chord.alt,
-              ),
-              kind: ShortcutBindingKind.ctrlTwin,
-            ),
-          );
-        }
-      }
-      return [...primary, ...twinBindings];
+    for (var i = 0, n = nextInt(); i < n; i++) {
+      final a = nextAction();
+      final b = nextAction();
+      final chord = KeyChord.parse(nextStr());
+      if (chord == null) throw _ScPlanError('shortcut conflict');
+      conflicts.add(ShortcutConflict(a, b, chord));
     }
-
-    var candidates = visible();
-    for (var round = 0; round <= ShortcutRegistry.actions.length; round++) {
-      final byChord = <String, List<ShortcutBinding>>{};
-      for (final binding in candidates) {
-        byChord.putIfAbsent(binding.chord.serialize(), () => []).add(binding);
-      }
-      var changed = false;
-      for (final entry in byChord.entries) {
-        final actions = <ShortcutAction>{
-          for (final binding in entry.value) binding.action,
-        }.toList();
-        if (actions.length < 2) continue;
-        for (var i = 1; i < actions.length; i++) {
-          final key = '${actions[0].id}|${actions[i].id}|${entry.key}';
-          if (seen.add(key)) {
-            conflicts.add(
-              ShortcutConflict(actions[0], actions[i], entry.value.first.chord),
-            );
-          }
-        }
-        for (final action in actions) {
-          if (custom.containsKey(action) && reverted.add(action)) {
-            changed = true;
-          }
-        }
-      }
-      if (!changed) break;
-      candidates = visible();
-    }
-
-    final used = <String>{};
-    final bindings = <ShortcutBinding>[
-      for (final binding in candidates)
-        if (used.add(binding.chord.serialize())) binding,
-    ];
-    final searchCustomized =
-        custom.containsKey(ShortcutAction.search) &&
-        !reverted.contains(ShortcutAction.search);
-    if (!searchCustomized) {
-      for (final alias in [
-        const KeyChord(key: LogicalKeyboardKey.keyF, meta: true, shift: true),
-        if (twins)
-          const KeyChord(key: LogicalKeyboardKey.keyF, ctrl: true, shift: true),
-      ]) {
-        if (used.add(alias.serialize())) {
-          bindings.add(
-            ShortcutBinding(
-              ShortcutAction.search,
-              alias,
-              kind: ShortcutBindingKind.alias,
-            ),
-          );
-        }
-      }
-    }
+    final reverted = <ShortcutAction>{
+      for (var i = 0, n = nextInt(); i < n; i++) nextAction(),
+    };
+    if (at != plan.length) throw _ScPlanError('shortcut plan trailing');
     return ShortcutPlan._(
       bindings: List.unmodifiable(bindings),
       conflicts: List.unmodifiable(conflicts),
@@ -688,25 +514,16 @@ class ShortcutPlan {
 /// clipboard, undo/redo and select-all commands of every text field. Binding
 /// an app shortcut there takes the command away from the composer, so
 /// Settings warns about it.
-bool isTextEditingChord(KeyChord chord) {
-  try {
-    return rust_shortcuts.shortcutTextEditingCode(
+bool isTextEditingChord(KeyChord chord) =>
+    _scCode(
+      _sc(
+        () => rust_shortcuts.shortcutTextEditingCode(
           meta: chord.meta,
           ctrl: chord.ctrl,
           alt: chord.alt,
           keyName: chord.keyName,
-        ) ==
-        1;
-  } catch (_) {
-    _rustShortcutsFallbackInit();
-  }
-  if (!(chord.meta || chord.ctrl) || chord.alt) return false;
-  return const {
-    'keyC',
-    'keyV',
-    'keyX',
-    'keyZ',
-    'keyA',
-    'keyY',
-  }.contains(chord.keyName);
-}
+        ),
+      ),
+      1,
+    ) ==
+    1;

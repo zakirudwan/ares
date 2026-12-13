@@ -14,21 +14,18 @@ import '../l10n/l10n.dart';
 import 'windows_clipboard_image.dart';
 
 import '../../src/rust/api/intake_reading.dart' as rust_ir;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustIrInitStarted = false;
-void _rustIrFallbackInit() {
-  if (_rustIrInitStarted) return;
-  _rustIrInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+final class _IrPlanError extends StateError {
+  _IrPlanError(super.m);
 }
 
-T? _rustIr<T>(T Function() call) {
+T _rustIr<T>(T Function() f) {
   try {
-    return call();
-  } catch (_) {
-    _rustIrFallbackInit();
-    return null;
+    return f();
+  } on _IrPlanError {
+    rethrow;
+  } catch (e) {
+    throw _IrPlanError('intake plan: $e');
   }
 }
 
@@ -36,19 +33,14 @@ T? _rustIr<T>(T Function() call) {
 /// files or an image. Mobile pastes images through the keyboard instead
 /// ([composerImageInsertion]).
 bool get composerDesktopIntake {
-  final code = _rustIr(
+  final c = _rustIr(
     () => rust_ir.intakeDesktopCode(
       isWeb: kIsWeb,
       platformIndex: defaultTargetPlatform.index,
     ),
   );
-  if (code != null) return code == 1;
-  return !kIsWeb &&
-      const {
-        TargetPlatform.macOS,
-        TargetPlatform.windows,
-        TargetPlatform.linux,
-      }.contains(defaultTargetPlatform);
+  if (c != 0 && c != 1) throw _IrPlanError('intake desktop $c');
+  return c == 1;
 }
 
 /// Image types a keyboard (or the clipboard) may insert into the composer.
@@ -71,8 +63,8 @@ class OsIntakeFile {
 
   String get name {
     final plan = _rustIr(() => rust_ir.intakeFileNamePlan(path: path));
-    if (plan != null && plan.isNotEmpty) return plan.first;
-    return path.split(RegExp(r'[\\/]')).where((part) => part.isNotEmpty).last;
+    if (plan.isEmpty) throw _IrPlanError('intake name decline');
+    return plan.first;
   }
 }
 
@@ -96,16 +88,16 @@ Future<ClipboardAttachment?> readClipboardAttachment() async {
   if (!composerDesktopIntake) return null;
   try {
     final files = await Pasteboard.files();
-    final rustUsable = _rustIr(() => rust_ir.intakeUsablePaths(paths: files));
-    final usable =
-        (rustUsable != null &&
-            !(rustUsable.length == 1 && rustUsable.first == '-1'))
-        ? rustUsable
-        : [
+    final usable = _rustIr(() => rust_ir.intakeUsablePaths(paths: files));
+    final usablePaths = (usable.length == 1 && usable.first == '-1')
+        ? [
             for (final path in files)
               if (path.trim().isNotEmpty) path,
-          ];
-    if (usable.isNotEmpty) return ClipboardAttachment(files: usable);
+          ]
+        : usable;
+    if (usablePaths.isNotEmpty) return ClipboardAttachment(files: usablePaths);
+  } on _IrPlanError {
+    rethrow;
   } catch (_) {}
   try {
     final image = await Pasteboard.image;
@@ -128,19 +120,13 @@ Future<String> stageComposerImageBytes(
   Uint8List bytes, {
   String? mimeType,
 }) async {
-  final extension =
-      _rustIr(
-        () => rust_ir.intakeImageExtension(
-          hasMime: mimeType != null,
-          mime: mimeType ?? '',
-        ),
-      ) ??
-      switch (mimeType) {
-        'image/jpeg' => 'jpg',
-        'image/webp' => 'webp',
-        'image/gif' => 'gif',
-        _ => 'png',
-      };
+  final extension = _rustIr(
+    () => rust_ir.intakeImageExtension(
+      hasMime: mimeType != null,
+      mime: mimeType ?? '',
+    ),
+  );
+  if (extension.isEmpty) throw _IrPlanError('intake extension decline');
   final root = await getTemporaryDirectory();
   final dir = Directory('${root.path}/composer-paste');
   await dir.create(recursive: true);
@@ -382,6 +368,8 @@ class _ClipboardAttachmentPasteState extends State<ClipboardAttachmentPaste> {
     ClipboardAttachment? found;
     try {
       found = await readClipboardAttachment();
+    } on _IrPlanError {
+      rethrow;
     } catch (_) {
       // A denied/unavailable clipboard must not break ordinary text paste.
     }

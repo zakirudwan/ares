@@ -7,10 +7,31 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../src/rust/api/lan_terminal.dart' as rust_lt;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-void _ensureRustLt() {
-  RustLib.init().catchError((Object _) {});
+final class _TermPlanError extends StateError {
+  _TermPlanError(super.m);
+}
+
+T _term<T>(T Function() f) {
+  try {
+    return f();
+  } on _TermPlanError {
+    rethrow;
+  } catch (e) {
+    throw _TermPlanError('terminal plan: $e');
+  }
+}
+
+List<int> _termResize(int c, int r) {
+  final plan = _term(() => rust_lt.termResizePlan(columns: c, rows: r));
+  if (plan.length != 2 ||
+      plan[0] < 2 ||
+      plan[0] > 2000 ||
+      plan[1] < 2 ||
+      plan[1] > 1000) {
+    throw _TermPlanError('term resize $plan');
+  }
+  return plan;
 }
 
 /// Direct transports own a single child/channel. Neither one publishes a
@@ -32,21 +53,18 @@ class LocalTerminal implements DeviceTerminal {
   @override
   Stream<List<int>> get output => _process.stdout;
   static bool get supported {
-    try {
-      _ensureRustLt();
-      return rust_lt.termSupportedCode(
-            overrideCode: supportedOverride == null
-                ? -1
-                : (supportedOverride! ? 1 : 0),
-            windows: Platform.isWindows,
-            linux: Platform.isLinux,
-            macos: Platform.isMacOS,
-          ) ==
-          1;
-    } catch (_) {
-      return supportedOverride ??
-          (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
-    }
+    final c = _term(
+      () => rust_lt.termSupportedCode(
+        overrideCode: supportedOverride == null
+            ? -1
+            : (supportedOverride! ? 1 : 0),
+        windows: Platform.isWindows,
+        linux: Platform.isLinux,
+        macos: Platform.isMacOS,
+      ),
+    );
+    if (c != 0 && c != 1) throw _TermPlanError('term supported $c');
+    return c == 1;
   }
 
   /// Test-only replacement for the packaged helper and its working directory.
@@ -68,38 +86,16 @@ class LocalTerminal implements DeviceTerminal {
     required bool windows,
     String? systemRoot,
   }) {
-    List<String>? plan;
-    try {
-      _ensureRustLt();
-      plan = rust_lt.termEnvPlan(
+    final plan = _term(
+      () => rust_lt.termEnvPlan(
         home: home,
         windows: windows,
         hasSystemRoot: systemRoot != null,
         systemRoot: systemRoot ?? '',
-      );
-    } catch (_) {
-      plan = null;
-    }
-    if (plan != null) {
-      return {
-        for (var i = 0; i + 1 < plan.length; i += 2) plan[i]: plan[i + 1],
-      };
-    }
-    final env = <String, String>{
-      'TERM': 'xterm-256color',
-      'LANG': 'en_US.UTF-8',
-      'HOME': home,
-    };
-    if (!windows) {
-      env['PATH'] = '/usr/bin:/bin:/usr/sbin:/sbin';
-      return env;
-    }
-    if (systemRoot != null && systemRoot.isNotEmpty) {
-      final root = systemRoot.replaceAll(RegExp(r'[\\/]+$'), '');
-      env['SystemRoot'] = root;
-      env['PATH'] = '$root\\System32;$root';
-    }
-    return env;
+      ),
+    );
+    if (plan.length.isOdd) throw _TermPlanError('term env plan');
+    return {for (var i = 0; i + 1 < plan.length; i += 2) plan[i]: plan[i + 1]};
   }
 
   static Future<LocalTerminal> start({required void Function() check}) async {
@@ -107,20 +103,12 @@ class LocalTerminal implements DeviceTerminal {
     final cwd = directoryOverride ?? await getApplicationSupportDirectory();
     final override = helperOverride;
     if (override != null) return startHelper(override, cwd, check: check);
-    String helperName;
-    try {
-      _ensureRustLt();
-      helperName = rust_lt.termHelperName(
+    final helperName = _term(
+      () => rust_lt.termHelperName(
         windows: Platform.isWindows,
         macos: Platform.isMacOS,
-      );
-    } catch (_) {
-      helperName = Platform.isWindows
-          ? 'ares-pty.exe'
-          : Platform.isMacOS
-          ? '../Helpers/ares-pty'
-          : 'ares-pty';
-    }
+      ),
+    );
     final location = File(
       Platform.resolvedExecutable,
     ).parent.uri.resolve(helperName);
@@ -161,25 +149,19 @@ class LocalTerminal implements DeviceTerminal {
   @override
   void write(String text) {
     final bytes = utf8.encode(text);
-    List<int>? chunks;
-    try {
-      _ensureRustLt();
-      chunks = rust_lt.termWriteChunks(byteLen: bytes.length.toDouble());
-      if (chunks.length == 1 && chunks.first == -1) chunks = null;
-    } catch (_) {
-      chunks = null;
-    }
-    final spans =
-        chunks ??
-        [
-          for (int at = 0; at < bytes.length; at += 65536) ...[
-            at,
-            (bytes.length - at).clamp(0, 65536),
-          ],
-        ];
+    final spans = _term(
+      () => rust_lt.termWriteChunks(byteLen: bytes.length.toDouble()),
+    );
+    if (spans.length.isOdd) throw _TermPlanError('term write chunks');
     for (var i = 0; i + 1 < spans.length; i += 2) {
-      final at = spans[i];
-      final n = spans[i + 1];
+      final at = spans[i], n = spans[i + 1];
+      if (at < 0 || n < 0 || at + n > bytes.length) {
+        throw _TermPlanError('term write span');
+      }
+      {}
+    }
+    for (var i = 0; i + 1 < spans.length; i += 2) {
+      final at = spans[i], n = spans[i + 1];
       _process.stdin.add([
         0,
         0,
@@ -193,13 +175,7 @@ class LocalTerminal implements DeviceTerminal {
 
   @override
   void resize(int columns, int rows) {
-    List<int> plan;
-    try {
-      _ensureRustLt();
-      plan = rust_lt.termResizePlan(columns: columns, rows: rows);
-    } catch (_) {
-      plan = [columns.clamp(2, 2000), rows.clamp(2, 1000)];
-    }
+    final plan = _termResize(columns, rows);
     final c = plan[0], r = plan[1];
     _process.stdin.add([1, c >> 8, c & 255, r >> 8, r & 255]);
   }
@@ -233,30 +209,20 @@ class VerifiedSshTerminal implements DeviceTerminal {
     required String password,
     required void Function() check,
   }) async {
-    bool invalidDestination;
-    try {
-      _ensureRustLt();
-      invalidDestination =
-          rust_lt.termSshDestinationCode(
-            host: host,
-            hostIsIpv6:
-                InternetAddress.tryParse(host)?.type ==
-                InternetAddressType.IPv6,
-            user: user,
-            port: port,
-            fingerprint: fingerprint,
-          ) ==
-          0;
-    } catch (_) {
-      invalidDestination =
-          !(RegExp(r'^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$').hasMatch(host) ||
-              InternetAddress.tryParse(host)?.type ==
-                  InternetAddressType.IPv6) ||
-          !RegExp(r'^[A-Za-z0-9_.-]{1,64}$').hasMatch(user) ||
-          port < 1 ||
-          port > 65535 ||
-          !RegExp(r'^SHA256:[A-Za-z0-9+/]{43}$').hasMatch(fingerprint);
+    final destCode = _term(
+      () => rust_lt.termSshDestinationCode(
+        host: host,
+        hostIsIpv6:
+            InternetAddress.tryParse(host)?.type == InternetAddressType.IPv6,
+        user: user,
+        port: port,
+        fingerprint: fingerprint,
+      ),
+    );
+    if (destCode != 0 && destCode != 1) {
+      throw _TermPlanError('term ssh dest $destCode');
     }
+    final invalidDestination = destCode == 0;
     if (invalidDestination) {
       throw const FormatException(
         'Invalid SSH destination or host fingerprint',
@@ -306,13 +272,7 @@ class VerifiedSshTerminal implements DeviceTerminal {
       _session.write(Uint8List.fromList(utf8.encode(text)));
   @override
   void resize(int columns, int rows) {
-    List<int> plan;
-    try {
-      _ensureRustLt();
-      plan = rust_lt.termResizePlan(columns: columns, rows: rows);
-    } catch (_) {
-      plan = [columns.clamp(2, 2000), rows.clamp(2, 1000)];
-    }
+    final plan = _termResize(columns, rows);
     _session.resizeTerminal(plan[0], plan[1]);
   }
 

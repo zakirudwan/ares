@@ -1,26 +1,50 @@
 import '../l10n/l10n.dart';
 import '../l10n/service_strings.dart';
 import '../../src/rust/api/held_tree.dart' as rust_held;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustHeldInitStarted = false;
-
-void _rustHeldFallbackInit() {
-  if (_rustHeldInitStarted) return;
-  _rustHeldInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+final class _HeldPlanError extends StateError {
+  _HeldPlanError(super.m);
 }
 
-/// Rust trim when it decides; null declines to the Dart original.
-String? _rustTrimmed(String text) {
+T _held<T>(T Function() f) {
   try {
-    final plan = rust_held.heldTrimPlan(text: text);
-    if (plan[0] == '1') return plan[1];
-    if (plan[0] == '0') return '';
-  } catch (_) {
-    _rustHeldFallbackInit();
+    return f();
+  } on _HeldPlanError {
+    rethrow;
+  } catch (e) {
+    throw _HeldPlanError('held plan: $e');
   }
-  return null;
+}
+
+int _heldIndex(int i, int len) {
+  if (i < -1 || i >= len) {
+    throw _HeldPlanError('held index $i/$len');
+  }
+  return i;
+}
+
+String _rustTrimmed(String text) {
+  final plan = _held(() => rust_held.heldTrimPlan(text: text));
+  if (plan.isEmpty || (plan[0] != '0' && plan[0] != '1' && plan[0] != '-1')) {
+    throw _HeldPlanError('held trim plan');
+  }
+  if (plan[0] == '-1') {
+    // Non-ASCII edge: Unicode trim stays Dart plain authority.
+    if (plan.length != 1) {
+      throw _HeldPlanError('held trim plan');
+    }
+    return text.trim();
+  }
+  if (plan[0] == '0') {
+    if (plan.length != 1) {
+      throw _HeldPlanError('held trim plan');
+    }
+    return '';
+  }
+  if (plan.length != 2) {
+    throw _HeldPlanError('held trim plan');
+  }
+  return plan[1];
 }
 
 /// Prompts this client has not admitted yet.
@@ -56,37 +80,33 @@ final class ClientHeldQueue {
 
   /// Whether any row may be sent without first resolving an uncertain
   /// delivery.
-  bool get hasSendable {
-    try {
-      return rust_held.heldFirstSendableIndex(
+  bool get hasSendable =>
+      _heldIndex(
+        _held(
+          () => rust_held.heldFirstSendableIndex(
             uncertain: [for (final e in entries) e.deliveryUncertain],
-          ) >=
-          0;
-    } catch (_) {
-      _rustHeldFallbackInit();
-    }
-    return entries.any((entry) => !entry.deliveryUncertain);
-  }
+          ),
+        ),
+        entries.length,
+      ) >=
+      0;
 
   ClientHeldPrompt? get firstSendable {
-    try {
-      final index = rust_held.heldFirstSendableIndex(
-        uncertain: [for (final e in entries) e.deliveryUncertain],
-      );
-      return index < 0 ? null : entries[index];
-    } catch (_) {
-      _rustHeldFallbackInit();
-    }
-    for (final entry in entries) {
-      if (!entry.deliveryUncertain) return entry;
-    }
-    return null;
+    final i = _heldIndex(
+      _held(
+        () => rust_held.heldFirstSendableIndex(
+          uncertain: [for (final e in entries) e.deliveryUncertain],
+        ),
+      ),
+      entries.length,
+    );
+    return i < 0 ? null : entries[i];
   }
 
   /// A newly typed prompt is fresh intent, so it lifts a park from an earlier
   /// Stop. It does not itself send.
   void enqueue(String text) {
-    final trimmed = _rustTrimmed(text) ?? text.trim();
+    final trimmed = _rustTrimmed(text);
     if (trimmed.isEmpty) return;
     entries.add(ClientHeldPrompt('held-$_sequence', trimmed));
     _sequence += 1;
@@ -96,12 +116,9 @@ final class ClientHeldQueue {
   /// Stop or Esc. An empty list cannot be parked, or a later prompt would
   /// inherit a stale hold.
   bool park() {
-    try {
-      if (rust_held.heldParkCode(count: entries.length) == 0) return false;
-    } catch (_) {
-      _rustHeldFallbackInit();
-      if (entries.isEmpty) return false;
-    }
+    final c = _held(() => rust_held.heldParkCode(count: entries.length));
+    if (c != 0 && c != 1) throw _HeldPlanError('held park $c');
+    if (c == 0) return false;
     parked = true;
     return true;
   }
@@ -117,13 +134,14 @@ final class ClientHeldQueue {
     Iterable<String> texts, {
     List<String?> uncertainTurnIds = const [],
   }) {
+    final materialized = texts.toList();
+    final trimmedAll = [for (final text in materialized) _rustTrimmed(text)];
     entries.clear();
     _sequence = 0;
     parked = false;
     var index = -1;
-    for (final text in texts) {
+    for (final trimmed in trimmedAll) {
       index += 1;
-      final trimmed = _rustTrimmed(text) ?? text.trim();
       if (trimmed.isEmpty) continue;
       final uncertain = index < uncertainTurnIds.length
           ? uncertainTurnIds[index]
@@ -147,39 +165,29 @@ final class ClientHeldQueue {
   /// the send is accepted.
   /// Rows with an uncertain delivery are never taken here.
   ClientHeldPrompt? peekAuto({String? skipId}) {
-    try {
-      final index = rust_held.heldPeekIndex(
-        ids: [for (final e in entries) e.id],
-        uncertain: [for (final e in entries) e.deliveryUncertain],
-        parked: parked,
-        hasSkip: skipId != null,
-        skipId: skipId ?? '',
-      );
-      return index < 0 ? null : entries[index];
-    } catch (_) {
-      _rustHeldFallbackInit();
-    }
-    if (parked) return null;
-    for (final entry in entries) {
-      if (entry.id == skipId || entry.deliveryUncertain) continue;
-      return entry;
-    }
-    return null;
+    final i = _heldIndex(
+      _held(
+        () => rust_held.heldPeekIndex(
+          ids: [for (final e in entries) e.id],
+          uncertain: [for (final e in entries) e.deliveryUncertain],
+          parked: parked,
+          hasSkip: skipId != null,
+          skipId: skipId ?? '',
+        ),
+      ),
+      entries.length,
+    );
+    return i < 0 ? null : entries[i];
   }
 
   bool promote(String id) {
-    var index = -2;
-    try {
-      index = rust_held.heldIndexOf(
-        ids: [for (final e in entries) e.id],
-        id: id,
-      );
-    } catch (_) {
-      _rustHeldFallbackInit();
-    }
-    if (index == -2) {
-      index = entries.indexWhere((entry) => entry.id == id);
-    }
+    final index = _heldIndex(
+      _held(
+        () =>
+            rust_held.heldIndexOf(ids: [for (final e in entries) e.id], id: id),
+      ),
+      entries.length,
+    );
     if (index < 0) return false;
     if (index == 0) return true;
     entries.insert(0, entries.removeAt(index));
@@ -190,42 +198,32 @@ final class ClientHeldQueue {
   /// drain leaves a park in place and takes nothing.
   /// A row whose delivery is uncertain is skipped, never taken.
   ClientHeldPrompt? takeHead({required bool manual}) {
-    try {
-      final plan = rust_held.heldTakePlan(
+    final plan = _held(
+      () => rust_held.heldTakePlan(
         uncertain: [for (final e in entries) e.deliveryUncertain],
         parked: parked,
         manual: manual,
-      );
-      if (plan[0] < 0) return null;
-      final head = entries.removeAt(plan[0]);
-      parked = plan[1] == 1;
-      return head;
-    } catch (_) {
-      _rustHeldFallbackInit();
+      ),
+    );
+    if (plan.length != 2 || (plan[1] != 0 && plan[1] != 1)) {
+      throw _HeldPlanError('held take plan');
     }
-    if (entries.isEmpty) return null;
-    if (!manual && parked) return null;
-    final index = entries.indexWhere((entry) => !entry.deliveryUncertain);
-    if (index < 0) return null;
-    final head = entries.removeAt(index);
-    if (manual || entries.isEmpty) parked = false;
+    final i = _heldIndex(plan[0], entries.length);
+    if (i < 0) return null;
+    final head = entries.removeAt(i);
+    parked = plan[1] == 1;
     return head;
   }
 
   /// The send of [id] went out but its acknowledgement was lost.
   bool markUncertain(String id, String clientTurnId) {
-    var index = -2;
-    try {
-      index = rust_held.heldIndexOf(
-        ids: [for (final e in entries) e.id],
-        id: id,
-      );
-    } catch (_) {
-      _rustHeldFallbackInit();
-    }
-    if (index == -2) {
-      index = entries.indexWhere((entry) => entry.id == id);
-    }
+    final index = _heldIndex(
+      _held(
+        () =>
+            rust_held.heldIndexOf(ids: [for (final e in entries) e.id], id: id),
+      ),
+      entries.length,
+    );
     if (index < 0 || clientTurnId.isEmpty) return false;
     final entry = entries[index];
     entries[index] = ClientHeldPrompt(
@@ -241,52 +239,41 @@ final class ClientHeldQueue {
   /// row stays as an ordinary (still parked) prompt. Returns whether a row
   /// matched.
   bool resolveUncertain(String clientTurnId, {required bool accepted}) {
-    var index = -2;
-    var drop = accepted;
-    try {
-      final plan = rust_held.heldResolvePlan(
+    final plan = _held(
+      () => rust_held.heldResolvePlan(
         turnIds: [for (final e in entries) e.uncertainTurnId ?? ''],
         has: [for (final e in entries) e.deliveryUncertain],
         clientTurnId: clientTurnId,
         accepted: accepted,
         parked: parked,
-      );
-      index = plan[0];
-      drop = plan[1] == 1;
-      if (index >= 0 && drop) parked = plan[2] == 1;
-    } catch (_) {
-      _rustHeldFallbackInit();
+      ),
+    );
+    if (plan.length != 3 ||
+        (plan[1] != 0 && plan[1] != 1) ||
+        (plan[2] != 0 && plan[2] != 1)) {
+      throw _HeldPlanError('held resolve plan');
     }
-    if (index == -2) {
-      index = entries.indexWhere(
-        (entry) => entry.uncertainTurnId == clientTurnId,
-      );
-    }
+    final index = _heldIndex(plan[0], entries.length);
     if (index < 0) return false;
-    if (drop) {
+    if (plan[1] == 1) {
       entries.removeAt(index);
-      if (entries.isEmpty) parked = false;
+      parked = entries.isEmpty ? false : plan[2] == 1;
     } else {
-      final entry = entries[index];
-      entries[index] = ClientHeldPrompt(entry.id, entry.text);
+      final e = entries[index];
+      entries[index] = ClientHeldPrompt(e.id, e.text);
     }
     return true;
   }
 
   /// The user confirmed sending [id] again despite the uncertain delivery.
   bool clearUncertain(String id) {
-    var index = -2;
-    try {
-      index = rust_held.heldIndexOf(
-        ids: [for (final e in entries) e.id],
-        id: id,
-      );
-    } catch (_) {
-      _rustHeldFallbackInit();
-    }
-    if (index == -2) {
-      index = entries.indexWhere((entry) => entry.id == id);
-    }
+    final index = _heldIndex(
+      _held(
+        () =>
+            rust_held.heldIndexOf(ids: [for (final e in entries) e.id], id: id),
+      ),
+      entries.length,
+    );
     if (index < 0 || !entries[index].deliveryUncertain) return false;
     final entry = entries[index];
     entries[index] = ClientHeldPrompt(entry.id, entry.text);
@@ -294,39 +281,33 @@ final class ClientHeldQueue {
   }
 
   bool remove(String id) {
-    try {
-      final plan = rust_held.heldRemovePlan(
+    final plan = _held(
+      () => rust_held.heldRemovePlan(
         ids: [for (final e in entries) e.id],
         id: id,
         parked: parked,
-      );
-      entries.removeWhere((entry) => entry.id == id);
-      parked = plan[1] == 1;
-      return plan[0] == 1;
-    } catch (_) {
-      _rustHeldFallbackInit();
+      ),
+    );
+    if (plan.length != 2 ||
+        (plan[0] != 0 && plan[0] != 1) ||
+        (plan[1] != 0 && plan[1] != 1)) {
+      throw _HeldPlanError('held remove plan');
     }
-    final before = entries.length;
-    entries.removeWhere((entry) => entry.id == id);
-    if (entries.isEmpty) parked = false;
-    return entries.length != before;
+    entries.removeWhere((e) => e.id == id);
+    parked = plan[1] == 1;
+    return plan[0] == 1;
   }
 
   bool edit(String id, String text) {
-    final trimmed = _rustTrimmed(text) ?? text.trim();
+    final trimmed = _rustTrimmed(text);
     if (trimmed.isEmpty) return false;
-    var index = -2;
-    try {
-      index = rust_held.heldIndexOf(
-        ids: [for (final e in entries) e.id],
-        id: id,
-      );
-    } catch (_) {
-      _rustHeldFallbackInit();
-    }
-    if (index == -2) {
-      index = entries.indexWhere((entry) => entry.id == id);
-    }
+    final index = _heldIndex(
+      _held(
+        () =>
+            rust_held.heldIndexOf(ids: [for (final e in entries) e.id], id: id),
+      ),
+      entries.length,
+    );
     if (index < 0) return false;
     // An edit does not prove the earlier send never ran.
     entries[index] = ClientHeldPrompt(

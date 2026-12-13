@@ -16,14 +16,28 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../src/rust/api/capture_integration.dart' as rust_ci;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import 'desktop_os.dart';
 
 enum CapturePermission { granted, denied, prompt, notRequired }
 
-void _ensureRustCi() {
-  RustLib.init().catchError((Object _) {});
+final class _CapPlanError extends StateError {
+  _CapPlanError(super.m);
+}
+
+T _cap<T>(T Function() f) {
+  try {
+    return f();
+  } on _CapPlanError {
+    rethrow;
+  } catch (e) {
+    throw _CapPlanError('capture plan: $e');
+  }
+}
+
+int _capCode(int c, int max) {
+  if (c < 0 || c > max) throw _CapPlanError('capture code $c');
+  return c;
 }
 
 @immutable
@@ -38,42 +52,32 @@ class CaptureStatus {
   final bool supported;
   final CapturePermission permission;
 
-  bool get ready {
-    try {
-      _ensureRustCi();
-      return rust_ci.captureReadyCode(
+  bool get ready =>
+      _capCode(
+        _cap(
+          () => rust_ci.captureReadyCode(
             supported: supported,
             permission: permission.index,
-          ) ==
-          1;
-    } catch (_) {
-      return supported &&
-          (permission == CapturePermission.granted ||
-              permission == CapturePermission.notRequired);
-    }
-  }
+          ),
+        ),
+        1,
+      ) ==
+      1;
 
   static CaptureStatus fromWire(Object? value) {
     if (value is! Map) return unsupported;
     final rawPermission = value['permission'];
-    CapturePermission permission;
-    try {
-      _ensureRustCi();
-      permission =
-          CapturePermission.values[rust_ci.capturePermissionIndex(
-            permission: rawPermission is String ? rawPermission : '',
-          )];
-    } catch (_) {
-      permission = switch (rawPermission) {
-        'granted' => CapturePermission.granted,
-        'denied' => CapturePermission.denied,
-        'prompt' => CapturePermission.prompt,
-        _ => CapturePermission.notRequired,
-      };
+    final idx = _cap(
+      () => rust_ci.capturePermissionIndex(
+        permission: rawPermission is String ? rawPermission : '',
+      ),
+    );
+    if (idx < 0 || idx >= CapturePermission.values.length) {
+      throw _CapPlanError('capture permission $idx');
     }
     return CaptureStatus(
       supported: value['supported'] == true,
-      permission: permission,
+      permission: CapturePermission.values[idx],
     );
   }
 }
@@ -153,19 +157,11 @@ class ScreenCaptureController {
         return const CaptureResult.failed(CaptureFailure.unsupported);
       } on PlatformException catch (e) {
         await _remove(directory);
-        try {
-          _ensureRustCi();
-          return CaptureResult.failed(
-            CaptureFailure.values[rust_ci.captureFailureIndex(code: e.code)],
-          );
-        } catch (_) {
-          return CaptureResult.failed(switch (e.code) {
-            'permission-denied' => CaptureFailure.permissionDenied,
-            'cancelled' => CaptureFailure.cancelled,
-            'unsupported' => CaptureFailure.unsupported,
-            _ => CaptureFailure.failed,
-          });
+        final fi = _cap(() => rust_ci.captureFailureIndex(code: e.code));
+        if (fi < 0 || fi >= CaptureFailure.values.length) {
+          throw _CapPlanError('capture failure $fi');
         }
+        return CaptureResult.failed(CaptureFailure.values[fi]);
       }
       final file = await _validate(raw, directory);
       if (file == null) {
@@ -173,6 +169,9 @@ class ScreenCaptureController {
         return const CaptureResult.failed(CaptureFailure.failed);
       }
       return CaptureResult.file(file);
+    } on _CapPlanError {
+      if (directory != null) await _remove(directory);
+      rethrow;
     } catch (_) {
       if (directory != null) await _remove(directory);
       return const CaptureResult.failed(CaptureFailure.failed);
@@ -183,12 +182,14 @@ class ScreenCaptureController {
 
   static Future<File?> _validate(Object? raw, Directory directory) async {
     if (raw is! String) return null;
-    var pngName = raw.toLowerCase().endsWith('.png');
-    try {
-      _ensureRustCi();
-      final code = rust_ci.capturePngNameCode(path: raw);
-      if (code >= 0) pngName = code == 1;
-    } catch (_) {}
+    final pngCode = _cap(() => rust_ci.capturePngNameCode(path: raw));
+    if (pngCode < -1 || pngCode > 1) {
+      throw _CapPlanError('capture png code $pngCode');
+    }
+    // -1 decline: non-ASCII path, Dart plain check.
+    final pngName = pngCode == -1
+        ? raw.toLowerCase().endsWith('.png')
+        : pngCode == 1;
     if (!pngName) return null;
     final file = File(raw);
     final parent = await file.parent.resolveSymbolicLinks();
@@ -199,25 +200,17 @@ class ScreenCaptureController {
       return null;
     }
     final length = await file.length();
-    var lengthOk = length != 0 && length <= maxCaptureBytes;
-    try {
-      _ensureRustCi();
-      lengthOk = rust_ci.captureLengthCode(length: length.toDouble()) == 1;
-    } catch (_) {}
+    final lengthOk =
+        _capCode(
+          _cap(() => rust_ci.captureLengthCode(length: length.toDouble())),
+          1,
+        ) ==
+        1;
     if (!lengthOk) return null;
     // PNG signature.
     final head = await file.openRead(0, 8).expand((b) => b).toList();
-    var signatureOk = false;
-    try {
-      _ensureRustCi();
-      signatureOk = rust_ci.captureSignatureCode(head: head) == 1;
-    } catch (_) {
-      const signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-      signatureOk = head.length >= signature.length;
-      for (var i = 0; i < signature.length && signatureOk; i++) {
-        if (head[i] != signature[i]) signatureOk = false;
-      }
-    }
+    final signatureOk =
+        _capCode(_cap(() => rust_ci.captureSignatureCode(head: head)), 1) == 1;
     if (!signatureOk) return null;
     return file;
   }
@@ -260,22 +253,16 @@ Future<bool> captureScreenIntoDraft(
 
   var status = await capture.status();
   if (!context.mounted) return false;
-  int flowCode(bool requested) {
-    try {
-      _ensureRustCi();
-      return rust_ci.captureFlowCode(
+  int flowCode(bool requested) => _capCode(
+    _cap(
+      () => rust_ci.captureFlowCode(
         supported: status.supported,
         permission: status.permission.index,
         requested: requested,
-      );
-    } catch (_) {
-      if (!status.supported) return 0;
-      if (status.permission == CapturePermission.prompt && !requested) {
-        return 1;
-      }
-      return status.ready ? 3 : 2;
-    }
-  }
+      ),
+    ),
+    3,
+  );
 
   var flow = flowCode(false);
   if (flow == 0) {
@@ -313,14 +300,9 @@ Future<bool> captureScreenIntoDraft(
   }
   try {
     final iso = DateTime.now().toIso8601String();
-    var displayName = '';
-    try {
-      _ensureRustCi();
-      displayName = rust_ci.captureDisplayName(iso: iso);
-    } catch (_) {}
+    final displayName = _cap(() => rust_ci.captureDisplayName(iso: iso));
     if (displayName.isEmpty) {
-      final stamp = iso.replaceAll(RegExp(r'[:.]'), '-').split('T').join(' ');
-      displayName = 'Screenshot $stamp.png';
+      throw _CapPlanError('capture display name decline');
     }
     await attach(file, displayName);
     return true;
