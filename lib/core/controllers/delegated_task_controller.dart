@@ -6,10 +6,10 @@ import '../models/gateway_insight.dart';
 
 import '../services/delegated_task_history.dart';
 import '../../src/rust/api/auto_delegated.dart' as rust_ad;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-void _ensureRustAd() {
-  RustLib.init().catchError((Object _) {});
+/// Rust-only fail-loud: native failure/decline is a contract breach.
+class DelegatedTaskPlanError extends StateError {
+  DelegatedTaskPlanError(super.message);
 }
 
 /// Owns only bounded, read-only history requests and its retry timer. The
@@ -49,11 +49,11 @@ class DelegatedTaskController extends ChangeNotifier {
   void start() {
     int code;
     try {
-      _ensureRustAd();
       code = rust_ad.delegatedStartCode(closed: _closed, started: _started);
-    } catch (_) {
-      code = (!_closed && !_started) ? 1 : 0;
+    } catch (e) {
+      throw DelegatedTaskPlanError('native failure: $e');
     }
+    if (code != 0 && code != 1) throw DelegatedTaskPlanError('decline $code');
     if (code != 1) return;
     _started = true;
     unawaited(refresh());
@@ -65,7 +65,6 @@ class DelegatedTaskController extends ChangeNotifier {
     final merged = _task.merge(next);
     int code;
     try {
-      _ensureRustAd();
       code = rust_ad.delegatedUpdateCode(
         closed: _closed,
         matches: _task.matchesTask(next),
@@ -74,15 +73,10 @@ class DelegatedTaskController extends ChangeNotifier {
         childChanged:
             oldChild != (merged.latestChildSessionId ?? merged.childSessionId),
       );
-    } catch (_) {
-      code = (_closed || !_task.matchesTask(next))
-          ? 0
-          : ((!wasComplete && merged.isComplete) ||
-                oldChild !=
-                    (merged.latestChildSessionId ?? merged.childSessionId))
-          ? 2
-          : 1;
+    } catch (e) {
+      throw DelegatedTaskPlanError('native failure: $e');
     }
+    if (code < 0 || code > 2) throw DelegatedTaskPlanError('decline $code');
     if (code == 0) return;
     _task = merged;
     if (code == 2) {
@@ -97,20 +91,16 @@ class DelegatedTaskController extends ChangeNotifier {
   void setForeground(bool foreground) {
     int code;
     try {
-      _ensureRustAd();
       code = rust_ad.delegatedForegroundCode(
         closed: _closed,
         same: _foreground == foreground,
         foreground: foreground,
         started: _started,
       );
-    } catch (_) {
-      code = (_closed || _foreground == foreground)
-          ? 0
-          : (foreground && _started)
-          ? 2
-          : 1;
+    } catch (e) {
+      throw DelegatedTaskPlanError('native failure: $e');
     }
+    if (code < 0 || code > 2) throw DelegatedTaskPlanError('decline $code');
     if (code == 0) return;
     _foreground = foreground;
     _generation++;
@@ -121,15 +111,15 @@ class DelegatedTaskController extends ChangeNotifier {
   void _queueRefresh() {
     int code;
     try {
-      _ensureRustAd();
       code = rust_ad.delegatedQueueCode(
         foreground: _foreground,
         closed: _closed,
         hasFlight: _flight != null,
       );
-    } catch (_) {
-      code = (!_foreground || _closed) ? 0 : (_flight != null ? 1 : 2);
+    } catch (e) {
+      throw DelegatedTaskPlanError('native failure: $e');
     }
+    if (code < 0 || code > 2) throw DelegatedTaskPlanError('decline $code');
     if (code == 1) {
       _refreshQueued = true;
     } else if (code == 2) {
@@ -145,7 +135,6 @@ class DelegatedTaskController extends ChangeNotifier {
     final childId = GatewaySubagentActivity.opaqueId(_task.childSessionId);
     int code;
     try {
-      _ensureRustAd();
       code = rust_ad.delegatedReadGateCode(
         closed: _closed,
         foreground: _foreground,
@@ -154,16 +143,15 @@ class DelegatedTaskController extends ChangeNotifier {
         hasOlder: _window.hasOlder,
         hasChild: childId != null,
       );
-    } catch (_) {
-      code = (_closed || !_foreground)
-          ? 0
-          : flight != null
-          ? 1
-          : (older && !_window.hasOlder)
-          ? 0
-          : childId == null
-          ? 2
-          : 3;
+    } catch (e) {
+      throw DelegatedTaskPlanError('native failure: $e');
+    }
+    if (code < 0 || code > 3) throw DelegatedTaskPlanError('decline $code');
+    if (code == 1 && flight == null) {
+      throw DelegatedTaskPlanError('gate flight missing');
+    }
+    if (code == 3 && childId == null) {
+      throw DelegatedTaskPlanError('gate child missing');
     }
     if (code == 0) return Future.value();
     if (code == 1) return flight!;
@@ -182,23 +170,34 @@ class DelegatedTaskController extends ChangeNotifier {
     error = null;
     unavailable = null;
     _timer?.cancel();
-    notifyListeners();
+    try {
+      notifyListeners();
+    } catch (_) {
+      _flight = null;
+      loading = false;
+      loadingOlder = false;
+      if (!completer.isCompleted) completer.complete();
+      rethrow;
+    }
     unawaited(
       _performRead(childId!, older: older, generation: generation).whenComplete(
         () {
-          _flight = null;
-          if (!_closed) {
-            loading = false;
-            loadingOlder = false;
-            notifyListeners();
-            if (_refreshQueued && _foreground) {
-              _refreshQueued = false;
-              unawaited(refresh());
-            } else {
-              _schedule();
+          try {
+            _flight = null;
+            if (!_closed) {
+              loading = false;
+              loadingOlder = false;
+              notifyListeners();
+              if (_refreshQueued && _foreground) {
+                _refreshQueued = false;
+                unawaited(refresh());
+              } else {
+                _schedule();
+              }
             }
+          } finally {
+            if (!completer.isCompleted) completer.complete();
           }
-          completer.complete();
         },
       ),
     );
@@ -224,36 +223,39 @@ class DelegatedTaskController extends ChangeNotifier {
           TaskHistoryProblem.missingRowIdentity,
         );
       }
+      int accept;
+      try {
+        accept = rust_ad.delegatedAcceptCode(
+          older: older,
+          offsetIsZero: page.offset == 0,
+        );
+      } catch (e) {
+        throw DelegatedTaskPlanError('native failure: $e');
+      }
+      if (accept != 0 && accept != 1) {
+        throw DelegatedTaskPlanError('decline $accept');
+      }
       if (_canonicalSessionId != page.sessionId) {
         // Commit identity, generation and coverage together, after proof. Keep
         // durable rows only when their previous segment is on this path.
         bool retain;
         try {
-          _ensureRustAd();
-          retain =
-              rust_ad.delegatedRetainCode(
-                canonicalIsNull: _canonicalSessionId == null,
-                lineageContains: page.lineage.contains(_canonicalSessionId),
-              ) ==
-              1;
-        } catch (_) {
-          retain =
-              _canonicalSessionId == null ||
-              page.lineage.contains(_canonicalSessionId);
+          final retainCode = rust_ad.delegatedRetainCode(
+            canonicalIsNull: _canonicalSessionId == null,
+            lineageContains: page.lineage.contains(_canonicalSessionId),
+          );
+          if (retainCode != 0 && retainCode != 1) {
+            throw DelegatedTaskPlanError('decline $retainCode');
+          }
+          retain = retainCode == 1;
+        } on DelegatedTaskPlanError {
+          rethrow;
+        } catch (e) {
+          throw DelegatedTaskPlanError('native failure: $e');
         }
         _window.resetSegment(retainRows: retain);
         _canonicalSessionId = page.sessionId;
         _generation++;
-      }
-      int accept;
-      try {
-        _ensureRustAd();
-        accept = rust_ad.delegatedAcceptCode(
-          older: older,
-          offsetIsZero: page.offset == 0,
-        );
-      } catch (_) {
-        accept = (older && page.offset != 0) ? 1 : 0;
       }
       if (accept == 1) {
         _window.acceptOlder(page.rows);
@@ -266,6 +268,8 @@ class DelegatedTaskController extends ChangeNotifier {
     } on TaskHistoryUnavailable catch (failure) {
       if (_closed || !_foreground || generation != _generation) return;
       unavailable = failure.reason;
+    } on DelegatedTaskPlanError {
+      rethrow;
     } catch (failure) {
       if (_closed || !_foreground || generation != _generation) return;
       error = failure is TaskHistoryReadFailure
@@ -276,10 +280,8 @@ class DelegatedTaskController extends ChangeNotifier {
   }
 
   void _schedule() {
-    _timer?.cancel();
     int code;
     try {
-      _ensureRustAd();
       code = rust_ad.delegatedScheduleCode(
         started: _started,
         foreground: _foreground,
@@ -290,18 +292,13 @@ class DelegatedTaskController extends ChangeNotifier {
         hasError: error != null,
         finalRetries: _finalRetries,
       );
-    } catch (_) {
-      code =
-          (!_started ||
-              !_foreground ||
-              _closed ||
-              unavailable != null ||
-              limitation == TaskHistoryProblem.partialCompression)
-          ? 0
-          : (!_task.isComplete || (error != null && _finalRetries <= 3))
-          ? 1
-          : 0;
+    } catch (e) {
+      throw DelegatedTaskPlanError('native failure: $e');
     }
+    if (code != 0 && code != 1) {
+      throw DelegatedTaskPlanError('decline $code');
+    }
+    _timer?.cancel();
     if (code == 1) {
       _timer = Timer(const Duration(seconds: 2), () => unawaited(refresh()));
     }
@@ -309,14 +306,8 @@ class DelegatedTaskController extends ChangeNotifier {
 
   @override
   void dispose() {
-    int code;
-    try {
-      _ensureRustAd();
-      code = rust_ad.delegatedDisposeCode(closed: _closed);
-    } catch (_) {
-      code = _closed ? 0 : 1;
-    }
-    if (code != 1) return;
+    // Plain fence: cleanup is never plan-gated.
+    if (_closed) return;
     _closed = true;
     _generation++;
     _refreshQueued = false;
@@ -351,17 +342,15 @@ class _TaskHistoryWindow {
     final ids = page.map((row) => taskRowId(row)!).toSet();
     int code;
     try {
-      _ensureRustAd();
       code = rust_ad.delegatedRecentCode(
         pageLen: page.length,
         idsEmpty: ids.isEmpty,
         intersectionEmpty: _coveredIds.intersection(ids).isEmpty,
       );
-    } catch (_) {
-      code =
-          ((ids.isNotEmpty && _coveredIds.intersection(ids).isEmpty) ? 1 : 0) +
-          (page.length == 50 ? 2 : 0);
+    } catch (e) {
+      throw DelegatedTaskPlanError('native failure: $e');
     }
+    if (code < 0 || code > 3) throw DelegatedTaskPlanError('decline $code');
     if (code & 1 != 0) {
       _coveredIds = ids;
     } else {
@@ -372,13 +361,17 @@ class _TaskHistoryWindow {
   }
 
   void acceptOlder(List<Map<String, dynamic>> page) {
-    _coveredIds.addAll(page.map((row) => taskRowId(row)!));
+    final int olderCode;
     try {
-      _ensureRustAd();
-      hasOlder = rust_ad.delegatedOlderCode(pageLen: page.length) == 1;
-    } catch (_) {
-      hasOlder = page.length == 50;
+      olderCode = rust_ad.delegatedOlderCode(pageLen: page.length);
+    } catch (e) {
+      throw DelegatedTaskPlanError('native failure: $e');
     }
+    if (olderCode != 0 && olderCode != 1) {
+      throw DelegatedTaskPlanError('decline $olderCode');
+    }
+    hasOlder = olderCode == 1;
+    _coveredIds.addAll(page.map((row) => taskRowId(row)!));
     _merge(page);
   }
 

@@ -15,10 +15,10 @@ import 'mobile_push_service.dart';
 import 'normal_gateway_application_session.dart';
 import 'notification_prefs.dart';
 import '../../src/rust/api/auto_delegated.dart' as rust_ad;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-void _ensureRustAd() {
-  RustLib.init().catchError((Object _) {});
+/// Rust-only fail-loud: native failure/decline is a contract breach.
+class AutoMessagingPlanError extends StateError {
+  AutoMessagingPlanError(super.message);
 }
 
 /// Existing-session actions only. Native claims are sealed, expiring and
@@ -46,16 +46,14 @@ class AutoMessagingService {
 
   static bool _supportedCode(bool? supported) {
     try {
-      _ensureRustAd();
       return rust_ad.autoSupportedCode(
             parked: isParkedAutomotive,
             supportedOverride: supported == null ? -1 : (supported ? 1 : 0),
             isAndroid: defaultTargetPlatform == TargetPlatform.android,
           ) ==
           1;
-    } catch (_) {
-      return !isParkedAutomotive &&
-          (supported ?? defaultTargetPlatform == TargetPlatform.android);
+    } catch (e) {
+      throw AutoMessagingPlanError('native failure: $e');
     }
   }
 
@@ -135,6 +133,8 @@ class AutoMessagingService {
     } on MissingPluginException {
       // No native owner in this engine: it cannot have minted a conversation.
       if (_ownsPlatform) _ownerAvailable = false;
+    } on AutoMessagingPlanError {
+      rethrow;
     } catch (_) {
       // A lost claim acknowledgement is uncertain, not permission to retry.
     }
@@ -146,7 +146,6 @@ class AutoMessagingService {
     final sessionId = action['sessionId'] as String?;
     bool claim;
     try {
-      _ensureRustAd();
       claim =
           rust_ad.autoClaimCode(
             hasToken: token != null,
@@ -155,26 +154,28 @@ class AutoMessagingService {
             sessionIsNew: sessionId == '__new__',
           ) ==
           1;
-    } catch (_) {
-      claim =
-          token != null &&
-          id != null &&
-          sessionId != null &&
-          sessionId != '__new__';
+    } catch (e) {
+      try {
+        await channel.invokeMethod<void>('finish', {'token': token});
+      } catch (_) {}
+      throw AutoMessagingPlanError('native failure: $e');
     }
     if (!claim) return;
     final mutation = ConnectionMutationBarrier.capture(id!);
     int kindCode;
     try {
-      _ensureRustAd();
       kindCode = rust_ad.autoKindCode(kind: action['kind'] as String? ?? '');
-    } catch (_) {
-      kindCode = switch (action['kind']) {
-        'open' => 1,
-        'read' => 2,
-        'reply' => 3,
-        _ => 0,
-      };
+    } catch (e) {
+      try {
+        await channel.invokeMethod<void>('finish', {'token': token});
+      } catch (_) {}
+      throw AutoMessagingPlanError('native failure: $e');
+    }
+    if (kindCode < 0 || kindCode > 3) {
+      try {
+        await channel.invokeMethod<void>('finish', {'token': token});
+      } catch (_) {}
+      throw AutoMessagingPlanError('decline $kindCode');
     }
     final opening = kindCode == 1;
     SavedConnection? connection() =>
@@ -189,7 +190,6 @@ class AutoMessagingService {
         MobilePushService.binding(connection()!) == action['binding'];
     bool current() {
       try {
-        _ensureRustAd();
         return rust_ad.autoCurrentCode(
               sameAccount: sameAccount(),
               opening: opening,
@@ -199,11 +199,8 @@ class AutoMessagingService {
               ),
             ) ==
             1;
-      } catch (_) {
-        return sameAccount() &&
-            (opening ||
-                (!nextGenTurnActive.value &&
-                    notificationKindEnabled(HermesNotificationKind.turnDone)));
+      } catch (e) {
+        throw AutoMessagingPlanError('native failure: $e');
       }
     }
 
@@ -229,6 +226,8 @@ class AutoMessagingService {
         // silently dropped the tap, leaving the last-open chat on screen.
         final open = onOpen;
         if (open != null) await open(connection()!, sessionId!);
+      } on AutoMessagingPlanError {
+        rethrow;
       } catch (_) {
         // Opening is best effort; never resend or create anything.
       } finally {
@@ -250,7 +249,6 @@ class AutoMessagingService {
       final session = await _lookup(c, sessionId!, allowed, current);
       bool sessionOk;
       try {
-        _ensureRustAd();
         sessionOk =
             rust_ad.autoSessionGateCode(
               hasSession: session != null,
@@ -258,9 +256,8 @@ class AutoMessagingService {
               isLocalDraft: session?.isLocalDraft ?? false,
             ) ==
             1;
-      } catch (_) {
-        sessionOk =
-            session != null && session.id == sessionId && !session.isLocalDraft;
+      } catch (e) {
+        throw AutoMessagingPlanError('native failure: $e');
       }
       if (!await allowed() || !sessionOk) return;
       if (kindCode == 2) {
@@ -276,14 +273,13 @@ class AutoMessagingService {
       final text = action['text'] as String?;
       int textCode;
       try {
-        _ensureRustAd();
         textCode = rust_ad.autoReplyTextCode(
           hasText: text != null,
           text: text ?? '',
           utf16Len: text?.length ?? 0,
         );
-      } catch (_) {
-        textCode = -1;
+      } catch (e) {
+        throw AutoMessagingPlanError('native failure: $e');
       }
       if (textCode == -1) {
         if (text == null || text.trim().isEmpty || text.length > 16000) {
@@ -305,7 +301,6 @@ class AutoMessagingService {
         );
         bool resumeOk;
         try {
-          _ensureRustAd();
           resumeOk =
               rust_ad.autoResumeGateCode(
                 running: resumed.running == null
@@ -314,8 +309,8 @@ class AutoMessagingService {
                 openRequestsEmpty: resumed.openRequests.isEmpty,
               ) ==
               1;
-        } catch (_) {
-          resumeOk = resumed.running == false && resumed.openRequests.isEmpty;
+        } catch (e) {
+          throw AutoMessagingPlanError('native failure: $e');
         }
         if (!await allowed() || !resumeOk) return;
       }
@@ -339,6 +334,8 @@ class AutoMessagingService {
       } finally {
         chat.cancelPreparation(reservation);
       }
+    } on AutoMessagingPlanError {
+      rethrow;
     } catch (_) {
       // Never log content/credentials/provider errors, create a session or resend.
     } finally {
@@ -351,19 +348,10 @@ class AutoMessagingService {
   }
 
   void dispose() {
+    // Plain fence: cleanup is never plan-gated.
     _closed = true;
-    int code;
-    try {
-      _ensureRustAd();
-      code = rust_ad.autoDisposeCode(
-        supported: supported,
-        ownsPlatform: _ownsPlatform,
-      );
-    } catch (_) {
-      code = (supported ? 1 : 0) + (supported && _ownsPlatform ? 2 : 0);
-    }
-    if (code & 1 != 0) channel.setMethodCallHandler(null);
+    if (supported) channel.setMethodCallHandler(null);
     // A later owner must prove the native channel again.
-    if (code & 2 != 0) _ownerAvailable = false;
+    if (supported && _ownsPlatform) _ownerAvailable = false;
   }
 }

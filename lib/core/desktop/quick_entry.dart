@@ -18,10 +18,10 @@ import 'package:flutter/foundation.dart';
 
 import '../services/hermes_deeplink.dart' show HermesLinkOwner;
 import '../../src/rust/api/radio_quick.dart' as rust_rq;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-void _ensureRustRq() {
-  RustLib.init().catchError((Object _) {});
+/// Rust-only fail-loud: native failure/decline is a contract breach.
+class QuickEntryPlanError extends StateError {
+  QuickEntryPlanError(super.message);
 }
 
 /// The OS command line carries this marker only.
@@ -37,8 +37,6 @@ const _maxFrameBytes = 2000;
 const _maxChats = 12;
 const _maxTitle = 60;
 
-final _chatId = RegExp(r'^[A-Za-z0-9._-]{1,128}$');
-
 /// A chat the window may target: the id and its display title.
 @immutable
 class QuickEntryChat {
@@ -49,10 +47,9 @@ class QuickEntryChat {
 
   static bool validId(String id) {
     try {
-      _ensureRustRq();
       return rust_rq.quickValidId(id: id) == 1;
-    } catch (_) {
-      return _chatId.hasMatch(id);
+    } catch (e) {
+      throw QuickEntryPlanError('native failure: $e');
     }
   }
 
@@ -92,6 +89,8 @@ abstract final class QuickEntryTargets {
   static List<QuickEntryChat> current() {
     try {
       return _provider?.call() ?? const [];
+    } on QuickEntryPlanError {
+      rethrow;
     } catch (_) {
       return const [];
     }
@@ -101,6 +100,8 @@ abstract final class QuickEntryTargets {
   static HermesLinkOwner? currentOwner() {
     try {
       return _owner?.call();
+    } on QuickEntryPlanError {
+      rethrow;
     } catch (_) {
       return null;
     }
@@ -109,12 +110,9 @@ abstract final class QuickEntryTargets {
 
 String _clean(String text) {
   try {
-    _ensureRustRq();
     return rust_rq.quickClean(text: text);
-  } catch (_) {
-    return String.fromCharCodes(
-      text.runes.where((r) => r == 10 || r == 9 || (r >= 32 && r != 127)),
-    );
+  } catch (e) {
+    throw QuickEntryPlanError('native failure: $e');
   }
 }
 
@@ -158,32 +156,24 @@ class QuickEntryAppearance {
         return false;
       }
       try {
-        _ensureRustRq();
-        return rust_rq
-                .quickAppearancePlan(
-                  mode: mode,
-                  accent: accent,
-                  textSize: textSize,
-                )
-                .first >=
-            0;
-      } catch (_) {
-        return const {'system', 'light', 'dark'}.contains(mode) &&
-            const {
-              'blue',
-              'violet',
-              'green',
-              'orange',
-              'pink',
-              'teal',
-            }.contains(accent) &&
-            const {
-              'system',
-              'small',
-              'default',
-              'large',
-              'extra_large',
-            }.contains(textSize);
+        final plan = rust_rq.quickAppearancePlan(
+          mode: mode,
+          accent: accent,
+          textSize: textSize,
+        );
+        if (plan.length == 1 && plan.first == -1) return false;
+        if (plan.length != 3 ||
+            plan[0] < 0 ||
+            plan[0] > 2 ||
+            plan[1] < 0 ||
+            plan[1] > 5 ||
+            plan[2] < 0 ||
+            plan[2] > 4) {
+          throw QuickEntryPlanError('malformed appearance plan');
+        }
+        return true;
+      } catch (e) {
+        throw QuickEntryPlanError('native failure: $e');
       }
     }
 
@@ -224,34 +214,38 @@ class QuickEntryLaunch {
     final offered = chats.toList();
     List<QuickEntryChat> candidates() {
       try {
-        _ensureRustRq();
-        return [
-          for (final index in rust_rq.quickBoundedIndices(
-            ids: [for (final chat in offered) chat.id],
-          ))
-            offered[index],
-        ];
-      } catch (_) {
-        final seen = <String>{};
-        return [
-          for (final chat in offered)
-            if (QuickEntryChat.validId(chat.id) && seen.add(chat.id)) chat,
-        ].take(_maxChats).toList();
+        final indices = rust_rq.quickBoundedIndices(
+          ids: [for (final chat in offered) chat.id],
+        );
+        if (indices.length > _maxChats ||
+            indices.any((i) => i < 0 || i >= offered.length) ||
+            indices.toSet().length != indices.length ||
+            indices.any((i) => !QuickEntryChat.validId(offered[i].id))) {
+          throw QuickEntryPlanError('malformed bounded indices');
+        }
+        return [for (final index in indices) offered[index]];
+      } catch (e) {
+        throw QuickEntryPlanError('native failure: $e');
       }
     }
 
     for (final chat in candidates()) {
       String title;
       try {
-        _ensureRustRq();
         final plan = rust_rq.quickTitlePlan(title: chat.title);
-        if (plan.first != '1') throw StateError('declined');
-        title = plan[1];
-      } catch (_) {
-        title = _clean(chat.title).replaceAll(RegExp(r'\s+'), ' ').trim();
-        if (title.runes.length > _maxTitle) {
-          title = '${String.fromCharCodes(title.runes.take(_maxTitle - 1))}…';
+        if (plan.length == 1 && plan.first == '-1') {
+          // Decline sah: whitespace non-ASCII, Dart Unicode handling exact.
+          title = _clean(chat.title).replaceAll(RegExp(r'\s+'), ' ').trim();
+          if (title.runes.length > _maxTitle) {
+            title = '${String.fromCharCodes(title.runes.take(_maxTitle - 1))}…';
+          }
+        } else if (plan.length == 2 && plan.first == '1') {
+          title = plan[1];
+        } else {
+          throw StateError('malformed title plan');
         }
+      } catch (e) {
+        throw QuickEntryPlanError('native failure: $e');
       }
       final next = [...kept, QuickEntryChat(id: chat.id, title: title)];
       final frame = QuickEntryLaunch(
@@ -271,10 +265,9 @@ class QuickEntryLaunch {
 
   static bool _validLocale(String locale) {
     try {
-      _ensureRustRq();
       return rust_rq.quickLocaleCode(locale: locale) == 1;
-    } catch (_) {
-      return RegExp(r'^[a-zA-Z]{2,3}([_-][a-zA-Z]{2,4})?$').hasMatch(locale);
+    } catch (e) {
+      throw QuickEntryPlanError('native failure: $e');
     }
   }
 
@@ -352,35 +345,38 @@ class QuickEntryPrefill {
     } when decoded.length == 2) {
       String? text;
       try {
-        _ensureRustRq();
         final plan = rust_rq.quickPrefillPlan(raw: raw);
-        if (plan.first == '0') return null;
-        if (plan.first == '1') text = plan[1];
-      } catch (_) {
-        /* fall through to the Dart original */
+        if (plan.length == 1 && plan.first == '0') return null;
+        if (plan.length == 2 && plan.first == '1') {
+          text = plan[1];
+        } else if (!(plan.length == 1 && plan.first == '-1')) {
+          throw StateError('malformed prefill plan');
+        }
+      } catch (e) {
+        throw QuickEntryPlanError('native failure: $e');
       }
       text ??= _clean(raw).trim();
       if (text.isEmpty || text.length > quickEntryMaxText) return null;
       int sessionCode() {
         try {
-          _ensureRustRq();
           return rust_rq.quickSessionCode(
             hasSession: session != null,
             isString: session is String,
             offered: offered.any((c) => c.id == session),
           );
-        } catch (_) {
-          if (session == null) return 0;
-          return session is String && offered.any((c) => c.id == session)
-              ? 1
-              : 2;
+        } catch (e) {
+          throw QuickEntryPlanError('native failure: $e');
         }
       }
 
       final code = sessionCode();
+      if (code < 0 || code > 2) throw QuickEntryPlanError('decline $code');
       if (code == 0) return QuickEntryPrefill(text: text);
       if (code != 1) return null;
-      return QuickEntryPrefill(text: text, sessionId: session as String);
+      if (session is! String || !offered.any((c) => c.id == session)) {
+        throw QuickEntryPlanError('session not offered');
+      }
+      return QuickEntryPrefill(text: text, sessionId: session);
     }
     return null;
   }
@@ -447,17 +443,20 @@ class QuickEntryLauncher {
   Future<bool> toggle() {
     int plan() {
       try {
-        _ensureRustRq();
         return rust_rq.quickToggleCode(
           hasProcess: _process != null,
           starting: _starting != null,
         );
-      } catch (_) {
-        return _process != null && _starting == null ? 0 : 1;
+      } catch (e) {
+        throw QuickEntryPlanError('native failure: $e');
       }
     }
 
-    if (plan() == 0) {
+    final toggleCode = plan();
+    if (toggleCode != 0 && toggleCode != 1) {
+      throw QuickEntryPlanError('decline $toggleCode');
+    }
+    if (toggleCode == 0) {
       close();
       return Future.value(false);
     }
@@ -468,19 +467,18 @@ class QuickEntryLauncher {
   Future<bool> show() {
     int plan() {
       try {
-        _ensureRustRq();
         return rust_rq.quickShowCode(
           disposed: _disposed,
           hasProcess: _process != null,
           starting: _starting != null,
         );
-      } catch (_) {
-        if (_disposed) return 0;
-        return _process != null && _starting == null ? 1 : 2;
+      } catch (e) {
+        throw QuickEntryPlanError('native failure: $e');
       }
     }
 
     final code = plan();
+    if (code < 0 || code > 2) throw QuickEntryPlanError('decline $code');
     if (code == 0) return Future.value(false);
     if (code == 1) return Future.value(true);
     return _starting ??= _start().whenComplete(() => _starting = null);
@@ -524,41 +522,47 @@ class QuickEntryLauncher {
         .transform(const LineSplitter())
         .listen(
           (line) {
-            if (!ready.isCompleted) {
-              int plan() {
+            try {
+              if (!ready.isCompleted) {
+                int plan() {
+                  try {
+                    return rust_rq.quickReadyCode(line: line);
+                  } catch (e) {
+                    throw QuickEntryPlanError('native failure: $e');
+                  }
+                }
+
+                final code = plan();
+                if (code < 0 || code > 2) {
+                  throw QuickEntryPlanError('decline $code');
+                }
+                if (code == 1) ready.complete(true);
+                if (code == 2) ready.complete(false);
+                return;
+              }
+              // One prefill per window, only from the window still open.
+              bool mayHandBack() {
                 try {
-                  _ensureRustRq();
-                  return rust_rq.quickReadyCode(line: line);
-                } catch (_) {
-                  if (line == quickEntryReady) return 1;
-                  return line == quickEntryFailed ? 2 : 0;
+                  return rust_rq.quickHandbackCode(
+                        handedBack: handedBack,
+                        sameProcess: identical(_process, process),
+                      ) ==
+                      1;
+                } catch (e) {
+                  throw QuickEntryPlanError('native failure: $e');
                 }
               }
 
-              final code = plan();
-              if (code == 1) ready.complete(true);
-              if (code == 2) ready.complete(false);
-              return;
+              if (!mayHandBack()) return;
+              final prefill = QuickEntryPrefill.parse(line, launch.chats);
+              if (prefill == null) return;
+              handedBack = true;
+              _onPrefill(prefill.withOwner(owner));
+            } on QuickEntryPlanError {
+              if (!ready.isCompleted) ready.complete(false);
+              close();
+              rethrow;
             }
-            // One prefill per window, only from the window still open.
-            bool mayHandBack() {
-              try {
-                _ensureRustRq();
-                return rust_rq.quickHandbackCode(
-                      handedBack: handedBack,
-                      sameProcess: identical(_process, process),
-                    ) ==
-                    1;
-              } catch (_) {
-                return !handedBack && identical(_process, process);
-              }
-            }
-
-            if (!mayHandBack()) return;
-            final prefill = QuickEntryPrefill.parse(line, launch.chats);
-            if (prefill == null) return;
-            handedBack = true;
-            _onPrefill(prefill.withOwner(owner));
           },
           onError: (Object _) {
             if (!ready.isCompleted) ready.complete(false);

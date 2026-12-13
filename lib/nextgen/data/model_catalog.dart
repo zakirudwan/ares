@@ -5,14 +5,11 @@
 // the page can show one.
 import '../../core/services/main_model_route.dart';
 import '../../src/rust/api/catalog_check.dart' as rust_cc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
 
-bool _rustCcInitStarted = false;
-void _rustCcFallbackInit() {
-  if (_rustCcInitStarted) return;
-  _rustCcInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust-only fail-loud: native failure/decline is a contract breach.
+class ModelCatalogPlanError extends StateError {
+  ModelCatalogPlanError(super.message);
 }
 
 /// Prices as the gateway formats them: `$3.00`, `free`, or empty when unknown.
@@ -55,16 +52,9 @@ class NgModelPrice {
         cache: cache.isEmpty ? null : cache,
         free: raw['free'] == true,
       );
-    } catch (_) {
-      _rustCcFallbackInit();
+    } catch (e) {
+      throw ModelCatalogPlanError('native failure: $e');
     }
-    final price = NgModelPrice(
-      input: input,
-      output: output,
-      cache: cache.isEmpty ? null : cache,
-      free: raw['free'] == true,
-    );
-    return price.known ? price : null;
   }
 }
 
@@ -120,11 +110,13 @@ class NgUsageWindow {
 double _usagePercent(num value) {
   try {
     final percent = rust_cc.catalogUsagePercent(value: value.toDouble());
-    if (!percent.isNaN) return percent;
-  } catch (_) {
-    _rustCcFallbackInit();
+    if (percent.isNaN || percent < 0 || percent > 100) {
+      throw ModelCatalogPlanError('decline $percent');
+    }
+    return percent;
+  } catch (e) {
+    throw ModelCatalogPlanError('native failure: $e');
   }
-  return value.clamp(0, 100).toDouble();
 }
 
 /// One signed-in account of a provider that has several.
@@ -200,9 +192,8 @@ class NgModelCatalog {
             modelsLen: p.models.length,
           ) ==
           1;
-    } catch (_) {
-      _rustCcFallbackInit();
-      return !p.gatewayOnly && p.models.isNotEmpty;
+    } catch (e) {
+      throw ModelCatalogPlanError('native failure: $e');
     }
   });
 
@@ -229,9 +220,8 @@ class NgModelCatalog {
             locked: entry?.locked ?? false,
           ) ==
           1;
-    } catch (_) {
-      _rustCcFallbackInit();
-      return row != null && !row.gatewayOnly && entry != null && !entry.locked;
+    } catch (e) {
+      throw ModelCatalogPlanError('native failure: $e');
     }
   }
 
@@ -259,9 +249,8 @@ class NgModelCatalog {
         if (code == 0) continue;
         if (code != 1 && code != 2) throw StateError('decline');
         slug = code == 1 ? row['slug'] as String : row['id'] as String;
-      } catch (_) {
-        _rustCcFallbackInit();
-        if (slug.isEmpty || slug == 'auto') continue;
+      } catch (e) {
+        throw ModelCatalogPlanError('native failure: $e');
       }
       if (!seen.add(slug)) continue;
 
@@ -305,9 +294,8 @@ class NgModelCatalog {
           if (code == 0) continue;
           if (code != 1 && code != 2) throw StateError('decline');
           id = code == 1 ? m as String : (m as Map)['id'] as String;
-        } catch (_) {
-          _rustCcFallbackInit();
-          if (id.isEmpty) continue;
+        } catch (e) {
+          throw ModelCatalogPlanError('native failure: $e');
         }
         if (!ids.add(id)) continue;
         final cap = caps[id];
@@ -380,9 +368,8 @@ String _trimmedOrEmpty(Object? raw) {
     );
     if (code != 0 && code != 1) throw StateError('decline');
     return code == 1 ? trimmed : '';
-  } catch (_) {
-    _rustCcFallbackInit();
-    return trimmed;
+  } catch (e) {
+    throw ModelCatalogPlanError('native failure: $e');
   }
 }
 
@@ -395,13 +382,15 @@ String _providerName(Object? raw, String slug) {
     );
     if (code != 0 && code != 1) throw StateError('decline');
     return code == 1 ? name : slug;
-  } catch (_) {
-    _rustCcFallbackInit();
-    return name.isEmpty ? slug : name;
+  } catch (e) {
+    throw ModelCatalogPlanError('native failure: $e');
   }
 }
 
 int _totalModels(Object? total, int modelsLength) {
+  if (total is int && total.abs() > 9007199254740992) {
+    return total > modelsLength ? total : modelsLength;
+  }
   try {
     final plan = rust_cc.catalogTotalModels(
       hasTotal: total is int,
@@ -410,9 +399,8 @@ int _totalModels(Object? total, int modelsLength) {
     );
     if (plan < 0) throw StateError('decline');
     return plan.toInt();
-  } catch (_) {
-    _rustCcFallbackInit();
-    return total is int && total > modelsLength ? total : modelsLength;
+  } catch (e) {
+    throw ModelCatalogPlanError('native failure: $e');
   }
 }
 
@@ -424,10 +412,8 @@ bool _gatewayOnly(String slug) {
     );
     if (code != 0 && code != 1) throw StateError('decline');
     return code == 1;
-  } catch (_) {
-    _rustCcFallbackInit();
-    return isUnnamedEndpointProvider(slug) ||
-        slug.trim().toLowerCase().startsWith('custom:');
+  } catch (e) {
+    throw ModelCatalogPlanError('native failure: $e');
   }
 }
 
@@ -467,15 +453,15 @@ class NgMainModel {
       );
       if (code != 0 && code != 1) throw StateError('decline');
       return code == 1;
-    } catch (_) {
-      _rustCcFallbackInit();
-      return provider.isNotEmpty && model.isNotEmpty;
+    } catch (e) {
+      throw ModelCatalogPlanError('native failure: $e');
     }
   }
 
   factory NgMainModel.fromInfo(Map<String, dynamic> info) {
     String text(String key) => info[key] is String ? info[key] as String : '';
     int count(Object? v) {
+      if (v is int && v.abs() > 9007199254740992) return v > 0 ? v : 0;
       try {
         final plan = rust_cc.catalogCountPlan(
           hasInt: v is int,
@@ -483,9 +469,8 @@ class NgMainModel {
         );
         if (plan < 0) throw StateError('decline');
         return plan.toInt();
-      } catch (_) {
-        _rustCcFallbackInit();
-        return v is int && v > 0 ? v : 0;
+      } catch (e) {
+        throw ModelCatalogPlanError('native failure: $e');
       }
     }
 
@@ -553,9 +538,8 @@ class NgAuxTask {
       );
       if (code != 0 && code != 1) throw StateError('decline');
       return code == 1;
-    } catch (_) {
-      _rustCcFallbackInit();
-      return provider == 'auto' && model.isEmpty;
+    } catch (e) {
+      throw ModelCatalogPlanError('native failure: $e');
     }
   }
 
@@ -577,9 +561,8 @@ class NgAuxTask {
           );
           if (code != 0 && code != 1) throw StateError('decline');
           return code == 1 ? trimmed : null;
-        } catch (_) {
-          _rustCcFallbackInit();
-          return trimmed.isNotEmpty ? trimmed : null;
+        } catch (e) {
+          throw ModelCatalogPlanError('native failure: $e');
         }
       }
 
@@ -594,8 +577,8 @@ class NgAuxTask {
         );
         if (code != 0 && code != 1) throw StateError('decline');
         provider = code == 1 ? row['provider'] as String : 'auto';
-      } catch (_) {
-        _rustCcFallbackInit();
+      } catch (e) {
+        throw ModelCatalogPlanError('native failure: $e');
       }
       final effective = row['effective'];
       out.add(
@@ -626,9 +609,8 @@ bool _auxEndpoint(Object? baseUrl, String provider) {
           unnamed: isUnnamedEndpointProvider(provider),
         ) ==
         1;
-  } catch (_) {
-    _rustCcFallbackInit();
-    return (baseUrl ?? '') != '' || isUnnamedEndpointProvider(provider);
+  } catch (e) {
+    throw ModelCatalogPlanError('native failure: $e');
   }
 }
 
@@ -636,7 +618,25 @@ bool _auxEndpoint(Object? baseUrl, String provider) {
 String ngTokenCount(int n) {
   try {
     final plan = rust_cc.catalogTokenCountPlan(n: n.toDouble());
-    if (plan.length != 3) throw StateError('decline');
+    if (plan.length == 1 && plan.first == -1) {
+      // Legitimate decline near a half-step: Dart formatting decides.
+      String trim(double v, int digits) {
+        final s = v.toStringAsFixed(digits);
+        return s.contains('.') ? s.replaceFirst(RegExp(r'\.?0+$'), '') : s;
+      }
+
+      if (n >= 1000000) {
+        return ngL.ng_release_compact_millions(trim(n / 1000000, 2));
+      }
+      if (n >= 1000) return ngL.ng_release_token_thousands(trim(n / 1000, 1));
+      return '$n';
+    }
+    if (plan.length != 3 ||
+        !plan[1].isFinite ||
+        plan[1] < 0 ||
+        (plan[2] != 0 && plan[2] != 1 && plan[2] != 2)) {
+      throw StateError('decline');
+    }
     String compact(double v, int digits) {
       final s = v.toStringAsFixed(digits);
       return s.contains('.') ? s.replaceFirst(RegExp(r'\.?0+$'), '') : s;
@@ -648,17 +648,7 @@ String ngTokenCount(int n) {
       0 => plan[1].toInt().toString(),
       _ => throw StateError('decline'),
     };
-  } catch (_) {
-    _rustCcFallbackInit();
+  } catch (e) {
+    throw ModelCatalogPlanError('native failure: $e');
   }
-  String trim(double v, int digits) {
-    final s = v.toStringAsFixed(digits);
-    return s.contains('.') ? s.replaceFirst(RegExp(r'\.?0+$'), '') : s;
-  }
-
-  if (n >= 1000000) {
-    return ngL.ng_release_compact_millions(trim(n / 1000000, 2));
-  }
-  if (n >= 1000) return ngL.ng_release_token_thousands(trim(n / 1000, 1));
-  return '$n';
 }

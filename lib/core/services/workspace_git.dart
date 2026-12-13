@@ -134,7 +134,6 @@ final class GitWorktreeCreated {
 /// HEAD captured when a turn starts. The key is owner, session and
 /// directory, so following into another directory does not keep the old base.
 final class GitTurnMemory {
-  static const _cap = 8;
   final Map<String, String> _sha = {};
   final List<String> _order = [];
 

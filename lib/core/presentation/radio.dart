@@ -10,10 +10,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/l10n.dart';
 import '../theme/hermes_theme.dart';
 import '../../src/rust/api/radio_quick.dart' as rust_rq;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-void _ensureRustRq() {
-  RustLib.init().catchError((Object _) {});
+class RadioPlanError extends StateError {
+  RadioPlanError(super.message);
 }
 
 /// Only preset IDs are stored. Preferences cannot supply a URL to the player.
@@ -66,10 +65,9 @@ enum AresRadioStation {
   /// Every station's broadcaster, in list order: who a stream comes from.
   static String get broadcasters {
     try {
-      _ensureRustRq();
       return rust_rq.radioBroadcasters();
-    } catch (_) {
-      return {for (final station in values) station.provider}.join(', ');
+    } catch (e) {
+      throw RadioPlanError('native failure: $e');
     }
   }
 
@@ -81,10 +79,9 @@ enum AresRadioStation {
   Uri? get _metadataEndpoint {
     bool hasEndpoint() {
       try {
-        _ensureRustRq();
         return rust_rq.radioMetadataCode(station: index) == 1;
-      } catch (_) {
-        return this != paradiseMain && this != paradiseMellow;
+      } catch (e) {
+        throw RadioPlanError('native failure: $e');
       }
     }
 
@@ -115,11 +112,13 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
     AresRadioStation? byId(Object? id) {
       if (id is String) {
         try {
-          _ensureRustRq();
           final index = rust_rq.radioStationIndex(id: id);
+          if (index < -1 || index >= AresRadioStation.values.length) {
+            throw RadioPlanError('decline $index');
+          }
           return index < 0 ? null : AresRadioStation.values[index];
-        } catch (_) {
-          /* fall through to the Dart original */
+        } catch (e) {
+          throw RadioPlanError('native failure: $e');
         }
       }
       return AresRadioStation.values.where((s) => s.id == id).firstOrNull;
@@ -127,15 +126,16 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
 
     double storedVolume() {
       try {
-        _ensureRustRq();
-        return rust_rq.radioStoredVolume(
+        final volume = rust_rq.radioStoredVolume(
           isNum: savedVolume is num,
           value: savedVolume is num ? savedVolume.toDouble() : 0,
         );
-      } catch (_) {
-        return savedVolume is num && savedVolume.isFinite
-            ? savedVolume.toDouble().clamp(0, 1).toDouble()
-            : 0.25;
+        if (!volume.isFinite || volume < 0 || volume > 1) {
+          throw RadioPlanError('decline $volume');
+        }
+        return volume;
+      } catch (e) {
+        throw RadioPlanError('native failure: $e');
       }
     }
 
@@ -189,11 +189,9 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   AresRadioStatus get status => _status;
   bool get active {
     try {
-      _ensureRustRq();
       return rust_rq.radioActiveCode(status: status.index) == 1;
-    } catch (_) {
-      return status == AresRadioStatus.connecting ||
-          status == AresRadioStatus.playing;
+    } catch (e) {
+      throw RadioPlanError('native failure: $e');
     }
   }
 
@@ -202,16 +200,19 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
 
   List<AresRadioStation> search(String query) {
     try {
-      _ensureRustRq();
       final indices = rust_rq.radioSearchIndices(
         query: query,
         pins: [for (final pin in _pins) pin.index],
       );
-      if (indices.length != 1 || indices.first >= 0) {
+      if (!(indices.length == 1 && indices.first == -1)) {
+        if (indices.any((i) => i < 0 || i >= AresRadioStation.values.length) ||
+            indices.toSet().length != indices.length) {
+          throw RadioPlanError('malformed search indices');
+        }
         return [for (final index in indices) AresRadioStation.values[index]];
       }
-    } catch (_) {
-      /* fall through to the Dart original */
+    } catch (e) {
+      throw RadioPlanError('native failure: $e');
     }
     final text = query.trim().toLowerCase();
     return {..._pins, ...AresRadioStation.values}
@@ -251,18 +252,18 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> setEnabled(bool value) async {
     int plan() {
       try {
-        _ensureRustRq();
         return rust_rq.radioEnabledCode(
           closed: _closed,
           same: _enabled == value,
           value: value,
         );
-      } catch (_) {
-        return _closed || _enabled == value ? 0 : (value ? 2 : 1);
+      } catch (e) {
+        throw RadioPlanError('native failure: $e');
       }
     }
 
     final code = plan();
+    if (code < 0 || code > 2) throw RadioPlanError('decline $code');
     if (code == 0) return;
     _enabled = value;
     final write = _save(() => _prefs.setBool('${_prefix}enabled', value));
@@ -289,18 +290,18 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
     final wasActive = active;
     int plan() {
       try {
-        _ensureRustRq();
         return rust_rq.radioSelectCode(
           closed: _closed,
           same: _station == value,
           wasActive: wasActive,
         );
-      } catch (_) {
-        return _closed || _station == value ? 0 : (wasActive ? 1 : 2);
+      } catch (e) {
+        throw RadioPlanError('native failure: $e');
       }
     }
 
     final code = plan();
+    if (code < 0 || code > 2) throw RadioPlanError('decline $code');
     if (code == 0) return;
     _station = value;
     final write = _save(() => _prefs.setString('${_prefix}station', value.id));
@@ -315,14 +316,17 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> next() {
     try {
-      _ensureRustRq();
       final index = rust_rq.radioNextIndex(
         current: station.index,
         pins: [for (final pin in _pins) pin.index],
       );
+      if (index >= AresRadioStation.values.length) {
+        throw RadioPlanError('decline $index');
+      }
       if (index >= 0) return select(AresRadioStation.values[index]);
-    } catch (_) {
-      /* fall through to the Dart original */
+      if (index != -1) throw RadioPlanError('decline $index');
+    } catch (e) {
+      throw RadioPlanError('native failure: $e');
     }
     final queue = search('');
     return select(queue[(queue.indexOf(station) + 1) % queue.length]);
@@ -332,11 +336,11 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
     if (_closed || !value.isFinite) return;
     double clamped() {
       try {
-        _ensureRustRq();
         final level = rust_rq.radioClampVolume(value: value);
-        if (!level.isNaN) return level;
-      } catch (_) {
-        /* fall through to the Dart original */
+        if (level.isFinite && level >= 0 && level <= 1) return level;
+        if (!level.isNaN) throw RadioPlanError('decline $level');
+      } catch (e) {
+        throw RadioPlanError('native failure: $e');
       }
       return value.clamp(0.0, 1.0).toDouble();
     }
@@ -360,15 +364,14 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> play() async {
     bool allowed() {
       try {
-        _ensureRustRq();
         return rust_rq.radioPlayCode(
               closed: _closed,
               enabled: enabled,
               active: active,
             ) ==
             1;
-      } catch (_) {
-        return !_closed && enabled && !active;
+      } catch (e) {
+        throw RadioPlanError('native failure: $e');
       }
     }
 
@@ -424,6 +427,9 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
       _status = AresRadioStatus.playing;
       _syncFeed();
       notifyListeners();
+    } on RadioPlanError {
+      if (_current(generation)) await _stop(AresRadioStatus.unavailable);
+      rethrow;
     } catch (_) {
       if (_current(generation)) await _stop(AresRadioStatus.unavailable);
     }
@@ -466,17 +472,14 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     bool mustPause() {
       try {
-        _ensureRustRq();
         return rust_rq.radioLifecycleCode(
               paused: state == AppLifecycleState.paused,
               hidden: state == AppLifecycleState.hidden,
               detached: state == AppLifecycleState.detached,
             ) ==
             1;
-      } catch (_) {
-        return state == AppLifecycleState.paused ||
-            state == AppLifecycleState.hidden ||
-            state == AppLifecycleState.detached;
+      } catch (e) {
+        throw RadioPlanError('native failure: $e');
       }
     }
 
@@ -489,7 +492,6 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
     final endpoint = station._metadataEndpoint;
     int plan() {
       try {
-        _ensureRustRq();
         return rust_rq.radioFeedCode(
           closed: _closed,
           openSheets: _openSheets,
@@ -497,18 +499,14 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
           hasEndpoint: endpoint != null,
           hasFeed: _feed != null,
         );
-      } catch (_) {
-        if (_closed ||
-            _openSheets == 0 ||
-            status != AresRadioStatus.playing ||
-            endpoint == null) {
-          return 0;
-        }
-        return _feed != null ? 1 : 2;
+      } catch (e) {
+        throw RadioPlanError('native failure: $e');
       }
     }
 
     final code = plan();
+    if (code < 0 || code > 2) throw RadioPlanError('decline $code');
+    if (code == 2 && endpoint == null) throw RadioPlanError('feed endpoint');
     if (code == 0) {
       _feed?.close();
       _feed = null;
@@ -554,7 +552,6 @@ String? _readCredit(Object? data, String mount) {
     String text(Object? value) => value is String ? value.trim() : '';
     final metadata = source['metadata'];
     try {
-      _ensureRustRq();
       final plan = rust_rq.radioCreditPlan(
         title: source['title'] is String ? source['title'] as String : '',
         artist: source['artist'] is String ? source['artist'] as String : '',
@@ -562,10 +559,13 @@ String? _readCredit(Object? data, String mount) {
             ? metadata['artist'] as String
             : '',
       );
-      if (plan.first == '1') return plan[1];
-      if (plan.first == '0') continue;
-    } catch (_) {
-      /* fall through to the Dart original */
+      if (plan.length == 2 && plan.first == '1') return plan[1];
+      if (plan.length == 1 && plan.first == '0') continue;
+      if (!(plan.length == 1 && plan.first == '-1')) {
+        throw StateError('malformed credit plan');
+      }
+    } catch (e) {
+      throw RadioPlanError('native failure: $e');
     }
     final title = text(source['title']);
     if (title.isEmpty) continue;
@@ -598,6 +598,11 @@ class _MetadataFeed {
     try {
       final client = _client = createClient();
       track = await _fetch(client).timeout(const Duration(seconds: 10));
+    } on RadioPlanError {
+      _client?.close();
+      _client = null;
+      if (!_closed) _timer = Timer(const Duration(seconds: 25), poll);
+      rethrow;
     } catch (_) {
       /* absent, malformed, oversized or unavailable metadata */
     } finally {
@@ -614,18 +619,15 @@ class _MetadataFeed {
       http.AbortableRequest('GET', endpoint, abortTrigger: _abort.future)
         ..followRedirects = false,
     );
-    const limit = 256 * 1024;
     bool readable() {
       try {
-        _ensureRustRq();
         return rust_rq.radioFetchCode(
               status: response.statusCode,
               contentLength: (response.contentLength ?? 0).toDouble(),
             ) ==
             1;
-      } catch (_) {
-        return response.statusCode == 200 &&
-            (response.contentLength ?? 0) <= limit;
+      } catch (e) {
+        throw RadioPlanError('native failure: $e');
       }
     }
 
@@ -636,15 +638,14 @@ class _MetadataFeed {
     await for (final chunk in response.stream) {
       bool abort() {
         try {
-          _ensureRustRq();
           return rust_rq.radioChunkCode(
                 closed: _closed,
                 current: bytes.length.toDouble(),
                 chunk: chunk.length.toDouble(),
               ) ==
               1;
-        } catch (_) {
-          return _closed || bytes.length + chunk.length > limit;
+        } catch (e) {
+          throw RadioPlanError('native failure: $e');
         }
       }
 
@@ -760,8 +761,8 @@ class _NextButton extends StatelessWidget {
 Future<void> showAresRadioSheet(BuildContext context, AresRadio radio) async {
   if (radio._closed || !radio.enabled) return;
   radio._openSheets++;
-  radio._syncFeed();
   try {
+    radio._syncFeed();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,

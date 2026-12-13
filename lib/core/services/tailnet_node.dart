@@ -4,10 +4,10 @@ import 'tailnet_settings.dart';
 import 'tailnet_transport.dart';
 import 'tls_client_factory.dart';
 import '../../src/rust/api/toast_tailnet_node.dart' as rust_tt;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-void _ensureRustTt() {
-  RustLib.init().catchError((Object _) {});
+/// Rust-only fail-loud: native failure/decline is a contract breach.
+class TailnetPlanError extends StateError {
+  TailnetPlanError(super.message);
 }
 
 /// Process-wide embedded-node lifecycle. No global socket or proxy is installed.
@@ -22,12 +22,11 @@ final class TailnetNodeService {
        _stateDirectory = stateDirectory {
     bool stateDirBlank() {
       try {
-        _ensureRustTt();
         final code = rust_tt.tailnetStateDirCode(directory: stateDirectory);
         if (code < 0) return stateDirectory.trim().isEmpty;
         return code == 0;
-      } catch (_) {
-        return stateDirectory.trim().isEmpty;
+      } catch (e) {
+        throw TailnetPlanError('native failure: $e');
       }
     }
 
@@ -57,21 +56,18 @@ final class TailnetNodeService {
   String? get activeConnectionId => _connectionId;
   bool ownsConnection(String connectionId) {
     try {
-      _ensureRustTt();
       return rust_tt.tailnetOwnsCode(
             activeMatches: _connectionId == connectionId,
             startingMatches: _startingConnectionId == connectionId,
           ) ==
           1;
-    } catch (_) {
-      return _connectionId == connectionId ||
-          _startingConnectionId == connectionId;
+    } catch (e) {
+      throw TailnetPlanError('native failure: $e');
     }
   }
 
   bool isRunningFor(SavedConnection connection) {
     try {
-      _ensureRustTt();
       return rust_tt.tailnetRunningCode(
             idMatches: _connectionId == connection.id,
             hostMatches: _activeConnection?.host == connection.host,
@@ -79,11 +75,8 @@ final class TailnetNodeService {
             hasDialer: _dialer != null,
           ) ==
           1;
-    } catch (_) {
-      return _connectionId == connection.id &&
-          _activeConnection?.host == connection.host &&
-          _activeConnection?.port == connection.port &&
-          _dialer != null;
+    } catch (e) {
+      throw TailnetPlanError('native failure: $e');
     }
   }
 
@@ -95,7 +88,6 @@ final class TailnetNodeService {
     TailnetConnectionSettings b,
   ) {
     try {
-      _ensureRustTt();
       return rust_tt.tailnetSameSettingsCode(
             enabledSame: a.enabled == b.enabled,
             controlSame: a.controlUrl == b.controlUrl,
@@ -103,32 +95,25 @@ final class TailnetNodeService {
             ephemeralSame: a.ephemeral == b.ephemeral,
           ) ==
           1;
-    } catch (_) {
-      return a.enabled == b.enabled &&
-          a.controlUrl == b.controlUrl &&
-          a.hostname == b.hostname &&
-          a.ephemeral == b.ephemeral;
+    } catch (e) {
+      throw TailnetPlanError('native failure: $e');
     }
   }
 
   Future<TailnetNodeStatus> start(SavedConnection connection) async {
     int startGate;
     try {
-      _ensureRustTt();
       startGate = rust_tt.tailnetStartGateCode(
         transitioning: _transitioning,
         hasOwner: _connectionId != null,
         ownerMatches: _connectionId == connection.id,
         hasDialer: _dialer != null,
       );
-    } catch (_) {
-      startGate = _transitioning
-          ? 0
-          : _connectionId != null && _connectionId != connection.id
-          ? 1
-          : _connectionId == connection.id && _dialer != null
-          ? 2
-          : 3;
+    } catch (e) {
+      throw TailnetPlanError('native failure: $e');
+    }
+    if (startGate < 0 || startGate > 3) {
+      throw TailnetPlanError('decline $startGate');
     }
     if (startGate == 0) {
       throw StateError('An embedded Tailscale lifecycle change is in progress');
@@ -162,7 +147,6 @@ final class TailnetNodeService {
       final current = await _settings.read(connection.id);
       bool stale;
       try {
-        _ensureRustTt();
         stale =
             rust_tt.tailnetStaleCode(
               generationMatches: generation == _lifecycleGeneration,
@@ -170,11 +154,8 @@ final class TailnetNodeService {
               sameSettings: _sameSettings(current.settings, stored.settings),
             ) ==
             1;
-      } catch (_) {
-        stale =
-            generation != _lifecycleGeneration ||
-            !current.settings.enabled ||
-            !_sameSettings(current.settings, stored.settings);
+      } catch (e) {
+        throw TailnetPlanError('native failure: $e');
       }
       if (stale) {
         // A disable or replacement configuration won while native registration
@@ -183,13 +164,15 @@ final class TailnetNodeService {
         await _backend.close();
         int staleClose;
         try {
-          _ensureRustTt();
           staleClose = rust_tt.tailnetStaleCloseCode(
             stale: true,
             generationMatches: generation == _lifecycleGeneration,
           );
-        } catch (_) {
-          staleClose = generation == _lifecycleGeneration ? 1 : 2;
+        } catch (e) {
+          throw TailnetPlanError('native failure: $e');
+        }
+        if (staleClose != 1 && staleClose != 2) {
+          throw TailnetPlanError('decline $staleClose');
         }
         if (staleClose == 1) {
           _clearTransport();
@@ -218,6 +201,16 @@ final class TailnetNodeService {
       return _startFailed(error.code, generation);
     } on TailnetTransportException catch (error) {
       return _startFailed(error.code, generation);
+    } on TailnetPlanError {
+      // Plain fence: never leave a native node orphaned or status stuck.
+      try {
+        await _backend.close();
+      } catch (_) {}
+      if (generation == _lifecycleGeneration) {
+        _clearTransport();
+        _status = const TailnetNodeStatus(state: 'error', lastError: 'plan');
+      }
+      rethrow;
     } catch (_) {
       return _startFailed('start_failed', generation);
     } finally {
@@ -245,7 +238,6 @@ final class TailnetNodeService {
   TlsClientFactory tlsClientFactoryFor(SavedConnection connection) {
     bool running;
     try {
-      _ensureRustTt();
       running =
           rust_tt.tailnetRunningCode(
             idMatches: _connectionId == connection.id,
@@ -254,12 +246,8 @@ final class TailnetNodeService {
             hasDialer: _dialer != null,
           ) ==
           1;
-    } catch (_) {
-      running =
-          _connectionId == connection.id &&
-          _activeConnection?.host == connection.host &&
-          _activeConnection?.port == connection.port &&
-          _dialer != null;
+    } catch (e) {
+      throw TailnetPlanError('native failure: $e');
     }
     if (!running) {
       throw StateError('The embedded Tailscale node is not running');
@@ -282,16 +270,10 @@ final class TailnetNodeService {
   }
 
   Future<void> close() async {
+    // Plain fence: cleanup is never plan-gated.
+    final invalidateNow = _transitioning;
     _lifecycleGeneration++;
     _startingConnectionId = null;
-    bool invalidateNow;
-    try {
-      _ensureRustTt();
-      invalidateNow =
-          rust_tt.tailnetCloseCode(transitioning: _transitioning) == 1;
-    } catch (_) {
-      invalidateNow = _transitioning;
-    }
     if (invalidateNow) {
       // Native start holds its own mutex, so waiting here would make the
       // disable control hang. Invalidate it now; the late start closes itself.
@@ -320,18 +302,31 @@ final class TailnetNodeService {
 
   Future<TailnetNodeStatus> resumeFromBackground() async {
     final connection = _suspendedConnection;
-    _suspendedConnection = null;
     bool resume;
     try {
-      _ensureRustTt();
-      resume = rust_tt.tailnetResumeCode(hasSuspended: connection != null) == 1;
-    } catch (_) {
-      resume = connection != null;
+      final resumeCode = rust_tt.tailnetResumeCode(
+        hasSuspended: connection != null,
+      );
+      if (resumeCode != 0 && resumeCode != 1) {
+        throw TailnetPlanError('decline $resumeCode');
+      }
+      resume = resumeCode == 1;
+    } on TailnetPlanError {
+      rethrow;
+    } catch (e) {
+      throw TailnetPlanError('native failure: $e');
     }
     if (!resume) {
+      if (connection != null) {
+        throw TailnetPlanError('resume declined with suspended connection');
+      }
       return _status;
     }
-    return start(connection!);
+    if (connection == null) {
+      throw TailnetPlanError('resume without suspended connection');
+    }
+    _suspendedConnection = null;
+    return start(connection);
   }
 
   /// Account deletion/import cleanup is local and unconditional even if the
@@ -357,14 +352,8 @@ final class TailnetNodeService {
   /// connection's auth key and opt-in settings. This is the Forget-node action's
   /// service boundary; UI activation must ask for explicit confirmation first.
   Future<void> forgetNode(String connectionId) async {
-    bool forgetAllowed;
-    try {
-      _ensureRustTt();
-      forgetAllowed =
-          rust_tt.tailnetForgetGateCode(transitioning: _transitioning) == 1;
-    } catch (_) {
-      forgetAllowed = !_transitioning;
-    }
+    // Plain fence: cleanup gate is never plan-gated.
+    final forgetAllowed = !_transitioning;
     if (!forgetAllowed) {
       throw StateError('An embedded Tailscale lifecycle change is in progress');
     }

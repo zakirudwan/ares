@@ -3,15 +3,11 @@ import 'dart:convert';
 import '../../l10n/app_localizations.dart';
 import '../l10n/service_strings.dart';
 import '../../src/rust/api/push_root_scan.dart' as rust_push;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'connection_manager.dart';
 
-bool _rustPushInitStarted = false;
-
-void _rustPushFallbackInit() {
-  if (_rustPushInitStarted) return;
-  _rustPushInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust-only fail-loud: native failure/decline is a contract breach.
+class MobilePushApiPlanError extends StateError {
+  MobilePushApiPlanError(super.message);
 }
 
 /// All requests use the existing dashboard login/cookie/proxy/token ladder.
@@ -30,12 +26,8 @@ class MobilePushApi {
             maxLength: maxLength,
           ) ==
           1;
-    } catch (_) {
-      _rustPushFallbackInit();
-      return value is String &&
-          value.isNotEmpty &&
-          value.length <= maxLength &&
-          RegExp(r'[A-Za-z0-9_.:@-]+').stringMatch(value) == value;
+    } catch (e) {
+      throw MobilePushApiPlanError('native failure: $e');
     }
   }
 
@@ -43,7 +35,7 @@ class MobilePushApi {
   static String sessionScope(Map<String, dynamic> state) {
     final scope = state['session_scope'] ?? 'explicit';
     final ids = state['sessions'];
-    int? code;
+    int code;
     try {
       code = rust_push.pushSessionScopeCode(
         scope: scope is String ? scope : '',
@@ -52,27 +44,14 @@ class MobilePushApi {
             ? [for (final id in ids) id is String ? id : '']
             : const [],
       );
-    } catch (_) {
-      _rustPushFallbackInit();
+    } catch (e) {
+      throw MobilePushApiPlanError('native failure: $e');
     }
-    if (code != null) {
-      if (code == -1) {
-        throw const FormatException('Invalid sealed push session scope.');
-      }
-      return code == 1 ? 'authorized' : 'explicit';
-    }
-    final valid =
-        ids is List &&
-        switch (scope) {
-          'authorized' => ids.isEmpty,
-          'explicit' =>
-            ids.isNotEmpty && ids.length <= 128 && ids.every(validIdentifier),
-          _ => false,
-        };
-    if (!valid) {
+    if (code == -1) {
       throw const FormatException('Invalid sealed push session scope.');
     }
-    return scope as String;
+    if (code != 0 && code != 1) throw MobilePushApiPlanError('decline $code');
+    return code == 1 ? 'authorized' : 'explicit';
   }
 
   // Explicit on EVERY operation, including retries/revokes/event reads. Merely
@@ -87,28 +66,29 @@ class MobilePushApi {
     List<String> sessions, {
     AppLocalizations? localizations,
   }) {
-    List<String>? plan;
+    List<String> plan;
     try {
       plan = rust_push.pushValidateSessionIdsPlan(sessions: sessions);
-    } catch (_) {
-      _rustPushFallbackInit();
+    } catch (e) {
+      throw MobilePushApiPlanError('native failure: $e');
     }
-    if (plan != null) {
-      if (plan.first == '-1') {
-        throw StateError(
-          (localizations ?? serviceStrings).rel_svc_push_api_select_sessions,
-        );
-      }
-      return plan.sublist(1);
+    if (plan.isEmpty) throw MobilePushApiPlanError('empty plan');
+    if ((plan.first == '-1' && plan.length != 1) ||
+        (plan.first != '-1' &&
+            (plan.first != '1' ||
+                plan.length < 2 ||
+                plan.length > 129 ||
+                plan.sublist(1).toSet().length != plan.length - 1 ||
+                plan.sublist(1).toSet().length != sessions.toSet().length ||
+                plan.sublist(1).any((id) => !sessions.contains(id))))) {
+      throw MobilePushApiPlanError('malformed session plan');
     }
-    if (sessions.isEmpty ||
-        sessions.length > 128 ||
-        sessions.any((id) => !validIdentifier(id))) {
+    if (plan.first == '-1') {
       throw StateError(
         (localizations ?? serviceStrings).rel_svc_push_api_select_sessions,
       );
     }
-    return sessions.toSet().toList();
+    return plan.sublist(1);
   }
 
   Future<Map<String, dynamic>> capabilities({bool authorized = false}) async {
@@ -117,7 +97,7 @@ class MobilePushApi {
       queryParameters: _query(),
     );
     final key = result['vapid_public_key'];
-    int? gate;
+    int gate;
     try {
       gate = rust_push.pushCapabilitiesGateCode(
         schemaIsOne: result['schema'] == 1,
@@ -129,25 +109,18 @@ class MobilePushApi {
             (result['transports'] as List).contains('webpush'),
         key: key is String ? key : null,
       );
-    } catch (_) {
-      _rustPushFallbackInit();
+    } catch (e) {
+      throw MobilePushApiPlanError('native failure: $e');
     }
-    if (gate != null
-        ? gate == 0
-        : result['schema'] != 1 ||
-              result['registration_fence'] != 1 ||
-              result['enabled'] != true ||
-              result['transports'] is! List ||
-              !(result['transports'] as List).contains('webpush') ||
-              key is! String ||
-              !RegExp(r'^[A-Za-z0-9_-]{87}$').hasMatch(key)) {
+    if (gate != 0 && gate != 1) throw MobilePushApiPlanError('decline $gate');
+    if (gate == 0) {
       throw FormatException(strings.rel_svc_push_api_unavailable);
     }
     final bytes = base64Url.decode(base64Url.normalize(key));
     if (bytes.length != 65 || bytes.first != 4) {
       throw FormatException(strings.rel_svc_push_api_invalid_vapid);
     }
-    int? modes;
+    int modes;
     try {
       modes = rust_push.pushAuthorizedModesCode(
         authorized: authorized,
@@ -156,16 +129,13 @@ class MobilePushApi {
             result['session_scope_modes'] is List &&
             (result['session_scope_modes'] as List).contains('authorized'),
       );
-    } catch (_) {
-      _rustPushFallbackInit();
+    } catch (e) {
+      throw MobilePushApiPlanError('native failure: $e');
     }
-    if (modes != null
-        ? modes == 0
-        : authorized &&
-              (result['session_scope_modes'] is! List ||
-                  !(result['session_scope_modes'] as List).contains(
-                    'authorized',
-                  ))) {
+    if (modes != 0 && modes != 1) {
+      throw MobilePushApiPlanError('decline $modes');
+    }
+    if (modes == 0) {
       throw FormatException(strings.rel_svc_push_api_update_plugin);
     }
     return result;
@@ -216,7 +186,7 @@ class MobilePushApi {
     final authorized = state != null && sessionScope(state) == 'authorized';
     final installation = state?['installation'];
     final generation = state?['generation'];
-    int? authority;
+    int authority;
     try {
       authority = rust_push.pushEventsAuthorityCode(
         authorized: authorized,
@@ -224,15 +194,13 @@ class MobilePushApi {
         generationIsInt: generation is int,
         generation: generation is num ? generation.toDouble() : 0,
       );
-    } catch (_) {
-      _rustPushFallbackInit();
+    } catch (e) {
+      throw MobilePushApiPlanError('native failure: $e');
     }
-    if (authority != null
-        ? authority == 0
-        : authorized &&
-              (installation is! String ||
-                  generation is! int ||
-                  generation <= 0)) {
+    if (authority != 0 && authority != 1) {
+      throw MobilePushApiPlanError('decline $authority');
+    }
+    if (authority == 0) {
       throw const FormatException('Invalid push event authority.');
     }
     final response = await client.apiGet(
@@ -247,7 +215,7 @@ class MobilePushApi {
       }),
     );
     // Every page is checked before accepting its first event.
-    int? responseCode;
+    int responseCode;
     try {
       responseCode = rust_push.pushEventsResponseCode(
         authorized: authorized,
@@ -256,16 +224,13 @@ class MobilePushApi {
         generationMatches: response['generation'] == generation,
         scopeAuthorized: response['session_scope'] == 'authorized',
       );
-    } catch (_) {
-      _rustPushFallbackInit();
+    } catch (e) {
+      throw MobilePushApiPlanError('native failure: $e');
     }
-    if (responseCode != null
-        ? responseCode == 0
-        : authorized &&
-              (response['installation_id'] != installation ||
-                  response['generation'] is! int ||
-                  response['generation'] != generation ||
-                  response['session_scope'] != 'authorized')) {
+    if (responseCode != 0 && responseCode != 1) {
+      throw MobilePushApiPlanError('decline $responseCode');
+    }
+    if (responseCode == 0) {
       throw const FormatException('Push event authority mismatch.');
     }
     return response;

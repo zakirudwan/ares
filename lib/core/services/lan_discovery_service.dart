@@ -5,10 +5,10 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../../src/rust/api/lan_terminal.dart' as rust_lt;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-void _ensureRustLt() {
-  RustLib.init().catchError((Object _) {});
+/// Rust-only fail-loud: native failure/decline is a contract breach.
+class LanDiscoveryPlanError extends StateError {
+  LanDiscoveryPlanError(super.message);
 }
 
 typedef DiscoveryAddressResolver = Future<List<InternetAddress>> Function();
@@ -37,7 +37,6 @@ class LanDiscoveryService {
        _clientFactory = clientFactory ?? http.Client.new {
     bool invalid;
     try {
-      _ensureRustLt();
       invalid =
           rust_lt.lanLimitsCode(
             port: port,
@@ -49,20 +48,8 @@ class LanDiscoveryService {
             extraTargetPorts: [for (final t in extraTargets) t.port],
           ) ==
           0;
-    } catch (_) {
-      invalid =
-          port < 1 ||
-          port > 65535 ||
-          concurrency < 1 ||
-          concurrency > 64 ||
-          maxHosts < 1 ||
-          maxHosts > 1016 ||
-          probeTimeout <= Duration.zero ||
-          scanTimeout <= Duration.zero ||
-          extraPorts.length > 3 ||
-          extraPorts.any((p) => p < 1 || p > 65535) ||
-          extraTargets.length > 32 ||
-          extraTargets.any((t) => t.port < 1 || t.port > 65535);
+    } catch (e) {
+      throw LanDiscoveryPlanError('native failure: $e');
     }
     if (invalid) {
       throw ArgumentError('Invalid discovery limits');
@@ -104,7 +91,6 @@ class LanDiscoveryService {
     final hosts = candidateHosts(addresses);
     List<String>? plan;
     try {
-      _ensureRustLt();
       plan = rust_lt.lanCandidateTargets(
         extraHosts: [for (final t in extraTargets) t.host],
         extraTargetPorts: [for (final t in extraTargets) t.port],
@@ -113,17 +99,41 @@ class LanDiscoveryService {
         hosts: hosts,
       );
       if (plan.length == 1 && plan.first == '-1') plan = null;
-    } catch (_) {
-      plan = null;
+    } catch (e) {
+      throw LanDiscoveryPlanError('native failure: $e');
     }
     if (plan != null) {
-      return [
-        for (final row in plan)
-          DiscoveryTarget(
-            row.substring(0, row.lastIndexOf('|')),
-            int.parse(row.substring(row.lastIndexOf('|') + 1)),
-          ),
-      ];
+      final bound =
+          extraTargets.length + hosts.length * (1 + extraPorts.length);
+      final seen = <String>{};
+      final out = <DiscoveryTarget>[];
+      for (final row in plan) {
+        final cut = row.lastIndexOf('|');
+        final targetPort = cut > 0
+            ? int.tryParse(row.substring(cut + 1))
+            : null;
+        if (cut <= 0 ||
+            targetPort == null ||
+            targetPort < 1 ||
+            targetPort > 65535 ||
+            row.substring(cut + 1) != targetPort.toString() ||
+            !seen.add('${row.substring(0, cut).toLowerCase()}|$targetPort')) {
+          throw LanDiscoveryPlanError('malformed target plan');
+        }
+        out.add(DiscoveryTarget(row.substring(0, cut), targetPort));
+      }
+      final allowed = <String>{
+        for (final t in extraTargets) '${t.host.toLowerCase()}|${t.port}',
+        for (final p in {port, ...extraPorts})
+          for (final host in hosts) '${host.toLowerCase()}|$p',
+      };
+      if (out.length > bound ||
+          out.any(
+            (t) => !allowed.contains('${t.host.toLowerCase()}|${t.port}'),
+          )) {
+        throw LanDiscoveryPlanError('target plan not subset');
+      }
+      return out;
     }
     final seen = <String>{};
     final out = <DiscoveryTarget>[];
@@ -152,14 +162,18 @@ class LanDiscoveryService {
     List<int> ports;
     int timeoutSeconds;
     try {
-      _ensureRustLt();
       ports = rust_lt.lanDashboardPorts(port: port, extraPorts: extraPorts);
       timeoutSeconds = rust_lt.lanDashboardTimeout(
         extraEmpty: extraPorts.isEmpty,
       );
-    } catch (_) {
-      ports = extraPorts.where((p) => p != port).toSet().toList();
-      timeoutSeconds = extraPorts.isEmpty ? 30 : 50;
+      if (ports.length > extraPorts.length ||
+          ports.toSet().length != ports.length ||
+          ports.any((p) => p == port || !extraPorts.contains(p)) ||
+          (timeoutSeconds != 30 && timeoutSeconds != 50)) {
+        throw LanDiscoveryPlanError('malformed dashboard plan');
+      }
+    } catch (e) {
+      throw LanDiscoveryPlanError('native failure: $e');
     }
     return LanDiscoveryService(
       port: port,
@@ -176,18 +190,20 @@ class LanDiscoveryService {
           final data = jsonDecode(body);
           final version = data is Map ? data['version'] : null;
           try {
-            _ensureRustLt();
-            return rust_lt.lanVersionLabel(
+            final labelPlan = rust_lt.lanVersionLabel(
               parseOk: true,
               isMap: data is Map,
               versionIsString: version is String,
               version: version is String ? version : '',
               host: host,
-            )[1];
-          } catch (_) {
-            if (version is String && version.isNotEmpty) {
-              return 'Hermes $version ($host)';
+            );
+            if (labelPlan.length != 2 ||
+                (labelPlan.first != '0' && labelPlan.first != '1')) {
+              throw LanDiscoveryPlanError('malformed version label plan');
             }
+            return labelPlan[1];
+          } catch (e) {
+            throw LanDiscoveryPlanError('native failure: $e');
           }
         } on FormatException {
           // Optional label.
@@ -202,7 +218,6 @@ class LanDiscoveryService {
     try {
       final data = jsonDecode(body);
       try {
-        _ensureRustLt();
         return rust_lt.lanDashboardBodyCode(
               parseOk: true,
               isMap: data is Map<String, dynamic>,
@@ -216,11 +231,8 @@ class LanDiscoveryService {
                   data.containsKey('gateway_running'),
             ) ==
             1;
-      } catch (_) {
-        return data is Map<String, dynamic> &&
-            data['version'] is String &&
-            (data.containsKey('auth_required') ||
-                data.containsKey('gateway_running'));
+      } catch (e) {
+        throw LanDiscoveryPlanError('native failure: $e');
       }
     } on FormatException {
       return false;
@@ -258,16 +270,20 @@ class LanDiscoveryService {
       if (timedOut) throw TimeoutException('LAN discovery timed out');
       List<int>? order;
       try {
-        _ensureRustLt();
         order = rust_lt.lanSortIndices(
           hosts: [for (final s in found) s.host],
           ports: [for (final s in found) s.port],
         );
         if (order.length == 1 && order.first == -1) order = null;
-      } catch (_) {
-        order = null;
+      } catch (e) {
+        throw LanDiscoveryPlanError('native failure: $e');
       }
       if (order != null) {
+        if (order.length != found.length ||
+            order.toSet().length != order.length ||
+            order.any((i) => i < 0 || i >= found.length)) {
+          throw LanDiscoveryPlanError('malformed sort plan');
+        }
         final sorted = [for (final i in order) found[i]];
         found
           ..clear()
@@ -290,7 +306,6 @@ class LanDiscoveryService {
   List<String> candidateHosts(List<InternetAddress> addresses) {
     List<String>? plan;
     try {
-      _ensureRustLt();
       plan = rust_lt.lanCandidateHosts(
         maxHosts: maxHosts,
         rows: [
@@ -299,10 +314,37 @@ class LanDiscoveryService {
         ],
       );
       if (plan.length == 1 && plan.first == '-1') plan = null;
-    } catch (_) {
-      plan = null;
+    } catch (e) {
+      throw LanDiscoveryPlanError('native failure: $e');
     }
-    if (plan != null) return plan;
+    if (plan != null) {
+      final allowed = <String>{};
+      for (final address in addresses) {
+        if (address.isLoopback || address.isMulticast) continue;
+        final bytes = address.rawAddress;
+        if (address.type == InternetAddressType.IPv4) {
+          final private =
+              bytes[0] == 10 ||
+              (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+              (bytes[0] == 192 && bytes[1] == 168) ||
+              (bytes[0] == 169 && bytes[1] == 254);
+          if (!private) continue;
+          final prefix = bytes.take(3).join('.');
+          for (var i = 1; i < 255; i++) {
+            allowed.add('$prefix.$i');
+          }
+        } else if (address.type == InternetAddressType.IPv6 &&
+            bytes.any((b) => b != 0)) {
+          allowed.add(address.address);
+        }
+      }
+      if (plan.length > maxHosts ||
+          plan.toSet().length != plan.length ||
+          plan.any((host) => !allowed.contains(host))) {
+        throw LanDiscoveryPlanError('malformed host plan');
+      }
+      return plan;
+    }
     final hosts = <String>{};
     final prefixes = <String>{};
     for (final address in addresses) {
@@ -381,25 +423,23 @@ class LanDiscoveryService {
     final response = await client.send(request);
     bool badStatus;
     try {
-      _ensureRustLt();
       badStatus = rust_lt.lanReadStatusCode(status: response.statusCode) == 0;
-    } catch (_) {
-      badStatus = response.statusCode != 200;
+    } catch (e) {
+      throw LanDiscoveryPlanError('native failure: $e');
     }
     if (badStatus) return null;
     final bytes = <int>[];
     await for (final chunk in response.stream) {
       bool tooBig;
       try {
-        _ensureRustLt();
         tooBig =
             rust_lt.lanChunkCode(
               current: bytes.length.toDouble(),
               chunk: chunk.length.toDouble(),
             ) ==
             1;
-      } catch (_) {
-        tooBig = bytes.length + chunk.length > 16384;
+      } catch (e) {
+        throw LanDiscoveryPlanError('native failure: $e');
       }
       if (tooBig) return null;
       bytes.addAll(chunk);
@@ -414,7 +454,6 @@ class LanDiscoveryService {
       // returns {status: 'ok', platform: 'hermes-agent', version: ...}.
       // Identity + health are required; version is deliberately extensible.
       try {
-        _ensureRustLt();
         return rust_lt.lanHermesBodyCode(
               parseOk: true,
               isMap: data is Map<String, dynamic>,
@@ -424,10 +463,8 @@ class LanDiscoveryService {
                   data['platform'] == 'hermes-agent',
             ) ==
             1;
-      } catch (_) {
-        return data is Map<String, dynamic> &&
-            data['status'] == 'ok' &&
-            data['platform'] == 'hermes-agent';
+      } catch (e) {
+        throw LanDiscoveryPlanError('native failure: $e');
       }
     } on FormatException {
       return false;
@@ -440,7 +477,6 @@ class LanDiscoveryService {
       final name = data is Map<String, dynamic> ? data['name'] : null;
       List<String>? plan;
       try {
-        _ensureRustLt();
         plan = rust_lt.lanNameLabel(
           parseOk: true,
           isMap: data is Map<String, dynamic>,
@@ -449,10 +485,15 @@ class LanDiscoveryService {
           host: host,
         );
         if (plan.length == 1 && plan.first == '-1') plan = null;
-      } catch (_) {
-        plan = null;
+      } catch (e) {
+        throw LanDiscoveryPlanError('native failure: $e');
       }
-      if (plan != null) return plan[1];
+      if (plan != null) {
+        if (plan.length != 2 || (plan.first != '0' && plan.first != '1')) {
+          throw LanDiscoveryPlanError('malformed name label plan');
+        }
+        return plan[1];
+      }
       if (name is String && name.trim().isNotEmpty) return '$name ($host)';
     } on FormatException {
       // Optional label; never assume a JSON object's shape.
@@ -519,10 +560,13 @@ class DiscoveredHermesServer {
   String get connectionUrl => Uri(
     scheme: () {
       try {
-        _ensureRustLt();
-        return rust_lt.lanScheme(useHttps: useHttps);
-      } catch (_) {
-        return useHttps ? 'https' : 'http';
+        final scheme = rust_lt.lanScheme(useHttps: useHttps);
+        if (scheme != 'http' && scheme != 'https') {
+          throw LanDiscoveryPlanError('malformed scheme');
+        }
+        return scheme;
+      } catch (e) {
+        throw LanDiscoveryPlanError('native failure: $e');
       }
     }(),
     host: host,
@@ -532,10 +576,13 @@ class DiscoveredHermesServer {
   String get displayName => Uri(
     scheme: () {
       try {
-        _ensureRustLt();
-        return rust_lt.lanScheme(useHttps: useHttps);
-      } catch (_) {
-        return useHttps ? 'https' : 'http';
+        final scheme = rust_lt.lanScheme(useHttps: useHttps);
+        if (scheme != 'http' && scheme != 'https') {
+          throw LanDiscoveryPlanError('malformed scheme');
+        }
+        return scheme;
+      } catch (e) {
+        throw LanDiscoveryPlanError('native failure: $e');
       }
     }(),
     host: host,
