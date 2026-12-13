@@ -12,14 +12,18 @@ import '../utils/media_tags.dart';
 import 'connection_manager.dart' show DownloadSizeLimitException;
 import 'remote_files_client.dart';
 import '../../src/rust/api/voice_attachment.dart' as rust_va;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-T? _va<T>(T Function() f) {
+final class _VaPlanError extends StateError {
+  _VaPlanError(super.message);
+}
+
+T _va<T>(T Function() f) {
   try {
-    RustLib.init().catchError((Object _) {});
     return f();
-  } catch (_) {
-    return null;
+  } on _VaPlanError {
+    rethrow;
+  } catch (e) {
+    throw _VaPlanError('attachment_controller.dart plan failed: $e');
   }
 }
 
@@ -109,12 +113,13 @@ class AttachmentController extends ChangeNotifier {
         total: (total ?? 0).toDouble(),
       ),
     );
-    if (plan != null && plan.isNotEmpty && plan.first >= 0) {
-      return plan.first == 1 ? plan[1] : null;
+    if (plan.isEmpty ||
+        plan.first < 0 ||
+        plan.first > 1 ||
+        (plan.first == 1 && plan.length < 2)) {
+      throw _VaPlanError('progress plan invalid');
     }
-    if (_largeDownload == null || received == null) return null;
-    if (total == null || total <= 0) return null;
-    return (received / total).clamp(0.0, 1.0);
+    return plan.first == 1 ? plan[1] : null;
   }
 
   /// Bytes received so far by a large delivery, for an unknown-length label.
@@ -123,21 +128,13 @@ class AttachmentController extends ChangeNotifier {
   bool _current(int generation) => active && generation == _generation;
 
   Future<Uint8List?> ensureBytes() {
-    final code =
-        _va(
-          () => rust_va.attEnsureCode(
-            active: active,
-            hasBytes: _bytes != null,
-            hasDownload: _download != null,
-          ),
-        ) ??
-        (!active
-            ? 0
-            : _bytes != null
-            ? 1
-            : _download != null
-            ? 2
-            : 3);
+    final code = _va(
+      () => rust_va.attEnsureCode(
+        active: active,
+        hasBytes: _bytes != null,
+        hasDownload: _download != null,
+      ),
+    );
     if (code == 0) return Future.value();
     if (code == 1) {
       if (_bytes case final bytes?) return Future.value(bytes);
@@ -166,28 +163,28 @@ class AttachmentController extends ChangeNotifier {
       // The real client caps the streaming response. This second check also
       // protects previews/native rendering from custom data sources.
       if ((_va(
-                () => rust_va.attFetchResultCode(
-                  length: result.bytes.length.toDouble(),
-                  maxBytes: maxAttachmentDownloadBytes.toDouble(),
-                ),
-              ) ??
-              (result.bytes.length > maxAttachmentDownloadBytes ? 1 : 0)) ==
+            () => rust_va.attFetchResultCode(
+              length: result.bytes.length.toDouble(),
+              maxBytes: maxAttachmentDownloadBytes.toDouble(),
+            ),
+          )) ==
           1) {
         _feedback = AttachmentFeedback.downloadedTooLarge;
       } else {
         bytes = _bytes = result.bytes;
       }
+    } on _VaPlanError {
+      rethrow;
     } catch (error) {
       if (!_current(generation)) return;
       lastError = error;
       _feedback =
           AttachmentFeedback.values[_va(
-                () => rust_va.attErrorFeedbackCode(
-                  kind: 0,
-                  isSizeLimit: error is DownloadSizeLimitException,
-                ),
-              ) ??
-              (error is DownloadSizeLimitException ? 0 : 2)];
+            () => rust_va.attErrorFeedbackCode(
+              kind: 0,
+              isSizeLimit: error is DownloadSizeLimitException,
+            ),
+          )];
     } finally {
       if (client is RemoteFilesClient && identical(_activeClient, client)) {
         _activeClient = null;
@@ -204,23 +201,17 @@ class AttachmentController extends ChangeNotifier {
   /// The in-memory budget refused this delivery, but the source can stream it.
   bool _shouldStreamLarge() =>
       (_va(
-            () => rust_va.attShouldStreamCode(
-              hasBytes: _bytes != null,
-              feedbackIsTooLarge:
-                  _feedback == AttachmentFeedback.downloadedTooLarge,
-              errorIsSizeLimit: lastError is DownloadSizeLimitException,
-            ),
-          ) ??
-          ((_bytes == null &&
-                  _feedback == AttachmentFeedback.downloadedTooLarge &&
-                  lastError is DownloadSizeLimitException)
-              ? 1
-              : 0)) ==
+        () => rust_va.attShouldStreamCode(
+          hasBytes: _bytes != null,
+          feedbackIsTooLarge:
+              _feedback == AttachmentFeedback.downloadedTooLarge,
+          errorIsSizeLimit: lastError is DownloadSizeLimitException,
+        ),
+      )) ==
       1;
 
   Future<File?> _ensureLargeFile(int generation) {
-    if ((_va(() => rust_va.attEnsureLargeCode(hasFile: _largeFile != null)) ??
-            (_largeFile != null ? 1 : 0)) ==
+    if ((_va(() => rust_va.attEnsureLargeCode(hasFile: _largeFile != null))) ==
         1) {
       if (_largeFile case final file?) return Future.value(file);
     }
@@ -253,14 +244,13 @@ class AttachmentController extends ChangeNotifier {
           _largeTotal = total;
           final now = DateTime.now();
           if ((_va(
-                    () => rust_va.attProgressNotifyCode(
-                      elapsedMs: now
-                          .difference(lastNotify)
-                          .inMilliseconds
-                          .toDouble(),
-                    ),
-                  ) ??
-                  (now.difference(lastNotify).inMilliseconds >= 200 ? 1 : 0)) ==
+                () => rust_va.attProgressNotifyCode(
+                  elapsedMs: now
+                      .difference(lastNotify)
+                      .inMilliseconds
+                      .toDouble(),
+                ),
+              )) ==
               1) {
             lastNotify = now;
             notifyListeners();
@@ -268,30 +258,31 @@ class AttachmentController extends ChangeNotifier {
         },
       );
       if ((_va(
-                () => rust_va.attStreamFinishCode(
-                  current: _current(generation),
-                  hasName: name != null,
-                ),
-              ) ??
-              ((!_current(generation) || name == null) ? 1 : 0)) ==
+            () => rust_va.attStreamFinishCode(
+              current: _current(generation),
+              hasName: name != null,
+            ),
+          )) ==
           1) {
         await _deleteDirectory(directory);
         return null;
       }
       _largeDirectory = directory;
       return _largeFile = file;
+    } on _VaPlanError {
+      if (directory != null) await _deleteDirectory(directory);
+      rethrow;
     } catch (error) {
       if (directory != null) await _deleteDirectory(directory);
       if (!_current(generation)) return null;
       lastError = error;
       _feedback =
           AttachmentFeedback.values[_va(
-                () => rust_va.attErrorFeedbackCode(
-                  kind: 1,
-                  isSizeLimit: error is DownloadSizeLimitException,
-                ),
-              ) ??
-              (error is DownloadSizeLimitException ? 1 : 2)];
+            () => rust_va.attErrorFeedbackCode(
+              kind: 1,
+              isSizeLimit: error is DownloadSizeLimitException,
+            ),
+          )];
       return null;
     } finally {
       if (client is RemoteFilesClient) client.close();
@@ -309,12 +300,8 @@ class AttachmentController extends ChangeNotifier {
     bool Function()? isOwnerCurrent,
   }) async {
     if ((_va(
-              () => rust_va.attActionGateCode(
-                activeFlag: _active,
-                acting: _acting,
-              ),
-            ) ??
-            ((!_active || _acting) ? 0 : 1)) ==
+          () => rust_va.attActionGateCode(activeFlag: _active, acting: _acting),
+        )) ==
         0) {
       return;
     }
@@ -335,12 +322,11 @@ class AttachmentController extends ChangeNotifier {
         if (!current()) return;
         _feedback =
             AttachmentFeedback.values[_va(
-                  () => rust_va.attSaveFeedbackCode(
-                    hasDestination: destination != null,
-                    destinationEmpty: destination?.isEmpty ?? false,
-                  ),
-                ) ??
-                (destination == null || destination.isEmpty ? 4 : 3)];
+              () => rust_va.attSaveFeedbackCode(
+                hasDestination: destination != null,
+                destinationEmpty: destination?.isEmpty ?? false,
+              ),
+            )];
         return;
       }
       // file_picker 10.3.3 writes these bytes (including on mobile). It is NOT
@@ -354,12 +340,13 @@ class AttachmentController extends ChangeNotifier {
       if (!current()) return;
       _feedback =
           AttachmentFeedback.values[_va(
-                () => rust_va.attSaveFeedbackCode(
-                  hasDestination: destination != null,
-                  destinationEmpty: destination?.isEmpty ?? false,
-                ),
-              ) ??
-              (destination == null || destination.isEmpty ? 4 : 3)];
+            () => rust_va.attSaveFeedbackCode(
+              hasDestination: destination != null,
+              destinationEmpty: destination?.isEmpty ?? false,
+            ),
+          )];
+    } on _VaPlanError {
+      rethrow;
     } catch (error) {
       if (!current()) return;
       lastError = error;
@@ -374,12 +361,8 @@ class AttachmentController extends ChangeNotifier {
 
   Future<void> share({bool Function()? isOwnerCurrent}) async {
     if ((_va(
-              () => rust_va.attActionGateCode(
-                activeFlag: _active,
-                acting: _acting,
-              ),
-            ) ??
-            ((!_active || _acting) ? 0 : 1)) ==
+          () => rust_va.attActionGateCode(activeFlag: _active, acting: _acting),
+        )) ==
         0) {
       return;
     }
@@ -401,6 +384,8 @@ class AttachmentController extends ChangeNotifier {
       }
       await _shareHandler(bytes: bytes, ref: ref, isCurrent: current);
       if (!current()) return;
+    } on _VaPlanError {
+      rethrow;
     } catch (error) {
       if (!current()) return;
       lastError = error;
@@ -415,16 +400,17 @@ class AttachmentController extends ChangeNotifier {
 
   @override
   void dispose() {
-    if ((_va(() => rust_va.attDisposeCode(activeFlag: _active)) ??
-            (_active ? 1 : 0)) ==
-        0) {
+    if (!_active) {
+      super.dispose();
       return;
     }
     _active = false;
     _generation++;
     final client = _activeClient;
     _activeClient = null;
-    client?.close();
+    try {
+      client?.close();
+    } catch (_) {}
     final download = _download;
     _download = null;
     if (download != null && !download.isCompleted) download.complete(null);
@@ -472,14 +458,8 @@ Future<void> shareAttachmentBytes({
   }
 }
 
-String _safeFilename(String name) {
-  final rust = _va(() => rust_va.attSafeFilename(name: name));
-  if (rust != null) return rust;
-  final safeName = name.replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_');
-  return safeName.isEmpty || safeName == '.' || safeName == '..'
-      ? 'attachment'
-      : safeName;
-}
+String _safeFilename(String name) =>
+    _va(() => rust_va.attSafeFilename(name: name));
 
 Future<void> _deleteDirectory(Directory directory) async {
   try {
@@ -523,42 +503,8 @@ Future<String?> saveAttachmentFile({
 // generic binary here would hide compatible image/audio share recipients.
 String? attachmentMimeType(String extension) {
   final plan = _va(() => rust_va.attMimePlan(extension_: extension));
-  if (plan != null && plan.isNotEmpty) {
-    return plan.first == '1' ? plan[1] : null;
+  if (plan.isEmpty || (plan.first == '1' && plan.length < 2)) {
+    throw _VaPlanError('mime plan invalid');
   }
-  return _attachmentMimeTypeDart(extension);
+  return plan.first == '1' ? plan[1] : null;
 }
-
-String? _attachmentMimeTypeDart(String extension) => switch (extension) {
-  'png' => 'image/png',
-  'jpg' || 'jpeg' => 'image/jpeg',
-  'gif' => 'image/gif',
-  'webp' => 'image/webp',
-  'bmp' => 'image/bmp',
-  'tif' || 'tiff' => 'image/tiff',
-  'svg' => 'image/svg+xml',
-  'pdf' => 'application/pdf',
-  'json' => 'application/json',
-  'csv' => 'text/csv',
-  'md' || 'markdown' => 'text/markdown',
-  'txt' || 'log' => 'text/plain',
-  'html' || 'htm' => 'text/html',
-  'xml' => 'application/xml',
-  'mp4' || 'm4v' => 'video/mp4',
-  'mov' => 'video/quicktime',
-  'webm' => 'video/webm',
-  'mkv' => 'video/x-matroska',
-  'avi' => 'video/x-msvideo',
-  '3gp' => 'video/3gpp',
-  'mp3' => 'audio/mpeg',
-  'wav' => 'audio/wav',
-  'ogg' => 'audio/ogg',
-  'm4a' => 'audio/mp4',
-  'zip' => 'application/zip',
-  'docx' =>
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'pptx' =>
-    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  _ => null,
-};

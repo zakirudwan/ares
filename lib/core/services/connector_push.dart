@@ -9,14 +9,18 @@ import 'connection_manager.dart';
 import 'turn_notification_service.dart';
 
 import '../../src/rust/api/speaker_connector.dart' as rust_sc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int? _sc(int Function() f) {
+final class _ScPlanError extends StateError {
+  _ScPlanError(super.message);
+}
+
+int _sc(int Function() f) {
   try {
-    RustLib.init().catchError((Object _) {});
     return f();
-  } catch (_) {
-    return null;
+  } on _ScPlanError {
+    rethrow;
+  } catch (e) {
+    throw _ScPlanError('connector_push.dart plan failed: $e');
   }
 }
 
@@ -66,13 +70,12 @@ class ConnectorPushState {
 
   bool get hasEndpoint =>
       (_sc(
-            () => rust_sc.pushHasEndpointCode(
-              endpoint: endpoint != null,
-              p256Dh: p256dh != null,
-              auth: auth != null,
-            ),
-          ) ??
-          ((endpoint != null && p256dh != null && auth != null) ? 1 : 0)) ==
+        () => rust_sc.pushHasEndpointCode(
+          endpoint: endpoint != null,
+          p256Dh: p256dh != null,
+          auth: auth != null,
+        ),
+      )) ==
       1;
 
   // Value equality: refresh() re-reads native status constantly; an unchanged
@@ -95,7 +98,10 @@ class ConnectorPushState {
       other.shown == shown,
     ];
     final code = _sc(() => rust_sc.pushStateEqualCode(fieldEq: fields));
-    return code != null && code >= 0 ? code == 1 : fields.every((eq) => eq);
+    if (code < 0 || code > 1) {
+      throw _ScPlanError('pushStateEqualCode decline: $code');
+    }
+    return code == 1;
   }
 
   @override
@@ -117,12 +123,11 @@ class ConnectorPushState {
   /// notifications stand down so the user does not get two.
   bool deliversRepliesFor(String connectionId) =>
       (_sc(
-            () => rust_sc.pushDeliversCode(
-              paired: paired,
-              sameConnection: this.connectionId == connectionId,
-            ),
-          ) ??
-          ((paired && this.connectionId == connectionId) ? 1 : 0)) ==
+        () => rust_sc.pushDeliversCode(
+          paired: paired,
+          sameConnection: this.connectionId == connectionId,
+        ),
+      )) ==
       1;
 }
 
@@ -161,26 +166,20 @@ class ConnectorPush {
   /// Registers the native change listener and drains a connector tap that
   /// launched or resumed the app. Safe to call repeatedly.
   Future<void> initialize() async {
-    final initCode =
-        _sc(
-          () => rust_sc.pushInitCode(
-            platform: defaultTargetPlatform.index,
-            initialized: _initialized,
-          ),
-        ) ??
-        (defaultTargetPlatform != TargetPlatform.android
-            ? 0
-            : (_initialized ? 2 : 1));
+    final initCode = _sc(
+      () => rust_sc.pushInitCode(
+        platform: defaultTargetPlatform.index,
+        initialized: _initialized,
+      ),
+    );
     if (initCode == 0) return;
     if (initCode == 1) {
       _initialized = true;
       _channel.setMethodCallHandler((call) async {
         if ((_sc(
-                  () => rust_sc.pushChangedCode(
-                    isChanged: call.method == 'changed',
-                  ),
-                ) ??
-                (call.method == 'changed' ? 1 : 0)) ==
+              () =>
+                  rust_sc.pushChangedCode(isChanged: call.method == 'changed'),
+            )) ==
             1) {
           await refresh();
           await _drainTap();
@@ -206,14 +205,12 @@ class ConnectorPush {
   Future<void> _drainTap() async {
     try {
       final tap = await _channel.invokeMethod<String>('takeTap');
-      final tapCode =
-          _sc(
-            () => rust_sc.pushTapCode(
-              hasTap: tap != null,
-              tapEmpty: tap?.isEmpty ?? false,
-            ),
-          ) ??
-          ((tap != null && tap.isNotEmpty) ? 1 : 0);
+      final tapCode = _sc(
+        () => rust_sc.pushTapCode(
+          hasTap: tap != null,
+          tapEmpty: tap?.isEmpty ?? false,
+        ),
+      );
       if (tapCode == 0) return;
       notificationResponseHandler?.call(
         NotificationResponse(
@@ -243,16 +240,12 @@ class ConnectorPush {
       queryParameters: query,
       timeout: const Duration(seconds: 15),
     );
-    final httpCode =
-        _sc(
-          () => rust_sc.pushHttpCode(
-            status: res.statusCode,
-            isRelay: endpoint.startsWith('plugins/$relayPlugin'),
-          ),
-        ) ??
-        (res.statusCode == 404
-            ? (endpoint.startsWith('plugins/$relayPlugin') ? 1 : 2)
-            : (res.statusCode < 200 || res.statusCode >= 300 ? 3 : 0));
+    final httpCode = _sc(
+      () => rust_sc.pushHttpCode(
+        status: res.statusCode,
+        isRelay: endpoint.startsWith('plugins/$relayPlugin'),
+      ),
+    );
     if (httpCode == 1 || httpCode == 2) {
       throw ConnectorPairingException(
         httpCode == 1
@@ -298,17 +291,13 @@ class ConnectorPush {
     final relay = await _json(dashboard, 'GET', 'plugins/$relayPlugin/status');
     final vapid = relay['vapid_public_key'] as String?;
     final relayUrl = relay['relay_url'] as String?;
-    final relayCode =
-        _sc(
-          () => rust_sc.pushRelayCode(
-            running: relay['relay_running'] == true,
-            hasVapid: vapid != null,
-            hasRelayUrl: relayUrl != null,
-          ),
-        ) ??
-        (relay['relay_running'] != true
-            ? 1
-            : (vapid == null || relayUrl == null ? 2 : 0));
+    final relayCode = _sc(
+      () => rust_sc.pushRelayCode(
+        running: relay['relay_running'] == true,
+        hasVapid: vapid != null,
+        hasRelayUrl: relayUrl != null,
+      ),
+    );
     if (relayCode == 1) {
       throw ConnectorPairingException(
         'The Ares push relay service is not running on the server.',
@@ -322,13 +311,9 @@ class ConnectorPush {
     try {
       await _channel.invokeMethod('register', {'vapid': vapid});
     } on PlatformException catch (e) {
-      final registerCode =
-          _sc(() => rust_sc.pushRegisterErrorCode(code: e.code)) ??
-          switch (e.code) {
-            'push_transport_unavailable' => 0,
-            'push_transport_choice' => 1,
-            _ => 2,
-          };
+      final registerCode = _sc(
+        () => rust_sc.pushRegisterErrorCode(code: e.code),
+      );
       throw ConnectorPairingException(switch (registerCode) {
         0 => 'No push distributor is available on this phone.',
         1 =>
@@ -340,22 +325,14 @@ class ConnectorPush {
     final deadline = DateTime.now().add(endpointTimeout);
     var current = await refresh();
     while (true) {
-      final pollCode =
-          _sc(
-            () => rust_sc.pushPollCode(
-              hasEndpoint: current.hasEndpoint,
-              hasError: current.lastError != null,
-              registering: current.registering,
-              pastDeadline: DateTime.now().isAfter(deadline),
-            ),
-          ) ??
-          (current.hasEndpoint
-              ? 0
-              : (current.lastError != null && !current.registering)
-              ? 1
-              : DateTime.now().isAfter(deadline)
-              ? 2
-              : 3);
+      final pollCode = _sc(
+        () => rust_sc.pushPollCode(
+          hasEndpoint: current.hasEndpoint,
+          hasError: current.lastError != null,
+          registering: current.registering,
+          pastDeadline: DateTime.now().isAfter(deadline),
+        ),
+      );
       if (pollCode == 0) break;
       if (pollCode == 1) {
         throw ConnectorPairingException(current.lastError!);
@@ -379,14 +356,12 @@ class ConnectorPush {
     );
     final installId = pairing['install_id'] as String?;
     final previewKey = pairing['preview_key'] as String?;
-    final pairingCode =
-        _sc(
-          () => rust_sc.pushPairingCode(
-            hasInstall: installId != null,
-            hasPreview: previewKey != null,
-          ),
-        ) ??
-        ((installId != null && previewKey != null) ? 1 : 0);
+    final pairingCode = _sc(
+      () => rust_sc.pushPairingCode(
+        hasInstall: installId != null,
+        hasPreview: previewKey != null,
+      ),
+    );
     if (pairingCode == 0) {
       throw ConnectorPairingException(
         'The connector did not return an install id and preview key.',
@@ -421,14 +396,12 @@ class ConnectorPush {
   /// place: another phone may share the same install key.
   Future<ConnectorPushState> unpair({DashboardClient? dashboard}) async {
     final deviceId = state.value.deviceId;
-    final unpairCode =
-        _sc(
-          () => rust_sc.pushUnpairCode(
-            hasDashboard: dashboard != null,
-            hasDevice: deviceId != null,
-          ),
-        ) ??
-        ((dashboard != null && deviceId != null) ? 1 : 0);
+    final unpairCode = _sc(
+      () => rust_sc.pushUnpairCode(
+        hasDashboard: dashboard != null,
+        hasDevice: deviceId != null,
+      ),
+    );
     if (unpairCode == 1) {
       try {
         await _json(
@@ -436,6 +409,8 @@ class ConnectorPush {
           'DELETE',
           'plugins/$relayPlugin/devices/$deviceId',
         );
+      } on _ScPlanError {
+        rethrow;
       } catch (_) {
         // The relay also prunes an endpoint the distributor reports gone.
       }

@@ -1,15 +1,9 @@
 import 'dart:io';
 
 import '../../src/rust/api/cert_terminal.dart' as rust_cert;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustCertInitStarted = false;
-
-void _noteRustCertFailure() {
-  if (!_rustCertInitStarted) {
-    _rustCertInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+final class CcPlanError extends StateError {
+  CcPlanError(super.message);
 }
 
 /// A client certificate/key pair used for HTTP mutual TLS.
@@ -48,13 +42,14 @@ class ClientCertificateConfig {
 
   /// Directory holding this identity's PEM files.
   String get directoryPath {
+    final String? plan;
     try {
-      return rust_cert.certParentPathPlan(path: certificatePemPath) ??
-          File(certificatePemPath).parent.path;
-    } catch (_) {
-      _noteRustCertFailure();
-      return File(certificatePemPath).parent.path;
+      plan = rust_cert.certParentPathPlan(path: certificatePemPath);
+    } catch (e) {
+      throw CcPlanError('client_certificate.dart plan failed: $e');
     }
+    // Decline sah path backslash/non-ASCII: plain Dart.
+    return plan ?? File(certificatePemPath).parent.path;
   }
 
   ClientCertificateConfig copyWith({

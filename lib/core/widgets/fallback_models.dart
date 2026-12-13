@@ -5,21 +5,18 @@ import '../services/connection_manager.dart';
 
 import '../../src/rust/api/fallback_models.dart' as rust_fbm;
 import '../../src/rust/api/fallback_speed.dart' as rust_fs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustFsInitStarted = false;
-void _rustFsFallbackInit() {
-  if (_rustFsInitStarted) return;
-  _rustFsInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+final class _FsPlanError extends StateError {
+  _FsPlanError(super.message);
 }
 
-T? _rustFs<T>(T Function() call) {
+T _rustFs<T>(T Function() f) {
   try {
-    return call();
-  } catch (_) {
-    _rustFsFallbackInit();
-    return null;
+    return f();
+  } on _FsPlanError {
+    rethrow;
+  } catch (e) {
+    throw _FsPlanError('fallback_models.dart plan failed: $e');
   }
 }
 
@@ -67,21 +64,14 @@ class _FallbackModelsState extends State<FallbackModels> {
   @override
   void didUpdateWidget(covariant FallbackModels oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final update =
-        _rustFs(
-          () => rust_fs.fallbackUpdateCode(
-            clientSame: identical(oldWidget.client, widget.client),
-            authoritySame: oldWidget.authorityToken == widget.authorityToken,
-            refreshSame: oldWidget.refreshToken == widget.refreshToken,
-            saving: _saving,
-          ),
-        ) ??
-        (!identical(oldWidget.client, widget.client) ||
-                oldWidget.authorityToken != widget.authorityToken
-            ? 1
-            : oldWidget.refreshToken != widget.refreshToken && !_saving
-            ? 2
-            : 0);
+    final update = _rustFs(
+      () => rust_fs.fallbackUpdateCode(
+        clientSame: identical(oldWidget.client, widget.client),
+        authoritySame: oldWidget.authorityToken == widget.authorityToken,
+        refreshSame: oldWidget.refreshToken == widget.refreshToken,
+        saving: _saving,
+      ),
+    );
     if (update == 1) {
       _generation++;
       _config = null;
@@ -109,8 +99,8 @@ class _FallbackModelsState extends State<FallbackModels> {
         hasConfig: _config != null,
       ),
     );
-    if (code != null) return code == 1;
-    return widget.enabled && !_loading && !_saving && _config != null;
+    if (code < 0 || code > 1) throw _FsPlanError('editable decline: $code');
+    return code == 1;
   }
 
   bool _current(int generation) {
@@ -121,8 +111,8 @@ class _FallbackModelsState extends State<FallbackModels> {
         current: _generation,
       ),
     );
-    if (code != null) return code == 1;
-    return mounted && generation == _generation;
+    if (code < 0 || code > 1) throw _FsPlanError('current decline: $code');
+    return code == 1;
   }
 
   bool _requestCurrent(int generation, int request, int currentRequest) {
@@ -137,8 +127,8 @@ class _FallbackModelsState extends State<FallbackModels> {
           )
           .toInt(),
     );
-    if (code == 0 || code == 1) return code == 1;
-    return mounted && generation == _generation && request == currentRequest;
+    if (code < 0 || code > 1) throw _FsPlanError('request decline: $code');
+    return code == 1;
   }
 
   int _saveStep(
@@ -158,23 +148,8 @@ class _FallbackModelsState extends State<FallbackModels> {
           )
           .toInt(),
     );
-    if (code != null && code >= 0 && code <= 6) return code;
-    return switch (phase) {
-      1 =>
-        !current
-            ? 0
-            : !accepted
-            ? 2
-            : 1,
-      2 =>
-        !current
-            ? 0
-            : !confirms
-            ? 3
-            : 4,
-      3 => current ? 5 : 0,
-      _ => current ? 6 : 0,
-    };
+    if (code < 0 || code > 6) throw _FsPlanError('saveStep decline: $code');
+    return code;
   }
 
   void _reload() {
@@ -201,8 +176,20 @@ class _FallbackModelsState extends State<FallbackModels> {
         _rows = config.entries.toList();
         _loading = false;
       });
+    } on _FsPlanError {
+      if (mounted && generation == _generation && request == _configRequest) {
+        setState(() {
+          _config = null;
+          _rows = [];
+          _loading = false;
+          _loadFailed = true;
+        });
+      }
+      rethrow;
     } catch (_) {
-      if (!_requestCurrent(generation, request, _configRequest)) return;
+      if (!mounted || generation != _generation || request != _configRequest) {
+        return;
+      }
       setState(() {
         // Malformed persisted input must not leave a partially writable chain.
         _config = null;
@@ -231,42 +218,25 @@ class _FallbackModelsState extends State<FallbackModels> {
       for (final provider in providers.whereType<Map>()) {
         final slug = provider['slug'] ?? provider['id'];
         final raw = provider['models'];
-        final keep =
-            _rustFs(
-              () => rust_fbm
-                  .fbmProviderKeepCode(
-                    slugIsString: slug is String,
-                    slugNonempty: slug is String && slug.isNotEmpty,
-                    slugExcluded:
-                        slug is String &&
-                        {'auto', 'custom', 'local'}.contains(slug),
-                    rawIsList: raw is List,
-                    userDefined: provider['is_user_defined'] == true,
-                    apiUrlBlocks: (provider['api_url'] ?? '') != '',
-                    baseUrlBlocks: (provider['base_url'] ?? '') != '',
-                  )
-                  .toInt(),
-            ) ??
-            (slug is String &&
-                    slug.isNotEmpty &&
-                    raw is List &&
-                    !{'auto', 'custom', 'local'}.contains(slug) &&
-                    provider['is_user_defined'] != true &&
-                    (provider['api_url'] ?? '') == '' &&
-                    (provider['base_url'] ?? '') == ''
-                ? 1
-                : 0);
-        final keepCode = keep == 0 || keep == 1
-            ? keep
-            : (slug is String &&
-                      slug.isNotEmpty &&
-                      raw is List &&
-                      !{'auto', 'custom', 'local'}.contains(slug) &&
-                      provider['is_user_defined'] != true &&
-                      (provider['api_url'] ?? '') == '' &&
-                      (provider['base_url'] ?? '') == ''
-                  ? 1
-                  : 0);
+        final keep = _rustFs(
+          () => rust_fbm
+              .fbmProviderKeepCode(
+                slugIsString: slug is String,
+                slugNonempty: slug is String && slug.isNotEmpty,
+                slugExcluded:
+                    slug is String &&
+                    {'auto', 'custom', 'local'}.contains(slug),
+                rawIsList: raw is List,
+                userDefined: provider['is_user_defined'] == true,
+                apiUrlBlocks: (provider['api_url'] ?? '') != '',
+                baseUrlBlocks: (provider['base_url'] ?? '') != '',
+              )
+              .toInt(),
+        );
+        if (keep < 0 || keep > 1) {
+          throw _FsPlanError('providerKeep decline: $keep');
+        }
+        final keepCode = keep;
         if (keepCode != 1) {
           continue;
         }
@@ -297,7 +267,7 @@ class _FallbackModelsState extends State<FallbackModels> {
               .map((index) => index.toInt())
               .toList(),
         );
-        var planValid = idsPlan != null && idsPlan.length <= extracted.length;
+        var planValid = idsPlan.length <= extracted.length;
         if (planValid) {
           var previous = -1;
           for (final index in idsPlan) {
@@ -308,13 +278,8 @@ class _FallbackModelsState extends State<FallbackModels> {
             previous = index;
           }
         }
-        final ids = planValid
-            ? [for (final index in idsPlan!) extracted[index] as String]
-            : extracted
-                  .whereType<String>()
-                  .where((m) => m.trim().isNotEmpty)
-                  .toSet()
-                  .toList();
+        if (!planValid) throw _FsPlanError('model ids plan invalid');
+        final ids = [for (final index in idsPlan) extracted[index] as String];
         if (ids.isNotEmpty) models[slug] = ids;
       }
       if (models.isEmpty) {
@@ -324,8 +289,19 @@ class _FallbackModelsState extends State<FallbackModels> {
         _models = models;
         _optionsLoading = false;
       });
+    } on _FsPlanError {
+      if (mounted && generation == _generation && request == _optionsRequest) {
+        setState(() {
+          _models = {};
+          _optionsLoading = false;
+          _optionsFailed = true;
+        });
+      }
+      rethrow;
     } catch (_) {
-      if (!_requestCurrent(generation, request, _optionsRequest)) return;
+      if (!mounted || generation != _generation || request != _optionsRequest) {
+        return;
+      }
       setState(() {
         _models = {};
         _optionsLoading = false;
@@ -344,17 +320,13 @@ class _FallbackModelsState extends State<FallbackModels> {
   }
 
   Future<void> _save() async {
-    final saveGate =
-        _rustFs(
-          () => rust_fs.fallbackSaveCode(
-            editable: _editable,
-            optionsLoading: _optionsLoading,
-            anyIncomplete: _rows.any((e) => !e.complete),
-          ),
-        ) ??
-        (!_editable || _optionsLoading || _rows.any((e) => !e.complete)
-            ? 0
-            : 1);
+    final saveGate = _rustFs(
+      () => rust_fs.fallbackSaveCode(
+        editable: _editable,
+        optionsLoading: _optionsLoading,
+        anyIncomplete: _rows.any((e) => !e.complete),
+      ),
+    );
     if (saveGate != 1) return;
     final generation = _generation;
     final client = widget.client;
@@ -369,7 +341,10 @@ class _FallbackModelsState extends State<FallbackModels> {
     try {
       final accepted = await client.setFallbackProviders(expected);
       final afterSet = _saveStep(1, generation, accepted: accepted);
-      if (afterSet == 0) return;
+      if (afterSet == 0) {
+        widget.onSavingChanged?.call(false);
+        return;
+      }
       if (afterSet == 2) {
         throw const FormatException('Fallback save rejected');
       }
@@ -381,7 +356,10 @@ class _FallbackModelsState extends State<FallbackModels> {
           ? actual.confirms(expected, before)
           : false;
       final afterReadback = _saveStep(2, generation, confirms: confirms);
-      if (afterReadback == 0) return;
+      if (afterReadback == 0) {
+        widget.onSavingChanged?.call(false);
+        return;
+      }
       if (afterReadback == 3) {
         throw const FormatException('Fallback readback mismatch');
       }
@@ -391,14 +369,26 @@ class _FallbackModelsState extends State<FallbackModels> {
         _saving = false;
         _saved = true;
       });
+    } on _FsPlanError {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _saving = false;
+          _saveFailed = true;
+        });
+      }
+      widget.onSavingChanged?.call(false);
+      rethrow;
     } catch (_) {
-      if (_saveStep(3, generation) == 0) return;
+      if (!mounted || generation != _generation) {
+        widget.onSavingChanged?.call(false);
+        return;
+      }
       setState(() {
         _saving = false;
         _saveFailed = true;
       });
     }
-    if (_saveStep(4, generation) == 6) widget.onSavingChanged?.call(false);
+    widget.onSavingChanged?.call(false);
   }
 
   @override
@@ -423,23 +413,11 @@ class _FallbackModelsState extends State<FallbackModels> {
           .map((slot) => slot.toInt())
           .toList(),
     );
-    final plan =
-        buildPlan != null &&
-            buildPlan.length == 10 &&
-            buildPlan.every((slot) => slot == 0 || slot == 1)
-        ? buildPlan
-        : [
-            _loading || _saving ? 1 : 0,
-            _loadFailed ? 1 : 0,
-            editor ? 1 : 0,
-            editor && _optionsLoading ? 1 : 0,
-            editor && _optionsFailed ? 1 : 0,
-            editor && _rows.isEmpty ? 1 : 0,
-            editor && _rows.any((e) => !e.complete) ? 1 : 0,
-            editor && _saveFailed ? 1 : 0,
-            editor && _saved ? 1 : 0,
-            editor && _config!.legacyEntries.isNotEmpty ? 1 : 0,
-          ];
+    if (buildPlan.length != 10 ||
+        !buildPlan.every((slot) => slot == 0 || slot == 1)) {
+      throw _FsPlanError('build plan invalid');
+    }
+    final plan = buildPlan;
     return Column(
       key: const ValueKey('fallback-editor'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -456,12 +434,11 @@ class _FallbackModelsState extends State<FallbackModels> {
             key: const ValueKey('fallback-retry'),
             onPressed:
                 (_rustFs(
-                          () => rust_fs.fallbackRetryCode(
-                            enabled: widget.enabled,
-                            saving: _saving,
-                          ),
-                        ) ??
-                        (widget.enabled && !_saving ? 1 : 0)) ==
+                      () => rust_fs.fallbackRetryCode(
+                        enabled: widget.enabled,
+                        saving: _saving,
+                      ),
+                    )) ==
                     1
                 ? _loadConfig
                 : null,
@@ -493,17 +470,12 @@ class _FallbackModelsState extends State<FallbackModels> {
             key: const ValueKey('fallback-save'),
             onPressed:
                 (_rustFs(
-                          () => rust_fs.fallbackSaveButtonCode(
-                            editable: _editable,
-                            optionsLoading: _optionsLoading,
-                            allComplete: _rows.every((e) => e.complete),
-                          ),
-                        ) ??
-                        (_editable &&
-                                !_optionsLoading &&
-                                _rows.every((e) => e.complete)
-                            ? 1
-                            : 0)) ==
+                      () => rust_fs.fallbackSaveButtonCode(
+                        editable: _editable,
+                        optionsLoading: _optionsLoading,
+                        allComplete: _rows.every((e) => e.complete),
+                      ),
+                    )) ==
                     1
                 ? _save
                 : null,
@@ -540,14 +512,9 @@ class _FallbackModelsState extends State<FallbackModels> {
         optionsFailed: _optionsFailed,
       ),
     );
-    final readOnly = rowPlan != null
-        ? rowPlan[0] == 1
-        : entry.hasMetadata ||
-              (entry.provider.isNotEmpty &&
-                  !_models.containsKey(entry.provider));
-    final pick = rowPlan != null
-        ? rowPlan[1] == 1
-        : _editable && !_optionsLoading && !_optionsFailed && !readOnly;
+    if (rowPlan.length < 2) throw _FsPlanError('row plan invalid');
+    final readOnly = rowPlan[0] == 1;
+    final pick = rowPlan[1] == 1;
     final providers = <String>{
       ..._models.keys,
       if (entry.provider.isNotEmpty) entry.provider,
@@ -563,11 +530,10 @@ class _FallbackModelsState extends State<FallbackModels> {
         length: _rows.length,
       ),
     );
-    final canUp = movePlan != null ? movePlan[0] == 1 : _editable && index > 0;
-    final canDown = movePlan != null
-        ? movePlan[1] == 1
-        : _editable && index < _rows.length - 1;
-    final canDelete = movePlan != null ? movePlan[2] == 1 : _editable;
+    if (movePlan.length < 3) throw _FsPlanError('move plan invalid');
+    final canUp = movePlan[0] == 1;
+    final canDown = movePlan[1] == 1;
+    final canDelete = movePlan[2] == 1;
     return Card(
       key: ValueKey('fallback-row-$index'),
       child: Padding(

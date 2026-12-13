@@ -23,21 +23,18 @@ import '../../core/services/barge_in_preference.dart';
 import '../../core/services/client_direct_voice_speaker.dart';
 import '../../core/services/hands_free_speech.dart';
 import '../../src/rust/api/projects_readaloud.dart' as rust_pr;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPrInitStarted = false;
-void _rustPrFallbackInit() {
-  if (_rustPrInitStarted) return;
-  _rustPrInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+final class _RaPlanError extends StateError {
+  _RaPlanError(super.message);
 }
 
-T? _rustPr<T>(T Function() call) {
+T _rustPr<T>(T Function() f) {
   try {
-    return call();
-  } catch (_) {
-    _rustPrFallbackInit();
-    return null;
+    return f();
+  } on _RaPlanError {
+    rethrow;
+  } catch (e) {
+    throw _RaPlanError('read_aloud.dart plan failed: $e');
   }
 }
 
@@ -75,29 +72,17 @@ class NgReadAloud extends ChangeNotifier {
         android: _android,
       ),
     );
-    if (speakerPlan != null && speakerPlan.length == 3) {
-      if (speakerPlan[1] == 1) {
-        _ownedDirect = direct as ClientDirectVoiceReplySpeaker;
-      }
-      _speaker = switch (speakerPlan[0]) {
-        1 => speaker,
-        2 => direct,
-        3 => relaySpeaker,
-        _ => null,
-      };
-    } else {
-      if (direct is ClientDirectVoiceReplySpeaker) _ownedDirect = direct;
-      _speaker =
-          speaker ??
-          (directSpeakerFactory != null
-              ? direct
-              : _android
-              ? relaySpeaker
-              : null);
+    if (speakerPlan.length != 3) throw _RaPlanError('speaker plan invalid');
+    if (speakerPlan[1] == 1) {
+      _ownedDirect = direct as ClientDirectVoiceReplySpeaker;
     }
-    if ((speakerPlan != null && speakerPlan.length == 3
-        ? speakerPlan[2] == 1
-        : _speaker == null || identical(_speaker, relaySpeaker))) {
+    _speaker = switch (speakerPlan[0]) {
+      1 => speaker,
+      2 => direct,
+      3 => relaySpeaker,
+      _ => null,
+    };
+    if (speakerPlan[2] == 1) {
       _tts.setCompletionHandler(
         () => _terminal(HandsFreeSpeechOutcome.completed),
       );
@@ -157,12 +142,16 @@ class NgReadAloud extends ChangeNotifier {
       ),
     );
     final String spoken;
-    if (startPlan != null && startPlan.isNotEmpty && startPlan.first != '-1') {
-      if (startPlan.first != '1') return;
-      spoken = startPlan[1];
-    } else {
+    if (startPlan.isNotEmpty && startPlan.first == '-1') {
+      // Decline sah teks edge non-ASCII: plain Dart.
       spoken = text.trim();
       if (isParkedAutomotive || spoken.isEmpty || _disposed) return;
+    } else if (startPlan.isEmpty) {
+      throw _RaPlanError('start plan decline');
+    } else {
+      if (startPlan.first != '1') return;
+      if (startPlan.length < 2) throw _RaPlanError('start plan invalid');
+      spoken = startPlan[1];
     }
     final intent = await _claim(key);
     if (intent == null || _disposed) return;
@@ -185,32 +174,38 @@ class NgReadAloud extends ChangeNotifier {
                 echoText: spoken,
                 isCurrent: () => !_disposed && intent == _generation,
               )
-              .then((opened) {
-                // The mic is live only once the monitor really opened it,
-                // and only while this read is still the one playing.
-                if ((_rustPr(
-                          () => rust_pr.readAloudMonitorLiveCode(
-                            opened: opened,
-                            ended: ended,
-                            interrupted: interrupted,
-                            disposed: _disposed,
-                            intentCurrent: intent == _generation,
-                          ),
-                        ) ??
-                        (opened &&
-                                !ended &&
-                                !interrupted &&
-                                !_disposed &&
-                                intent == _generation
-                            ? 1
-                            : 0)) ==
-                    1) {
-                  _setBargeInMonitor(listening);
-                }
-              }, onError: (Object _) {}),
+              .then(
+                (opened) {
+                  // The mic is live only once the monitor really opened it,
+                  // and only while this read is still the one playing.
+                  if ((_rustPr(
+                        () => rust_pr.readAloudMonitorLiveCode(
+                          opened: opened,
+                          ended: ended,
+                          interrupted: interrupted,
+                          disposed: _disposed,
+                          intentCurrent: intent == _generation,
+                        ),
+                      )) ==
+                      1) {
+                    _setBargeInMonitor(listening);
+                  }
+                },
+                onError: (Object e) {
+                  if (e is _RaPlanError && intent == _generation) {
+                    _readingKey = null;
+                    if (!_disposed) notifyListeners();
+                  }
+                },
+              ),
         );
       }
       outcome = await _speak(spoken, intent);
+    } on _RaPlanError {
+      outcome = HandsFreeSpeechOutcome.failed;
+      _readingKey = null;
+      if (!_disposed) notifyListeners();
+      rethrow;
     } catch (_) {
       outcome = HandsFreeSpeechOutcome.failed;
     } finally {
@@ -222,25 +217,24 @@ class NgReadAloud extends ChangeNotifier {
     }
     // A user interrupt is not a failure: stop() already cleaned the state.
     // A null outcome means the side-channel handlers own the terminal state.
-    final finalize =
-        _rustPr(
-          () => rust_pr.readAloudFinalizeCode(
-            interrupted: interrupted,
-            outcomePresent: outcome != null,
-            disposed: _disposed,
-            intentCurrent: intent == _generation,
-            outcome: outcome?.index ?? -1,
-          ),
-        ) ??
-        (interrupted || outcome == null || _disposed || intent != _generation
-            ? 0
-            : outcome != HandsFreeSpeechOutcome.completed &&
-                  outcome != HandsFreeSpeechOutcome.canceled
-            ? 2
-            : 1);
+    final intentCurrent = intent == _generation;
+    if (intentCurrent && !interrupted && outcome != null && !_disposed) {
+      _readingKey = null;
+      notifyListeners();
+    }
+    final finalize = _rustPr(
+      () => rust_pr.readAloudFinalizeCode(
+        interrupted: interrupted,
+        outcomePresent: outcome != null,
+        disposed: _disposed,
+        intentCurrent: intentCurrent,
+        outcome: outcome?.index ?? -1,
+      ),
+    );
+    if (finalize < 0 || finalize > 2) {
+      throw _RaPlanError('finalize decline: $finalize');
+    }
     if (finalize == 0) return;
-    _readingKey = null;
-    notifyListeners();
     if (finalize == 2) {
       onUnavailable?.call();
     }
@@ -249,41 +243,36 @@ class NgReadAloud extends ChangeNotifier {
   /// Stops playback and clears the reading state.
   Future<void> stop() async {
     final had = _readingKey;
+    if (isParkedAutomotive) return;
+    // Plain fence first: clear state before any plan can throw.
+    _generation++;
+    _readingKey = null;
+    if (had != null && !_disposed) notifyListeners();
     final plan = _rustPr(
       () => rust_pr.readAloudStopPlan(
-        parked: isParkedAutomotive,
+        parked: false,
         hadKey: had != null,
         disposed: _disposed,
         hasSpeaker: _speaker != null,
       ),
     );
-    if (plan != null && plan.length == 4) {
-      if (plan[0] == 0) return;
-      _generation++;
-      _readingKey = null;
-      if (plan[1] == 1) notifyListeners();
-      try {
-        if (plan[2] == 1) {
-          await _speaker!.stop();
-        } else {
-          if (plan[3] == 1) _swallowNextCancel = true;
-          await _tts.stop();
-        }
-      } catch (_) {
-        // A failed stop must not block the next read.
-      }
-      return;
+    if (plan.length != 4 ||
+        plan[0] < 0 ||
+        plan[0] > 1 ||
+        plan[1] < 0 ||
+        plan[1] > 1 ||
+        plan[2] < 0 ||
+        plan[2] > 2 ||
+        plan[3] < 0 ||
+        plan[3] > 1) {
+      throw _RaPlanError('stop plan invalid');
     }
-    if (isParkedAutomotive) return;
-    _generation++;
-    _readingKey = null;
-    if (had != null && !_disposed) notifyListeners();
+    if (plan[0] == 0) return;
     try {
-      final speaker = _speaker;
-      if (speaker != null) {
-        await speaker.stop();
+      if (plan[2] == 1) {
+        await _speaker!.stop();
       } else {
-        if (had != null) _swallowNextCancel = true;
+        if (plan[3] == 1) _swallowNextCancel = true;
         await _tts.stop();
       }
     } catch (_) {
@@ -301,8 +290,7 @@ class NgReadAloud extends ChangeNotifier {
     try {
       if (previous != null) await previous;
       await stop();
-      if ((_rustPr(() => rust_pr.readAloudClaimCode(disposed: _disposed)) ??
-              (_disposed ? 0 : 1)) ==
+      if ((_rustPr(() => rust_pr.readAloudClaimCode(disposed: _disposed))) ==
           0) {
         return null;
       }
@@ -322,9 +310,8 @@ class NgReadAloud extends ChangeNotifier {
       if (!_prepared) {
         _prepared = await speaker.prepare();
         if ((_rustPr(
-                  () => rust_pr.readAloudPreparedCode(prepared: _prepared),
-                ) ??
-                (_prepared ? 1 : 0)) ==
+              () => rust_pr.readAloudPreparedCode(prepared: _prepared),
+            )) ==
             0) {
           return HandsFreeSpeechOutcome.unavailable;
         }
@@ -336,21 +323,19 @@ class NgReadAloud extends ChangeNotifier {
     }
     await _tts.stop();
     if ((_rustPr(
-              () => rust_pr.readAloudSpeakGateCode(
-                disposed: _disposed,
-                intentCurrent: intent == _generation,
-              ),
-            ) ??
-            (!_disposed && intent == _generation ? 1 : 0)) ==
+          () => rust_pr.readAloudSpeakGateCode(
+            disposed: _disposed,
+            intentCurrent: intent == _generation,
+          ),
+        )) ==
         0) {
       return HandsFreeSpeechOutcome.canceled;
     }
     _speakingGeneration = intent;
     final result = await _tts.speak(text);
     if ((_rustPr(
-              () => rust_pr.readAloudSpeakResultCode(resultIsOne: result == 1),
-            ) ??
-            (result == 1 ? 1 : 0)) ==
+          () => rust_pr.readAloudSpeakResultCode(resultIsOne: result == 1),
+        )) ==
         0) {
       return HandsFreeSpeechOutcome.failed;
     }
@@ -358,23 +343,15 @@ class NgReadAloud extends ChangeNotifier {
   }
 
   void _terminal(HandsFreeSpeechOutcome outcome) {
-    final code =
-        _rustPr(
-          () => rust_pr.readAloudTerminalCode(
-            disposed: _disposed,
-            hasReadingKey: _readingKey != null,
-            speakingCurrent: _speakingGeneration == _generation,
-            outcome: outcome.index,
-            swallowNextCancel: _swallowNextCancel,
-          ),
-        ) ??
-        (_disposed || _readingKey == null || _speakingGeneration != _generation
-            ? 0
-            : outcome == HandsFreeSpeechOutcome.canceled && _swallowNextCancel
-            ? 1
-            : outcome == HandsFreeSpeechOutcome.failed
-            ? 3
-            : 2);
+    final code = _rustPr(
+      () => rust_pr.readAloudTerminalCode(
+        disposed: _disposed,
+        hasReadingKey: _readingKey != null,
+        speakingCurrent: _speakingGeneration == _generation,
+        outcome: outcome.index,
+        swallowNextCancel: _swallowNextCancel,
+      ),
+    );
     if (code == 0) return;
     if (code == 1) {
       _swallowNextCancel = false;
@@ -394,19 +371,13 @@ class NgReadAloud extends ChangeNotifier {
       final prefs = await _prefs();
       final voiceName = prefs.getString('voice_name');
       final voiceLocale = prefs.getString('voice_locale');
-      final voiceCode =
-          _rustPr(
-            () => rust_pr.readAloudVoiceCode(
-              namePresent: voiceName != null,
-              nameEmpty: voiceName?.isEmpty ?? true,
-              nameEqualsLocale: voiceName == voiceLocale,
-            ),
-          ) ??
-          (voiceName == null || voiceName.isEmpty
-              ? 0
-              : voiceName == voiceLocale
-              ? 1
-              : 2);
+      final voiceCode = _rustPr(
+        () => rust_pr.readAloudVoiceCode(
+          namePresent: voiceName != null,
+          nameEmpty: voiceName?.isEmpty ?? true,
+          nameEqualsLocale: voiceName == voiceLocale,
+        ),
+      );
       if (voiceCode == 1) {
         await _tts.setLanguage(voiceName!);
       } else if (voiceCode == 2) {
@@ -415,6 +386,8 @@ class NgReadAloud extends ChangeNotifier {
       await _tts.setSpeechRate(0.48);
       await _tts.setVolume(1.0);
       await _tts.setPitch(1.0);
+    } on _RaPlanError {
+      rethrow;
     } catch (_) {
       // Keep the engine default voice.
     }
@@ -429,23 +402,16 @@ class NgReadAloud extends ChangeNotifier {
     final speaker = _speaker;
     final owned = _ownedDirect;
     _ownedDirect = null;
-    final disposeCode =
-        _rustPr(
-          () => rust_pr.readAloudDisposeCode(
-            parked: isParkedAutomotive,
-            hasSpeaker: speaker != null,
-          ),
-        ) ??
-        (isParkedAutomotive
-            ? 0
-            : speaker != null
-            ? 1
-            : 2);
-    final stopping = disposeCode == 0
-        ? Future<void>.value()
-        : disposeCode == 1
-        ? speaker!.stop()
-        : _tts.stop();
+    Future<void> stopping;
+    try {
+      stopping = isParkedAutomotive
+          ? Future<void>.value()
+          : speaker != null
+          ? speaker.stop()
+          : _tts.stop();
+    } catch (_) {
+      stopping = Future<void>.value();
+    }
     unawaited(
       stopping.catchError((Object _) {}).whenComplete(() => owned?.dispose()),
     );

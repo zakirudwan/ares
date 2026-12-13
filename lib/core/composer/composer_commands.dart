@@ -3,14 +3,18 @@ import 'package:flutter/widgets.dart' show Locale;
 import '../../l10n/app_localizations.dart';
 import '../services/ws_client.dart';
 import '../../src/rust/api/composer_commands.dart' as rust_cc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-T? _cc<T>(T Function() f) {
+final class _CcPlanError extends StateError {
+  _CcPlanError(super.message);
+}
+
+T _cc<T>(T Function() f) {
   try {
-    RustLib.init().catchError((Object _) {});
     return f();
-  } catch (_) {
-    return null;
+  } on _CcPlanError {
+    rethrow;
+  } catch (e) {
+    throw _CcPlanError('composer_commands.dart plan failed: $e');
   }
 }
 
@@ -37,31 +41,18 @@ class SideAnswer {
   final String question;
 
   /// Desktop's `[btw "q" (id)]` / `[bg id]` line, without the brackets.
-  String get header =>
-      _cc(
-        () => rust_cc.sideHeader(
-          kind: kind.index + 1,
-          taskId: taskId,
-          question: question,
-        ),
-      ) ??
-      switch (kind) {
-        DedicatedSlash.sideQuestion =>
-          'btw${question.isEmpty ? '' : ' "$question"'}'
-              '${taskId.isEmpty ? '' : ' ($taskId)'}',
-        _ => taskId.isEmpty ? 'bg' : 'bg $taskId',
-      };
+  String get header => _cc(
+    () => rust_cc.sideHeader(
+      kind: kind.index + 1,
+      taskId: taskId,
+      question: question,
+    ),
+  );
 
   /// Same task, same answer: a replayed event, not a second answer.
-  String get identity =>
-      _cc(
-        () => rust_cc.sideIdentity(
-          kindName: kind.name,
-          taskId: taskId,
-          text: text,
-        ),
-      ) ??
-      '${kind.name}|$taskId|$text';
+  String get identity => _cc(
+    () => rust_cc.sideIdentity(kindName: kind.name, taskId: taskId, text: text),
+  );
 
   /// Parses the gateway event; null for other events and empty answers.
   static SideAnswer? fromEvent(String type, Map<String, dynamic> data) {
@@ -86,23 +77,33 @@ class SideAnswer {
   static String _line(Object? value) {
     final raw = value is String ? value : value?.toString() ?? '';
     final plan = _cc(() => rust_cc.sideLinePlan(value: raw));
-    if (plan != null && plan.isNotEmpty && plan[0] == '1') return plan[1];
-    return raw.replaceAll('\u0000', '').trim();
+    if (plan.isNotEmpty && plan[0] == '0') {
+      // Decline sah (edge non-ASCII): plain Dart, bukan fallback native gagal.
+      return raw.replaceAll('\u0000', '').trim();
+    }
+    if (plan.isEmpty || plan[0] != '1' || plan.length < 2) {
+      throw _CcPlanError('sideLinePlan decline');
+    }
+    return plan[1];
   }
 }
 
 DedicatedSlash? dedicatedSlash(String name) {
   final code = _cc(() => rust_cc.dedicatedSlashCode(name: name));
-  if (code != null && code >= 0) {
-    return code == 0 ? null : DedicatedSlash.values[code - 1];
+  if (code == -1) {
+    // Decline sah nama non-ASCII: plain Dart.
+    return switch (name.toLowerCase()) {
+      'btw' => DedicatedSlash.sideQuestion,
+      'bg' || 'background' => DedicatedSlash.background,
+      'handoff' => DedicatedSlash.handoff,
+      'resume' || 'sessions' || 'switch' => DedicatedSlash.resume,
+      _ => null,
+    };
   }
-  return switch (name.toLowerCase()) {
-    'btw' => DedicatedSlash.sideQuestion,
-    'bg' || 'background' => DedicatedSlash.background,
-    'handoff' => DedicatedSlash.handoff,
-    'resume' || 'sessions' || 'switch' => DedicatedSlash.resume,
-    _ => null,
-  };
+  if (code < 0 || code > DedicatedSlash.values.length) {
+    throw _CcPlanError('dedicatedSlashCode decline: $code');
+  }
+  return code == 0 ? null : DedicatedSlash.values[code - 1];
 }
 
 class CommandRequest {
@@ -147,10 +148,10 @@ CommandPlan planDedicated({
       sessionEmpty: (sessionId?.trim() ?? '').isEmpty,
     ),
   );
-  if (branch == 1 || (branch == null && kind == DedicatedSlash.resume)) {
+  if (branch == 1) {
     return CommandPlan(consumed: true, openResume: true, resumeQuery: trimmed);
   }
-  if (branch == 2 || (branch == null && trimmed.isEmpty)) {
+  if (branch == 2) {
     return CommandPlan(
       consumed: true,
       notice: switch (kind) {
@@ -162,23 +163,14 @@ CommandPlan planDedicated({
     );
   }
   final session = sessionId?.trim() ?? '';
-  if (branch == 3 || (branch == null && session.isEmpty)) {
+  if (branch == 3) {
     return CommandPlan(
       consumed: true,
       notice: strings.composer_command_needs_session,
     );
   }
-  final method =
-      _cc(() => rust_cc.dedicatedMethod(kind: kind.index + 1)) ??
-      switch (kind) {
-        DedicatedSlash.sideQuestion => 'prompt.btw',
-        DedicatedSlash.background => 'prompt.background',
-        DedicatedSlash.handoff => 'handoff.request',
-        DedicatedSlash.resume => '',
-      };
-  final paramKey =
-      _cc(() => rust_cc.dedicatedParamKey(kind: kind.index + 1)) ??
-      (kind == DedicatedSlash.handoff ? 'platform' : 'text');
+  final method = _cc(() => rust_cc.dedicatedMethod(kind: kind.index + 1));
+  final paramKey = _cc(() => rust_cc.dedicatedParamKey(kind: kind.index + 1));
   final params = {'session_id': session, paramKey: trimmed};
   return CommandPlan(consumed: true, request: CommandRequest(method, params));
 }
@@ -223,21 +215,26 @@ bool missingRpcMethod(Object error) {
       message: message,
     ),
   );
-  if (verdict != null && verdict >= 0) return verdict == 1;
-  if (code == -32601) return true;
-  if (code == 4004) return _unknownMethod.hasMatch(message);
-  if (code != null) return false;
-  return _missingMethod.hasMatch(message);
+  if (verdict == -1) {
+    // Decline sah pesan non-ASCII: plain Dart.
+    if (code == -32601) return true;
+    if (code == 4004) {
+      return RegExp(
+        r'unknown method|method not found|no such method',
+        caseSensitive: false,
+      ).hasMatch(message);
+    }
+    if (code != null) return false;
+    return RegExp(
+      r'method not found|-32601|unknown method|no such method',
+      caseSensitive: false,
+    ).hasMatch(message);
+  }
+  if (verdict < 0 || verdict > 1) {
+    throw _CcPlanError('missingRpc decline: $verdict');
+  }
+  return verdict == 1;
 }
-
-final _missingMethod = RegExp(
-  r'method not found|-32601|unknown method|no such method',
-  caseSensitive: false,
-);
-final _unknownMethod = RegExp(
-  r'unknown method|method not found|no such method',
-  caseSensitive: false,
-);
 
 CommandAnswer interpretCommandResult({
   required DedicatedSlash kind,
@@ -300,7 +297,8 @@ Future<DedicatedRun?> runDedicatedCommand({
   rpc,
   AppLocalizations? l10n,
 }) async {
-  if (dedicatedSlash(name) == null) return null;
+  final kind = dedicatedSlash(name);
+  if (kind == null) return null;
   final plan = planDedicated(
     name: name,
     arg: arg,
@@ -316,13 +314,10 @@ Future<DedicatedRun?> runDedicatedCommand({
     final result = await rpc(request.method, request.params);
     return DedicatedRun(
       plan,
-      interpretCommandResult(
-        kind: dedicatedSlash(name)!,
-        arg: arg,
-        result: result,
-        l10n: l10n,
-      ),
+      interpretCommandResult(kind: kind, arg: arg, result: result, l10n: l10n),
     );
+  } on _CcPlanError {
+    rethrow;
   } catch (error) {
     return DedicatedRun(plan, interpretCommandError(error));
   }
@@ -344,11 +339,10 @@ HandoffPhase readHandoffPhase({
       deadlineMs: deadlineMs.toDouble(),
     ),
   );
-  if (phase != null) return HandoffPhase.values[phase];
-  if (state == 'completed') return HandoffPhase.completed;
-  if (state == 'failed') return HandoffPhase.failed;
-  if (nowMs >= deadlineMs) return HandoffPhase.timedOut;
-  return HandoffPhase.pending;
+  if (phase < 0 || phase >= HandoffPhase.values.length) {
+    throw _CcPlanError('handoffPhase decline: $phase');
+  }
+  return HandoffPhase.values[phase];
 }
 
 Map<String, dynamic> handoffStateParams(String sessionId) => {
@@ -448,18 +442,22 @@ List<ResumeCandidate> filterResume(
       query: query,
     ),
   );
-  if (indices != null && (indices.isEmpty || indices.first >= 0)) {
-    return [for (final i in indices) list[i]];
+  if (indices.length == 1 && indices.first == -1) {
+    // Decline sah query non-ASCII: plain Dart.
+    final needle = query.trim().toLowerCase();
+    if (needle.isEmpty) return rows.toList();
+    return [
+      for (final row in rows)
+        if (row.id.toLowerCase().contains(needle) ||
+            row.title.toLowerCase().contains(needle) ||
+            row.preview.toLowerCase().contains(needle))
+          row,
+    ];
   }
-  final needle = query.trim().toLowerCase();
-  if (needle.isEmpty) return rows.toList();
-  return [
-    for (final row in rows)
-      if (row.id.toLowerCase().contains(needle) ||
-          row.title.toLowerCase().contains(needle) ||
-          row.preview.toLowerCase().contains(needle))
-        row,
-  ];
+  if (indices.any((i) => i < 0 || i >= list.length)) {
+    throw _CcPlanError('filterResumeIndices decline');
+  }
+  return [for (final i in indices) list[i]];
 }
 
 class ArgumentHint {
@@ -492,15 +490,10 @@ class ArgumentCompletion {
         lastSpace: line.lastIndexOf(' '),
       ),
     );
-    if (rustFrom != null) {
-      return line.replaceRange(rustFrom, line.length, hint.text);
+    if (rustFrom < 0 || rustFrom > line.length) {
+      throw _CcPlanError('argumentApplyFrom decline: $rustFrom');
     }
-    var from = replaceFrom;
-    if (from == null || from < 0 || from > line.length) {
-      final space = line.lastIndexOf(' ');
-      from = space < 0 ? line.length : space + 1;
-    }
-    return line.replaceRange(from, line.length, hint.text);
+    return line.replaceRange(rustFrom, line.length, hint.text);
   }
 }
 
@@ -541,28 +534,29 @@ List<ArgumentHint> parseArgumentHints(Object? result) {
       hasDisplay: hasDisplay,
     ),
   );
-  if (plan != null && (plan.isEmpty || plan.first != '-1')) {
-    return [
-      for (var i = 0; i + 1 < plan.length; i += 2)
-        ArgumentHint(plan[i], plan[i + 1]),
-    ];
-  }
-  final hints = <ArgumentHint>[];
-  for (final item in items) {
-    if (item is String && item.trim().isNotEmpty) {
-      hints.add(ArgumentHint(item.trim(), item.trim()));
-      continue;
+  if (plan.isNotEmpty && plan.first == '-1') {
+    // Decline sah hint non-ASCII: plain Dart.
+    final hints = <ArgumentHint>[];
+    for (final item in items) {
+      if (item is String && item.trim().isNotEmpty) {
+        hints.add(ArgumentHint(item.trim(), item.trim()));
+        continue;
+      }
+      if (item is! Map) continue;
+      final text = item['text'] ?? item['insert'] ?? item['value'];
+      if (text is! String || text.trim().isEmpty) continue;
+      final display = item['display'];
+      hints.add(
+        ArgumentHint(
+          text.trim(),
+          display is String && display.isNotEmpty ? display : text.trim(),
+        ),
+      );
     }
-    if (item is! Map) continue;
-    final text = item['text'] ?? item['insert'] ?? item['value'];
-    if (text is! String || text.trim().isEmpty) continue;
-    final display = item['display'];
-    hints.add(
-      ArgumentHint(
-        text.trim(),
-        display is String && display.isNotEmpty ? display : text.trim(),
-      ),
-    );
+    return hints;
   }
-  return hints;
+  return [
+    for (var i = 0; i + 1 < plan.length; i += 2)
+      ArgumentHint(plan[i], plan[i + 1]),
+  ];
 }
