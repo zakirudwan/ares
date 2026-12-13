@@ -15,45 +15,33 @@ import 'desktop_gateway_client.dart';
 import 'ws_client.dart';
 
 import '../../src/rust/api/conversation_wake.dart' as rust_cw;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int? _cw(int Function() f) {
+final class _CwPlanError extends StateError {
+  _CwPlanError(super.message);
+}
+
+T _cw<T>(T Function() f) {
   try {
-    RustLib.init().catchError((Object _) {});
     return f();
-  } catch (_) {
-    return null;
+  } on _CwPlanError {
+    rethrow;
+  } catch (e) {
+    throw _CwPlanError('gateway_wake_word plan native failure: $e');
   }
 }
 
-List<int>? _cwPlan(List<int> Function() f) {
-  try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    return null;
-  }
-}
+List<int> _cwPlan(List<int> Function() f) => _cw(f);
 
-double? _cwDouble(double Function() f) {
-  try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    return null;
-  }
-}
+double _cwDouble(double Function() f) => _cw(f);
 
 String? _trimmedOrNull(String? value) {
   final trimmed = value?.trim();
-  final keep =
-      _cw(
-        () => rust_cw.gwTrimmedKeepCode(
-          trimmedNull: trimmed == null,
-          trimmedEmpty: trimmed?.isEmpty ?? false,
-        ),
-      ) ??
-      (trimmed != null && trimmed.isNotEmpty ? 1 : 0);
+  final keep = _cw(
+    () => rust_cw.gwTrimmedKeepCode(
+      trimmedNull: trimmed == null,
+      trimmedEmpty: trimmed?.isEmpty ?? false,
+    ),
+  );
   return keep == 1 ? trimmed : null;
 }
 
@@ -94,14 +82,12 @@ class WakeServerInputDevice {
   factory WakeServerInputDevice.fromJson(Map<String, dynamic> json) {
     final rate = json['default_samplerate'];
     final channels = json['max_input_channels'];
-    final plan =
-        _cwPlan(
-          () => rust_cw.gwServerDevicePlan(
-            channelsIsNum: channels is num,
-            rateIsNum: rate is num,
-          ),
-        ) ??
-        [channels is num ? 1 : 0, rate is num ? 1 : 0];
+    final plan = _cwPlan(
+      () => rust_cw.gwServerDevicePlan(
+        channelsIsNum: channels is num,
+        rateIsNum: rate is num,
+      ),
+    );
     return WakeServerInputDevice(
       selector: json['selector'],
       name: json['name']?.toString(),
@@ -132,19 +118,13 @@ class WakeDetectedEvent {
   }) {
     final rawPhrase = data['phrase']?.toString().trim() ?? '';
     final rawProfile = data['profile']?.toString().trim();
-    final plan =
-        _cwPlan(
-          () => rust_cw.gwDetectedPlan(
-            phraseEmpty: rawPhrase.isEmpty,
-            profileEmpty: rawProfile == null || rawProfile.isEmpty,
-            startNewIsFalse: data['start_new_session'] == false,
-          ),
-        ) ??
-        [
-          rawPhrase.isEmpty ? 1 : 0,
-          (rawProfile == null || rawProfile.isEmpty) ? 1 : 0,
-          data['start_new_session'] != false ? 1 : 0,
-        ];
+    final plan = _cwPlan(
+      () => rust_cw.gwDetectedPlan(
+        phraseEmpty: rawPhrase.isEmpty,
+        profileEmpty: rawProfile == null || rawProfile.isEmpty,
+        startNewIsFalse: data['start_new_session'] == false,
+      ),
+    );
     return WakeDetectedEvent(
       phrase: plan[0] == 1 ? fallbackPhrase : rawPhrase,
       profile: plan[1] == 1 ? null : rawProfile,
@@ -202,9 +182,10 @@ class GatewayWakeState {
 
   bool get usesClientMic {
     final code = _cw(() => rust_cw.gwUsesClientMicCode(capture: capture));
-    if (code != null && code != -1) return code == 1;
-    final mode = capture.trim().toLowerCase();
-    return mode == 'client' || mode == 'remote' || mode == 'external';
+    if (code < 0 || code > 1) {
+      throw _CwPlanError('gwUsesClientMicCode decline: $code');
+    }
+    return code == 1;
   }
 
   /// Whether the wake word is offered at all. As Desktop's `$wakeWord`: the
@@ -214,15 +195,14 @@ class GatewayWakeState {
   /// answered yet shows nothing to tap.
   bool get offered =>
       (_cw(
-            () => rust_cw.gwOfferedCode(
-              available: available,
-              enabled: enabled,
-              listening: listening,
-              paused: paused,
-              pending: pending,
-            ),
-          ) ??
-          (available || enabled || listening || paused || pending ? 1 : 0)) ==
+        () => rust_cw.gwOfferedCode(
+          available: available,
+          enabled: enabled,
+          listening: listening,
+          paused: paused,
+          pending: pending,
+        ),
+      )) ==
       1;
 
   GatewayWakeState copyWith({
@@ -304,9 +284,7 @@ class _RecordWakePcmSession implements WakeClientPcmSession {
 
   @override
   Future<void> stop() async {
-    if ((_cw(() => rust_cw.gwRecordStopCode(stopped: _stopped)) ??
-            (!_stopped ? 1 : 0)) ==
-        0) {
+    if ((_cw(() => rust_cw.gwRecordStopCode(stopped: _stopped))) == 0) {
       return;
     }
     _stopped = true;
@@ -438,15 +416,13 @@ class GatewayWakeTransport {
     var wasConnected = gateway.state.isConnected;
     void onGatewayChange() {
       final nowConnected = gateway.state.isConnected;
-      final emit =
-          _cw(
-            () => rust_cw.gwNextgenReadyCode(
-              nowConnected: nowConnected,
-              wasConnected: wasConnected,
-              closed: readyController.isClosed,
-            ),
-          ) ??
-          (nowConnected && !wasConnected && !readyController.isClosed ? 1 : 0);
+      final emit = _cw(
+        () => rust_cw.gwNextgenReadyCode(
+          nowConnected: nowConnected,
+          wasConnected: wasConnected,
+          closed: readyController.isClosed,
+        ),
+      );
       if (emit == 1) {
         readyController.add(null);
       }
@@ -472,11 +448,7 @@ class GatewayWakeTransport {
             ),
           );
           await gateway.connected(
-            timeout: cappedUs != null
-                ? Duration(microseconds: cappedUs.toInt())
-                : (timeout < const Duration(seconds: 20)
-                      ? timeout
-                      : const Duration(seconds: 20)),
+            timeout: Duration(microseconds: cappedUs.toInt()),
           );
         }
         return gateway.call(method, params, timeout: timeout);
@@ -531,14 +503,10 @@ String formatWakeRefusalReason(
   if (code.isEmpty) return '';
   final l10n = strings ?? serviceStrings;
   final owner = ownerSurface?.trim() ?? '';
-  final refusal =
-      _cw(
-        () => rust_cw.gwRefusalCode(
-          reason: reason,
-          ownerNonempty: owner.isNotEmpty,
-        ),
-      ) ??
-      -1;
+  final refusal = _cw(
+    () =>
+        rust_cw.gwRefusalCode(reason: reason, ownerNonempty: owner.isNotEmpty),
+  );
   if (refusal != -1) {
     return switch (refusal) {
       1 => l10n.wake_word_reason_disabled,
@@ -570,9 +538,7 @@ String _noticeFromPayload(
   String? fallbackOwnerSurface,
 }) {
   final hint = data['hint']?.toString().trim() ?? '';
-  if ((_cw(() => rust_cw.gwNoticeCode(hintNonempty: hint.isNotEmpty)) ??
-          (hint.isNotEmpty ? 1 : 0)) ==
-      1) {
+  if ((_cw(() => rust_cw.gwNoticeCode(hintNonempty: hint.isNotEmpty))) == 1) {
     return hint;
   }
   final reason = data['reason']?.toString().trim();
@@ -584,11 +550,13 @@ String _noticeFromPayload(
 /// delivers a higher rate than requested.
 @visibleForTesting
 Uint8List downsampleInt16LeTo16k(Uint8List bytes, int inputRate) {
-  const targetRate = 16000;
   final plan = _cwPlan(
     () => rust_cw.gwDownsamplePlan(inputRate: inputRate, byteLen: bytes.length),
   );
-  if (plan != null && plan.isNotEmpty && plan[0] != -1) {
+  if (plan.isEmpty || plan[0] == -1) {
+    throw _CwPlanError('gwDownsamplePlan decline');
+  }
+  {
     if (plan[0] == 0) return Uint8List(0);
     if (plan[0] == 1) {
       final evenLen = plan[1];
@@ -603,10 +571,10 @@ Uint8List downsampleInt16LeTo16k(Uint8List bytes, int inputRate) {
         sampleCount: sampleCount,
       ),
     );
-    if (windows != null &&
-        windows.isNotEmpty &&
-        windows[0] != -1 &&
-        windows.length == plan[1] * 2) {
+    if (windows.isEmpty || windows[0] == -1 || windows.length != plan[1] * 2) {
+      throw _CwPlanError('gwDownsampleWindows decline');
+    }
+    {
       final view = ByteData.sublistView(bytes, 0, sampleCount * 2);
       final out = ByteData(plan[1] * 2);
       for (var i = 0; i < plan[1]; i++) {
@@ -616,44 +584,14 @@ Uint8List downsampleInt16LeTo16k(Uint8List bytes, int inputRate) {
           sum += view.getInt16(j * 2, Endian.little);
           count++;
         }
-        final avg =
-            _cw(
-              () => rust_cw.gwDownsampleAvgCode(
-                sum: sum.toDouble(),
-                count: count,
-              ),
-            ) ??
-            (count > 0 ? (sum ~/ count).clamp(-32768, 32767) : 0);
+        final avg = _cw(
+          () => rust_cw.gwDownsampleAvgCode(sum: sum.toDouble(), count: count),
+        );
         out.setInt16(i * 2, avg, Endian.little);
       }
       return out.buffer.asUint8List();
     }
   }
-  if (inputRate <= 0 || bytes.length < 2) return Uint8List(0);
-  if (inputRate == targetRate) {
-    final evenLen = bytes.length & ~1;
-    return evenLen == bytes.length
-        ? bytes
-        : Uint8List.sublistView(bytes, 0, evenLen);
-  }
-  final sampleCount = bytes.length ~/ 2;
-  final view = ByteData.sublistView(bytes, 0, sampleCount * 2);
-  final ratio = inputRate / targetRate;
-  final outSamples = math.max(1, (sampleCount / ratio).floor());
-  final out = ByteData(outSamples * 2);
-  for (var i = 0; i < outSamples; i++) {
-    final start = (i * ratio).floor();
-    final end = math.min(sampleCount, ((i + 1) * ratio).floor());
-    var sum = 0;
-    var count = 0;
-    for (var j = start; j < end; j++) {
-      sum += view.getInt16(j * 2, Endian.little);
-      count++;
-    }
-    final avg = count > 0 ? (sum ~/ count).clamp(-32768, 32767) : 0;
-    out.setInt16(i * 2, avg, Endian.little);
-  }
-  return out.buffer.asUint8List();
 }
 
 class _WakePcmFeeder {
@@ -669,9 +607,6 @@ class _WakePcmFeeder {
   });
 
   static const int targetSampleRate = 16000;
-  static const int silencePeakInt16 = 32; // ~ -60 dBFS, matches Desktop 0.001
-  static const int maxQueuedFrames = 24;
-  static const int maxFramesPerFeed = 4;
 
   final WakeClientPcmSession session;
   final int frameLength;
@@ -696,10 +631,8 @@ class _WakePcmFeeder {
 
   bool get active =>
       (_cw(
-            () =>
-                rust_cw.gwFeederActiveCode(stopped: _stopped, failed: _failed),
-          ) ??
-          (!_stopped && !_failed ? 1 : 0)) ==
+        () => rust_cw.gwFeederActiveCode(stopped: _stopped, failed: _failed),
+      )) ==
       1;
 
   void start() {
@@ -711,12 +644,9 @@ class _WakePcmFeeder {
       },
       onDone: () {
         if ((_cw(
-                  () => rust_cw.gwFeederGateCode(
-                    stopped: _stopped,
-                    failed: _failed,
-                  ),
-                ) ??
-                (!_stopped && !_failed ? 1 : 0)) ==
+              () =>
+                  rust_cw.gwFeederGateCode(stopped: _stopped, failed: _failed),
+            )) ==
             1) {
           _fail(serviceStrings.rel_svc_misc_wake_track_ended);
         }
@@ -725,9 +655,7 @@ class _WakePcmFeeder {
   }
 
   Future<void> stop() async {
-    if ((_cw(() => rust_cw.gwFeederStopCode(stopped: _stopped)) ??
-            (!_stopped ? 1 : 0)) ==
-        0) {
+    if ((_cw(() => rust_cw.gwFeederStopCode(stopped: _stopped))) == 0) {
       return;
     }
     _stopped = true;
@@ -746,10 +674,8 @@ class _WakePcmFeeder {
 
   void _armStallTimer() {
     if ((_cw(
-              () =>
-                  rust_cw.gwFeederGateCode(stopped: _stopped, failed: _failed),
-            ) ??
-            (!_stopped && !_failed ? 1 : 0)) ==
+          () => rust_cw.gwFeederGateCode(stopped: _stopped, failed: _failed),
+        )) ==
         0) {
       return;
     }
@@ -761,10 +687,8 @@ class _WakePcmFeeder {
 
   void _fail(String message) {
     if ((_cw(
-              () =>
-                  rust_cw.gwFeederGateCode(stopped: _stopped, failed: _failed),
-            ) ??
-            (!_stopped && !_failed ? 1 : 0)) ==
+          () => rust_cw.gwFeederGateCode(stopped: _stopped, failed: _failed),
+        )) ==
         0) {
       return;
     }
@@ -775,32 +699,20 @@ class _WakePcmFeeder {
 
   void _onChunk(Uint8List raw) {
     if ((_cw(
-              () => rust_cw.gwFeederChunkCode(
-                stopped: _stopped,
-                failed: _failed,
-                rawEmpty: raw.isEmpty,
-              ),
-            ) ??
-            (!_stopped && !_failed && raw.isNotEmpty ? 1 : 0)) ==
+          () => rust_cw.gwFeederChunkCode(
+            stopped: _stopped,
+            failed: _failed,
+            rawEmpty: raw.isEmpty,
+          ),
+        )) ==
         0) {
       return;
     }
     _armStallTimer();
 
-    final oddPlan =
-        _cwPlan(
-          () => rust_cw.gwOddBytePlan(
-            hasOdd: _oddByte != null,
-            rawLen: raw.length,
-          ),
-        ) ??
-        [
-          _oddByte != null ? 1 : 0,
-          ((raw.length + (_oddByte != null ? 1 : 0)).isOdd) ? 1 : 0,
-          raw.length +
-              (_oddByte != null ? 1 : 0) -
-              (((raw.length + (_oddByte != null ? 1 : 0)).isOdd) ? 1 : 0),
-        ];
+    final oddPlan = _cwPlan(
+      () => rust_cw.gwOddBytePlan(hasOdd: _oddByte != null, rawLen: raw.length),
+    );
     Uint8List aligned;
     if (oddPlan[0] == 1) {
       final combined = Uint8List(raw.length + 1);
@@ -830,10 +742,10 @@ class _WakePcmFeeder {
         frameLength: frameLength,
       ),
     );
-    final frameBytes =
-        (framePlan != null && framePlan.isNotEmpty && framePlan[0] != -1)
-        ? framePlan[0]
-        : frameLength * 2;
+    if (framePlan.isEmpty || framePlan[0] == -1) {
+      throw _CwPlanError('gwFramePlan decline');
+    }
+    final frameBytes = framePlan[0];
     var offset = 0;
 
     while (offset + frameBytes <= merged.length) {
@@ -850,17 +762,13 @@ class _WakePcmFeeder {
         if (abs > peak) peak = abs;
       }
 
-      final silenceCode =
-          _cw(
-            () => rust_cw.gwSilenceCode(
-              peak: peak,
-              silentFrames: _silentFrames,
-              threshold: silenceFramesThreshold,
-            ),
-          ) ??
-          (peak < silencePeakInt16
-              ? (_silentFrames + 1 >= silenceFramesThreshold ? 2 : 1)
-              : 0);
+      final silenceCode = _cw(
+        () => rust_cw.gwSilenceCode(
+          peak: peak,
+          silentFrames: _silentFrames,
+          threshold: silenceFramesThreshold,
+        ),
+      );
       if (silenceCode != 0) {
         _silentFrames++;
         if (silenceCode == 2) {
@@ -880,23 +788,13 @@ class _WakePcmFeeder {
   }
 
   void _enqueue(Uint8List frame) {
-    final plan =
-        _cwPlan(
-          () => rust_cw.gwEnqueuePlan(
-            stopped: _stopped,
-            failed: _failed,
-            queueLen: _queue.length,
-          ),
-        ) ??
-        (!_stopped && !_failed
-            ? [
-                1,
-                (_queue.length + 1 - maxQueuedFrames).clamp(
-                  0,
-                  _queue.length + 1,
-                ),
-              ]
-            : [0, 0]);
+    final plan = _cwPlan(
+      () => rust_cw.gwEnqueuePlan(
+        stopped: _stopped,
+        failed: _failed,
+        queueLen: _queue.length,
+      ),
+    );
     if (plan[0] == 0) return;
     _queue.add(frame);
     for (var i = 0; i < plan[1]; i++) {
@@ -906,32 +804,26 @@ class _WakePcmFeeder {
   }
 
   Future<void> _drain() async {
-    final drainPlan =
-        _cwPlan(
-          () => rust_cw.gwDrainPlan(
-            draining: _draining,
-            stopped: _stopped,
-            failed: _failed,
-            queueLen: _queue.length,
-          ),
-        ) ??
-        (!_draining && !_stopped && !_failed && _queue.isNotEmpty
-            ? [1, math.min(maxFramesPerFeed, _queue.length)]
-            : [0, 0]);
+    final drainPlan = _cwPlan(
+      () => rust_cw.gwDrainPlan(
+        draining: _draining,
+        stopped: _stopped,
+        failed: _failed,
+        queueLen: _queue.length,
+      ),
+    );
     if (drainPlan[0] == 0) return;
     _draining = true;
     try {
       while (!_stopped && !_failed && _queue.isNotEmpty) {
-        final batchPlan =
-            _cwPlan(
-              () => rust_cw.gwDrainPlan(
-                draining: false,
-                stopped: _stopped,
-                failed: _failed,
-                queueLen: _queue.length,
-              ),
-            ) ??
-            [1, math.min(maxFramesPerFeed, _queue.length)];
+        final batchPlan = _cwPlan(
+          () => rust_cw.gwDrainPlan(
+            draining: false,
+            stopped: _stopped,
+            failed: _failed,
+            queueLen: _queue.length,
+          ),
+        );
         final count = batchPlan[1];
         final batch = _queue.sublist(0, count);
         _queue.removeRange(0, count);
@@ -953,13 +845,12 @@ class _WakePcmFeeder {
     } finally {
       _draining = false;
       if ((_cw(
-                () => rust_cw.gwRedrainCode(
-                  stopped: _stopped,
-                  failed: _failed,
-                  queueLen: _queue.length,
-                ),
-              ) ??
-              (!_stopped && !_failed && _queue.isNotEmpty ? 1 : 0)) ==
+            () => rust_cw.gwRedrainCode(
+              stopped: _stopped,
+              failed: _failed,
+              queueLen: _queue.length,
+            ),
+          )) ==
           1) {
         unawaited(_drain());
       }
@@ -967,21 +858,15 @@ class _WakePcmFeeder {
   }
 
   void _noteFeedResult(bool accepted, String? reason) {
-    final code =
-        _cw(
-          () => rust_cw.gwFeedResultCode(
-            stopped: _stopped,
-            failed: _failed,
-            accepted: accepted,
-            failures: _feedFailures,
-            maxFailures: maxConsecutiveFeedFailures,
-          ),
-        ) ??
-        (_stopped || _failed
-            ? 0
-            : accepted
-            ? 1
-            : (_feedFailures + 1 >= maxConsecutiveFeedFailures ? 3 : 2));
+    final code = _cw(
+      () => rust_cw.gwFeedResultCode(
+        stopped: _stopped,
+        failed: _failed,
+        accepted: accepted,
+        failures: _feedFailures,
+        maxFailures: maxConsecutiveFeedFailures,
+      ),
+    );
     if (code == 0) return;
     if (code == 1) {
       _feedFailures = 0;
@@ -1068,34 +953,29 @@ class GatewayWakeWordController extends ChangeNotifier {
         !_disposed &&
         ConnectionMutationBarrier.isCurrent(transport.connectionId, _account);
     return (_cw(
-              () => rust_cw.gwOwnerCode(
-                disposed: _disposed,
-                barrierCurrent: barrier,
-              ),
-            ) ??
-            (barrier ? 1 : 0)) ==
+          () =>
+              rust_cw.gwOwnerCode(disposed: _disposed, barrierCurrent: barrier),
+        )) ==
         1;
   }
 
   bool _epochCurrent(int callEpoch) =>
       (_cw(
-            () => rust_cw.gwEpochCurrentCode(
-              ownerCurrent: isOwnerCurrent,
-              callEpoch: callEpoch,
-              epoch: _epoch,
-            ),
-          ) ??
-          (isOwnerCurrent && callEpoch == _epoch ? 1 : 0)) ==
+        () => rust_cw.gwEpochCurrentCode(
+          ownerCurrent: isOwnerCurrent,
+          callEpoch: callEpoch,
+          epoch: _epoch,
+        ),
+      )) ==
       1;
 
   bool get _shouldPause =>
       (_cw(
-            () => rust_cw.gwShouldPauseCode(
-              foreground: _appForeground,
-              voiceActive: _voiceActive,
-            ),
-          ) ??
-          (!_appForeground || _voiceActive ? 1 : 0)) ==
+        () => rust_cw.gwShouldPauseCode(
+          foreground: _appForeground,
+          voiceActive: _voiceActive,
+        ),
+      )) ==
       1;
 
   void bindSessionId(String? sessionId) {
@@ -1128,20 +1008,13 @@ class GatewayWakeWordController extends ChangeNotifier {
     final devices = await _pcmSource.listInputDevices();
     if (!isOwnerCurrent) return;
     _clientDevices = List.unmodifiable(devices);
-    final code =
-        _cw(
-          () => rust_cw.gwRefreshDevicesCode(
-            ownerCurrent: isOwnerCurrent,
-            selectedNull: _selectedClientDevice == null,
-            selectedListed: _clientDevices.contains(_selectedClientDevice),
-          ),
-        ) ??
-        (!isOwnerCurrent
-            ? 0
-            : (_selectedClientDevice != null &&
-                      !_clientDevices.contains(_selectedClientDevice)
-                  ? 2
-                  : 1));
+    final code = _cw(
+      () => rust_cw.gwRefreshDevicesCode(
+        ownerCurrent: isOwnerCurrent,
+        selectedNull: _selectedClientDevice == null,
+        selectedListed: _clientDevices.contains(_selectedClientDevice),
+      ),
+    );
     if (code == 0) return;
     if (code == 2) {
       _selectedClientDevice = null;
@@ -1150,21 +1023,15 @@ class GatewayWakeWordController extends ChangeNotifier {
   }
 
   Future<void> selectClientInputDevice(WakeClientInputDevice? device) async {
-    final code =
-        _cw(
-          () => rust_cw.gwSelectDeviceCode(
-            ownerCurrent: isOwnerCurrent,
-            sameDevice: _selectedClientDevice == device,
-            listening: _state.listening,
-            usesClientMic: _state.usesClientMic,
-            shouldPause: _shouldPause,
-          ),
-        ) ??
-        (!isOwnerCurrent || _selectedClientDevice == device
-            ? 0
-            : (_state.listening && _state.usesClientMic && !_shouldPause
-                  ? 2
-                  : 1));
+    final code = _cw(
+      () => rust_cw.gwSelectDeviceCode(
+        ownerCurrent: isOwnerCurrent,
+        sameDevice: _selectedClientDevice == device,
+        listening: _state.listening,
+        usesClientMic: _state.usesClientMic,
+        shouldPause: _shouldPause,
+      ),
+    );
     if (code == 0) return;
     _selectedClientDevice = device;
     notifyListeners();
@@ -1199,15 +1066,13 @@ class GatewayWakeWordController extends ChangeNotifier {
   /// A gateway that answered a status probe with -32601 does not serve the
   /// wake word: nothing is offered (the toggle hides).
   void _noteUnserved(Object error, int callEpoch) {
-    final code =
-        _cw(
-          () => rust_cw.gwNoteUnservedCode(
-            unserved: _isUnservedMethod(error),
-            ownerCurrent: isOwnerCurrent,
-            epochMatch: callEpoch == _epoch,
-          ),
-        ) ??
-        (_isUnservedMethod(error) && _epochCurrent(callEpoch) ? 1 : 0);
+    final code = _cw(
+      () => rust_cw.gwNoteUnservedCode(
+        unserved: _isUnservedMethod(error),
+        ownerCurrent: isOwnerCurrent,
+        epochMatch: callEpoch == _epoch,
+      ),
+    );
     if (code == 0) {
       return;
     }
@@ -1242,25 +1107,15 @@ class GatewayWakeWordController extends ChangeNotifier {
     if (!_epochCurrent(callEpoch)) return;
     _applyStatusPayload(status);
 
-    final syncCode =
-        _cw(
-          () => rust_cw.gwSyncStatusCode(
-            available: _state.available,
-            enabled: _state.enabled,
-            shouldPause: _shouldPause,
-            listening: _state.listening,
-            usesClientMic: _state.usesClientMic,
-          ),
-        ) ??
-        (!_state.available || !_state.enabled
-            ? 0
-            : _shouldPause
-            ? 1
-            : _state.listening
-            ? (_state.usesClientMic ? 2 : 3)
-            : _state.usesClientMic
-            ? 4
-            : 5);
+    final syncCode = _cw(
+      () => rust_cw.gwSyncStatusCode(
+        available: _state.available,
+        enabled: _state.enabled,
+        shouldPause: _shouldPause,
+        listening: _state.listening,
+        usesClientMic: _state.usesClientMic,
+      ),
+    );
     if (syncCode == 0 || syncCode == 3) {
       return;
     }
@@ -1281,14 +1136,12 @@ class GatewayWakeWordController extends ChangeNotifier {
 
     if (syncCode == 4) {
       final permitted = await _pcmSource.hasPermission(request: false);
-      final permissionCode =
-          _cw(
-            () => rust_cw.gwSyncPermissionCode(
-              epochCurrent: _epochCurrent(callEpoch),
-              permitted: permitted,
-            ),
-          ) ??
-          (!_epochCurrent(callEpoch) ? 0 : (!permitted ? 1 : 2));
+      final permissionCode = _cw(
+        () => rust_cw.gwSyncPermissionCode(
+          epochCurrent: _epochCurrent(callEpoch),
+          permitted: permitted,
+        ),
+      );
       if (permissionCode == 0) return;
       if (permissionCode == 1) {
         _setState(
@@ -1323,20 +1176,14 @@ class GatewayWakeWordController extends ChangeNotifier {
   /// otherwise. Sends `persist: true`.
   Future<bool> toggle({String? sessionId}) {
     if (sessionId != null) bindSessionId(sessionId);
-    final code =
-        _cw(
-          () => rust_cw.gwToggleCode(
-            pending: _state.pending,
-            listening: _state.listening,
-            enabled: _state.enabled,
-            paused: _state.paused,
-          ),
-        ) ??
-        (_state.pending
-            ? 0
-            : (_state.listening || (_state.enabled && _state.paused))
-            ? 1
-            : 2);
+    final code = _cw(
+      () => rust_cw.gwToggleCode(
+        pending: _state.pending,
+        listening: _state.listening,
+        enabled: _state.enabled,
+        paused: _state.paused,
+      ),
+    );
     if (code == 0) return Future<bool>.value(_state.listening);
     if (code == 1) {
       return stopExplicit();
@@ -1352,13 +1199,12 @@ class GatewayWakeWordController extends ChangeNotifier {
   /// wake word (see [GatewayWakeState.offered]) is never asked to arm.
   Future<bool> startExplicit({String? sessionId}) async {
     if ((_cw(
-              () => rust_cw.gwStartGateCode(
-                ownerCurrent: isOwnerCurrent,
-                pending: _state.pending,
-                offered: _state.offered,
-              ),
-            ) ??
-            (isOwnerCurrent && !_state.pending && _state.offered ? 1 : 0)) ==
+          () => rust_cw.gwStartGateCode(
+            ownerCurrent: isOwnerCurrent,
+            pending: _state.pending,
+            offered: _state.offered,
+          ),
+        )) ==
         0) {
       return false;
     }
@@ -1391,19 +1237,13 @@ class GatewayWakeWordController extends ChangeNotifier {
         allowPermissionPrompt: true,
       );
       if ((_cw(
-                () => rust_cw.gwStartUndoCode(
-                  armed: armed,
-                  started: result['started'] == true,
-                  wasEnabled: wasEnabled,
-                  epochCurrent: _epochCurrent(callEpoch),
-                ),
-              ) ??
-              (!armed &&
-                      result['started'] == true &&
-                      !wasEnabled &&
-                      _epochCurrent(callEpoch)
-                  ? 1
-                  : 0)) ==
+            () => rust_cw.gwStartUndoCode(
+              armed: armed,
+              started: result['started'] == true,
+              wasEnabled: wasEnabled,
+              epochCurrent: _epochCurrent(callEpoch),
+            ),
+          )) ==
           1) {
         // The host armed and saved `enabled`, but this device's microphone
         // was refused: undo the saved choice, so a denied permission leaves
@@ -1423,12 +1263,11 @@ class GatewayWakeWordController extends ChangeNotifier {
       // gateway) has proved it cannot arm: stop offering the toggle.
       final unserved =
           (_cw(
-                () => rust_cw.gwStartErrorCode(
-                  epochCurrent: true,
-                  unserved: _isUnservedMethod(error),
-                ),
-              ) ??
-              (_isUnservedMethod(error) ? 1 : 2)) ==
+            () => rust_cw.gwStartErrorCode(
+              epochCurrent: true,
+              unserved: _isUnservedMethod(error),
+            ),
+          )) ==
           1;
       _setState(
         _state.copyWith(
@@ -1447,19 +1286,17 @@ class GatewayWakeWordController extends ChangeNotifier {
   /// the code decides; a codeless error by its message).
   static bool _isUnservedMethod(Object error) {
     final isRpc = error is JsonRpcError;
-    final code =
-        _cw(
-          () => rust_cw.gwUnservedCode(
-            isJsonRpc: isRpc,
-            hasCode: isRpc && error.code != null,
-            code: isRpc ? (error.code ?? 0) : 0,
-            messageMatch:
-                isRpc &&
-                error.code == null &&
-                error.message.toLowerCase().contains('unknown method'),
-          ),
-        ) ??
-        -1;
+    final code = _cw(
+      () => rust_cw.gwUnservedCode(
+        isJsonRpc: isRpc,
+        hasCode: isRpc && error.code != null,
+        code: isRpc ? (error.code ?? 0) : 0,
+        messageMatch:
+            isRpc &&
+            error.code == null &&
+            error.message.toLowerCase().contains('unknown method'),
+      ),
+    );
     if (code != -1) return code == 1;
     if (error is! JsonRpcError) return false;
     if (error.code != null) return error.code == -32601;
@@ -1469,12 +1306,11 @@ class GatewayWakeWordController extends ChangeNotifier {
   /// Explicit user gesture to stop and disable wake word (`persist: true`).
   Future<bool> stopExplicit() async {
     if ((_cw(
-              () => rust_cw.gwOwnerGateCode(
-                ownerCurrent: isOwnerCurrent,
-                pending: _state.pending,
-              ),
-            ) ??
-            (isOwnerCurrent && !_state.pending ? 1 : 0)) ==
+          () => rust_cw.gwOwnerGateCode(
+            ownerCurrent: isOwnerCurrent,
+            pending: _state.pending,
+          ),
+        )) ==
         0) {
       return false;
     }
@@ -1491,14 +1327,12 @@ class GatewayWakeWordController extends ChangeNotifier {
       if (!_epochCurrent(callEpoch)) return false;
       final stopped = result['stopped'] == true;
       final disabledPersisted = result['disabled_persisted'] == true;
-      final plan =
-          _cwPlan(
-            () => rust_cw.gwStopResultPlan(
-              stopped: stopped,
-              disabledPersisted: disabledPersisted,
-            ),
-          ) ??
-          [disabledPersisted ? 0 : 0, stopped ? 1 : 0, stopped ? 1 : 0];
+      final plan = _cwPlan(
+        () => rust_cw.gwStopResultPlan(
+          stopped: stopped,
+          disabledPersisted: disabledPersisted,
+        ),
+      );
       _setState(
         _state.copyWith(
           enabled: plan[0] == 1,
@@ -1541,12 +1375,11 @@ class GatewayWakeWordController extends ChangeNotifier {
     final canonical =
         authority && canonicalConfigAvailable('wake_word.capture');
     return (_cw(
-              () => rust_cw.gwCaptureConfigurableCode(
-                sessionAuthority: authority,
-                canonicalAvailable: canonical,
-              ),
-            ) ??
-            (!authority || canonical ? 1 : 0)) ==
+          () => rust_cw.gwCaptureConfigurableCode(
+            sessionAuthority: authority,
+            canonicalAvailable: canonical,
+          ),
+        )) ==
         1;
   }
 
@@ -1554,8 +1387,7 @@ class GatewayWakeWordController extends ChangeNotifier {
   /// profile via `config.set`, then reconciles status / capture. Sends
   /// nothing where [captureConfigurable] is false.
   Future<void> setCapturePreference(String mode) async {
-    final preference =
-        _cw(() => rust_cw.gwCapturePreferenceCode(mode: mode)) ?? -1;
+    final preference = _cw(() => rust_cw.gwCapturePreferenceCode(mode: mode));
     final String normalized;
     if (preference == -1) {
       normalized = mode.trim().toLowerCase();
@@ -1566,12 +1398,11 @@ class GatewayWakeWordController extends ChangeNotifier {
       normalized = const ['auto', 'client', 'local'][preference - 1];
     }
     if ((_cw(
-              () => rust_cw.gwSetCaptureCode(
-                ownerCurrent: isOwnerCurrent,
-                configurable: captureConfigurable,
-              ),
-            ) ??
-            (isOwnerCurrent && captureConfigurable ? 1 : 0)) ==
+          () => rust_cw.gwSetCaptureCode(
+            ownerCurrent: isOwnerCurrent,
+            configurable: captureConfigurable,
+          ),
+        )) ==
         0) {
       return;
     }
@@ -1581,9 +1412,8 @@ class GatewayWakeWordController extends ChangeNotifier {
     );
     if (!isOwnerCurrent) return;
     if ((_cw(
-              () => rust_cw.gwCaptureReconcileCode(listening: _state.listening),
-            ) ??
-            (_state.listening ? 1 : 0)) ==
+          () => rust_cw.gwCaptureReconcileCode(listening: _state.listening),
+        )) ==
         1) {
       await rearm();
     } else {
@@ -1628,13 +1458,12 @@ class GatewayWakeWordController extends ChangeNotifier {
   /// releases the client mic immediately, and resuming reconciles it.
   void setAppForeground(bool foreground) {
     if ((_cw(
-              () => rust_cw.gwPauseInputCode(
-                current: _appForeground,
-                next: foreground,
-                disposed: _disposed,
-              ),
-            ) ??
-            (_appForeground != foreground && !_disposed ? 1 : 0)) ==
+          () => rust_cw.gwPauseInputCode(
+            current: _appForeground,
+            next: foreground,
+            disposed: _disposed,
+          ),
+        )) ==
         0) {
       return;
     }
@@ -1646,13 +1475,12 @@ class GatewayWakeWordController extends ChangeNotifier {
   /// pauses wake detection and releases the mic, and ending reconciles it.
   void setPausedForVoice(bool active) {
     if ((_cw(
-              () => rust_cw.gwPauseInputCode(
-                current: _voiceActive,
-                next: active,
-                disposed: _disposed,
-              ),
-            ) ??
-            (_voiceActive != active && !_disposed ? 1 : 0)) ==
+          () => rust_cw.gwPauseInputCode(
+            current: _voiceActive,
+            next: active,
+            disposed: _disposed,
+          ),
+        )) ==
         0) {
       return;
     }
@@ -1669,33 +1497,16 @@ class GatewayWakeWordController extends ChangeNotifier {
   }
 
   void _syncPauseState() {
-    final plan =
-        _cwPlan(
-          () => rust_cw.gwSyncPausePlan(
-            ownerCurrent: isOwnerCurrent,
-            shouldPause: _shouldPause,
-            listening: _state.listening,
-            enabled: _state.enabled,
-            feederPresent: _feeder != null,
-            pausedBySelf: _pausedBySelf,
-          ),
-        ) ??
-        (!isOwnerCurrent
-            ? [0, _pausedBySelf ? 1 : 0, 0]
-            : _shouldPause
-            ? ((_state.listening ||
-                      _state.enabled ||
-                      _feeder != null ||
-                      _pausedBySelf)
-                  ? [
-                      1,
-                      (_state.listening || _state.enabled || _pausedBySelf)
-                          ? 1
-                          : 0,
-                      (_state.listening || _state.enabled) ? 1 : 0,
-                    ]
-                  : [0, _pausedBySelf ? 1 : 0, 0])
-            : (_pausedBySelf ? [2, 0, 0] : [3, 0, 0]));
+    final plan = _cwPlan(
+      () => rust_cw.gwSyncPausePlan(
+        ownerCurrent: isOwnerCurrent,
+        shouldPause: _shouldPause,
+        listening: _state.listening,
+        enabled: _state.enabled,
+        feederPresent: _feeder != null,
+        pausedBySelf: _pausedBySelf,
+      ),
+    );
     if (plan[0] == 0) return;
     if (plan[0] == 1) {
       _pausedBySelf = plan[1] == 1;
@@ -1714,15 +1525,12 @@ class GatewayWakeWordController extends ChangeNotifier {
       final barrier = () async {
         await stoppingClient;
         if ((_cw(
-                  () => rust_cw.gwPauseBarrierCode(
-                    ownerCurrent: isOwnerCurrent,
-                    epochMatch: pauseEpoch == _epoch,
-                    connected: transport.isConnected,
-                  ),
-                ) ??
-                (isOwnerCurrent && pauseEpoch == _epoch && transport.isConnected
-                    ? 1
-                    : 0)) ==
+              () => rust_cw.gwPauseBarrierCode(
+                ownerCurrent: isOwnerCurrent,
+                epochMatch: pauseEpoch == _epoch,
+                connected: transport.isConnected,
+              ),
+            )) ==
             0) {
           return;
         }
@@ -1743,15 +1551,12 @@ class GatewayWakeWordController extends ChangeNotifier {
 
   Future<void> _resumeAfterPause() async {
     if ((_cw(
-              () => rust_cw.gwResumeGateCode(
-                ownerCurrent: isOwnerCurrent,
-                shouldPause: _shouldPause,
-                connected: transport.isConnected,
-              ),
-            ) ??
-            (isOwnerCurrent && !_shouldPause && transport.isConnected
-                ? 1
-                : 0)) ==
+          () => rust_cw.gwResumeGateCode(
+            ownerCurrent: isOwnerCurrent,
+            shouldPause: _shouldPause,
+            connected: transport.isConnected,
+          ),
+        )) ==
         0) {
       return;
     }
@@ -1767,12 +1572,11 @@ class GatewayWakeWordController extends ChangeNotifier {
 
     for (var attempt = 0; attempt < 3; attempt++) {
       if ((_cw(
-                () => rust_cw.gwResumeAttemptCode(
-                  epochCurrent: _epochCurrent(callEpoch),
-                  shouldPause: _shouldPause,
-                ),
-              ) ??
-              (_epochCurrent(callEpoch) && !_shouldPause ? 1 : 0)) ==
+            () => rust_cw.gwResumeAttemptCode(
+              epochCurrent: _epochCurrent(callEpoch),
+              shouldPause: _shouldPause,
+            ),
+          )) ==
           0) {
         return;
       }
@@ -1782,31 +1586,24 @@ class GatewayWakeWordController extends ChangeNotifier {
           _scopedParams({'surface': 'gui', 'client_capture': true}),
         );
         if ((_cw(
-                  () => rust_cw.gwResumeAttemptCode(
-                    epochCurrent: _epochCurrent(callEpoch),
-                    shouldPause: _shouldPause,
-                  ),
-                ) ??
-                (_epochCurrent(callEpoch) && !_shouldPause ? 1 : 0)) ==
+              () => rust_cw.gwResumeAttemptCode(
+                epochCurrent: _epochCurrent(callEpoch),
+                shouldPause: _shouldPause,
+              ),
+            )) ==
             0) {
           return;
         }
         _applyStatusPayload(status);
 
-        final resumeCode =
-            _cw(
-              () => rust_cw.gwResumeStatusCode(
-                enabled: _state.enabled,
-                available: _state.available,
-                listening: _state.listening,
-                usesClientMic: _state.usesClientMic,
-              ),
-            ) ??
-            (!_state.enabled || !_state.available
-                ? 0
-                : _state.listening
-                ? (_state.usesClientMic ? 1 : 2)
-                : 3);
+        final resumeCode = _cw(
+          () => rust_cw.gwResumeStatusCode(
+            enabled: _state.enabled,
+            available: _state.available,
+            listening: _state.listening,
+            usesClientMic: _state.usesClientMic,
+          ),
+        );
         if (resumeCode == 0) {
           _setState(_state.copyWith(paused: false, listening: false));
           return;
@@ -1834,12 +1631,11 @@ class GatewayWakeWordController extends ChangeNotifier {
           timeout: wakeStartTimeout,
         );
         if ((_cw(
-                  () => rust_cw.gwResumeAttemptCode(
-                    epochCurrent: _epochCurrent(callEpoch),
-                    shouldPause: _shouldPause,
-                  ),
-                ) ??
-                (_epochCurrent(callEpoch) && !_shouldPause ? 1 : 0)) ==
+              () => rust_cw.gwResumeAttemptCode(
+                epochCurrent: _epochCurrent(callEpoch),
+                shouldPause: _shouldPause,
+              ),
+            )) ==
             0) {
           return;
         }
@@ -1849,26 +1645,18 @@ class GatewayWakeWordController extends ChangeNotifier {
         );
         if (ok) return;
         final reason = started['reason']?.toString();
-        if ((_cw(() => rust_cw.gwResumeReasonCode(reason: reason)) ??
-                (reason == 'owned' ||
-                        reason == 'disabled' ||
-                        reason == 'disabled_for_surface' ||
-                        reason == 'unavailable'
-                    ? 1
-                    : 0)) ==
-            1) {
+        if ((_cw(() => rust_cw.gwResumeReasonCode(reason: reason))) == 1) {
           return;
         }
       } catch (_) {
         // Transient mic-release race; retry after delay.
       }
       if ((_cw(
-                () => rust_cw.gwResumeRetryCode(
-                  attempt: attempt,
-                  delayUs: resumeRetryDelay.inMicroseconds.toDouble(),
-                ),
-              ) ??
-              (attempt < 2 && resumeRetryDelay > Duration.zero ? 1 : 0)) ==
+            () => rust_cw.gwResumeRetryCode(
+              attempt: attempt,
+              delayUs: resumeRetryDelay.inMicroseconds.toDouble(),
+            ),
+          )) ==
           1) {
         await Future<void>.delayed(resumeRetryDelay);
       }
@@ -1891,31 +1679,20 @@ class GatewayWakeWordController extends ChangeNotifier {
         ? WakeServerInputDevice.fromJson(Map<String, dynamic>.from(rawDevice))
         : null;
     final hint = status['hint']?.toString().trim() ?? '';
-    final plan =
-        _cwPlan(
-          () => rust_cw.gwStatusPlan(
-            shouldPause: _shouldPause,
-            enabled: status['enabled'] == true,
-            listening: listening,
-            silent: silent,
-            phraseEmpty: phrase.isEmpty,
-            providerNull: status['provider']?.toString() == null,
-            captureNull: status['capture']?.toString() == null,
-            surfaceNull: status['configured_surface']?.toString() == null,
-            sampleRate: sampleRate,
-            frameLength: frameLength,
-          ),
-        ) ??
-        [
-          (_shouldPause && (status['enabled'] == true || listening)) ? 1 : 0,
-          phrase.isEmpty ? 1 : 0,
-          status['provider']?.toString() == null ? 1 : 0,
-          status['capture']?.toString() == null ? 1 : 0,
-          status['configured_surface']?.toString() == null ? 1 : 0,
-          sampleRate > 0 ? sampleRate : 16000,
-          math.max(160, frameLength),
-          (listening && !silent) ? 1 : 0,
-        ];
+    final plan = _cwPlan(
+      () => rust_cw.gwStatusPlan(
+        shouldPause: _shouldPause,
+        enabled: status['enabled'] == true,
+        listening: listening,
+        silent: silent,
+        phraseEmpty: phrase.isEmpty,
+        providerNull: status['provider']?.toString() == null,
+        captureNull: status['capture']?.toString() == null,
+        surfaceNull: status['configured_surface']?.toString() == null,
+        sampleRate: sampleRate,
+        frameLength: frameLength,
+      ),
+    );
     final notice = plan[7] == 1
         ? ''
         : _noticeFromPayload(
@@ -1962,27 +1739,16 @@ class GatewayWakeWordController extends ChangeNotifier {
         (result['frame_length'] as num?)?.toInt() ?? _state.frameLength;
 
     if (started) {
-      final plan =
-          _cwPlan(
-            () => rust_cw.gwStartedPlan(
-              shouldPause: _shouldPause,
-              phraseEmpty: phrase.isEmpty,
-              providerNull: result['provider']?.toString() == null,
-              ownerNull: result['owner_surface']?.toString() == null,
-              sampleRate: sampleRate,
-              frameLength: frameLength,
-            ),
-          ) ??
-          [
-            !_shouldPause ? 1 : 0,
-            _shouldPause ? 1 : 0,
-            phrase.isEmpty ? 1 : 0,
-            result['provider']?.toString() == null ? 1 : 0,
-            result['owner_surface']?.toString() == null ? 1 : 0,
-            sampleRate > 0 ? sampleRate : 16000,
-            math.max(160, frameLength),
-            _shouldPause ? 1 : 0,
-          ];
+      final plan = _cwPlan(
+        () => rust_cw.gwStartedPlan(
+          shouldPause: _shouldPause,
+          phraseEmpty: phrase.isEmpty,
+          providerNull: result['provider']?.toString() == null,
+          ownerNull: result['owner_surface']?.toString() == null,
+          sampleRate: sampleRate,
+          frameLength: frameLength,
+        ),
+      );
       _setState(
         _state.copyWith(
           available: true,
@@ -2026,17 +1792,12 @@ class GatewayWakeWordController extends ChangeNotifier {
 
     await _stopClientCapture();
     final reason = result['reason']?.toString();
-    final plan =
-        _cwPlan(
-          () => rust_cw.gwNotStartedPlan(
-            reasonUnavailable: reason == 'unavailable',
-            ownerNull: result['owner_surface']?.toString() == null,
-          ),
-        ) ??
-        [
-          reason == 'unavailable' ? 1 : 0,
-          result['owner_surface']?.toString() == null ? 1 : 0,
-        ];
+    final plan = _cwPlan(
+      () => rust_cw.gwNotStartedPlan(
+        reasonUnavailable: reason == 'unavailable',
+        ownerNull: result['owner_surface']?.toString() == null,
+      ),
+    );
     _setState(
       _state.copyWith(
         available: plan[0] == 1 ? false : _state.available,
@@ -2070,13 +1831,10 @@ class GatewayWakeWordController extends ChangeNotifier {
     final modeCode = _cw(
       () => rust_cw.gwUsesClientMicCode(capture: captureMode),
     );
-    final clientMic = (modeCode != null && modeCode != -1)
-        ? modeCode == 1
-        : const {
-            'client',
-            'remote',
-            'external',
-          }.contains(captureMode.trim().toLowerCase());
+    if (modeCode < 0 || modeCode > 1) {
+      throw _CwPlanError('gwUsesClientMicCode decline: $modeCode');
+    }
+    final clientMic = modeCode == 1;
     if (!clientMic) {
       _setState(_state.copyWith(clientCaptureActive: false));
       return;
@@ -2087,19 +1845,13 @@ class GatewayWakeWordController extends ChangeNotifier {
       final permitted = await _pcmSource.hasPermission(
         request: allowPermissionPrompt,
       );
-      final permissionCode =
-          _cw(
-            () => rust_cw.gwCapturePermissionCode(
-              epochCurrent: _epochCurrent(callEpoch),
-              permitted: permitted,
-              allowPrompt: allowPermissionPrompt,
-            ),
-          ) ??
-          (!_epochCurrent(callEpoch)
-              ? 0
-              : !permitted
-              ? (allowPermissionPrompt ? 1 : 2)
-              : 3);
+      final permissionCode = _cw(
+        () => rust_cw.gwCapturePermissionCode(
+          epochCurrent: _epochCurrent(callEpoch),
+          permitted: permitted,
+          allowPrompt: allowPermissionPrompt,
+        ),
+      );
       if (permissionCode == 0) return;
       if (permissionCode != 3) {
         throw StateError(
@@ -2114,12 +1866,11 @@ class GatewayWakeWordController extends ChangeNotifier {
         device: _selectedClientDevice,
       );
       if ((_cw(
-                () => rust_cw.gwCaptureSessionCode(
-                  epochCurrent: _epochCurrent(callEpoch),
-                  shouldPause: _shouldPause,
-                ),
-              ) ??
-              (_epochCurrent(callEpoch) && !_shouldPause ? 1 : 0)) ==
+            () => rust_cw.gwCaptureSessionCode(
+              epochCurrent: _epochCurrent(callEpoch),
+              shouldPause: _shouldPause,
+            ),
+          )) ==
           0) {
         await session.stop();
         return;
@@ -2159,11 +1910,10 @@ class GatewayWakeWordController extends ChangeNotifier {
       _setState(_state.copyWith(clientCaptureActive: true));
     } catch (error) {
       if ((_cw(
-                () => rust_cw.gwCaptureErrorCode(
-                  epochCurrent: _epochCurrent(callEpoch),
-                ),
-              ) ??
-              (_epochCurrent(callEpoch) ? 1 : 0)) ==
+            () => rust_cw.gwCaptureErrorCode(
+              epochCurrent: _epochCurrent(callEpoch),
+            ),
+          )) ==
           0) {
         return;
       }
@@ -2190,19 +1940,13 @@ class GatewayWakeWordController extends ChangeNotifier {
   }
 
   void _handleGatewayEvent(StreamEvent event) {
-    final code =
-        _cw(
-          () => rust_cw.gwDetectedEventCode(
-            isWakeDetected: event.type == 'wake.detected',
-            ownerCurrent: isOwnerCurrent,
-            foreground: _appForeground,
-          ),
-        ) ??
-        (event.type != 'wake.detected' || !isOwnerCurrent
-            ? 0
-            : !_appForeground
-            ? 1
-            : 2);
+    final code = _cw(
+      () => rust_cw.gwDetectedEventCode(
+        isWakeDetected: event.type == 'wake.detected',
+        ownerCurrent: isOwnerCurrent,
+        foreground: _appForeground,
+      ),
+    );
     if (code == 0) return;
     unawaited(_stopClientCapture());
     if (code == 1) {
@@ -2242,17 +1986,13 @@ class GatewayWakeWordController extends ChangeNotifier {
 
   @override
   void dispose() {
-    final plan =
-        _cwPlan(
-          () => rust_cw.gwDisposePlan(
-            disposed: _disposed,
-            listening: _state.listening,
-            connected: transport.isConnected,
-          ),
-        ) ??
-        (_disposed
-            ? [0, 0]
-            : [1, (_state.listening && transport.isConnected) ? 1 : 0]);
+    final plan = _cwPlan(
+      () => rust_cw.gwDisposePlan(
+        disposed: _disposed,
+        listening: _state.listening,
+        connected: transport.isConnected,
+      ),
+    );
     if (plan[0] == 0) return;
     _disposed = true;
     _epoch++;

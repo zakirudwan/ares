@@ -3,14 +3,18 @@ import 'dart:math';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/app_localizations_en.dart';
 import '../../src/rust/api/cert_model.dart' as rust_cm;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-T? _cm<T>(T Function() f) {
+final class _CmPlanError extends StateError {
+  _CmPlanError(super.message);
+}
+
+T _cm<T>(T Function() f) {
   try {
-    RustLib.init().catchError((Object _) {});
     return f();
-  } catch (_) {
-    return null;
+  } on _CmPlanError {
+    rethrow;
+  } catch (e) {
+    throw _CmPlanError('model_admin plan native failure: $e');
   }
 }
 
@@ -258,18 +262,16 @@ class MemoryModelPresetStore implements ModelPresetStore {
   @override
   Future<void> save(String provider, String model, ModelPreset preset) async {
     final key = keyFor(provider, model);
-    final saveCode =
-        _cm(
-          () => rust_cm.modelPresetSaveCode(
-            providerTrimEmpty: provider.trim().isEmpty,
-            modelTrimEmpty: model.trim().isEmpty,
-            effortPresent: preset.effort != null,
-            effortKnown:
-                preset.effort != null &&
-                reasoningEffortLevels.contains(preset.effort),
-          ),
-        ) ??
-        -1;
+    final saveCode = _cm(
+      () => rust_cm.modelPresetSaveCode(
+        providerTrimEmpty: provider.trim().isEmpty,
+        modelTrimEmpty: model.trim().isEmpty,
+        effortPresent: preset.effort != null,
+        effortKnown:
+            preset.effort != null &&
+            reasoningEffortLevels.contains(preset.effort),
+      ),
+    );
     if (saveCode == 1 ||
         (saveCode < 0 && (provider.trim().isEmpty || model.trim().isEmpty))) {
       throw const ModelAdminException(ModelAdminFailure.chooseProvider);
@@ -284,21 +286,19 @@ class MemoryModelPresetStore implements ModelPresetStore {
     values[key] = ModelPreset(
       effort:
           ((_cm(
-                    () => rust_cm.modelPresetMergeCode(
-                      newPresent: preset.effort != null,
-                    ),
-                  ) ??
-                  (preset.effort != null ? 1 : 0)) ==
+                () => rust_cm.modelPresetMergeCode(
+                  newPresent: preset.effort != null,
+                ),
+              )) ==
               1)
           ? preset.effort
           : previous.effort,
       fast:
           ((_cm(
-                    () => rust_cm.modelPresetMergeCode(
-                      newPresent: preset.fast != null,
-                    ),
-                  ) ??
-                  (preset.fast != null ? 1 : 0)) ==
+                () => rust_cm.modelPresetMergeCode(
+                  newPresent: preset.fast != null,
+                ),
+              )) ==
               1)
           ? preset.fast
           : previous.fast,
@@ -332,8 +332,10 @@ bool _isKeyVar(String key, Map<String, dynamic> info) {
       suffixKey: suffixKey,
     ),
   );
-  if (code != null && code >= 0 && code <= 1) return code == 1;
-  return isPassword || suffixApiKey || suffixToken || suffixKey;
+  if (code < 0 || code > 1) {
+    throw _CmPlanError('modelIsKeyVarCode decline: $code');
+  }
+  return code == 1;
 }
 
 List<ProviderKeyGroup> providerKeyGroups(Map<String, dynamic> env) {
@@ -345,17 +347,15 @@ List<ProviderKeyGroup> providerKeyGroups(Map<String, dynamic> env) {
     final rawName =
         (row['provider_label'] ?? row['provider'])?.toString() ?? '';
     final name = rawName.trim();
-    final rowCode =
-        _cm(
-          () => rust_cm.modelProviderRowCode(
-            isMap: true,
-            categoryProvider: true,
-            nameTrimmedEmpty: name.isEmpty,
-            nameIsOther: name == 'Other',
-            envKeyValid: RegExp(r'^[A-Z][A-Z0-9_]{0,127}$').hasMatch(entry.key),
-          ),
-        ) ??
-        -1;
+    final rowCode = _cm(
+      () => rust_cm.modelProviderRowCode(
+        isMap: true,
+        categoryProvider: true,
+        nameTrimmedEmpty: name.isEmpty,
+        nameIsOther: name == 'Other',
+        envKeyValid: RegExp(r'^[A-Z][A-Z0-9_]{0,127}$').hasMatch(entry.key),
+      ),
+    );
     if (rowCode == 0) continue;
     if (rowCode < 0) {
       if (name.isEmpty || name == 'Other') continue;
@@ -400,16 +400,12 @@ List<ProviderKeyGroup> providerKeyGroups(Map<String, dynamic> env) {
         description: primary.value['description']?.toString() ?? '',
         saved:
             ((_cm(
-                  () => rust_cm.modelSavedCode(
-                    isSet: [
-                      for (final entry in entries)
-                        entry.value['is_set'] == true,
-                    ],
-                  ),
-                ) ??
-                (entries.any((entry) => entry.value['is_set'] == true)
-                    ? 1
-                    : 0)) ==
+              () => rust_cm.modelSavedCode(
+                isSet: [
+                  for (final entry in entries) entry.value['is_set'] == true,
+                ],
+              ),
+            )) ==
             1),
       ),
     );
@@ -476,10 +472,10 @@ int _apiModeCode(Object? value) {
       apiModeIndex: value is String ? _apiModeNames.indexOf(value) : -1,
     ),
   );
-  if (code != null && code >= -1 && code <= 3) return code;
-  return customEndpointApiModes.contains(value)
-      ? _apiModeNames.indexOf(value as String)
-      : -1;
+  if (code < -1 || code > 3) {
+    throw _CmPlanError('modelApiModeCode decline: $code');
+  }
+  return code;
 }
 
 bool endpointQueryHasCredential(Uri uri) {
@@ -494,16 +490,13 @@ bool endpointQueryHasCredential(Uri uri) {
         decodeError: false,
       ),
     );
-    if (code != null && code >= 0) return code == 1;
-    for (final name in names) {
-      if (endpointCredentialQueryKeys.contains(name.toLowerCase())) {
-        return true;
-      }
+    if (code < 0 || code > 1) {
+      throw _CmPlanError('modelQueryCredentialCode decline: $code');
     }
+    return code == 1;
   } on FormatException {
     return true;
   }
-  return false;
 }
 
 void validateEndpointDraft(EndpointDraft draft) {
@@ -513,37 +506,34 @@ void validateEndpointDraft(EndpointDraft draft) {
   final name0 = draft.name.trim();
   final model0 = draft.model.trim();
   final queryCredential0 = uri0 != null && endpointQueryHasCredential(uri0);
-  final validateCode =
-      _cm(
-        () => rust_cm.modelEndpointValidateCode(
-          nameTrimEmpty: name0.isEmpty,
-          nameTrimmedLen: name0.length,
-          nameHasCrlf: name0.contains(RegExp(r'[\r\n]')),
-          modelTrimEmpty: model0.isEmpty,
-          modelTrimmedLen: model0.length,
-          apiModeKnown: customEndpointApiModes.contains(draft.apiMode),
-          idPresent: draft.id != null,
-          idValid:
-              draft.id != null &&
-              RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(draft.id!),
-          uriOk: uri0 != null,
-          hasScheme: uri0?.hasScheme ?? false,
-          scheme: uri0?.scheme == 'https'
-              ? 1
-              : uri0?.scheme == 'http'
-              ? 2
-              : 0,
-          hostEmpty: host0.isEmpty,
-          loopback:
-              host0 == 'localhost' || host0 == '127.0.0.1' || host0 == '::1',
-          userinfoPresent: uri0?.userInfo.isNotEmpty ?? false,
-          queryCredential: queryCredential0,
-          keyPresent: key0 != null,
-          keyTrimmedLen: key0?.length ?? 0,
-          keyHasLf: key0?.contains('\n') ?? false,
-        ),
-      ) ??
-      -1;
+  final validateCode = _cm(
+    () => rust_cm.modelEndpointValidateCode(
+      nameTrimEmpty: name0.isEmpty,
+      nameTrimmedLen: name0.length,
+      nameHasCrlf: name0.contains(RegExp(r'[\r\n]')),
+      modelTrimEmpty: model0.isEmpty,
+      modelTrimmedLen: model0.length,
+      apiModeKnown: customEndpointApiModes.contains(draft.apiMode),
+      idPresent: draft.id != null,
+      idValid:
+          draft.id != null &&
+          RegExp(r'^[A-Za-z0-9_.:-]{1,128}$').hasMatch(draft.id!),
+      uriOk: uri0 != null,
+      hasScheme: uri0?.hasScheme ?? false,
+      scheme: uri0?.scheme == 'https'
+          ? 1
+          : uri0?.scheme == 'http'
+          ? 2
+          : 0,
+      hostEmpty: host0.isEmpty,
+      loopback: host0 == 'localhost' || host0 == '127.0.0.1' || host0 == '::1',
+      userinfoPresent: uri0?.userInfo.isNotEmpty ?? false,
+      queryCredential: queryCredential0,
+      keyPresent: key0 != null,
+      keyTrimmedLen: key0?.length ?? 0,
+      keyHasLf: key0?.contains('\n') ?? false,
+    ),
+  );
   if (validateCode >= 0 && validateCode <= 6) {
     if (validateCode == 0) return;
     throw ModelAdminException(switch (validateCode) {
@@ -592,14 +582,12 @@ void validateEndpointDraft(EndpointDraft draft) {
 Map<String, dynamic> endpointRequestBody(EndpointDraft draft) {
   validateEndpointDraft(draft);
   final key = draft.apiKey?.trim();
-  final bodyPlan =
-      _cm(
-        () => rust_cm.modelEndpointBodyPlan(
-          idPresent: draft.id != null,
-          keyTrimmedLen: key?.length ?? 0,
-        ),
-      ) ??
-      [draft.id != null, key != null && key.isNotEmpty];
+  final bodyPlan = _cm(
+    () => rust_cm.modelEndpointBodyPlan(
+      idPresent: draft.id != null,
+      keyTrimmedLen: key?.length ?? 0,
+    ),
+  );
   return {
     if (bodyPlan[0]) 'id': draft.id,
     'name': draft.name.trim(),
@@ -614,29 +602,21 @@ Map<String, dynamic> endpointRequestBody(EndpointDraft draft) {
 
 List<NamedEndpoint> namedEndpoints(Map<String, dynamic> body) {
   final rows = body['endpoints'];
-  if ((_cm(() => rust_cm.modelResponseShapeCode(isList: rows is List)) ??
-          (rows is List ? 0 : 1)) ==
-      1) {
+  if ((_cm(() => rust_cm.modelResponseShapeCode(isList: rows is List))) == 1) {
     throw const ModelAdminException(ModelAdminFailure.responseShape);
   }
   return [
     for (final row in rows as List)
       if (row is Map &&
           ((_cm(
-                    () => rust_cm.modelNamedRowCode(
-                      isMap: true,
-                      idString: row['id'] is String,
-                      nameString: row['name'] is String,
-                      baseUrlString: row['base_url'] is String,
-                      modelString: row['model'] is String,
-                    ),
-                  ) ??
-                  (row['id'] is String &&
-                          row['name'] is String &&
-                          row['base_url'] is String &&
-                          row['model'] is String
-                      ? 1
-                      : 0)) ==
+                () => rust_cm.modelNamedRowCode(
+                  isMap: true,
+                  idString: row['id'] is String,
+                  nameString: row['name'] is String,
+                  baseUrlString: row['base_url'] is String,
+                  modelString: row['model'] is String,
+                ),
+              )) ==
               1))
         NamedEndpoint(
           id: row['id'] as String,
@@ -680,20 +660,14 @@ class EndpointTestResult {
 
 EndpointTestResult endpointTestResult(Map<String, dynamic> body) {
   final models = body['models'];
-  final plan =
-      _cm(
-        () => rust_cm.modelEndpointTestPlan(
-          reachableTrue: body['reachable'] == true,
-          okFalse: body['ok'] == false,
-          messageTrimNonempty:
-              body['message']?.toString().trim().isNotEmpty == true,
-        ),
-      ) ??
-      [
-        body['reachable'] == true && body['ok'] != false,
-        body['reachable'] == true,
-        body['message']?.toString().trim().isNotEmpty == true,
-      ];
+  final plan = _cm(
+    () => rust_cm.modelEndpointTestPlan(
+      reachableTrue: body['reachable'] == true,
+      okFalse: body['ok'] == false,
+      messageTrimNonempty:
+          body['message']?.toString().trim().isNotEmpty == true,
+    ),
+  );
   final transportCode = _apiModeCode(body['transport_checked']);
   return EndpointTestResult(
     reachable: plan[0],
@@ -728,49 +702,37 @@ class ProviderAccountRow {
 
 List<ProviderAccountRow> providerAccounts(Map<String, dynamic> body) {
   final rows = body['providers'];
-  if ((_cm(() => rust_cm.modelResponseShapeCode(isList: rows is List)) ??
-          (rows is List ? 0 : 1)) ==
-      1) {
+  if ((_cm(() => rust_cm.modelResponseShapeCode(isList: rows is List))) == 1) {
     throw const ModelAdminException(ModelAdminFailure.responseShape);
   }
   return [
     for (final row in rows as List)
       if (row is Map &&
           ((_cm(
-                    () => rust_cm.modelAccountRowCode(
-                      isMap: true,
-                      idIsString: row['id'] is String,
-                      idValid:
-                          row['id'] is String &&
-                          RegExp(
-                            r'^[a-zA-Z0-9_-]{1,128}$',
-                          ).hasMatch(row['id'] as String),
-                      nameString: row['name'] is String,
-                    ),
-                  ) ??
-                  (row['id'] is String &&
-                          RegExp(
-                            r'^[a-zA-Z0-9_-]{1,128}$',
-                          ).hasMatch(row['id'] as String) &&
-                          row['name'] is String
-                      ? 1
-                      : 0)) ==
+                () => rust_cm.modelAccountRowCode(
+                  isMap: true,
+                  idIsString: row['id'] is String,
+                  idValid:
+                      row['id'] is String &&
+                      RegExp(
+                        r'^[a-zA-Z0-9_-]{1,128}$',
+                      ).hasMatch(row['id'] as String),
+                  nameString: row['name'] is String,
+                ),
+              )) ==
               1))
         ProviderAccountRow(
           id: row['id'] as String,
           name: row['name'] as String,
           loggedIn:
               ((_cm(
-                    () => rust_cm.modelLoggedInCode(
-                      statusIsMap: row['status'] is Map,
-                      loggedInTrue:
-                          row['status'] is Map &&
-                          row['status']['logged_in'] == true,
-                    ),
-                  ) ??
-                  (row['status'] is Map && row['status']['logged_in'] == true
-                      ? 1
-                      : 0)) ==
+                () => rust_cm.modelLoggedInCode(
+                  statusIsMap: row['status'] is Map,
+                  loggedInTrue:
+                      row['status'] is Map &&
+                      row['status']['logged_in'] == true,
+                ),
+              )) ==
               1),
           disconnectable: row['disconnectable'] == true,
         ),
@@ -800,17 +762,17 @@ int? _boundedInt(Object? value, int max) {
         max: max,
       ),
     );
-    if (plan != null && plan.isNotEmpty && plan[0] >= 0) {
-      if (plan[0] == 0) return null;
-      if (plan.length > 1 &&
-          plan[1] >= 1 &&
-          plan[1] <= max &&
-          plan[1] == parsed) {
-        return plan[1];
-      }
+    if (plan.isEmpty || plan[0] < 0) {
+      throw _CmPlanError('modelBoundedIntPlan decline');
     }
-    if (parsed == null || parsed < 1 || parsed > max) return null;
-    return parsed;
+    if (plan[0] == 0) return null;
+    if (plan.length > 1 &&
+        plan[1] >= 1 &&
+        plan[1] <= max &&
+        plan[1] == parsed) {
+      return plan[1];
+    }
+    throw _CmPlanError('modelBoundedIntPlan inconsistent');
   }
   if (value < 1 || value > max) return null;
   return value;
@@ -823,16 +785,14 @@ DelegationLimits delegationLimitsFromConfig(Map<String, dynamic> body) {
   final delegation = root['delegation'];
   if (delegation is! Map) return const DelegationLimits();
   final effortRaw = delegation['reasoning_effort']?.toString();
-  final effortCode =
-      _cm(
-        () => rust_cm.modelDelegationEffortCode(
-          present: effortRaw != null,
-          effortIndex: effortRaw == null
-              ? -1
-              : _effortLevelNames.indexOf(effortRaw.trim().toLowerCase()),
-        ),
-      ) ??
-      -2;
+  final effortCode = _cm(
+    () => rust_cm.modelDelegationEffortCode(
+      present: effortRaw != null,
+      effortIndex: effortRaw == null
+          ? -1
+          : _effortLevelNames.indexOf(effortRaw.trim().toLowerCase()),
+    ),
+  );
   final effort = effortCode >= 0 && effortCode < _effortLevelNames.length
       ? _effortLevelNames[effortCode]
       : effortCode == -1
@@ -858,24 +818,17 @@ Map<String, dynamic> delegationLimitsPatch(DelegationLimits limits) {
   final iterations = limits.maxIterations;
   final children = limits.maxConcurrentChildren;
   final timeout = limits.childTimeoutSeconds;
-  final patchCode =
-      _cm(
-        () => rust_cm.modelLimitsPatchCode(
-          iterationsPresent: iterations != null,
-          childrenPresent: children != null,
-          timeoutPresent: timeout != null,
-          effortPresent: limits.reasoningEffort != null,
-          effortKnown:
-              limits.reasoningEffort != null &&
-              reasoningEffortLevels.contains(limits.reasoningEffort),
-        ),
-      ) ??
-      (iterations == null || children == null || timeout == null
-          ? 1
-          : limits.reasoningEffort != null &&
-                !reasoningEffortLevels.contains(limits.reasoningEffort)
-          ? 2
-          : 0);
+  final patchCode = _cm(
+    () => rust_cm.modelLimitsPatchCode(
+      iterationsPresent: iterations != null,
+      childrenPresent: children != null,
+      timeoutPresent: timeout != null,
+      effortPresent: limits.reasoningEffort != null,
+      effortKnown:
+          limits.reasoningEffort != null &&
+          reasoningEffortLevels.contains(limits.reasoningEffort),
+    ),
+  );
   if (patchCode == 1) {
     throw const ModelAdminException(ModelAdminFailure.limitsRequired);
   }
@@ -910,34 +863,31 @@ Map<String, dynamic> modelRouteBody({
           leadingTrimCount: leading,
         ),
       );
-      if (start != null &&
-          start >= 0 &&
-          start + trimmed.length <= raw.length &&
-          raw.substring(start, start + trimmed.length) == trimmed) {
-        return raw.substring(start, start + trimmed.length);
+      if (start < 0 ||
+          start + trimmed.length > raw.length ||
+          raw.substring(start, start + trimmed.length) != trimmed) {
+        throw _CmPlanError('modelRouteTrimPlan decline: $start');
       }
-      return trimmed;
+      return raw.substring(start, start + trimmed.length);
     }
 
     final name = trimmedRouteValue(copy['name']);
     final model = trimmedRouteValue(copy['model']);
     final effortRaw = copy['reasoning_effort']?.toString();
     final effortTrimmed = effortRaw?.trim() ?? '';
-    final routeCode =
-        _cm(
-          () => rust_cm.modelRouteRowCode(
-            nameValid: RegExp(r'^[A-Za-z0-9_.:-]{1,64}$').hasMatch(name),
-            modelTrimEmpty: model.isEmpty,
-            effortPresent: copy['reasoning_effort'] != null,
-            effortTrimEmpty:
-                copy['reasoning_effort'] != null && effortTrimmed.isEmpty,
-            effortKnown:
-                copy['reasoning_effort'] != null &&
-                effortTrimmed.isNotEmpty &&
-                reasoningEffortLevels.contains(effortTrimmed.toLowerCase()),
-          ),
-        ) ??
-        -1;
+    final routeCode = _cm(
+      () => rust_cm.modelRouteRowCode(
+        nameValid: RegExp(r'^[A-Za-z0-9_.:-]{1,64}$').hasMatch(name),
+        modelTrimEmpty: model.isEmpty,
+        effortPresent: copy['reasoning_effort'] != null,
+        effortTrimEmpty:
+            copy['reasoning_effort'] != null && effortTrimmed.isEmpty,
+        effortKnown:
+            copy['reasoning_effort'] != null &&
+            effortTrimmed.isNotEmpty &&
+            reasoningEffortLevels.contains(effortTrimmed.toLowerCase()),
+      ),
+    );
     if (routeCode == 1 ||
         (routeCode < 0 &&
             (!RegExp(r'^[A-Za-z0-9_.:-]{1,64}$').hasMatch(name) ||
@@ -993,40 +943,31 @@ Map<String, dynamic> editActiveMixture(
     final provider = slot['provider']?.toString().trim() ?? '';
     final model = slot['model']?.toString().trim() ?? '';
     return ((_cm(
-              () => rust_cm.modelSlotCompleteCode(
-                providerNonempty: provider.isNotEmpty,
-                modelNonempty: model.isNotEmpty,
-              ),
-            ) ??
-            (provider.isNotEmpty && model.isNotEmpty ? 1 : 0)) ==
+          () => rust_cm.modelSlotCompleteCode(
+            providerNonempty: provider.isNotEmpty,
+            modelNonempty: model.isNotEmpty,
+          ),
+        )) ==
         1);
   }
 
   final aggregatorComplete = complete(aggregator);
   final anyReferenceIncomplete = references.any((slot) => !complete(slot));
-  final mixtureCode =
-      _cm(
-        () => rust_cm.modelMixtureCode(
-          policyCode: policy == 'loud'
-              ? 0
-              : policy == 'silent'
-              ? 1
-              : -1,
-          presetsIsMap: presets is Map,
-          activeNonempty: active.isNotEmpty,
-          activePresetIsMap: presets is Map && presets[active] is Map,
-          aggregatorComplete: aggregatorComplete,
-          referencesEmpty: references.isEmpty,
-          anyReferenceIncomplete: anyReferenceIncomplete,
-        ),
-      ) ??
-      (policy != 'loud' && policy != 'silent'
+  final mixtureCode = _cm(
+    () => rust_cm.modelMixtureCode(
+      policyCode: policy == 'loud'
+          ? 0
+          : policy == 'silent'
           ? 1
-          : presets is! Map || active.isEmpty || presets[active] is! Map
-          ? 2
-          : !aggregatorComplete || references.isEmpty || anyReferenceIncomplete
-          ? 3
-          : 0);
+          : -1,
+      presetsIsMap: presets is Map,
+      activeNonempty: active.isNotEmpty,
+      activePresetIsMap: presets is Map && presets[active] is Map,
+      aggregatorComplete: aggregatorComplete,
+      referencesEmpty: references.isEmpty,
+      anyReferenceIncomplete: anyReferenceIncomplete,
+    ),
+  );
   if (mixtureCode == 1) {
     throw const ModelAdminException(ModelAdminFailure.policyRequired);
   }
@@ -1077,43 +1018,31 @@ Object? _jsonValue(Object? value) {
 /// spending is on, and a card or payment method is on file.
 bool chargeAccountReady(Map<String, dynamic> state) =>
     ((_cm(
-          () => rust_cm.modelChargeReadyCode(
-            ok: state['ok'] == true,
-            loggedIn: state['logged_in'] == true,
-            canCharge: state['can_charge'] == true,
-            cliBilling: state['cli_billing_enabled'] == true,
-            paymentMethodIsMap: state['payment_method'] is Map,
-            cardIsMap: state['card'] is Map,
-          ),
-        ) ??
-        (state['ok'] == true &&
-                state['logged_in'] == true &&
-                state['can_charge'] == true &&
-                state['cli_billing_enabled'] == true &&
-                (state['payment_method'] is Map || state['card'] is Map)
-            ? 1
-            : 0)) ==
+      () => rust_cm.modelChargeReadyCode(
+        ok: state['ok'] == true,
+        loggedIn: state['logged_in'] == true,
+        canCharge: state['can_charge'] == true,
+        cliBilling: state['cli_billing_enabled'] == true,
+        paymentMethodIsMap: state['payment_method'] is Map,
+        cardIsMap: state['card'] is Map,
+      ),
+    )) ==
     1);
 
 bool creditsPurchasable(Map<String, dynamic> state) {
   final presets = state['charge_presets'];
   return ((_cm(
-            () => rust_cm.modelCreditsCode(
-              ready: chargeAccountReady(state),
-              presetsIsList: presets is List,
-              presetLens: presets is List
-                  ? [
-                      for (final amount in presets)
-                        amount is String ? amount.length : 0,
-                    ]
-                  : const [],
-            ),
-          ) ??
-          (chargeAccountReady(state) &&
-                  presets is List &&
-                  presets.any((amount) => amount is String && amount.isNotEmpty)
-              ? 1
-              : 0)) ==
+        () => rust_cm.modelCreditsCode(
+          ready: chargeAccountReady(state),
+          presetsIsList: presets is List,
+          presetLens: presets is List
+              ? [
+                  for (final amount in presets)
+                    amount is String ? amount.length : 0,
+                ]
+              : const [],
+        ),
+      )) ==
       1);
 }
 
@@ -1123,17 +1052,13 @@ bool autoReloadEditable(Map<String, dynamic> state) {
   final reload = state['auto_reload'];
   final card = reload is Map ? reload['card'] : null;
   return ((_cm(
-            () => rust_cm.modelAutoReloadCode(
-              ready: chargeAccountReady(state),
-              reloadIsMap: reload is Map,
-              cardIsMap: card is Map,
-              kindDistinct: card is Map && card['kind'] == 'distinct',
-            ),
-          ) ??
-          (chargeAccountReady(state) &&
-                  !(reload is Map && card is Map && card['kind'] == 'distinct')
-              ? 1
-              : 0)) ==
+        () => rust_cm.modelAutoReloadCode(
+          ready: chargeAccountReady(state),
+          reloadIsMap: reload is Map,
+          cardIsMap: card is Map,
+          kindDistinct: card is Map && card['kind'] == 'distinct',
+        ),
+      )) ==
       1);
 }
 
@@ -1143,23 +1068,15 @@ String billingPortalUrl(Map<String, dynamic>? state) {
   final raw = state?['portal_url']?.toString().trim() ?? '';
   final uri = Uri.tryParse(raw);
   if ((_cm(
-            () => rust_cm.modelPortalCode(
-              uriOk: uri != null,
-              hasScheme: uri?.hasScheme ?? false,
-              schemeHttps: uri?.scheme == 'https',
-              hostEmpty: uri?.host.isEmpty ?? true,
-              userinfoPresent: uri?.userInfo.isNotEmpty ?? false,
-              queryCredential: uri != null && endpointQueryHasCredential(uri),
-            ),
-          ) ??
-          (uri != null &&
-                  uri.hasScheme &&
-                  uri.scheme == 'https' &&
-                  uri.host.isNotEmpty &&
-                  uri.userInfo.isEmpty &&
-                  !endpointQueryHasCredential(uri)
-              ? 1
-              : 0)) !=
+        () => rust_cm.modelPortalCode(
+          uriOk: uri != null,
+          hasScheme: uri?.hasScheme ?? false,
+          schemeHttps: uri?.scheme == 'https',
+          hostEmpty: uri?.host.isEmpty ?? true,
+          userinfoPresent: uri?.userInfo.isNotEmpty ?? false,
+          queryCredential: uri != null && endpointQueryHasCredential(uri),
+        ),
+      )) !=
       1) {
     return fallbackBillingPortalUrl;
   }
@@ -1168,26 +1085,20 @@ String billingPortalUrl(Map<String, dynamic>? state) {
 
 bool planChangeCanCommit(String? effect) =>
     ((_cm(
-          () => rust_cm.modelPlanCommitCode(
-            effectIsScheduled: effect == 'scheduled',
-          ),
-        ) ??
-        (effect == 'scheduled' ? 1 : 0)) ==
+      () =>
+          rust_cm.modelPlanCommitCode(effectIsScheduled: effect == 'scheduled'),
+    )) ==
     1);
 
 /// Team plans are changed on the portal. Personal plans still need the
 /// gateway's can_change_plan flag.
 bool plansChangeInApp(Map<String, dynamic>? subscription) =>
     ((_cm(
-          () => rust_cm.modelPlansChangeCode(
-            canChange: subscription?['can_change_plan'] == true,
-            contextTeam: subscription?['context'] == 'team',
-          ),
-        ) ??
-        (subscription?['can_change_plan'] == true &&
-                subscription?['context'] != 'team'
-            ? 1
-            : 0)) ==
+      () => rust_cm.modelPlansChangeCode(
+        canChange: subscription?['can_change_plan'] == true,
+        contextTeam: subscription?['context'] == 'team',
+      ),
+    )) ==
     1);
 
 const chargePollInterval = Duration(seconds: 2);
@@ -1218,12 +1129,11 @@ const _retryChargeErrors = <String>{
 bool chargeSendIsAmbiguous(Object error) {
   if (error is ModelAdminException) {
     return ((_cm(
-              () => rust_cm.modelAmbiguousCode(
-                isModelAdminException: true,
-                needleFlags: const [],
-              ),
-            ) ??
-            0) ==
+          () => rust_cm.modelAmbiguousCode(
+            isModelAdminException: true,
+            needleFlags: const [],
+          ),
+        )) ==
         1);
   }
   final text = error.toString().toLowerCase();
@@ -1241,12 +1151,11 @@ bool chargeSendIsAmbiguous(Object error) {
   ];
   final flags = [for (final needle in needles) text.contains(needle)];
   return ((_cm(
-            () => rust_cm.modelAmbiguousCode(
-              isModelAdminException: false,
-              needleFlags: flags,
-            ),
-          ) ??
-          (flags.any((flag) => flag) ? 1 : 0)) ==
+        () => rust_cm.modelAmbiguousCode(
+          isModelAdminException: false,
+          needleFlags: flags,
+        ),
+      )) ==
       1);
 }
 
@@ -1255,23 +1164,21 @@ bool chargeSendIsAmbiguous(Object error) {
 String classifyChargeStatus(Map<String, dynamic> status) {
   final error = (status['error'] ?? '').toString();
   final statusText = status['status']?.toString() ?? '';
-  final code =
-      _cm(
-        () => rust_cm.modelChargeStatusCode(
-          okFalse: status['ok'] == false,
-          errorCode: _ambiguousChargeErrors.contains(error)
-              ? 0
-              : _retryChargeErrors.contains(error)
-              ? 1
-              : 2,
-          statusCode: statusText == 'settled'
-              ? 0
-              : statusText == 'failed'
-              ? 1
-              : 2,
-        ),
-      ) ??
-      -1;
+  final code = _cm(
+    () => rust_cm.modelChargeStatusCode(
+      okFalse: status['ok'] == false,
+      errorCode: _ambiguousChargeErrors.contains(error)
+          ? 0
+          : _retryChargeErrors.contains(error)
+          ? 1
+          : 2,
+      statusCode: statusText == 'settled'
+          ? 0
+          : statusText == 'failed'
+          ? 1
+          : 2,
+    ),
+  );
   if (code >= 0 && code <= 3) {
     return switch (code) {
       0 => 'unknown',
@@ -1298,18 +1205,16 @@ String classifyChargeStatus(Map<String, dynamic> status) {
 Duration chargeStatusWait(Map<String, dynamic> status) {
   final raw = status['retry_after'];
   final seconds = raw is num ? raw.toDouble() : double.tryParse('${raw ?? ''}');
-  final plan =
-      _cm(
-        () => rust_cm.modelChargeWaitPlan(
-          okFalse: status['ok'] == false,
-          errorIsRetry: _retryChargeErrors.contains(
-            (status['error'] ?? '').toString(),
-          ),
-          seconds: seconds ?? 0,
-          secondsOk: seconds != null,
-        ),
-      ) ??
-      -1;
+  final plan = _cm(
+    () => rust_cm.modelChargeWaitPlan(
+      okFalse: status['ok'] == false,
+      errorIsRetry: _retryChargeErrors.contains(
+        (status['error'] ?? '').toString(),
+      ),
+      seconds: seconds ?? 0,
+      secondsOk: seconds != null,
+    ),
+  );
   if (plan >= 0 && plan <= 30000) return Duration(milliseconds: plan);
   if (status['ok'] == false &&
       _retryChargeErrors.contains((status['error'] ?? '').toString())) {
@@ -1326,15 +1231,12 @@ Duration chargeStatusWait(Map<String, dynamic> status) {
 String safeBillingMessage(Object? message, {AppLocalizations? l}) {
   final text = message?.toString().trim() ?? '';
   if ((_cm(
-            () => rust_cm.modelSafeMessageCode(
-              trimmedEmpty: text.isEmpty,
-              containsHttp: text.contains('http'),
-              trimmedLen: text.length,
-            ),
-          ) ??
-          (text.isNotEmpty && !text.contains('http') && text.length <= 240
-              ? 1
-              : 0)) !=
+        () => rust_cm.modelSafeMessageCode(
+          trimmedEmpty: text.isEmpty,
+          containsHttp: text.contains('http'),
+          trimmedLen: text.length,
+        ),
+      )) !=
       1) {
     return (l ?? AppLocalizationsEn()).rel_admin_billing_refused;
   }
@@ -1355,14 +1257,11 @@ String newIdempotencyKey() {
 String checkedSessionId(String value) {
   final id = value.trim();
   if ((_cm(
-            () => rust_cm.modelSessionIdCode(
-              trimmedLen: id.length,
-              hasWhitespace: id.contains(RegExp(r'\s')),
-            ),
-          ) ??
-          (id.isNotEmpty && id.length <= 256 && !id.contains(RegExp(r'\s'))
-              ? 1
-              : 0)) !=
+        () => rust_cm.modelSessionIdCode(
+          trimmedLen: id.length,
+          hasWhitespace: id.contains(RegExp(r'\s')),
+        ),
+      )) !=
       1) {
     throw const ModelAdminException(ModelAdminFailure.chatIdRequired);
   }
