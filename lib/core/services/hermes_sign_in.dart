@@ -27,48 +27,70 @@ import '../l10n/service_strings.dart';
 import '../models/client_certificate.dart';
 import 'gateway_headers.dart';
 import 'tls_client_factory.dart';
-import '../utils/rust_fallback_counter.dart';
 import '../../src/rust/api/hermes_sign_in.dart' as rust_hs;
 import '../../src/rust/api/projects_signin.dart' as rust_ps;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int? _psCode(int Function() f) {
+final class _HsPlanError extends StateError {
+  _HsPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _hsBool(bool Function() call) {
   try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.hermesSignIn,
-      RustFallbackReason.codeThrow,
-    );
-    return null;
+    return call();
+  } catch (e) {
+    throw _HsPlanError('hermes_sign_in plan failed: $e');
   }
 }
 
-bool _hsBool(bool Function() call, bool Function() fallback) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _hsInt(Object Function() call, int max) {
+  final Object v;
   try {
-    return call();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.hermesSignIn,
-      RustFallbackReason.boolThrow,
-    );
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    v = call();
+  } catch (e) {
+    throw _HsPlanError('hermes_sign_in plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _HsPlanError(
+      'hermes_sign_in plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-int _hsCode(int Function() call, int Function() fallback) {
+/// Rust signed code validated to min..max (sentinel values are valid).
+int _hsSigned(Object Function() call, int min, int max) {
+  final Object v;
   try {
-    return call();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.hermesSignIn,
-      RustFallbackReason.codeThrow,
-    );
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    v = call();
+  } catch (e) {
+    throw _HsPlanError('hermes_sign_in plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < min || code > max) {
+    throw _HsPlanError(
+      'hermes_sign_in plan decline/out-of-range: $code ($min..$max)',
+    );
+  }
+  return code;
+}
+
+(int, int) _hsSignedRange(int v) =>
+    v < 0 ? (v, v.abs() < 0 ? 9223372036854775807 : -v) : (-v, v);
+
+(int, int) _hsCountRange(Object? value) => value is int
+    ? _hsSignedRange(value)
+    : value is List
+    ? (-value.length, value.length)
+    : _hsSignedRange(int.tryParse('$value') ?? 0);
+
+(int, int) _hsExpiresRange(Map<dynamic, dynamic> json) {
+  final v = json['expires_at'];
+  if (v is int) return _hsSignedRange(v);
+  if (v is num) return _hsSignedRange(v.toInt());
+  return (0, 0);
 }
 
 /// Why an address isn't usable.
@@ -107,23 +129,19 @@ class GatewayUrl {
   bool get isHttps => uri.scheme == 'https';
 
   /// The explicit port, or the scheme default.
-  int get port =>
-      _psCode(
-        () => rust_ps.gatewayPortCode(
-          hasPort: uri.hasPort,
-          port: uri.hasPort ? uri.port : 0,
-          isHttps: isHttps,
-        ),
-      ) ??
-      (uri.hasPort ? uri.port : (isHttps ? 443 : 80));
+  int get port => _hsInt(
+    () => rust_ps.gatewayPortCode(
+      hasPort: uri.hasPort,
+      port: uri.hasPort ? uri.port : 0,
+      isHttps: isHttps,
+    ),
+    uri.hasPort && uri.port > 65535 ? uri.port : 65535,
+  );
 
   /// Path prefix (no trailing slash), '' at the root.
   String get pathPrefix {
     final path = uri.path;
-    return _hsBool(
-          () => rust_hs.hsPathPrefixEmpty(pathIsRoot: path == '/'),
-          () => path == '/',
-        )
+    return _hsBool(() => rust_hs.hsPathPrefixEmpty(pathIsRoot: path == '/'))
         ? ''
         : path;
   }
@@ -136,8 +154,7 @@ class GatewayUrl {
 
   /// `ws(s)://host[:port][/prefix]/api/ws`.
   String get webSocketUrl {
-    final scheme =
-        _hsBool(() => rust_hs.hsWsSecure(isHttps: isHttps), () => isHttps)
+    final scheme = _hsBool(() => rust_hs.hsWsSecure(isHttps: isHttps))
         ? 'wss'
         : 'ws';
     return '$scheme://${uri.authority}$pathPrefix/api/ws';
@@ -149,17 +166,18 @@ class GatewayUrl {
   /// Plain http to a host that isn't on a private network: the password,
   /// session cookie and every message cross the internet readable.
   bool get isExposed {
-    final code = _psCode(
+    final code = _hsInt(
       () => rust_ps.gatewayExposedCode(
         isHttps: isHttps,
         isPrivate: isPrivateHost(host),
       ),
+      1,
     );
-    return code != null ? code == 1 : (!isHttps && !isPrivateHost(host));
+    return code == 1;
   }
 
   String resolve(String path) =>
-      '$value/${_hsBool(() => rust_hs.hsResolveStripSlash(startsWithSlash: path.startsWith('/')), () => path.startsWith('/')) ? path.substring(1) : path}';
+      '$value/${_hsBool(() => rust_hs.hsResolveStripSlash(startsWithSlash: path.startsWith('/'))) ? path.substring(1) : path}';
 
   static final _scheme = RegExp(r'^[a-z][a-z0-9+.-]*://', caseSensitive: false);
 
@@ -172,13 +190,13 @@ class GatewayUrl {
           'http',
           'https',
         }.contains(input.substring(0, input.indexOf('://')).toLowerCase());
-    final stage = _hsCode(
+    final stage = _hsInt(
       () => rust_hs.hsParseStage(
         inputEmpty: input.isEmpty,
         hasScheme: hasScheme,
         schemeOkGuarded: schemeOk,
       ),
-      () => input.isEmpty ? 0 : (hasScheme && !schemeOk ? 1 : 2),
+      2,
     );
     if (stage == 0) {
       throw const InvalidGatewayUrlException(GatewayUrlProblem.required);
@@ -196,7 +214,6 @@ class GatewayUrl {
     }
     if (_hsBool(
       () => rust_hs.hsHostMissing(hostTrimEmpty: uri.host.trim().isEmpty),
-      () => uri.host.trim().isEmpty,
     )) {
       throw const InvalidGatewayUrlException(GatewayUrlProblem.noHost);
     }
@@ -238,8 +255,8 @@ String canonicalGatewayKey(String baseUrl) =>
 /// Loopback, LAN and Tailscale (100.64.0.0/10, MagicDNS `.ts.net`) hosts,
 /// and local-only names.
 bool isPrivateHost(String host) {
-  final code = _psCode(() => rust_ps.privateHostCode(host: host));
-  if (code != null && code >= 0) return code == 1;
+  final code = _hsSigned(() => rust_ps.privateHostCode(host: host), -1, 1);
+  if (code >= 0) return code == 1;
   return _isPrivateHostDart(host);
 }
 
@@ -321,7 +338,7 @@ class GatewayStatus {
               .where((e) => e.isNotEmpty)
               .toList()
         : const [];
-    int count(Object? value) => _hsCode(
+    int count(Object? value) => _hsSigned(
       () => rust_hs.hsStatusCount(
         kind: value is int
             ? 0
@@ -333,11 +350,8 @@ class GatewayStatus {
         parsedValue: int.tryParse('$value') ?? 0,
         parseOk: int.tryParse('$value') != null,
       ),
-      () => value is int
-          ? value
-          : value is List
-          ? value.length
-          : int.tryParse('$value') ?? 0,
+      _hsCountRange(value).$1,
+      _hsCountRange(value).$2,
     );
     return GatewayStatus(
       version: json['version']?.toString(),
@@ -367,26 +381,17 @@ class GatewayStatus {
       supportsPassword: supportsPasswordLogin,
       supportsNative: supportsNativeSignIn,
     ),
-    () => !authRequired || supportsPasswordLogin || supportsNativeSignIn,
   );
 
   /// How the user signs in, in words.
   String get signInSummary {
-    final code = _hsCode(
+    final code = _hsInt(
       () => rust_hs.hsSummaryCode(
         authRequired: authRequired,
         supportsPassword: supportsPasswordLogin,
         supportsNative: supportsNativeSignIn,
       ),
-      () => !authRequired
-          ? 0
-          : supportsPasswordLogin && supportsNativeSignIn
-          ? 1
-          : supportsPasswordLogin
-          ? 2
-          : supportsNativeSignIn
-          ? 3
-          : 4,
+      4,
     );
     return switch (code) {
       0 => serviceStrings.ng_not_required,
@@ -456,7 +461,6 @@ class AccessToken {
         idIsString: id is String,
         secretIsString: secret is String,
       ),
-      () => id is String && secret is String,
     )) {
       return null;
     }
@@ -501,20 +505,16 @@ class NativeSession {
         accessIsString: access is String,
         accessEmptyGuarded: access is String && access.isEmpty,
       ),
-      () => access is String && access.isNotEmpty,
     )) {
       return null;
     }
     return NativeSession(
       accessToken: access as String,
       refreshToken:
-          _hsBool(
-            () => rust_hs.hsRefreshTokenKeep(isString: refresh is String),
-            () => refresh is String,
-          )
+          _hsBool(() => rust_hs.hsRefreshTokenKeep(isString: refresh is String))
           ? refresh as String
           : '',
-      expiresAt: _hsCode(
+      expiresAt: _hsSigned(
         () => rust_hs.hsExpiresValue(
           kind: json['expires_at'] is int
               ? 0
@@ -526,11 +526,8 @@ class NativeSession {
               ? (json['expires_at'] as num).toDouble()
               : 0,
         ),
-        () => switch (json['expires_at']) {
-          final int v => v,
-          final num v => v.toInt(),
-          _ => 0,
-        },
+        _hsExpiresRange(json).$1,
+        _hsExpiresRange(json).$2,
       ),
       provider: json['provider']?.toString(),
       userId: json['user_id']?.toString(),
@@ -588,10 +585,8 @@ class HermesSignInVault extends ChangeNotifier {
   /// A separate chat window must never rotate a refresh token concurrently
   /// with the main app or replace its shared secure-store token maps.
   final String? windowOrigin;
-  bool get readOnly => _hsBool(
-    () => rust_hs.hsReadOnly(hasWindowOrigin: windowOrigin != null),
-    () => windowOrigin != null,
-  );
+  bool get readOnly =>
+      _hsBool(() => rust_hs.hsReadOnly(hasWindowOrigin: windowOrigin != null));
   static void useReadOnlyWindowStore(String baseUrl) {
     instance = HermesSignInVault._(
       _PlatformSignInSecretStore(),
@@ -625,6 +620,8 @@ class HermesSignInVault extends ChangeNotifier {
   Future<void> load() {
     if (_loaded) return Future.value();
     return _loading ??= () async {
+      final loadedTokens = <String, NativeSession>{};
+      final loadedAccess = <String, AccessToken>{};
       try {
         final tokens = await _store.read(_tokensKey);
         if (tokens != null) {
@@ -638,9 +635,8 @@ class HermesSignInVault extends ChangeNotifier {
                       readOnly: readOnly,
                       keyMatchesOriginGuarded: e.key == windowOrigin,
                     ),
-                    () => !readOnly || e.key == windowOrigin,
                   )) {
-                _tokens[e.key.toString()] = session;
+                loadedTokens[e.key.toString()] = session;
               }
             }
           }
@@ -659,40 +655,41 @@ class HermesSignInVault extends ChangeNotifier {
                           readOnly &&
                           e.key == _hostKey(Uri.parse(windowOrigin!).host),
                     ),
-                    () =>
-                        !readOnly ||
-                        e.key == _hostKey(Uri.parse(windowOrigin!).host),
                   )) {
-                _access[e.key.toString()] = token;
+                loadedAccess[e.key.toString()] = token;
               }
             }
           }
         }
+      } on _HsPlanError {
+        // Fail-loud without latching the failed future or committing a
+        // partial map; a retry re-reads the store.
+        _loading = null;
+        rethrow;
       } catch (_) {
         // A damaged entry signs the user out of browser sessions; it never
         // blocks startup.
       }
+      _tokens.addAll(loadedTokens);
+      _access.addAll(loadedAccess);
       _loaded = true;
+      _loading = null;
       notifyListeners();
     }();
   }
 
-  Future<void> _persistTokens() =>
-      _hsBool(
-        () => rust_hs.hsPersistDelete(isEmpty: _tokens.isEmpty),
-        () => _tokens.isEmpty,
-      )
+  Future<void> _persistTokens({bool? delete}) =>
+      (delete ??
+          _hsBool(() => rust_hs.hsPersistDelete(isEmpty: _tokens.isEmpty)))
       ? _store.delete(_tokensKey)
       : _store.write(
           _tokensKey,
           jsonEncode(_tokens.map((k, v) => MapEntry(k, v.toJson()))),
         );
 
-  Future<void> _persistAccess() =>
-      _hsBool(
-        () => rust_hs.hsPersistDelete(isEmpty: _access.isEmpty),
-        () => _access.isEmpty,
-      )
+  Future<void> _persistAccess({bool? delete}) =>
+      (delete ??
+          _hsBool(() => rust_hs.hsPersistDelete(isEmpty: _access.isEmpty)))
       ? _store.delete(_accessKey)
       : _store.write(
           _accessKey,
@@ -706,18 +703,14 @@ class HermesSignInVault extends ChangeNotifier {
   /// Tokens for the gateway a request to [requestUrl] goes to: the longest
   /// base-URL prefix on the same host and port wins.
   NativeSession? sessionForRequest(Uri requestUrl) {
-    final port = _hsCode(
+    final port = _hsInt(
       () => rust_hs.hsRequestPort(
         hasPort: requestUrl.hasPort,
         port: requestUrl.hasPort ? requestUrl.port : 0,
         isHttps: requestUrl.scheme == 'https',
         isWss: requestUrl.scheme == 'wss',
       ),
-      () => requestUrl.hasPort
-          ? requestUrl.port
-          : (requestUrl.scheme == 'https' || requestUrl.scheme == 'wss')
-          ? 443
-          : 80,
+      requestUrl.hasPort && requestUrl.port > 65535 ? requestUrl.port : 65535,
     );
     final authority = '${requestUrl.host.toLowerCase()}:$port';
     String? best;
@@ -735,10 +728,6 @@ class HermesSignInVault extends ChangeNotifier {
           pathEqualsPrefixGuarded: requestUrl.path == prefix,
           pathStartsPrefixSlashGuarded: requestUrl.path.startsWith('$prefix/'),
         ),
-        () =>
-            prefix.isEmpty ||
-            requestUrl.path == prefix ||
-            requestUrl.path.startsWith('$prefix/'),
       )) {
         continue;
       }
@@ -748,7 +737,6 @@ class HermesSignInVault extends ChangeNotifier {
           keyLen: key.length,
           bestLenGuarded: best?.length ?? 0,
         ),
-        () => best == null || key.length > best.length,
       )) {
         best = key;
       }
@@ -757,56 +745,60 @@ class HermesSignInVault extends ChangeNotifier {
   }
 
   Future<void> setSession(String baseUrl, NativeSession? session) async {
-    if (_hsBool(
-      () => rust_hs.hsSetRefused(readOnly: readOnly),
-      () => readOnly,
-    )) {
+    if (_hsBool(() => rust_hs.hsSetRefused(readOnly: readOnly))) {
       throw StateError(serviceStrings.ng_rel_svc_backup_sign_in_main_window);
     }
     final key = canonicalGatewayKey(baseUrl);
+    final bool delete;
     if (session == null) {
-      final removed = _tokens.remove(key);
+      final removedMissing = !_tokens.containsKey(key);
       if (_hsBool(
         () => rust_hs.hsSetNoop(
           isNull: true,
-          removedMissingGuarded: removed == null,
+          removedMissingGuarded: removedMissing,
         ),
-        () => removed == null,
       )) {
         return;
       }
+      delete = _hsBool(
+        () => rust_hs.hsPersistDelete(isEmpty: _tokens.length == 1),
+      );
+      _tokens.remove(key);
     } else {
+      delete = _hsBool(() => rust_hs.hsPersistDelete(isEmpty: false));
       _tokens[key] = session;
     }
-    await _persistTokens();
+    await _persistTokens(delete: delete);
     notifyListeners();
   }
 
   AccessToken? accessTokenFor(String host) => _access[_hostKey(host)];
 
   Future<void> setAccessToken(String host, AccessToken? token) async {
-    if (_hsBool(
-      () => rust_hs.hsSetRefused(readOnly: readOnly),
-      () => readOnly,
-    )) {
+    if (_hsBool(() => rust_hs.hsSetRefused(readOnly: readOnly))) {
       throw StateError(serviceStrings.ng_rel_svc_backup_sign_in_main_window);
     }
     final key = _hostKey(host);
+    final bool delete;
     if (token == null) {
-      final removed = _access.remove(key);
+      final removedMissing = !_access.containsKey(key);
       if (_hsBool(
         () => rust_hs.hsSetNoop(
           isNull: true,
-          removedMissingGuarded: removed == null,
+          removedMissingGuarded: removedMissing,
         ),
-        () => removed == null,
       )) {
         return;
       }
+      delete = _hsBool(
+        () => rust_hs.hsPersistDelete(isEmpty: _access.length == 1),
+      );
+      _access.remove(key);
     } else {
+      delete = _hsBool(() => rust_hs.hsPersistDelete(isEmpty: false));
       _access[key] = token;
     }
-    await _persistAccess();
+    await _persistAccess(delete: delete);
     notifyListeners();
   }
 
@@ -832,7 +824,6 @@ class HermesSignInVault extends ChangeNotifier {
         isWss: uri.scheme == 'wss',
         hasTokenGuarded: token != null,
       ),
-      () => (uri.scheme == 'https' || uri.scheme == 'wss') && token != null,
     )) {
       return const {};
     }
@@ -865,7 +856,7 @@ class HermesSignInVault extends ChangeNotifier {
     final failedRecent =
         failed != null &&
         DateTime.now().difference(failed) < const Duration(seconds: 30);
-    final stage = _hsCode(
+    final stage = _hsInt(
       () => rust_hs.hsRefreshStage(
         readOnly: readOnly,
         hasInflightGuarded: inFlight != null,
@@ -874,17 +865,7 @@ class HermesSignInVault extends ChangeNotifier {
         tokenMatchesGuarded: tokenMatches,
         failedRecentGuarded: failedRecent,
       ),
-      () => readOnly
-          ? 0
-          : inFlight != null
-          ? 1
-          : current == null
-          ? 2
-          : expiredProvided && !tokenMatches
-          ? 3
-          : failedRecent
-          ? 4
-          : 5,
+      5,
     );
     if (stage == 0 || stage == 2) return Future.value(null);
     if (stage == 1) return inFlight!;
@@ -914,13 +895,9 @@ class HermesSignInVault extends ChangeNotifier {
               }),
             )
             .timeout(const Duration(seconds: 20));
-        final responseCode = _hsCode(
+        final responseCode = _hsInt(
           () => rust_hs.hsRefreshResponseCode(status: response.statusCode),
-          () => response.statusCode >= 200 && response.statusCode < 300
-              ? 0
-              : response.statusCode == 401 || response.statusCode == 400
-              ? 1
-              : 2,
+          2,
         );
         if (responseCode == 0) {
           final next = NativeSession.fromJson(jsonDecode(response.body));
@@ -937,6 +914,13 @@ class HermesSignInVault extends ChangeNotifier {
         throw SocketException(
           serviceStrings.rel_svc_backup_sign_in_provider_unreachable,
         );
+      } on FormatException {
+        _refreshFailedAt[currentSession.accessToken] = DateTime.now();
+        rethrow;
+      } on _HsPlanError {
+        // Refresh may already have rotated server-side; never replay it.
+        _refreshFailedAt[currentSession.accessToken] = DateTime.now();
+        rethrow;
       } on SocketException {
         _refreshFailedAt[currentSession.accessToken] = DateTime.now();
         rethrow;
@@ -1014,9 +998,8 @@ class GatewayProbe {
           isJson: isJson,
           serverIsCloudflareGuarded: server?.toLowerCase() == 'cloudflare',
         ),
-        () => code == 403 && !isJson && (server?.toLowerCase() == 'cloudflare'),
       );
-      final early = _hsCode(
+      final early = _hsInt(
         () => rust_hs.hsProbeEarlyCode(
           accessRedirect: _isAccessLoginRedirect(code, location),
           cloudflareRefused: cloudflareRefused,
@@ -1025,35 +1008,22 @@ class GatewayProbe {
           certReplyGuarded: !isJson && _isClientCertReply(code, response.body),
           status: code,
         ),
-        () =>
-            _isAccessLoginRedirect(code, location) ||
-                (cloudflareRefused && tokenSent)
-            ? 0
-            : !isJson && _isClientCertReply(code, response.body)
-            ? 1
-            : cloudflareRefused
-            ? 2
-            : code < 200 || code >= 300 || !isJson
-            ? 3
-            : 4,
+        4,
       );
       if (early == 0) return ProbeAccessBlocked(url, code, tokenSent);
       if (early == 1) return ProbeClientCertRequired(url, 'HTTP $code');
       if (early == 2) return ProbeAccessBlocked(url, code, false);
       if (early == 3) return ProbeNotHermes(url, code);
       final decoded = jsonDecode(response.body);
-      final late = _hsCode(
+      final late = _hsSigned(
         () => rust_hs.hsProbeLateCode(
           decodedIsMap: decoded is Map<String, dynamic>,
           hasVersionGuarded:
               decoded is Map<String, dynamic> &&
               GatewayStatus.fromJson(decoded).version != null,
         ),
-        () =>
-            decoded is Map<String, dynamic> &&
-                GatewayStatus.fromJson(decoded).version != null
-            ? 4
-            : 3,
+        3,
+        4,
       );
       if (late != 4) return ProbeNotHermes(url, code);
       final status = GatewayStatus.fromJson(decoded as Map<String, dynamic>);
@@ -1073,6 +1043,8 @@ class GatewayProbe {
         url,
         serviceStrings.ng_rel_svc_backup_probe_tls_failed(e.message),
       );
+    } on _HsPlanError {
+      rethrow;
     } catch (e) {
       return ProbeUnreachable(url, _describe(e));
     } finally {
@@ -1091,12 +1063,6 @@ class GatewayProbe {
         hostSuffixGuarded: host.endsWith('.cloudflareaccess.com'),
         containsPathGuarded: location?.contains('/cdn-cgi/access/') ?? false,
       ),
-      () =>
-          code >= 300 &&
-          code <= 399 &&
-          location != null &&
-          (host.endsWith('.cloudflareaccess.com') ||
-              location.contains('/cdn-cgi/access/')),
     );
   }
 
@@ -1114,12 +1080,6 @@ class GatewayProbe {
         ),
         containsSslErrorGuarded: text.contains('the ssl certificate error'),
       ),
-      () =>
-          code == 495 ||
-          code == 496 ||
-          (code == 400 &&
-              (text.contains('no required ssl certificate was sent') ||
-                  text.contains('the ssl certificate error'))),
     );
   }
 
@@ -1132,29 +1092,19 @@ class GatewayProbe {
         hasCertificateUnknown: text.contains('certificate_unknown'),
         hasUnknownCa: text.contains('unknown_ca'),
       ),
-      () => const [
-        'certificate_required',
-        'bad_certificate',
-        'certificate_unknown',
-        'unknown_ca',
-      ].any(text.contains),
     );
   }
 }
 
 String _describe(Object error) {
-  final code = _hsCode(
+  final code = _hsInt(
     () => rust_hs.hsDescribeCode(
       isSocket: error is SocketException,
       osMessageNonemptyGuarded:
           error is SocketException && error.osError?.message.isNotEmpty == true,
       isHttpGuarded: error is HttpException,
     ),
-    () => error is SocketException
-        ? (error.osError?.message.isNotEmpty == true ? 0 : 1)
-        : error is HttpException
-        ? 2
-        : 3,
+    3,
   );
   return switch (code) {
     0 => (error as SocketException).osError!.message,
@@ -1211,19 +1161,13 @@ class AuthUser {
   );
 
   String get label {
-    final code = _hsCode(
+    final code = _hsInt(
       () => rust_hs.hsLabelCode(
         hasDisplay: displayName != null,
         hasEmail: email != null,
         hasUserId: userId != null,
       ),
-      () => displayName != null
-          ? 0
-          : email != null
-          ? 1
-          : userId != null
-          ? 2
-          : 3,
+      3,
     );
     return switch (code) {
       0 => displayName!,
@@ -1277,12 +1221,12 @@ class HermesSignIn {
     Map<String, String> customHeaders = const <String, String>{},
   }) => _with(certificate, (client) async {
     final clean = sanitizeHeaderValue(token);
-    if (_hsCode(
+    if (_hsInt(
           () => rust_hs.hsTokenMeCode(
             cleanEmpty: clean.isEmpty,
             meStatusGuarded: 0,
           ),
-          () => clean.isEmpty ? 0 : -1,
+          5,
         ) ==
         0) {
       return const SignInInvalidCredentials();
@@ -1298,31 +1242,23 @@ class HermesSignIn {
             },
           )
           .timeout(const Duration(seconds: 20));
-      final meCode = _hsCode(
+      final meCode = _hsInt(
         () => rust_hs.hsTokenMeCode(
           cleanEmpty: false,
           meStatusGuarded: meRes.statusCode,
         ),
-        () => meRes.statusCode == 401 || meRes.statusCode == 403
-            ? 1
-            : meRes.statusCode == 429
-            ? 2
-            : meRes.statusCode == 200
-            ? 3
-            : meRes.statusCode == 404
-            ? 4
-            : 5,
+        5,
       );
       if (meCode == 1) {
         return const SignInInvalidCredentials();
       }
       if (meCode == 2) return const SignInRateLimited();
       if (meCode == 3) {
-        await HermesSignInVault.instance.setSession(url.canonical, null);
         final decoded = jsonDecode(meRes.body);
         final user = decoded is Map<String, dynamic>
             ? AuthUser.fromJson(decoded).label
             : null;
+        await HermesSignInVault.instance.setSession(url.canonical, null);
         return SignInOk(user);
       }
       if (meCode == 4) {
@@ -1336,15 +1272,9 @@ class HermesSignIn {
               },
             )
             .timeout(const Duration(seconds: 20));
-        final modelCode = _hsCode(
+        final modelCode = _hsInt(
           () => rust_hs.hsTokenModelCode(modelStatus: modelRes.statusCode),
-          () => modelRes.statusCode == 401 || modelRes.statusCode == 403
-              ? 1
-              : modelRes.statusCode == 429
-              ? 2
-              : modelRes.statusCode < 200 || modelRes.statusCode >= 300
-              ? 3
-              : 4,
+          4,
         );
         if (modelCode == 1) {
           return const SignInInvalidCredentials();
@@ -1365,13 +1295,9 @@ class HermesSignIn {
               headers: _headers(modelUri, customHeaders: customHeaders),
             )
             .timeout(const Duration(seconds: 20));
-        final bareCode = _hsCode(
+        final bareCode = _hsInt(
           () => rust_hs.hsTokenBareCode(bareStatus: bareRes.statusCode),
-          () => bareRes.statusCode >= 200 && bareRes.statusCode < 300
-              ? 0
-              : bareRes.statusCode != 401 && bareRes.statusCode != 403
-              ? 1
-              : 2,
+          2,
         );
         if (bareCode == 0) {
           return const SignInGatewayHasNoAuth();
@@ -1395,6 +1321,8 @@ class HermesSignIn {
       return SignInFailed(
         serviceStrings.ng_rel_svc_backup_gateway_answer_timed_out,
       );
+    } on _HsPlanError {
+      rethrow;
     } catch (e) {
       return SignInFailed(_describe(e));
     }
@@ -1424,15 +1352,9 @@ class HermesSignIn {
             }),
           )
           .timeout(const Duration(seconds: 20));
-      final passwordCode = _hsCode(
+      final passwordCode = _hsInt(
         () => rust_hs.hsPasswordCode(status: res.statusCode),
-        () => res.statusCode == 401 || res.statusCode == 403
-            ? 1
-            : res.statusCode == 429
-            ? 2
-            : res.statusCode < 200 || res.statusCode >= 300
-            ? 3
-            : 4,
+        4,
       );
       if (passwordCode == 1) {
         return const SignInInvalidCredentials();
@@ -1452,6 +1374,8 @@ class HermesSignIn {
       return SignInFailed(
         serviceStrings.ng_rel_svc_backup_gateway_answer_timed_out,
       );
+    } on _HsPlanError {
+      rethrow;
     } catch (e) {
       return SignInFailed(_describe(e));
     }
@@ -1490,7 +1414,6 @@ class HermesSignIn {
               hasProvider: provider != null,
               providerNonemptyGuarded: provider?.isNotEmpty ?? false,
             ),
-            () => provider != null && provider.isNotEmpty,
           ))
             'provider': provider!,
           'code_challenge': challenge,
@@ -1502,17 +1425,19 @@ class HermesSignIn {
       final code = Completer<String>();
       final subscription = server.listen((request) async {
         final query = request.uri.queryParameters;
-        final matches = _hsBool(
-          () => rust_hs.hsBrowserCallbackMatches(
-            pathIsCallback: request.uri.path == '/callback',
-            stateMatchesGuarded: query['state'] == state,
-            codeNonemptyGuarded: query['code']?.isNotEmpty ?? false,
-          ),
-          () =>
-              request.uri.path == '/callback' &&
-              query['state'] == state &&
-              (query['code']?.isNotEmpty ?? false),
-        );
+        var matches = false;
+        _HsPlanError? planError;
+        try {
+          matches = _hsBool(
+            () => rust_hs.hsBrowserCallbackMatches(
+              pathIsCallback: request.uri.path == '/callback',
+              stateMatchesGuarded: query['state'] == state,
+              codeNonemptyGuarded: query['code']?.isNotEmpty ?? false,
+            ),
+          );
+        } on _HsPlanError catch (e) {
+          planError = e;
+        }
         request.response
           ..statusCode = 200
           ..headers.contentType = ContentType.html
@@ -1528,7 +1453,11 @@ class HermesSignIn {
                   ),
           );
         await request.response.close();
-        if (matches && !code.isCompleted) code.complete(query['code']!);
+        if (planError != null) {
+          if (!code.isCompleted) code.completeError(planError);
+        } else if (matches && !code.isCompleted) {
+          code.complete(query['code']!);
+        }
       });
       try {
         final opened = await openBrowser(authorize);
@@ -1577,6 +1506,8 @@ class HermesSignIn {
       } finally {
         await subscription.cancel();
       }
+    } on _HsPlanError {
+      rethrow;
     } catch (e) {
       return SignInFailed(_describe(e));
     } finally {
@@ -1600,7 +1531,6 @@ class HermesSignIn {
             status: res.statusCode,
             decodedIsMapGuarded: decoded is Map<String, dynamic>,
           ),
-          () => res.statusCode == 200 && decoded is Map<String, dynamic>,
         )
         ? AuthUser.fromJson(decoded as Map<String, dynamic>)
         : null;
@@ -1613,6 +1543,7 @@ class HermesSignIn {
     ClientCertificateConfig? certificate,
     Map<String, String> customHeaders = const <String, String>{},
   }) async {
+    _HsPlanError? planError;
     try {
       await _with(certificate, (client) async {
         final uri = Uri.parse(url.resolve('auth/logout'));
@@ -1626,10 +1557,13 @@ class HermesSignIn {
             )
             .timeout(const Duration(seconds: 10));
       });
+    } on _HsPlanError catch (e) {
+      planError = e;
     } catch (_) {
       // Offline sign-out still clears the local session.
     }
     await HermesSignInVault.instance.setSession(url.canonical, null);
+    if (planError != null) throw planError;
   }
 }
 

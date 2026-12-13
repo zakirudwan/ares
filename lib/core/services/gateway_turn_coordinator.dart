@@ -1187,7 +1187,15 @@ class GatewayTurnCoordinator {
       await _persistWireStateOrClose(state, client);
       Error.throwWithStackTrace(error, stack);
     }
-    final ack = GatewayTurnAck.fromWire(result);
+    final GatewayTurnAck? ack;
+    try {
+      ack = GatewayTurnAck.fromWire(result);
+    } on GatewayTurnContractPlanError {
+      // Post-dispatch plan failure: ack is uncertain, never
+      // discard/remove/reject/resubmit; announce durable state first.
+      _announceUncertainSubmission(state);
+      rethrow;
+    }
     int ackAction;
     try {
       ackAction = _gtcCode(
@@ -1846,12 +1854,22 @@ class GatewayTurnCoordinator {
           GatewayTurnCoordinatorFailure.invalidResponse,
         );
       }
-      final page = GatewayTurnReconcilePage.fromWire(
-        result,
-        expectedAfterSeq: cursor,
-        expectedTurnId: pinnedTurnId,
-        expectedClientTurnId: state.clientTurnId,
-      );
+      final GatewayTurnReconcilePage? page;
+      try {
+        page = GatewayTurnReconcilePage.fromWire(
+          result,
+          expectedAfterSeq: cursor,
+          expectedTurnId: pinnedTurnId,
+          expectedClientTurnId: state.clientTurnId,
+        );
+      } on GatewayTurnContractPlanError {
+        state = state.failReconcile(
+          GatewayTurnRecoveryFailure.protocolViolation,
+        );
+        _remember(state);
+        await _persistWireStateOrClose(state, client);
+        rethrow;
+      }
       if (!_gtcBoolOption(
         () => rust_turn.gatewayTurnReconcilePageOk(
           pagePresent: page != null,
@@ -1907,7 +1925,16 @@ class GatewayTurnCoordinator {
     var correlatedClientTurnId = _clientTurnIdForTurnId(
       event.envelope['turn_id'],
     );
-    final parsed = GatewayTurnEvent.fromWire(event.envelope);
+    final GatewayTurnEvent? parsed;
+    try {
+      parsed = GatewayTurnEvent.fromWire(event.envelope);
+    } on GatewayTurnContractPlanError {
+      await _failActiveProtocol(
+        source,
+        correlatedClientTurnId: correlatedClientTurnId,
+      );
+      rethrow;
+    }
     final clientTurnId = parsed == null
         ? null
         : _clientTurnByTurnId[parsed.turnId] ??
@@ -1948,7 +1975,7 @@ class GatewayTurnCoordinator {
           lastSeq: state!.lastSeq,
           previousSeq: previousSeq,
           isFailClosed: state.isFailClosed,
-          isMessageType: parsed.type.startsWith('message.'),
+          isMessageType: parsed!.type.startsWith('message.'),
         ),
       )) {
         state = state.observeLiveMessage(parsed.messageId, receivedAt);
@@ -3041,6 +3068,8 @@ bool _interruptResultOk(
     if (code == 0 || code == 1) return code == 1;
     if (code != -1) throw StateError('interrupt plan invalid');
     return _interruptResultOkDart(result, clientTurnId, state);
+  } on GatewayTurnContractPlanError {
+    rethrow;
   } catch (_) {
     _noteRustGatewayBoundedFailure();
   }

@@ -1,22 +1,50 @@
 import '../../src/rust/api/gateway_turn_contract.dart' as rust_gtc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _gtcBool(bool Function() call, bool Function() fallback) {
+final class GatewayTurnContractPlanError extends StateError {
+  GatewayTurnContractPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _gtcBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+  } catch (e) {
+    throw GatewayTurnContractPlanError('gateway_turn_contract plan failed: $e');
   }
 }
 
-int _gtcCode(int Function() call, int Function() fallback) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _gtcInt(Object Function() call, int max) {
+  final Object v;
   try {
-    return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    v = call();
+  } catch (e) {
+    throw GatewayTurnContractPlanError('gateway_turn_contract plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw GatewayTurnContractPlanError(
+      'gateway_turn_contract plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
+}
+
+/// Rust signed code validated to min..max (sentinel values are valid).
+int _gtcSigned(Object Function() call, int min, int max) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw GatewayTurnContractPlanError('gateway_turn_contract plan failed: $e');
+  }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < min || code > max) {
+    throw GatewayTurnContractPlanError(
+      'gateway_turn_contract plan decline/out-of-range: $code ($min..$max)',
+    );
+  }
+  return code;
 }
 
 enum GatewayRecoveryTurnStatus {
@@ -31,14 +59,11 @@ enum GatewayRecoveryTurnStatus {
 
   final String wireValue;
 
-  bool get isTerminal => _gtcBool(
-    () => rust_gtc.gtcTerminal(status: index),
-    () => this == completed || this == failed || this == interrupted,
-  );
+  bool get isTerminal => _gtcBool(() => rust_gtc.gtcTerminal(status: index));
 
   static GatewayRecoveryTurnStatus? fromWire(Object? value) {
     if (value is! String) return null;
-    final code = _gtcCode(
+    final code = _gtcSigned(
       () => rust_gtc
           .gtcStatusFromWire(
             eq0: values[0].wireValue == value,
@@ -49,12 +74,8 @@ enum GatewayRecoveryTurnStatus {
             eq5: values[5].wireValue == value,
           )
           .toInt(),
-      () {
-        for (var i = 0; i < values.length; i++) {
-          if (values[i].wireValue == value) return i;
-        }
-        return -1;
-      },
+      -1,
+      5,
     );
     return code < 0 ? null : values[code];
   }
@@ -145,7 +166,7 @@ class GatewayTurnRecoveryCapability {
     Map<String, dynamic> frame,
   ) {
     final params = _stringMap(frame['params']);
-    final readyCode = _gtcCode(
+    final readyCode = _gtcInt(
       () => rust_gtc
           .gtcReadyGate(
             methodEq: frame['method'] == 'event',
@@ -153,12 +174,7 @@ class GatewayTurnRecoveryCapability {
             typeEq: params?['type'] == 'gateway.ready',
           )
           .toInt(),
-      () =>
-          frame['method'] == 'event' &&
-              params != null &&
-              params['type'] == 'gateway.ready'
-          ? 0
-          : 1,
+      1,
     );
     if (readyCode != 0) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -167,7 +183,7 @@ class GatewayTurnRecoveryCapability {
     }
     final payload = _stringMap(params?['payload']);
     final protocol = _stringMap(payload?['protocol']);
-    final protocolCode = _gtcCode(
+    final protocolCode = _gtcInt(
       () => rust_gtc
           .gtcProtocolGate(
             hasProtocol: protocol != null,
@@ -175,12 +191,7 @@ class GatewayTurnRecoveryCapability {
             major: _exactInt(protocol?['major']) ?? -1,
           )
           .toInt(),
-      () => protocol == null
-          ? 1
-          : (protocol['name'] != protocolName ||
-                    _exactInt(protocol['major']) != protocolMajor
-                ? 2
-                : 0),
+      2,
     );
     if (protocolCode == 1) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -195,9 +206,9 @@ class GatewayTurnRecoveryCapability {
 
     final capabilities = _stringMap(payload?['capabilities']);
     final recovery = _stringMap(capabilities?['turn_recovery']);
-    final capabilityCode = _gtcCode(
+    final capabilityCode = _gtcInt(
       () => rust_gtc.gtcCapabilityGate(hasRecovery: recovery != null).toInt(),
-      () => recovery == null ? 1 : 0,
+      1,
     );
     if (capabilityCode != 0) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -218,14 +229,14 @@ class GatewayTurnRecoveryCapability {
   }) {
     final capabilities = _stringMap(result['capabilities']);
     final recovery = _stringMap(capabilities?['turn_recovery']);
-    final openGate = _gtcCode(
+    final openGate = _gtcInt(
       () => rust_gtc
           .gtcSessionOpenGate(
             readySupported: readyCapability.supported,
             hasRecovery: recovery != null,
           )
           .toInt(),
-      () => !readyCapability.supported ? 1 : (recovery == null ? 2 : 0),
+      2,
     );
     if (openGate == 1) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -244,10 +255,6 @@ class GatewayTurnRecoveryCapability {
         readyAttach: readyCapability.attachmentsSupported,
         openAttach: openCapability.attachmentsSupported,
       ),
-      () =>
-          !openCapability.supported ||
-          !readyCapability.attachmentsSupported &&
-              openCapability.attachmentsSupported,
     );
     if (openRejected) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -259,9 +266,6 @@ class GatewayTurnRecoveryCapability {
         ready: readyCapability.attachmentsSupported,
         open: openCapability.attachmentsSupported,
       ),
-      () =>
-          readyCapability.attachmentsSupported &&
-          openCapability.attachmentsSupported,
     );
     return GatewayTurnRecoveryCapability._(
       supported: true,
@@ -339,7 +343,7 @@ class GatewayTurnRecoveryCapability {
     final advertisedPromptVersion = _positiveInt(
       recovery['prompt_submit_version'],
     );
-    final versionGate = _gtcCode(
+    final versionGate = _gtcInt(
       () => rust_gtc
           .gtcVersionGate(
             hasVersion: advertisedVersion != null,
@@ -348,12 +352,7 @@ class GatewayTurnRecoveryCapability {
             prompt: advertisedPromptVersion ?? 0,
           )
           .toInt(),
-      () => advertisedVersion == null || advertisedPromptVersion == null
-          ? 1
-          : (advertisedVersion != capabilityVersion ||
-                    advertisedPromptVersion != promptSubmitVersion
-                ? 2
-                : 0),
+      2,
     );
     if (versionGate == 1) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -367,10 +366,16 @@ class GatewayTurnRecoveryCapability {
         'prompt_submit_version': promptSubmitVersion,
       };
       final shape = _fromRecoveryPayload(normalized);
-      final shapeCode = _gtcCode(
+      final shapeCode = _gtcSigned(
         () => rust_gtc.gtcVersionShape(shapeSupported: shape.supported).toInt(),
-        () => shape.supported ? 5 : -1,
+        -1,
+        5,
       );
+      if (shapeCode != -1 && shapeCode != 5) {
+        throw GatewayTurnContractPlanError(
+          'gateway_turn_contract plan decline/out-of-range: $shapeCode ({-1, 5})',
+        );
+      }
       return shapeCode == 5
           ? const GatewayTurnRecoveryCapability.unsupported(
               GatewayTurnCapabilityFailure.unsupportedCapabilityVersion,
@@ -385,10 +390,6 @@ class GatewayTurnRecoveryCapability {
         clientFmtEq:
             recovery['client_turn_id_format'] == 'canonical_lowercase_uuid',
       ),
-      () =>
-          recovery['execution_route'] == executionRoute &&
-          recovery['mobile_session_id_format'] == 'canonical_lowercase_uuid' &&
-          recovery['client_turn_id_format'] == 'canonical_lowercase_uuid',
     );
     if (!routeOk) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -397,7 +398,6 @@ class GatewayTurnRecoveryCapability {
     }
     final shadowOk = _gtcBool(
       () => rust_gtc.gtcShadowOk(isFalse: recovery['shadow_only'] == false),
-      () => recovery['shadow_only'] == false,
     );
     if (!shadowOk) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -408,7 +408,6 @@ class GatewayTurnRecoveryCapability {
       () => rust_gtc.gtcResubmitOk(
         isFalse: recovery['automatic_resubmit'] == false,
       ),
-      () => recovery['automatic_resubmit'] == false,
     );
     if (!resubmitOk) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -436,11 +435,6 @@ class GatewayTurnRecoveryCapability {
         appliesEq:
             appliesTo != null && _setEquals(appliesTo, expectedAppliesTo),
       ),
-      () =>
-          methods != null &&
-          appliesTo != null &&
-          _setEquals(methods, expectedMethods) &&
-          _setEquals(appliesTo, expectedAppliesTo),
     );
     if (!methodsOk) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -457,10 +451,6 @@ class GatewayTurnRecoveryCapability {
         hasTurn: turnRetention != null,
         turn: turnRetention ?? 0,
       ),
-      () =>
-          eventRetention == null ||
-          turnRetention == null ||
-          turnRetention < eventRetention,
     );
     if (retentionInvalid) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -490,15 +480,6 @@ class GatewayTurnRecoveryCapability {
         hasPage: reconcileMaxPageBytes != null,
         page: reconcileMaxPageBytes ?? 0,
       ),
-      () =>
-          maxEventBytes == null ||
-          maxTurnBytes == null ||
-          terminalReserve == null ||
-          terminalReserve > maxEventBytes ||
-          maxPromptBytes == null ||
-          reconcileMaxEvents == null ||
-          reconcileMaxPageBytes == null ||
-          reconcileMaxPageBytes < maxEventBytes,
     );
     if (limitsInvalid) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -527,13 +508,6 @@ class GatewayTurnRecoveryCapability {
         hasPdf: maxPdfAttachmentBytes != null,
         hasRegistry: maxAttachmentRegistryBytes != null,
       ),
-      () =>
-          attachmentsSupported &&
-          (maxAttachments == null ||
-              maxFileAttachmentBytes == null ||
-              maxImageAttachmentBytes == null ||
-              maxPdfAttachmentBytes == null ||
-              maxAttachmentRegistryBytes == null),
     );
     if (attachmentLimitsInvalid) {
       return const GatewayTurnRecoveryCapability.unsupported(
@@ -597,9 +571,6 @@ class GatewaySessionBinding {
         recoveryTrue: value['turn_recovery'] == true,
         resubmitFalse: value['automatic_resubmit'] == false,
       ),
-      () =>
-          value['turn_recovery'] == true &&
-          value['automatic_resubmit'] == false,
     );
     if (!bindingFlags) {
       return null;
@@ -634,20 +605,6 @@ class GatewaySessionBinding {
         version: bindingVersion ?? 0,
         capabilitySupported: capability.supported,
       ),
-      () =>
-          runtimeSessionId != null &&
-          storedSessionId != null &&
-          mobileSessionId != null &&
-          canonicalExpectedMobileSessionId != null &&
-          mobileSessionId == canonicalExpectedMobileSessionId &&
-          (expectedStoredSessionId == null ||
-              validExpectedStoredSessionId != null &&
-                  storedSessionId == validExpectedStoredSessionId) &&
-          bindingVersion != null &&
-          (minimumBindingVersion == null ||
-              minimumBindingVersion > 0 &&
-                  bindingVersion >= minimumBindingVersion) &&
-          capability.supported,
     );
     if (!bindingValid) {
       return null;
@@ -668,11 +625,12 @@ int _minimumSupported(int? left, int? right) {
   }
   final l = left;
   final r = right;
-  return _gtcCode(
+  return _gtcSigned(
     () => rust_gtc
         .gtcMinimum(hasLeft: true, left: l, hasRight: true, right: r)
         .toInt(),
-    () => l < r ? l : r,
+    1,
+    l < r ? l : r,
   );
 }
 
@@ -697,7 +655,6 @@ class GatewayTurnAck {
         acceptedTrue: value['accepted'] == true,
         resubmitFalse: value['automatic_resubmit'] == false,
       ),
-      () => value['accepted'] == true && value['automatic_resubmit'] == false,
     );
     if (!ackFlags) {
       return null;
@@ -715,12 +672,6 @@ class GatewayTurnAck {
         hasSeq: lastSeq != null,
         createdIsBool: created is bool,
       ),
-      () =>
-          clientTurnId != null &&
-          turnId != null &&
-          status != null &&
-          lastSeq != null &&
-          created is bool,
     );
     if (!ackValid) {
       return null;
@@ -776,14 +727,6 @@ class GatewayTurnEvent {
             payload != null &&
             _validEventPayload(type, payload),
       ),
-      () =>
-          turnId != null &&
-          messageId != null &&
-          type != null &&
-          allowedTypes.contains(type) &&
-          seq != null &&
-          payload != null &&
-          _validEventPayload(type, payload),
     );
     if (!eventValid) {
       return null;
@@ -823,16 +766,6 @@ bool _validEventPayload(String type, Map<String, dynamic> payload) {
       hasStatus: status != null,
       statusTerminal: status?.isTerminal == true,
     ),
-    () => switch (type) {
-      'message.start' => payload.isEmpty,
-      'message.delta' => payload.length == 1 && payload['text'] is String,
-      'message.complete' =>
-        payload.length == 2 &&
-            payload['text'] is String &&
-            status?.isTerminal == true,
-      'turn.status' => payload.length == 1 && status != null,
-      _ => false,
-    },
   );
 }
 
@@ -880,13 +813,6 @@ class GatewayTurnPendingInput {
         expiresAfter:
             createdAt is num && expiresAt is num && expiresAt > createdAt,
       ),
-      () =>
-          requestId != null &&
-          kind != null &&
-          allowedKinds.contains(kind) &&
-          createdAt is num &&
-          expiresAt is num &&
-          expiresAt > createdAt,
     );
     if (!pendingValid) {
       return null;
@@ -951,18 +877,6 @@ class GatewayTurnSnapshot {
         hasPendingKey: hasPendingInput,
         pendingValid: pendingInput != null,
       ),
-      () =>
-          turnId != null &&
-          clientTurnId != null &&
-          status != null &&
-          status.isTerminal &&
-          lastSeq != null &&
-          assistantMessageId != null &&
-          assistantText is String &&
-          assistantComplete == true &&
-          digest != null &&
-          finalMessageRef != null &&
-          (!hasPendingInput || pendingInput != null),
     );
     if (!snapshotValid) {
       return null;
@@ -1020,7 +934,6 @@ class GatewayTurnReconcilePage {
         expectedAfter: expectedAfterSeq,
         resubmitFalse: value['automatic_resubmit'] == false,
       ),
-      () => expectedAfterSeq >= 0 && value['automatic_resubmit'] == false,
     );
     if (!reconcilePre) {
       return null;
@@ -1040,13 +953,6 @@ class GatewayTurnReconcilePage {
         hasMoreIsBool: hasMore is bool,
         expectedAfter: expectedAfterSeq,
       ),
-      () =>
-          earliestSeq != null &&
-          lastSeq != null &&
-          nextAfterSeq != null &&
-          hasMore is bool &&
-          lastSeq >= expectedAfterSeq &&
-          nextAfterSeq <= lastSeq,
     );
     if (!seqValid) {
       return null;
@@ -1069,14 +975,6 @@ class GatewayTurnReconcilePage {
           hasExpectedClient: expectedClientTurnId != null,
           clientEq: snapshot?.clientTurnId == expectedClientTurnId,
         ),
-        () =>
-            snapshot != null &&
-            hasMore != true &&
-            snapshot.lastSeq == lastSeq &&
-            nextAfterSeq == lastSeq &&
-            (expectedTurnId == null || snapshot.turnId == expectedTurnId) &&
-            (expectedClientTurnId == null ||
-                snapshot.clientTurnId == expectedClientTurnId),
       );
       if (!snapshotPageValid) {
         return null;
@@ -1108,12 +1006,6 @@ class GatewayTurnReconcilePage {
         expectedAfter: expectedAfterSeq,
         earliest: earliestSeq!,
       ),
-      () =>
-          turnId != null &&
-          status != null &&
-          rawEvents is List &&
-          (expectedTurnId == null || turnId == expectedTurnId) &&
-          expectedAfterSeq >= earliestSeq! - 1,
     );
     if (!eventsGate) {
       return null;
@@ -1132,8 +1024,6 @@ class GatewayTurnReconcilePage {
           seq: event?.seq ?? -1,
           expectedSeq: expectedSeq,
         ),
-        () =>
-            event != null && event.turnId == turnId && event.seq == expectedSeq,
       );
       if (!seqOk) {
         return null;
@@ -1141,7 +1031,7 @@ class GatewayTurnReconcilePage {
       events.add(event!);
       expectedSeq += 1;
     }
-    final appliedCursor = _gtcCode(
+    final appliedCursor = _gtcSigned(
       () => rust_gtc
           .gtcAppliedCursor(
             eventsEmpty: events.isEmpty,
@@ -1149,7 +1039,8 @@ class GatewayTurnReconcilePage {
             lastSeq: events.isEmpty ? 0 : events.last.seq,
           )
           .toInt(),
-      () => events.isEmpty ? expectedAfterSeq : events.last.seq,
+      expectedAfterSeq,
+      expectedAfterSeq + events.length,
     );
     final eventsFinal = _gtcBool(
       () => rust_gtc.gtcEventsFinal(
@@ -1160,10 +1051,6 @@ class GatewayTurnReconcilePage {
         eventsEmpty: events.isEmpty,
         expectedAfter: expectedAfterSeq,
       ),
-      () =>
-          nextAfterSeq == appliedCursor &&
-          hasMore == (nextAfterSeq! < lastSeq!) &&
-          !(events.isEmpty && lastSeq > expectedAfterSeq),
     );
     if (!eventsFinal) {
       return null;
@@ -1205,7 +1092,6 @@ Set<String>? _strictStringSet(Object? value) {
       len: strings.length,
       setLen: result.length,
     ),
-    () => isList && !anyNonString && result.length == strings.length,
   );
   return ok ? result : null;
 }
@@ -1215,7 +1101,6 @@ bool _setEquals(Set<String> left, Set<String> right) => _gtcBool(
     lenEq: left.length == right.length,
     containsAll: left.containsAll(right),
   ),
-  () => left.length == right.length && left.containsAll(right),
 );
 
 int? _exactInt(Object? value) => value is int && value is! bool ? value : null;
@@ -1224,7 +1109,6 @@ int? _positiveInt(Object? value) {
   final parsed = _exactInt(value);
   final ok = _gtcBool(
     () => rust_gtc.gtcPositive(hasExact: parsed != null, value: parsed ?? 0),
-    () => parsed != null && parsed > 0,
   );
   return ok ? parsed : null;
 }
@@ -1233,7 +1117,6 @@ int? _nonNegativeInt(Object? value) {
   final parsed = _exactInt(value);
   final ok = _gtcBool(
     () => rust_gtc.gtcNonNegative(hasExact: parsed != null, value: parsed ?? 0),
-    () => parsed != null && parsed >= 0,
   );
   return ok ? parsed : null;
 }
@@ -1249,12 +1132,6 @@ String? _requiredWireString(Object? value) {
           ? value.codeUnits.where((unit) => unit < 32).length
           : 0,
     ),
-    () =>
-        value is String &&
-        value.isNotEmpty &&
-        value.trim() == value &&
-        value.length <= 256 &&
-        !value.codeUnits.any((unit) => unit < 32),
   );
   return ok ? value as String : null;
 }
@@ -1272,10 +1149,6 @@ String? _canonicalUuid(Object? value) {
       regexMatch: regexMatch,
       isZero: candidate == '00000000-0000-0000-0000-000000000000',
     ),
-    () =>
-        candidate != null &&
-        regexMatch &&
-        candidate != '00000000-0000-0000-0000-000000000000',
   );
   return ok ? candidate : null;
 }
@@ -1286,13 +1159,12 @@ String? _lowerHexDigest(Object? value) {
       isString: value is String,
       regexMatch: value is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(value),
     ),
-    () => value is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(value),
   );
   return ok ? value as String : null;
 }
 
 bool _deepEquals(Object? left, Object? right) {
-  final kind = _gtcCode(
+  final kind = _gtcInt(
     () => rust_gtc
         .gtcDeepKind(
           identical: identical(left, right),
@@ -1300,11 +1172,7 @@ bool _deepEquals(Object? left, Object? right) {
           bothLists: left is List && right is List,
         )
         .toInt(),
-    () => identical(left, right)
-        ? 0
-        : (left is Map && right is Map
-              ? 1
-              : (left is List && right is List ? 2 : 3)),
+    3,
   );
   if (kind == 0) return true;
   if (kind == 1 && left is Map && right is Map) {
@@ -1313,7 +1181,6 @@ bool _deepEquals(Object? left, Object? right) {
         leftLen: left.length,
         rightLen: right.length,
       ),
-      () => left.length == right.length,
     );
     if (!lenOk) return false;
     for (final entry in left.entries) {

@@ -8,32 +8,52 @@ import '../services/remote_workspace.dart';
 import '../services/scoped_profile_owner.dart';
 
 import '../../src/rust/api/schedule_desk_screen.dart' as rust_sdesk;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _sdeskBool(bool Function() c, bool Function() f) {
+final class _SdeskPlanError extends StateError {
+  _SdeskPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _sdeskBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteSdesk();
-    return f();
+    return call();
+  } catch (e) {
+    throw _SdeskPlanError('schedule_desk_screen plan failed: $e');
   }
 }
 
-int _sdeskInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _sdeskInt(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteSdesk();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _SdeskPlanError('schedule_desk_screen plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _SdeskPlanError(
+      'schedule_desk_screen plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-bool _sdeskInit = false;
-void _noteSdesk() {
-  if (!_sdeskInit) {
-    _sdeskInit = true;
-    RustLib.init().catchError((_) {});
+/// Rust signed code validated to min..max (sentinel values are valid).
+int _sdeskSigned(Object Function() call, int min, int max) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _SdeskPlanError('schedule_desk_screen plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < min || code > max) {
+    throw _SdeskPlanError(
+      'schedule_desk_screen plan decline/out-of-range: $code ($min..$max)',
+    );
+  }
+  return code;
 }
 
 /// All-profile schedules. Mutations are sent to the job's own profile, never
@@ -73,11 +93,27 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
 
   @override
   void dispose() {
-    for (final controller in _slots.values) {
-      controller.dispose();
+    try {
+      Object? firstError;
+      StackTrace? firstStack;
+      for (final controller in _slots.values) {
+        try {
+          controller.dispose();
+        } catch (error, stack) {
+          firstError ??= error;
+          firstStack ??= stack;
+        }
+      }
+      if (firstError != null) {
+        Error.throwWithStackTrace(firstError, firstStack!);
+      }
+    } finally {
+      try {
+        _pane?.close();
+      } finally {
+        super.dispose();
+      }
     }
-    _pane?.close();
-    super.dispose();
   }
 
   Future<WorkspaceTarget> _boundCatalog() async {
@@ -87,7 +123,6 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
         currentNull: current == null,
         isCurrent: current?.isCurrent ?? false,
       ),
-      () => current != null && current.isCurrent,
     )) {
       return current!;
     }
@@ -105,43 +140,32 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
     });
     String? profile;
     try {
-      final catalog = await _boundCatalog();
-      final jobs = await catalog.allSchedules();
+      // Profile plan before any read whose result it would discard.
       profile = switch (_sdeskInt(
         () => rust_sdesk.sdeskOpenProfileCode(
           blueprintNull: _blueprintProfile == null,
           routeNull: widget.route.profile == null,
         ),
-        () => _blueprintProfile != null
-            ? 0
-            : widget.route.profile != null
-            ? 1
-            : 2,
+        2,
       )) {
         0 => _blueprintProfile,
         1 => widget.route.profile,
         _ => null,
       };
-      if (!_sdeskBool(
-        () => rust_sdesk.sdeskApplyMounted(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
-      }
+      final catalog = await _boundCatalog();
+      final jobs = await catalog.allSchedules();
+      // Plain fence: applying a completed side-effect/read must not be
+      // gated by a plan failure.
       if (!mounted) return;
       setState(() => _jobs = jobs);
+    } on _SdeskPlanError {
+      rethrow;
     } catch (error) {
-      if (_sdeskBool(
-        () => rust_sdesk.sdeskErrorApply(mounted: mounted),
-        () => mounted,
-      )) {
+      if (mounted) {
         setState(() => _error = error);
       }
     } finally {
-      if (_sdeskBool(
-        () => rust_sdesk.sdeskBusyClear(mounted: mounted),
-        () => mounted,
-      )) {
+      if (mounted) {
         setState(() => _busy = false);
       }
     }
@@ -150,15 +174,11 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
         profileNull: profile == null,
         mounted: mounted,
       ),
-      () => profile != null && mounted,
     )) {
       try {
         await _loadBlueprints(profile!);
       } on WorkspaceException catch (error) {
-        if (_sdeskBool(
-          () => rust_sdesk.sdeskErrorApply(mounted: mounted),
-          () => mounted,
-        )) {
+        if (mounted) {
           setState(() => _error = error);
         }
       }
@@ -171,12 +191,6 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
       profile,
       (target) => target.blueprints(),
     );
-    if (!_sdeskBool(
-      () => rust_sdesk.sdeskApplyMounted(mounted: mounted),
-      () => mounted,
-    )) {
-      return;
-    }
     if (!mounted) return;
     setState(() {
       _blueprintProfile = profile;
@@ -196,26 +210,16 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
       await withProfileOwner(widget.connection, job.profile, action);
       final catalog = await _boundCatalog();
       final jobs = await catalog.allSchedules();
-      if (!_sdeskBool(
-        () => rust_sdesk.sdeskApplyMounted(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
-      }
+      // Plain fence: applying a completed side-effect/read must not be
+      // gated by a plan failure.
       if (!mounted) return;
       setState(() => _jobs = jobs);
     } on WorkspaceException catch (error) {
-      if (_sdeskBool(
-        () => rust_sdesk.sdeskErrorApply(mounted: mounted),
-        () => mounted,
-      )) {
+      if (mounted) {
         setState(() => _error = error);
       }
     } finally {
-      if (_sdeskBool(
-        () => rust_sdesk.sdeskBusyClear(mounted: mounted),
-        () => mounted,
-      )) {
+      if (mounted) {
         setState(() => _busy = false);
       }
     }
@@ -225,7 +229,6 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
     final profile = _blueprintProfile;
     if (!_sdeskBool(
       () => rust_sdesk.sdeskCreateProceed(profileNull: profile == null),
-      () => profile != null,
     )) {
       return;
     }
@@ -241,12 +244,8 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
         profile!,
         (target) => target.instantiateBlueprint(blueprint.key, values),
       );
-      if (!_sdeskBool(
-        () => rust_sdesk.sdeskApplyMounted(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
-      }
+      // Plain fence: applying a completed side-effect/read must not be
+      // gated by a plan failure.
       if (!mounted) return;
       setState(
         () => _output = (l10n) =>
@@ -257,17 +256,11 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
       );
       await _open();
     } on WorkspaceException catch (error) {
-      if (_sdeskBool(
-        () => rust_sdesk.sdeskErrorApply(mounted: mounted),
-        () => mounted,
-      )) {
+      if (mounted) {
         setState(() => _error = error);
       }
     } finally {
-      if (_sdeskBool(
-        () => rust_sdesk.sdeskBusyClear(mounted: mounted),
-        () => mounted,
-      )) {
+      if (mounted) {
         setState(() => _busy = false);
       }
     }
@@ -286,10 +279,7 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
           IconButton(
             tooltip: context.sharedL10n.refresh,
             onPressed:
-                _sdeskBool(
-                  () => rust_sdesk.sdeskRefreshEnabled(busy: _busy),
-                  () => !_busy,
-                )
+                _sdeskBool(() => rust_sdesk.sdeskRefreshEnabled(busy: _busy))
                 ? _open
                 : null,
             icon: const Icon(Icons.refresh),
@@ -306,7 +296,6 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
           ),
           if (_sdeskBool(
             () => rust_sdesk.sdeskErrorShown(errorNull: _error == null),
-            () => _error != null,
           ))
             Text(
               workspaceErrorText(context.sharedL10n, _error!),
@@ -333,7 +322,7 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
                                 () => rust_sdesk.sdeskRunLabelCode(
                                   runInFlight: job.runInFlight,
                                 ),
-                                () => job.runInFlight ? 0 : 1,
+                                1,
                               ) ==
                               0
                           ? context
@@ -350,7 +339,6 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
                           () => rust_sdesk.sdeskStopShown(
                             runInFlight: job.runInFlight,
                           ),
-                          () => job.runInFlight,
                         ))
                           FilledButton(
                             key: Key('schedule-stop-${job.profile}-${job.id}'),
@@ -358,20 +346,31 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
                                 _sdeskBool(
                                   () =>
                                       rust_sdesk.sdeskStopEnabled(busy: _busy),
-                                  () => !_busy,
                                 )
                                 ? () => _onOwner(job, (target) async {
                                     final cancelled = await target
                                         .stopCurrentRun(job);
-                                    _output = (l10n) =>
-                                        _sdeskInt(
-                                              () => rust_sdesk
-                                                  .sdeskStopOutputCode(
-                                                    cancelled: cancelled,
-                                                  ),
-                                              () => cancelled ? 0 : 1,
-                                            ) ==
-                                            0
+                                    final int stopCode;
+                                    try {
+                                      stopCode = _sdeskInt(
+                                        () => rust_sdesk.sdeskStopOutputCode(
+                                          cancelled: cancelled,
+                                        ),
+                                        1,
+                                      );
+                                    } on _SdeskPlanError {
+                                      // Stop already happened; record it
+                                      // plainly, then fail loud.
+                                      _output = (l10n) => cancelled
+                                          ? l10n.release_core_schedule_desk_screen_stop_requested_for(
+                                              (job.name).toString(),
+                                            )
+                                          : l10n.release_core_schedule_desk_screen_no_run_was_in_flight_for(
+                                              (job.name).toString(),
+                                            );
+                                      rethrow;
+                                    }
+                                    _output = (l10n) => stopCode == 0
                                         ? l10n.release_core_schedule_desk_screen_stop_requested_for(
                                             (job.name).toString(),
                                           )
@@ -391,27 +390,28 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
                           onPressed:
                               _sdeskBool(
                                 () => rust_sdesk.sdeskPauseEnabled(busy: _busy),
-                                () => !_busy,
                               )
-                              ? () => _onOwner(
-                                  job,
-                                  (target) => target.setFutureRuns(
-                                    job,
-                                    resume: _sdeskBool(
-                                      () => rust_sdesk.sdeskResumeValue(
-                                        enabled: job.enabled,
-                                      ),
-                                      () => !job.enabled,
+                              ? () {
+                                  final resume = _sdeskBool(
+                                    () => rust_sdesk.sdeskResumeValue(
+                                      enabled: job.enabled,
                                     ),
-                                  ),
-                                )
+                                  );
+                                  _onOwner(
+                                    job,
+                                    (target) => target.setFutureRuns(
+                                      job,
+                                      resume: resume,
+                                    ),
+                                  );
+                                }
                               : null,
                           child: Text(
                             _sdeskInt(
                                       () => rust_sdesk.sdeskPauseLabelCode(
                                         enabled: job.enabled,
                                       ),
-                                      () => job.enabled ? 0 : 1,
+                                      1,
                                     ) ==
                                     0
                                 ? context
@@ -434,11 +434,7 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
                             null => -1,
                           },
                         ),
-                        () => switch (job.catchUp) {
-                          true => 0,
-                          false => 1,
-                          null => 2,
-                        },
+                        2,
                       )) {
                         0 => 'run',
                         1 => 'skip',
@@ -473,10 +469,9 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
                       onChanged:
                           _sdeskBool(
                             () => rust_sdesk.sdeskCatchupEnabled(busy: _busy),
-                            () => !_busy,
                           )
                           ? (value) {
-                              final catchUp = switch (_sdeskInt(
+                              final catchUp = switch (_sdeskSigned(
                                 () => rust_sdesk.sdeskCatchupFromValueCode(
                                   valueCode: switch (value) {
                                     'run' => 0,
@@ -484,11 +479,8 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
                                     _ => 2,
                                   },
                                 ),
-                                () => switch (value) {
-                                  'run' => 1,
-                                  'skip' => 0,
-                                  _ => -1,
-                                },
+                                -1,
+                                1,
                               )) {
                                 1 => true,
                                 0 => false,
@@ -528,7 +520,6 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
                   () => rust_sdesk.sdeskBlueprintValueShown(
                     contains: profiles.contains(_blueprintProfile),
                   ),
-                  () => profiles.contains(_blueprintProfile),
                 )
                 ? _blueprintProfile
                 : null,
@@ -547,14 +538,12 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
                     busy: _busy,
                     profilesEmpty: profiles.isEmpty,
                   ),
-                  () => !_busy && profiles.isNotEmpty,
                 )
                 ? (profile) {
                     if (_sdeskBool(
                       () => rust_sdesk.sdeskBlueprintPickProceed(
                         profileNull: profile == null,
                       ),
-                      () => profile != null,
                     )) {
                       _loadBlueprints(profile!);
                     }
@@ -563,7 +552,7 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
           ),
           for (final blueprint in _blueprints) ...[
             Text(
-              '${blueprint.title} (${_sdeskInt(() => rust_sdesk.sdeskSourceCode(sourceNull: blueprint.source == null), () => blueprint.source == null ? 1 : 0) == 0 ? blueprint.source : context.sharedL10n.release_core_schedule_builtin})',
+              '${blueprint.title} (${_sdeskInt(() => rust_sdesk.sdeskSourceCode(sourceNull: blueprint.source == null), 1) == 0 ? blueprint.source : context.sharedL10n.release_core_schedule_builtin})',
             ),
             Text(blueprint.description),
             for (final field in blueprint.fields)
@@ -581,10 +570,7 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
             FilledButton(
               key: Key('blueprint-create-${blueprint.key}'),
               onPressed:
-                  _sdeskBool(
-                    () => rust_sdesk.sdeskCreateEnabled(busy: _busy),
-                    () => !_busy,
-                  )
+                  _sdeskBool(() => rust_sdesk.sdeskCreateEnabled(busy: _busy))
                   ? () => _create(blueprint)
                   : null,
               child: Text(
@@ -636,9 +622,6 @@ class _DeliveryEditorState extends State<_DeliveryEditor> {
         profileChanged: oldWidget.job.profile != widget.job.profile,
         idChanged: oldWidget.job.id != widget.job.id,
       ),
-      () =>
-          oldWidget.job.profile != widget.job.profile ||
-          oldWidget.job.id != widget.job.id,
     )) {
       _targets = null;
       _error = null;
@@ -653,17 +636,11 @@ class _DeliveryEditorState extends State<_DeliveryEditor> {
         widget.job.profile,
         (target) => target.deliveryTargets(),
       );
-      if (_sdeskBool(
-        () => rust_sdesk.sdeskApplyMounted(mounted: mounted),
-        () => mounted,
-      )) {
+      if (mounted) {
         setState(() => _targets = targets);
       }
     } on WorkspaceException catch (error) {
-      if (_sdeskBool(
-        () => rust_sdesk.sdeskErrorApply(mounted: mounted),
-        () => mounted,
-      )) {
+      if (mounted) {
         setState(() => _error = error);
       }
     }
@@ -674,13 +651,11 @@ class _DeliveryEditorState extends State<_DeliveryEditor> {
     final targets = _targets;
     if (_sdeskBool(
       () => rust_sdesk.sdeskDeliveryErrorShown(errorNull: _error == null),
-      () => _error != null,
     )) {
       return Text(workspaceErrorText(context.sharedL10n, _error!));
     }
     if (_sdeskBool(
       () => rust_sdesk.sdeskDeliveryLoading(targetsNull: targets == null),
-      () => targets == null,
     )) {
       return Text(
         context
@@ -698,7 +673,7 @@ class _DeliveryEditorState extends State<_DeliveryEditor> {
                         () => rust_sdesk.sdeskDeliveryLabelCode(
                           homeTargetSet: target.homeTargetSet,
                         ),
-                        () => target.homeTargetSet ? 0 : 1,
+                        1,
                       ) ==
                       0
                   ? target.name
@@ -711,7 +686,6 @@ class _DeliveryEditorState extends State<_DeliveryEditor> {
             onSelected:
                 _sdeskBool(
                   () => rust_sdesk.sdeskDeliveryChipEnabled(busy: widget.busy),
-                  () => !widget.busy,
                 )
                 ? (_) {
                     try {

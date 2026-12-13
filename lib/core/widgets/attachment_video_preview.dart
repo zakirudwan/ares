@@ -9,32 +9,35 @@ import '../render/video_playback_memory.dart';
 import '../services/attachment_video_service.dart';
 
 import '../../src/rust/api/attachment_video_preview.dart' as rust_avp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _avpBool(bool Function() c, bool Function() f) {
+final class _AvpPlanError extends StateError {
+  _AvpPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _avpBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteAvp();
-    return f();
+    return call();
+  } catch (e) {
+    throw _AvpPlanError('attachment_video_preview plan failed: $e');
   }
 }
 
-int _avpInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _avpInt(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteAvp();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _AvpPlanError('attachment_video_preview plan failed: $e');
   }
-}
-
-bool _avpInit = false;
-void _noteAvp() {
-  if (!_avpInit) {
-    _avpInit = true;
-    RustLib.init().catchError((_) {});
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _AvpPlanError(
+      'attachment_video_preview plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 /// Plays only the bytes already fetched by an explicit attachment tap. This
@@ -80,17 +83,21 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   void initState() {
     super.initState();
     final binding = WidgetsBinding.instance;
-    binding.addObserver(this);
+    // Plan before attach: initState failure must not leak the observer.
     _foreground = _avpBool(
       () => rust_avp.avpForegroundInit(
         lifecycleIsNull: binding.lifecycleState == null,
         resumed: binding.lifecycleState == AppLifecycleState.resumed,
       ),
-      () =>
-          binding.lifecycleState == null ||
-          binding.lifecycleState == AppLifecycleState.resumed,
     );
-    _start();
+    final allowed = _avpBool(
+      () => rust_avp.avpPlaybackAllowed(
+        foreground: _foreground,
+        routeCurrent: _routeCurrent,
+      ),
+    );
+    binding.addObserver(this);
+    _start(allowed: allowed);
   }
 
   @override
@@ -98,14 +105,26 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
     super.didChangeDependencies();
     // Unlike a global RouteObserver, this also follows PopupRoutes above the
     // preview without requiring changes to the app's Navigator configuration.
-    _routeCurrent = _avpBool(
-      () => rust_avp.avpRouteCurrent(
-        routePresent: ModalRoute.isCurrentOf(context) != null,
-        routeValue: ModalRoute.isCurrentOf(context) ?? false,
-      ),
-      () => ModalRoute.isCurrentOf(context) ?? true,
-    );
-    _syncPlaybackPermission();
+    final routeValue = ModalRoute.isCurrentOf(context);
+    final bool routeCurrent;
+    try {
+      routeCurrent = _avpBool(
+        () => rust_avp.avpRouteCurrent(
+          routePresent: routeValue != null,
+          routeValue: routeValue ?? false,
+        ),
+      );
+    } on _AvpPlanError {
+      // Plain revoke: covered route must not keep playback permitted
+      // just because the route plan failed.
+      if (routeValue == false) _routeCurrent = false;
+      final session = _session;
+      if (session != null && routeValue == false) {
+        unawaited(_command(session, () => session.setPlaybackAllowed(false)));
+      }
+      rethrow;
+    }
+    _syncPlaybackPermission(routeCurrent: routeCurrent);
   }
 
   @override
@@ -117,42 +136,64 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
         extensionEqual: oldWidget.extension == widget.extension,
         storeIdentical: identical(oldWidget.fileStore, widget.fileStore),
       ),
-      () =>
-          !identical(oldWidget.bytes, widget.bytes) ||
-          oldWidget.extension != widget.extension ||
-          !identical(oldWidget.fileStore, widget.fileStore),
     )) {
-      _retire();
-      _start();
+      final allowed = _avpBool(
+        () => rust_avp.avpPlaybackAllowed(
+          foreground: _foreground,
+          routeCurrent: _routeCurrent,
+        ),
+      );
+      try {
+        _retire();
+      } on _AvpPlanError {
+        _start(allowed: allowed);
+        rethrow;
+      }
+      _start(allowed: allowed);
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
-    _syncPlaybackPermission();
+    _syncPlaybackPermission(foreground: state == AppLifecycleState.resumed);
   }
 
-  void _syncPlaybackPermission() {
+  void _syncPlaybackPermission({
+    bool? foreground,
+    bool? routeCurrent,
+    bool? allowedOverride,
+  }) {
+    final nextForeground = foreground ?? _foreground;
+    final nextRoute = routeCurrent ?? _routeCurrent;
     final session = _session;
-    if (session == null) return;
-    unawaited(
-      _command(
-        session,
-        () => session.setPlaybackAllowed(
+    final bool allowed;
+    try {
+      allowed =
+          allowedOverride ??
           _avpBool(
             () => rust_avp.avpPlaybackAllowed(
-              foreground: _foreground,
-              routeCurrent: _routeCurrent,
+              foreground: nextForeground,
+              routeCurrent: nextRoute,
             ),
-            () => _foreground && _routeCurrent,
-          ),
-        ),
-      ),
-    );
+          );
+    } on _AvpPlanError {
+      // Plain revoke: a plan failure must not leave playback permitted
+      // while backgrounded or covered. Record only the restrictive
+      // direction so a later restart cannot re-permit from stale state.
+      if (!nextForeground) _foreground = false;
+      if (!nextRoute) _routeCurrent = false;
+      if (session != null && (!nextForeground || !nextRoute)) {
+        unawaited(_command(session, () => session.setPlaybackAllowed(false)));
+      }
+      rethrow;
+    }
+    _foreground = nextForeground;
+    _routeCurrent = nextRoute;
+    if (session == null) return;
+    unawaited(_command(session, () => session.setPlaybackAllowed(allowed)));
   }
 
-  void _start() {
+  void _start({bool? allowed}) {
     final session = _session = AttachmentVideoSession(
       fileStore: widget.fileStore,
     );
@@ -161,7 +202,7 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
     unawaited(
       _open(session, _generation, widget.bytes, widget.extension, _cleanup),
     );
-    _syncPlaybackPermission();
+    _syncPlaybackPermission(allowedOverride: allowed);
   }
 
   bool _current(AttachmentVideoSession session, int generation) => _avpBool(
@@ -170,8 +211,11 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       generationEqual: generation == _generation,
       sessionIdentical: identical(session, _session),
     ),
-    () => mounted && generation == _generation && identical(session, _session),
   );
+
+  /// Plain fence twin of [_current] for cleanup paths.
+  bool _currentPlain(AttachmentVideoSession session, int generation) =>
+      mounted && generation == _generation && identical(session, _session);
 
   Future<void> _open(
     AttachmentVideoSession session,
@@ -186,7 +230,6 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       await previousCleanup;
       if (_avpBool(
         () => rust_avp.avpOpenStale(current: _current(session, generation)),
-        () => !_current(session, generation),
       )) {
         await _closeQuietly(session);
         return;
@@ -194,22 +237,17 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       final ready = await session.open(bytes, extension);
       if (_avpBool(
         () => rust_avp.avpOpenStale(current: _current(session, generation)),
-        () => !_current(session, generation),
       )) {
         await _closeQuietly(session);
         return;
       }
-      if (_avpBool(
-        () => rust_avp.avpOpenNotReady(ready: ready),
-        () => !ready,
-      )) {
+      if (_avpBool(() => rust_avp.avpOpenNotReady(ready: ready))) {
         return;
       }
       final controller = session.controller!;
       await _restorePlayback(session);
       if (_avpBool(
         () => rust_avp.avpOpenStale(current: _current(session, generation)),
-        () => !_current(session, generation),
       )) {
         return;
       }
@@ -217,6 +255,13 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       controller.addListener(_videoChanged);
       setState(() => _loading = false);
       _videoChanged();
+    } on _AvpPlanError {
+      if (_currentPlain(session, generation)) {
+        _fail(session, generation);
+      } else {
+        await _closeQuietly(session);
+      }
+      rethrow;
     } catch (_) {
       _fail(session, generation);
     }
@@ -232,11 +277,6 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
             sourcePresent: source != null,
             sourceEmpty: source?.isEmpty ?? true,
           ),
-          () =>
-              !(scope == null ||
-                  scope.isEmpty ||
-                  source == null ||
-                  source.isEmpty),
         )
         ? scope
         : null;
@@ -249,30 +289,29 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   /// speed. Playback itself still needs Play.
   Future<void> _restorePlayback(AttachmentVideoSession session) async {
     final chat = _memoryChat;
-    if (_avpBool(
-      () => rust_avp.avpRestoreBlocked(chatPresent: chat != null),
-      () => chat == null,
-    )) {
+    if (_avpBool(() => rust_avp.avpRestoreBlocked(chatPresent: chat != null))) {
       return;
     }
     final source = widget.playbackSource!;
     final remembered = VideoPlaybackMemory.recall(chat!, source);
-    _speed = VideoPlaybackMemory.startSpeed(chat, source);
-    if (_avpBool(
-      () => rust_avp.avpSpeedApply(speedIsOne: _speed == 1),
-      () => _speed != 1,
-    )) {
-      await session.setPlaybackSpeed(_speed);
-    }
+    final speed = VideoPlaybackMemory.startSpeed(chat, source);
     final duration = session.controller?.value.duration ?? Duration.zero;
     final position = remembered?.position ?? Duration.zero;
-    if (_avpBool(
+    // All plans before mutating _speed or issuing session commands.
+    final speedApply = _avpBool(
+      () => rust_avp.avpSpeedApply(speedIsOne: speed == 1),
+    );
+    final seekRestore = _avpBool(
       () => rust_avp.avpSeekRestore(
         positionPositive: position > Duration.zero,
         positionBeforeDuration: position < duration,
       ),
-      () => position > Duration.zero && position < duration,
-    )) {
+    );
+    _speed = speed;
+    if (speedApply) {
+      await session.setPlaybackSpeed(_speed);
+    }
+    if (seekRestore) {
       await session.seekTo(position);
     }
   }
@@ -285,8 +324,6 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
         controllerPresent: controller != null,
         initialized: controller?.value.isInitialized ?? false,
       ),
-      () =>
-          chat != null && controller != null && controller.value.isInitialized,
     )) {
       return;
     }
@@ -302,16 +339,24 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   void _setSpeed(AttachmentVideoSession session, double speed) {
     if (!_avpBool(
       () => rust_avp.avpSpeedAccepted(valid: isVideoPlaybackSpeed(speed)),
-      () => isVideoPlaybackSpeed(speed),
     )) {
       return;
     }
-    setState(() => _speed = speed);
     final chat = _memoryChat;
-    if (_avpBool(
+    final rememberChat = _avpBool(
       () => rust_avp.avpSpeedRememberChat(chatPresent: chat != null),
-      () => chat != null,
-    )) {
+    );
+    // Pre-evaluate remember plans before mutating _speed.
+    final controller = session.controller;
+    _avpBool(
+      () => rust_avp.avpRememberAllowed(
+        chatPresent: chat != null,
+        controllerPresent: controller != null,
+        initialized: controller?.value.isInitialized ?? false,
+      ),
+    );
+    setState(() => _speed = speed);
+    if (rememberChat) {
       VideoPlaybackMemory.rememberSpeed(chat!, speed);
     }
     _rememberPlayback(session.controller);
@@ -319,31 +364,36 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   }
 
   void _videoChanged() {
-    if (_avpBool(
-      () => rust_avp.avpVideoChangedBlocked(mounted: mounted, failed: _failed),
-      () => !mounted || _failed,
-    )) {
-      return;
-    }
+    // Plain gate first: a stale/failed listener must not evaluate plans.
+    if (!mounted || _failed) return;
     final session = _session;
     final controller = session?.controller;
-    if (_avpBool(
-      () => rust_avp.avpVideoChangedMissing(
-        sessionPresent: session != null,
-        controllerPresent: controller != null,
-      ),
-      () => session == null || controller == null,
-    )) {
-      return;
+    if (session == null || controller == null) return;
+    try {
+      if (_avpBool(
+        () =>
+            rust_avp.avpVideoChangedBlocked(mounted: mounted, failed: _failed),
+      )) {
+        return;
+      }
+      if (_avpBool(
+        () => rust_avp.avpVideoChangedMissing(
+          sessionPresent: true,
+          controllerPresent: true,
+        ),
+      )) {
+        return;
+      }
+      final hasError = controller.value.hasError;
+      if (_avpBool(() => rust_avp.avpVideoError(hasError: hasError))) {
+        _fail(session, _generation);
+        return;
+      }
+      _rememberPlayback(controller);
+    } on _AvpPlanError {
+      _fail(session, _generation);
+      rethrow;
     }
-    if (_avpBool(
-      () => rust_avp.avpVideoError(hasError: controller!.value.hasError),
-      () => controller!.value.hasError,
-    )) {
-      _fail(session!, _generation);
-      return;
-    }
-    _rememberPlayback(controller);
     setState(() {});
   }
 
@@ -354,6 +404,9 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
     final generation = _generation;
     try {
       await action();
+    } on _AvpPlanError {
+      if (_currentPlain(session, generation)) _fail(session, generation);
+      rethrow;
     } catch (_) {
       _fail(session, generation);
     }
@@ -365,13 +418,8 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   }
 
   void _fail(AttachmentVideoSession session, int generation) {
-    if (_avpBool(
-      () => rust_avp.avpFailBlocked(
-        current: _current(session, generation),
-        failed: _failed,
-      ),
-      () => !_current(session, generation) || _failed,
-    )) {
+    // Plain fence: cleanup must complete even when the plan layer failed.
+    if (!_currentPlain(session, generation) || _failed) {
       return;
     }
     _stopListening();
@@ -399,33 +447,39 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   }
 
   void _retire() {
-    _rememberPlayback(_session?.controller);
+    _AvpPlanError? planError;
+    try {
+      _rememberPlayback(_session?.controller);
+    } on _AvpPlanError catch (e) {
+      planError = e;
+    }
     _generation++;
     _stopListening();
     final session = _session;
     _session = null;
-    if (_avpBool(
-      () => rust_avp.avpRetireCleanup(sessionPresent: session != null),
-      () => session != null,
-    )) {
-      _joinCleanup(session!);
+    if (session != null) {
+      _joinCleanup(session);
     }
+    if (planError != null) throw planError;
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _retire();
-    super.dispose();
+    try {
+      WidgetsBinding.instance.removeObserver(this);
+    } finally {
+      try {
+        _retire();
+      } finally {
+        super.dispose();
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    if (_avpBool(
-      () => rust_avp.avpFailedShown(failed: _failed),
-      () => _failed,
-    )) {
+    if (_avpBool(() => rust_avp.avpFailedShown(failed: _failed))) {
       return Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -448,7 +502,6 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
         sessionPresent: session != null,
         controllerPresent: controller != null,
       ),
-      () => _loading || session == null || controller == null,
     )) {
       return Center(
         child: Semantics(
@@ -464,7 +517,6 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
             finite: value.aspectRatio.isFinite,
             positive: value.aspectRatio > 0,
           ),
-          () => value.aspectRatio.isFinite && value.aspectRatio > 0,
         )
         ? value.aspectRatio
         : 1.0;
@@ -476,7 +528,6 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
               () => rust_avp.avpHeightBounded(
                 bounded: constraints.hasBoundedHeight,
               ),
-              () => constraints.hasBoundedHeight,
             )
             ? constraints.maxHeight
             : 360.0;
@@ -521,7 +572,7 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
                                       () => rust_avp.avpPlayTooltipCode(
                                         playing: value.isPlaying,
                                       ),
-                                      () => value.isPlaying ? 1 : 0,
+                                      1,
                                     ) ==
                                     1
                                 ? l10n.attachment_video_pause
@@ -529,9 +580,7 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
                             onPressed: () => unawaited(
                               _command(
                                 session!,
-                                value.isPlaying
-                                    ? session.pause
-                                    : session.play,
+                                value.isPlaying ? session.pause : session.play,
                               ),
                             ),
                             icon: Icon(switch (_avpInt(
@@ -541,12 +590,7 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
                                 positionAtDuration:
                                     value.position >= value.duration,
                               ),
-                              () => value.isPlaying
-                                  ? 0
-                                  : value.isCompleted ||
-                                        value.position >= value.duration
-                                  ? 1
-                                  : 2,
+                              2,
                             )) {
                               0 => Icons.pause,
                               1 => Icons.replay,
@@ -560,30 +604,30 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
                                       () => rust_avp.avpMuteTooltipCode(
                                         volumeZero: value.volume == 0,
                                       ),
-                                      () => value.volume == 0 ? 1 : 0,
+                                      1,
                                     ) ==
                                     1
                                 ? l10n.attachment_video_unmute
                                 : l10n.attachment_video_mute,
-                            onPressed: () => unawaited(
-                              _command(
-                                session!,
-                                () => session.setMuted(
-                                  _avpBool(
-                                    () => rust_avp.avpMuteAction(
-                                      volumeZero: value.volume == 0,
-                                    ),
-                                    () => value.volume != 0,
-                                  ),
+                            onPressed: () {
+                              final muted = _avpBool(
+                                () => rust_avp.avpMuteAction(
+                                  volumeZero: value.volume == 0,
                                 ),
-                              ),
-                            ),
+                              );
+                              unawaited(
+                                _command(
+                                  session!,
+                                  () => session.setMuted(muted),
+                                ),
+                              );
+                            },
                             icon: Icon(
                               _avpInt(
                                         () => rust_avp.avpMuteIconCode(
                                           volumeZero: value.volume == 0,
                                         ),
-                                        () => value.volume == 0 ? 1 : 0,
+                                        1,
                                       ) ==
                                       1
                                   ? Icons.volume_off
@@ -603,9 +647,7 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
                                       durationPositive:
                                           value.duration.inMilliseconds > 0,
                                     ),
-                                    () => value.duration.inMilliseconds > 0
-                                        ? 1
-                                        : 0,
+                                    1,
                                   ) ==
                                   1
                               ? (value.position.inMilliseconds /
@@ -618,7 +660,6 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
                                   durationPositive:
                                       value.duration.inMilliseconds > 0,
                                 ),
-                                () => value.duration.inMilliseconds > 0,
                               )
                               ? (position) => unawaited(
                                   _command(
@@ -652,7 +693,6 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
                                   () => rust_avp.avpSpeedSelected(
                                     equal: _speed == speed,
                                   ),
-                                  () => _speed == speed,
                                 ),
                                 onSelected: (_) => _setSpeed(session!, speed),
                               ),
@@ -684,7 +724,7 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
             () => rust_avp.avpSpeedLabelCode(
               isWhole: speed == speed.roundToDouble(),
             ),
-            () => speed == speed.roundToDouble() ? 1 : 0,
+            1,
           ) ==
           1
       ? speed.toStringAsFixed(0)
@@ -693,29 +733,26 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   static String _timestamp(Duration duration) {
     final seconds = _avpInt(
       () => rust_avp.avpTimestampSeconds(seconds: duration.inSeconds),
-      () => duration.inSeconds < 0 ? 0 : duration.inSeconds,
+      duration.inSeconds < 0 ? 0 : duration.inSeconds,
     );
     final hours = _avpInt(
       () => rust_avp.avpTimestampHours(seconds: seconds),
-      () => seconds ~/ 3600,
+      seconds ~/ 3600,
     );
     final minutes = _avpInt(
       () => rust_avp.avpTimestampMinutes(seconds: seconds),
-      () => (seconds ~/ 60) % 60,
+      59,
     );
     final remainder = _avpInt(
       () => rust_avp.avpTimestampRemainder(seconds: seconds),
-      () => seconds % 60,
+      59,
     ).toString().padLeft(2, '0');
-    if (_avpBool(
-      () => rust_avp.avpTimestampHasHours(hours: hours),
-      () => hours > 0,
-    )) {
+    if (_avpBool(() => rust_avp.avpTimestampHasHours(hours: hours))) {
       return '$hours:${minutes.toString().padLeft(2, '0')}:$remainder';
     }
     final totalMinutes = _avpInt(
       () => rust_avp.avpTimestampTotalMinutes(seconds: seconds),
-      () => seconds ~/ 60,
+      seconds ~/ 60,
     );
     return '$totalMinutes:$remainder';
   }
