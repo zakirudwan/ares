@@ -99,6 +99,10 @@ class PreferencesModelPresetStore implements ModelPresetStore {
       }
     } on _MaPlanError {
       rethrow;
+    } on CmPlanError {
+      rethrow;
+    } on RmaPlanError {
+      rethrow;
     } catch (_) {
       return {};
     }
@@ -667,6 +671,10 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
       if (plan & 2 != 0) setState(() => _error = error.localized(l));
       if (planError != null) throw planError;
     } on _MaPlanError {
+      rethrow;
+    } on CmPlanError {
+      rethrow;
+    } on RmaPlanError {
       rethrow;
     } catch (_) {
       Object? planError;

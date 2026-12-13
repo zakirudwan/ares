@@ -4,17 +4,17 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/app_localizations_en.dart';
 import '../../src/rust/api/cert_model.dart' as rust_cm;
 
-final class _CmPlanError extends StateError {
-  _CmPlanError(super.message);
+final class CmPlanError extends StateError {
+  CmPlanError(super.message);
 }
 
 T _cm<T>(T Function() f) {
   try {
     return f();
-  } on _CmPlanError {
+  } on CmPlanError {
     rethrow;
   } catch (e) {
-    throw _CmPlanError('model_admin plan native failure: $e');
+    throw CmPlanError('model_admin plan native failure: $e');
   }
 }
 
@@ -333,7 +333,7 @@ bool _isKeyVar(String key, Map<String, dynamic> info) {
     ),
   );
   if (code < 0 || code > 1) {
-    throw _CmPlanError('modelIsKeyVarCode decline: $code');
+    throw CmPlanError('modelIsKeyVarCode decline: $code');
   }
   return code == 1;
 }
@@ -473,7 +473,7 @@ int _apiModeCode(Object? value) {
     ),
   );
   if (code < -1 || code > 3) {
-    throw _CmPlanError('modelApiModeCode decline: $code');
+    throw CmPlanError('modelApiModeCode decline: $code');
   }
   return code;
 }
@@ -491,7 +491,7 @@ bool endpointQueryHasCredential(Uri uri) {
       ),
     );
     if (code < 0 || code > 1) {
-      throw _CmPlanError('modelQueryCredentialCode decline: $code');
+      throw CmPlanError('modelQueryCredentialCode decline: $code');
     }
     return code == 1;
   } on FormatException {
@@ -763,7 +763,7 @@ int? _boundedInt(Object? value, int max) {
       ),
     );
     if (plan.isEmpty || plan[0] < 0) {
-      throw _CmPlanError('modelBoundedIntPlan decline');
+      throw CmPlanError('modelBoundedIntPlan decline');
     }
     if (plan[0] == 0) return null;
     if (plan.length > 1 &&
@@ -772,7 +772,7 @@ int? _boundedInt(Object? value, int max) {
         plan[1] == parsed) {
       return plan[1];
     }
-    throw _CmPlanError('modelBoundedIntPlan inconsistent');
+    throw CmPlanError('modelBoundedIntPlan inconsistent');
   }
   if (value < 1 || value > max) return null;
   return value;
@@ -866,7 +866,7 @@ Map<String, dynamic> modelRouteBody({
       if (start < 0 ||
           start + trimmed.length > raw.length ||
           raw.substring(start, start + trimmed.length) != trimmed) {
-        throw _CmPlanError('modelRouteTrimPlan decline: $start');
+        throw CmPlanError('modelRouteTrimPlan decline: $start');
       }
       return raw.substring(start, start + trimmed.length);
     }

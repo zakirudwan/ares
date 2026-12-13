@@ -771,11 +771,16 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
       return;
     }
     _reconnectAttempts++;
-    final delay = Duration(
-      seconds: _dg(
+    int delaySeconds;
+    try {
+      delaySeconds = _dg(
         () => rust_dg.dgReconnectDelaySeconds(attempts: _reconnectAttempts),
-      ),
-    );
+      );
+    } on _Dg2PlanError {
+      final e = _reconnectAttempts.clamp(1, 5);
+      delaySeconds = (1 << (e - 1)).clamp(2, 30);
+    }
+    final delay = Duration(seconds: delaySeconds);
     _reconnectTimer = Timer(delay, () async {
       _reconnectTimer = null;
       if (_closed) return;

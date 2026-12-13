@@ -7,14 +7,18 @@ import 'server_profile_switcher.dart';
 import 'tool_activity_group_pins.dart';
 
 import '../../src/rust/api/history_presentation.dart' as rust_hp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int? _hp(int Function() f) {
+final class _HpPlanError extends StateError {
+  _HpPlanError(super.message);
+}
+
+T _hp<T>(T Function() f) {
   try {
-    RustLib.init().catchError((Object _) {});
     return f();
-  } catch (_) {
-    return null;
+  } on _HpPlanError {
+    rethrow;
+  } catch (e) {
+    throw _HpPlanError('chat_presentation_state.dart plan native failure: $e');
   }
 }
 
@@ -49,9 +53,7 @@ class ChatPresentationRegistry {
   bool get isClosed => _closed;
 
   ChatPresentationState chatFor(String id) {
-    if ((_hp(() => rust_hp.presChatForCode(closed: _closed)) ??
-            (_closed ? 0 : 1)) ==
-        0) {
+    if ((_hp(() => rust_hp.presChatForCode(closed: _closed))) == 0) {
       throw StateError('Chat presentation registry is closed.');
     }
     return (_aliases[id] ??= ChatPresentationState._(this, id))._root;
@@ -64,21 +66,15 @@ class ChatPresentationRegistry {
       source._writer,
       target?._writer,
     ].whereType<ComposerDraftHandle>().toList();
-    final merge =
-        _hp(
-          () => rust_hp.presBindMergeCode(
-            hasTarget: target != null,
-            identical: identical(source, target),
-            sourceEditNewer: target != null && source._edit > target._edit,
-            sourceAuthorityNewer:
-                target != null && source._authority > target._authority,
-          ),
-        ) ??
-        ((target != null && !identical(source, target))
-            ? (1 |
-                  (source._edit > target._edit ? 2 : 0) |
-                  (source._authority > target._authority ? 4 : 0))
-            : 0);
+    final merge = _hp(
+      () => rust_hp.presBindMergeCode(
+        hasTarget: target != null,
+        identical: identical(source, target),
+        sourceEditNewer: target != null && source._edit > target._edit,
+        sourceAuthorityNewer:
+            target != null && source._authority > target._authority,
+      ),
+    );
     if (merge != 0) {
       // Existing leases follow the redirect. The most recent explicit intent
       // wins, not whichever asynchronous migration/read happens to finish last.
@@ -110,17 +106,18 @@ class ChatPresentationRegistry {
     }
     final state = target ?? source;
     final changed = state._sessionId != stored;
+    final migrate =
+        (_hp(
+          () => rust_hp.presBindMigrateCode(
+            sessionChanged: changed,
+            identicalSource: identical(source, state),
+          ),
+        )) ==
+        1;
     state._sessionId = stored;
     _aliases[local] = state;
     _aliases[stored] = state;
-    if ((_hp(
-              () => rust_hp.presBindMigrateCode(
-                sessionChanged: changed,
-                identicalSource: identical(source, state),
-              ),
-            ) ??
-            ((changed || !identical(source, state)) ? 1 : 0)) ==
-        1) {
+    if (migrate) {
       state._binding++;
       if (state._edit == 0) state._text = null;
       state._pendingWrites++;
@@ -166,20 +163,13 @@ class ChatPresentationRegistry {
   }) {
     final state = _aliases[handle.sessionId]?._root;
     if ((_hp(
-              () => rust_hp.presRestoreCode(
-                closed: _closed,
-                hasState: state != null,
-                identicalWriter:
-                    state != null && identical(state._writer, handle),
-                isCurrent: isCurrent(),
-              ),
-            ) ??
-            ((_closed ||
-                    state == null ||
-                    !identical(state._writer, handle) ||
-                    !isCurrent())
-                ? 0
-                : 1)) ==
+          () => rust_hp.presRestoreCode(
+            closed: _closed,
+            hasState: state != null,
+            identicalWriter: state != null && identical(state._writer, handle),
+            isCurrent: isCurrent(),
+          ),
+        )) ==
         0) {
       return Future.value();
     }
@@ -229,8 +219,7 @@ class ChatPresentationState {
   /// Reasoning run IDs are scope-stable from first render. Only this mounted
   /// view owns manual choices; aliases transfer tokens, not their values.
   ToolActivityGroupPins openReasoningVisit() {
-    if ((_hp(() => rust_hp.presOpenVisitCode(closed: _registry._closed)) ??
-            (_registry._closed ? 0 : 1)) ==
+    if ((_hp(() => rust_hp.presOpenVisitCode(closed: _registry._closed))) ==
         0) {
       throw StateError('Chat presentation registry is closed.');
     }
@@ -247,8 +236,7 @@ class ChatPresentationState {
   /// One actual ChatScreen State is one visit, even while covered by a route.
   /// Distinct prebinding routes keep independent choices after convergence.
   ToolActivityGroupPins openToolVisit() {
-    if ((_hp(() => rust_hp.presOpenVisitCode(closed: _registry._closed)) ??
-            (_registry._closed ? 0 : 1)) ==
+    if ((_hp(() => rust_hp.presOpenVisitCode(closed: _registry._closed))) ==
         0) {
       throw StateError('Chat presentation registry is closed.');
     }
@@ -267,9 +255,7 @@ class ChatPresentationState {
   /// Only visits already holding a pin propagate a manual choice to that ID.
   void aliasTool(String groupId, String durableId) {
     final state = _root;
-    if ((_hp(() => rust_hp.presAliasCode(closed: _registry._closed)) ??
-            (_registry._closed ? 0 : 1)) ==
-        0) {
+    if ((_hp(() => rust_hp.presAliasCode(closed: _registry._closed))) == 0) {
       return;
     }
     state._toolAliases.alias(groupId, durableId);
@@ -299,12 +285,11 @@ class ChatPresentationState {
     // Once a detached writer's checkpoint drains, re-read durable state on
     // the next mount, including writes made by another application embedder.
     if ((_hp(
-              () => rust_hp.presOpenWriterResetCode(
-                writerClosed: state._writerClosed,
-                pendingZero: state._pendingWrites == 0,
-              ),
-            ) ??
-            ((state._writerClosed && state._pendingWrites == 0) ? 1 : 0)) ==
+          () => rust_hp.presOpenWriterResetCode(
+            writerClosed: state._writerClosed,
+            pendingZero: state._pendingWrites == 0,
+          ),
+        )) ==
         1) {
       state._text = null;
       // Hydration invalidates the cached value, not the chronology of the
@@ -328,15 +313,12 @@ class ChatPresentationState {
     final state = _root;
     final text = state._text;
     if ((_hp(
-              () => rust_hp.presPersistCode(
-                textPresent: text != null,
-                editZero: state._edit == 0,
-                closed: _registry._closed,
-              ),
-            ) ??
-            ((text == null || state._edit == 0 || _registry._closed)
-                ? 0
-                : 1)) ==
+          () => rust_hp.presPersistCode(
+            textPresent: text != null,
+            editZero: state._edit == 0,
+            closed: _registry._closed,
+          ),
+        )) ==
         0) {
       return Future.value();
     }
@@ -370,17 +352,12 @@ class ComposerDraftWriter {
   ChatPresentationState get _root => _state._root;
   bool get isCurrent =>
       (_hp(
-            () => rust_hp.presWriterCurrentCode(
-              closed: _closed,
-              registryClosed: _state._registry._closed,
-              identicalWriter: identical(_root._writer, _token),
-            ),
-          ) ??
-          ((!_closed &&
-                  !_state._registry._closed &&
-                  identical(_root._writer, _token))
-              ? 1
-              : 0)) ==
+        () => rust_hp.presWriterCurrentCode(
+          closed: _closed,
+          registryClosed: _state._registry._closed,
+          identicalWriter: identical(_root._writer, _token),
+        ),
+      )) ==
       1;
 
   /// An empty widget alone is not proof of an empty draft: hydration may
@@ -388,12 +365,11 @@ class ComposerDraftWriter {
   (int, int) get revision => (_root._edit, _root._binding);
   bool get hasConfirmedEmptyDraft =>
       (_hp(
-            () => rust_hp.presConfirmedEmptyCode(
-              isCurrent: isCurrent,
-              textEmpty: _root._text == '',
-            ),
-          ) ??
-          ((isCurrent && _root._text == '') ? 1 : 0)) ==
+        () => rust_hp.presConfirmedEmptyCode(
+          isCurrent: isCurrent,
+          textEmpty: _root._text == '',
+        ),
+      )) ==
       1;
 
   Future<String?> read({
@@ -402,14 +378,12 @@ class ComposerDraftWriter {
   }) async {
     while (true) {
       final state = _root;
-      final readCode =
-          _hp(
-            () => rust_hp.presReadCode(
-              isCurrent: isCurrent,
-              textPresent: state._text != null,
-            ),
-          ) ??
-          (!isCurrent ? 0 : (state._text != null ? 1 : 2));
+      final readCode = _hp(
+        () => rust_hp.presReadCode(
+          isCurrent: isCurrent,
+          textPresent: state._text != null,
+        ),
+      );
       if (readCode == 0) break;
       if (readCode == 1) return state._text;
       final binding = state._binding;
@@ -431,18 +405,9 @@ class ComposerDraftWriter {
                 sessionId: state._sessionId,
               );
       } catch (_) {
-        if (!isCurrent) return null;
-        if ((_hp(
-                  () => rust_hp.presReadApplyCode(
-                    sameRoot: identical(state, _root),
-                    bindingSame: binding == state._binding,
-                  ),
-                ) ??
-                ((!identical(state, _root) || binding != state._binding)
-                    ? 0
-                    : 1)) ==
-            0) {
-          continue;
+        if (!_isCurrentPlain) return null; // fence plain
+        if (!(identical(state, _root) && binding == state._binding)) {
+          continue; // fence plain: jangan masking error baca asli
         }
         // Leave unavailable hydration unknown. Retained edit chronology alone
         // cannot authorize an empty checkpoint/close; a newer explicit edit
@@ -451,14 +416,11 @@ class ComposerDraftWriter {
       }
       if (!isCurrent) return null;
       if ((_hp(
-                () => rust_hp.presReadApplyCode(
-                  sameRoot: identical(state, _root),
-                  bindingSame: binding == state._binding,
-                ),
-              ) ??
-              ((!identical(state, _root) || binding != state._binding)
-                  ? 0
-                  : 1)) ==
+            () => rust_hp.presReadApplyCode(
+              sameRoot: identical(state, _root),
+              bindingSame: binding == state._binding,
+            ),
+          )) ==
           0) {
         continue;
       }
@@ -470,12 +432,11 @@ class ComposerDraftWriter {
 
   void edit(String text) {
     if ((_hp(
-              () => rust_hp.presEditCode(
-                closed: _closed,
-                registryClosed: _state._registry._closed,
-              ),
-            ) ??
-            ((_closed || _state._registry._closed) ? 0 : 1)) ==
+          () => rust_hp.presEditCode(
+            closed: _closed,
+            registryClosed: _state._registry._closed,
+          ),
+        )) ==
         0) {
       return;
     }
@@ -495,20 +456,14 @@ class ComposerDraftWriter {
   Future<void> save(String text) {
     final state = _root;
     // An untouched route leaving before hydration is not an explicit clear.
-    final saveCode =
-        _hp(
-          () => rust_hp.presSaveCode(
-            isCurrent: isCurrent,
-            textPresent: state._text != null,
-            textDiff: state._text != text,
-            editNonzero: state._edit != 0,
-          ),
-        ) ??
-        ((!isCurrent || state._text == null)
-            ? 0
-            : (1 |
-                  (state._text != text ? 2 : 0) |
-                  (state._text != text && state._edit != 0 ? 4 : 0)));
+    final saveCode = _hp(
+      () => rust_hp.presSaveCode(
+        isCurrent: isCurrent,
+        textPresent: state._text != null,
+        textDiff: state._text != text,
+        editNonzero: state._edit != 0,
+      ),
+    );
     if (saveCode == 0) return Future.value();
     if (saveCode & 2 != 0) {
       // Checkpoint/submit-clear/rejection restoration changes the value of
@@ -519,13 +474,15 @@ class ComposerDraftWriter {
     return state._persist();
   }
 
+  bool get _isCurrentPlain =>
+      !_closed && !_state._registry._closed && identical(_root._writer, _token);
+
   Future<void> flush() => isCurrent ? _root._persist() : Future.value();
 
   Future<void> close() {
-    final saved = flush();
-    if ((_hp(() => rust_hp.presCloseCode(isCurrent: isCurrent)) ??
-            (isCurrent ? 1 : 0)) ==
-        1) {
+    final current = _isCurrentPlain; // fence plain: close tidak plan-gated
+    final saved = current ? _root._persist() : Future<void>.value();
+    if (current) {
       _root._writerClosed = true;
       _root._onBindingChanged = null;
     }

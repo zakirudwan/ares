@@ -287,7 +287,8 @@ class _RecordWakePcmSession implements WakeClientPcmSession {
 
   @override
   Future<void> stop() async {
-    if ((_cw(() => rust_cw.gwRecordStopCode(stopped: _stopped))) == 0) {
+    if (_stopped) {
+      // fence plain: stop cleanup tidak plan-gated
       return;
     }
     _stopped = true;
@@ -680,7 +681,8 @@ class _WakePcmFeeder {
   }
 
   Future<void> stop() async {
-    if ((_cw(() => rust_cw.gwFeederStopCode(stopped: _stopped))) == 0) {
+    if (_stopped) {
+      // fence plain
       return;
     }
     _stopped = true;
@@ -711,12 +713,7 @@ class _WakePcmFeeder {
   }
 
   void _fail(String message) {
-    if ((_cw(
-          () => rust_cw.gwFeederGateCode(stopped: _stopped, failed: _failed),
-        )) ==
-        0) {
-      return;
-    }
+    if (_stopped || _failed) return; // fence plain
     _failed = true;
     unawaited(stop());
     onFatalError(message);

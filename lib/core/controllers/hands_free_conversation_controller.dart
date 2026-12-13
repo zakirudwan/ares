@@ -5,14 +5,20 @@ import 'package:flutter/foundation.dart';
 import '../services/hands_free_voice_platform.dart';
 
 import '../../src/rust/api/conversation_wake.dart' as rust_cw;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int? _cw(int Function() f) {
+final class _HfPlanError extends StateError {
+  _HfPlanError(super.message);
+}
+
+T _cw<T>(T Function() f) {
   try {
-    RustLib.init().catchError((Object _) {});
     return f();
-  } catch (_) {
-    return null;
+  } on _HfPlanError {
+    rethrow;
+  } catch (e) {
+    throw _HfPlanError(
+      'hands_free_conversation_controller.dart plan native failure: $e',
+    );
   }
 }
 
@@ -148,22 +154,18 @@ class HandsFreeConversationController extends ChangeNotifier {
       _event,
       onError: (Object _) {
         if ((_cw(
-                  () => rust_cw.hfStreamErrorCode(
-                    authorityNull: _authority == null,
-                  ),
-                ) ??
-                (_authority != null ? 1 : 0)) ==
+              () =>
+                  rust_cw.hfStreamErrorCode(authorityNull: _authority == null),
+            )) ==
             1) {
           _fail('engineLoadFailed');
         }
       },
       onDone: () {
         if ((_cw(
-                  () => rust_cw.hfStreamErrorCode(
-                    authorityNull: _authority == null,
-                  ),
-                ) ??
-                (_authority != null ? 1 : 0)) ==
+              () =>
+                  rust_cw.hfStreamErrorCode(authorityNull: _authority == null),
+            )) ==
             1) {
           _fail('engineLoadFailed');
         }
@@ -222,33 +224,25 @@ class HandsFreeConversationController extends ChangeNotifier {
   bool _cleanupFailed = false;
 
   bool isCurrent(HandsFreeAuthority authority) {
-    final gate =
-        _cw(
-          () => rust_cw.hfIsCurrentCode(
-            disposed: _disposed,
-            identical: identical(authority, _authority),
-            generationEq: authority.controllerGeneration == _generation,
-          ),
-        ) ??
-        (!_disposed &&
-                identical(authority, _authority) &&
-                authority.controllerGeneration == _generation
-            ? 1
-            : 0);
+    final gate = _cw(
+      () => rust_cw.hfIsCurrentCode(
+        disposed: _disposed,
+        identical: identical(authority, _authority),
+        generationEq: authority.controllerGeneration == _generation,
+      ),
+    );
     return gate == 1 && isAuthorityCurrent(authority);
   }
 
   bool _current(int generation) {
     final authority = _authority;
-    final gate =
-        _cw(
-          () => rust_cw.hfCurrentCode(
-            authorityNull: authority == null,
-            generationEq: generation == _generation,
-            disposed: _disposed,
-          ),
-        ) ??
-        (authority != null && generation == _generation && !_disposed ? 1 : 0);
+    final gate = _cw(
+      () => rust_cw.hfCurrentCode(
+        authorityNull: authority == null,
+        generationEq: generation == _generation,
+        disposed: _disposed,
+      ),
+    );
     if (gate == 0) {
       return false;
     }
@@ -260,9 +254,8 @@ class HandsFreeConversationController extends ChangeNotifier {
   }
 
   void _notify() {
-    if ((_cw(() => rust_cw.hfNotifyCode(disposed: _disposed)) ??
-            (!_disposed ? 1 : 0)) ==
-        1) {
+    if (!_disposed) {
+      // fence plain
       notifyListeners();
     }
   }
@@ -276,31 +269,24 @@ class HandsFreeConversationController extends ChangeNotifier {
     required HandsFreeAuthority authority,
     required Duration followupTimeout,
   }) {
-    final timeoutCode =
-        _cw(
-          () => rust_cw.hfStartTimeoutCode(
-            followupUs: followupTimeout.inMicroseconds.toDouble(),
-          ),
-        ) ??
-        (followupTimeout < Duration.zero ||
-                followupTimeout > const Duration(seconds: 30)
-            ? 1
-            : 0);
+    final timeoutCode = _cw(
+      () => rust_cw.hfStartTimeoutCode(
+        followupUs: followupTimeout.inMicroseconds.toDouble(),
+      ),
+    );
     if (timeoutCode == 1) {
       return Future.error(
         ArgumentError.value(followupTimeout, 'followupTimeout'),
       );
     }
-    final startGate =
-        _cw(
-          () => rust_cw.hfStartGateCode(
-            disposed: _disposed,
-            active: active,
-            starting: _starting,
-            cleanupFailed: _cleanupFailed,
-          ),
-        ) ??
-        (!_disposed && !active && !_starting && !_cleanupFailed ? 1 : 0);
+    final startGate = _cw(
+      () => rust_cw.hfStartGateCode(
+        disposed: _disposed,
+        active: active,
+        starting: _starting,
+        cleanupFailed: _cleanupFailed,
+      ),
+    );
     if (startGate == 0 ||
         !canStart(authority) ||
         !isAuthorityCurrent(authority)) {
@@ -329,14 +315,10 @@ class HandsFreeConversationController extends ChangeNotifier {
       if (!_current(generation) || _cleanupFailed) return false;
       final prepared = await prepareAudio();
       final prepareCurrent = _current(generation);
-      final prepareCode =
-          _cw(
-            () => rust_cw.hfPrepareCode(
-              prepared: prepared,
-              current: prepareCurrent,
-            ),
-          ) ??
-          (!prepared ? (prepareCurrent ? 1 : 0) : (prepareCurrent ? 2 : 0));
+      final prepareCode = _cw(
+        () =>
+            rust_cw.hfPrepareCode(prepared: prepared, current: prepareCurrent),
+      );
       if (prepareCode == 1) _fail('audioBusy');
       if (prepareCode != 2) return false;
       var capabilities = await platform.capabilities();
@@ -346,17 +328,13 @@ class HandsFreeConversationController extends ChangeNotifier {
         // A permission dialog may revoke foreground consent; grant is setup,
         // not a second implicit Start, even when the app has resumed meanwhile.
         final permissionCurrent = _current(generation);
-        final permissionCode =
-            _cw(
-              () => rust_cw.hfPermissionCode(
-                current: permissionCurrent,
-                granted: granted,
-                disposed: _disposed,
-              ),
-            ) ??
-            (!permissionCurrent
-                ? (granted && !_disposed ? 1 : 0)
-                : (!granted ? 2 : 3));
+        final permissionCode = _cw(
+          () => rust_cw.hfPermissionCode(
+            current: permissionCurrent,
+            granted: granted,
+            disposed: _disposed,
+          ),
+        );
         if (permissionCode == 1) {
           _permissionSetupComplete = true;
           _notify();
@@ -370,24 +348,14 @@ class HandsFreeConversationController extends ChangeNotifier {
         _fail('submissionRejected');
         return false;
       }
-      final failureCode =
-          _cw(
-            () => rust_cw.hfCapabilityFailureCode(
-              recordGranted: capabilities.recordPermissionGranted,
-              sttAvailable: capabilities.sttAvailable,
-              wakeAssets: capabilities.wakeAssetsPresent,
-              wakeAbi: capabilities.wakeSupportedAbi,
-            ),
-          ) ??
-          (!capabilities.recordPermissionGranted
-              ? 1
-              : !capabilities.sttAvailable
-              ? 2
-              : !capabilities.wakeAssetsPresent
-              ? 3
-              : !capabilities.wakeSupportedAbi
-              ? 4
-              : 0);
+      final failureCode = _cw(
+        () => rust_cw.hfCapabilityFailureCode(
+          recordGranted: capabilities.recordPermissionGranted,
+          sttAvailable: capabilities.sttAvailable,
+          wakeAssets: capabilities.wakeAssetsPresent,
+          wakeAbi: capabilities.wakeSupportedAbi,
+        ),
+      );
       final failure = switch (failureCode) {
         1 => 'permissionDenied',
         2 => 'recognizerUnavailable',
@@ -401,11 +369,11 @@ class HandsFreeConversationController extends ChangeNotifier {
       }
       await _arm(generation);
       return _current(generation);
+    } on _HfPlanError {
+      rethrow;
     } catch (_) {
-      final current = _current(generation);
-      if ((_cw(() => rust_cw.hfCurrentActCode(current: current)) ??
-              (current ? 1 : 0)) ==
-          1) {
+      if (!_disposed && generation == _generation && _authority != null) {
+        // fence plain
         _fail('engineLoadFailed');
       }
       return false;
@@ -428,9 +396,7 @@ class HandsFreeConversationController extends ChangeNotifier {
     _deadline?.cancel();
     _deadline = _timerFactory(duration, () {
       final current = _current(generation);
-      if ((_cw(() => rust_cw.hfCurrentActCode(current: current)) ??
-              (current ? 1 : 0)) ==
-          0) {
+      if ((_cw(() => rust_cw.hfCurrentActCode(current: current))) == 0) {
         return;
       }
       fire();
@@ -470,11 +436,9 @@ class HandsFreeConversationController extends ChangeNotifier {
     _ready = false;
     _preview = '';
     final followup = purpose == VoiceRecognitionPurpose.handsFreeFollowup;
-    final recognizeState =
-        _cw(() => rust_cw.hfRecognizeStateCode(followup: followup)) ??
-        (followup
-            ? HandsFreeState.followup.index
-            : HandsFreeState.recording.index);
+    final recognizeState = _cw(
+      () => rust_cw.hfRecognizeStateCode(followup: followup),
+    );
     _stateTo(HandsFreeState.values[recognizeState]);
     _timer(
       const Duration(seconds: 5),
@@ -491,8 +455,7 @@ class HandsFreeConversationController extends ChangeNotifier {
         listenForMs: 30000,
         pauseForMs: 3000,
         noSpeechTimeoutMs:
-            ((_cw(() => rust_cw.hfNoSpeechTimeoutCode(followup: followup)) ??
-                    (followup ? 1 : 0)) ==
+            ((_cw(() => rust_cw.hfNoSpeechTimeoutCode(followup: followup))) ==
                 1)
             ? _followupTimeout.inMilliseconds
             : null,
@@ -504,9 +467,7 @@ class HandsFreeConversationController extends ChangeNotifier {
     unawaited(
       flight.catchError((Object _) {
         final current = _current(generation);
-        if ((_cw(() => rust_cw.hfCurrentActCode(current: current)) ??
-                (current ? 1 : 0)) ==
-            1) {
+        if ((_cw(() => rust_cw.hfCurrentActCode(current: current))) == 1) {
           _fail('engineLoadFailed');
         }
       }),
@@ -516,87 +477,56 @@ class HandsFreeConversationController extends ChangeNotifier {
   void _event(VoicePlatformEvent event) {
     final generation = _generation;
     final current = _current(generation);
-    final gateCode =
-        _cw(
-          () => rust_cw.hfEventGateCode(
-            current: current,
-            ownerMatch: event.ownerId == ownerId,
-            generationMatch: event.generation == generation,
-            seq: event.seq,
-            lastSeq: _seq,
-          ),
-        ) ??
-        (current &&
-                event.ownerId == ownerId &&
-                event.generation == generation &&
-                event.seq > _seq
-            ? 1
-            : 0);
+    final gateCode = _cw(
+      () => rust_cw.hfEventGateCode(
+        current: current,
+        ownerMatch: event.ownerId == ownerId,
+        generationMatch: event.generation == generation,
+        seq: event.seq,
+        lastSeq: _seq,
+      ),
+    );
     if (gateCode == 0) {
       return;
     }
     _seq = event.seq;
-    final errorCode =
-        _cw(
-          () => rust_cw.hfEventErrorCode(
-            isError: event.type == VoicePlatformEventType.error,
-            opSession: event.operationId == 'session',
-            opArm: event.operationId == _armId,
-            opRequest: event.operationId == _requestId,
-          ),
-        ) ??
-        (event.type == VoicePlatformEventType.error &&
-                (event.operationId == 'session' ||
-                    event.operationId == _armId ||
-                    event.operationId == _requestId)
-            ? 1
-            : 0);
+    final errorCode = _cw(
+      () => rust_cw.hfEventErrorCode(
+        isError: event.type == VoicePlatformEventType.error,
+        opSession: event.operationId == 'session',
+        opArm: event.operationId == _armId,
+        opRequest: event.operationId == _requestId,
+      ),
+    );
     if (errorCode == 1) {
       _fail(event.code ?? 'engineLoadFailed');
       return;
     }
-    final stoppedCode =
-        _cw(
-          () => rust_cw.hfEventStoppedCode(
-            isStopped: event.type == VoicePlatformEventType.stopped,
-            opSession: event.operationId == 'session',
-          ),
-        ) ??
-        (event.type == VoicePlatformEventType.stopped &&
-                event.operationId == 'session'
-            ? 1
-            : 0);
+    final stoppedCode = _cw(
+      () => rust_cw.hfEventStoppedCode(
+        isStopped: event.type == VoicePlatformEventType.stopped,
+        opSession: event.operationId == 'session',
+      ),
+    );
     if (stoppedCode == 1) {
       revoke(HandsFreeStopReason.nativeDetached);
       return;
     }
-    final routeCode =
-        _cw(
-          () => rust_cw.hfEventRouteCode(
-            opArm: event.operationId == _armId,
-            listening: _state == HandsFreeState.listening,
-            opRequest: event.operationId == _requestId,
-            requestNull: _requestId == null,
-          ),
-        ) ??
-        (event.operationId == _armId && _state == HandsFreeState.listening
-            ? 1
-            : (event.operationId != _requestId || _requestId == null)
-            ? 0
-            : 2);
+    final routeCode = _cw(
+      () => rust_cw.hfEventRouteCode(
+        opArm: event.operationId == _armId,
+        listening: _state == HandsFreeState.listening,
+        opRequest: event.operationId == _requestId,
+        requestNull: _requestId == null,
+      ),
+    );
     if (routeCode == 1) {
-      final armCode =
-          _cw(
-            () => rust_cw.hfArmEventCode(
-              wakeArmed: event.type == VoicePlatformEventType.wakeArmed,
-              wakeDetected: event.type == VoicePlatformEventType.wakeDetected,
-            ),
-          ) ??
-          (event.type == VoicePlatformEventType.wakeArmed
-              ? 1
-              : event.type == VoicePlatformEventType.wakeDetected
-              ? 2
-              : 0);
+      final armCode = _cw(
+        () => rust_cw.hfArmEventCode(
+          wakeArmed: event.type == VoicePlatformEventType.wakeArmed,
+          wakeDetected: event.type == VoicePlatformEventType.wakeDetected,
+        ),
+      );
       if (armCode == 1) {
         _deadline?.cancel();
         _ready = true;
@@ -615,23 +545,14 @@ class HandsFreeConversationController extends ChangeNotifier {
     if (routeCode == 0) return;
     switch (event.type) {
       case VoicePlatformEventType.recognitionReady:
-        final readyCode =
-            _cw(
-              () => rust_cw.hfReadyCode(
-                ready: _ready,
-                purposeMatch: event.purpose == _purpose,
-                followup: _purpose == VoiceRecognitionPurpose.handsFreeFollowup,
-                speechStarted: _speechStarted,
-              ),
-            ) ??
-            (_ready
-                ? 0
-                : event.purpose != _purpose
-                ? 1
-                : (_purpose == VoiceRecognitionPurpose.handsFreeFollowup &&
-                      !_speechStarted)
-                ? 2
-                : 3);
+        final readyCode = _cw(
+          () => rust_cw.hfReadyCode(
+            ready: _ready,
+            purposeMatch: event.purpose == _purpose,
+            followup: _purpose == VoiceRecognitionPurpose.handsFreeFollowup,
+            speechStarted: _speechStarted,
+          ),
+        );
         if (readyCode == 0) return;
         if (readyCode == 1) {
           _fail('engineLoadFailed');
@@ -654,12 +575,11 @@ class HandsFreeConversationController extends ChangeNotifier {
         _notify();
       case VoicePlatformEventType.speechStarted:
         if ((_cw(
-                  () => rust_cw.hfSpeechStartedCode(
-                    speechStarted: _speechStarted,
-                    finishing: _finishing,
-                  ),
-                ) ??
-                (!_speechStarted && !_finishing ? 1 : 0)) ==
+              () => rust_cw.hfSpeechStartedCode(
+                speechStarted: _speechStarted,
+                finishing: _finishing,
+              ),
+            )) ==
             0) {
           return;
         }
@@ -672,12 +592,11 @@ class HandsFreeConversationController extends ChangeNotifier {
         );
       case VoicePlatformEventType.speechResult:
         if ((_cw(
-                  () => rust_cw.hfSpeechResultCode(
-                    isFinal: event.isFinal == true,
-                    nativeFinalNull: _nativeFinal == null,
-                  ),
-                ) ??
-                (event.isFinal == true && _nativeFinal == null ? 1 : 0)) ==
+              () => rust_cw.hfSpeechResultCode(
+                isFinal: event.isFinal == true,
+                nativeFinalNull: _nativeFinal == null,
+              ),
+            )) ==
             1) {
           _nativeFinal = event.transcript?.trim();
         }
@@ -689,15 +608,13 @@ class HandsFreeConversationController extends ChangeNotifier {
         final text = _nativeFinal;
         _requestId = null;
         _ready = false;
-        final endedCode =
-            _cw(
-              () => rust_cw.hfRecognitionEndedCode(
-                hadNativeFinal: event.hadNativeFinal == true,
-                reason: event.reason,
-                textNonempty: text != null && text.isNotEmpty,
-              ),
-            ) ??
-            -1;
+        final endedCode = _cw(
+          () => rust_cw.hfRecognitionEndedCode(
+            hadNativeFinal: event.hadNativeFinal == true,
+            reason: event.reason,
+            textNonempty: text != null && text.isNotEmpty,
+          ),
+        );
         final ended = endedCode == -1
             ? (event.hadNativeFinal == true &&
                       event.reason == 'final' &&
@@ -731,12 +648,11 @@ class HandsFreeConversationController extends ChangeNotifier {
   Future<void> _noSpeech(int generation) async {
     final request = _requestId;
     if ((_cw(
-              () => rust_cw.hfRequestGateCode(
-                requestNull: request == null,
-                finishing: false,
-              ),
-            ) ??
-            (request != null ? 1 : 0)) ==
+          () => rust_cw.hfRequestGateCode(
+            requestNull: request == null,
+            finishing: false,
+          ),
+        )) ==
         0) {
       return;
     }
@@ -755,12 +671,11 @@ class HandsFreeConversationController extends ChangeNotifier {
   Future<void> _finish(int generation) async {
     final request = _requestId;
     if ((_cw(
-              () => rust_cw.hfRequestGateCode(
-                requestNull: request == null,
-                finishing: _finishing,
-              ),
-            ) ??
-            (request != null && !_finishing ? 1 : 0)) ==
+          () => rust_cw.hfRequestGateCode(
+            requestNull: request == null,
+            finishing: _finishing,
+          ),
+        )) ==
         0) {
       return;
     }
@@ -779,12 +694,11 @@ class HandsFreeConversationController extends ChangeNotifier {
     );
     final finishCurrent = _current(generation);
     if ((_cw(
-              () => rust_cw.hfFinishDeadlineCode(
-                current: finishCurrent,
-                requestSame: _requestId == request,
-              ),
-            ) ??
-            (finishCurrent && _requestId == request ? 1 : 0)) ==
+          () => rust_cw.hfFinishDeadlineCode(
+            current: finishCurrent,
+            requestSame: _requestId == request,
+          ),
+        )) ==
         1) {
       _fail('recognizerDeadline');
     }
@@ -810,24 +724,13 @@ class HandsFreeConversationController extends ChangeNotifier {
     }
     final outcome = await turn.settled;
     if (!isCurrent(authority)) return;
-    final outcomeCode =
-        _cw(
-          () => rust_cw.hfSubmitOutcomeCode(
-            turnIdMatch: outcome.clientTurnId == turn.clientTurnId,
-            status: outcome.status.index,
-            finalTextNonempty:
-                outcome.publicFinalText?.trim().isNotEmpty == true,
-          ),
-        ) ??
-        (outcome.clientTurnId == turn.clientTurnId &&
-                outcome.status == HandsFreeTurnStatus.completed &&
-                outcome.publicFinalText?.trim().isNotEmpty == true
-            ? 0
-            : switch (outcome.status) {
-                HandsFreeTurnStatus.needsInput => 1,
-                HandsFreeTurnStatus.unknown => 2,
-                _ => 3,
-              });
+    final outcomeCode = _cw(
+      () => rust_cw.hfSubmitOutcomeCode(
+        turnIdMatch: outcome.clientTurnId == turn.clientTurnId,
+        status: outcome.status.index,
+        finalTextNonempty: outcome.publicFinalText?.trim().isNotEmpty == true,
+      ),
+    );
     if (outcomeCode != 0) {
       _fail(switch (outcomeCode) {
         1 => 'turnNeedsInput',
@@ -851,24 +754,17 @@ class HandsFreeConversationController extends ChangeNotifier {
     _speechFlight = joined;
     final spoken = await speech;
     if ((_cw(
-              () => rust_cw.hfSpeechFlightCode(
-                identical: identical(_speechFlight, joined),
-              ),
-            ) ??
-            (identical(_speechFlight, joined) ? 1 : 0)) ==
+          () => rust_cw.hfSpeechFlightCode(
+            identical: identical(_speechFlight, joined),
+          ),
+        )) ==
         1) {
       _speechFlight = null;
     }
     if (!isCurrent(authority)) return;
-    final spokenCode =
-        _cw(() => rust_cw.hfSpeechOutcomeCode(outcome: spoken.index)) ??
-        switch (spoken) {
-          HandsFreeSpeechOutcome.completed => 0,
-          HandsFreeSpeechOutcome.canceled => 1,
-          HandsFreeSpeechOutcome.unavailable => 2,
-          HandsFreeSpeechOutcome.deadline => 3,
-          _ => 4,
-        };
+    final spokenCode = _cw(
+      () => rust_cw.hfSpeechOutcomeCode(outcome: spoken.index),
+    );
     if (spokenCode != 0) {
       _fail(switch (spokenCode) {
         1 => 'ttsCanceled',
@@ -880,11 +776,10 @@ class HandsFreeConversationController extends ChangeNotifier {
     }
     if (!await _echoGuard() || !isCurrent(authority)) return;
     if ((_cw(
-              () => rust_cw.hfFollowupCode(
-                followupUs: _followupTimeout.inMicroseconds.toDouble(),
-              ),
-            ) ??
-            (_followupTimeout == Duration.zero ? 1 : 0)) ==
+          () => rust_cw.hfFollowupCode(
+            followupUs: _followupTimeout.inMicroseconds.toDouble(),
+          ),
+        )) ==
         1) {
       await _arm(authority.controllerGeneration);
     } else {
@@ -898,9 +793,7 @@ class HandsFreeConversationController extends ChangeNotifier {
   Future<bool> _echoGuard() {
     final done = _echoDone = Completer<bool>();
     _echo = _timerFactory(const Duration(milliseconds: 300), () {
-      if ((_cw(() => rust_cw.hfEchoCode(completed: done.isCompleted)) ??
-              (!done.isCompleted ? 1 : 0)) ==
-          1) {
+      if ((_cw(() => rust_cw.hfEchoCode(completed: done.isCompleted))) == 1) {
         done.complete(true);
       }
     });
@@ -908,8 +801,8 @@ class HandsFreeConversationController extends ChangeNotifier {
   }
 
   void _fail(String code) {
-    if ((_cw(() => rust_cw.hfFailCode(active: active)) ?? (active ? 1 : 0)) ==
-        0) {
+    if (!active) {
+      // fence plain
       return;
     }
     revoke(HandsFreeStopReason.nativeDetached);
@@ -921,11 +814,7 @@ class HandsFreeConversationController extends ChangeNotifier {
   /// the *canceled* generation, then joins every accepted start and playback.
   void revoke(HandsFreeStopReason reason) {
     final canceled = _authority?.controllerGeneration;
-    if ((_cw(() => rust_cw.hfRevokeCode(canceledNull: canceled == null)) ??
-            (canceled != null ? 1 : 0)) ==
-        0) {
-      return;
-    }
+    if (canceled == null) return; // fence plain
     ++_generation;
     _authority = null;
     _armId = _requestId = null;
@@ -946,7 +835,7 @@ class HandsFreeConversationController extends ChangeNotifier {
     final stop = Future<void>.sync(
       () => platform.stop(
         ownerId: ownerId,
-        generation: canceled!,
+        generation: canceled,
         reason: reason.name,
       ),
     );
@@ -988,9 +877,8 @@ class HandsFreeConversationController extends ChangeNotifier {
 
   Future<void> stop({required HandsFreeStopReason reason}) {
     revoke(reason);
-    if ((_cw(() => rust_cw.hfStopStateCode(state: _state.index)) ??
-            (_state == HandsFreeState.error ? 1 : 0)) ==
-        1) {
+    if (_state == HandsFreeState.error) {
+      // fence plain
       _stateTo(HandsFreeState.idle);
     }
     return settle();
@@ -1005,9 +893,8 @@ class HandsFreeConversationController extends ChangeNotifier {
 
   @override
   void dispose() {
-    if ((_cw(() => rust_cw.hfDisposeCode(disposed: _disposed)) ??
-            (!_disposed ? 1 : 0)) ==
-        0) {
+    if (_disposed) {
+      // fence plain
       return;
     }
     _disposed = true;

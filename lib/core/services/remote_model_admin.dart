@@ -5,8 +5,8 @@ import 'connection_manager.dart';
 import 'model_admin.dart';
 import '../../src/rust/api/remote_model_admin.dart' as rust_rma;
 
-final class _RmaPlanError extends StateError {
-  _RmaPlanError(super.message);
+final class RmaPlanError extends StateError {
+  RmaPlanError(super.message);
 }
 
 /// Rust-only plan code validated to 0..max before any side effect;
@@ -16,13 +16,13 @@ int _rmaPlan(Object Function() call, int max) {
   try {
     final v = call();
     code = v is int ? v : (v as dynamic).toInt() as int;
-  } on _RmaPlanError {
+  } on RmaPlanError {
     rethrow;
   } catch (e) {
-    throw _RmaPlanError('remote_model plan native failure: $e');
+    throw RmaPlanError('remote_model plan native failure: $e');
   }
   if (code < 0 || code > max) {
-    throw _RmaPlanError(
+    throw RmaPlanError(
       'remote_model plan decline/out-of-range: $code (max $max)',
     );
   }
@@ -269,6 +269,8 @@ class RemoteModelAdmin {
     }
     try {
       return providerAccounts(await client.getProviderOAuthCatalog());
+    } on CmPlanError {
+      rethrow;
     } on StateError {
       throw const ModelAdminException(ModelAdminFailure.accountsReadFailed);
     }
@@ -468,7 +470,7 @@ class RemoteModelAdmin {
         ),
         2,
       );
-    } on _RmaPlanError catch (error) {
+    } on RmaPlanError catch (error) {
       throw TimeoutException('charge outcome unknown: $error');
     }
     if (buyPlan == 0) {
@@ -481,7 +483,7 @@ class RemoteModelAdmin {
     }).then(
       (result) => {...result, 'idempotency_key': key},
       onError: (Object error) {
-        if (error is _RmaPlanError) {
+        if (error is RmaPlanError) {
           throw TimeoutException('charge outcome unknown: $error');
         }
         throw error;
@@ -528,7 +530,7 @@ class RemoteModelAdmin {
           ),
           2,
         );
-      } on _RmaPlanError {
+      } on RmaPlanError {
         return {...status, 'outcome': 'unknown'};
       }
       if (watchPlan == 0) {
