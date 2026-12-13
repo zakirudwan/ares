@@ -2501,20 +2501,18 @@ class GatewayTurnCoordinator {
   );
 
   void _settleIfDone(GatewayTurnRecoveryState state) {
+    final requiredActionNone =
+        state.failure == null && !state.ackUncertain && !state.reconcilePending;
     bool settle;
     try {
       settle = rust_gateway.gatewaySettleDecision(
         isFailClosed: state.isFailClosed,
         isTerminal: state.isTerminal,
-        requiredActionNone:
-            state.requiredAction == GatewayTurnRecoveryAction.none,
+        requiredActionNone: requiredActionNone,
       );
     } catch (_) {
       _noteRustGatewayBoundedFailure();
-      settle =
-          state.isFailClosed ||
-          state.isTerminal &&
-              state.requiredAction == GatewayTurnRecoveryAction.none;
+      settle = state.isFailClosed || state.isTerminal && requiredActionNone;
     }
     if (settle) _settleState(state);
   }

@@ -7,23 +7,24 @@ import '../data/chat_controller.dart';
 
 import '../../core/widgets/generation_speed.dart';
 import '../../src/rust/api/generation_speed_scope.dart' as rust_nggs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _nggsInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteNggs();
-    return f();
-  }
+final class _NggsPlanError extends StateError {
+  _NggsPlanError(super.message);
 }
 
-bool _nggsInit = false;
-void _noteNggs() {
-  if (!_nggsInit) {
-    _nggsInit = true;
-    RustLib.init().catchError((_) {});
+int _nggsInt(int Function() c, int max, {int min = 0}) {
+  final int code;
+  try {
+    code = c();
+  } on _NggsPlanError {
+    rethrow;
+  } catch (e) {
+    throw _NggsPlanError('generation_speed plan native failure: $e');
   }
+  if (code < min || code > max) {
+    throw _NggsPlanError('generation_speed plan decline/out-of-range: $code');
+  }
+  return code;
 }
 
 /// Owns exactly one chat visit. No timers and no global/session text cache.
@@ -56,7 +57,7 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
     () => rust_nggs.nggsConnectedCode(
       isConnectedTri: socket == null ? -1 : (isConnected! ? 1 : 0),
     ),
-    () => (isConnected ?? false) ? 1 : 0,
+    1,
   );
 
   @override
@@ -72,11 +73,7 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
   void didUpdateWidget(NgGenerationSpeedBoundary oldWidget) {
     super.didUpdateWidget(oldWidget);
     final identicalChat = identical(oldWidget.chat, widget.chat);
-    if (_nggsInt(
-          () => rust_nggs.nggsRebindCode(chatIdentical: identicalChat),
-          () => identicalChat ? 0 : 1,
-        ) ==
-        1) {
+    if (!identicalChat) {
       oldWidget.chat.removeListener(_ownerChanged);
       oldWidget.chat.gateway.removeListener(_ownerChanged);
       widget.chat.addListener(_ownerChanged);
@@ -100,28 +97,13 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
       _epoch,
       ConnectionMutationBarrier.capture(chat.gateway.connection.id),
     );
-    if (_nggsInt(
-          () => rust_nggs.nggsOwnerChangedCode(
-            connectedDiff: connectedDiff,
-            pendingDiff: pendingDiff,
-            socketDiff: socketDiff,
-            storedDiff: storedDiff,
-            runtimeDiff: runtimeDiff,
-            profileDiff: profileDiff,
-            epochDiff: epochDiff,
-          ),
-          () =>
-              (connectedDiff ||
-                  pendingDiff ||
-                  socketDiff ||
-                  storedDiff ||
-                  runtimeDiff ||
-                  profileDiff ||
-                  epochDiff)
-              ? 1
-              : 0,
-        ) ==
-        1) {
+    if (connectedDiff ||
+        pendingDiff ||
+        socketDiff ||
+        storedDiff ||
+        runtimeDiff ||
+        profileDiff ||
+        epochDiff) {
       _bind();
       if (mounted) setState(() {});
     }
@@ -129,10 +111,7 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
 
   void _bind() {
     final chat = widget.chat, gateway = widget.chat.gateway;
-    final generation = _generation = _nggsInt(
-      () => rust_nggs.nggsGenerationCode(generation: _generation),
-      () => _generation + 1,
-    );
+    final generation = _generation = _generation + 1;
     _events?.cancel();
     _speed = null;
     _tracker = GenerationSpeedTracker();
@@ -146,10 +125,7 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
     _connected =
         _connectedCode(gateway.socket, gateway.socket?.isConnected) == 1;
     _pending = ConnectionMutationBarrier.isPending(gateway.connection.id);
-    if (_nggsInt(
-          () => rust_nggs.nggsBindProceedCode(pending: _pending),
-          () => _pending ? 0 : 1,
-        ) ==
+    if (_nggsInt(() => rust_nggs.nggsBindProceedCode(pending: _pending), 1) ==
         0) {
       return;
     }
@@ -176,17 +152,7 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
               socketIdentical: socketIdentical,
               epochCurrent: epochCurrent,
             ),
-            () =>
-                (isMounted &&
-                    generation == _generation &&
-                    chatIdentical &&
-                    storedSame &&
-                    runtimeSame &&
-                    profileSame &&
-                    socketIdentical &&
-                    epochCurrent)
-                ? 1
-                : 0,
+            1,
           ) ==
           1;
     }
@@ -204,11 +170,7 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
           hasLive: hasLive,
           pendingLen: _pendingLive.length,
         ),
-        () {
-          if (!isCurrent) return 0;
-          if (_liveReady || !hasLive) return 1;
-          return _pendingLive.length == 64 ? 3 : 2;
-        },
+        3,
       );
       if (queueCode == 0) return;
       if (queueCode == 3) _pendingLive.removeAt(0);
@@ -219,13 +181,13 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
               liveReady: _liveReady,
               connected: _connected,
             ),
-            () => (_liveReady && _connected) ? 1 : 0,
+            1,
           ) ==
           1;
       final accepted = _tracker.accept(raw, allowLive: allowLive);
       if (_nggsInt(
             () => rust_nggs.nggsTrackerSetStateCode(accepted: accepted),
-            () => accepted ? 1 : 0,
+            1,
           ) ==
           1) {
         setState(() => _speed = _tracker.value);
@@ -247,14 +209,7 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
               mappedSameAsStored: mapped != null && mapped == _stored,
               sidSameAsRuntime: sid != null && sid == _runtime,
             ),
-            () {
-              if (!isCurrent || sid == null) return 0;
-              if (mapped != null && mapped != _stored) return 0;
-              if (sid != _runtime && (mapped == null || mapped != _stored)) {
-                return 0;
-              }
-              return 1;
-            },
+            1,
           ) ==
           1;
       if (!proceed) return;
@@ -265,18 +220,13 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
           isComplete: event.type == 'message.complete',
           isInfo: event.type == 'session.info',
         ),
-        () =>
-            (event.type == 'session.usage' ||
-                event.type == 'message.complete' ||
-                event.type == 'session.info')
-            ? 1
-            : 0,
+        1,
       );
       if (typeCode == 1) {
         final usageIsMap = usage is Map;
         final sourceCode = _nggsInt(
           () => rust_nggs.nggsUsageSourceCode(usageIsMap: usageIsMap),
-          () => usageIsMap ? 1 : 0,
+          1,
         );
         accept(
           sourceCode == 1
@@ -294,7 +244,7 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
         paramsIsMap: params is Map,
         payloadIsMap: payload is Map,
       ),
-      () => (params is Map && payload is Map) ? 1 : 0,
+      1,
     );
     final capabilities = capabilitiesCode == 1 ? payload : ready;
     final statsCapability = capabilities?['generation_speed_stats'] == true;
@@ -308,12 +258,12 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
         statsCapability: statsCapability,
         current: statsCurrent,
       ),
-      () => (target != null && statsCapability && statsCurrent) ? 1 : 0,
+      1,
     );
     if (statsCode == 1) {
       final liveParamCode = _nggsInt(
         () => rust_nggs.nggsLiveParamCode(liveCapability: liveCapability),
-        () => liveCapability ? 1 : 0,
+        1,
       );
       // One read per binding; old servers can decline it without affecting chat.
       unawaited(
@@ -335,10 +285,7 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
                   liveCapability: liveCapability,
                   hasLive: hasLive,
                 ),
-                () {
-                  if (!isCurrent) return 0;
-                  return (liveCapability && hasLive) ? 2 : 1;
-                },
+                2,
               );
               if (resultCode == 0) return;
               _liveReady = resultCode == 2;
@@ -351,22 +298,25 @@ class _NgGenerationSpeedBoundaryState extends State<NgGenerationSpeedBoundary> {
                 }
               }
             })
-            .catchError((Object _) {}),
+            .catchError((Object _) {}, test: (e) => e is! _NggsPlanError),
       );
     }
   }
 
   @override
   void dispose() {
-    _generation = _nggsInt(
-      () => rust_nggs.nggsGenerationCode(generation: _generation),
-      () => _generation + 1,
-    );
-    widget.chat.removeListener(_ownerChanged);
-    widget.chat.gateway.removeListener(_ownerChanged);
-    ConnectionMutationBarrier.removeListener(_ownerChanged);
-    _events?.cancel();
-    super.dispose();
+    try {
+      _generation = _nggsInt(
+        () => rust_nggs.nggsGenerationCode(generation: _generation),
+        _generation + 1,
+      );
+    } finally {
+      widget.chat.removeListener(_ownerChanged);
+      widget.chat.gateway.removeListener(_ownerChanged);
+      ConnectionMutationBarrier.removeListener(_ownerChanged);
+      _events?.cancel();
+      super.dispose();
+    }
   }
 
   @override

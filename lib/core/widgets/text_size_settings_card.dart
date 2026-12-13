@@ -5,29 +5,30 @@ import '../services/text_size_preference.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 import '../../src/rust/api/text_size_settings_card.dart' as rust_tss;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _tssInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteTss();
-    return f();
-  }
+final class _TssPlanError extends StateError {
+  _TssPlanError(super.message);
 }
 
-bool _tssInit = false;
-void _noteTss() {
-  if (!_tssInit) {
-    _tssInit = true;
-    RustLib.init().catchError((_) {});
+int _tssInt(int Function() c, int max, {int min = 0}) {
+  final int code;
+  try {
+    code = c();
+  } on _TssPlanError {
+    rethrow;
+  } catch (e) {
+    throw _TssPlanError('text_size plan native failure: $e');
   }
+  if (code < min || code > max) {
+    throw _TssPlanError('text_size plan decline/out-of-range: $code');
+  }
+  return code;
 }
 
 String _sizeLabel(AppLocalizations l10n, TextSizePreference preference) {
   return switch (_tssInt(
     () => rust_tss.tssLabelCode(preferenceIndex: preference.index),
-    () => preference.index,
+    4,
   )) {
     1 => l10n.text_size_small,
     2 => l10n.text_size_default,
@@ -42,7 +43,7 @@ String _sizeDescription(AppLocalizations l10n, TextSizePreference preference) {
             () => rust_tss.tssDescriptionRoute(
               followsSystem: preference.followsSystemExactly,
             ),
-            () => preference.followsSystemExactly ? 0 : 1,
+            1,
           ) ==
           0
       ? l10n.text_size_use_system_description
@@ -51,7 +52,7 @@ String _sizeDescription(AppLocalizations l10n, TextSizePreference preference) {
             () => rust_tss.tssPercentCount(
               multiplierMilli: (preference.multiplier * 1000).round(),
             ),
-            () => (preference.multiplier * 100).round(),
+            200,
           ),
         );
 }
@@ -88,30 +89,17 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
           () => rust_tss.tssSelectSameRoute(
             selectedEqCurrent: preference == _preference,
           ),
-          () => preference == _preference ? 1 : 0,
+          1,
         ) ==
         1) {
       Navigator.of(context).pop();
       return;
     }
     await _store.save(preference);
-    if (_tssInt(
-          () => rust_tss.tssSelectAfterSaveRoute(mounted: mounted),
-          () => mounted ? 1 : 0,
-        ) !=
-        1) {
-      return;
-    }
+    if (!mounted) return;
     setState(() => _preference = preference);
     widget.onChanged(preference);
-    if (mounted &&
-        _tssInt(
-              () => rust_tss.tssSelectPopRoute(mounted: mounted),
-              () => mounted ? 1 : 0,
-            ) ==
-            1) {
-      Navigator.of(context).pop();
-    }
+    Navigator.of(context).pop();
   }
 
   Future<void> _showPicker() {
@@ -127,7 +115,7 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
               16,
               _tssInt(
                 () => rust_tss.tssSheetPaddingBottomCode(),
-                () => 16,
+                16,
               ).toDouble(),
             ),
             child: Column(
@@ -141,7 +129,7 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
                 SizedBox(
                   height: _tssInt(
                     () => rust_tss.tssSheetSpacingCode(),
-                    () => 8,
+                    8,
                   ).toDouble(),
                 ),
                 Text(
@@ -152,7 +140,7 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
                 SizedBox(
                   height: _tssInt(
                     () => rust_tss.tssSheetSpacingCode(),
-                    () => 8,
+                    8,
                   ).toDouble(),
                 ),
                 RadioGroup<TextSizePreference>(
@@ -160,7 +148,7 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
                   onChanged: (value) {
                     if (_tssInt(
                           () => rust_tss.tssRadioRoute(hasValue: value != null),
-                          () => value != null ? 1 : 0,
+                          1,
                         ) ==
                         1) {
                       _select(value!);
@@ -197,8 +185,7 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
             label: context.l10n.text_size_2(
               _sizeLabel(context.l10n, _preference),
             ),
-            button:
-                _tssInt(() => rust_tss.tssSemanticsButtonCode(), () => 1) == 1,
+            button: _tssInt(() => rust_tss.tssSemanticsButtonCode(), 1) == 1,
             child: ExcludeSemantics(
               child: ListTile(
                 leading: const Icon(Icons.format_size),
@@ -217,20 +204,17 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
           Divider(
             height: _tssInt(
               () => rust_tss.tssDividerHeightCode(),
-              () => 1,
+              1,
             ).toDouble(),
           ),
           Padding(
             padding: EdgeInsets.fromLTRB(
               16,
-              _tssInt(
-                () => rust_tss.tssPreviewPaddingTopCode(),
-                () => 12,
-              ).toDouble(),
+              _tssInt(() => rust_tss.tssPreviewPaddingTopCode(), 12).toDouble(),
               16,
               _tssInt(
                 () => rust_tss.tssPreviewPaddingBottomCode(),
-                () => 4,
+                4,
               ).toDouble(),
             ),
             child: Semantics(
@@ -242,7 +226,7 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
                     fontWeight:
                         FontWeight.values[_tssInt(
                                   () => rust_tss.tssPreviewWeightCode(),
-                                  () => 600,
+                                  600,
                                 ) ~/
                                 100 -
                             1],
@@ -254,15 +238,9 @@ class _TextSizeSettingsCardState extends State<TextSizeSettingsCard> {
           Padding(
             padding: EdgeInsets.fromLTRB(
               16,
-              _tssInt(
-                () => rust_tss.tssBodyPaddingTopCode(),
-                () => 0,
-              ).toDouble(),
+              _tssInt(() => rust_tss.tssBodyPaddingTopCode(), 0).toDouble(),
               16,
-              _tssInt(
-                () => rust_tss.tssBodyPaddingBottomCode(),
-                () => 16,
-              ).toDouble(),
+              _tssInt(() => rust_tss.tssBodyPaddingBottomCode(), 16).toDouble(),
             ),
             child: Text(
               context

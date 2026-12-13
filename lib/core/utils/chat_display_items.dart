@@ -24,49 +24,47 @@ void _noteRustTranscriptFailure() {
   }
 }
 
-bool _cdiNativeFailed = false;
-void _cdiNoteFailure(Object error) {
-  if (_cdiNativeFailed) return;
-  _cdiNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _cdiNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _cdiNativeFailed = false;
-      });
+final class _CdiPlanError extends StateError {
+  _CdiPlanError(super.message);
 }
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _cdiPlan(Object Function() call, int Function() fallback, int max) {
-  if (_cdiNativeFailed) return fallback();
+/// Rust-only plan code validated to 0..max before any side effect;
+/// decline, out-of-range, or a native failure throws fail-loud.
+int _cdiPlan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    code = v is int ? v : (v as dynamic).toInt() as int;
+  } on _CdiPlanError {
+    rethrow;
   } catch (e) {
-    _cdiNoteFailure(e);
-    return fallback();
+    throw _CdiPlanError('chat_display plan native failure: $e');
   }
+  if (code < 0 || code > max) {
+    throw _CdiPlanError(
+      'chat_display plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 /// Batch keep plan: length validated against the Dart list before use;
-/// decline/mismatch/native failure runs the verbatim Dart fallback lazily.
-List<bool> _cdiKeepPlan(
-  List<bool> Function() call,
-  List<bool> Function() fallback,
-  int expectedLength,
-) {
-  if (_cdiNativeFailed) return fallback();
+/// decline/mismatch/native failure throws fail-loud.
+List<bool> _cdiKeepPlan(List<bool> Function() call, int expectedLength) {
+  final List<bool> v;
   try {
-    final v = call();
-    return v.length == expectedLength ? v : fallback();
+    v = call();
+  } on _CdiPlanError {
+    rethrow;
   } catch (e) {
-    _cdiNoteFailure(e);
-    return fallback();
+    throw _CdiPlanError('chat_display keep plan native failure: $e');
   }
+  if (v.length != expectedLength) {
+    throw _CdiPlanError(
+      'chat_display keep plan length mismatch: ${v.length} != $expectedLength',
+    );
+  }
+  return v;
 }
 
 /// UI provenance only. These sections never enter history, wire payloads or WAL.
@@ -142,8 +140,6 @@ List<ChatDisplaySection> buildNormalChatDisplaySections({
                 conversationOnly: conversationOnly,
                 subagentCount: subagentActivities.length,
               ),
-              () =>
-                  (!conversationOnly && subagentActivities.isNotEmpty) ? 1 : 0,
               1,
             ) ==
             1)
@@ -157,7 +153,6 @@ List<ChatDisplaySection> buildNormalChatDisplaySections({
             itemCount: section.items.length,
             conversationOnly: conversationOnly,
           ),
-          () => (section.items.isNotEmpty) ? 1 : 0,
           1,
         ) ==
         1)
@@ -328,7 +323,6 @@ List<dynamic> buildChatDisplayItems({
             isString: id is String,
             nonempty: id is String && id.isNotEmpty,
           ),
-          () => (id is String && id.isNotEmpty) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -377,7 +371,6 @@ List<dynamic> buildChatDisplayItems({
               isUser: row['role'] == 'user',
               isTool: row['role'] == 'tool',
             ),
-            () => (row['role'] == 'user') ? 1 : 0,
             1,
           ) ==
           1) {
@@ -388,7 +381,6 @@ List<dynamic> buildChatDisplayItems({
               isTool: row['role'] == 'tool',
               isUser: row['role'] == 'user',
             ),
-            () => (row['role'] == 'tool') ? 1 : 0,
             1,
           ) ==
           1) {
@@ -411,7 +403,6 @@ List<dynamic> buildChatDisplayItems({
                 received: received,
                 pendingCount: pendingTools.length,
               ),
-              () => (!received) ? 1 : 0,
               1,
             ) ==
             1) {
@@ -432,7 +423,6 @@ List<dynamic> buildChatDisplayItems({
             isUser: message['role'] == 'user',
             turn: turn,
           ),
-          () => (message['role'] == 'user') ? 1 : 0,
           1,
         ) ==
         1) {
@@ -492,14 +482,6 @@ List<dynamic> buildChatDisplayItems({
           ),
       ],
     ),
-    () => [
-      for (final activity in toolQueue)
-        !liveTools.any(
-          (live) =>
-              live.identity == activity.identity ||
-              live.toolId != null && live.toolId == activity.toolId,
-        ),
-    ],
     toolQueue.length,
   );
   final keptTools = [
@@ -543,12 +525,6 @@ List<dynamic> buildChatDisplayItems({
             storedFailure:
                 storedResultsById[activity?.toolId]?.isFailure == true,
           ),
-          () =>
-              (activity?.hasFailedDelivery == true ||
-                  suppressedDeliveryIds.contains(activity?.toolId) ||
-                  storedResultsById[activity?.toolId]?.isFailure == true)
-              ? 1
-              : 0,
           1,
         ) ==
         1) {
@@ -575,11 +551,6 @@ List<dynamic> buildChatDisplayItems({
             isAssistant: role == 'assistant',
             hasReport: BackgroundReport.fromMessage(msg) != null,
           ),
-          () =>
-              ((role == 'user' || role == 'assistant') &&
-                  BackgroundReport.fromMessage(msg) != null)
-              ? 1
-              : 0,
           1,
         ) ==
         1) {
@@ -607,13 +578,6 @@ List<dynamic> buildChatDisplayItems({
               callId != null && callId != '' && a.toolId == callId,
           ],
         ),
-        () =>
-            (callId == null || callId == ''
-                ? (toolQueue.isEmpty ? -1 : 0)
-                : toolQueue.indexWhere(
-                    (activity) => activity.toolId == callId,
-                  )) +
-            1,
         toolQueue.length,
       );
       final match = matchCode - 1;
@@ -668,7 +632,6 @@ List<dynamic> buildChatDisplayItems({
             isUser: role == 'user',
             isAssistant: role == 'assistant',
           ),
-          () => (role != 'user' && role != 'assistant') ? 1 : 0,
           1,
         ) ==
         1) {
@@ -682,9 +645,6 @@ List<dynamic> buildChatDisplayItems({
             liveScope: liveScopes.contains(scope),
             anchored: anchoredRuns.containsKey(scope),
           ),
-          () => (liveScopes.contains(scope) && !anchoredRuns.containsKey(scope))
-              ? 1
-              : 0,
           1,
         ) ==
         1) {
@@ -696,7 +656,6 @@ List<dynamic> buildChatDisplayItems({
             isAssistant: role == 'assistant',
             liveScope: liveScopes.contains(scope),
           ),
-          () => (role == 'assistant' && liveScopes.contains(scope)) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -761,12 +720,6 @@ List<dynamic> buildChatDisplayItems({
             hasDisplayContent: msg.containsKey('display_content'),
             reasoningTrimNonempty: reasoning.trim().isNotEmpty,
           ),
-          () =>
-              (role == 'assistant' &&
-                  !msg.containsKey('display_content') &&
-                  reasoning.trim().isNotEmpty)
-              ? 1
-              : 0,
           1,
         ) ==
         1;
@@ -775,7 +728,6 @@ List<dynamic> buildChatDisplayItems({
             contentEmpty: content.isEmpty,
             hasReasoning: hasReasoning,
           ),
-          () => (content.isEmpty && !hasReasoning) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -866,11 +818,6 @@ List<dynamic> buildChatDisplayItems({
                   ),
                   emittedAdded: emittedAddedFlags[index],
                 ),
-                () =>
-                    (quietRows.containsKey(item['_quiet_projection_scope']) &&
-                        emittedAddedFlags[index])
-                    ? 1
-                    : 0,
                 1,
               ) ==
               1)
@@ -897,7 +844,6 @@ List<dynamic> buildChatDisplayItems({
         ))
           ref.path,
   };
-  final deliveredPaths = <String>{};
   final producerRefs = <String, MediaTagRef>{};
   for (final item in displayItems.whereType<ChatAttachmentItem>()) {
     if (_cdiPlan(
@@ -905,7 +851,6 @@ List<dynamic> buildChatDisplayItems({
             filenamePresent: item.ref.suggestedFilename != null,
             isAttachment: true,
           ),
-          () => (item.ref.suggestedFilename != null) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -934,12 +879,6 @@ List<dynamic> buildChatDisplayItems({
       ],
       seenBefore: seenBeforeFlags,
     ),
-    () => [
-      for (final item in displayItems)
-        item is! ChatAttachmentItem ||
-            !echoedPaths.contains(item.ref.path) &&
-                deliveredPaths.add(item.ref.path),
-    ],
     displayItems.length,
   );
   return [

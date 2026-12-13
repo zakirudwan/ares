@@ -1,36 +1,32 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'connection_manager.dart';
 import 'model_admin.dart';
 import '../../src/rust/api/remote_model_admin.dart' as rust_rma;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rmaNativeFailed = false;
-void _rmaNoteFailure(Object error) {
-  if (_rmaNativeFailed) return;
-  _rmaNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _rmaNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _rmaNativeFailed = false;
-      });
+final class _RmaPlanError extends StateError {
+  _RmaPlanError(super.message);
 }
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _rmaPlan(Object Function() call, int Function() fallback, int max) {
-  if (_rmaNativeFailed) return fallback();
+/// Rust-only plan code validated to 0..max before any side effect;
+/// decline, out-of-range, or a native failure throws fail-loud.
+int _rmaPlan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    code = v is int ? v : (v as dynamic).toInt() as int;
+  } on _RmaPlanError {
+    rethrow;
   } catch (e) {
-    _rmaNoteFailure(e);
-    return fallback();
+    throw _RmaPlanError('remote_model plan native failure: $e');
   }
+  if (code < 0 || code > max) {
+    throw _RmaPlanError(
+      'remote_model plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 int _rmaProfilePlan(String? profile) => _rmaPlan(
@@ -38,27 +34,17 @@ int _rmaProfilePlan(String? profile) => _rmaPlan(
     hasProfile: profile != null,
     profileEmpty: profile != null && profile.isEmpty,
   ),
-  () => profile == null || profile.isEmpty ? 0 : 1,
   1,
 );
 
-int _rmaOkFalsePlan(Map<String, dynamic> saved) => _rmaPlan(
-  () => rust_rma.rmaOkFalse(okIsFalse: saved['ok'] == false),
-  () => saved['ok'] == false ? 1 : 0,
-  1,
-);
+int _rmaOkFalsePlan(Map<String, dynamic> saved) =>
+    _rmaPlan(() => rust_rma.rmaOkFalse(okIsFalse: saved['ok'] == false), 1);
 
-int _rmaOkTruePlan(Map<String, dynamic> saved) => _rmaPlan(
-  () => rust_rma.rmaOkTrue(okIsTrue: saved['ok'] == true),
-  () => saved['ok'] != true ? 0 : 1,
-  1,
-);
+int _rmaOkTruePlan(Map<String, dynamic> saved) =>
+    _rmaPlan(() => rust_rma.rmaOkTrue(okIsTrue: saved['ok'] == true), 1);
 
-int _rmaRegexPlan(bool regexOk) => _rmaPlan(
-  () => rust_rma.rmaRegexGate(regexOk: regexOk),
-  () => regexOk ? 1 : 0,
-  1,
-);
+int _rmaRegexPlan(bool regexOk) =>
+    _rmaPlan(() => rust_rma.rmaRegexGate(regexOk: regexOk), 1);
 
 /// Profile-scoped provider, delegation, mixture and billing calls.
 ///
@@ -94,7 +80,6 @@ class RemoteModelAdmin {
     );
     if (_rmaPlan(
           () => rust_rma.rmaExchangeStatus(statusCode: response.statusCode),
-          () => response.statusCode < 200 || response.statusCode >= 300 ? 0 : 1,
           1,
         ) ==
         0) {
@@ -106,7 +91,6 @@ class RemoteModelAdmin {
     final bodyEmpty = response.body.trim().isEmpty;
     if (_rmaPlan(
           () => rust_rma.rmaExchangeShape(phase: 0, flag: bodyEmpty),
-          () => response.body.trim().isEmpty ? 1 : 0,
           1,
         ) ==
         1) {
@@ -120,7 +104,6 @@ class RemoteModelAdmin {
     }
     if (_rmaPlan(
           () => rust_rma.rmaExchangeShape(phase: 1, flag: decoded is Map),
-          () => decoded is! Map ? 0 : 1,
           1,
         ) ==
         0) {
@@ -153,12 +136,6 @@ class RemoteModelAdmin {
                 error is Map &&
                 error['code'] != null,
           ),
-          () =>
-              response.containsKey('jsonrpc') ||
-                  response.containsKey('result') ||
-                  (error is Map && error['code'] != null)
-              ? 1
-              : 0,
           1,
         ) ==
         0) {
@@ -172,9 +149,6 @@ class RemoteModelAdmin {
         errorIsMap: errorIsMap,
         codeMethodMissing: errorIsMap && error['code'] == -32601,
       ),
-      () => error is Map && error['code'] == -32601
-          ? 1
-          : (error != null ? (error is Map ? 2 : 3) : 0),
       3,
     );
     if (errorPlan == 1) {
@@ -187,11 +161,7 @@ class RemoteModelAdmin {
       throw const ModelAdminException(ModelAdminFailure.requestRefused);
     }
     final result = response['result'];
-    if (_rmaPlan(
-          () => rust_rma.rmaCallResult(resultIsMap: result is Map),
-          () => result is Map ? 1 : 0,
-          1,
-        ) ==
+    if (_rmaPlan(() => rust_rma.rmaCallResult(resultIsMap: result is Map), 1) ==
         1) {
       return (result as Map).map(
         (key, value) => MapEntry(key.toString(), value),
@@ -213,12 +183,6 @@ class RemoteModelAdmin {
             secretEmpty: keyRegexOk && secret.isEmpty,
             secretLen: keyRegexOk ? secret.length : 0,
           ),
-          () =>
-              !RegExp(r'^[A-Z][A-Z0-9_]{0,127}$').hasMatch(key) ||
-                  secret.isEmpty ||
-                  secret.length > 4096
-              ? 0
-              : 1,
           1,
         ) ==
         0) {
@@ -282,8 +246,6 @@ class RemoteModelAdmin {
             okTrue: activateOkTrue,
             modelIsString: activateOkTrue && activated['model'] is String,
           ),
-          () =>
-              activated['ok'] != true || activated['model'] is! String ? 0 : 1,
           1,
         ) ==
         0) {
@@ -376,9 +338,6 @@ class RemoteModelAdmin {
           nameLen: nameLen,
           alreadyPresent: !nameEmpty && nameLen <= 128 && names.contains(name),
         ),
-        () => name.isEmpty || name.length > 128
-            ? 0
-            : (names.contains(name) ? 1 : 2),
         2,
       );
       if (rowPlan == 0) {
@@ -400,8 +359,6 @@ class RemoteModelAdmin {
             defaultInNames:
                 defaultProfile != null && names.contains(defaultProfile),
           ),
-          () =>
-              defaultProfile != null && !names.contains(defaultProfile) ? 0 : 1,
           1,
         ) ==
         0) {
@@ -459,7 +416,6 @@ class RemoteModelAdmin {
         hasEffort: preset.effort != null,
         hasFast: preset.fast != null,
       ),
-      () => (preset.effort != null ? 1 : 0) | (preset.fast != null ? 2 : 0),
       3,
     );
     if (presetMask & 1 != 0) {
@@ -503,14 +459,18 @@ class RemoteModelAdmin {
     final selected = amount.trim();
     final amountEmpty = selected.isEmpty;
     final supplied = amountEmpty ? '' : (idempotencyKey?.trim() ?? '');
-    final buyPlan = _rmaPlan(
-      () => rust_rma.rmaBuyGate(
-        amountEmpty: amountEmpty,
-        suppliedEmpty: !amountEmpty && supplied.isEmpty,
-      ),
-      () => selected.isEmpty ? 0 : (supplied.isEmpty ? 1 : 2),
-      2,
-    );
+    final int buyPlan;
+    try {
+      buyPlan = _rmaPlan(
+        () => rust_rma.rmaBuyGate(
+          amountEmpty: amountEmpty,
+          suppliedEmpty: !amountEmpty && supplied.isEmpty,
+        ),
+        2,
+      );
+    } on _RmaPlanError catch (error) {
+      throw TimeoutException('charge outcome unknown: $error');
+    }
     if (buyPlan == 0) {
       throw const ModelAdminException(ModelAdminFailure.creditAmountRequired);
     }
@@ -518,7 +478,15 @@ class RemoteModelAdmin {
     return _call('billing.charge', {
       'amount_usd': selected,
       'idempotency_key': key,
-    }).then((result) => {...result, 'idempotency_key': key});
+    }).then(
+      (result) => {...result, 'idempotency_key': key},
+      onError: (Object error) {
+        if (error is _RmaPlanError) {
+          throw TimeoutException('charge outcome unknown: $error');
+        }
+        throw error;
+      },
+    );
   }
 
   Future<Map<String, dynamic>> chargeStatus(String chargeId) {
@@ -549,19 +517,20 @@ class RemoteModelAdmin {
       final outcomeCode = outcome == 'settled'
           ? 0
           : (outcome == 'failed' ? 1 : (outcome == 'unknown' ? 2 : 3));
-      final watchPlan = _rmaPlan(
-        () => rust_rma.rmaWatchOutcome(
-          outcomeCode: outcomeCode,
-          capReached:
-              outcomeCode == 3 &&
-              DateTime.now().difference(started) >= chargePollCap,
-        ),
-        () =>
-            outcome == 'settled' || outcome == 'failed' || outcome == 'unknown'
-            ? 0
-            : (DateTime.now().difference(started) >= chargePollCap ? 1 : 2),
-        2,
-      );
+      final int watchPlan;
+      try {
+        watchPlan = _rmaPlan(
+          () => rust_rma.rmaWatchOutcome(
+            outcomeCode: outcomeCode,
+            capReached:
+                outcomeCode == 3 &&
+                DateTime.now().difference(started) >= chargePollCap,
+          ),
+          2,
+        );
+      } on _RmaPlanError {
+        return {...status, 'outcome': 'unknown'};
+      }
       if (watchPlan == 0) {
         return {...status, 'outcome': outcome};
       }

@@ -11,32 +11,34 @@ import '../theme/hermes_theme.dart';
 import '../utils/above_composer.dart';
 import 'pane_visibility.dart' show HermesPaneVisibility;
 import '../../src/rust/api/kanban_dock.dart' as rust_kd;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _kdInitStarted = false;
-void _noteRustKdFailure() {
-  if (!_kdInitStarted) {
-    _kdInitStarted = true;
-    RustLib.init().catchError((_) {});
+final class _KdPlanError extends StateError {
+  _KdPlanError(super.message);
+}
+
+bool _kdBool(bool Function() call) {
+  try {
+    return call();
+  } on _KdPlanError {
+    rethrow;
+  } catch (e) {
+    throw _KdPlanError('kanban_dock plan native failure: $e');
   }
 }
 
-bool _kdBool(bool Function() call, bool Function() fallback) {
+int _kdInt(int Function() call, int max, {int min = 0}) {
+  final int code;
   try {
-    return call();
-  } catch (_) {
-    _noteRustKdFailure();
-    return fallback();
+    code = call();
+  } on _KdPlanError {
+    rethrow;
+  } catch (e) {
+    throw _KdPlanError('kanban_dock plan native failure: $e');
   }
-}
-
-int _kdInt(int Function() call, int Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    _noteRustKdFailure();
-    return fallback();
+  if (code < min || code > max) {
+    throw _KdPlanError('kanban_dock plan decline/out-of-range: $code');
   }
+  return code;
 }
 
 int _kdStatusCode(String status) => _kdInt(
@@ -51,18 +53,7 @@ int _kdStatusCode(String status) => _kdInt(
     done: status == 'done',
     archived: status == 'archived',
   ),
-  () => switch (status) {
-    'triage' => 1,
-    'todo' => 2,
-    'scheduled' => 3,
-    'ready' => 4,
-    'running' => 5,
-    'blocked' => 6,
-    'review' => 7,
-    'done' => 8,
-    'archived' => 9,
-    _ => 0,
-  },
+  9,
 );
 
 /// Rows drawn before "show all" takes over.
@@ -103,10 +94,7 @@ String kanbanDockLabel(AppLocalizations l, List<ChatKanbanCard> cards) {
   final settled = cards.where((card) => card.settled).length;
   return [
     l.ng_dock_kanban(cards.length),
-    if (_kdBool(
-      () => rust_kd.kdLabelShowDone(settledCount: settled),
-      () => settled > 0,
-    ))
+    if (_kdBool(() => rust_kd.kdLabelShowDone(settledCount: settled)))
       l.ng_dock_kanban_done(settled),
   ].join(' · ');
 }
@@ -173,13 +161,7 @@ class KanbanDockStyle {
       scheduled: card.status == 'scheduled',
       done: card.status == 'done',
     ),
-    () => switch (card.status) {
-      'running' => 0,
-      'blocked' => 1,
-      'review' || 'scheduled' => 2,
-      'done' => 3,
-      _ => 4,
-    },
+    5,
   )) {
     0 => accent,
     1 => danger,
@@ -200,7 +182,8 @@ class KanbanDockDots extends StatelessWidget {
     const max = 4;
     final extra = _kdInt(
       () => rust_kd.kdDotsExtra(count: cards.length),
-      () => cards.length - max,
+      cards.length,
+      min: -4,
     );
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -253,10 +236,7 @@ class KanbanDockRows extends StatelessWidget {
             onOpen: () => onOpen(card),
             onDismiss: () => dock.dismiss(card),
           ),
-        if (_kdBool(
-          () => rust_kd.kdShowAll(count: cards.length),
-          () => cards.length > kanbanDockVisibleRows,
-        ))
+        if (_kdBool(() => rust_kd.kdShowAll(count: cards.length)))
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: TextButton(
@@ -306,7 +286,7 @@ class _KanbanDockRow extends StatelessWidget {
         statusPresent: status.isNotEmpty,
         assigneePresent: card.assignee != null,
       ),
-      () => (status.isNotEmpty ? 1 : 0) + (card.assignee != null ? 2 : 0),
+      3,
     );
     final meta = [
       if (metaCode == 1 || metaCode == 3) status,
@@ -404,7 +384,6 @@ bool kanbanDockOnScreen(BuildContext context) {
       paneVisible: pane,
       visibility: visibility,
     ),
-    () => ticker && route && pane && visibility,
   );
 }
 
@@ -442,17 +421,10 @@ mixin KanbanDockAttachment<T extends StatefulWidget> on State<T> {
 
   void _syncKanbanAttachment() {
     final wanted = _kanbanOnScreen ? attachedKanban : null;
-    final code = _kdInt(
-      () => rust_kd.kdAttachCode(
-        identical: identical(wanted, _attachedKanban),
-        hasWanted: wanted != null,
-      ),
-      () => identical(wanted, _attachedKanban) ? 0 : (wanted != null ? 1 : 2),
-    );
-    if (code == 0) return;
+    if (identical(wanted, _attachedKanban)) return;
     _attachedKanban?.detach();
     _attachedKanban = wanted;
-    if (code == 1) wanted?.attach();
+    wanted?.attach();
   }
 }
 
@@ -489,10 +461,7 @@ class _ClassicKanbanDockState extends State<ClassicKanbanDock>
     listenable: widget.dock,
     builder: (context, _) {
       final cards = widget.dock.cards;
-      if (!_kdBool(
-        () => rust_kd.kdDockVisible(count: cards.length),
-        () => cards.isNotEmpty,
-      )) {
+      if (!_kdBool(() => rust_kd.kdDockVisible(count: cards.length))) {
         return const SizedBox.shrink();
       }
       final l = context.sharedL10n;
@@ -563,7 +532,6 @@ class _ClassicKanbanDockState extends State<ClassicKanbanDock>
                           hasCurrent: current != null,
                           open: _open,
                         ),
-                        () => current != null && !_open,
                       )) ...[
                         const SizedBox(width: 10),
                         Expanded(
@@ -671,10 +639,7 @@ Future<void> openChatKanban(
     explain(kanbanBlockReason(l, ChatKanbanBlock.noDashboard));
     return;
   }
-  if (_kdBool(
-    () => rust_kd.kdOpenRefresh(hasBlock: dock.block != null),
-    () => dock.block != null,
-  )) {
+  if (_kdBool(() => rust_kd.kdOpenRefresh(hasBlock: dock.block != null))) {
     // What stood in the way may be fixed by now: ask once more.
     await dock.refresh();
     if (!isCurrent()) return;
@@ -685,7 +650,6 @@ Future<void> openChatKanban(
       hasBlock: block != null,
       refusesOpen: block?.refusesOpen ?? false,
     ),
-    () => block != null && block.refusesOpen,
   )) {
     explain(kanbanBlockReason(l, block!));
     return;
@@ -702,7 +666,6 @@ Future<void> openChatKanban(
   );
   if (_kdBool(
     () => rust_kd.kdOpenPane(hasPane: pane != null, fits: pane?.fits ?? false),
-    () => pane != null && pane.fits,
   )) {
     pane!.show(request);
     return;
@@ -738,7 +701,6 @@ class KanbanPaneHostState extends State<KanbanPaneHost> {
   KanbanOpenRequest? get request =>
       _kdBool(
         () => rust_kd.kdPaneShown(fits: fits, hasRequest: _request != null),
-        () => fits && _request != null,
       )
       ? _request
       : null;
@@ -750,12 +712,7 @@ class KanbanPaneHostState extends State<KanbanPaneHost> {
   });
 
   void close() {
-    if (_kdBool(
-      () => rust_kd.kdCloseActs(hasRequest: _request != null),
-      () => _request != null,
-    )) {
-      setState(() => _request = null);
-    }
+    if (_request != null) setState(() => _request = null);
   }
 
   @override
@@ -768,7 +725,6 @@ class KanbanPaneHostState extends State<KanbanPaneHost> {
           hasRequest: _request != null,
           fits: fits,
         ),
-        () => _request != null && !fits,
       )) {
         // The window narrowed under the pane; it does not come back by
         // itself when the window grows again.
@@ -813,7 +769,7 @@ class KanbanPaneHostState extends State<KanbanPaneHost> {
           final navigator = _navigator.currentState;
           final popCode = _kdInt(
             () => rust_kd.kdPopCode(canPop: navigator?.canPop() ?? false),
-            () => (navigator != null && navigator.canPop()) ? 1 : 0,
+            1,
           );
           if (popCode == 1) {
             navigator!.pop();

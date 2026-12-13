@@ -45,34 +45,28 @@ const attachmentImageInlineLimit = 64 * 1024;
 /// smaller ones and animated PNG/WebP use the Dart isolate path.
 const attachmentImageRustLimit = 256 * 1024;
 
-bool _adrfNativeFailed = false;
-void _adrfNoteFailure(Object error) {
-  if (_adrfNativeFailed) return;
-  _adrfNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _adrfNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _adrfNativeFailed = false;
-      });
+final class _AdrfPlanError extends StateError {
+  _AdrfPlanError(super.message);
 }
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-/// The latch is per isolate, so the sanitize worker falls back instead of
-/// re-initializing the native library repeatedly.
-int _adrfPlan(Object Function() call, int Function() fallback, int max) {
-  if (_adrfNativeFailed) return fallback();
+/// Rust-only plan code validated to 0..max before any side effect;
+/// decline, out-of-range, or a native failure throws fail-loud.
+int _adrfPlan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    code = v is int ? v : (v as dynamic).toInt() as int;
+  } on _AdrfPlanError {
+    rethrow;
   } catch (e) {
-    _adrfNoteFailure(e);
-    return fallback();
+    throw _AdrfPlanError('attachment_draft plan native failure: $e');
   }
+  if (code < 0 || code > max) {
+    throw _AdrfPlanError(
+      'attachment_draft plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 final _mediaTypePattern = RegExp(
@@ -148,15 +142,7 @@ class AttachmentDraftSendCoordinator {
         .whereType<String>()
         .where((ref) => ref.isNotEmpty)
         .toList(growable: false);
-    final refsPlan = _adrfPlan(
-      () => rust_adrf.adrfSubmitRefs(
-        refsLen: refs.length,
-        snapshotLen: snapshot.length,
-      ),
-      () => refs.length == snapshot.length ? 1 : 0,
-      1,
-    );
-    if (refsPlan == 0) {
+    if (refs.length != snapshot.length) {
       throw const AttachmentDraftException(
         'Every attachment must have a gateway reference before prompt submit.',
       );
@@ -220,11 +206,6 @@ class AttachmentDraftService {
         isFile: stat.type == FileSystemEntityType.file,
         size: stat.size,
       ),
-      () => stat.type != FileSystemEntityType.file || stat.size <= 0
-          ? 0
-          : stat.size > maxRemoteAttachmentDraftBytes
-          ? 1
-          : 2,
       2,
     );
     if (statPlan == 0) {
@@ -265,12 +246,6 @@ class AttachmentDraftService {
           modeCode: mode.index,
           outputLen: outputLength,
         ),
-        () =>
-            mode == AttachmentDraftMode.rest && outputLength > maxRestImageBytes
-            ? 0
-            : mode == AttachmentDraftMode.remoteGateway
-            ? 1
-            : 2,
         2,
       );
       if (postPlan == 0) {
@@ -299,6 +274,8 @@ class AttachmentDraftService {
         sourceImageFormat: format,
         sanitized: true,
       );
+    } on _AdrfPlanError {
+      rethrow;
     } on AttachmentDraftException {
       rethrow;
     } catch (_) {
@@ -322,7 +299,6 @@ class AttachmentDraftService {
   }) async {
     final cropPlan = _adrfPlan(
       () => rust_adrf.adrfPreviewCrop(pngLen: png.length),
-      () => png.isEmpty || png.length > 4 * 1024 * 1024 ? 0 : 1,
       1,
     );
     if (cropPlan == 0) {
@@ -364,11 +340,6 @@ class AttachmentDraftService {
         size: stat.size,
         maxFile: maxFileBytes,
       ),
-      () => stat.type != FileSystemEntityType.file || stat.size <= 0
-          ? 0
-          : stat.size > maxFileBytes
-          ? 1
-          : 2,
       2,
     );
     if (statPlan == 0) {
@@ -419,7 +390,6 @@ class AttachmentDraftService {
     // obviously oversized paste before allocating its encoded representation.
     final textPlan = _adrfPlan(
       () => rust_adrf.adrfPastedPhase(phase: 0, len: text.length),
-      () => text.isEmpty || text.length > maxGenericAttachmentBytes ? 0 : 1,
       1,
     );
     if (textPlan == 0) {
@@ -430,7 +400,6 @@ class AttachmentDraftService {
     final bytes = utf8.encode(text);
     final bytesPlan = _adrfPlan(
       () => rust_adrf.adrfPastedPhase(phase: 1, len: bytes.length),
-      () => bytes.length > maxGenericAttachmentBytes ? 0 : 1,
       1,
     );
     if (bytesPlan == 0) {
@@ -482,11 +451,6 @@ class AttachmentDraftService {
         total: total,
         maxTotal: maxTotalBytes,
       ),
-      () => snapshot.length > maxRemoteAttachmentDrafts
-          ? 0
-          : total > maxTotalBytes
-          ? 1
-          : 2,
       2,
     );
     if (remotePlan == 0) {
@@ -510,13 +474,6 @@ class AttachmentDraftService {
           maxFile: maxFileBytes,
           sanitized: draft.sanitized,
         ),
-        () =>
-            draft.kind == AttachmentDraftKind.genericFile &&
-                draft.byteLength > maxFileBytes
-            ? 0
-            : draft.isImage && !draft.sanitized
-            ? 1
-            : 2,
         2,
       );
       if (draftPlan == 0) {
@@ -545,12 +502,6 @@ class AttachmentDraftService {
         anyBad: anyBad,
         singleLen: snapshot.length == 1 ? snapshot.single.byteLength : 0,
       ),
-      () => snapshot.length > 1 || anyBad
-          ? 0
-          : snapshot.isNotEmpty &&
-                snapshot.single.byteLength > maxRestImageBytes
-          ? 1
-          : 2,
       2,
     );
     if (restPlan == 0) {
@@ -577,14 +528,6 @@ class AttachmentDraftService {
         fromIndex: fromIndex,
         offset: offset,
       ),
-      () =>
-          fromIndex < 0 ||
-              fromIndex >= drafts.length ||
-              toIndex < 0 ||
-              toIndex >= drafts.length ||
-              offset == 0
-          ? 0
-          : 1,
       1,
     );
     if (movePlan == 0) {
@@ -613,22 +556,22 @@ class AttachmentDraftService {
   }) async {
     final snapshot = drafts.toList(growable: false);
     validateRemoteDrafts(snapshot);
-    final receipts = <AttachmentUploadReceipt>[];
-    for (final draft in snapshot) {
-      final skipPlan = _adrfPlan(
-        () => rust_adrf.adrfUploadSkip(
-          statusCode: draft.status.index,
-          refNonempty:
-              draft.status == AttachmentDraftStatus.attached &&
-              draft.refText?.isNotEmpty == true,
+    final skipPlans = [
+      for (final draft in snapshot)
+        _adrfPlan(
+          () => rust_adrf.adrfUploadSkip(
+            statusCode: draft.status.index,
+            refNonempty:
+                draft.status == AttachmentDraftStatus.attached &&
+                draft.refText?.isNotEmpty == true,
+          ),
+          1,
         ),
-        () =>
-            draft.status == AttachmentDraftStatus.attached &&
-                draft.refText?.isNotEmpty == true
-            ? 1
-            : 0,
-        1,
-      );
+    ];
+    final receipts = <AttachmentUploadReceipt>[];
+    for (var i = 0; i < snapshot.length; i++) {
+      final draft = snapshot[i];
+      final skipPlan = skipPlans[i];
       if (skipPlan == 1) {
         receipts.add(
           AttachmentUploadReceipt(
@@ -746,7 +689,6 @@ class AttachmentDraftService {
         keyExtension: keyExtension,
         idKeyRegex: idKeyRegex,
       ),
-      () => empty || envBad || rcFile || keyExtension || idKeyRegex ? 1 : 0,
       1,
     );
     return plan == 1;
@@ -761,7 +703,6 @@ class AttachmentDraftService {
         candidate: 0,
         maxTotal: 0,
       ),
-      () => count >= maxRemoteAttachmentDrafts ? 0 : 1,
       1,
     );
     if (plan == 0) {
@@ -784,7 +725,6 @@ class AttachmentDraftService {
         candidate: candidateBytes,
         maxTotal: maxTotalBytes,
       ),
-      () => current + candidateBytes > maxTotalBytes ? 0 : 1,
       1,
     );
     if (plan == 0) {
@@ -896,11 +836,6 @@ Future<Uint8List> _sanitizeImageBytes(
   final route = _adrfPlan(
     () =>
         rust_adrf.adrfSanitizeRoute(byteLen: bytes.length, animated: animated),
-    () => bytes.length <= attachmentImageInlineLimit
-        ? 0
-        : bytes.length >= attachmentImageRustLimit && !animated
-        ? 1
-        : 2,
     2,
   );
   if (route == 0) {
@@ -920,7 +855,8 @@ Future<Uint8List> _sanitizeImageBytes(
     }
   }
   final transfer = TransferableTypedData.fromList([bytes]);
-  final result = await Isolate.run(() {
+  final result = await Isolate.run(() async {
+    await RustLib.init();
     final input = transfer.materialize().asUint8List();
     return TransferableTypedData.fromList([_sanitizeImageDart(input, format)]);
   });
@@ -958,17 +894,6 @@ Uint8List _sanitizeImageDart(Uint8List bytes, AttachmentImageFormat format) {
       height: info?.height ?? 0,
       numFrames: info?.numFrames ?? 0,
     ),
-    () => info == null
-        ? 0
-        : info.width <= 0 ||
-              info.height <= 0 ||
-              info.width > maxAttachmentImageDimension ||
-              info.height > maxAttachmentImageDimension ||
-              info.width * info.height > maxAttachmentImagePixels
-        ? 1
-        : info.numFrames > 1
-        ? 2
-        : 3,
     3,
   );
   if (infoPlan == 0) {

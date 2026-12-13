@@ -5,7 +5,6 @@ import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/gateway_turn_contract.dart';
 
 bool _rustRecoveryInitStarted = false;
-
 void _noteRustRecoveryFailure() {
   if (!_rustRecoveryInitStarted) {
     _rustRecoveryInitStarted = true;
@@ -13,32 +12,28 @@ void _noteRustRecoveryFailure() {
   }
 }
 
-bool _gtrNativeFailed = false;
-void _gtrNoteFailure(Object error) {
-  if (_gtrNativeFailed) return;
-  _gtrNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _gtrNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _gtrNativeFailed = false;
-      });
+final class _GtrPlanError extends StateError {
+  _GtrPlanError(super.message);
 }
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _gtrPlan(Object Function() call, int Function() fallback, int max) {
-  if (_gtrNativeFailed) return fallback();
+/// Rust-only plan code validated to 0..max before any side effect;
+/// decline, out-of-range, or a native failure throws fail-loud.
+int _gtrPlan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    code = v is int ? v : (v as dynamic).toInt() as int;
+  } on _GtrPlanError {
+    rethrow;
   } catch (e) {
-    _gtrNoteFailure(e);
-    return fallback();
+    throw _GtrPlanError('gateway_recovery plan native failure: $e');
   }
+  if (code < 0 || code > max) {
+    throw _GtrPlanError(
+      'gateway_recovery plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 enum GatewayTurnRecoveryAction { none, reconcile, stopFailClosed }
@@ -75,21 +70,7 @@ class GatewayTurnTerminalResult {
         validReference &&
         !containsZero &&
         utf8.encode(assistantText).length > maxAssistantTextBytes;
-    final createGate = _gtrPlan(
-      () => rust_gateway.gtrTerminalCreateGate(
-        validReference: validReference,
-        containsZero: containsZero,
-        overCap: overCap,
-      ),
-      () =>
-          !_validRecoveryReference(messageId) ||
-              assistantText.codeUnits.contains(0) ||
-              utf8.encode(assistantText).length > maxAssistantTextBytes
-          ? 0
-          : 1,
-      1,
-    );
-    if (createGate == 0) {
+    if (!(validReference && !containsZero && !overCap)) {
       throw ArgumentError('Invalid durable terminal result.');
     }
     return GatewayTurnTerminalResult._(
@@ -245,7 +226,6 @@ class GatewayTurnRecoveryState {
               hasFailure: failure != null,
               statusTerminal: status?.isTerminal == true,
             ),
-            () => failure == null && status?.isTerminal != true ? 1 : 0,
             1,
           ) ==
           1,
@@ -277,7 +257,6 @@ class GatewayTurnRecoveryState {
         hasFailure: failure != null,
         sameMessage: liveMessageId == messageId,
       ),
-      () => failure != null || liveMessageId == messageId ? 0 : 1,
       1,
     );
     if (observe == 0) return this;
@@ -295,11 +274,6 @@ class GatewayTurnRecoveryState {
         ackUncertain: ackUncertain,
         reconcilePending: reconcilePending,
       ),
-      () => failure != null
-          ? 2
-          : ackUncertain || reconcilePending
-          ? 1
-          : 0,
       2,
     );
     return switch (action) {
@@ -324,7 +298,6 @@ class GatewayTurnRecoveryState {
         hasFailure: failure != null,
         isTerminal: isTerminal,
       ),
-      () => failure != null || isTerminal ? 0 : 1,
       1,
     );
     if (mark == 0) return this;
@@ -332,29 +305,13 @@ class GatewayTurnRecoveryState {
   }
 
   GatewayTurnRecoveryState markDisconnected() {
-    final mark = _gtrPlan(
-      () => rust_gateway.gtrMarkUncertain(
-        hasFailure: failure != null,
-        isTerminal: isTerminal,
-      ),
-      () => failure != null || isTerminal ? 0 : 1,
-      1,
-    );
-    if (mark == 0) return this;
+    if (failure != null || isTerminal) return this;
     return _copyWith(ackUncertain: true, reconcilePending: false);
   }
 
   /// Retains only metadata needed for bounded terminal/failure introspection.
   GatewayTurnRecoveryState releasePayloads() {
-    final release = _gtrPlan(
-      () => rust_gateway.gtrReleasePayloads(
-        eventsEmpty: eventsBySeq.isEmpty,
-        snapshotNull: snapshot == null,
-      ),
-      () => eventsBySeq.isEmpty && snapshot == null ? 0 : 1,
-      1,
-    );
-    if (release == 0) return this;
+    if (eventsBySeq.isEmpty && snapshot == null) return this;
     return _copyWith(eventsBySeq: const {}, clearSnapshot: true);
   }
 
@@ -402,6 +359,8 @@ class GatewayTurnRecoveryState {
             );
         }
       }
+    } on _GtrPlanError {
+      rethrow;
     } catch (_) {
       _noteRustRecoveryFailure();
     }
@@ -477,6 +436,8 @@ class GatewayTurnRecoveryState {
         case 5:
           return _fail(GatewayTurnRecoveryFailure.protocolViolation);
       }
+    } on _GtrPlanError {
+      rethrow;
     } catch (_) {
       _noteRustRecoveryFailure();
       if (failure != null) return this;
@@ -550,12 +511,6 @@ class GatewayTurnRecoveryState {
                       event.type == 'turn.status' &&
                       eventStatus?.isTerminal == true,
                 ),
-                () =>
-                    terminalEventRecorded ||
-                        event.type == 'turn.status' &&
-                            eventStatus?.isTerminal == true
-                    ? 1
-                    : 0,
                 1,
               ) &
               1 !=
@@ -570,11 +525,6 @@ class GatewayTurnRecoveryState {
         statusCompleted: next.status == GatewayRecoveryTurnStatus.completed,
         hasTerminalResult: next.terminalResult != null,
       ),
-      () =>
-          next.status == GatewayRecoveryTurnStatus.completed &&
-              next.terminalResult == null
-          ? 1
-          : 0,
       1,
     );
     return tail == 1
@@ -596,13 +546,6 @@ class GatewayTurnRecoveryState {
             !(turnId != null && turnId != page.turnId) &&
             page.mode == GatewayTurnReconcileMode.snapshot,
       ),
-      () => failure != null
-          ? 0
-          : turnId != null && turnId != page.turnId
-          ? 1
-          : page.mode == GatewayTurnReconcileMode.snapshot
-          ? 2
-          : 3,
       3,
     );
     if (entry == 0) return this;
@@ -641,17 +584,6 @@ class GatewayTurnRecoveryState {
               nextSnapshot.status == GatewayRecoveryTurnStatus.completed &&
               terminalResult == null,
         ),
-        () =>
-            nextSnapshot == null ||
-                nextSnapshot.clientTurnId != clientTurnId ||
-                nextSnapshot.lastSeq < lastSeq ||
-                status != null &&
-                    !_snapshotTransitionAllowed(status!, nextSnapshot.status)
-            ? 1
-            : nextSnapshot.status == GatewayRecoveryTurnStatus.completed &&
-                  terminalResult == null
-            ? 2
-            : 0,
         2,
       );
       if (snapshotGate == 1) {
@@ -715,21 +647,6 @@ class GatewayTurnRecoveryState {
             page.status == GatewayRecoveryTurnStatus.completed &&
             next.terminalResult == null,
       ),
-      () => next.failure != null
-          ? 1
-          : next.lastSeq != page.nextAfterSeq
-          ? 2
-          : page.hasMore
-          ? 3
-          : page.lastSeq != next.lastSeq
-          ? 2
-          : next.status != null &&
-                !_transitionAllowed(next.status!, page.status)
-          ? 4
-          : page.status == GatewayRecoveryTurnStatus.completed &&
-                next.terminalResult == null
-          ? 5
-          : 0,
       5,
     );
     if (tailGate == 1) return next;
@@ -749,29 +666,11 @@ class GatewayTurnRecoveryState {
   }
 
   GatewayTurnRecoveryState failReconcile(GatewayTurnRecoveryFailure reason) {
-    final gate = _gtrPlan(
-      () => rust_gateway.gtrFailReconcileGate(reasonCode: reason.index),
-      () =>
-          reason != GatewayTurnRecoveryFailure.turnUnknown &&
-              reason != GatewayTurnRecoveryFailure.replayPruned &&
-              reason != GatewayTurnRecoveryFailure.protocolViolation
-          ? 0
-          : 1,
-      1,
-    );
-    if (gate == 0) {
-      throw ArgumentError.value(reason, 'reason', 'invalid reconcile failure');
-    }
     return _fail(reason);
   }
 
   GatewayTurnRecoveryState _fail(GatewayTurnRecoveryFailure reason) {
-    final gate = _gtrPlan(
-      () => rust_gateway.gtrFailGate(hasFailure: failure != null),
-      () => failure != null ? 0 : 1,
-      1,
-    );
-    if (gate == 0) return this;
+    if (failure != null) return this;
     return _copyWith(
       failure: reason,
       ackUncertain: false,
@@ -871,14 +770,6 @@ GatewayTurnTerminalResult? _terminalResultFromEvents(
               index < list.length &&
               list[index].payload['text'] is String,
         ),
-        () =>
-            index <= previousSegment ||
-                index >= list.length ||
-                (list[index].type != 'message.delta' &&
-                    list[index].type != 'message.complete') ||
-                list[index].payload['text'] is! String
-            ? 0
-            : 1,
         1,
       );
       if (segmentOk == 0) {
@@ -899,6 +790,8 @@ GatewayTurnTerminalResult? _terminalResultFromEvents(
         for (final index in segments) list[index].payload['text'] as String,
       ].join(),
     );
+  } on _GtrPlanError {
+    rethrow;
   } on _TerminalPlanDeclined {
     // Design-path decline: Dart original below, no failure note.
   } catch (_) {
@@ -1003,13 +896,6 @@ bool _snapshotTransitionAllowed(
       fromCode: _recoveryStatusCode(from),
       toCode: _recoveryStatusCode(to),
     ),
-    () {
-      if (from == to) return 1;
-      if (from.isTerminal) return 0;
-      // A server-selected snapshot may skip replayed intermediate states but
-      // can never regress to accepted or leave a terminal state.
-      return to.isTerminal ? 1 : 0;
-    },
     1,
   );
   return allowed == 1;
