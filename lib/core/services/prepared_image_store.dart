@@ -678,14 +678,8 @@ class PreparedImageStore {
         final dirExists = await dir.exists();
         final spentExists =
             dirExists && await File('${dir.path}/spent').exists();
-        if (_pisPlan(
-              () => rust_pis.pisRetireCatch(
-                dirExists: dirExists,
-                spentExists: spentExists,
-              ),
-              1,
-            ) ==
-            0) {
+        // Plain fence: un-spent decision never depends on a Rust plan.
+        if ((!dirExists && !spentExists) || (dirExists && spentExists)) {
           _spent.remove(dir.path);
           return;
         }

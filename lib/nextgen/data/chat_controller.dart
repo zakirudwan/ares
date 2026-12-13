@@ -3965,8 +3965,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         unawaited(attachmentService.removeAll(item!.attachments));
       }
       return true;
-    } on _CcPlanError {
-      // Fence: after submit the server may have acked (receiptMask);
+    } on StateError {
+      // Fence: plan errors (own + prepared-image) after submit the server may have acked (receiptMask);
       // never reset running or mark failure then. Before submit,
       // clear the optimistic running state. Either way fail loud.
       if (!mayHaveSubmitted) {

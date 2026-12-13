@@ -795,16 +795,8 @@ class ConnectionManager {
             await _saveAll(next);
           } catch (_) {
             var restored = true;
-            final rollbackMask = _cm2Plan(
-              () => rust_cm.cm2ImportRollbackPlan(
-                credsWritten: attemptedIds.isNotEmpty,
-                tailnetCleared: previousTailnet.isNotEmpty,
-                metadataSaved: metadataAttempted,
-                restoreOk: restored,
-              ),
-              15,
-            );
-            if (rollbackMask & 1 != 0) {
+            // Plain fence: rollback never depends on a Rust plan.
+            if (attemptedIds.isNotEmpty) {
               for (final id in attemptedIds.toList().reversed) {
                 try {
                   await _writeAndVerifyEncodedCredentials(
@@ -816,7 +808,7 @@ class ConnectionManager {
                 }
               }
             }
-            if (rollbackMask & 2 != 0) {
+            if (previousTailnet.isNotEmpty) {
               for (final id in previousTailnet.keys.toList().reversed) {
                 try {
                   await _tailnetSettings.restoreSnapshot(
@@ -828,7 +820,7 @@ class ConnectionManager {
                 }
               }
             }
-            if (rollbackMask & 4 != 0) {
+            if (metadataAttempted) {
               try {
                 final saved = previousMetadata == null
                     ? await prefs.remove(_key)
@@ -839,8 +831,7 @@ class ConnectionManager {
               }
             }
             throw CredentialStorageException(
-              (_cm(() => rust_cm.cmRestoredMessageCode(restored: restored))) ==
-                      1
+              restored
                   ? 'Connection import could not be saved safely. Previous configuration was preserved.'
                   : 'Connection import failed and the previous configuration could not be fully restored. Retry after checking secure storage.',
             );
@@ -1744,17 +1735,10 @@ class ConnectionManager {
         }
         return await action();
       } finally {
-        final mask = _cm(() {
-          final c = rust_cm.cmSavedListFinallyMask(
-            identicalTail: identical(_savedListTail, tail),
-          );
-          if (c < 0 || c > 7) throw StateError('decline');
-          return c;
-        });
+        // Plain fence: cleanup never depends on a Rust plan.
         lease.release();
-        // A completed Future must not retain its disposed fake-async zone.
-        if (mask & 2 != 0) _savedListTail = null;
-        completed.complete();
+        if (identical(_savedListTail, tail)) _savedListTail = null;
+        if (!completed.isCompleted) completed.complete();
       }
     }
 
@@ -1841,15 +1825,15 @@ class ConnectionManager {
       'mutation': _uuid.v4(),
     };
     final native = _nativePushSupported;
-    final gate = _cm(() {
-      final c = rust_cm.cmMutationGateMask(
-        isWindows: isWindowsPlatform,
-        nativeSupported: native,
-      );
-      if (c < 0 || c > 3) throw StateError('decline');
-      return c;
-    });
     try {
+      final gate = _cm(() {
+        final c = rust_cm.cmMutationGateMask(
+          isWindows: isWindowsPlatform,
+          nativeSupported: native,
+        );
+        if (c < 0 || c > 3) throw StateError('decline');
+        return c;
+      });
       if (gate & 1 != 0) {
         try {
           await WindowsToastLedger.revokeConnections(lease.connections);
@@ -1884,16 +1868,9 @@ class ConnectionManager {
       }
       await action();
     } finally {
-      final finallyMask = _cm(() {
-        final c = rust_cm.cmMutationFinallyMask(
-          nativeSupportedCaptured: native,
-        );
-        if (c < 0 || c > 3) throw StateError('decline');
-        return c;
-      });
       try {
-        // Idempotent even if begin's reply was lost after native revocation.
-        if (finallyMask & 1 != 0) {
+        // Plain fence: native finish + lease release never plan-gated.
+        if (native) {
           try {
             await _finishMobilePushChange(args);
           } catch (_) {
@@ -1972,29 +1949,20 @@ class ConnectionManager {
         await _saveAll(connections);
         requireCurrent();
       } catch (_) {
-        final rollback = _cm(() {
-          final c = rust_cm.cmCommitRollbackMask(
-            hasIsCurrent: isCurrent != null,
-            metadataAttempted: metadataAttempted,
-            extraCleared: extraCleared,
-            hasRestoreExtra: restoreExtra != null,
-          );
-          if (c < 0 || c > 7) throw StateError('decline');
-          return c;
-        });
+        // Plain fence: rollback never depends on a Rust plan.
         try {
           await _writeAndVerifyCredentials(connectionId, previousCredentials);
           // Only the opt-in guarded local binding can be cancelled. Roll back
           // its metadata too, under the saved-list lease, before another writer.
-          if (rollback & 2 != 0) {
+          if (isCurrent != null && metadataAttempted) {
             await _saveAll(previousConnections);
           }
         } catch (_) {
           // Never attach platform errors: they may include storage secrets.
         }
-        if (rollback & 4 != 0) {
+        if (extraCleared && restoreExtra != null) {
           try {
-            await restoreExtra!();
+            await restoreExtra();
           } catch (_) {
             // Same rule: the original failure is reported, sanitised.
           }
@@ -2038,13 +2006,9 @@ class ConnectionManager {
   ) async {
     final beforeDirs = _certificateDirectories(before);
     final afterDirs = _certificateDirectories(after);
-    if ((_cm(
-          () => rust_cm.cmCertDirsChangedCode(
-            sameLength: beforeDirs.length == afterDirs.length,
-            containsAll: beforeDirs.containsAll(afterDirs),
-          ),
-        )) !=
-        1) {
+    // Plain fence: post-commit cleanup is best-effort, never plan-gated.
+    if (beforeDirs.length == afterDirs.length &&
+        beforeDirs.containsAll(afterDirs)) {
       return;
     }
     try {
@@ -3562,18 +3526,11 @@ class GatewayChatClient {
       var successfulFinishSeen = false;
       var toolCallsSeen = false;
       void finishBody([String? error]) {
-        final mask = _cm(() {
-          final c = rust_cm.cmStreamFinishBodyMask(
-            terminal: terminal,
-            completionCompleted: completion.isCompleted,
-          );
-          if (c < 0 || c > 3) throw StateError('decline');
-          return c;
-        });
-        if (mask == 0) return;
+        // Plain fence: terminal completion never depends on a Rust plan.
+        if (terminal) return;
         terminal = true;
         failure = error;
-        if (mask & 2 != 0) completion.complete();
+        if (!completion.isCompleted) completion.complete();
       }
 
       void acceptFrame(_SseFrame frame) {
@@ -3709,23 +3666,14 @@ class GatewayChatClient {
     } catch (error) {
       reportError(error.toString());
     } finally {
-      await stream.cancelSubscription();
-      final mask = _cm(() {
-        final c = rust_cm.cmStreamFinallyMask(
-          identicalLive: identical(_liveStream, stream),
-          completionCompleted: completion.isCompleted,
-          settledCompleted: stream.settled.isCompleted,
-        );
-        if (c < 0 || c > 7) throw StateError('decline');
-        return c;
-      });
-      if (mask & 2 != 0) completion.complete();
-      if (mask & 1 != 0) {
-        _liveStream = null;
+      // Plain fence: settle/cleanup never depends on a Rust plan.
+      try {
+        await stream.cancelSubscription();
+      } finally {
+        if (!completion.isCompleted) completion.complete();
+        if (identical(_liveStream, stream)) _liveStream = null;
+        if (!stream.settled.isCompleted) stream.settled.complete();
       }
-      // Distinct from body/protocol termination: this also joins cancellation,
-      // callback dispatch and early exits before response headers arrive.
-      if (mask & 4 != 0) stream.settled.complete();
     }
   }
 
@@ -3819,33 +3767,17 @@ class _LiveStream {
 
   void cancel() {
     cancelled = true;
-    final mask = _cm(() {
-      final c = rust_cm.cmLiveCancelMask(
-        cancellationCompleted: cancellation.isCompleted,
-        completionCompleted: completion.isCompleted,
-      );
-      if (c < 0 || c > 3) throw StateError('decline');
-      return c;
-    });
-    if (mask & 1 != 0) cancellation.complete();
-    if (mask & 2 != 0) completion.complete();
+    // Plain fence: cancellation completion never depends on a Rust plan.
+    if (!cancellation.isCompleted) cancellation.complete();
+    if (!completion.isCompleted) completion.complete();
     unawaited(cancelSubscription());
   }
 
   Future<void> cancelSubscription() {
     final sub = subscription;
-    final mask = _cm2Plan(
-      () => rust_cm.cm2StreamCancelPlan(
-        hasSub: sub != null,
-        settled: false,
-        cancelling: _subscriptionCancellation != null,
-        hasActive: sub != null,
-      ),
-      15,
-    );
-    if (mask & 3 == 0) return Future<void>.value();
-    if (mask & 2 != 0) return _subscriptionCancellation!;
-    return _subscriptionCancellation ??= _joinCancellation(sub!);
+    // Plain fence: joining cancellation never depends on a Rust plan.
+    if (sub == null) return Future<void>.value();
+    return _subscriptionCancellation ??= _joinCancellation(sub);
   }
 
   Future<void> _joinCancellation(StreamSubscription<String> sub) async {

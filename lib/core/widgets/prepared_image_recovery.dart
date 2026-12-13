@@ -107,8 +107,16 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
     _checkedRevision = widget.revision();
     final waiter = Completer<void>();
     _checkWaiters.add((generation, waiter));
-    final found = await (widget.store ?? PreparedImageStore.shared)
-        .hasRecoverable(target);
+    final bool found;
+    try {
+      found = await (widget.store ?? PreparedImageStore.shared).hasRecoverable(
+        target,
+      );
+    } catch (_) {
+      // Plain fence: waiters never hang on a failed check.
+      _releaseCheckWaiters(generation);
+      rethrow;
+    }
     final mountedNow = mounted;
     final targetStale = mountedNow && widget.target.key != target.key;
     final isLatest = generation == _checkGeneration;
@@ -331,6 +339,8 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
         return;
       }
       widget.install(choice.entry.text, drafts!);
+    } on StateError {
+      rethrow;
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
