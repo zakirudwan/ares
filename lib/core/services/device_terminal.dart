@@ -153,12 +153,16 @@ class LocalTerminal implements DeviceTerminal {
       () => rust_lt.termWriteChunks(byteLen: bytes.length.toDouble()),
     );
     if (spans.length.isOdd) throw _TermPlanError('term write chunks');
+    var expectAt = 0;
     for (var i = 0; i + 1 < spans.length; i += 2) {
       final at = spans[i], n = spans[i + 1];
-      if (at < 0 || n < 0 || at + n > bytes.length) {
+      if (at != expectAt || n <= 0 || at + n > bytes.length) {
         throw _TermPlanError('term write span');
       }
-      {}
+      expectAt = at + n;
+    }
+    if (expectAt != bytes.length) {
+      throw _TermPlanError('term write coverage');
     }
     for (var i = 0; i + 1 < spans.length; i += 2) {
       final at = spans[i], n = spans[i + 1];
