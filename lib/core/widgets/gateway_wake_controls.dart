@@ -7,32 +7,52 @@ import '../l10n/l10n.dart';
 import '../services/gateway_wake_word.dart';
 import 'keyboard_room.dart';
 import '../../src/rust/api/gateway_wake_controls.dart' as rust_gwc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _gwcBool(bool Function() c, bool Function() f) {
+final class _GwcPlanError extends StateError {
+  _GwcPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _gwcBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteGwc();
-    return f();
+    return call();
+  } catch (e) {
+    throw _GwcPlanError('gateway_wake_controls plan failed: $e');
   }
 }
 
-int _gwcInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _gwcInt(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteGwc();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _GwcPlanError('gateway_wake_controls plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _GwcPlanError(
+      'gateway_wake_controls plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-bool _gwcInit = false;
-void _noteGwc() {
-  if (!_gwcInit) {
-    _gwcInit = true;
-    RustLib.init().catchError((_) {});
+/// Rust signed code validated to min..max (sentinel values are valid).
+int _gwcSigned(Object Function() call, int min, int max) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _GwcPlanError('gateway_wake_controls plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < min || code > max) {
+    throw _GwcPlanError(
+      'gateway_wake_controls plan decline/out-of-range: $code ($min..$max)',
+    );
+  }
+  return code;
 }
 
 /// Menu value for the narrow-pane (`< 480 px`) "More chat tools" wake-word row.
@@ -45,7 +65,6 @@ String _wakeLabel(BuildContext context, GatewayWakeState state) {
         () => rust_gwc.gwcPhraseDefault(
           phraseTrimEmpty: state.phrase.trim().isEmpty,
         ),
-        () => state.phrase.trim().isEmpty,
       )
       ? 'hey hermes'
       : state.phrase.trim();
@@ -55,7 +74,7 @@ String _wakeLabel(BuildContext context, GatewayWakeState state) {
       paused: state.paused,
       listening: state.listening,
     ),
-    () => state.pending ? 0 : (state.paused ? 1 : (state.listening ? 2 : 3)),
+    3,
   );
   if (code == 0) return l10n.wake_word_arming;
   if (code == 1) return l10n.wake_word_paused(phrase);
@@ -71,7 +90,6 @@ String _wakeTooltip(BuildContext context, GatewayWakeState state) {
       paused: state.paused,
       noticeTrimEmpty: notice.isEmpty,
     ),
-    () => !state.paused && notice.isNotEmpty,
   )) {
     return '$base — $notice';
   }
@@ -85,7 +103,6 @@ PopupMenuItem<String> wakeWordToolItem(
 ) {
   final active = _gwcBool(
     () => rust_gwc.gwcActive(listening: state.listening, paused: state.paused),
-    () => state.listening && !state.paused,
   );
   return PopupMenuItem<String>(
     key: const ValueKey('chat-tools-wake-word'),
@@ -102,7 +119,6 @@ PopupMenuItem<String> wakeWordToolItem(
             () => rust_gwc.gwcNoticeSubtitleVisible(
               noticeTrimEmpty: state.notice.trim().isEmpty,
             ),
-            () => state.notice.trim().isNotEmpty,
           )
           ? null
           : Text(
@@ -137,7 +153,6 @@ class GatewayWakeToolbarButton extends StatelessWidget {
         // here; a 0.23+ authority gateway (wake.* answers -32601) never does.
         if (!_gwcBool(
           () => rust_gwc.gwcOfferedVisible(offered: state.offered),
-          () => state.offered,
         )) {
           return const SizedBox.shrink();
         }
@@ -146,7 +161,6 @@ class GatewayWakeToolbarButton extends StatelessWidget {
             listening: state.listening,
             paused: state.paused,
           ),
-          () => state.listening && !state.paused,
         );
         final scheme = Theme.of(context).colorScheme;
         return GestureDetector(
@@ -171,7 +185,7 @@ class GatewayWakeToolbarButton extends StatelessWidget {
                           pending: state.pending,
                           active: active,
                         ),
-                        () => state.pending ? 0 : (active ? 1 : 2),
+                        2,
                       ) ==
                       0
                   ? const SizedBox.square(
@@ -188,7 +202,6 @@ class GatewayWakeToolbarButton extends StatelessWidget {
                       pending: state.pending,
                       paused: state.paused,
                     ),
-                    () => !(state.pending || state.paused),
                   )
                   ? null
                   : () async {
@@ -198,24 +211,14 @@ class GatewayWakeToolbarButton extends StatelessWidget {
                           enabled: state.enabled,
                           paused: state.paused,
                         ),
-                        () =>
-                            state.listening || (state.enabled && state.paused),
                       );
                       final ok = await controller.toggle(sessionId: sessionId);
-                      if (_gwcBool(
-                        () => rust_gwc.gwcNoticeAfterToggle(
-                          ok: ok,
-                          wasListening: wasListening,
-                          noticeTrimEmpty: controller.state.notice
-                              .trim()
-                              .isEmpty,
-                        ),
-                        () =>
-                            !ok &&
-                            !wasListening &&
-                            controller.state.notice.trim().isNotEmpty,
-                      )) {
-                        onNotice?.call(controller.state.notice.trim());
+                      // Plain fence: toggle already happened; a plan
+                      // failure must not swallow the notice or surface as
+                      // an unhandled async error.
+                      final notice = controller.state.notice.trim();
+                      if (!ok && !wasListening && notice.isNotEmpty) {
+                        onNotice?.call(notice);
                       }
                     },
             ),
@@ -262,7 +265,6 @@ class GatewayWakeListeningBanner extends StatelessWidget {
             paused: state.paused,
             pending: state.pending,
           ),
-          () => state.listening || state.paused || state.pending,
         )) {
           return const SizedBox.shrink();
         }
@@ -280,7 +282,7 @@ class GatewayWakeListeningBanner extends StatelessWidget {
                 _gwcInt(
                       () =>
                           rust_gwc.gwcBannerLayoutCode(keyboardUp: keyboardUp),
-                      () => keyboardUp ? 1 : 0,
+                      1,
                     ) ==
                     1
                 ? _chip(context, state)
@@ -298,7 +300,7 @@ class GatewayWakeListeningBanner extends StatelessWidget {
         pending: state.pending,
         paused: state.paused,
       ),
-      () => state.pending ? 0 : (state.paused ? 1 : 2),
+      2,
     );
     if (iconCode == 0) {
       return SizedBox.square(
@@ -321,7 +323,7 @@ class GatewayWakeListeningBanner extends StatelessWidget {
                 () => rust_gwc.gwcDecorationColorCode(
                   audioSilent: state.audioSilent,
                 ),
-                () => state.audioSilent ? 1 : 0,
+                1,
               ) ==
               1
           ? scheme.errorContainer.withValues(alpha: 0.7)
@@ -333,7 +335,7 @@ class GatewayWakeListeningBanner extends StatelessWidget {
                   () => rust_gwc.gwcDecorationBorderCode(
                     listening: state.listening,
                   ),
-                  () => state.listening ? 1 : 0,
+                  1,
                 ) ==
                 1
             ? scheme.primary.withValues(alpha: 0.45)
@@ -370,7 +372,7 @@ class GatewayWakeListeningBanner extends StatelessWidget {
             ),
             if (_gwcInt(
                   () => rust_gwc.gwcChipStopCode(pending: state.pending),
-                  () => state.pending ? 0 : 1,
+                  1,
                 ) ==
                 0)
               const SizedBox(height: 40)
@@ -396,7 +398,7 @@ class GatewayWakeListeningBanner extends StatelessWidget {
               () => rust_gwc.gwcCaptureLabelCode(
                 usesClientMic: state.usesClientMic,
               ),
-              () => state.usesClientMic ? 1 : 0,
+              1,
             ) ==
             1
         ? l10n.wake_word_capture_client
@@ -420,9 +422,7 @@ class GatewayWakeListeningBanner extends StatelessWidget {
                   audioSilent: state.audioSilent,
                   noticeEmptyRaw: state.notice.isEmpty,
                 ),
-                () => !state.listening
-                    ? 0
-                    : (state.audioSilent && state.notice.isNotEmpty ? 1 : 2),
+                2,
               ) !=
               0)
             Text(
@@ -432,11 +432,7 @@ class GatewayWakeListeningBanner extends StatelessWidget {
                           audioSilent: state.audioSilent,
                           noticeEmptyRaw: state.notice.isEmpty,
                         ),
-                        () => !state.listening
-                            ? 0
-                            : (state.audioSilent && state.notice.isNotEmpty
-                                  ? 1
-                                  : 2),
+                        2,
                       ) ==
                       1
                   ? state.notice
@@ -487,9 +483,10 @@ class GatewayWakeListeningBanner extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: labels(
-                  detailLines: _gwcInt(
+                  detailLines: _gwcSigned(
                     () => rust_gwc.gwcDetailLines(worded: worded),
-                    () => worded ? 2 : 1,
+                    1,
+                    2,
                   ),
                 ),
               ),
@@ -499,7 +496,7 @@ class GatewayWakeListeningBanner extends StatelessWidget {
                       pending: state.pending,
                       worded: worded,
                     ),
-                    () => state.pending ? 0 : (worded ? 1 : 2),
+                    2,
                   ) !=
                   0)
                 _gwcInt(
@@ -507,7 +504,7 @@ class GatewayWakeListeningBanner extends StatelessWidget {
                             pending: state.pending,
                             worded: worded,
                           ),
-                          () => state.pending ? 0 : (worded ? 1 : 2),
+                          2,
                         ) ==
                         1
                     ? TextButton(
@@ -592,7 +589,6 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
         // Nothing to switch on where the gateway does not offer it.
         if (!_gwcBool(
           () => rust_gwc.gwcOfferedVisible(offered: state.offered),
-          () => state.offered,
         )) {
           return const SizedBox.shrink();
         }
@@ -605,12 +601,7 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
                 captureRaw == 'external',
             isLocal: captureRaw == 'local',
           ),
-          () =>
-              (captureRaw == 'client' ||
-                  captureRaw == 'remote' ||
-                  captureRaw == 'external')
-              ? 1
-              : (captureRaw == 'local' ? 2 : 0),
+          2,
         );
         // A session authority does not take `wake_word.capture`: the chips
         // show the host's mode but cannot change it.
@@ -620,7 +611,6 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
             pending: state.pending,
             configurable: captureConfigurable,
           ),
-          () => state.pending || !captureConfigurable,
         );
         final devices = controller.clientDevices;
         final selected = controller.selectedClientDevice;
@@ -638,7 +628,7 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
                           () => rust_gwc.gwcSwitchIconCode(
                             listening: state.listening,
                           ),
-                          () => state.listening ? 1 : 0,
+                          1,
                         ) ==
                         1
                     ? Icons.hearing
@@ -650,7 +640,7 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
                           () => rust_gwc.gwcSubtitleCode(
                             noticeTrimEmpty: state.notice.trim().isEmpty,
                           ),
-                          () => state.notice.trim().isEmpty ? 0 : 1,
+                          1,
                         ) ==
                         1
                     ? '${_wakeLabel(context, state)} — ${state.notice.trim()}'
@@ -662,12 +652,10 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
                   enabled: state.enabled,
                   paused: state.paused,
                 ),
-                () => state.listening || (state.enabled && state.paused),
               ),
               onChanged:
                   !_gwcBool(
                     () => rust_gwc.gwcPendingEnabled(pending: state.pending),
-                    () => !state.pending,
                   )
                   ? null
                   : (_) => unawaited(controller.toggle(sessionId: sessionId)),
@@ -690,7 +678,6 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
                       choice: captureChoiceCode,
                       chip: 0,
                     ),
-                    () => captureChoiceCode == 0,
                   ),
                   onSelected: captureLocked
                       ? null
@@ -705,7 +692,6 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
                       choice: captureChoiceCode,
                       chip: 1,
                     ),
-                    () => captureChoiceCode == 1,
                   ),
                   onSelected: captureLocked
                       ? null
@@ -721,7 +707,6 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
                       choice: captureChoiceCode,
                       chip: 2,
                     ),
-                    () => captureChoiceCode == 2,
                   ),
                   onSelected: captureLocked
                       ? null
@@ -734,7 +719,6 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
               () => rust_gwc.gwcCaptureUnavailableVisible(
                 configurable: captureConfigurable,
               ),
-              () => !captureConfigurable,
             )) ...[
               const SizedBox(height: 6),
               Text(
@@ -745,7 +729,6 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
             ],
             if (_gwcBool(
               () => rust_gwc.gwcDevicesVisible(count: devices.length),
-              () => devices.isNotEmpty,
             )) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<WakeClientInputDevice?>(
@@ -756,9 +739,7 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
                             hasSelected: selected != null,
                             selectedInDevices: devices.contains(selected),
                           ),
-                          () => (selected != null && devices.contains(selected))
-                              ? 1
-                              : 0,
+                          1,
                         ) ==
                         1
                     ? selected
@@ -789,10 +770,6 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
                 nameNonempty: serverDevice?.name?.isNotEmpty ?? false,
                 errorNonempty: serverDevice?.error?.isNotEmpty ?? false,
               ),
-              () =>
-                  serverDevice != null &&
-                  ((serverDevice.name?.isNotEmpty ?? false) ||
-                      (serverDevice.error?.isNotEmpty ?? false)),
             )) ...[
               const SizedBox(height: 8),
               Text(
@@ -801,9 +778,7 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
                             errorNonempty:
                                 serverDevice?.error?.isNotEmpty ?? false,
                           ),
-                          () => (serverDevice?.error?.isNotEmpty ?? false)
-                              ? 1
-                              : 0,
+                          1,
                         ) ==
                         1
                     ? '${l10n.wake_word_input_device}: ${serverDevice?.error}'
@@ -817,7 +792,6 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
                 listening: state.listening,
                 noticeEmptyRaw: state.notice.isEmpty,
               ),
-              () => state.enabled || state.listening || state.notice.isNotEmpty,
             )) ...[
               const SizedBox(height: 8),
               Align(
@@ -828,7 +802,6 @@ class GatewayWakeSettingsPanel extends StatelessWidget {
                       !_gwcBool(
                         () =>
                             rust_gwc.gwcPendingEnabled(pending: state.pending),
-                        () => !state.pending,
                       )
                       ? null
                       : () => unawaited(controller.rearm()),

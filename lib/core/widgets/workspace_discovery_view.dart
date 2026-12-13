@@ -11,33 +11,39 @@ import '../services/connection_mutation_barrier.dart';
 import '../services/remote_workspace.dart';
 
 import '../../src/rust/api/workspace_discovery_view.dart' as rust_wdv;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _wdvBool(bool Function() c, bool Function() f) {
+final class _WdvPlanError extends StateError {
+  _WdvPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _wdvBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteWdv();
-    return f();
+    return call();
+  } catch (e) {
+    throw _WdvPlanError('workspace_discovery_view plan failed: $e');
   }
 }
 
-int _wdvInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _wdvInt(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteWdv();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _WdvPlanError('workspace_discovery_view plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _WdvPlanError(
+      'workspace_discovery_view plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-bool _wdvInit = false;
-void _noteWdv() {
-  if (!_wdvInit) {
-    _wdvInit = true;
-    RustLib.init().catchError((_) {});
-  }
-}
+/// Rust count validated to 0..max; out-of-range throws.
+int _wdvCount(Object Function() call, int max) => _wdvInt(call, max);
 
 /// A read/modify/write is shared across panes addressing the same physical
 /// preference. An old pane must not overwrite a sibling's hidden roots.
@@ -178,23 +184,17 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
   }
 
   void _accountChanged() {
-    if (!_wdvBool(
-      () => rust_wdv.wdvAccountStale(
-        isCurrent: ConnectionMutationBarrier.isCurrent(
-          widget.route.connectionId,
-          _account,
-        ),
-      ),
-      () => !ConnectionMutationBarrier.isCurrent(
-        widget.route.connectionId,
-        _account,
-      ),
+    // Plain fence: revocation cleanup must never be gated by a plan.
+    if (ConnectionMutationBarrier.isCurrent(
+      widget.route.connectionId,
+      _account,
     )) {
       return;
     }
     _pane.close();
     _roots.clear();
     _exclusions.clear();
+    if (!mounted) return;
     setState(() {
       _target = null;
       _snapshot = null;
@@ -206,11 +206,23 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
 
   @override
   void dispose() {
-    _pane.close();
-    ConnectionMutationBarrier.removeListener(_accountChanged);
-    _roots.dispose();
-    _exclusions.dispose();
-    super.dispose();
+    try {
+      _pane.close();
+    } finally {
+      try {
+        ConnectionMutationBarrier.removeListener(_accountChanged);
+      } finally {
+        try {
+          _roots.dispose();
+        } finally {
+          try {
+            _exclusions.dispose();
+          } finally {
+            super.dispose();
+          }
+        }
+      }
+    }
   }
 
   /// A refresh may bind a fresh socket. A Scan gesture may only act upon
@@ -223,17 +235,21 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
         scanPresent: scanTarget != null,
         scanMismatch: scanTarget != null && scanTarget != _target,
       ),
-      () => !mounted || _busy || (scanTarget != null && scanTarget != _target),
     )) {
       return;
     }
+    // Plan evaluated before any mutation: a plan failure must not leave
+    // _busy set with no finally to clear it.
+    final loadClears = _wdvBool(
+      () => rust_wdv.wdvLoadClears(scanPresent: scanTarget != null),
+    );
+    final scanFlag = _wdvBool(
+      () => rust_wdv.wdvScanFlag(scanPresent: scanTarget != null),
+    );
     setState(() {
       _busy = true;
       _failure = null;
-      if (_wdvBool(
-        () => rust_wdv.wdvLoadClears(scanPresent: scanTarget != null),
-        () => scanTarget == null,
-      )) {
+      if (loadClears) {
         _target = null;
         _snapshot = null;
         _filters = null;
@@ -241,19 +257,10 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
     });
     try {
       final target = scanTarget ?? await _pane.bind(widget.route);
-      final snapshot = await target.discoverRepositories(
-        scan: _wdvBool(
-          () => rust_wdv.wdvScanFlag(scanPresent: scanTarget != null),
-          () => scanTarget != null,
-        ),
-      );
+      final snapshot = await target.discoverRepositories(scan: scanFlag);
       final filters = await DiscoveryFilterPreferences(target).read();
-      if (!_wdvBool(
-        () => rust_wdv.wdvApplyMounted(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
-      }
+      // Plain fence post-side-effect: applying finished work must not be
+      // gated by a plan.
       if (!mounted) return;
       target.checkCurrent();
       setState(() {
@@ -262,12 +269,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
         _showFilters(filters);
       });
     } on WorkspaceException catch (e) {
-      if (!_wdvBool(
-        () => rust_wdv.wdvErrorApply(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
-      }
+      // Plain fence: the original error must never be masked by a plan.
       if (!mounted) return;
       setState(() {
         _failure = e.reason;
@@ -276,12 +278,8 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
         _filters = null;
       });
     } finally {
-      if (_wdvBool(
-        () => rust_wdv.wdvLoadBusyClear(mounted: mounted),
-        () => mounted,
-      )) {
-        if (mounted) setState(() => _busy = false);
-      }
+      // Plain fence: _busy must clear and the original error must win.
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -304,7 +302,6 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
         targetMismatch: target != _target,
         displayedMismatch: displayed != _filters,
       ),
-      () => !mounted || _busy || target != _target || displayed != _filters,
     )) {
       return;
     }
@@ -314,58 +311,70 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
     });
     try {
       final filters = await change(DiscoveryFilterPreferences(target));
-      if (!_wdvBool(
-        () => rust_wdv.wdvApplyMounted(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
-      }
+      // Plain fence post-persistence: applying the stored result must not
+      // be gated by a plan, or the pane wedges on stale filters.
       if (!mounted) return;
       target.checkCurrent();
-      setState(() {
-        if (_wdvBool(
+      final bool showFields;
+      try {
+        showFields = _wdvBool(
           () => rust_wdv.wdvEditShowFields(
             updateFields: updateFields,
             rootsSame: setEquals(displayed.roots, filters.roots),
             exclusionsSame: setEquals(displayed.exclusions, filters.exclusions),
           ),
-          () =>
-              updateFields ||
-              !setEquals(displayed.roots, filters.roots) ||
-              !setEquals(displayed.exclusions, filters.exclusions),
-        )) {
+        );
+      } on _WdvPlanError {
+        final plainShow =
+            updateFields ||
+            !setEquals(displayed.roots, filters.roots) ||
+            !setEquals(displayed.exclusions, filters.exclusions);
+        setState(() {
+          if (plainShow) {
+            _showFilters(filters);
+          } else {
+            _filters = filters;
+          }
+        });
+        rethrow;
+      }
+      setState(() {
+        if (showFields) {
           _showFilters(filters);
         } else {
           _filters = filters;
         }
       });
     } on WorkspaceException catch (e) {
-      if (!_wdvBool(
-        () => rust_wdv.wdvErrorApply(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
-      }
+      // Plain fence: the original error must never be masked by a plan.
       if (!mounted) return;
-      setState(() {
-        _failure = e.reason;
-        if (_wdvBool(
+      final bool failureClears;
+      try {
+        failureClears = _wdvBool(
           () => rust_wdv.wdvEditFailureClears(
             isInvalid: e.reason == WorkspaceFailure.invalid,
           ),
-          () => e.reason != WorkspaceFailure.invalid,
-        )) {
+        );
+      } on _WdvPlanError {
+        setState(() {
+          _failure = e.reason;
+          if (e.reason != WorkspaceFailure.invalid) {
+            _snapshot = null;
+            _filters = null;
+          }
+        });
+        rethrow;
+      }
+      setState(() {
+        _failure = e.reason;
+        if (failureClears) {
           _snapshot = null;
           _filters = null;
         }
       });
     } finally {
-      if (_wdvBool(
-        () => rust_wdv.wdvEditBusyClear(mounted: mounted),
-        () => mounted,
-      )) {
-        if (mounted) setState(() => _busy = false);
-      }
+      // Plain fence: _busy must clear and the original error must win.
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -377,10 +386,8 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
         targetNull: target == null,
         isCurrent: target?.isCurrent ?? false,
       ),
-      () => target != null && !target.isCurrent,
     );
-    final snapshot =
-        _wdvBool(() => rust_wdv.wdvSnapshotShown(stale: stale), () => !stale)
+    final snapshot = _wdvBool(() => rust_wdv.wdvSnapshotShown(stale: stale))
         ? _snapshot
         : null;
     final filters = _filters;
@@ -389,11 +396,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
     final failure = switch (_wdvInt(
       () =>
           rust_wdv.wdvFailureCode(stale: stale, failureNull: _failure == null),
-      () => stale
-          ? 0
-          : _failure == null
-          ? 1
-          : 2,
+      2,
     )) {
       0 => WorkspaceFailure.stale,
       2 => _failure,
@@ -412,11 +415,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                 .sharedL10n
                 .release_core_workspace_discovery_view_refresh_results,
             icon: const Icon(Icons.refresh),
-            onPressed:
-                _wdvBool(
-                  () => rust_wdv.wdvRefreshEnabled(busy: _busy),
-                  () => !_busy,
-                )
+            onPressed: _wdvBool(() => rust_wdv.wdvRefreshEnabled(busy: _busy))
                 ? () => _load()
                 : null,
           ),
@@ -425,19 +424,16 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
       body: SafeArea(
         child: ListView.builder(
           padding: const EdgeInsets.all(16),
-          itemCount: _wdvInt(
+          itemCount: _wdvCount(
             () => rust_wdv.wdvItemCount(reposCount: repos.length),
-            () => 1 + repos.length,
+            repos.length + 1,
           ),
           itemBuilder: (context, index) {
-            if (_wdvBool(
-              () => rust_wdv.wdvRepoRow(index: index),
-              () => index > 0,
-            )) {
+            if (_wdvBool(() => rust_wdv.wdvRepoRow(index: index))) {
               final repo =
                   repos[_wdvInt(
                     () => rust_wdv.wdvRepoIndex(index: index),
-                    () => index - 1,
+                    index - 1,
                   )];
               return ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -446,7 +442,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                             () => rust_wdv.wdvLabelCode(
                               labelEmpty: repo.label.isEmpty,
                             ),
-                            () => repo.label.isEmpty ? 0 : 1,
+                            1,
                           ) ==
                           0
                       ? repo.root
@@ -465,10 +461,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                       ),
                   icon: const Icon(Icons.visibility_off_outlined),
                   onPressed:
-                      _wdvBool(
-                        () => rust_wdv.wdvHideEnabled(busy: _busy),
-                        () => !_busy,
-                      )
+                      _wdvBool(() => rust_wdv.wdvHideEnabled(busy: _busy))
                       ? () => _edit(
                           target!,
                           filters!,
@@ -481,14 +474,10 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_wdvBool(
-                  () => rust_wdv.wdvBusyShown(busy: _busy),
-                  () => _busy,
-                ))
+                if (_wdvBool(() => rust_wdv.wdvBusyShown(busy: _busy)))
                   const LinearProgressIndicator(),
                 if (_wdvBool(
                   () => rust_wdv.wdvFailureShown(failureNull: failure == null),
-                  () => failure != null,
                 ))
                   Semantics(
                     liveRegion: true,
@@ -500,14 +489,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                         isStale: failure == WorkspaceFailure.stale,
                         isMismatch: failure == WorkspaceFailure.mismatch,
                       ),
-                      () => switch (failure) {
-                        WorkspaceFailure.invalid => 0,
-                        WorkspaceFailure.unsupported => 1,
-                        WorkspaceFailure.denied => 2,
-                        WorkspaceFailure.stale => 3,
-                        WorkspaceFailure.mismatch => 4,
-                        _ => 5,
-                      },
+                      5,
                     )) {
                       0 =>
                         context
@@ -541,7 +523,6 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                     targetNull: target == null,
                     filtersNull: filters == null,
                   ),
-                  () => snapshot != null && target != null && filters != null,
                 )) ...[
                   _hostPolicy(snapshot!, target!),
                   _localSettings(filters!, target),
@@ -559,11 +540,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                           reposEmpty: snapshot.repos.isEmpty,
                           shownEmpty: repos.isEmpty,
                         ),
-                        () => snapshot.repos.isEmpty
-                            ? 0
-                            : repos.isEmpty
-                            ? 1
-                            : 2,
+                        2,
                       ) ==
                       0)
                     Text(
@@ -576,11 +553,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                           reposEmpty: snapshot.repos.isEmpty,
                           shownEmpty: repos.isEmpty,
                         ),
-                        () => snapshot.repos.isEmpty
-                            ? 0
-                            : repos.isEmpty
-                            ? 1
-                            : 2,
+                        2,
                       ) ==
                       1)
                     Text(
@@ -611,7 +584,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
         Text(
           _wdvInt(
                     () => rust_wdv.wdvPolicyCode(policyNull: policy == null),
-                    () => policy == null ? 0 : 1,
+                    1,
                   ) ==
                   0
               ? context
@@ -622,7 +595,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                             () => rust_wdv.wdvPolicyEnabledCode(
                               enabled: policy!.enabled,
                             ),
-                            () => policy!.enabled ? 0 : 1,
+                            1,
                           ) ==
                           0
                       ? context.sharedL10n.release_core_discovery_enabled
@@ -636,7 +609,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                         () => rust_wdv.wdvRootsCode(
                           rootsEmpty: policy.roots.isEmpty,
                         ),
-                        () => policy.roots.isEmpty ? 0 : 1,
+                        1,
                       ) ==
                       0
                   ? context.sharedL10n.release_core_discovery_none
@@ -649,7 +622,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                         () => rust_wdv.wdvExcludedCode(
                           excludedEmpty: policy.excludedSubtrees.isEmpty,
                         ),
-                        () => policy.excludedSubtrees.isEmpty ? 0 : 1,
+                        1,
                       ) ==
                       0
                   ? context.sharedL10n.release_core_discovery_none
@@ -661,7 +634,6 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
               rootsEmpty: policy.roots.isEmpty,
               enabled: policy.enabled,
             ),
-            () => policy.roots.isEmpty || !policy.enabled,
           ))
             Text(
               context
@@ -684,18 +656,12 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                   enabled: policy?.enabled ?? false,
                   rootsEmpty: policy?.roots.isEmpty ?? true,
                 ),
-                () =>
-                    !_busy &&
-                    policy != null &&
-                    policy.enabled &&
-                    policy.roots.isNotEmpty,
               )
               ? () {
                   if (_wdvBool(
                     () => rust_wdv.wdvScanTapProceed(
                       snapshotSame: _snapshot == snapshot,
                     ),
-                    () => _snapshot == snapshot,
                   )) {
                     _load(scanTarget: target);
                   }
@@ -743,11 +709,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                 .release_core_workspace_discovery_view_exclude_subtrees,
           ),
           TextButton(
-            onPressed:
-                _wdvBool(
-                  () => rust_wdv.wdvApplyEnabled(busy: _busy),
-                  () => !_busy,
-                )
+            onPressed: _wdvBool(() => rust_wdv.wdvApplyEnabled(busy: _busy))
                 ? () => _edit(
                     target,
                     filters,
@@ -769,7 +731,6 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
       ),
       if (_wdvBool(
         () => rust_wdv.wdvHiddenShown(hiddenEmpty: filters.hidden.isEmpty),
-        () => filters.hidden.isNotEmpty,
       ))
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
@@ -786,10 +747,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                 title: Text(path),
                 trailing: TextButton(
                   onPressed:
-                      _wdvBool(
-                        () => rust_wdv.wdvUndoEnabled(busy: _busy),
-                        () => !_busy,
-                      )
+                      _wdvBool(() => rust_wdv.wdvUndoEnabled(busy: _busy))
                       ? () => _edit(
                           target,
                           filters,
@@ -812,10 +770,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: TextField(
       controller: controller,
-      enabled: _wdvBool(
-        () => rust_wdv.wdvPathEnabled(busy: _busy),
-        () => !_busy,
-      ),
+      enabled: _wdvBool(() => rust_wdv.wdvPathEnabled(busy: _busy)),
       minLines: 1,
       maxLines: 4,
       autocorrect: false,
@@ -834,10 +789,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
   List<String> _lines(TextEditingController c) => const LineSplitter()
       .convert(c.text)
       .where(
-        (line) => _wdvBool(
-          () => rust_wdv.wdvLineKept(lineEmpty: line.isEmpty),
-          () => line.isNotEmpty,
-        ),
+        (line) => _wdvBool(() => rust_wdv.wdvLineKept(lineEmpty: line.isEmpty)),
       )
       .toList();
 }

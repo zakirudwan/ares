@@ -17,25 +17,39 @@ import '../l10n/l10n.dart';
 import '../models/slash_command.dart';
 import '../theme/hermes_theme.dart';
 import '../../src/rust/api/slash_highlight.dart' as rust_slh;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _slhBool(bool Function() call, bool Function() fallback) {
+final class _SlhPlanError extends StateError {
+  _SlhPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _slhBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+  } catch (e) {
+    throw _SlhPlanError('slash_highlight plan failed: $e');
   }
 }
 
-int _slhCode(int Function() call, int Function() fallback) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _slhCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    v = call();
+  } catch (e) {
+    throw _SlhPlanError('slash_highlight plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _SlhPlanError(
+      'slash_highlight plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
+
+/// Rust count validated to 0..max; out-of-range throws.
+int _slhCount(Object Function() call, int max) => _slhCode(call, max);
 
 /// The leading slash token of a draft, read the way the send path reads it.
 ///
@@ -66,11 +80,11 @@ class SlashCommandToken {
     final slashAtStart = start < text.length && text.codeUnitAt(start) == 0x2F;
     if (!slashAtStart) return null;
     final gap = _space.allMatches(text, start + 1).firstOrNull;
-    final end = _slhCode(
+    final end = _slhCount(
       () => rust_slh
           .slhTokenEnd(gapStart: gap?.start ?? -1, textLen: text.length)
           .toInt(),
-      () => gap?.start ?? text.length,
+      text.length,
     );
     final name = text.substring(start + 1, end);
     final valid = _slhBool(
@@ -79,7 +93,6 @@ class SlashCommandToken {
         nameEmpty: name.isEmpty,
         nameHasSlash: name.contains('/'),
       ),
-      () => slashAtStart && name.isNotEmpty && !name.contains('/'),
     );
     if (!valid) return null;
     return SlashCommandToken._(start, end, name);
@@ -94,7 +107,6 @@ class SlashCommandToken {
           endEq: other.end == end,
           nameEq: other.name == name,
         ),
-        () => other.start == start && other.end == end && other.name == name,
       );
 
   @override
@@ -133,7 +145,6 @@ class SlashCommandTokenInfo {
     () => rust_slh.slhIsAlias(
       lowerEq: typed.toLowerCase() == canonical.toLowerCase(),
     ),
-    () => typed.toLowerCase() != canonical.toLowerCase(),
   );
 }
 
@@ -163,7 +174,7 @@ class SlashCommandLookup {
         () => rust_slh
             .slhLookupInsert(alreadyPresent: _byName.containsKey(key))
             .toInt(),
-        () => _byName.containsKey(key) ? 0 : 1,
+        1,
       );
       if (insert == 1) _byName[key] = command;
     }
@@ -177,7 +188,7 @@ class SlashCommandLookup {
               targetEmpty: target.isEmpty,
             )
             .toInt(),
-        () => alias.isEmpty || target.isEmpty ? 0 : 1,
+        1,
       );
       if (store == 0) continue;
       _aliases[alias] = target;
@@ -201,7 +212,7 @@ class SlashCommandLookup {
                         valueIsString: entry.value is String,
                       )
                       .toInt(),
-                  () => entry.key is String && entry.value is String ? 1 : 0,
+                  1,
                 ) ==
                 1)
               entry.key as String: entry.value as String,
@@ -214,7 +225,7 @@ class SlashCommandLookup {
     final cached = _byCatalog[catalog];
     final plan = _slhCode(
       () => rust_slh.slhLookupCache(cacheHit: cached != null).toInt(),
-      () => cached != null ? 1 : 0,
+      1,
     );
     if (plan == 1) return cached!;
     return _byCatalog[catalog] = SlashCommandLookup(catalog.commands);
@@ -227,10 +238,8 @@ class SlashCommandLookup {
   final Map<String, SlashCommand> _byName = {};
   final Map<String, String> _aliases = {};
 
-  bool get isEmpty => _slhBool(
-    () => rust_slh.slhLookupEmpty(byNameCount: _byName.length),
-    () => _byName.isEmpty,
-  );
+  bool get isEmpty =>
+      _slhBool(() => rust_slh.slhLookupEmpty(byNameCount: _byName.length));
 
   /// The command [name] (or the alias it names) refers to, or null.
   SlashCommandTokenInfo? resolve(String name) {
@@ -248,13 +257,7 @@ class SlashCommandLookup {
             emptyNameHit: false,
           )
           .toInt(),
-      () => key.isEmpty
-          ? 0
-          : direct != null
-          ? 1
-          : viaAlias != null
-          ? 2
-          : 0,
+      2,
     );
     final command = source == 1
         ? direct
@@ -303,11 +306,14 @@ class SlashCommandHighlightController extends TextEditingController {
       () => rust_slh
           .slhTokenCache(identicalText: identical(current, _parsedText))
           .toInt(),
-      () => identical(current, _parsedText) ? 1 : 0,
+      1,
     );
     if (cachePlan == 0) {
+      // Parse first: a plan failure must not poison the cache with the
+      // new text paired with the old token.
+      final parsed = SlashCommandToken.parse(current);
       _parsedText = current;
-      _parsedToken = SlashCommandToken.parse(current);
+      _parsedToken = parsed;
     }
     return _parsedToken;
   }
@@ -323,13 +329,13 @@ class SlashCommandHighlightController extends TextEditingController {
             resolverPresent: resolve != null,
           )
           .toInt(),
-      () => token != null && resolve != null ? 1 : 0,
+      1,
     );
     if (precheck == 0) return null;
     final info = resolve!(token!.name);
     final result = _slhCode(
       () => rust_slh.slhHighlightResult(infoPresent: info != null).toInt(),
-      () => info != null ? 1 : 0,
+      1,
     );
     return result == 0 ? null : SlashCommandHighlight(token, info!);
   }
@@ -354,11 +360,7 @@ class SlashCommandHighlightController extends TextEditingController {
             composingValid: value.isComposingRangeValid,
           )
           .toInt(),
-      () => match == null
-          ? 0
-          : withComposing && value.isComposingRangeValid
-          ? 3
-          : 1,
+      3,
     );
     if (spanMode == 0) {
       return super.buildTextSpan(
@@ -399,21 +401,7 @@ class SlashCommandHighlightController extends TextEditingController {
               compEnd: composing?.end ?? 0,
             )
             .toInt(),
-        () {
-          if (from >= to) return 0;
-          final a = from >= token.start && to <= token.end;
-          final u =
-              composing != null &&
-              from >= composing.start &&
-              to <= composing.end;
-          return a && u
-              ? 4
-              : a
-              ? 2
-              : u
-              ? 3
-              : 1;
-        },
+        4,
       );
       if (styleCode == 0) continue;
       var segment = styleCode == 2 || styleCode == 4 ? accent : null;
@@ -538,7 +526,6 @@ class SlashCommandInfoCard extends StatelessWidget {
         describesUsage: usage,
         hintPresent: rawHint != null,
       ),
-      () => !usage && rawHint != null,
     );
     final hint = showHint ? rawHint : null;
     final bodyCode = _slhCode(
@@ -548,11 +535,7 @@ class SlashCommandInfoCard extends StatelessWidget {
             detailsPending: info.detailsPending,
           )
           .toInt(),
-      () => description.isNotEmpty
-          ? 0
-          : info.detailsPending
-          ? 1
-          : 2,
+      2,
     );
     final rowsMask = _slhCode(
       () => rust_slh
@@ -562,10 +545,7 @@ class SlashCommandInfoCard extends StatelessWidget {
             notePresent: note != null,
           )
           .toInt(),
-      () =>
-          (info.isAlias ? 1 : 0) |
-          (hint != null ? 2 : 0) |
-          (note != null ? 4 : 0),
+      7,
     );
     return Semantics(
       container: true,
@@ -716,22 +696,19 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
   @override
   void initState() {
     super.initState();
-    _attach(widget);
-    _last = widget.controller.value;
-    if (_slhBool(
+    // Plan before attach: a plan failure in initState must not leak
+    // listeners on a State the framework never disposes.
+    final tokenCallback = _slhBool(
       () => rust_slh.slhTokenCallback(
         tokenPresent: widget.controller.slashToken != null,
       ),
-      () => widget.controller.slashToken != null,
-    )) {
+    );
+    _attach(widget);
+    _last = widget.controller.value;
+    if (tokenCallback) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (_slhBool(
-          () => rust_slh.slhInitToken(
-            mounted: mounted,
-            tokenPresent: widget.controller.slashToken != null,
-          ),
-          () => mounted && widget.controller.slashToken != null,
-        )) {
+        // Plain fence inside the post-frame callback.
+        if (mounted && widget.controller.slashToken != null) {
           widget.onToken?.call();
         }
       });
@@ -766,13 +743,7 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
             suppressed: widget.suppressed,
           )
           .toInt(),
-      () =>
-          ((old.controller != widget.controller ||
-                  old.focusNode != widget.focusNode ||
-                  old.refresh != widget.refresh)
-              ? 1
-              : 0) |
-          ((old.scope != widget.scope || widget.suppressed) ? 2 : 0),
+      3,
     );
     if (updateMask & 1 != 0) {
       _detach(old);
@@ -789,17 +760,37 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
 
   @override
   void dispose() {
-    _detach(widget);
-    _timer?.cancel();
-    _unroute();
-    super.dispose();
+    try {
+      _detach(widget);
+    } finally {
+      try {
+        _timer?.cancel();
+      } finally {
+        try {
+          _unroutePlain();
+        } finally {
+          super.dispose();
+        }
+      }
+    }
   }
 
   void _onValue() {
+    final previous = _last;
+    try {
+      _onValueInner();
+    } on _SlhPlanError {
+      // Restore change detection: a plan failure anywhere in this event
+      // (including _hide/_show plans) must not mark it as processed.
+      _last = previous;
+      rethrow;
+    }
+  }
+
+  void _onValueInner() {
     final value = widget.controller.value;
     final textChanged = value.text != _last.text;
     final selectionChanged = value.selection != _last.selection;
-    _last = value;
     final changePlan = _slhCode(
       () => rust_slh
           .slhValueChange(
@@ -807,27 +798,25 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
             selectionChanged: selectionChanged,
           )
           .toInt(),
-      () => textChanged
-          ? 1
-          : selectionChanged
-          ? 2
-          : 0,
+      2,
     );
     if (changePlan == 1) {
-      // Any edit closes the card; the token it described may be gone.
-      _escapeLatch = false;
-      _hide();
-      if (_slhBool(
+      final tokenCallback = _slhBool(
         () => rust_slh.slhTokenCallback(
           tokenPresent: widget.controller.slashToken != null,
         ),
-        () => widget.controller.slashToken != null,
-      )) {
-        widget.onToken?.call();
-      }
+      );
+      _last = value;
+      // Any edit closes the card; the token it described may be gone.
+      _escapeLatch = false;
+      _hide();
+      if (tokenCallback) widget.onToken?.call();
       return;
     }
-    if (changePlan == 0) return;
+    if (changePlan == 0) {
+      _last = value;
+      return;
+    }
     final match = widget.controller.highlight;
     final caret = value.selection;
     final token = match?.token;
@@ -848,19 +837,11 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
             hasFocus: widget.focusNode.hasFocus,
           )
           .toInt(),
-      () {
-        final touching =
-            token != null &&
-            caret.isCollapsed &&
-            caret.baseOffset >= token.start &&
-            caret.baseOffset <= token.end;
-        if (!touching) return 0;
-        if (_pointerActive || _visible || _escapeLatch) return 1;
-        return caret.baseOffset < token.end && widget.focusNode.hasFocus
-            ? 2
-            : 1;
-      },
+      2,
     );
+    // _last commits only after every plan for this event succeeded, so a
+    // plan failure does not mark the change as already processed.
+    _last = value;
     if (caretPlan == 0) {
       _escapeLatch = false;
       _hide();
@@ -872,7 +853,7 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
   void _onFocus() {
     final plan = _slhCode(
       () => rust_slh.slhFocusPlan(hasFocus: widget.focusNode.hasFocus).toInt(),
-      () => widget.focusNode.hasFocus ? 1 : 0,
+      1,
     );
     if (plan == 0) _hide();
   }
@@ -894,13 +875,7 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
                   _visible && widget.controller.highlight?.token == _shown,
             )
             .toInt(),
-        () =>
-            ((editable != null && editable.mounted) ? 1 : 0) |
-            (!_visible
-                ? 0
-                : widget.controller.highlight?.token != _shown
-                ? 2
-                : 4),
+        5,
       );
       if (refreshMask & 1 != 0) {
         (editable!.context as Element).markNeedsBuild();
@@ -920,11 +895,7 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
                 SchedulerPhase.persistentCallbacks,
           )
           .toInt(),
-      () =>
-          SchedulerBinding.instance.schedulerPhase ==
-              SchedulerPhase.persistentCallbacks
-          ? 1
-          : 0,
+      1,
     );
     if (schedulePlan == 1) {
       SchedulerBinding.instance.addPostFrameCallback((_) => apply());
@@ -942,12 +913,7 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
             isEscape: event.logicalKey == LogicalKeyboardKey.escape,
           )
           .toInt(),
-      () =>
-          _visible &&
-              event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.escape
-          ? 1
-          : 0,
+      1,
     );
     if (keyPlan == 1) {
       _escapeLatch = true;
@@ -958,7 +924,6 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
   }
 
   void _onPointerDown(PointerDownEvent event) {
-    _pointerActive = true;
     final downPlan = _slhCode(
       () => rust_slh
           .slhPointerDown(
@@ -967,13 +932,9 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
             primaryButton: event.buttons == kPrimaryMouseButton,
           )
           .toInt(),
-      () => _down != null
-          ? 0
-          : event.kind == PointerDeviceKind.mouse &&
-                event.buttons != kPrimaryMouseButton
-          ? 1
-          : 2,
+      2,
     );
+    _pointerActive = true;
     if (downPlan == 0) {
       // A second finger is a gesture, not a tap on the token.
       _down = null;
@@ -992,27 +953,32 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
   void _onPointerUp(PointerUpEvent event) {
     final down = _down;
     _down = null;
-    final isTap = _slhBool(
-      () => rust_slh.slhPointerTap(
-        downPresent: down != null,
-        pointerEq: down != null && down.pointer == event.pointer,
-        withinSlop:
-            down != null &&
-            (event.position - down.position).distance <=
-                computeHitSlop(down.kind, null),
-        withinLongpress:
-            down != null && event.timeStamp - down.time < kLongPressTimeout,
-      ),
-      () =>
-          down != null &&
-          down.pointer == event.pointer &&
-          (event.position - down.position).distance <=
-              computeHitSlop(down.kind, null) &&
-          event.timeStamp - down.time < kLongPressTimeout,
-    );
-    // Hit-test against the layout the user actually tapped: focusing the
-    // field can move it (keyboard, toolbars) before the next frame.
-    final token = isTap ? _tokenAt(down!.position, down.kind) : null;
+    final bool isTap;
+    final SlashCommandToken? token;
+    try {
+      isTap = _slhBool(
+        () => rust_slh.slhPointerTap(
+          downPresent: down != null,
+          pointerEq: down != null && down.pointer == event.pointer,
+          withinSlop:
+              down != null &&
+              (event.position - down.position).distance <=
+                  computeHitSlop(down.kind, null),
+          withinLongpress:
+              down != null && event.timeStamp - down.time < kLongPressTimeout,
+        ),
+      );
+      // Hit-test against the layout the user actually tapped: focusing the
+      // field can move it (keyboard, toolbars) before the next frame.
+      token = isTap ? _tokenAt(down!.position, down.kind) : null;
+    } on _SlhPlanError {
+      // Plain fence: pointer state must reset even when the plan failed.
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _pointerActive = false;
+      });
+      SchedulerBinding.instance.ensureVisualUpdate();
+      rethrow;
+    }
     // The field handles the tap after this listener; decide once its caret
     // and focus have settled.
     SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -1036,13 +1002,7 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
             attached: editable?.attached ?? false,
           )
           .toInt(),
-      () =>
-          !widget.suppressed &&
-              match != null &&
-              editable != null &&
-              editable.attached
-          ? 1
-          : 0,
+      1,
     );
     if (precheck == 0) return null;
     final local = editable!.globalToLocal(position);
@@ -1078,14 +1038,7 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
             wasVisible: wasVisible,
           )
           .toInt(),
-      () =>
-          mounted &&
-              !widget.suppressed &&
-              widget.controller.highlight?.token == token &&
-              widget.controller.selection.isCollapsed &&
-              !wasVisible
-          ? 1
-          : 0,
+      1,
     );
     if (tapPlan == 1) _show(token);
   }
@@ -1102,13 +1055,14 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
             accessibleNavigation: MediaQuery.accessibleNavigationOf(context),
           )
           .toInt(),
-      () => offset == null
-          ? 0
-          : MediaQuery.accessibleNavigationOf(context)
-          ? 2
-          : 1,
+      2,
     );
     if (showPlan == 0) return;
+    // Route plan validated before the first mutation/side-effect.
+    final routePlan = _slhCode(
+      () => rust_slh.slhRoutePlan(routed: _routed, wantRoute: true).toInt(),
+      2,
+    );
     _escapeLatch = false;
     _timer?.cancel();
     if (showPlan == 1) {
@@ -1119,29 +1073,49 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
       _offset = offset!;
     });
     _portal.show();
-    _route();
+    if (routePlan != 0) {
+      _routed = true;
+      GestureBinding.instance.pointerRouter.addGlobalRoute(_onGlobalPointer);
+    }
   }
 
   void _hide() {
+    final int hidePlan;
+    try {
+      hidePlan = _slhCode(
+        () => rust_slh
+            .slhHidePlan(
+              visible: _visible,
+              phasePersistent:
+                  SchedulerBinding.instance.schedulerPhase ==
+                  SchedulerPhase.persistentCallbacks,
+            )
+            .toInt(),
+        2,
+      );
+    } on _SlhPlanError {
+      // Plain fence: cleanup is mandatory and must not be gated by the
+      // plan that just failed; clean up, then fail loud.
+      _timer?.cancel();
+      _timer = null;
+      _unroutePlain();
+      if (_visible) {
+        if (SchedulerBinding.instance.schedulerPhase ==
+            SchedulerPhase.persistentCallbacks) {
+          _shown = null;
+          SchedulerBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _portal.hide();
+          });
+        } else {
+          if (mounted && _shown != null) setState(() => _shown = null);
+          _portal.hide();
+        }
+      }
+      rethrow;
+    }
     _timer?.cancel();
     _timer = null;
-    _unroute();
-    final hidePlan = _slhCode(
-      () => rust_slh
-          .slhHidePlan(
-            visible: _visible,
-            phasePersistent:
-                SchedulerBinding.instance.schedulerPhase ==
-                SchedulerPhase.persistentCallbacks,
-          )
-          .toInt(),
-      () => !_visible
-          ? 0
-          : SchedulerBinding.instance.schedulerPhase ==
-                SchedulerPhase.persistentCallbacks
-          ? 2
-          : 1,
-    );
+    _unroutePlain();
     if (hidePlan == 0) return;
     void apply() {
       if (!mounted) return;
@@ -1159,22 +1133,10 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
     }
   }
 
-  void _route() {
-    final plan = _slhCode(
-      () => rust_slh.slhRoutePlan(routed: _routed, wantRoute: true).toInt(),
-      () => _routed ? 0 : 1,
-    );
-    if (plan == 0) return;
-    _routed = true;
-    GestureBinding.instance.pointerRouter.addGlobalRoute(_onGlobalPointer);
-  }
-
-  void _unroute() {
-    final plan = _slhCode(
-      () => rust_slh.slhRoutePlan(routed: _routed, wantRoute: false).toInt(),
-      () => _routed ? 2 : 0,
-    );
-    if (plan == 0) return;
+  /// Plain fence: route removal is cleanup and must never throw, or the
+  /// global route leaks past dispose/hide.
+  void _unroutePlain() {
+    if (!_routed) return;
     _routed = false;
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onGlobalPointer);
   }
@@ -1186,7 +1148,7 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
       () => rust_slh
           .slhGlobalPointer(isPointerDown: event is PointerDownEvent)
           .toInt(),
-      () => event is PointerDownEvent ? 1 : 0,
+      1,
     );
     if (plan == 1) _hide();
   }
@@ -1216,14 +1178,7 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
             boxesEmpty: boxes.isEmpty,
           )
           .toInt(),
-      () =>
-          editable != null &&
-              editable.attached &&
-              anchor is RenderBox &&
-              anchor.hasSize &&
-              boxes.isNotEmpty
-          ? 1
-          : 0,
+      1,
     );
     if (precheck == 0) return null;
     final first = boxes.first;
@@ -1253,12 +1208,7 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
                 cached != null && cached.widget.controller == widget.controller,
           )
           .toInt(),
-      () =>
-          cached != null &&
-              cached.mounted &&
-              cached.widget.controller == widget.controller
-          ? 1
-          : 0,
+      1,
     );
     if (cachePlan == 1) return cached;
     EditableTextState? found;
@@ -1292,9 +1242,7 @@ class _SlashCommandInfoAnchorState extends State<SlashCommandInfoAnchor> {
             stylePresent: widget.style != null,
           )
           .toInt(),
-      () => shown != null && match != null && match.token == shown
-          ? 1 | (widget.style != null ? 0 : 2)
-          : 0,
+      3,
     );
     if (overlayMask & 1 == 0) {
       return const SizedBox.shrink();
@@ -1386,11 +1334,7 @@ SlashCommandTokenInfo? resolveChatSlashToken(
     () => rust_slh
         .slhChatGatePrecheck(localHit: local, available: available)
         .toInt(),
-    () => local
-        ? 1
-        : !available
-        ? 0
-        : 2,
+    2,
   );
   if (gate == 0) return null;
   if (gate == 2 && !commands.isExecutable(name)) return null;
@@ -1400,7 +1344,7 @@ SlashCommandTokenInfo? resolveChatSlashToken(
       : SlashCommandLookup.of(catalog).resolve(name);
   final knownUse = _slhCode(
     () => rust_slh.slhKnownUse(knownPresent: known != null).toInt(),
-    () => known != null ? 1 : 0,
+    1,
   );
   if (knownUse == 1) return known;
   return SlashCommandTokenInfo(
@@ -1412,7 +1356,6 @@ SlashCommandTokenInfo? resolveChatSlashToken(
         catalogPresent: catalog != null,
         catalogUnavailable: commands.catalogUnavailable,
       ),
-      () => available && catalog == null && !commands.catalogUnavailable,
     ),
   );
 }
