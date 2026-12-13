@@ -8,32 +8,35 @@ import '../services/gateway_fleet.dart';
 import '../services/remote_workspace.dart';
 import 'fleet_screen.dart' show enrollFleetAddress, fleetError;
 import '../../src/rust/api/fleet_webapp_screen.dart' as rust_fwa;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _fwaBool(bool Function() c, bool Function() f) {
+final class _FwaPlanError extends StateError {
+  _FwaPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _fwaBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteFwa();
-    return f();
+    return call();
+  } catch (e) {
+    throw _FwaPlanError('fleet_webapp_screen.dart plan failed: $e');
   }
 }
 
-int _fwaInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _fwaCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteFwa();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _FwaPlanError('fleet_webapp_screen.dart plan failed: $e');
   }
-}
-
-bool _fwaInit = false;
-void _noteFwa() {
-  if (!_fwaInit) {
-    _fwaInit = true;
-    RustLib.init().catchError((_) {});
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _FwaPlanError(
+      'fleet_webapp_screen.dart plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 class FleetWebappScreen extends StatefulWidget {
@@ -72,9 +75,9 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
       widget.owner.connectionId,
       epoch,
     );
-    final code = _fwaInt(
+    final code = _fwaCode(
       () => rust_fwa.fwaChangedCode(isCurrent: isCurrent, mounted: mounted),
-      () => isCurrent ? 0 : (!mounted ? 1 : 2),
+      2,
     );
     if (code != 0) {
       pane.invalidate();
@@ -102,9 +105,9 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
     Future<void> Function(WorkspaceTarget) job, {
     bool fresh = false,
   }) async {
-    final startCode = _fwaInt(
+    final startCode = _fwaCode(
       () => rust_fwa.fwaRunStartCode(busy: busy, fresh: fresh),
-      () => busy ? 0 : (fresh ? 2 : 1),
+      2,
     );
     if (startCode == 0) return;
     setState(() {
@@ -118,11 +121,7 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
       }
     });
     try {
-      final t =
-          _fwaBool(
-            () => rust_fwa.fwaNeedsBind(hasTarget: target != null),
-            () => target == null,
-          )
+      final t = _fwaBool(() => rust_fwa.fwaNeedsBind(hasTarget: target != null))
           ? await pane.bind(widget.owner.route())
           : target!;
       t.checkCurrent();
@@ -130,13 +129,14 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
       await job(t);
       t.checkCurrent();
     } catch (e) {
+      if (e is _FwaPlanError) rethrow;
       final targetCurrent = target?.isCurrent == true;
-      final errorCode = _fwaInt(
+      final errorCode = _fwaCode(
         () => rust_fwa.fwaRunErrorCode(
           mounted: mounted,
           targetCurrent: targetCurrent,
         ),
-        () => !mounted ? 0 : (targetCurrent ? 1 : 2),
+        2,
       );
       if (errorCode != 0) {
         setState(() {
@@ -150,13 +150,7 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
         });
       }
     } finally {
-      if (_fwaInt(
-            () => rust_fwa.fwaRunFinishCode(mounted: mounted),
-            () => mounted ? 1 : 0,
-          ) ==
-          1) {
-        setState(() => busy = false);
-      }
+      if (mounted) setState(() => busy = false);
     }
   }
 
@@ -191,10 +185,10 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
         ],
       ),
     );
-    if (_fwaInt(
+    if (_fwaCode(
           () =>
               rust_fwa.fwaConfirmCode(yesIsTrue: yes == true, mounted: mounted),
-          () => yes != true ? 0 : (!mounted ? 1 : 2),
+          2,
         ) !=
         2) {
       return;
@@ -216,11 +210,11 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
         ListTile(
           title: Text(widget.label),
           subtitle: Text(
-            _fwaInt(
+            _fwaCode(
                       () => rust_fwa.fwaProfileCode(
                         hasProfile: widget.owner.profile != null,
                       ),
-                      () => widget.owner.profile != null ? 1 : 0,
+                      1,
                     ) ==
                     1
                 ? widget.owner.profile!
@@ -231,8 +225,7 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
         ),
         Text(context.sharedL10n.release_core_fleet_webapp_screen_hermes_cloud),
         TextButton(
-          onPressed:
-              _fwaBool(() => rust_fwa.fwaActionEnabled(busy: busy), () => !busy)
+          onPressed: _fwaBool(() => rust_fwa.fwaActionEnabled(busy: busy))
               ? () => run((t) async {
                   cloud = await t.discoverCloud();
                 }, fresh: true)
@@ -243,15 +236,9 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
                 .release_core_fleet_webapp_screen_discover_signed_in_agents,
           ),
         ),
-        if (_fwaBool(
-          () => rust_fwa.fwaCloudVisible(has: cloud != null),
-          () => cloud != null,
-        ))
+        if (_fwaBool(() => rust_fwa.fwaCloudVisible(has: cloud != null)))
           if (cloud case final c?) ...[
-            if (_fwaBool(
-              () => rust_fwa.fwaOrgVisible(has: c.org != null),
-              () => c.org != null,
-            ))
+            if (_fwaBool(() => rust_fwa.fwaOrgVisible(has: c.org != null)))
               if (c.org case final org?)
                 ListTile(
                   title: Text(
@@ -266,11 +253,7 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
                 leading: const Icon(Icons.groups_outlined),
                 title: Text(o.name),
                 subtitle: Text(o.id),
-                onTap:
-                    _fwaBool(
-                      () => rust_fwa.fwaActionEnabled(busy: busy),
-                      () => !busy,
-                    )
+                onTap: _fwaBool(() => rust_fwa.fwaActionEnabled(busy: busy))
                     ? () => run((t) async {
                         cloud = null;
                         cloud = await t.discoverCloud(orgId: o.id);
@@ -283,11 +266,11 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
                 subtitle: Text(
                   [
                     cloudAgentStatusLabel(context.sharedL10n, a.status),
-                    _fwaInt(
+                    _fwaCode(
                               () => rust_fwa.fwaAgentAddressCode(
                                 hasAddress: a.address != null,
                               ),
-                              () => a.address != null ? 1 : 0,
+                              1,
                             ) ==
                             1
                         ? a.address!.toString()
@@ -300,22 +283,19 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
                         busy: busy,
                         hasAddress: a.address != null,
                       ),
-                      () => a.address != null && !busy,
                     )
                     ? () => run((t) async {
                         final latest = await t.discoverCloud(orgId: c.org?.id);
                         t.checkCurrent();
                         final orgEqual = latest.org?.id == c.org?.id;
                         final agentContained = latest.agents.contains(a);
-                        final enrollCode = _fwaInt(
+                        final enrollCode = _fwaCode(
                           () => rust_fwa.fwaEnrollCode(
                             orgEqual: orgEqual,
                             agentContained: agentContained,
                             contextMounted: context.mounted,
                           ),
-                          () => !(orgEqual && agentContained)
-                              ? 0
-                              : (!context.mounted ? 1 : 2),
+                          2,
                         );
                         if (enrollCode == 0) {
                           throw const WorkspaceException(
@@ -338,7 +318,6 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
                 agentsCount: c.agents.length,
                 choicesCount: c.choices.length,
               ),
-              () => c.agents.isEmpty && c.choices.isEmpty,
             ))
               Text(
                 context
@@ -353,8 +332,7 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
               .release_core_fleet_webapp_screen_existing_desktop_webapp,
         ),
         TextButton(
-          onPressed:
-              _fwaBool(() => rust_fwa.fwaActionEnabled(busy: busy), () => !busy)
+          onPressed: _fwaBool(() => rust_fwa.fwaActionEnabled(busy: busy))
               ? () => run((t) async {
                   final d = await t.fleetDiagnostics();
                   t.checkCurrent();
@@ -374,8 +352,7 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
               .release_core_fleet_webapp_screen_these_settings_belong_to_the_machine_serving_this,
         ),
         TextButton(
-          onPressed:
-              _fwaBool(() => rust_fwa.fwaActionEnabled(busy: busy), () => !busy)
+          onPressed: _fwaBool(() => rust_fwa.fwaActionEnabled(busy: busy))
               ? () => run((t) async {
                   registry = await t.webappRegistry();
                 }, fresh: true)
@@ -386,22 +363,19 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
                 .release_core_fleet_webapp_screen_read_webapp_gateway_registry,
           ),
         ),
-        if (_fwaBool(
-          () => rust_fwa.fwaRegistryVisible(has: registry != null),
-          () => registry != null,
-        ))
+        if (_fwaBool(() => rust_fwa.fwaRegistryVisible(has: registry != null)))
           if (registry case final r?)
             for (final entry in r.entries)
               Builder(
                 builder: (context) {
                   final isLastUsed = r.lastUsed == entry.id;
                   final isPrimary = r.primary == entry.id;
-                  final badgeCode = _fwaInt(
+                  final badgeCode = _fwaCode(
                     () => rust_fwa.fwaEntryBadgeCode(
                       isLastUsed: isLastUsed,
                       isPrimary: isPrimary,
                     ),
-                    () => (isLastUsed ? 1 : 0) + (isPrimary ? 2 : 0),
+                    3,
                   );
                   return ListTile(
                     title: Text(entry.label),
@@ -427,7 +401,6 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
                       icon: Icon(
                         _fwaBool(
                               () => rust_fwa.fwaEntryStar(isPrimary: isPrimary),
-                              () => isPrimary,
                             )
                             ? Icons.star
                             : Icons.star_border,
@@ -438,7 +411,6 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
                               busy: busy,
                               isPrimary: isPrimary,
                             ),
-                            () => !busy && !isPrimary,
                           )
                           ? () => run((t) => confirmPrimary(t, entry))
                           : null,
@@ -447,8 +419,7 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
                 },
               ),
         TextButton(
-          onPressed:
-              _fwaBool(() => rust_fwa.fwaActionEnabled(busy: busy), () => !busy)
+          onPressed: _fwaBool(() => rust_fwa.fwaActionEnabled(busy: busy))
               ? () => run((t) async {
                   direction = await t.webappDirection();
                 }, fresh: true)
@@ -461,7 +432,6 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
         ),
         if (_fwaBool(
           () => rust_fwa.fwaDirectionVisible(has: direction != null),
-          () => direction != null,
         ))
           if (direction case final value?)
             Column(
@@ -483,15 +453,14 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
                               valueIndex: value.index,
                               chipIndex: d.index,
                             ),
-                            () => value == d,
                           );
                           return ChoiceChip(
                             label: Text(
-                              _fwaInt(
+                              _fwaCode(
                                         () => rust_fwa.fwaDirectionLabelCode(
                                           isAuto: isAuto,
                                         ),
-                                        () => isAuto ? 1 : 0,
+                                        1,
                                       ) ==
                                       1
                                   ? context.sharedL10n.appearance_automatic
@@ -504,7 +473,6 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
                                     busy: busy,
                                     isSelected: isSelected,
                                   ),
-                                  () => !busy && !isSelected,
                                 )
                                 ? (_) => run((t) async {
                                     direction = await t.setWebappDirection(d);
@@ -517,15 +485,9 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
                 ),
               ],
             ),
-        if (_fwaBool(
-          () => rust_fwa.fwaBusyIndicatorVisible(busy: busy),
-          () => busy,
-        ))
+        if (_fwaBool(() => rust_fwa.fwaBusyIndicatorVisible(busy: busy)))
           const LinearProgressIndicator(),
-        if (_fwaBool(
-          () => rust_fwa.fwaMessageVisible(has: message != null),
-          () => message != null,
-        ))
+        if (_fwaBool(() => rust_fwa.fwaMessageVisible(has: message != null)))
           if (message case final msg?) Text(msg(context.sharedL10n)),
       ],
     ),

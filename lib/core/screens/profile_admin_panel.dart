@@ -8,54 +8,66 @@ import '../models/connection.dart';
 import 'profile_transfer_screen.dart';
 import 'profile_bundle_screen.dart';
 import '../../src/rust/api/profile_admin_panel.dart' as rust_pap;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _papInit = false;
-void _notePap() {
-  if (!_papInit) {
-    _papInit = true;
-    RustLib.init().catchError((_) {});
+final class _PapPlanError extends StateError {
+  _PapPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _papBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _PapPlanError('profile_admin_panel.dart plan failed: $e');
   }
 }
 
-bool _papBool(bool Function() c, bool Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _papCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _notePap();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _PapPlanError('profile_admin_panel.dart plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _PapPlanError(
+      'profile_admin_panel.dart plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-int _papInt(int Function() c, int Function() f) {
+/// Rust count validated non-negative; decline/negative throws.
+int _papCount(Object Function() call) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _notePap();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _PapPlanError('profile_admin_panel.dart plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0) {
+    throw _PapPlanError(
+      'profile_admin_panel.dart plan decline/negative: $code',
+    );
+  }
+  return code;
 }
 
 /// English default preserves the caller outside this owned screen group.
 String profileError(Object e, [AppLocalizations? strings]) {
   final l = strings ?? AppLocalizationsEn();
   final reason = e is WorkspaceException ? e.reason : null;
-  final code = _papInt(
+  final code = _papCode(
     () => rust_pap.papErrorCode(
       unsupported: reason == WorkspaceFailure.unsupported,
       denied: reason == WorkspaceFailure.denied,
       stale: reason == WorkspaceFailure.stale,
       invalid: reason == WorkspaceFailure.invalid,
     ),
-    () => reason == WorkspaceFailure.unsupported
-        ? 1
-        : reason == WorkspaceFailure.denied
-        ? 2
-        : reason == WorkspaceFailure.stale
-        ? 3
-        : reason == WorkspaceFailure.invalid
-        ? 4
-        : 0,
+    4,
   );
   return switch (code) {
     1 => l.rel_admin_this_operation_is_unavailable_on_this_gateway,
@@ -181,7 +193,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
 
   Future<void> run(Future<void> Function() work) async {
     final l = context.sharedL10n;
-    if (_papBool(() => rust_pap.papRunRefused(busy: busy), () => busy)) return;
+    if (_papBool(() => rust_pap.papRunRefused(busy: busy))) return;
     setState(() {
       busy = true;
       message = '';
@@ -192,6 +204,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
       a.check();
       await work();
     } catch (e) {
+      if (e is _PapPlanError) rethrow;
       if (mounted) message = profileError(e, l);
     } finally {
       if (mounted) setState(() => busy = false);
@@ -202,7 +215,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
       ListTile(
         title: Text(text),
         subtitle: detail == null ? null : Text(detail),
-        onTap: _papBool(() => rust_pap.papRunRefused(busy: busy), () => busy)
+        onTap: _papBool(() => rust_pap.papRunRefused(busy: busy))
             ? null
             : () => run(work),
       );
@@ -237,7 +250,6 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
             () => rust_pap.papChannelFieldSecret(
               hasListValue: f.listValue != null,
             ),
-            () => f.listValue == null,
           ),
         ),
     ];
@@ -260,7 +272,6 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
             isYes: isYes,
             isNo: !isYes && v.first == 'no',
           ),
-          () => {'yes', 'no'}.contains(v.first),
         )) {
           throw const WorkspaceException(WorkspaceFailure.invalid);
         }
@@ -275,28 +286,18 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
               changed: val != f.listValue,
               inClearList: clear.contains(f.key),
             ),
-            () =>
-                val.isNotEmpty && val != f.listValue && !clear.contains(f.key),
           )) {
             env[f.key] = val;
           }
         }
         final hot = await a.updateChannel(
           c,
-          _papBool(
-            () => rust_pap.papYesSelected(isYes: v.first == 'yes'),
-            () => v.first == 'yes',
-          ),
+          _papBool(() => rust_pap.papYesSelected(isYes: v.first == 'yes')),
           env,
           clear,
         );
         channels = await a.channels();
-        message =
-            _papInt(
-                  () => rust_pap.papHotMessageCode(hot: hot),
-                  () => hot ? 1 : 0,
-                ) ==
-                1
+        message = _papCode(() => rust_pap.papHotMessageCode(hot: hot), 1) == 1
             ? l.rel_admin_saved_and_applied_by_the_gateway
             : l.rel_admin_saved_a_gateway_restart_may_be_required;
       },
@@ -346,16 +347,12 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
           prompt: v[4],
           skills: csv(v[5]),
           direct:
-              _papInt(
+              _papCode(
                 () => rust_pap.papDeliveryCode(
                   isAgent: v[6] == 'Agent processes event',
                   isDirect: v[6] == 'Direct delivery',
                 ),
-                () => v[6] == 'Agent processes event'
-                    ? 1
-                    : v[6] == 'Direct delivery'
-                    ? 2
-                    : 0,
+                2,
               ) ==
               2,
           chatId: v[7],
@@ -368,7 +365,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
   }
 
   String _choiceLabel(String value) {
-    final code = _papInt(
+    final code = _papCode(
       () => rust_pap.papChoiceLabelCode(
         isYes: value == 'yes',
         isNo: value == 'no',
@@ -379,23 +376,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
         isAgent: value == 'Agent processes event',
         isDirect: value == 'Direct delivery',
       ),
-      () => value == 'yes'
-          ? 1
-          : value == 'no'
-          ? 2
-          : value == 'generic'
-          ? 3
-          : value == 'log'
-          ? 4
-          : value == 'email'
-          ? 5
-          : value == 'github_comment'
-          ? 6
-          : value == 'Agent processes event'
-          ? 7
-          : value == 'Direct delivery'
-          ? 8
-          : 0,
+      8,
     );
     return switch (code) {
       1 => context.sharedL10n.rel_admin_choice_yes,
@@ -412,7 +393,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
   }
 
   String _channelState(String value) {
-    final code = _papInt(
+    final code = _papCode(
       () => rust_pap.papChannelStateCode(
         pendingRestart: value == 'pending_restart',
         unknown: value == 'unknown',
@@ -431,39 +412,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
         retrying: value == 'retrying',
         fatal: value == 'fatal',
       ),
-      () => value == 'pending_restart'
-          ? 1
-          : value == 'unknown'
-          ? 2
-          : value == 'connected'
-          ? 3
-          : value == 'disconnected'
-          ? 4
-          : value == 'disabled'
-          ? 5
-          : value == 'enabled'
-          ? 6
-          : value == 'running'
-          ? 7
-          : value == 'stopped'
-          ? 8
-          : value == 'error'
-          ? 9
-          : value == 'not_configured'
-          ? 10
-          : value == 'configured'
-          ? 11
-          : value == 'startup_failed'
-          ? 12
-          : value == 'gateway_stopped'
-          ? 13
-          : value == 'connecting'
-          ? 14
-          : value == 'retrying'
-          ? 15
-          : value == 'fatal'
-          ? 16
-          : 0,
+      16,
     );
     return switch (code) {
       1 => context.sharedL10n.rel_admin_state_pending_restart,
@@ -486,17 +435,13 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
     };
   }
 
-  int _pairRowCode(ProfilePair p) => _papInt(
+  int _pairRowCode(ProfilePair p) => _papCode(
     () => rust_pap.papPairRowCode(
       pending: p.pending,
       requestValid:
           p.pending && RegExp(r'^[a-f0-9]{16}$').hasMatch(p.request ?? ''),
     ),
-    () => p.pending && !RegExp(r'^[a-f0-9]{16}$').hasMatch(p.request ?? '')
-        ? 0
-        : p.pending
-        ? 1
-        : 2,
+    2,
   );
 
   @override
@@ -504,44 +449,44 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
     final l = context.sharedL10n;
     final form = editor;
     final revealed = revealedSecret;
-    final secretCode = _papInt(
+    final secretCode = _papCode(
       () => rust_pap.papSecretRowCode(
         hasSecret: revealed != null,
         show_: revealed != null && showSecret,
       ),
-      () => revealed == null ? 0 : (showSecret ? 2 : 1),
+      2,
     );
     final editorFieldCodes = [
       for (final field in form?.fields ?? <_Field>[])
-        _papInt(
+        _papCode(
           () => rust_pap.papEditorFieldCode(hasChoices: field.choices != null),
-          () => field.choices != null ? 1 : 0,
+          1,
         ),
     ];
-    final renameCode = _papInt(
+    final renameCode = _papCode(
       () => rust_pap.papRenameCode(isDefault: a.name == 'default'),
-      () => a.name == 'default' ? 1 : 0,
+      1,
     );
-    final telegramCode = _papInt(
+    final telegramCode = _papCode(
       () => rust_pap.papTelegramCode(hasSetup: setup != null),
-      () => setup != null ? 1 : 0,
+      1,
     );
-    final hooksCode = _papInt(
+    final hooksCode = _papCode(
       () => rust_pap.papHooksCode(
         hasHooks: hooks != null,
         enabled: hooks != null && hooks!.enabled,
       ),
-      () => hooks == null ? 0 : (hooks!.enabled ? 2 : 1),
+      2,
     );
     final pairCodes = {
       for (final p in pairs ?? <ProfilePair>[]) p: _pairRowCode(p),
     };
-    final backupCode = _papInt(
+    final backupCode = _papCode(
       () => rust_pap.papBackupCode(
         hasBackup: backup != null,
         hasCompleted: completedBackup != null,
       ),
-      () => completedBackup != null ? 2 : (backup != null ? 1 : 0),
+      2,
     );
     return ListView(
       padding: const EdgeInsets.all(12),
@@ -592,9 +537,9 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
                 enableSuggestions: false,
                 minLines: form.fields[i].lines,
                 maxLines: form.fields[i].lines,
-                maxLength: _papInt(
+                maxLength: _papCode(
                   () => rust_pap.papFieldMaxLength(lines: form.fields[i].lines),
-                  () => form.fields[i].lines > 1 ? 131072 : 8192,
+                  131072,
                 ),
                 decoration: InputDecoration(
                   labelText: form.fields[i].label,
@@ -672,7 +617,6 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
           ),
           if (_papBool(
             () => rust_pap.papDeleteShown(isDefault: a.name == 'default'),
-            () => a.name != 'default',
           ))
             action(
               l.rel_admin_delete_profile,
@@ -683,7 +627,6 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
                 (v) async {
                   if (!_papBool(
                     () => rust_pap.papDeleteConfirmOk(matches: v[0] == a.name),
-                    () => v[0] == a.name,
                   )) {
                     throw const WorkspaceException(WorkspaceFailure.mismatch);
                   }
@@ -737,10 +680,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
             ),
           action(l.rel_admin_dm_pairing_requests, () async {
             pairs = await a.pairs();
-            if (_papBool(
-              () => rust_pap.papPairsEmpty(count: pairs!.length),
-              () => pairs!.isEmpty,
-            )) {
+            if (_papBool(() => rust_pap.papPairsEmpty(count: pairs!.length))) {
               message = l.rel_admin_no_pending_or_approved_users;
             }
           }),
@@ -885,12 +825,12 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
                                 },
                               ),
                             ),
-                      child: Text(switch (_papInt(
+                      child: Text(switch (_papCode(
                         () => rust_pap.papHookActionCode(
                           delete: del,
                           routeEnabled: !del && route.enabled,
                         ),
-                        () => del ? 1 : (route.enabled ? 2 : 3),
+                        3,
                       )) {
                         1 => l.rel_admin_delete_route,
                         2 => l.rel_admin_disable_route,
@@ -926,10 +866,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
           if (backup case final b? when backupCode >= 1)
             action(l.rel_admin_check_backup_progress, () async {
               final done = await a.backupDone(b);
-              if (_papInt(
-                    () => rust_pap.papBackupDoneCode(done: done),
-                    () => done ? 1 : 0,
-                  ) ==
+              if (_papCode(() => rust_pap.papBackupDoneCode(done: done), 1) ==
                   1) {
                 message = l.rel_admin_backup_verified(widget.label, b.archive);
                 completedBackup = b;
@@ -957,9 +894,9 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
                   bytes: bytes,
                 );
                 message =
-                    _papInt(
+                    _papCode(
                           () => rust_pap.papSaveResultCode(saved: path != null),
-                          () => path != null ? 1 : 0,
+                          1,
                         ) ==
                         1
                     ? l.rel_admin_backup_saved
@@ -979,9 +916,8 @@ class _QR extends CustomPainter {
   final QrImage image;
   @override
   void paint(Canvas canvas, Size size) {
-    final side = _papInt(
+    final side = _papCount(
       () => rust_pap.papQrSide(moduleCount: image.moduleCount),
-      () => image.moduleCount + 8,
     );
     final unit = size.shortestSide / side;
     canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
@@ -1003,6 +939,5 @@ class _QR extends CustomPainter {
   @override
   bool shouldRepaint(_QR oldDelegate) => _papBool(
     () => rust_pap.papQrRepaint(sameImage: image == oldDelegate.image),
-    () => image != oldDelegate.image,
   );
 }

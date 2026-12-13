@@ -27,32 +27,52 @@ import 'hermes_components.dart';
 import 'package:hermes_android/core/l10n/l10n.dart';
 
 import '../../src/rust/api/adopt_project_folder_sheet.dart' as rust_apf;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _apfBool(bool Function() c, bool Function() f) {
+final class _ApfPlanError extends StateError {
+  _ApfPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _apfBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteApf();
-    return f();
+    return call();
+  } catch (e) {
+    throw _ApfPlanError('adopt_project_folder_sheet.dart plan failed: $e');
   }
 }
 
-int _apfInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _apfCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteApf();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _ApfPlanError('adopt_project_folder_sheet.dart plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _ApfPlanError(
+      'adopt_project_folder_sheet.dart plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-bool _apfInit = false;
-void _noteApf() {
-  if (!_apfInit) {
-    _apfInit = true;
-    RustLib.init().catchError((_) {});
+/// Rust count validated non-negative; decline/negative throws.
+int _apfCount(Object Function() call) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _ApfPlanError('adopt_project_folder_sheet.dart plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0) {
+    throw _ApfPlanError(
+      'adopt_project_folder_sheet.dart plan decline/negative: $code',
+    );
+  }
+  return code;
 }
 
 /// Registers [path] as a Project named [name].
@@ -130,19 +150,15 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
 
   @override
   void dispose() {
-    _generation = _apfInt(
-      () => rust_apf.apfGenerationNext(current: _generation),
-      () => _generation + 1,
-    );
+    _generation++;
     _pathController.dispose();
     _nameController.dispose();
     super.dispose();
   }
 
   Future<void> _scan() async {
-    final generation = _generation = _apfInt(
+    final generation = _generation = _apfCount(
       () => rust_apf.apfGenerationNext(current: _generation),
-      () => _generation + 1,
     );
     setState(() {
       _loading = true;
@@ -156,7 +172,6 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
             generation: generation,
             current: _generation,
           ),
-          () => mounted && generation == _generation,
         )) {
       return;
     }
@@ -181,7 +196,6 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
               generation: generation,
               current: _generation,
             ),
-            () => mounted && generation == _generation,
           )) {
         return;
       }
@@ -196,7 +210,6 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
               generation: generation,
               current: _generation,
             ),
-            () => mounted && generation == _generation,
           )) {
         return;
       }
@@ -205,6 +218,7 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
         _failure = context.l10n.adopt_folder_folderless(error.project.name);
       });
     } catch (error) {
+      if (error is _ApfPlanError) rethrow;
       if (!mounted ||
           !_apfBool(
             () => rust_apf.apfGenerationApply(
@@ -212,7 +226,6 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
               generation: generation,
               current: _generation,
             ),
-            () => mounted && generation == _generation,
           )) {
         return;
       }
@@ -227,7 +240,6 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
     final validation = _validatePath(_pathController.text);
     if (!_apfBool(
       () => rust_apf.apfManualProceed(validationPresent: validation != null),
-      () => validation == null,
     )) {
       setState(() => _pathIssue = validation);
       return;
@@ -237,12 +249,12 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
     final segment = typedName.isEmpty
         ? path.split('/').where((part) => part.isNotEmpty).lastOrNull
         : null;
-    final nameCode = _apfInt(
+    final nameCode = _apfCode(
       () => rust_apf.apfNameSourceCode(
         typedEmpty: typedName.isEmpty,
         hasSegment: segment != null,
       ),
-      () => typedName.isNotEmpty ? 0 : (segment != null ? 1 : 2),
+      2,
     );
     final name = nameCode == 0 ? typedName : (nameCode == 1 ? segment! : path);
     setState(() => _pathIssue = null);
@@ -255,12 +267,12 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
   String? _validatePath(String raw) {
     final trimmed = raw.trim();
     final l10n = context.l10n;
-    final code = _apfInt(
+    final code = _apfCode(
       () => rust_apf.apfValidateCode(
         trimmedEmpty: trimmed.isEmpty,
         startsWithSlash: trimmed.startsWith('/'),
       ),
-      () => trimmed.isEmpty ? 1 : (!trimmed.startsWith('/') ? 2 : 0),
+      2,
     );
     if (code == 1) return l10n.projects_root_invalid_empty;
     if (code == 2) return l10n.projects_root_invalid_absolute;
@@ -310,19 +322,19 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
               HermesSpacing.lg,
             ),
             children: [
-              if (_apfInt(
+              if (_apfCode(
                     () => rust_apf.apfBodyCode(
                       loading: _loading,
                       resultPresent: result != null,
                     ),
-                    () => _loading ? 0 : (result != null ? 1 : 2),
+                    2,
                   ) ==
                   0)
                 LoadingSkeleton(
-                  rows: _apfInt(() => rust_apf.apfSkeletonRows(), () => 3),
+                  rows: _apfCode(() => rust_apf.apfSkeletonRows(), 3),
                 )
               else if (result != null) ...[
-                if (_apfInt(
+                if (_apfCode(
                       () => rust_apf.apfStatusBranchCode(
                         eqUnsupported:
                             result.status ==
@@ -331,14 +343,7 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
                             result.status ==
                             ProjectFolderDiscoveryStatus.failed,
                       ),
-                      () =>
-                          result.status ==
-                              ProjectFolderDiscoveryStatus.unsupported
-                          ? 0
-                          : (result.status ==
-                                    ProjectFolderDiscoveryStatus.failed
-                                ? 1
-                                : 2),
+                      2,
                     ) ==
                     0)
                   _Notice(
@@ -346,7 +351,7 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
                     icon: Icons.info_outline,
                     message: l10n.adopt_folder_unsupported,
                   )
-                else if (_apfInt(
+                else if (_apfCode(
                       () => rust_apf.apfStatusBranchCode(
                         eqUnsupported:
                             result.status ==
@@ -355,14 +360,7 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
                             result.status ==
                             ProjectFolderDiscoveryStatus.failed,
                       ),
-                      () =>
-                          result.status ==
-                              ProjectFolderDiscoveryStatus.unsupported
-                          ? 0
-                          : (result.status ==
-                                    ProjectFolderDiscoveryStatus.failed
-                                ? 1
-                                : 2),
+                      2,
                     ) ==
                     1)
                   _Notice(
@@ -373,7 +371,6 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
                             () => rust_apf.apfErrorFallback(
                               errorPresent: result.error != null,
                             ),
-                            () => result.error == null,
                           )
                           ? ''
                           : '${result.error!}',
@@ -386,7 +383,6 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
                             () => rust_apf.apfRootFallback(
                               rootPresent: result.root != null,
                             ),
-                            () => result.root == null,
                           )
                           ? ''
                           : result.root!,
@@ -398,7 +394,6 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
                     () => rust_apf.apfNoneNotice(
                       unregisteredCount: result.unregistered.length,
                     ),
-                    () => result.unregistered.isEmpty,
                   ))
                     _Notice(
                       key: const Key('adopt-folder-none'),
@@ -413,7 +408,6 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
                           adopting: _adopting,
                           registered: folder.registered,
                         ),
-                        () => !_adopting && !folder.registered,
                       ),
                       onTap: () => unawaited(
                         _adopt(name: folder.name, path: folder.path),
@@ -425,7 +419,6 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
                     loading: _loading,
                     resultPresent: true,
                   ),
-                  () => !_loading,
                 )) ...[
                   const SizedBox(height: HermesSpacing.lg),
                   const Divider(),
@@ -445,10 +438,7 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
                   TextField(
                     key: const Key('adopt-folder-name'),
                     controller: _nameController,
-                    maxLength: _apfInt(
-                      () => rust_apf.apfNameMaxLength(),
-                      () => 80,
-                    ),
+                    maxLength: _apfCode(() => rust_apf.apfNameMaxLength(), 80),
                     textCapitalization: TextCapitalization.sentences,
                     decoration: InputDecoration(
                       labelText: l10n.adopt_folder_name_label,
@@ -463,7 +453,6 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
                           _apfBool(
                             () =>
                                 rust_apf.apfSubmitEnabled(adopting: _adopting),
-                            () => !_adopting,
                           )
                           ? _adoptManual
                           : null,
@@ -475,7 +464,6 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
               if (_apfBool(
                 () =>
                     rust_apf.apfFailureShown(failurePresent: _failure != null),
-                () => _failure != null,
               )) ...[
                 const SizedBox(height: HermesSpacing.md),
                 _Notice(
@@ -509,34 +497,29 @@ class _FolderTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: HermesSpacing.sm),
       child: HermesCard(
-        onTap:
-            _apfInt(
-                  () => rust_apf.apfTileTapCode(enabled: enabled),
-                  () => enabled ? 1 : 0,
-                ) ==
-                1
+        onTap: _apfCode(() => rust_apf.apfTileTapCode(enabled: enabled), 1) == 1
             ? onTap
             : null,
         padding: const EdgeInsets.all(HermesSpacing.md),
         child: Row(
           children: [
             Icon(
-              _apfInt(
+              _apfCode(
                         () => rust_apf.apfTileIconCode(
                           registered: folder.registered,
                         ),
-                        () => folder.registered ? 0 : 1,
+                        1,
                       ) ==
                       0
                   ? Icons.folder_special_outlined
                   : Icons.drive_folder_upload_outlined,
               size: 20,
               color:
-                  _apfInt(
+                  _apfCode(
                         () => rust_apf.apfTileIconColorCode(
                           registered: folder.registered,
                         ),
-                        () => folder.registered ? 0 : 1,
+                        1,
                       ) ==
                       0
                   ? tokens.muted
@@ -553,11 +536,11 @@ class _FolderTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: tokens.typography.body.copyWith(
                       color:
-                          _apfInt(
+                          _apfCode(
                                 () => rust_apf.apfTileNameColorCode(
                                   registered: folder.registered,
                                 ),
-                                () => folder.registered ? 0 : 1,
+                                1,
                               ) ==
                               0
                           ? tokens.muted
@@ -566,11 +549,11 @@ class _FolderTile extends StatelessWidget {
                   ),
                   const SizedBox(height: HermesSpacing.xs),
                   Text(
-                    _apfInt(
+                    _apfCode(
                               () => rust_apf.apfTileSubtitleCode(
                                 registered: folder.registered,
                               ),
-                              () => folder.registered ? 0 : 1,
+                              1,
                             ) ==
                             0
                         ? context.l10n.adopt_folder_registered(
@@ -579,7 +562,6 @@ class _FolderTile extends StatelessWidget {
                                     namePresent:
                                         folder.registeredProjectName != null,
                                   ),
-                                  () => folder.registeredProjectName == null,
                                 )
                                 ? folder.name
                                 : folder.registeredProjectName!,

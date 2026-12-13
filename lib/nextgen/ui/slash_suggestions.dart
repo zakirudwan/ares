@@ -22,32 +22,50 @@ import '../data/slash_suggest.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
 import '../../src/rust/api/slash_suggestions.dart' as rust_ssg;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _ssgInitStarted = false;
-void _noteRustSsgFailure() {
-  if (!_ssgInitStarted) {
-    _ssgInitStarted = true;
-    RustLib.init().catchError((_) {});
+final class _SsgPlanError extends StateError {
+  _SsgPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _ssgBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _SsgPlanError('slash_suggestions.dart plan failed: $e');
   }
 }
 
-bool _ssgBool(bool Function() call, bool Function() fallback) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _ssgCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return call();
-  } catch (_) {
-    _noteRustSsgFailure();
-    return fallback();
+    v = call();
+  } catch (e) {
+    throw _SsgPlanError('slash_suggestions.dart plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _SsgPlanError(
+      'slash_suggestions.dart plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-int _ssgInt(int Function() call, int Function() fallback) {
+/// Rust count validated non-negative; decline/negative throws.
+int _ssgCount(Object Function() call) {
+  final Object v;
   try {
-    return call();
-  } catch (_) {
-    _noteRustSsgFailure();
-    return fallback();
+    v = call();
+  } catch (e) {
+    throw _SsgPlanError('slash_suggestions.dart plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0) {
+    throw _SsgPlanError('slash_suggestions.dart plan decline/negative: $code');
+  }
+  return code;
 }
 
 class NgSlashSuggestions extends StatefulWidget {
@@ -112,7 +130,6 @@ class NgSlashSuggestions extends StatefulWidget {
           mounted: state.mounted,
           visible: state._visible,
         ),
-        () => state.mounted && state._visible,
       )) {
         state._dismiss();
         return true;
@@ -171,11 +188,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         isArgument: query?.isArgument ?? false,
         itemsEmpty: _items.isEmpty,
       ),
-      () =>
-          query != null &&
-          !_dismissed &&
-          widget.focusNode.hasFocus &&
-          (!query.isArgument || _items.isNotEmpty),
     );
   }
 
@@ -185,10 +197,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
       askingCurrent: _asking == _epoch,
       catalogLoading: widget.catalog.isLoading,
     ),
-    () =>
-        (_timer?.isActive ?? false) ||
-        _asking == _epoch ||
-        widget.catalog.isLoading,
   );
 
   @override
@@ -224,10 +232,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         focusDiff: old.focusNode != widget.focusNode,
         catalogDiff: old.catalog != widget.catalog,
       ),
-      () =>
-          old.controller != widget.controller ||
-          old.focusNode != widget.focusNode ||
-          old.catalog != widget.catalog,
     )) {
       _detach(old);
       _attach(widget);
@@ -266,7 +270,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         mounted: mounted,
         queryPresent: _query != null,
       ),
-      () => mounted && _query != null,
     )) {
       return;
     }
@@ -283,9 +286,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         connected: gateway.state.isConnected,
         unsupported: ngCompleteSlashUnsupported(gateway.socket ?? gateway),
       ),
-      () =>
-          gateway.state.isConnected &&
-          !ngCompleteSlashUnsupported(gateway.socket ?? gateway),
     );
   }
 
@@ -305,7 +305,7 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     final query = widget.focusNode.hasFocus && !_dismissed
         ? NgSlashQuery.of(widget.controller.value)
         : null;
-    final updateCode = _ssgInt(
+    final updateCode = _ssgCode(
       () => rust_ssg.ssgUpdateCode(
         queryPresent: query != null,
         sameAs: query?.sameAs(_query) ?? false,
@@ -314,15 +314,7 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         isArgument: query?.isArgument ?? false,
         canAsk: _canAsk,
       ),
-      () => query == null
-          ? 0
-          : query.sameAs(_query)
-          ? 1
-          : !edited && !_visible
-          ? 0
-          : query.isArgument && !_canAsk
-          ? 0
-          : 2,
+      2,
     );
     if (updateCode == 0) return _close();
     // Composing-only and other same-place updates change nothing.
@@ -350,7 +342,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
               previousArgument: previous?.isArgument ?? false,
               isArgument: query.isArgument,
             ),
-            () => previous != null && previous.isArgument && query.isArgument,
           )
           ? previousItems
           : const [],
@@ -376,24 +367,19 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
             marked: _marked,
             itemsLen: _items.length,
           ),
-          () => _markedByUser && _marked < _items.length,
         )
         ? _items[_marked]
         : null;
     final server = _server;
     var replaceFrom = 1;
     List<NgSlashSuggestion> items;
-    final recomputeCode = _ssgInt(
+    final recomputeCode = _ssgCode(
       () => rust_ssg.ssgRecomputeCode(
         isArgument: query.isArgument,
         serverPresent: server != null,
         serverArgument: server?.isArgument ?? false,
       ),
-      () => !query.isArgument
-          ? (server != null && !server.isArgument ? 1 : 0)
-          : server != null
-          ? (server.isArgument ? 1 : 3)
-          : 2,
+      3,
     );
     if (!query.isArgument) {
       items = recomputeCode == 1 && server != null
@@ -438,7 +424,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         replaceFrom: replaceFrom,
         typedLen: typed.length,
       ),
-      () => replaceFrom > typed.length,
     )) {
       return const [];
     }
@@ -451,9 +436,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
             startsWith: (head + item.insert).toLowerCase().startsWith(lower),
             trimEqual: (head + item.insert).trim() == typed.trim(),
           ),
-          () =>
-              (head + item.insert).toLowerCase().startsWith(lower) &&
-              (head + item.insert).trim() != typed.trim(),
         ))
           item,
     ];
@@ -471,10 +453,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         nameEmpty: query.name.isEmpty,
         cacheContains: _argumentCache.containsKey(query.text),
       ),
-      () =>
-          !_canAsk ||
-          (!query.isArgument && query.name.isEmpty) ||
-          (query.isArgument && _argumentCache.containsKey(query.text)),
     )) {
       return;
     }
@@ -489,7 +467,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     if (!_ssgBool(
       () =>
           rust_ssg.ssgAskCurrent(mounted: mounted, epochEqual: epoch == _epoch),
-      () => mounted && epoch == _epoch,
     )) {
       return;
     }
@@ -509,7 +486,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     if (!_ssgBool(
       () =>
           rust_ssg.ssgAskCurrent(mounted: mounted, epochEqual: epoch == _epoch),
-      () => mounted && epoch == _epoch,
     )) {
       return;
     }
@@ -520,7 +496,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         _argumentCache[query.text] = answer;
         if (_ssgBool(
           () => rust_ssg.ssgCacheEvict(len: _argumentCache.length),
-          () => _argumentCache.length > 64,
         )) {
           _argumentCache.remove(_argumentCache.keys.first);
         }
@@ -562,7 +537,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
           isArgument: query.isArgument,
           appendArgumentSpace: widget.appendArgumentSpace,
         ),
-        () => !query.isArgument || widget.appendArgumentSpace,
       ),
     );
     _close();
@@ -573,10 +547,14 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
 
   void _mark(int index) {
     if (_items.isEmpty) return;
-    final next = _ssgInt(
+    final next = _ssgCount(
       () => rust_ssg.ssgMarkIndex(index: index, itemsLen: _items.length),
-      () => index % _items.length,
     );
+    if (next >= _items.length) {
+      throw _SsgPlanError(
+        'slash_suggestions.dart mark index out-of-range: $next',
+      );
+    }
     _markedByUser = true;
     setState(() => _marked = next);
     SchedulerBinding.instance.addPostFrameCallback((_) => _reveal());
@@ -589,18 +567,14 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     final extent = _rowExtent(context);
     final top = _listPadding + _marked * extent;
     final bottom = top + extent;
-    final revealCode = _ssgInt(
+    final revealCode = _ssgCode(
       () => rust_ssg.ssgRevealCode(
         topAbove: top - _listPadding < position.pixels,
         bottomBelow:
             bottom + _listPadding >
             position.pixels + position.viewportDimension,
       ),
-      () => top - _listPadding < position.pixels
-          ? 1
-          : bottom + _listPadding > position.pixels + position.viewportDimension
-          ? 2
-          : 0,
+      2,
     );
     if (revealCode == 1) {
       _scroll.jumpTo(math.max(0, top - _listPadding));
@@ -616,15 +590,13 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final physical = event.physicalKey;
-    final keyRoute = _ssgInt(
+    final keyRoute = _ssgCode(
       () => rust_ssg.ssgKeyRoute(
         swallowed: _swallowed.contains(physical),
         isKeyUp: event is KeyUpEvent,
         visible: _visible,
       ),
-      () => _swallowed.contains(physical) || (event is! KeyUpEvent && _visible)
-          ? 1
-          : 0,
+      1,
     );
     if (keyRoute == 1 && _swallowed.contains(physical)) {
       if (event is KeyUpEvent) _swallowed.remove(physical);
@@ -656,11 +628,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         meta: keyboard.isMetaPressed,
         alt: keyboard.isAltPressed,
       ),
-      () =>
-          _items.isEmpty ||
-          keyboard.isControlPressed ||
-          keyboard.isMetaPressed ||
-          keyboard.isAltPressed,
     )) {
       return null;
     }
@@ -681,8 +648,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         tab: key == LogicalKeyboardKey.tab,
         shift: keyboard.isShiftPressed,
       ),
-      () =>
-          (enter || key == LogicalKeyboardKey.tab) && !keyboard.isShiftPressed,
     )) {
       return null;
     }
@@ -710,12 +675,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
             query != null &&
             item.insert.toLowerCase() == query.text.toLowerCase(),
       ),
-      () =>
-          query != null &&
-          !query.isArgument &&
-          query.caret == query.tokenEnd &&
-          item.kind != NgSlashSuggestionKind.option &&
-          item.insert.toLowerCase() == query.text.toLowerCase(),
     );
   }
 
@@ -725,22 +684,17 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     void apply() {
       if (!mounted) return;
       final visible = _visible;
-      final syncCode = _ssgInt(
+      final syncCode = _ssgCode(
         () => rust_ssg.ssgSyncCode(
           visible: visible,
           portalShowing: _portal.isShowing,
         ),
-        () => visible && !_portal.isShowing
-            ? 1
-            : !visible && _portal.isShowing
-            ? 2
-            : 0,
+        2,
       );
       if (syncCode == 1) _portal.show();
       if (syncCode == 2) _portal.hide();
       if (_ssgBool(
         () => rust_ssg.ssgReportChanged(visible: visible, reported: _reported),
-        () => visible != _reported,
       )) {
         _reported = visible;
         widget.onOpenChanged?.call(visible);
@@ -768,7 +722,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         visible: _visible,
         determinantZero: info.childPaintTransform.determinant() == 0,
       ),
-      () => _visible && info.childPaintTransform.determinant() != 0,
     )) {
       return const SizedBox.shrink();
     }
@@ -875,7 +828,6 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
               hovering: hovering,
               markedEqual: _marked == index,
             ),
-            () => hovering && _marked != index,
           )) {
             return;
           }
