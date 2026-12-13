@@ -153,7 +153,23 @@ jobs:
         run: >-
           python -m pytest -q -ra server/mobile-push/tests
           --ignore=server/mobile-push/tests/test_dart_contract_smoke.py
+      # Sign-in decisions are Rust-only (no Dart fallback), so the Dart
+      # contract smoke needs the native core built and loaded.
+      - name: Cache Rust build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-
+
+      - name: Build Rust core for Dart contract smoke
+        run: cargo build --release --manifest-path rust/Cargo.toml
+
       - name: Run required real Dart HTTP contract
         env:
           MOBILE_PUSH_DART_SMOKE: '1'
+          HERMES_RUST_LIB: ${{ github.workspace }}/rust/target/release/libares_rust.so
         run: python -m pytest -q -ra server/mobile-push/tests/test_dart_contract_smoke.py

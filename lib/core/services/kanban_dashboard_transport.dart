@@ -6,39 +6,34 @@ final _kanbanBoardSlug = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
 final _kanbanTaskId = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$');
 final _kanbanProfileName = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
 
-bool _kdtNativeFailed = false;
-void _kdtNoteFailure(Object error) {
-  if (_kdtNativeFailed) return;
-  _kdtNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _kdtNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _kdtNativeFailed = false;
-      });
+final class _KdtPlanError extends StateError {
+  _KdtPlanError(super.message);
 }
 
-bool _kdtBool(bool Function() call, bool Function() fallback) {
-  if (_kdtNativeFailed) return fallback();
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _kdtBool(bool Function() call) {
   try {
     return call();
   } catch (e) {
-    _kdtNoteFailure(e);
-    return fallback();
+    throw _KdtPlanError('kanban_dashboard_transport plan failed: $e');
   }
 }
 
-int _kdtCode(Object Function() call, int Function() fallback) {
-  if (_kdtNativeFailed) return fallback();
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _kdtCode(Object Function() call, int max) {
+  final Object v;
   try {
-    final v = call();
-    return v is int ? v : (v as dynamic).toInt() as int;
+    v = call();
   } catch (e) {
-    _kdtNoteFailure(e);
-    return fallback();
+    throw _KdtPlanError('kanban_dashboard_transport plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _KdtPlanError(
+      'kanban_dashboard_transport plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 /// Structured 400/409 refusal from the Kanban router (for example, moving a
@@ -383,7 +378,7 @@ String? _validKanbanBoard(String? slug) {
   final match = !absent && _kanbanBoardSlug.hasMatch(slug);
   final code = _kdtCode(
     () => rust_kdt.kdtBoardCode(absent: absent, regexMatch: match),
-    () => absent ? 0 : (match ? 1 : 2),
+    2,
   );
   if (code == 0) return null;
   if (code == 2) throw const FormatException('Invalid board slug');
@@ -392,7 +387,7 @@ String? _validKanbanBoard(String? slug) {
 
 String _validKanbanTask(String id) {
   final match = _kanbanTaskId.hasMatch(id);
-  if (!_kdtBool(() => rust_kdt.kdtTaskValid(regexMatch: match), () => match)) {
+  if (!_kdtBool(() => rust_kdt.kdtTaskValid(regexMatch: match))) {
     throw const FormatException('Invalid task id');
   }
   return id;
@@ -403,7 +398,7 @@ String _validKanbanProfile(String profile) {
   final match = _kanbanProfileName.hasMatch(profile);
   final code = _kdtCode(
     () => rust_kdt.kdtProfileCode(isCurrent: isCurrent, regexMatch: match),
-    () => (isCurrent || !match) ? 1 : 0,
+    1,
   );
   if (code == 1) throw const FormatException('Invalid profile id');
   return profile;
@@ -413,8 +408,7 @@ extension KanbanDashboardTransport on DashboardClient {
   String _effectiveKanbanProfile() {
     final named = gatewayProfile;
     final absent = named == null || named.isEmpty;
-    final profile =
-        _kdtBool(() => rust_kdt.kdtProfileDefault(absent: absent), () => absent)
+    final profile = _kdtBool(() => rust_kdt.kdtProfileDefault(absent: absent))
         ? 'default'
         : named!;
     return _validKanbanProfile(profile);
@@ -438,7 +432,6 @@ extension KanbanDashboardTransport on DashboardClient {
           dotdot: dotdot,
           forbidden: forbidden,
         ),
-        () => empty || dot || dotdot || forbidden,
       );
     });
     final routeValid = _kdtBool(
@@ -449,11 +442,6 @@ extension KanbanDashboardTransport on DashboardClient {
         secondKanban: plan.segments.length > 1 && plan.segments[1] == 'kanban',
         anyBad: anyBad,
       ),
-      () =>
-          plan.segments.length >= 3 &&
-          plan.segments.first == 'plugins' &&
-          plan.segments[1] == 'kanban' &&
-          !anyBad,
     );
     if (!routeValid) {
       throw const FormatException('Invalid kanban route');
@@ -481,10 +469,7 @@ extension KanbanDashboardTransport on DashboardClient {
         .send(request)
         .timeout(ApiClient.requestTimeout);
     final bytes = BytesBuilder(copy: false);
-    final maxBytes = _kdtCode(
-      () => rust_kdt.kdtMaxBytes(status: response.statusCode),
-      () => response.statusCode == 200 ? 2 * 1024 * 1024 : 16 * 1024,
-    );
+    final maxBytes = (response.statusCode == 200 ? 2 * 1024 * 1024 : 16 * 1024);
     await for (final chunk in response.stream.timeout(
       ApiClient.requestTimeout,
     )) {
@@ -496,9 +481,7 @@ extension KanbanDashboardTransport on DashboardClient {
           maxBytes: maxBytes,
           status: response.statusCode,
         ),
-        () => bytes.length + chunk.length <= maxBytes
-            ? 0
-            : (response.statusCode == 200 ? 1 : 2),
+        2,
       );
       if (chunkAction == 0) {
         bytes.add(chunk);
@@ -512,22 +495,15 @@ extension KanbanDashboardTransport on DashboardClient {
       return jsonDecode(utf8.decode(rawBytes));
     }
     final detail = _extractKanbanErrorDetail(rawBytes);
-    final statusRoute = _kdtCode(
-      () => rust_kdt.kdtStatusRoute(
-        status: response.statusCode,
-        boardScoped: plan.boardScoped != null,
-        boardDefault: plan.boardScoped == 'default',
-        detailHasBoard: detail.toLowerCase().contains('board'),
-      ),
-      () => response.statusCode == 400 || response.statusCode == 409
-          ? 1
-          : (response.statusCode == 404 &&
-                    plan.boardScoped != null &&
-                    plan.boardScoped != 'default' &&
-                    detail.toLowerCase().contains('board')
-                ? 2
-                : 3),
-    );
+    final statusRoute =
+        (response.statusCode == 400 || response.statusCode == 409
+        ? 1
+        : (response.statusCode == 404 &&
+                  plan.boardScoped != null &&
+                  plan.boardScoped != 'default' &&
+                  detail.toLowerCase().contains('board')
+              ? 2
+              : 3));
     if (statusRoute == 1) {
       throw KanbanActionRefusedException(response.statusCode, detail);
     }
@@ -560,12 +536,6 @@ extension KanbanDashboardTransport on DashboardClient {
         leafDotdot: leaf == '..',
         bytesLen: bytes.length,
       ),
-      () =>
-          leaf.isEmpty ||
-          leaf == '.' ||
-          leaf == '..' ||
-          bytes.isEmpty ||
-          bytes.length > 25 * 1024 * 1024,
     );
     if (attachmentInvalid) {
       throw const FormatException('Invalid attachment');
@@ -601,22 +571,16 @@ extension KanbanDashboardTransport on DashboardClient {
           current: out.length,
           chunk: chunk.length,
         ),
-        () => out.length + chunk.length > 64 * 1024,
       )) {
         throw const FormatException('Upload receipt too large');
       }
       out.add(chunk);
     }
     check();
-    final uploadRoute = _kdtCode(
-      () => rust_kdt.kdtUploadRoute(status: res.statusCode),
-      () =>
-          res.statusCode == 400 ||
-              res.statusCode == 409 ||
-              res.statusCode == 413
-          ? 0
-          : (res.statusCode != 200 ? 1 : 2),
-    );
+    final uploadRoute =
+        (res.statusCode == 400 || res.statusCode == 409 || res.statusCode == 413
+        ? 0
+        : (res.statusCode != 200 ? 1 : 2));
     if (uploadRoute == 0) {
       throw KanbanActionRefusedException(
         res.statusCode,
@@ -653,20 +617,13 @@ extension KanbanDashboardTransport on DashboardClient {
           'localhost',
         }.contains(base.host),
       ),
-      () =>
-          base.scheme == 'https' ||
-          (base.scheme == 'http' &&
-              const {'127.0.0.1', '::1', 'localhost'}.contains(base.host)),
     )) {
       throw const FormatException('Unsafe kanban events origin');
     }
     check();
     final ticket = await mintWebSocketTicket();
     final ticketMatch = RegExp(r'^[A-Za-z0-9_.-]{1,512}$').hasMatch(ticket);
-    if (!_kdtBool(
-      () => rust_kdt.kdtTicketValid(regexMatch: ticketMatch),
-      () => ticketMatch,
-    )) {
+    if (!_kdtBool(() => rust_kdt.kdtTicketValid(regexMatch: ticketMatch))) {
       throw const FormatException('Invalid WebSocket ticket');
     }
     check();
@@ -687,7 +644,6 @@ extension KanbanDashboardTransport on DashboardClient {
             present: since != null,
             since: since ?? 0,
           ),
-          () => since != null && since >= 0,
         ))
           'since': '$since',
         'ticket': ticket,
@@ -735,10 +691,6 @@ extension KanbanDashboardTransport on DashboardClient {
           'localhost',
         }.contains(base.host),
       ),
-      () =>
-          base.scheme == 'https' ||
-          (base.scheme == 'http' &&
-              const {'127.0.0.1', '::1', 'localhost'}.contains(base.host)),
     )) {
       throw const FormatException('Unsafe display origin');
     }
@@ -747,7 +699,6 @@ extension KanbanDashboardTransport on DashboardClient {
     ).hasMatch(displayTicket);
     if (!_kdtBool(
       () => rust_kdt.kdtTicketValid(regexMatch: displayTicketMatch),
-      () => displayTicketMatch,
     )) {
       throw const FormatException('Invalid display ticket');
     }
@@ -796,12 +747,7 @@ String _extractKanbanErrorDetail(Uint8List rawBytes) {
       final detail = decoded['detail'] ?? decoded['error'] ?? decoded['reason'];
       if (detail is String) {
         final clean = detail.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').trim();
-        return _kdtBool(
-              () => rust_kdt.kdtDetailTruncate(len: clean.length),
-              () => clean.length > 240,
-            )
-            ? '${clean.substring(0, 240)}…'
-            : clean;
+        return (clean.length > 240) ? '${clean.substring(0, 240)}…' : clean;
       }
     }
   } catch (_) {}
@@ -843,10 +789,6 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
           slugAbsent: validSlug == null,
           nameLen: trimmedName.length,
         ),
-        () =>
-            validSlug == null ||
-            trimmedName.isEmpty ||
-            trimmedName.length > 120,
       )) {
         throw const FormatException('Invalid board create');
       }
@@ -896,7 +838,6 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
           slugAbsent: validSlug == null,
           isDefault: validSlug == 'default',
         ),
-        () => validSlug == null || validSlug == 'default',
       )) {
         throw const FormatException('Cannot archive default board');
       }
@@ -934,7 +875,6 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
           empty: trimmed.isEmpty,
           hasControl: hasControl,
         ),
-        () => trimmed.isEmpty || hasControl,
       )) {
         throw const FormatException('Invalid archive path');
       }
@@ -1051,7 +991,7 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
       final validBoard = _validKanbanBoard(board);
       final clampedTail = _kdtCode(
         () => rust_kdt.kdtTailClamp(tail: tail),
-        () => tail.clamp(512, 65536),
+        65536,
       );
       return (
         method: 'GET',
@@ -1085,10 +1025,7 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
     ):
       final validBoard = _validKanbanBoard(board);
       final trimmedTitle = title.trim();
-      if (_kdtBool(
-        () => rust_kdt.kdtTitleInvalid(len: trimmedTitle.length),
-        () => trimmedTitle.isEmpty || trimmedTitle.length > 400,
-      )) {
+      if (_kdtBool(() => rust_kdt.kdtTitleInvalid(len: trimmedTitle.length))) {
         throw const FormatException('Invalid task title');
       }
       if (assignee != null && assignee.isNotEmpty) {
@@ -1099,11 +1036,7 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
           present: workspaceKind != null,
           allowed: const {'scratch', 'worktree', 'dir'}.contains(workspaceKind),
         ),
-        () => workspaceKind == null
-            ? 0
-            : (const {'scratch', 'worktree', 'dir'}.contains(workspaceKind)
-                  ? 1
-                  : 2),
+        2,
       );
       if (workspaceCode == 2) {
         throw const FormatException('Invalid workspace kind');
@@ -1133,7 +1066,6 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
               present: goalMaxTurns != null,
               turns: goalMaxTurns ?? 0,
             ),
-            () => goalMaxTurns != null && goalMaxTurns > 0,
           ))
             'goal_max_turns': goalMaxTurns,
           if (modelOverride != null && modelOverride.trim().isNotEmpty)
@@ -1213,10 +1145,7 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
       :final reasoningEffort,
       :final clearReasoningEffort,
     ):
-      if (_kdtBool(
-        () => rust_kdt.kdtBulkInvalid(count: ids.length),
-        () => ids.isEmpty || ids.length > 200,
-      )) {
+      if (_kdtBool(() => rust_kdt.kdtBulkInvalid(count: ids.length))) {
         throw const FormatException('Invalid bulk task selection');
       }
       final validIds = ids.map(_validKanbanTask).toList();
@@ -1252,10 +1181,7 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
       final validTask = _validKanbanTask(taskId);
       final validBoard = _validKanbanBoard(board);
       final trimmed = body.trim();
-      if (_kdtBool(
-        () => rust_kdt.kdtTextEmpty(len: trimmed.length),
-        () => trimmed.isEmpty,
-      )) {
+      if (_kdtBool(() => rust_kdt.kdtTextEmpty(len: trimmed.length))) {
         throw const FormatException('Empty comment');
       }
       return (
@@ -1309,10 +1235,7 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
       );
     case KanbanDraftEstimate(:final title, :final body):
       final trimmed = title.trim();
-      if (_kdtBool(
-        () => rust_kdt.kdtTextEmpty(len: trimmed.length),
-        () => trimmed.isEmpty,
-      )) {
+      if (_kdtBool(() => rust_kdt.kdtTextEmpty(len: trimmed.length))) {
         throw const FormatException('Title required');
       }
       return (
@@ -1340,10 +1263,7 @@ _kanbanPlan(String profile, KanbanDashboardRequest spec) {
       final validParent = _validKanbanTask(parentId);
       final validChild = _validKanbanTask(childId);
       final selfLink = validParent == validChild;
-      if (_kdtBool(
-        () => rust_kdt.kdtSelfLink(equal: selfLink),
-        () => selfLink,
-      )) {
+      if (_kdtBool(() => rust_kdt.kdtSelfLink(equal: selfLink))) {
         throw const FormatException('Self-link not allowed');
       }
       return (

@@ -11,32 +11,35 @@ import '../l10n/l10n.dart';
 import '../services/connection_manager.dart';
 import '../services/model_picker_visibility.dart';
 import '../../src/rust/api/model_picker_settings.dart' as rust_mps;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _mpsInit = false;
-void _noteMps() {
-  if (!_mpsInit) {
-    _mpsInit = true;
-    RustLib.init().catchError((_) {});
+final class _MpsPlanError extends StateError {
+  _MpsPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _mpsBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _MpsPlanError('model_picker_settings plan failed: $e');
   }
 }
 
-bool _mpsBool(bool Function() c, bool Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _mpsCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteMps();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _MpsPlanError('model_picker_settings plan failed: $e');
   }
-}
-
-int _mpsInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteMps();
-    return f();
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _MpsPlanError(
+      'model_picker_settings plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 class ModelPickerSettingsScreen extends StatefulWidget {
@@ -108,10 +111,6 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
         urlNonempty: connection.desktopGatewayUrl?.trim().isNotEmpty == true,
         hasAuth: connection.hasDashboardAuth,
       ),
-      () =>
-          widget.nextGen ||
-          connection.desktopGatewayUrl?.trim().isNotEmpty == true ||
-          connection.hasDashboardAuth,
     );
     if (usesDashboard) {
       if (shared != null) return _source = ModelPickerSource.dashboard(shared);
@@ -126,10 +125,7 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
 
   Future<void> _load({bool initial = false}) async {
     final generation = ++_generation;
-    if (_mpsBool(
-      () => rust_mps.mpsLoadReset(initial: initial),
-      () => !initial,
-    )) {
+    if ((!initial)) {
       setState(() {
         _loading = true;
         _error = null;
@@ -141,13 +137,7 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
         visibility: _visibility.value,
         everyProvider: true,
       );
-      if (_mpsBool(
-        () => rust_mps.mpsStale(
-          mounted: mounted,
-          generationEq: generation == _generation,
-        ),
-        () => !mounted || generation != _generation,
-      )) {
+      if ((!mounted || generation != _generation)) {
         return;
       }
       setState(() {
@@ -155,13 +145,7 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
         _loading = false;
       });
     } catch (error) {
-      if (_mpsBool(
-        () => rust_mps.mpsStale(
-          mounted: mounted,
-          generationEq: generation == _generation,
-        ),
-        () => !mounted || generation != _generation,
-      )) {
+      if ((!mounted || generation != _generation)) {
         return;
       }
       setState(() {
@@ -184,12 +168,7 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
     } catch (_) {
       if (!mounted) return;
       // Only undo this change; a later tap already owns the newer value.
-      if (_mpsBool(
-        () => rust_mps.mpsUndoSave(
-          identicalValue: identical(_visibility.value, next),
-        ),
-        () => identical(_visibility.value, next),
-      )) {
+      if ((identical(_visibility.value, next))) {
         _visibility.value = previous;
         setState(() {});
       }
@@ -200,29 +179,20 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
   }
 
   NgColors? get _ng =>
-      _mpsBool(
-        () => rust_mps.mpsNgEnabled(nextGen: widget.nextGen),
-        () => widget.nextGen,
-      )
+      _mpsBool(() => rust_mps.mpsNgEnabled(nextGen: widget.nextGen))
       ? Theme.of(context).extension<NgColors>()
       : null;
 
   TextStyle? _titleStyle() {
     final c = _ng;
-    return _mpsBool(
-          () => rust_mps.mpsStyleNg(colorsPresent: c != null),
-          () => c != null,
-        )
+    return _mpsBool(() => rust_mps.mpsStyleNg(colorsPresent: c != null))
         ? NgType.heading.copyWith(color: c!.text)
         : null;
   }
 
   TextStyle? _bodyStyle() {
     final c = _ng;
-    return _mpsBool(
-          () => rust_mps.mpsStyleNg(colorsPresent: c != null),
-          () => c != null,
-        )
+    return _mpsBool(() => rust_mps.mpsStyleNg(colorsPresent: c != null))
         ? NgType.bodySmall.copyWith(color: c!.text2)
         : Theme.of(context).textTheme.bodySmall;
   }
@@ -255,10 +225,7 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
             tooltip: l.refresh,
             icon: const Icon(Icons.refresh),
             onPressed:
-                _mpsBool(
-                  () => rust_mps.mpsRefreshEnabled(loading: _loading),
-                  () => !_loading,
-                )
+                _mpsBool(() => rust_mps.mpsRefreshEnabled(loading: _loading))
                 ? _load
                 : null,
           ),
@@ -290,7 +257,6 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
                                 () => rust_mps.mpsExplainConfirmed(
                                   confirmed: inventory.explicitFilterConfirmed,
                                 ),
-                                () => inventory.explicitFilterConfirmed,
                               )
                               ? l.model_picker_explain_confirmed
                               : l.model_picker_explain_unconfirmed,
@@ -300,7 +266,6 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
                                     confirmed:
                                         inventory.explicitFilterConfirmed,
                                   ),
-                                  () => inventory.explicitFilterConfirmed,
                                 )
                                 ? 'model-picker-confirmed'
                                 : 'model-picker-unconfirmed',
@@ -313,7 +278,6 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
                         () => rust_mps.mpsResetShown(
                           visibilityEmpty: visibility.isEmpty,
                         ),
-                        () => !visibility.isEmpty,
                       )) ...[
                         const SizedBox(height: 8),
                         Align(
@@ -335,7 +299,6 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
               if (_loading) const LinearProgressIndicator(),
               if (_mpsBool(
                 () => rust_mps.mpsErrorShown(errorPresent: _error != null),
-                () => _error != null,
               ))
                 Card(
                   elevation: 0,
@@ -355,7 +318,6 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
                                 () => rust_mps.mpsRefreshEnabled(
                                   loading: _loading,
                                 ),
-                                () => !_loading,
                               )
                               ? _load
                               : null,
@@ -370,7 +332,6 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
                   inventoryPresent: inventory != null,
                   providersEmpty: inventory?.providers.isEmpty ?? false,
                 ),
-                () => inventory != null && inventory.providers.isEmpty,
               ))
                 Padding(
                   padding: const EdgeInsets.all(16),
@@ -387,9 +348,6 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
                             inventory.automaticallyConfiguredSlugs.isEmpty,
                         configured: provider.automaticallyConfigured,
                       ),
-                      () =>
-                          inventory.automaticallyConfiguredSlugs.isEmpty ||
-                          provider.automaticallyConfigured,
                     ),
                     visibility: visibility,
                     titleStyle: _titleStyle(),
@@ -400,7 +358,6 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
                   ),
               if (_mpsBool(
                 () => rust_mps.mpsMissingShown(missingEmpty: missing.isEmpty),
-                () => missing.isNotEmpty,
               )) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
@@ -495,15 +452,9 @@ class _ProviderCard extends StatelessWidget {
       false => 1,
       null => 2,
     };
-    final hintCode = _mpsInt(
+    final hintCode = _mpsCode(
       () => rust_mps.mpsHintCode(reasonCode: reasonCode, authCode: authCode),
-      () => reasonCode < 5
-          ? reasonCode
-          : authCode == 0
-          ? 5
-          : authCode == 1
-          ? 6
-          : 7,
+      7,
     );
     final hint = switch (hintCode) {
       0 => l.model_picker_hint_custom,
@@ -525,7 +476,6 @@ class _ProviderCard extends StatelessWidget {
         () => rust_mps.mpsAutoDetailShown(
           choiceAutomatic: choice == ProviderVisibility.automatic,
         ),
-        () => choice == ProviderVisibility.automatic,
       ))
         automaticShows ? l.model_picker_auto_shown : l.model_picker_auto_hidden,
     ];
@@ -542,7 +492,6 @@ class _ProviderCard extends StatelessWidget {
               () => rust_mps.mpsSlugShown(
                 nameEqSlug: provider.name == provider.slug,
               ),
-              () => provider.name != provider.slug,
             ))
               Text(provider.slug, style: bodyStyle),
             const SizedBox(height: 4),
@@ -566,7 +515,6 @@ class _ProviderCard extends StatelessWidget {
                       () => rust_mps.mpsChipSelected(
                         choiceEqOption: choice == option,
                       ),
-                      () => choice == option,
                     ),
                     showCheckmark: false,
                     onSelected: (_) {
@@ -574,7 +522,6 @@ class _ProviderCard extends StatelessWidget {
                         () => rust_mps.mpsChipChange(
                           choiceEqOption: choice == option,
                         ),
-                        () => choice != option,
                       )) {
                         onChoice(option);
                       }
@@ -586,7 +533,6 @@ class _ProviderCard extends StatelessWidget {
               () => rust_mps.mpsModelsButtonShown(
                 modelsEmpty: provider.models.isEmpty,
               ),
-              () => provider.models.isNotEmpty,
             ))
               Align(
                 alignment: AlignmentDirectional.centerStart,
@@ -594,11 +540,11 @@ class _ProviderCard extends StatelessWidget {
                   key: ValueKey('model-picker-models-${provider.slug}'),
                   onPressed: onChooseModels,
                   child: Text(
-                    _mpsInt(
+                    _mpsCode(
                               () => rust_mps.mpsHiddenLabelCode(
                                 hiddenCount: hiddenModels,
                               ),
-                              () => hiddenModels == 0 ? 0 : 1,
+                              1,
                             ) ==
                             0
                         ? l.model_picker_choose_models
@@ -637,11 +583,7 @@ class _ProviderModelsScreenState extends State<_ProviderModelsScreen> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final c =
-        _mpsBool(
-          () => rust_mps.mpsNgEnabled(nextGen: widget.nextGen),
-          () => widget.nextGen,
-        )
+    final c = _mpsBool(() => rust_mps.mpsNgEnabled(nextGen: widget.nextGen))
         ? Theme.of(context).extension<NgColors>()
         : null;
     final provider = widget.provider;
@@ -653,7 +595,6 @@ class _ProviderModelsScreenState extends State<_ProviderModelsScreen> {
             queryEmpty: query.isEmpty,
             contains: model.toLowerCase().contains(query),
           ),
-          () => query.isEmpty || model.toLowerCase().contains(query),
         ))
           model,
     ];
@@ -685,9 +626,6 @@ class _ProviderModelsScreenState extends State<_ProviderModelsScreen> {
                                 visibility.providerChoice(provider.slug) ==
                                 ProviderVisibility.hide,
                           ),
-                          () =>
-                              visibility.providerChoice(provider.slug) ==
-                              ProviderVisibility.hide,
                         ))
                           Padding(
                             padding: const EdgeInsets.only(bottom: 8),
@@ -735,13 +673,11 @@ class _ProviderModelsScreenState extends State<_ProviderModelsScreen> {
                         ),
                         value: _mpsBool(
                           () => rust_mps.mpsModelShown(hidden: hidden),
-                          () => !hidden,
                         ),
                         onChanged: (shown) => widget.onToggle(
                           model,
                           _mpsBool(
                             () => rust_mps.mpsToggleHidden(shown: shown),
-                            () => !shown,
                           ),
                         ),
                       );

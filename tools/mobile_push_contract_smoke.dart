@@ -1,14 +1,25 @@
 // Opt-in TCP consumer. Run through test_dart_contract_smoke.py, not test/ discovery.
-// No native bridge, device, GMS or installed authentication provider is exercised.
+// No device, GMS or installed authentication provider is exercised; the Rust
+// core is loaded because sign-in decisions are Rust-only (no Dart fallback).
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show ExternalLibrary;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/src/rust/frb_generated.dart' show RustLib;
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/mobile_push_api.dart';
 import 'package:http/http.dart' as http;
 
 void main() {
+  setUpAll(() async {
+    final explicit = Platform.environment['HERMES_RUST_LIB'];
+    final path = (explicit != null && explicit.isNotEmpty)
+        ? explicit
+        : 'rust/target/release/libares_rust.so';
+    await RustLib.init(externalLibrary: ExternalLibrary.open(path));
+  });
   final encoded = Platform.environment['MOBILE_PUSH_SMOKE_SPEC'];
   test(
     'production Dart automatic push consumes real Python router over TCP',

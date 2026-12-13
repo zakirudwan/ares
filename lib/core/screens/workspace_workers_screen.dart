@@ -4,32 +4,35 @@ import '../l10n/l10n.dart';
 import '../services/connection_mutation_barrier.dart';
 import '../services/remote_workspace.dart';
 import '../../src/rust/api/workspace_workers_screen.dart' as rust_wwrk;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _wwrkBool(bool Function() c, bool Function() f) {
+final class _WwrkPlanError extends StateError {
+  _WwrkPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _wwrkBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteWwrk();
-    return f();
+    return call();
+  } catch (e) {
+    throw _WwrkPlanError('workspace_workers_screen plan failed: $e');
   }
 }
 
-int _wwrkInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _wwrkCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteWwrk();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _WwrkPlanError('workspace_workers_screen plan failed: $e');
   }
-}
-
-bool _wwrkInit = false;
-void _noteWwrk() {
-  if (!_wwrkInit) {
-    _wwrkInit = true;
-    RustLib.init().catchError((_) {});
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _WwrkPlanError(
+      'workspace_workers_screen plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 /// Both layouts supply the owner and route that produced the entry. The
@@ -100,7 +103,6 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
     final target =
         await (_wwrkBool(
               () => rust_wwrk.wwrkBindGroup(groupPresent: group != null),
-              () => group != null,
             )
             ? group!.bind(_pane)
             : _pane.bind(widget.route));
@@ -108,17 +110,11 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
       () => rust_wwrk.wwrkRoster(
         storedSessionNull: target.route.storedSessionId == null,
       ),
-      () => target.route.storedSessionId == null,
     );
-    final groups =
-        _wwrkBool(() => rust_wwrk.wwrkLoadGroups(roster: roster), () => roster)
+    final groups = _wwrkBool(() => rust_wwrk.wwrkLoadGroups(roster: roster))
         ? await target.workerGroups()
         : const <WorkspaceWorkerGroup>[];
-    final workers =
-        _wwrkBool(
-          () => rust_wwrk.wwrkLoadWorkers(roster: roster),
-          () => !roster,
-        )
+    final workers = _wwrkBool(() => rust_wwrk.wwrkLoadWorkers(roster: roster))
         ? await target.workers()
         : const <WorkspaceWorker>[];
     target.checkCurrent();
@@ -126,17 +122,9 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
   }
 
   void _onAccountChange() {
-    if (_wwrkBool(
-      () => rust_wwrk.wwrkAccountRefresh(
-        isCurrent: ConnectionMutationBarrier.isCurrent(
-          widget.route.connectionId,
-          _account,
-        ),
-      ),
-      () => !ConnectionMutationBarrier.isCurrent(
-        widget.route.connectionId,
-        _account,
-      ),
+    if (!ConnectionMutationBarrier.isCurrent(
+      widget.route.connectionId,
+      _account,
     )) {
       setState(_refresh);
     }
@@ -145,17 +133,9 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
   @override
   void didUpdateWidget(WorkspaceWorkersScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_wwrkBool(
-      () => rust_wwrk.wwrkRebind(
-        ownerNeq: oldWidget.owner != widget.owner,
-        routeNeq: oldWidget.route != widget.route,
-        groupNeq: oldWidget.group != widget.group,
-      ),
-      () =>
-          oldWidget.owner != widget.owner ||
-          oldWidget.route != widget.route ||
-          oldWidget.group != widget.group,
-    )) {
+    if (oldWidget.owner != widget.owner ||
+        oldWidget.route != widget.route ||
+        oldWidget.group != widget.group) {
       _pane.close();
       _bind();
     }
@@ -173,10 +153,7 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
     final l = context.sharedL10n;
     return PopScope<void>(
       onPopInvokedWithResult: (didPop, _) {
-        if (_wwrkBool(
-          () => rust_wwrk.wwrkPopClose(didPop: didPop),
-          () => didPop,
-        )) {
+        if ((didPop)) {
           _pane.close();
         }
       },
@@ -198,7 +175,6 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
               () => rust_wwrk.wwrkSnapshotLoading(
                 stateDone: snapshot.connectionState == ConnectionState.done,
               ),
-              () => snapshot.connectionState != ConnectionState.done,
             )) {
               return const Center(child: CircularProgressIndicator());
             }
@@ -209,23 +185,20 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
                     ? false
                     : snapshot.requireData.target.isCurrent,
               ),
-              () => snapshot.hasError || !snapshot.requireData.target.isCurrent,
             )) {
               final reason = snapshot.error;
               return Center(
                 child: Text(
                   _failure(
                     l,
-                    WorkspaceFailure.values[_wwrkInt(
+                    WorkspaceFailure.values[_wwrkCode(
                       () => rust_wwrk.wwrkFailureReasonCode(
                         isWorkspaceException: reason is WorkspaceException,
                         reasonIndex: reason is WorkspaceException
                             ? reason.reason.index
                             : 0,
                       ),
-                      () => reason is WorkspaceException
-                          ? reason.reason.index
-                          : WorkspaceFailure.stale.index,
+                      8,
                     )],
                   ),
                 ),
@@ -246,7 +219,6 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
                     groupsCount: data.groups.length,
                     workersCount: data.workers.length,
                   ),
-                  () => data.groups.isEmpty && data.workers.isEmpty,
                 ))
                   ListTile(title: Text(l.ng_slash_command_nothing_running)),
                 for (final group in data.groups)
@@ -263,7 +235,6 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
                             attached: group.attached,
                             children: group.children,
                           ),
-                          () => !group.attached && group.children > 0,
                         ))
                           l.workers_unattached,
                       ].join('\n'),
@@ -274,7 +245,6 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
                             attached: group.attached,
                             children: group.children,
                           ),
-                          () => group.attached && group.children > 0,
                         )
                         ? const Icon(Icons.chevron_right)
                         : null,
@@ -284,7 +254,6 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
                             attached: group.attached,
                             children: group.children,
                           ),
-                          () => group.attached && group.children > 0,
                         )
                         ? () {
                             final page = WorkspaceWorkersScreen(
@@ -303,7 +272,6 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
                   () => rust_wwrk.wwrkWorkersVisible(
                     workersCount: data.workers.length,
                   ),
-                  () => data.workers.isNotEmpty,
                 ))
                   _WorkerSelection(
                     key: ObjectKey(data.target),
@@ -320,16 +288,9 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
 }
 
 String _failure(AppLocalizations l, WorkspaceFailure why) {
-  final code = _wwrkInt(
+  final code = _wwrkCode(
     () => rust_wwrk.wwrkFailureLabelCode(reasonIndex: why.index),
-    () => switch (why) {
-      WorkspaceFailure.unsupported => 0,
-      WorkspaceFailure.denied => 1,
-      WorkspaceFailure.unbound => 2,
-      WorkspaceFailure.stale || WorkspaceFailure.mismatch => 3,
-      WorkspaceFailure.insecure => 4,
-      _ => 5,
-    },
+    5,
   );
   return switch (code) {
     0 => l.ng_unsupported,
@@ -365,7 +326,6 @@ class _WorkerSelectionState extends State<_WorkerSelection> {
         sending: _sending,
         identicalSelected: identical(row, _selected),
       ),
-      () => _sending || identical(row, _selected),
     )) {
       return;
     }
@@ -383,8 +343,6 @@ class _WorkerSelectionState extends State<_WorkerSelection> {
         identicalSelected: identical(row, _selected),
         draftTrimEmpty: _draft.text.trim().isEmpty,
       ),
-      () =>
-          _sending || !identical(row, _selected) || _draft.text.trim().isEmpty,
     )) {
       return;
     }
@@ -395,16 +353,13 @@ class _WorkerSelectionState extends State<_WorkerSelection> {
     });
     try {
       final receipt = await row.steer(_draft.text);
-      if (!_wwrkBool(
-        () => rust_wwrk.wwrkSteerContinue(mounted: mounted),
-        () => mounted,
-      )) {
+      if (!(mounted)) {
         return;
       }
       widget.target.checkCurrent();
-      if (_wwrkInt(
+      if (_wwrkCode(
             () => rust_wwrk.wwrkReceiptCode(receiptIndex: receipt.index),
-            () => receipt == WorkerSteerReceipt.queued ? 0 : 1,
+            1,
           ) ==
           0) {
         _draft.clear();
@@ -413,28 +368,19 @@ class _WorkerSelectionState extends State<_WorkerSelection> {
         _notice = l.ng_steer_rejected;
       }
     } on WorkspaceException catch (e) {
-      if (!_wwrkBool(
-        () => rust_wwrk.wwrkSteerContinue(mounted: mounted),
-        () => mounted,
-      )) {
+      if (!(mounted)) {
         return;
       }
       _notice =
-          _wwrkInt(
+          _wwrkCode(
                 () => rust_wwrk.wwrkSteerErrorCode(reasonIndex: e.reason.index),
-                () => switch (e.reason) {
-                  WorkspaceFailure.unsupported || WorkspaceFailure.denied => 0,
-                  _ => 1,
-                },
+                1,
               ) ==
               0
           ? _failure(l, e.reason)
           : l.running_message_delivery_unknown;
     } finally {
-      if (_wwrkBool(
-        () => rust_wwrk.wwrkResetSending(mounted: mounted),
-        () => mounted,
-      )) {
+      if ((mounted)) {
         setState(() => _sending = false);
       }
     }
@@ -454,11 +400,11 @@ class _WorkerSelectionState extends State<_WorkerSelection> {
         for (final w in widget.workers) ...[
           ListTile(
             title: Text(
-              _wwrkInt(
+              _wwrkCode(
                         () => rust_wwrk.wwrkGoalCode(
                           goalPresentNonempty: w.goal?.isNotEmpty == true,
                         ),
-                        () => w.goal?.isNotEmpty == true ? 0 : 1,
+                        1,
                       ) ==
                       0
                   ? w.goal!
@@ -470,7 +416,6 @@ class _WorkerSelectionState extends State<_WorkerSelection> {
             selected: _wwrkBool(
               () =>
                   rust_wwrk.wwrkRowSelected(identical: identical(w, _selected)),
-              () => identical(w, _selected),
             ),
             trailing: w.canSteer ? const Icon(Icons.edit_outlined) : null,
             onTap:
@@ -479,14 +424,12 @@ class _WorkerSelectionState extends State<_WorkerSelection> {
                     canSteer: w.canSteer,
                     sending: _sending,
                   ),
-                  () => w.canSteer && !_sending,
                 )
                 ? () => _select(w)
                 : null,
           ),
           if (_wwrkBool(
             () => rust_wwrk.wwrkRowSelected(identical: identical(w, _selected)),
-            () => identical(w, _selected),
           )) ...[
             TextField(
               controller: _draft,
@@ -504,7 +447,6 @@ class _WorkerSelectionState extends State<_WorkerSelection> {
                         sending: _sending,
                         draftTrimEmpty: value.text.trim().isEmpty,
                       ),
-                      () => !_sending && value.text.trim().isNotEmpty,
                     )
                     ? () => _steer(w)
                     : null,
@@ -513,7 +455,6 @@ class _WorkerSelectionState extends State<_WorkerSelection> {
             ),
             if (_wwrkBool(
               () => rust_wwrk.wwrkNoticeVisible(noticePresent: _notice != null),
-              () => _notice != null,
             ))
               Semantics(liveRegion: true, child: Text(_notice!)),
           ],
@@ -541,17 +482,9 @@ String _workerStatusLabel(AppLocalizations l10n, String? status) {
     'stopped',
   ];
   final index = statuses.indexOf(status ?? '');
-  final code = _wwrkInt(
+  final code = _wwrkCode(
     () => rust_wwrk.wwrkStatusLabelCode(statusIndex: index),
-    () => switch (index) {
-      0 => 0,
-      1 || 2 => 1,
-      >= 3 && <= 5 => 2,
-      6 || 7 => 3,
-      8 || 9 => 4,
-      >= 10 && <= 13 => 5,
-      _ => 6,
-    },
+    6,
   );
   return switch (code) {
     0 => l10n.task_not_supplied,

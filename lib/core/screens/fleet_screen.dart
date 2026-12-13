@@ -16,32 +16,35 @@ import 'fleet_ssh_screen.dart';
 import 'fleet_updates_screen.dart';
 
 import '../../src/rust/api/fleet_screen.dart' as rust_flt;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _fltInit = false;
-void _noteFlt() {
-  if (!_fltInit) {
-    _fltInit = true;
-    RustLib.init().catchError((_) {});
+final class _FltPlanError extends StateError {
+  _FltPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _fltBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _FltPlanError('fleet_screen plan failed: $e');
   }
 }
 
-bool _fltBool(bool Function() c, bool Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _fltCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteFlt();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _FltPlanError('fleet_screen plan failed: $e');
   }
-}
-
-int _fltInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteFlt();
-    return f();
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _FltPlanError(
+      'fleet_screen plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 /// Owned above navigation: switching visible gateways doesn't reroute or close
@@ -54,14 +57,13 @@ class FleetScope extends InheritedWidget {
   @override
   bool updateShouldNotify(FleetScope oldWidget) => _fltBool(
     () => rust_flt.fltScopeNotify(fleetChanged: fleet != oldWidget.fleet),
-    () => fleet != oldWidget.fleet,
   );
 }
 
 String fleetError(Object e, [AppLocalizations? strings]) {
   final l10n = strings ?? serviceStrings;
   final reason = e is WorkspaceException ? e.reason : null;
-  final code = _fltInt(
+  final code = _fltCode(
     () => rust_flt.fltErrorCode(
       unsupported: reason == WorkspaceFailure.unsupported,
       denied: reason == WorkspaceFailure.denied,
@@ -70,13 +72,7 @@ String fleetError(Object e, [AppLocalizations? strings]) {
           reason == WorkspaceFailure.stale ||
           reason == WorkspaceFailure.mismatch,
     ),
-    () => switch (reason) {
-      WorkspaceFailure.unsupported => 0,
-      WorkspaceFailure.denied => 1,
-      WorkspaceFailure.insecure => 2,
-      WorkspaceFailure.stale || WorkspaceFailure.mismatch => 3,
-      _ => 4,
-    },
+    4,
   );
   return switch (code) {
     0 =>
@@ -203,10 +199,7 @@ class _FleetScreenState extends State<FleetScreen> {
               ),
               onTap: () async {
                 await enrollFleetAddress(context, fleet);
-                if (_fltBool(
-                  () => rust_flt.fltEnrollSetstate(mounted: mounted),
-                  () => mounted,
-                )) {
+                if (mounted) {
                   setState(() {});
                 }
               },
@@ -237,18 +230,12 @@ class _FleetScreenState extends State<FleetScreen> {
                           () => rust_flt.fltConnectEnabled(
                             hasDashboardAuth: c.hasDashboardAuth,
                           ),
-                          () => c.hasDashboardAuth,
                         )
                         ? () async {
                             try {
                               await fleet.attach(c.id);
                             } catch (e) {
-                              if (_fltBool(
-                                () => rust_flt.fltAttachNotice(
-                                  mounted: context.mounted,
-                                ),
-                                () => context.mounted,
-                              )) {
+                              if (context.mounted) {
                                 if (!context.mounted) return;
                                 _notice(context, e);
                               }
@@ -309,7 +296,6 @@ class _GatewayGroup extends StatelessWidget {
                         _fltBool(
                           () =>
                               rust_flt.fltRefreshEnabled(loading: host.loading),
-                          () => !host.loading,
                         )
                         ? host.refresh
                         : null,
@@ -319,7 +305,6 @@ class _GatewayGroup extends StatelessWidget {
                     () => rust_flt.fltDisconnectVisible(
                       childProfile: childProfile,
                     ),
-                    () => !childProfile,
                   ))
                     IconButton(
                       tooltip: context.sharedL10n
@@ -332,21 +317,21 @@ class _GatewayGroup extends StatelessWidget {
                 ],
               ),
             ),
-            if (_fltInt(
+            if (_fltCode(
                   () => rust_flt.fltPrimaryCode(
                     loading: host.loading,
                     childProfile: childProfile,
                   ),
-                  () => host.loading ? 0 : (!childProfile ? 1 : 2),
+                  2,
                 ) ==
                 0)
               const LinearProgressIndicator()
-            else if (_fltInt(
+            else if (_fltCode(
                   () => rust_flt.fltPrimaryCode(
                     loading: host.loading,
                     childProfile: childProfile,
                   ),
-                  () => host.loading ? 0 : (!childProfile ? 1 : 2),
+                  2,
                 ) ==
                 1)
               CheckboxListTile(
@@ -371,7 +356,6 @@ class _GatewayGroup extends StatelessWidget {
               ),
             if (_fltBool(
               () => rust_flt.fltReconnectVisible(childProfile: childProfile),
-              () => !childProfile,
             ))
               SwitchListTile(
                 title: Text(
@@ -388,27 +372,23 @@ class _GatewayGroup extends StatelessWidget {
                   }
                 },
               ),
-            if (_fltInt(
+            if (_fltCode(
                   () => rust_flt.fltRosterCode(
                     loading: host.loading,
                     hasFailure: host.failure != null,
                     hasTarget: target != null,
                   ),
-                  () => host.loading
-                      ? 0
-                      : (host.failure != null ? 1 : (target != null ? 2 : 3)),
+                  3,
                 ) ==
                 0)
               const SizedBox.shrink()
-            else if (_fltInt(
+            else if (_fltCode(
                   () => rust_flt.fltRosterCode(
                     loading: host.loading,
                     hasFailure: host.failure != null,
                     hasTarget: target != null,
                   ),
-                  () => host.loading
-                      ? 0
-                      : (host.failure != null ? 1 : (target != null ? 2 : 3)),
+                  3,
                 ) ==
                 1)
               Padding(
@@ -420,25 +400,23 @@ class _GatewayGroup extends StatelessWidget {
                   ),
                 ),
               )
-            else if (_fltInt(
+            else if (_fltCode(
                   () => rust_flt.fltRosterCode(
                     loading: host.loading,
                     hasFailure: host.failure != null,
                     hasTarget: target != null,
                   ),
-                  () => host.loading
-                      ? 0
-                      : (host.failure != null ? 1 : (target != null ? 2 : 3)),
+                  3,
                 ) ==
                 2) ...[
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child:
-                    _fltInt(
+                    _fltCode(
                           () => rust_flt.fltProfileHeaderCode(
                             childProfile: childProfile,
                           ),
-                          () => childProfile ? 1 : 0,
+                          1,
                         ) ==
                         1
                     ? Text(c.gatewayProfile!)
@@ -452,7 +430,6 @@ class _GatewayGroup extends StatelessWidget {
                                     () => rust_flt.fltChipEnabled(
                                       isCurrent: name == c.gatewayProfile,
                                     ),
-                                    () => name != c.gatewayProfile,
                                   )
                                   ? () {
                                       final displayed = target;
@@ -477,11 +454,11 @@ class _GatewayGroup extends StatelessWidget {
                     try {
                       // The default profile can change on the server. Attach a
                       // named owner before opening any conversation on it.
-                      if (_fltInt(
+                      if (_fltCode(
                             () => rust_flt.fltSessionOpenCode(
                               hasGatewayProfile: c.gatewayProfile != null,
                             ),
-                            () => c.gatewayProfile != null ? 1 : 0,
+                            1,
                           ) ==
                           0) {
                         final displayed = target;
@@ -497,7 +474,6 @@ class _GatewayGroup extends StatelessWidget {
                           mounted: context.mounted,
                           current: host.current,
                         ),
-                        () => context.mounted && host.current,
                       )) {
                         if (!context.mounted) return;
                         await Navigator.push(
@@ -521,7 +497,6 @@ class _GatewayGroup extends StatelessWidget {
                 () => rust_flt.fltSessionsEmptyVisible(
                   sessionsEmpty: host.sessions.isEmpty,
                 ),
-                () => host.sessions.isEmpty,
               ))
                 ListTile(
                   title: Text(
@@ -532,7 +507,6 @@ class _GatewayGroup extends StatelessWidget {
                 ),
               if (_fltBool(
                 () => rust_flt.fltMoreVisible(hasMore: host.hasMore),
-                () => host.hasMore,
               ))
                 TextButton(
                   onPressed: () => host.refresh(more: true),
@@ -543,7 +517,6 @@ class _GatewayGroup extends StatelessWidget {
             ],
             if (_fltBool(
               () => rust_flt.fltAttachedVisible(childProfile: childProfile),
-              () => !childProfile,
             ))
               for (final p in host.attachedProfiles)
                 _GatewayGroup(
@@ -589,7 +562,6 @@ class _FleetChatState extends State<_FleetChat> {
         sending: sending,
         textEmpty: input.text.trim().isEmpty,
       ),
-      () => sending || input.text.trim().isEmpty,
     )) {
       return;
     }
@@ -599,28 +571,16 @@ class _FleetChatState extends State<_FleetChat> {
       if (!await widget.host.send(widget.row, widget.chat, text, displayed)) {
         throw const WorkspaceException(WorkspaceFailure.unavailable);
       }
-      if (_fltBool(
-        () => rust_flt.fltSendClear(
-          mounted: mounted,
-          textSame: input.text == text,
-        ),
-        () => mounted && input.text == text,
-      )) {
+      if ((mounted && input.text == text)) {
         input.clear();
       }
     } catch (e) {
-      if (_fltBool(
-        () => rust_flt.fltSendNotice(mounted: mounted),
-        () => mounted,
-      )) {
+      if ((mounted)) {
         if (!mounted) return;
         _notice(context, e);
       }
     } finally {
-      if (_fltBool(
-        () => rust_flt.fltSendSettle(mounted: mounted),
-        () => mounted,
-      )) {
+      if ((mounted)) {
         setState(() => sending = false);
       }
     }
@@ -638,7 +598,6 @@ class _FleetChatState extends State<_FleetChat> {
       builder: (context, _) {
         if (!_fltBool(
           () => rust_flt.fltChatCurrent(current: widget.host.current),
-          () => widget.host.current,
         )) {
           return Center(
             child: Text(
@@ -668,15 +627,14 @@ class _FleetChatState extends State<_FleetChat> {
                             isUser: item is NgUserItem,
                             isAssistant: item is NgAssistantItem,
                           ),
-                          () => item is NgUserItem || item is NgAssistantItem,
                         ))
                           ListTile(
                             title: Text(
-                              _fltInt(
+                              _fltCode(
                                         () => rust_flt.fltItemRoleCode(
                                           isUser: item is NgUserItem,
                                         ),
-                                        () => item is NgUserItem ? 1 : 0,
+                                        1,
                                       ) ==
                                       1
                                   ? context.sharedL10n.history_role_user
@@ -693,7 +651,6 @@ class _FleetChatState extends State<_FleetChat> {
                           hasHistoryError: chat.historyError != null,
                           hasError: chat.error != null,
                         ),
-                        () => chat.historyError != null || chat.error != null,
                       ))
                         Text(
                           context
@@ -705,7 +662,6 @@ class _FleetChatState extends State<_FleetChat> {
                 ),
                 if (_fltBool(
                   () => rust_flt.fltRunningVisible(running: chat.running),
-                  () => chat.running,
                 ))
                   const LinearProgressIndicator(),
                 Row(
@@ -732,11 +688,6 @@ class _FleetChatState extends State<_FleetChat> {
                               running: chat.running,
                               sending: sending,
                             ),
-                            () =>
-                                widget.host.target != null &&
-                                chat.runtimeId != null &&
-                                !chat.running &&
-                                !sending,
                           )
                           ? () {
                               final displayed = widget.host.target;
