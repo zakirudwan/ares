@@ -20,9 +20,8 @@ class WindowsToastTarget {
     String? session,
   ) {
     bool captureAllowed() {
-      try {
-        _noteRustNotifyFailure();
-        return rust_tt.toastCaptureCode(
+      return _tnCode(
+            () => rust_tt.toastCaptureCode(
               isWindows: isWindowsPlatform,
               hasOrigin: origin != null,
               idMatches: origin != null && id == origin.id,
@@ -32,18 +31,10 @@ class WindowsToastTarget {
               mutationPending:
                   origin != null &&
                   ConnectionMutationBarrier.isPending(origin.id),
-            ) ==
-            1;
-      } catch (_) {
-        return isWindowsPlatform &&
-            origin != null &&
-            id == origin.id &&
-            session != null &&
-            session.isNotEmpty &&
-            session.length <= 512 &&
-            session != '__new__' &&
-            !ConnectionMutationBarrier.isPending(origin.id);
-      }
+            ),
+            1,
+          ) ==
+          1;
     }
 
     if (!captureAllowed()) {
@@ -68,21 +59,16 @@ class WindowsToastTarget {
     if (saved == null || saved.id != connectionId) return null;
     final targetProfile = normalizeServerProfile(profile);
     final savedProfile = normalizeServerProfile(saved.gatewayProfile);
-    int plan;
-    try {
-      _noteRustNotifyFailure();
-      plan = rust_tt.toastResolvePlan(
+    final plan = _tnCode(
+      () => rust_tt.toastResolvePlan(
         hasSaved: true,
         idMatches: true,
         hasProfile: hasProfile,
         profileDiffers: targetProfile != savedProfile,
         supportsSwitching: supportsServerProfileSwitching(saved),
-      );
-    } catch (_) {
-      plan = hasProfile && targetProfile != savedProfile
-          ? (supportsServerProfileSwitching(saved) ? 2 : 0)
-          : 1;
-    }
+      ),
+      2,
+    );
     if (plan == 0) return null;
     final SavedConnection candidate;
     if (plan == 2) {
@@ -112,19 +98,15 @@ class WindowsToastTarget {
           account,
           mutation,
         );
-    try {
-      _noteRustNotifyFailure();
-      return rust_tt.toastExactCode(
+    return _tnCode(
+          () => rust_tt.toastExactCode(
             hasConnection: connection != null,
             idMatches: connection != null && connection.id == connectionId,
             originMatches: originMatches,
-          ) ==
-          1;
-    } catch (_) {
-      return connection != null &&
-          connection.id == connectionId &&
-          originMatches;
-    }
+          ),
+          1,
+        ) ==
+        1;
   }
 
   bool matches(SavedConnection? connection) => resolve(connection) != null;
@@ -145,20 +127,15 @@ class WindowsToastTarget {
       'mutation': String mutation,
     }) {
       bool decodeAllowed() {
-        try {
-          _noteRustNotifyFailure();
-          return rust_tt.toastDecodeCode(
+        return _tnCode(
+              () => rust_tt.toastDecodeCode(
                 idLen: id.length,
                 sessionLen: session.length,
                 sessionIsNew: session == '__new__',
-              ) ==
-              1;
-        } catch (_) {
-          return id.isNotEmpty &&
-              session.isNotEmpty &&
-              session != '__new__' &&
-              session.length <= 512;
-        }
+              ),
+              1,
+            ) ==
+            1;
       }
 
       if (decodeAllowed()) {
@@ -192,11 +169,24 @@ class WindowsToastResponse extends NotificationResponse {
 class WindowsToastSink implements TurnNotificationSink {
   static const channel = MethodChannel('ares/windows_toast');
   static const ledgerKey = WindowsToastLedger.key;
-  static final _ticket = RegExp(r'^[a-f0-9]{32}$');
   static const retention = Duration(days: 3);
   static const maxEntries = 256;
-  Future<T> _serialized<T>(Future<T> Function() op) =>
-      WindowsToastLedger.serialized(op);
+  Object? _deferredReadPlanError;
+  Future<T> _serialized<T>(
+    Future<T> Function() op, {
+    bool throwDeferred = true,
+  }) => WindowsToastLedger.serialized(() async {
+    try {
+      final result = await op();
+      final deferred = _deferredReadPlanError;
+      _deferredReadPlanError = null;
+      if (deferred != null && throwDeferred) throw deferred;
+      return result;
+    } catch (_) {
+      _deferredReadPlanError = null;
+      rethrow;
+    }
+  });
 
   /// Kind, id, outcome and error class only, never a ticket or text.
   static void _record(
@@ -231,24 +221,29 @@ class WindowsToastSink implements TurnNotificationSink {
     final raw = prefs.getString(ledgerKey);
     if (raw == null) return {};
     final entries = jsonDecode(raw) as Map<String, dynamic>;
+    Object? planError;
     entries.removeWhere((_, row) {
       try {
-        _noteRustNotifyFailure();
-        return rust_tt.toastLedgerKeepCode(
-              rowIsMap: row is Map,
-              expiresIsInt: row is Map && row['expires'] is int,
-              expiresMs: row is Map && row['expires'] is int
-                  ? (row['expires'] as int).toDouble()
-                  : 0,
-              nowMs: now.toDouble(),
+        return _tnCode(
+              () => rust_tt.toastLedgerKeepCode(
+                rowIsMap: row is Map,
+                expiresIsInt: row is Map && row['expires'] is int,
+                expiresMs: row is Map && row['expires'] is int
+                    ? (row['expires'] as int).toDouble()
+                    : 0,
+                nowMs: now.toDouble(),
+              ),
+              1,
             ) !=
             1;
-      } catch (_) {
+      } on _TnPlanError catch (e) {
+        planError ??= e;
         return row is! Map ||
             row['expires'] is! int ||
             (row['expires'] as int) <= now;
       }
     });
+    if (planError != null) _deferredReadPlanError ??= planError;
     return entries;
   }
 
@@ -323,20 +318,16 @@ class WindowsToastSink implements TurnNotificationSink {
     final kind = n.kind;
     final test = n.payload == 'test' && kind == null && !n.ongoing;
     bool showAllowed() {
-      try {
-        _noteRustNotifyFailure();
-        return rust_tt.toastShowGateCode(
+      return _tnCode(
+            () => rust_tt.toastShowGateCode(
               isTest: test,
               enabled: notificationPrefs.value.enabled,
               hasKind: kind != null,
               kindEnabled: kind != null && notificationKindEnabled(kind),
-            ) ==
-            1;
-      } catch (_) {
-        return test ||
-            (notificationPrefs.value.enabled &&
-                (kind == null || notificationKindEnabled(kind)));
-      }
+            ),
+            1,
+          ) ==
+          1;
     }
 
     if (!showAllowed()) {
@@ -366,9 +357,8 @@ class WindowsToastSink implements TurnNotificationSink {
     final target = n.windowsTarget;
     bool superseded() {
       final still = n.windowsStillNeeded?.call();
-      try {
-        _noteRustNotifyFailure();
-        return rust_tt.toastSupersededCode(
+      return _tnCode(
+            () => rust_tt.toastSupersededCode(
               stillNeeded: still == null ? -1 : (still ? 1 : 0),
               hasTarget: target != null,
               issuerCurrent:
@@ -377,16 +367,10 @@ class WindowsToastSink implements TurnNotificationSink {
                     target.connectionId,
                     target.mutation,
                   ),
-            ) ==
-            1;
-      } catch (_) {
-        return still == false ||
-            (target != null &&
-                !NotificationApprovalAuthority.isCurrentIssuer(
-                  target.connectionId,
-                  target.mutation,
-                ));
-      }
+            ),
+            1,
+          ) ==
+          1;
     }
 
     if (superseded()) {
@@ -397,18 +381,13 @@ class WindowsToastSink implements TurnNotificationSink {
     final replaced = entries.values.any((e) => e['id'] == n.id);
     entries.removeWhere((_, e) => e['id'] == n.id);
     final evicted = <int>{};
-    int evictCount;
-    try {
-      _noteRustNotifyFailure();
-      evictCount = rust_tt.toastEvictCount(
+    final evictCount = _tnCount(
+      () => rust_tt.toastEvictCount(
         entryCount: entries.length,
         maxEntries: maxEntries,
-      );
-    } catch (_) {
-      evictCount = entries.length >= maxEntries
-          ? entries.length - maxEntries + 1
-          : 0;
-    }
+      ),
+      max: entries.length,
+    );
     for (var i = 0; i < evictCount; i++) {
       final row = entries.remove(entries.keys.first);
       if (row is Map && row['id'] is int) evicted.add(row['id'] as int);
@@ -444,37 +423,26 @@ class WindowsToastSink implements TurnNotificationSink {
         'ticket': token,
         'body': message,
         'quiet': () {
-          try {
-            _noteRustNotifyFailure();
-            return rust_tt.toastQuietCode(
+          return _tnCode(
+                () => rust_tt.toastQuietCode(
                   onlyAlertOnce: n.onlyAlertOnce,
                   silent: n.silent,
                   lowImportance: n.importance == TurnNotificationImportance.low,
-                ) ==
-                1;
-          } catch (_) {
-            return n.onlyAlertOnce ||
-                n.silent ||
-                n.importance == TurnNotificationImportance.low;
-          }
+                ),
+                1,
+              ) ==
+              1;
         }(),
         'sound': () {
-          int code;
-          try {
-            _noteRustNotifyFailure();
-            code = rust_tt.toastSoundCode(
+          final code = _tnCode(
+            () => rust_tt.toastSoundCode(
               silent: n.silent,
               onlyAlertOnce: n.onlyAlertOnce,
               kindIsTurnDone: kind == HermesNotificationKind.turnDone,
               isTest: test,
-            );
-          } catch (_) {
-            code = n.silent || n.onlyAlertOnce
-                ? 0
-                : kind == HermesNotificationKind.turnDone || test
-                ? 1
-                : 2;
-          }
+            ),
+            2,
+          );
           return switch (code) {
             0 => 'silent',
             1 => notificationPrefs.value.completionSound.name,
@@ -485,17 +453,10 @@ class WindowsToastSink implements TurnNotificationSink {
       // Windows accepted the toast, but its notification setting will not
       // display it: report a failure, not delivery. An unreadable setting
       // ('unknown') keeps the toast and its live ticket.
-      int deliveryCode;
-      try {
-        _noteRustNotifyFailure();
-        deliveryCode = rust_tt.toastDeliveryCode(delivery: delivery ?? '');
-      } catch (_) {
-        deliveryCode = delivery == 'blocked'
-            ? 1
-            : delivery == 'unknown'
-            ? 2
-            : 0;
-      }
+      final deliveryCode = _tnCode(
+        () => rust_tt.toastDeliveryCode(delivery: delivery ?? ''),
+        2,
+      );
       if (deliveryCode == 1) {
         throw StateError('Windows notifications are off');
       }
@@ -526,56 +487,43 @@ class WindowsToastSink implements TurnNotificationSink {
   Future<WindowsToastResponse?> _consume(Object? token) async {
     bool ticketOk() {
       if (token is! String) return false;
-      try {
-        _noteRustNotifyFailure();
-        return rust_tt.toastTicketCode(ticket: token) == 1;
-      } catch (_) {
-        return token.length == 32 && _ticket.hasMatch(token);
-      }
+      return _tnCode(() => rust_tt.toastTicketCode(ticket: token), 1) == 1;
     }
 
     if (!ticketOk()) {
       return null;
     }
-    return _serialized(() async {
+    return _serialized(throwDeferred: false, () async {
       final prefs = await SharedPreferences.getInstance();
       final entries = await _load(prefs);
-      final row = entries.remove(token);
+      final row = entries[token];
       if (row is! Map) {
-        // A click Windows delivered that no live ticket backs: consumed,
-        // expired, revoked, or never stored. The ticket itself is not kept.
+        entries.remove(token);
         _record('activation', 'failed', errorClass: 'UnknownTicket');
         return null;
       }
       final id = row['id'] is int ? row['id'] as int : null;
+      final kind = row['kind'];
+      final activationAllowed =
+          _tnCode(
+            () => rust_tt.toastActivationGateCode(
+              isTest: row['test'] == true,
+              enabled: notificationPrefs.value.enabled,
+              hasKind: kind != null,
+              kindKnownEnabled: HermesNotificationKind.values.any(
+                (k) => k.name == kind && notificationKindEnabled(k),
+              ),
+            ),
+            1,
+          ) ==
+          1;
+      final target = WindowsToastTarget.decode(row['target']);
+      entries.remove(token);
       await _save(
         prefs,
         entries,
       ); // one-shot, including across process restarts
-      final kind = row['kind'];
-      bool activationAllowed() {
-        try {
-          _noteRustNotifyFailure();
-          return rust_tt.toastActivationGateCode(
-                isTest: row['test'] == true,
-                enabled: notificationPrefs.value.enabled,
-                hasKind: kind != null,
-                kindKnownEnabled: HermesNotificationKind.values.any(
-                  (k) => k.name == kind && notificationKindEnabled(k),
-                ),
-              ) ==
-              1;
-        } catch (_) {
-          return row['test'] == true ||
-              (notificationPrefs.value.enabled &&
-                  (kind == null ||
-                      HermesNotificationKind.values.any(
-                        (k) => k.name == kind && notificationKindEnabled(k),
-                      )));
-        }
-      }
-
-      if (!activationAllowed()) {
+      if (!activationAllowed) {
         _record(
           'activation',
           'skipped',
@@ -584,7 +532,6 @@ class WindowsToastSink implements TurnNotificationSink {
         );
         return null;
       }
-      final target = WindowsToastTarget.decode(row['target']);
       final mutation = target == null
           ? null
           : NotificationApprovalAuthority.adoptWindowsMutation(

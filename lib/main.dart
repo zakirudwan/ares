@@ -62,22 +62,29 @@ import 'nextgen/theme/nextgen_theme.dart';
 import 'src/rust/api/main_entry.dart' as rust_mn;
 import 'src/rust/frb_generated.dart' show RustLib;
 
-bool _mnBool(bool Function() call, bool Function() fallback) {
+class _MnPlanError implements Exception {
+  const _MnPlanError();
+  @override
+  String toString() => 'main entry Rust plan failed';
+}
+
+bool _mnBool(bool Function() c) {
   try {
-    return call();
+    return c();
   } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    throw const _MnPlanError();
   }
 }
 
-int _mnCode(int Function() call, int Function() fallback) {
+int _mnCode(int Function() c, int max) {
+  final int v;
   try {
-    return call();
+    v = c();
   } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    throw const _MnPlanError();
   }
+  if (v < 0 || v > max) throw const _MnPlanError();
+  return v;
 }
 
 Future<void> main([List<String> args = const []]) async {
@@ -98,13 +105,7 @@ Future<void> main([List<String> args = const []]) async {
       pet: args.contains(petWindowMarker),
       quickEntry: args.contains(quickEntryMarker),
     ),
-    () => args.contains(workspacePopoutMarker)
-        ? 0
-        : args.contains(petWindowMarker)
-        ? 1
-        : args.contains(quickEntryMarker)
-        ? 2
-        : 3,
+    3,
   );
   if (entryCode == 0) {
     runWorkspacePopoutChild(args);
@@ -229,7 +230,7 @@ class _StartupAppState extends State<StartupApp> {
         prefsPresent: prefs != null,
         managerPresent: connManager != null,
       ),
-      () => prefs == null ? 0 : (connManager != null ? 1 : 2),
+      2,
     );
     if (startupCode != 0) {
       if (startupCode == 1) {
@@ -400,7 +401,7 @@ class HermesApp extends StatefulWidget {
         isLight: ng == 'light',
         isDark: ng == 'dark',
       ),
-      () => ng == null ? 0 : (ng == 'light' ? 1 : (ng == 'dark' ? 2 : 3)),
+      3,
     );
     if (themeCode != 0) {
       return switch (themeCode) {
@@ -441,6 +442,10 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
   bool _rootFrameReady = false;
   bool _pushRouting = false;
   bool _pushDirty = false;
+  MobilePushRoute? _pendingPushRoute;
+  Object? _deferredMnPlanError;
+  bool _coreReady = false;
+  bool _autoMessagingReady = false;
   String? _pushHintsSignature;
   int _notificationGeneration = 0;
   void Function()? _pendingNormalResponse;
@@ -478,20 +483,28 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    final lifecycle0 = WidgetsBinding.instance.lifecycleState;
+    final background0 = _mnBool(
+      () => rust_mn.mnBackgroundInitial(
+        lifecyclePresent: lifecycle0 != null,
+        resumed: lifecycle0 == AppLifecycleState.resumed,
+      ),
+    );
+    final keepAwakeBackground0 = _mnBool(
+      () => rust_mn.mnKeepAwakeBackground(
+        paused: lifecycle0 == AppLifecycleState.paused,
+        detached: lifecycle0 == AppLifecycleState.detached,
+      ),
+    );
     WidgetsBinding.instance.addObserver(this);
     _turnApplicationController =
         widget.turnApplicationController ?? GatewayTurnApplicationController();
     _notifications = widget.notifications ?? TurnNotificationService.shared;
     _mobilePush = widget.mobilePush ?? MobilePushService.shared;
+    _coreReady = true;
     _notificationHandler = _handleNotificationResponse;
-    final lifecycle = WidgetsBinding.instance.lifecycleState;
-    _background = _mnBool(
-      () => rust_mn.mnBackgroundInitial(
-        lifecyclePresent: lifecycle != null,
-        resumed: lifecycle == AppLifecycleState.resumed,
-      ),
-      () => lifecycle != null && lifecycle != AppLifecycleState.resumed,
-    );
+    final lifecycle = lifecycle0;
+    _background = background0;
     _keepAlive.onPolicyChanged(false);
     _turnApplicationController.setLifecycle(
       background: _background,
@@ -517,15 +530,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     _keepAwake = KeepAwakeController(
       adapter: const MethodChannelKeepAwakeAdapter(),
       store: KeepAwakePolicyStore(widget.connManager.prefs),
-      background: _mnBool(
-        () => rust_mn.mnKeepAwakeBackground(
-          paused: lifecycle == AppLifecycleState.paused,
-          detached: lifecycle == AppLifecycleState.detached,
-        ),
-        () =>
-            lifecycle == AppLifecycleState.paused ||
-            lifecycle == AppLifecycleState.detached,
-      ),
+      background: keepAwakeBackground0,
     )..setWorking(_hasActiveTurn);
     _shortcutsStore = ShortcutsStore(widget.connManager.prefs);
     if (isDesktopOs) {
@@ -547,6 +552,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       onOpen: (c, id) => _openNotificationSession(c, id),
     );
     _autoMessaging.initialize();
+    _autoMessagingReady = true;
     notificationResponseHandler = _notificationHandler;
     ConnectionMutationBarrier.addListener(_pruneApprovalActions);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -574,10 +580,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
           mounted: mounted,
           generationSame: initialGeneration == _notificationGeneration,
         ),
-        () =>
-            initial != null &&
-            mounted &&
-            initialGeneration == _notificationGeneration,
       )) {
         _notificationHandler(initial!);
       }
@@ -591,12 +593,13 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       if (_mnBool(
         () =>
             rust_mn.mnPolicyAbort(mounted: mounted, closing: _closingTurnOwner),
-        () => !mounted || _closingTurnOwner,
       )) {
         return;
       }
       _confirmedBackgroundPolicy = BackgroundWorkPrefsStore.confirmedEnabled;
       _onBackgroundWorkPolicyChanged();
+    } on _MnPlanError {
+      rethrow;
     } catch (_) {
       // Unknown policy stays disabled until an explicit read or save succeeds.
     }
@@ -605,13 +608,17 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
   bool get _hasActiveTurn {
     final ownerActive = _turnApplicationController.hasActiveTurn;
     final nextgenActive = ownerActive ? false : nextGenTurnActive.value;
-    return _mnBool(
-      () => rust_mn.mnHasActiveTurn(
-        ownerActive: ownerActive,
-        nextgenActive: nextgenActive,
-      ),
-      () => ownerActive || nextgenActive,
-    );
+    try {
+      return _mnBool(
+        () => rust_mn.mnHasActiveTurn(
+          ownerActive: ownerActive,
+          nextgenActive: nextgenActive,
+        ),
+      );
+    } on _MnPlanError catch (e) {
+      _deferredMnPlanError ??= e;
+      return ownerActive || nextgenActive;
+    }
   }
 
   bool get _protectBackgroundWork {
@@ -620,14 +627,18 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         ? BackgroundWorkPrefsStore.pendingChoice.value
         : false;
     final enabled = confirmed && !pending ? backgroundWorkEnabled.value : false;
-    return _mnBool(
-      () => rust_mn.mnProtectBackground(
-        confirmed: confirmed,
-        pendingChoice: pending,
-        enabled: enabled,
-      ),
-      () => confirmed && !pending && enabled,
-    );
+    try {
+      return _mnBool(
+        () => rust_mn.mnProtectBackground(
+          confirmed: confirmed,
+          pendingChoice: pending,
+          enabled: enabled,
+        ),
+      );
+    } on _MnPlanError catch (e) {
+      _deferredMnPlanError ??= e;
+      return confirmed && !pending && enabled;
+    }
   }
 
   Future<void> _initializeForegroundNotifications() async {
@@ -638,7 +649,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         closing: _closingTurnOwner,
         background: _background,
       ),
-      () => !mounted || _closingTurnOwner || _background,
     )) {
       return;
     }
@@ -652,14 +662,12 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         closing: _closingTurnOwner,
         background: _background,
       ),
-      () => !mounted || _closingTurnOwner || _background,
     )) {
       return;
     }
     await _notifications.refreshAuthorization();
     if (_mnBool(
       () => rust_mn.mnPolicyAbort(mounted: mounted, closing: _closingTurnOwner),
-      () => !mounted || _closingTurnOwner,
     )) {
       return;
     }
@@ -669,32 +677,48 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final lifecycleCode = _mnCode(
-      () => rust_mn.mnLifecycleCode(
-        resumed: state == AppLifecycleState.resumed,
-        inactive: state == AppLifecycleState.inactive,
-        paused: state == AppLifecycleState.paused,
-        hidden: state == AppLifecycleState.hidden,
-        detached: state == AppLifecycleState.detached,
-      ),
-      () => state == AppLifecycleState.resumed
-          ? 0
-          : (state == AppLifecycleState.inactive ||
-                state == AppLifecycleState.paused ||
-                state == AppLifecycleState.hidden ||
-                state == AppLifecycleState.detached)
-          ? 1
-          : 2,
-    );
+    var lifecycleCode = state == AppLifecycleState.resumed
+        ? 0
+        : (state == AppLifecycleState.inactive ||
+                  state == AppLifecycleState.paused ||
+                  state == AppLifecycleState.hidden ||
+                  state == AppLifecycleState.detached
+              ? 1
+              : 2);
+    Object? lifecyclePlanError;
+    try {
+      lifecycleCode = _mnCode(
+        () => rust_mn.mnLifecycleCode(
+          resumed: state == AppLifecycleState.resumed,
+          inactive: state == AppLifecycleState.inactive,
+          paused: state == AppLifecycleState.paused,
+          hidden: state == AppLifecycleState.hidden,
+          detached: state == AppLifecycleState.detached,
+        ),
+        2,
+      );
+    } on _MnPlanError catch (e) {
+      lifecyclePlanError = e;
+    }
+    void fence(void Function() step) {
+      try {
+        step();
+      } on _MnPlanError catch (e) {
+        lifecyclePlanError ??= e;
+      } on TurnNotificationPlanError catch (e) {
+        lifecyclePlanError ??= e;
+      }
+    }
+
     if (lifecycleCode == 0) {
       _background = false;
       unawaited(AndroidUserCaStore.load());
-      _restoreNormalSessions();
+      fence(_restoreNormalSessions);
       if (_rootFrameReady) {
         if (!_backgroundPolicyReady) unawaited(_loadBackgroundPolicy());
         unawaited(_initializeForegroundNotifications());
-        _onMobilePushChanged();
-        _resumeNormalNotificationResponses();
+        fence(_onMobilePushChanged);
+        fence(_resumeNormalNotificationResponses);
       }
     } else if (lifecycleCode == 1) {
       _background = true;
@@ -703,23 +727,33 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       background: _background,
       backgroundWorkEnabled: _protectBackgroundWork,
     );
-    _syncOngoingChats();
+    fence(_syncOngoingChats);
     _keepAlive.onAppLifecycleState(state, hasActiveTurn: _hasActiveTurn);
+    lifecyclePlanError ??= _deferredMnPlanError;
+    _deferredMnPlanError = null;
     if (lifecycleCode == 0) {
       _keepAwake?.setBackground(false);
       // A server-push notification tap resumes the activity: route it.
       unawaited(ConnectorPush.instance.initialize().catchError((Object _) {}));
-    } else if (_mnBool(
-      () => rust_mn.mnKeepAwakeBackground(
-        paused: state == AppLifecycleState.paused,
-        detached: state == AppLifecycleState.detached,
-      ),
-      () =>
+    } else {
+      var keepAwakeBackground =
           state == AppLifecycleState.paused ||
-          state == AppLifecycleState.detached,
-    )) {
-      _keepAwake?.setBackground(true);
+          state == AppLifecycleState.detached;
+      try {
+        keepAwakeBackground = _mnBool(
+          () => rust_mn.mnKeepAwakeBackground(
+            paused: state == AppLifecycleState.paused,
+            detached: state == AppLifecycleState.detached,
+          ),
+        );
+      } on _MnPlanError catch (e) {
+        lifecyclePlanError ??= e;
+      }
+      if (keepAwakeBackground) {
+        _keepAwake?.setBackground(true);
+      }
     }
+    if (lifecyclePlanError != null) throw lifecyclePlanError!;
   }
 
   /// A notice about a notification tap that could not open its chat. Kept
@@ -734,45 +768,65 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
 
   void _flushNotificationNotice() {
     final text = _pendingNotificationNotice;
-    if (_mnBool(
-      () => rust_mn.mnNoticeAbort(
-        textPresent: text != null,
-        mounted: mounted,
-        closing: _closingTurnOwner,
-      ),
-      () => text == null || !mounted || _closingTurnOwner,
-    )) {
+    var abort = text == null || !mounted || _closingTurnOwner;
+    Object? planError;
+    try {
+      abort = _mnBool(
+        () => rust_mn.mnNoticeAbort(
+          textPresent: text != null,
+          mounted: mounted,
+          closing: _closingTurnOwner,
+        ),
+      );
+    } on _MnPlanError catch (e) {
+      planError = e;
+    }
+    if (abort) {
+      if (planError != null) throw planError;
       return;
     }
-    if (_mnBool(
-      () => rust_mn.mnDeferForeground(
-        background: _background,
-        rootReady: _rootFrameReady,
-      ),
-      () => _background || !_rootFrameReady,
-    )) {
+    var defer = _background || !_rootFrameReady;
+    try {
+      defer = _mnBool(
+        () => rust_mn.mnDeferForeground(
+          background: _background,
+          rootReady: _rootFrameReady,
+        ),
+      );
+    } on _MnPlanError catch (e) {
+      planError ??= e;
+    }
+    if (defer) {
+      if (planError != null) throw planError;
       return;
     }
     final context = _navigatorKey.currentContext;
     final messenger = context == null
         ? null
         : ScaffoldMessenger.maybeOf(context);
-    if (_mnBool(
-      () => rust_mn.mnNoticeNeedsFrame(
-        contextPresent: context != null,
-        messengerPresent: messenger != null,
-      ),
-      () => context == null || messenger == null,
-    )) {
+    var needsFrame = context == null || messenger == null;
+    try {
+      needsFrame = _mnBool(
+        () => rust_mn.mnNoticeNeedsFrame(
+          contextPresent: context != null,
+          messengerPresent: messenger != null,
+        ),
+      );
+    } on _MnPlanError catch (e) {
+      planError ??= e;
+    }
+    if (needsFrame) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (identical(_pendingNotificationNotice, text)) {
           _flushNotificationNotice();
         }
       });
+      if (planError != null) throw planError;
       return;
     }
     _pendingNotificationNotice = null;
     messenger!.showSnackBar(SnackBar(content: Text(text!(context!.l10n))));
+    if (planError != null) throw planError;
   }
 
   void _pruneApprovalActions() {
@@ -783,31 +837,59 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
   }
 
   void _resumeNormalNotificationResponses() {
-    _flushNotificationNotice();
+    Object? planError;
+    try {
+      _flushNotificationNotice();
+    } on _MnPlanError catch (e) {
+      planError = e;
+    }
     final pending = _pendingNormalResponse;
     _pendingNormalResponse = null;
-    final approvals = List.of(_pendingApprovalResponses);
-    _pendingApprovalResponses.clear();
-    pending?.call();
-    for (final entry in approvals) {
-      _dispatchApprovalToNextGen(
-        entry.route,
-        entry.connection,
-        entry.authority,
-      );
+    try {
+      pending?.call();
+    } on _MnPlanError catch (e) {
+      planError = e;
+      _pendingNormalResponse ??= pending;
+    } on TurnNotificationPlanError catch (e) {
+      planError ??= e;
+      _pendingNormalResponse ??= pending;
     }
+    while (_pendingApprovalResponses.isNotEmpty) {
+      final entry = _pendingApprovalResponses.first;
+      try {
+        _dispatchApprovalToNextGen(
+          entry.route,
+          entry.connection,
+          entry.authority,
+        );
+      } on _MnPlanError catch (e) {
+        planError ??= e;
+        break;
+      } on TurnNotificationPlanError catch (e) {
+        planError ??= e;
+        break;
+      }
+      _pendingApprovalResponses.remove(entry);
+    }
+    if (planError != null) throw planError;
   }
 
   void _restoreNormalSessions() {
     _pruneApprovalActions();
     final connections = widget.connManager.getConnections();
+    Object? planError;
     for (final connection in connections) {
       final digestPresent =
           DesktopGatewayClient.endpointDigestFor(connection) != null;
-      if (_mnBool(
-        () => rust_mn.mnRestoreSkip(digestPresent: digestPresent),
-        () => !digestPresent,
-      )) {
+      var skip = !digestPresent;
+      try {
+        skip = _mnBool(
+          () => rust_mn.mnRestoreSkip(digestPresent: digestPresent),
+        );
+      } on _MnPlanError catch (e) {
+        planError ??= e;
+      }
+      if (skip) {
         continue;
       }
       try {
@@ -822,6 +904,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     _turnApplicationController.retainConnections(
       connections.map((connection) => connection.id).toSet(),
     );
+    if (planError != null) throw planError;
   }
 
   void _onTurnActivityChanged() {
@@ -872,7 +955,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     ]);
     if (_mnBool(
       () => rust_mn.mnSignatureUnchanged(same: signature == _ongoingSignature),
-      () => signature == _ongoingSignature,
     )) {
       return;
     }
@@ -897,7 +979,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
                 protect: protect,
                 enabled: enabled,
               ),
-              () => background && protect && enabled,
             );
           })) {
             if (_closingTurnOwner) break;
@@ -917,6 +998,8 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
                 turnId: activity.turnId,
                 status: activity.status,
               );
+            } on TurnNotificationPlanError {
+              failed = true;
             } catch (_) {
               failed = true;
             }
@@ -929,7 +1012,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
               failed: failed,
               signatureSame: _ongoingSignature == signature,
             ),
-            () => failed && _ongoingSignature == signature,
           )) {
             _ongoingSignature = null;
           }
@@ -948,6 +1030,8 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       );
       _ongoingChats.remove(key);
       return true;
+    } on TurnNotificationPlanError {
+      return false;
     } catch (_) {
       return false;
     }
@@ -960,7 +1044,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         mounted: mounted,
         closing: _closingTurnOwner,
       ),
-      () => !_rootFrameReady || !mounted || _closingTurnOwner,
     )) {
       return;
     }
@@ -970,17 +1053,16 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     ]);
     if (_mnBool(
       () => rust_mn.mnSignatureChanged(same: _pushHintsSignature == signature),
-      () => _pushHintsSignature != signature,
     )) {
-      _pushHintsSignature = signature;
       final connection = _connectionById(_mobilePush.connectionId);
-      if (_mnBool(
+      final bump = _mnBool(
         () => rust_mn.mnPushBump(
           routing: connection != null,
           hasPendingTap: _mobilePush.active,
         ),
-        () => connection != null && _mobilePush.active,
-      )) {
+      );
+      _pushHintsSignature = signature;
+      if (bump) {
         final normal = _turnApplicationController.normalSessionFor(connection!);
         unawaited(
           normal.ready
@@ -1001,12 +1083,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
                     active: readyActive,
                     current: readyCurrent,
                   ),
-                  () =>
-                      !readyMounted ||
-                      readyClosing ||
-                      !readySame ||
-                      !readyActive ||
-                      !readyCurrent,
                 )) {
                   return;
                 }
@@ -1020,75 +1096,110 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       }
     }
     if (_background) return;
-    if (_mnBool(
-      () => rust_mn.mnPushBump(
-        routing: _pushRouting,
-        hasPendingTap: _mobilePush.hasPendingTap,
-      ),
-      () => _pushRouting && _mobilePush.hasPendingTap,
-    )) {
+    var bumpGeneration = _pushRouting && _mobilePush.hasPendingTap;
+    Object? bumpPlanError;
+    try {
+      bumpGeneration = _mnBool(
+        () => rust_mn.mnPushBump(
+          routing: _pushRouting,
+          hasPendingTap: _mobilePush.hasPendingTap,
+        ),
+      );
+    } on _MnPlanError catch (e) {
+      bumpPlanError = e;
+    }
+    if (bumpGeneration) {
       ++_notificationGeneration;
     }
     _pushDirty = true;
-    if (_pushRouting) return;
-    unawaited(_drainPushRoutes());
+    if (!_pushRouting) {
+      unawaited(_drainPushRoutes());
+    }
+    if (bumpPlanError != null) throw bumpPlanError;
   }
 
   Future<void> _drainPushRoutes() async {
     _pushRouting = true;
+    Object? planError;
     try {
-      while (_mnBool(
-        () => rust_mn.mnDrainLoop(
-          dirty: _pushDirty,
-          mounted: mounted,
-          closing: _closingTurnOwner,
-          background: _background,
-        ),
-        () => _pushDirty && mounted && !_closingTurnOwner && !_background,
-      )) {
+      while (true) {
+        var loop = _pushDirty && mounted && !_closingTurnOwner && !_background;
+        try {
+          loop = _mnBool(
+            () => rust_mn.mnDrainLoop(
+              dirty: _pushDirty,
+              mounted: mounted,
+              closing: _closingTurnOwner,
+              background: _background,
+            ),
+          );
+        } on _MnPlanError catch (e) {
+          planError ??= e;
+        }
+        if (!loop) break;
         _pushDirty = false;
         final generation = _notificationGeneration;
-        final route = await _mobilePush.takePendingNotificationRoute();
-        if (_mnBool(
-          () => rust_mn.mnPolicyAbort(
-            mounted: mounted,
-            closing: _closingTurnOwner,
-          ),
-          () => !mounted || _closingTurnOwner,
-        )) {
-          return;
+        final route =
+            _pendingPushRoute ??
+            await _mobilePush.takePendingNotificationRoute();
+        _pendingPushRoute = null;
+        var abort = !mounted || _closingTurnOwner;
+        try {
+          abort = _mnBool(
+            () => rust_mn.mnPolicyAbort(
+              mounted: mounted,
+              closing: _closingTurnOwner,
+            ),
+          );
+        } on _MnPlanError catch (e) {
+          planError ??= e;
         }
-        if (_mnBool(
-          () => rust_mn.mnGenerationStale(
-            same: generation == _notificationGeneration,
-          ),
-          () => generation != _notificationGeneration,
-        )) {
-          continue;
+        if (abort) {
+          _pendingPushRoute = route;
+          break;
         }
+        var stale = generation != _notificationGeneration;
+        try {
+          stale = _mnBool(
+            () => rust_mn.mnGenerationStale(
+              same: generation == _notificationGeneration,
+            ),
+          );
+        } on _MnPlanError catch (e) {
+          planError ??= e;
+        }
+        if (stale) continue;
         if (route == null) continue;
-        await _openNotificationSession(
-          route.connection,
-          route.sessionId,
-          pushRoute: route,
-        );
+        try {
+          await _openNotificationSession(
+            route.connection,
+            route.sessionId,
+            pushRoute: route,
+          );
+        } on _MnPlanError catch (e) {
+          planError ??= e;
+          _pendingPushRoute = route;
+          _pushDirty = true;
+          break;
+        } on TurnNotificationPlanError catch (e) {
+          planError ??= e;
+          _pendingPushRoute = route;
+          _pushDirty = true;
+          break;
+        }
       }
+    } on _MnPlanError catch (e) {
+      planError ??= e;
+      _pushDirty = true;
+    } on TurnNotificationPlanError catch (e) {
+      planError ??= e;
+      _pushDirty = true;
     } catch (_) {
       // Optional native push failure must not break normal notification taps.
     } finally {
       _pushRouting = false;
-      if (_mnBool(
-        () => rust_mn.mnDrainLoop(
-          dirty: _pushDirty,
-          mounted: mounted,
-          closing: _closingTurnOwner,
-          background: _background,
-        ),
-        () => _pushDirty && mounted && !_closingTurnOwner && !_background,
-      )) {
-        _onMobilePushChanged();
-      }
     }
+    if (planError != null) throw planError;
   }
 
   bool _connectionIsCurrent(SavedConnection connection) {
@@ -1110,13 +1221,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         supportsCurrent: supportsCurrent,
         supportsOrigin: supportsOrigin,
       ),
-      () => current == null
-          ? 0
-          : bindingSame
-          ? 1
-          : (!supportsCurrent || !supportsOrigin)
-          ? 0
-          : 2,
+      2,
     );
     if (connectionCode != 2) return connectionCode == 1;
     final originProfile = normalizeServerProfile(connection.gatewayProfile);
@@ -1148,11 +1253,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         profileSame: profileSame,
         supports: supports,
       ),
-      () => !route.hasOriginProfile || profileSame
-          ? 0
-          : supports
-          ? 1
-          : 2,
+      2,
     );
     if (originCode == 2) return null;
     final candidate = originCode == 1
@@ -1173,7 +1274,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         hasProvenance: route.hasProvenance,
         matches: matches,
       ),
-      () => route.hasProvenance && !matches,
     )) {
       return null;
     }
@@ -1191,7 +1291,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         closing: _closingTurnOwner,
         authorityCurrent: authority.isCurrent,
       ),
-      () => !mounted || _closingTurnOwner || !authority.isCurrent,
     )) {
       return;
     }
@@ -1201,7 +1300,9 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       hasProfile: true,
       sessionId: route.sessionId,
       requestId: route.requestId,
-      choice: route.approvalChoice,
+      choice: route.actionId == 'approve'
+          ? 'once'
+          : (route.actionId == 'reject' ? 'deny' : null),
       authority: authority,
     )) {
       routeNotificationToNextGen(
@@ -1238,7 +1339,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
           background: _background,
           rootReady: _rootFrameReady,
         ),
-        () => _background || !_rootFrameReady,
       )) {
         _pendingNormalResponse = open;
       } else {
@@ -1266,7 +1366,20 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     if (connection == null) return;
     final manager = widget.connManager;
 
-    if (route.approvalChoice != null) {
+    if (route.actionId == 'approve' || route.actionId == 'reject') {
+      var deferApproval = _background || !_rootFrameReady;
+      Object? deferPlanError;
+      try {
+        deferApproval = _mnBool(
+          () => rust_mn.mnDeferForeground(
+            background: _background,
+            rootReady: _rootFrameReady,
+          ),
+        );
+      } on _MnPlanError catch (e) {
+        deferPlanError = e;
+        deferApproval = true;
+      }
       final authority = NotificationApprovalAuthority.capture(
         connection: connection,
         accountBinding: route.approvalAccount,
@@ -1286,7 +1399,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
               managerSame: managerSame,
               current: ownerCurrent,
             ),
-            () => ownerMounted && !ownerClosing && managerSame && ownerCurrent,
           );
         },
         refresh: () async {
@@ -1299,14 +1411,10 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         // Reject untrusted/legacy approval actions without proof.
         return;
       }
-      if (_mnBool(
-        () => rust_mn.mnDeferForeground(
-          background: _background,
-          rootReady: _rootFrameReady,
-        ),
-        () => _background || !_rootFrameReady,
-      )) {
-        final duplicate = _pendingApprovalResponses.any((entry) {
+      if (deferApproval) {
+        var duplicate = false;
+        Object? duplicatePlanError;
+        for (final entry in _pendingApprovalResponses) {
           final sessionSame = entry.route.sessionId == route.sessionId;
           final requestSame = sessionSame
               ? entry.route.requestId == route.requestId
@@ -1314,15 +1422,20 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
           final captureSame = sessionSame && requestSame
               ? entry.authority.sameCapture(authority)
               : false;
-          return _mnBool(
-            () => rust_mn.mnDuplicateApproval(
-              sessionSame: sessionSame,
-              requestSame: requestSame,
-              captureSame: captureSame,
-            ),
-            () => sessionSame && requestSame && captureSame,
-          );
-        });
+          var entryDuplicate = sessionSame && requestSame && captureSame;
+          try {
+            entryDuplicate = _mnBool(
+              () => rust_mn.mnDuplicateApproval(
+                sessionSame: sessionSame,
+                requestSame: requestSame,
+                captureSame: captureSame,
+              ),
+            );
+          } on _MnPlanError catch (e) {
+            duplicatePlanError ??= e;
+          }
+          if (entryDuplicate) duplicate = true;
+        }
         if (!duplicate) {
           _pendingApprovalResponses.add((
             route: route,
@@ -1330,8 +1443,11 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
             authority: authority,
           ));
         }
+        if (duplicatePlanError != null) throw duplicatePlanError;
+        if (deferPlanError != null) throw deferPlanError;
       } else {
         _dispatchApprovalToNextGen(route, connection, authority);
+        if (deferPlanError != null) throw deferPlanError;
       }
       return;
     }
@@ -1352,7 +1468,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
           pending: openPending,
           current: openCurrent,
         ),
-        () => !openMounted || openClosing || openPending || !openCurrent,
       )) {
         return;
       }
@@ -1372,7 +1487,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
           sessionPresent: sessionPresent,
           sessionEmpty: sessionEmpty,
         ),
-        () => !routed && (!sessionPresent || sessionEmpty),
       )) {
         nextGenConnectionRequest.value = connection.id;
       }
@@ -1383,7 +1497,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         background: _background,
         rootReady: _rootFrameReady,
       ),
-      () => _background || !_rootFrameReady,
     )) {
       _pendingNormalResponse = openTap;
     } else {
@@ -1397,7 +1510,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         idPresent: id != null,
         idEmpty: id?.isEmpty ?? false,
       ),
-      () => id == null || id.isEmpty,
     )) {
       return null;
     }
@@ -1436,7 +1548,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         pending: openPending,
         current: openCurrent,
       ),
-      () => !openMounted || openClosing || openPending || !openCurrent,
     )) {
       return;
     }
@@ -1454,7 +1565,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         pushPresent: pushRoute != null,
         windowsPresent: windowsTarget != null,
       ),
-      () => pushRoute == null && windowsTarget == null,
     )) {
       nextGenConnectionRequest.value = connection.id;
     }
@@ -1556,17 +1666,25 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    try {
+      _disposeBody();
+    } finally {
+      super.dispose();
+    }
+  }
+
+  void _disposeBody() {
     WidgetsBinding.instance.removeObserver(this);
     final token = _keepAliveTurnActivityToken;
     _closingTurnOwner = true;
     _fleet.dispose();
-    _autoMessaging.dispose();
+    if (_autoMessagingReady) _autoMessaging.dispose();
     _pendingNormalResponse = null;
     _pendingApprovalResponses.clear();
     ConnectionMutationBarrier.removeListener(_pruneApprovalActions);
     prunePendingNotificationApprovals();
     ++_notificationGeneration;
-    _mobilePush.removeListener(_onMobilePushChanged);
+    if (_coreReady) _mobilePush.removeListener(_onMobilePushChanged);
     notificationPrefs.removeListener(_syncOngoingChats);
     if (identical(notificationResponseHandler, _notificationHandler)) {
       notificationResponseHandler = null;
@@ -1579,7 +1697,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     BackgroundWorkPrefsStore.confirmedChanges.removeListener(
       _onBackgroundWorkPolicyConfirmed,
     );
-    if (token != null) {
+    if (token != null && _coreReady) {
       _turnApplicationController.removeTurnActivityListener(token);
       _keepAliveTurnActivityToken = null;
     }
@@ -1592,7 +1710,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     unawaited(_desktop?.dispose());
     _desktop = null;
     unawaited(_keepAlive.stop());
-    unawaited(_turnApplicationController.close());
+    if (_coreReady) unawaited(_turnApplicationController.close());
     unawaited(
       _ongoingWrites
           .then<void>((_) async {
@@ -1602,7 +1720,6 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
           })
           .catchError((Object _) {}),
     );
-    super.dispose();
   }
 }
 
@@ -1637,7 +1754,6 @@ class HermesHeader extends StatelessWidget {
           ),
           if (_mnBool(
             () => rust_mn.mnSubtitleShown(present: subtitle != null),
-            () => subtitle != null,
           )) ...[
             const SizedBox(height: 4),
             Text(
