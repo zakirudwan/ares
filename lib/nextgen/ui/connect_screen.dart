@@ -18,6 +18,7 @@ import '../../core/services/gateway_headers.dart';
 import '../../core/services/hermes_sign_in.dart';
 import '../../core/services/lan_discovery_service.dart';
 import '../../core/services/local_runtime_platform.dart';
+import '../../core/utils/session_sources.dart' show SessionSourcesPlanError;
 import '../nextgen_preferences.dart';
 import '../theme/nextgen_theme.dart';
 import 'brand.dart' show NgSetupBrandHeader;
@@ -315,11 +316,15 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           await client.visibleChatCounts(profiles),
         );
         return (profiles, owner);
+      } on SessionSourcesPlanError {
+        rethrow;
       } catch (_) {
         // A failed count must not cost the chooser the profiles we have.
         return (profiles, null);
       }
     } on _CsPlanError {
+      rethrow;
+    } on SessionSourcesPlanError {
       rethrow;
     } catch (_) {
       return (probed, null);
@@ -446,6 +451,10 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     } on _CsPlanError {
       // Plain fence: persist already succeeded; connect instead of
       // re-running sign-in (which would persist again), then fail loud.
+      unawaited(widget.connManager.cleanupUnreferencedCertificates());
+      if (mounted) widget.onConnected(saved);
+      rethrow;
+    } on SessionSourcesPlanError {
       unawaited(widget.connManager.cleanupUnreferencedCertificates());
       if (mounted) widget.onConnected(saved);
       rethrow;
@@ -589,6 +598,14 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         try {
           await _save(method);
         } on _CsPlanError {
+          if (mounted) {
+            setState(() {
+              _signingIn = false;
+              _waitingForBrowser = false;
+            });
+          }
+          rethrow;
+        } on SessionSourcesPlanError {
           if (mounted) {
             setState(() {
               _signingIn = false;

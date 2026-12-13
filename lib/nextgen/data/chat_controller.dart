@@ -1233,6 +1233,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       }
     } on _CcPlanError {
       rethrow;
+    } on BackgroundReportPlanError {
+      rethrow;
     } catch (e) {
       historyError = ngL.ng_couldn_t_load_this_chat(e);
     } finally {
@@ -1589,6 +1591,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       () => rust_cc.ccHistoryPageFull(pageLen: page.length, limit: limit),
     );
     final rows = full ? ngFromFirstTurn(page) : page;
+    // Compute before mutating: a plan throw keeps the shown transcript.
+    final freshItems = _itemsFrom(rows);
     hasOlder = full;
     _olderShift = 0;
     _rowIds
@@ -1596,7 +1600,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       ..addAll(rows.map((r) => r['id']?.toString()));
     items
       ..clear()
-      ..addAll(_itemsFrom(rows));
+      ..addAll(freshItems);
   }
 
   /// Loads the page of rows before the oldest one shown, as Kyllene does
@@ -1657,24 +1661,30 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           .where((r) => r['id'] == null || !known.contains('${r['id']}'))
           .toList();
       final fresh = full ? ngFromFirstTurn(unknown) : unknown;
-      hasOlder = full;
+      // Compute before any mutation: a plan throw leaves accounting intact
+      // so the next scroll retries from the same offset.
+      final freshItems = fresh.isEmpty ? null : _itemsFrom(fresh);
       // Carry the overlap forward: the re-served rows are ones a live turn
       // appended after the window was built, so the next offset must skip
       // them on top of the shown rows instead of pointing back into them.
       // Rows trimmed away below count as neither known nor shown, so the
       // next page re-reads exactly them.
-      _olderShift = _ccCount(
+      final nextShift = _ccCount(
         () => rust_cc.ccOlderShiftAfter(
           shift: _olderShift,
           pageLen: page.length,
           unknownLen: unknown.length,
         ),
       );
-      if (fresh.isNotEmpty) {
+      hasOlder = full;
+      _olderShift = nextShift;
+      if (freshItems != null) {
         _rowIds.insertAll(0, fresh.map((r) => r['id']?.toString()));
-        items.insertAll(0, _itemsFrom(fresh));
+        items.insertAll(0, freshItems);
       }
     } on _CcPlanError {
+      rethrow;
+    } on BackgroundReportPlanError {
       rethrow;
     } catch (_) {
       // Scrolling to the top again retries.
@@ -4600,6 +4610,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       items.addAll(tail);
       _changedNow();
     } on _CcPlanError {
+      rethrow;
+    } on BackgroundReportPlanError {
       rethrow;
     } catch (_) {
       // The transcript stays as shown; the next catch-up reads it again.

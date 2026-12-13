@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
 import '../composer/composer_commands.dart';
+import '../utils/session_sources.dart' show SessionSourcesPlanError;
 import '../../src/rust/api/resume_session_picker.dart' as rust_rsp;
 
 final class _RspPlanError extends StateError {
@@ -104,6 +105,11 @@ class _ResumePickerState extends State<_ResumePicker> {
         _loading = false;
       });
     } on _RspPlanError {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+      rethrow;
+    } on SessionSourcesPlanError {
       if (mounted) {
         setState(() => _loading = false);
       }

@@ -4,15 +4,28 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/notification_tailnet.dart' as rust_notif;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustNotifInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only the stored-bool absent/non-bool default decline.
+final class NotificationPrefsPlanError extends StateError {
+  NotificationPrefsPlanError(super.message);
+}
 
-void _noteRustNotifFailure() {
-  if (!_rustNotifInitStarted) {
-    _rustNotifInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _notifPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on NotificationPrefsPlanError {
+    rethrow;
+  } catch (err) {
+    throw NotificationPrefsPlanError('notification prefs plan failed: $err');
   }
+}
+
+bool _notifBool(int code) {
+  if (code != 0 && code != 1) {
+    throw NotificationPrefsPlanError('notification prefs code invalid: $code');
+  }
+  return code == 1;
 }
 
 /// The native-notification kinds, mirroring the desktop app's seven toggles.
@@ -68,18 +81,14 @@ class NotificationPrefs {
   );
 
   /// Whether [kind] may post: the master switch gates every kind.
-  bool kindEnabled(HermesNotificationKind kind) {
-    try {
-      return rust_notif.notifKindEnabledCode(
-            enabled: enabled,
-            kindOn: kinds[kind] == true,
-          ) ==
-          1;
-    } catch (_) {
-      _noteRustNotifFailure();
-      return enabled && kinds[kind] == true;
-    }
-  }
+  bool kindEnabled(HermesNotificationKind kind) => _notifBool(
+    _notifPlan(
+      () => rust_notif.notifKindEnabledCode(
+        enabled: enabled,
+        kindOn: kinds[kind] == true,
+      ),
+    ),
+  );
 
   NotificationPrefs copyWith({
     bool? enabled,
@@ -106,62 +115,55 @@ class NotificationPrefs {
     final kinds = Map<HermesNotificationKind, bool>.from(defaults.kinds);
     final rawKinds = json['kinds'];
     if (rawKinds is Map) {
-      List<int>? plan;
-      try {
-        plan = rust_notif.notifKindsPlan(
-          present: [
-            for (final kind in HermesNotificationKind.values)
-              rawKinds[kind.name] is bool ? 1 : 0,
-          ],
-          values: [
-            for (final kind in HermesNotificationKind.values)
-              rawKinds[kind.name] == true ? 1 : 0,
-          ],
+      final present = [
+        for (final kind in HermesNotificationKind.values)
+          rawKinds[kind.name] is bool ? 1 : 0,
+      ];
+      final values = [
+        for (final kind in HermesNotificationKind.values)
+          rawKinds[kind.name] == true ? 1 : 0,
+      ];
+      final plan = _notifPlan(
+        () => rust_notif.notifKindsPlan(present: present, values: values),
+      );
+      if (plan.length != HermesNotificationKind.values.length) {
+        throw NotificationPrefsPlanError(
+          'notification kinds plan malformed: $plan',
         );
-        if (plan.length != HermesNotificationKind.values.length) {
-          plan = null;
-        }
-      } catch (_) {
-        _noteRustNotifFailure();
       }
-      if (plan != null) {
-        for (var i = 0; i < HermesNotificationKind.values.length; i++) {
-          kinds[HermesNotificationKind.values[i]] = plan[i] == 1;
+      for (var i = 0; i < plan.length; i++) {
+        final expected = present[i] == 1 ? values[i] : 1;
+        if (plan[i] != expected) {
+          throw NotificationPrefsPlanError(
+            'notification kinds plan invalid: $plan',
+          );
         }
-      } else {
-        for (final kind in HermesNotificationKind.values) {
-          final value = rawKinds[kind.name];
-          if (value is bool) {
-            kinds[kind] = value;
-          }
-        }
+        kinds[HermesNotificationKind.values[i]] = plan[i] == 1;
       }
     }
     bool storedBool(String key, bool fallback) {
-      try {
-        final code = rust_notif.storedBoolCode(
+      final code = _notifPlan(
+        () => rust_notif.storedBoolCode(
           isBool: json[key] is bool,
           value: json[key] == true,
-        );
-        return code < 0 ? fallback : code == 1;
-      } catch (_) {
-        _noteRustNotifFailure();
-        return json[key] is bool ? json[key] as bool : fallback;
-      }
+        ),
+      );
+      // -1 decline: absent or non-bool, caller default applies.
+      if (code == -1) return fallback;
+      return _notifBool(code);
     }
 
     WindowsCompletionSound sound() {
-      try {
-        final name = json['windowsSound'];
-        return WindowsCompletionSound
-            .values[rust_notif.notifSoundIndex(name: name is String ? name : '')];
-      } catch (_) {
-        _noteRustNotifFailure();
-        return WindowsCompletionSound.values
-                .where((s) => s.name == json['windowsSound'])
-                .firstOrNull ??
-            WindowsCompletionSound.system;
+      final name = json['windowsSound'];
+      final index = _notifPlan(
+        () => rust_notif.notifSoundIndex(name: name is String ? name : ''),
+      );
+      if (index < 0 || index >= WindowsCompletionSound.values.length) {
+        throw NotificationPrefsPlanError(
+          'notification sound index invalid: $index',
+        );
       }
+      return WindowsCompletionSound.values[index];
     }
 
     return NotificationPrefs(
@@ -208,6 +210,8 @@ abstract final class NotificationPrefsStore {
       if (parsed is Map<String, dynamic>) {
         notificationPrefs.value = NotificationPrefs.fromJson(parsed);
       }
+    } on NotificationPrefsPlanError {
+      rethrow;
     } catch (_) {
       // A corrupt value must never block startup; defaults stay in place.
     }

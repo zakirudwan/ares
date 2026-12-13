@@ -3,15 +3,29 @@
 library;
 
 import '../../src/rust/api/host_operations.dart' as rust_host;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustHostInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only the documented decline paths (non-ASCII decode,
+/// out-of-i32 playback) where its semantics stay exact.
+final class HostOperationsPlanError extends StateError {
+  HostOperationsPlanError(super.message);
+}
 
-void _noteRustHostFailure() {
-  if (!_rustHostInitStarted) {
-    _rustHostInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _hostPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on HostOperationsPlanError {
+    rethrow;
+  } catch (err) {
+    throw HostOperationsPlanError('host operations plan failed: $err');
   }
+}
+
+bool _hostBool(int code) {
+  if (code != 0 && code != 1) {
+    throw HostOperationsPlanError('host operations code invalid: $code');
+  }
+  return code == 1;
 }
 
 /// A matching receipt is the only success signal. Process liveness and a zero
@@ -52,70 +66,35 @@ class HostUpdateEligibility {
 
 /// In-place apply is only the gateway's own git install, and only when that
 /// install is actually behind and not held.
-bool hostUpdateMayStart(HostUpdateEligibility eligibility) {
-  try {
-    return rust_host.hostMayStartCode(
-          installMethod: eligibility.installMethod,
-          canApply: eligibility.canApply,
-          held: eligibility.held != null,
-          updateAvailable: eligibility.updateAvailable,
-        ) ==
-        1;
-  } catch (_) {
-    _noteRustHostFailure();
-  }
-  return _hostUpdateMayStartOriginal(eligibility);
-}
-
-bool _hostUpdateMayStartOriginal(HostUpdateEligibility eligibility) =>
-    eligibility.installMethod == 'git' &&
-    eligibility.canApply &&
-    eligibility.held == null &&
-    eligibility.updateAvailable;
+bool hostUpdateMayStart(HostUpdateEligibility eligibility) => _hostBool(
+  _hostPlan(
+    () => rust_host.hostMayStartCode(
+      installMethod: eligibility.installMethod,
+      canApply: eligibility.canApply,
+      held: eligibility.held != null,
+      updateAvailable: eligibility.updateAvailable,
+    ),
+  ),
+);
 
 HostUpdateVerdict judgeHostUpdate({
   required String actionId,
   required bool running,
   required HostUpdateReceipt? receipt,
 }) {
-  try {
-    final code = rust_host.hostVerdictCode(
+  final code = _hostPlan(
+    () => rust_host.hostVerdictCode(
       actionId: actionId,
       running: running,
       receiptActionId: receipt?.actionId,
       outcome: receipt?.outcome ?? '',
       followups: receipt?.followups.length ?? 0,
-    );
-    if (code >= 0 && code < HostUpdateVerdict.values.length) {
-      return HostUpdateVerdict.values[code];
-    }
-  } catch (_) {
-    _noteRustHostFailure();
-  }
-  return _judgeHostUpdateOriginal(
-    actionId: actionId,
-    running: running,
-    receipt: receipt,
+    ),
   );
-}
-
-HostUpdateVerdict _judgeHostUpdateOriginal({
-  required String actionId,
-  required bool running,
-  required HostUpdateReceipt? receipt,
-}) {
-  if (receipt == null || receipt.actionId != actionId) {
-    return running ? HostUpdateVerdict.pending : HostUpdateVerdict.unknown;
+  if (code < 0 || code >= HostUpdateVerdict.values.length) {
+    throw HostOperationsPlanError('host verdict code invalid: $code');
   }
-  final owes = receipt.followups.isNotEmpty;
-  return switch (receipt.outcome) {
-    'running' => HostUpdateVerdict.pending,
-    'success' => owes ? HostUpdateVerdict.partial : HostUpdateVerdict.success,
-    'partial' => HostUpdateVerdict.partial,
-    'failed' => HostUpdateVerdict.failed,
-    'refused' => HostUpdateVerdict.refused,
-    _ => HostUpdateVerdict.unknown,
-  };
+  return HostUpdateVerdict.values[code];
 }
 
 /// View state only. Node labels, memory prose and identifiers are not encoded.
@@ -136,28 +115,38 @@ class MemoryLayout {
   final bool pinnedOnly;
 
   String encode() {
-    try {
-      final plan = rust_host.memoryEncodePlan(
+    if (playback < -2147483648 || playback > 2147483647) {
+      // i32 marshaling would corrupt the value; Dart validates plainly.
+      return _encodeDecline();
+    }
+    final plan = _hostPlan(
+      () => rust_host.memoryEncodePlan(
         zoom: zoom,
         playback: playback,
         kind: kind,
         pinnedOnly: pinnedOnly,
-      );
-      if (plan.isNotEmpty && plan.first == '1' && plan.length == 2) {
-        return plan[1];
-      }
-      if (plan.isNotEmpty && plan.first == '0') {
-        throw const FormatException('Invalid memory layout');
-      }
-    } on FormatException {
-      rethrow;
-    } catch (_) {
-      _noteRustHostFailure();
+      ),
+    );
+    if (plan.length == 1 && plan.first == '0') {
+      throw const FormatException('Invalid memory layout');
     }
-    return _encodeOriginal();
+    if (plan.length != 2 || plan.first != '1') {
+      throw HostOperationsPlanError('memory encode plan malformed: $plan');
+    }
+    final parts = plan[1].split('|');
+    if (plan[1].length > 32 ||
+        parts.length != 5 ||
+        parts[0] != 'HML1' ||
+        double.tryParse(parts[1]) != zoom ||
+        int.tryParse(parts[2]) != playback ||
+        parts[3] != kind ||
+        parts[4] != (pinnedOnly ? '1' : '0')) {
+      throw HostOperationsPlanError('memory encode payload invalid: $plan');
+    }
+    return plan[1];
   }
 
-  String _encodeOriginal() {
+  String _encodeDecline() {
     if (!zooms.contains(zoom) ||
         playback < 0 ||
         playback > 1000 ||
@@ -171,28 +160,35 @@ class MemoryLayout {
   }
 
   static MemoryLayout decode(String raw) {
-    try {
-      final plan = rust_host.memoryDecodePlan(raw: raw);
-      if (plan.isNotEmpty && plan.first == '1' && plan.length == 5) {
-        return MemoryLayout(
-          zoom: double.parse(plan[1]),
-          playback: int.parse(plan[2]),
-          kind: plan[3],
-          pinnedOnly: plan[4] == '1',
-        );
-      }
-      if (plan.isNotEmpty && plan.first == '0') {
-        throw const FormatException('Invalid memory layout');
-      }
-    } on FormatException {
-      rethrow;
-    } catch (_) {
-      _noteRustHostFailure();
+    final plan = _hostPlan(() => rust_host.memoryDecodePlan(raw: raw));
+    if (plan.length == 1 && plan.first == '-1') {
+      // Decline: non-ASCII, Dart length/parse semantics stay exact.
+      return _decodeDecline(raw);
     }
-    return _decodeOriginal(raw);
+    if (plan.length == 1 && plan.first == '0') {
+      throw const FormatException('Invalid memory layout');
+    }
+    if (plan.length != 5 || plan.first != '1') {
+      throw HostOperationsPlanError('memory decode plan malformed: $plan');
+    }
+    final zoom = double.tryParse(plan[1]);
+    final playback = int.tryParse(plan[2]);
+    if (zoom == null ||
+        !zooms.contains(zoom) ||
+        playback == null ||
+        !kinds.contains(plan[3]) ||
+        (plan[4] != '0' && plan[4] != '1')) {
+      throw HostOperationsPlanError('memory decode payload invalid: $plan');
+    }
+    return MemoryLayout(
+      zoom: zoom,
+      playback: playback,
+      kind: plan[3],
+      pinnedOnly: plan[4] == '1',
+    );
   }
 
-  static MemoryLayout _decodeOriginal(String raw) {
+  static MemoryLayout _decodeDecline(String raw) {
     if (raw.length > 32 || raw.contains(' ')) {
       throw const FormatException('Invalid memory layout');
     }
@@ -222,38 +218,18 @@ final _deliveryId = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$');
 
 /// Comma-separated scheduler targets. The last remaining target stays selected.
 String toggleDeliveryTarget(String current, String id) {
-  try {
-    final plan = rust_host.toggleDeliveryPlan(current: current, id: id);
-    if (plan.isNotEmpty && plan.first == '1' && plan.length == 2) {
-      return plan[1];
-    }
-    if (plan.isNotEmpty && plan.first == '0') {
-      throw const FormatException('Invalid delivery target');
-    }
-  } on FormatException {
-    rethrow;
-  } catch (_) {
-    _noteRustHostFailure();
-  }
-  return _toggleDeliveryTargetOriginal(current, id);
-}
-
-String _toggleDeliveryTargetOriginal(String current, String id) {
-  if (!_deliveryId.hasMatch(id)) {
+  final plan = _hostPlan(
+    () => rust_host.toggleDeliveryPlan(current: current, id: id),
+  );
+  if (plan.length == 1 && plan.first == '0') {
     throw const FormatException('Invalid delivery target');
   }
-  final selected = [
-    for (final part in current.split(','))
-      if (part.isNotEmpty) part,
-  ];
-  if (selected.any((part) => !_deliveryId.hasMatch(part))) {
-    throw const FormatException('Invalid delivery target');
+  if (plan.length != 2 || plan.first != '1') {
+    throw HostOperationsPlanError('toggle delivery plan malformed: $plan');
   }
-  if (selected.contains(id)) {
-    if (selected.length <= 1) return selected.join(',');
-    selected.remove(id);
-  } else {
-    selected.add(id);
+  final parts = plan[1].split(',');
+  if (parts.isEmpty || parts.any((part) => !_deliveryId.hasMatch(part))) {
+    throw HostOperationsPlanError('toggle delivery payload invalid: $plan');
   }
-  return selected.join(',');
+  return plan[1];
 }

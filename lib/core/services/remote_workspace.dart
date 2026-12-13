@@ -1028,7 +1028,11 @@ Future<T> _guard<T>(void Function() check, Future<T> Function() run) async {
     check();
     return value;
   } catch (error) {
-    if (error is _RwPlanError || error is KbPlanError) rethrow;
+    if (error is _RwPlanError ||
+        error is KbPlanError ||
+        error is HostOperationsPlanError) {
+      rethrow;
+    }
     check(); // Never surface an old owner's error on the replacement route.
     final map =
         (error is WorkspaceException ||

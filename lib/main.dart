@@ -577,7 +577,9 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       unawaited(BargeInPreferenceStore.load());
       _restoreNormalSessions();
       unawaited(
-        _mobilePush.initialize(widget.connManager).catchError((Object _) {}),
+        _mobilePush.initialize(widget.connManager).catchError((Object error) {
+          if (error is NotificationPrefsPlanError) throw error;
+        }),
       );
       _onMobilePushChanged();
       _resumeNormalNotificationResponses();

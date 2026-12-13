@@ -135,6 +135,8 @@ class AutoMessagingService {
       if (_ownsPlatform) _ownerAvailable = false;
     } on AutoMessagingPlanError {
       rethrow;
+    } on NotificationPrefsPlanError {
+      rethrow;
     } catch (_) {
       // A lost claim acknowledgement is uncertain, not permission to retry.
     }
@@ -335,6 +337,8 @@ class AutoMessagingService {
         chat.cancelPreparation(reservation);
       }
     } on AutoMessagingPlanError {
+      rethrow;
+    } on NotificationPrefsPlanError {
       rethrow;
     } catch (_) {
       // Never log content/credentials/provider errors, create a session or resend.

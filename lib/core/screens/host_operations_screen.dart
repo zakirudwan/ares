@@ -130,6 +130,8 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
       });
     } on _HosPlanError {
       rethrow;
+    } on HostOperationsPlanError {
+      rethrow;
     } catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {
@@ -398,6 +400,8 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
     try {
       await action();
     } on _HosPlanError {
+      rethrow;
+    } on HostOperationsPlanError {
       rethrow;
     } catch (error) {
       if (mounted) _error = error;

@@ -678,7 +678,9 @@ class NgSessionsModel extends ChangeNotifier {
             ? e.message
             : ngL.ng_release_message_search_unavailable;
       }
-      if (e is _SsPlanError) planError ??= e;
+      if (e is _SsPlanError || e is SessionSourcesPlanError) {
+        planError ??= e;
+      }
       if (planError != null) throw planError;
     } finally {
       // Fence: cleanup only for the current generation, even on throw.
@@ -808,7 +810,9 @@ class NgSessionsModel extends ChangeNotifier {
         planError = err;
       }
       if (failPlan & 4 != 0) hasMore = false;
-      if (e is _SsPlanError) planError ??= e;
+      if (e is _SsPlanError || e is SessionSourcesPlanError) {
+        planError ??= e;
+      }
       if (planError != null) throw planError;
     } finally {
       try {
@@ -1429,7 +1433,9 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
       if (failPlan & 4 != 0 && mounted && e is! _SsPlanError) {
         ngToast(context, '$e'.replaceFirst('Exception: ', ''));
       }
-      if (e is _SsPlanError) planError ??= e;
+      if (e is _SsPlanError || e is SessionSourcesPlanError) {
+        planError ??= e;
+      }
       if (planError != null) throw planError;
     }
   }

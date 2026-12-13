@@ -1,5 +1,6 @@
 import '../../src/rust/api/retention.dart' as rust_retention;
 import '../../src/rust/frb_generated.dart' show RustLib;
+import '../models/background_report.dart' show BackgroundReportPlanError;
 import 'chat_conversation_projection.dart';
 
 bool _rustRetentionInitStarted = false;
@@ -36,6 +37,8 @@ class RestChatReplyRetention {
         historyKnown: historyKnown,
       );
       return floor < 0 ? null : floor.toInt();
+    } on BackgroundReportPlanError {
+      rethrow;
     } catch (_) {
       _noteRustRetentionFailure();
     }
@@ -77,6 +80,8 @@ class RestChatReplyRetention {
         return;
       }
       if (plan.length == 2) return;
+    } on BackgroundReportPlanError {
+      rethrow;
     } catch (_) {
       _noteRustRetentionFailure();
     }
@@ -116,6 +121,8 @@ class RestChatReplyRetention {
         retainedIds: [for (final row in retained) _idString(row)],
       );
       return [for (final index in plan) canonical[index.toInt()], ...retained];
+    } on BackgroundReportPlanError {
+      rethrow;
     } catch (_) {
       _noteRustRetentionFailure();
     }

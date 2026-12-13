@@ -23,6 +23,8 @@ abstract final class CronTaskPrompt {
       if (code == 2) {
         return sessionId is String && isLegacyCronSessionId(sessionId);
       }
+    } on SessionSourcesPlanError {
+      rethrow;
     } catch (_) {
       _noteRustCronPromptFailure();
     }
