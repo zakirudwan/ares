@@ -182,6 +182,9 @@ class GatewayWakeState {
 
   bool get usesClientMic {
     final code = _cw(() => rust_cw.gwUsesClientMicCode(capture: capture));
+    // -1 is a domain decline for non-ASCII capture modes from the server:
+    // they cannot match the ASCII client/remote/external set.
+    if (code == -1) return false;
     if (code < 0 || code > 1) {
       throw _CwPlanError('gwUsesClientMicCode decline: $code');
     }
@@ -553,8 +556,30 @@ Uint8List downsampleInt16LeTo16k(Uint8List bytes, int inputRate) {
   final plan = _cwPlan(
     () => rust_cw.gwDownsamplePlan(inputRate: inputRate, byteLen: bytes.length),
   );
-  if (plan.isEmpty || plan[0] == -1) {
+  if (plan.isEmpty) {
     throw _CwPlanError('gwDownsamplePlan decline');
+  }
+  if (plan[0] == -1) {
+    // Domain decline for huge outputs: plain Dart loop decides.
+    if (inputRate <= 0 || bytes.length < 2) return Uint8List(0);
+    final sampleCount = bytes.length ~/ 2;
+    final view = ByteData.sublistView(bytes, 0, sampleCount * 2);
+    final ratio = inputRate / 16000;
+    final outSamples = math.max(1, (sampleCount / ratio).floor());
+    final out = ByteData(outSamples * 2);
+    for (var i = 0; i < outSamples; i++) {
+      final start = (i * ratio).floor();
+      final end = math.min(sampleCount, ((i + 1) * ratio).floor());
+      var sum = 0;
+      var count = 0;
+      for (var j = start; j < end; j++) {
+        sum += view.getInt16(j * 2, Endian.little);
+        count++;
+      }
+      final avg = count > 0 ? (sum ~/ count).clamp(-32768, 32767) : 0;
+      out.setInt16(i * 2, avg, Endian.little);
+    }
+    return out.buffer.asUint8List();
   }
   {
     if (plan[0] == 0) return Uint8List(0);
@@ -948,35 +973,15 @@ class GatewayWakeWordController extends ChangeNotifier {
   String? _boundSessionId;
   Future<void>? _pauseBarrier;
 
-  bool get isOwnerCurrent {
-    final barrier =
-        !_disposed &&
-        ConnectionMutationBarrier.isCurrent(transport.connectionId, _account);
-    return (_cw(
-          () =>
-              rust_cw.gwOwnerCode(disposed: _disposed, barrierCurrent: barrier),
-        )) ==
-        1;
-  }
+  // Plain Dart fences: cleanup/catch paths must never depend on a plan
+  // that can throw for the same native failure being handled.
+  bool get isOwnerCurrent =>
+      !_disposed &&
+      ConnectionMutationBarrier.isCurrent(transport.connectionId, _account);
 
-  bool _epochCurrent(int callEpoch) =>
-      (_cw(
-        () => rust_cw.gwEpochCurrentCode(
-          ownerCurrent: isOwnerCurrent,
-          callEpoch: callEpoch,
-          epoch: _epoch,
-        ),
-      )) ==
-      1;
+  bool _epochCurrent(int callEpoch) => isOwnerCurrent && callEpoch == _epoch;
 
-  bool get _shouldPause =>
-      (_cw(
-        () => rust_cw.gwShouldPauseCode(
-          foreground: _appForeground,
-          voiceActive: _voiceActive,
-        ),
-      )) ==
-      1;
+  bool get _shouldPause => !_appForeground || _voiceActive;
 
   void bindSessionId(String? sessionId) {
     _boundSessionId = _trimmedOrNull(sessionId);
@@ -1056,6 +1061,8 @@ class GatewayWakeWordController extends ChangeNotifier {
       );
       if (!_epochCurrent(callEpoch)) return _state;
       _applyStatusPayload(res);
+    } on _CwPlanError {
+      rethrow;
     } catch (error) {
       // Older backends without wake.* keep the opt-in off default quietly.
       _noteUnserved(error, callEpoch);
@@ -1167,6 +1174,12 @@ class GatewayWakeWordController extends ChangeNotifier {
       );
       if (!_epochCurrent(callEpoch)) return;
       await _applyStartPayload(started, allowPermissionPrompt: false);
+    } on _CwPlanError {
+      // Fail loud, but never strand a listening state without a feeder.
+      if (_epochCurrent(callEpoch)) {
+        _setState(_state.copyWith(listening: false, pending: false));
+      }
+      rethrow;
     } catch (_) {
       // Transient failure on auto-sync leaves last known status intact.
     }
@@ -1831,7 +1844,7 @@ class GatewayWakeWordController extends ChangeNotifier {
     final modeCode = _cw(
       () => rust_cw.gwUsesClientMicCode(capture: captureMode),
     );
-    if (modeCode < 0 || modeCode > 1) {
+    if (modeCode < -1 || modeCode > 1) {
       throw _CwPlanError('gwUsesClientMicCode decline: $modeCode');
     }
     final clientMic = modeCode == 1;
@@ -1986,21 +1999,16 @@ class GatewayWakeWordController extends ChangeNotifier {
 
   @override
   void dispose() {
-    final plan = _cwPlan(
-      () => rust_cw.gwDisposePlan(
-        disposed: _disposed,
-        listening: _state.listening,
-        connected: transport.isConnected,
-      ),
-    );
-    if (plan[0] == 0) return;
+    // Plain cleanup: dispose must finish even if native plans fail.
+    if (_disposed) return;
     _disposed = true;
     _epoch++;
+    final stopWake = _state.listening && transport.isConnected;
     ConnectionMutationBarrier.removeListener(_onAccountMutated);
     unawaited(_eventSub?.cancel());
     unawaited(_readySub?.cancel());
     unawaited(_stopClientCapture());
-    if (plan[1] == 1) {
+    if (stopWake) {
       unawaited(
         transport
             .call('wake.stop', _scopedParams())

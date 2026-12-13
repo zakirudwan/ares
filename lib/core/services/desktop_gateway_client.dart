@@ -2527,9 +2527,13 @@ class DesktopGatewayClient implements SlashCommandGateway, ComposerSessionRpc {
     // A closed client serves no voice: a late read must not build a fresh
     // controller on it.
     _servesVoice[this] = null;
-    _wakeWord?.dispose();
+    try {
+      _wakeWord?.dispose();
+    } catch (_) {}
     _wakeWord = null;
-    _voiceLiveMode?.dispose();
+    try {
+      _voiceLiveMode?.dispose();
+    } catch (_) {}
     _voiceLiveMode = null;
     _ws?.close();
     _ws = null;
