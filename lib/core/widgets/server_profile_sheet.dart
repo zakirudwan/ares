@@ -17,17 +17,39 @@ import '../services/server_profile_switcher.dart';
 import '../theme/hermes_theme.dart';
 import 'hermes_components.dart';
 import '../../src/rust/api/server_profile_sheet.dart' as rust_spsh;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _spshBool(bool Function() c, bool Function() f) {
-  try { return c(); } catch (_) { _noteSpsh(); return f(); }
+final class _SpshPlanError extends StateError {
+  _SpshPlanError(super.message);
 }
-int _spshInt(int Function() c, int Function() f) {
-  try { return c(); } catch (_) { _noteSpsh(); return f(); }
+
+int _spshRaw(Object Function() call) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _SpshPlanError('server_profile_sheet.dart plan failed: $e');
+  }
+  return v is int ? v : (v as dynamic).toInt() as int;
 }
-bool _spshInit = false;
-void _noteSpsh() {
-  if (!_spshInit) { _spshInit = true; RustLib.init().catchError((_) {}); }
+
+int _spshCode(Object Function() call, int max) {
+  final code = _spshRaw(call);
+  if (code < 0 || code > max) {
+    throw _SpshPlanError(
+      'server_profile_sheet.dart plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
+}
+
+int _spshSigned(Object Function() call) => _spshRaw(call);
+
+bool _spshBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _SpshPlanError('server_profile_sheet.dart plan failed: $e');
+  }
 }
 
 /// Explicit choice returned by [showServerProfileSheet].
@@ -66,7 +88,11 @@ Future<ServerProfileSelection?> showServerProfileSheet(
     useNextGenTheme: useNextGenTheme,
   );
 
-  if (_spshInt(() => rust_spsh.spshSheetCode(useNextgen: useNextGenTheme), () => useNextGenTheme ? 0 : 1) == 0) {
+  if (_spshCode(
+        () => rust_spsh.spshSheetCode(useNextgen: useNextGenTheme),
+        1,
+      ) ==
+      0) {
     return showNgSheet<ServerProfileSelection>(context, builder: buildSheet);
   }
   return showModalBottomSheet<ServerProfileSelection>(
@@ -116,7 +142,7 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
 
   @override
   void dispose() {
-    _generation = _spshInt(() => rust_spsh.spshNextGeneration(generation: _generation), () => _generation + 1);
+    _generation++; // Plain fence: dispose cleanup must not be plan-gated.
     _ownedDashboard?.close();
     _ownedDashboard = null;
     super.dispose();
@@ -124,7 +150,13 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
 
   DashboardClient _ensureDashboard() {
     final borrowed = widget.borrowedDashboard;
-    final dashboardCode = _spshInt(() => rust_spsh.spshDashboardCode(borrowedPresent: borrowed != null, ownedPresent: _ownedDashboard != null), () => borrowed != null ? 0 : _ownedDashboard != null ? 1 : 2);
+    final dashboardCode = _spshCode(
+      () => rust_spsh.spshDashboardCode(
+        borrowedPresent: borrowed != null,
+        ownedPresent: _ownedDashboard != null,
+      ),
+      2,
+    );
     if (dashboardCode == 0) return borrowed!;
     if (dashboardCode == 1) return _ownedDashboard!;
     return _ownedDashboard = DashboardClient.fromConnection(
@@ -134,59 +166,68 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
   }
 
   Future<void> _load() async {
-    final generation = _generation = _spshInt(() => rust_spsh.spshNextGeneration(generation: _generation), () => _generation + 1);
+    final generation = _generation = _spshSigned(
+      () => rust_spsh.spshNextGeneration(generation: _generation),
+    );
     setState(() {
       _loading = true;
       _failureKind = null;
     });
     try {
       final loader = widget.loadProfiles;
-      final directory = _spshInt(() => rust_spsh.spshLoaderCode(loaderPresent: loader != null), () => loader != null ? 0 : 1) == 0
+      final directory =
+          _spshCode(
+                () => rust_spsh.spshLoaderCode(loaderPresent: loader != null),
+                1,
+              ) ==
+              0
           ? await loader!()
           : await fetchServerProfiles(_ensureDashboard());
-      if (!_spshBool(() => rust_spsh.spshCurrent(mounted: mounted, generationEqual: generation == _generation), () => mounted && generation == _generation)) return;
+      if (!_spshBool(
+        () => rust_spsh.spshCurrent(
+          mounted: mounted,
+          generationEqual: generation == _generation,
+        ),
+      )) {
+        return;
+      }
       setState(() {
         _directory = directory;
         _failureKind = null;
         _loading = false;
       });
+    } on _SpshPlanError {
+      if (mounted) setState(() => _loading = false);
+      rethrow;
     } on ServerProfileLoadException catch (e) {
-      if (!_spshBool(() => rust_spsh.spshCurrent(mounted: mounted, generationEqual: generation == _generation), () => mounted && generation == _generation)) return;
-      if (_spshInt(() => rust_spsh.spshLoadErrorCode(typed: true), () => 0) == 0) {
-        setState(() {
-          _failureKind = e.kind;
-          _loading = false;
-        });
-      }
+      // Plain fence in catch: plan throw must not stick loading.
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _failureKind = e.kind;
+        _loading = false;
+      });
     } catch (_) {
-      if (!_spshBool(() => rust_spsh.spshCurrent(mounted: mounted, generationEqual: generation == _generation), () => mounted && generation == _generation)) return;
+      if (!mounted || generation != _generation) return;
       // Release a potentially failed owned client so Retry reconstructs it.
       _ownedDashboard?.close();
       _ownedDashboard = null;
-      if (_spshInt(() => rust_spsh.spshLoadErrorCode(typed: false), () => 1) == 1) {
-        setState(() {
-          _failureKind = ServerProfileLoadFailureKind.network;
-          _loading = false;
-        });
-      }
+      setState(() {
+        _failureKind = ServerProfileLoadFailureKind.network;
+        _loading = false;
+      });
     }
   }
 
   String _failureMessage(
     AppLocalizations l10n,
     ServerProfileLoadFailureKind k,
-  ) => switch (_spshInt(
+  ) => switch (_spshCode(
     () => rust_spsh.spshFailureCode(
       unsupported: k == ServerProfileLoadFailureKind.unsupported,
       auth: k == ServerProfileLoadFailureKind.auth,
       malformed: k == ServerProfileLoadFailureKind.malformed,
     ),
-    () => switch (k) {
-      ServerProfileLoadFailureKind.unsupported => 0,
-      ServerProfileLoadFailureKind.auth => 1,
-      ServerProfileLoadFailureKind.malformed => 2,
-      ServerProfileLoadFailureKind.network => 3,
-    },
+    3,
   )) {
     0 => l10n.server_profile_unsupported,
     1 => l10n.server_profile_auth_failed,
@@ -195,13 +236,12 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
   };
 
   String? _profileSubtitle(ServerProfileOption option) {
-    final code = _spshInt(
+    final code = _spshCode(
       () => rust_spsh.spshSubtitleCode(
         modelLen: option.model?.length ?? -1,
         descriptionLen: option.description?.length ?? -1,
       ),
-      () => (option.model != null && option.model!.isNotEmpty ? 1 : 0) +
-          (option.description != null && option.description!.isNotEmpty ? 2 : 0),
+      3,
     );
     final parts = <String>[
       if (code == 1 || code == 3) option.model!,
@@ -212,7 +252,13 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
 
   void _select(String? profile) {
     final normalized = normalizeServerProfile(profile);
-    if (_spshInt(() => rust_spsh.spshSelectCode(equalCurrent: normalized == _currentProfile), () => normalized == _currentProfile ? 0 : 1) == 0) {
+    if (_spshCode(
+          () => rust_spsh.spshSelectCode(
+            equalCurrent: normalized == _currentProfile,
+          ),
+          1,
+        ) ==
+        0) {
       Navigator.of(context).pop();
       return;
     }
@@ -223,7 +269,10 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
   Widget build(BuildContext context) {
     final l10n = context.sharedL10n;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.75;
-    final themeCode = _spshInt(() => rust_spsh.spshThemeCode(useNextgen: widget.useNextGenTheme), () => widget.useNextGenTheme ? 0 : 1);
+    final themeCode = _spshCode(
+      () => rust_spsh.spshThemeCode(useNextgen: widget.useNextGenTheme),
+      1,
+    );
     final ng = themeCode == 0 ? NgColors.of(context) : null;
     final hermes = themeCode == 0 ? null : HermesTokens.of(context);
     final titleColor = ng?.text ?? hermes!.onSurface;
@@ -291,7 +340,14 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
     required Color mutedColor,
     required Color accentColor,
   }) {
-    if (_spshInt(() => rust_spsh.spshContentCode(loading: _loading, failurePresent: _failureKind != null), () => _loading ? 0 : _failureKind != null ? 1 : 2) == 0) {
+    if (_spshCode(
+          () => rust_spsh.spshContentCode(
+            loading: _loading,
+            failurePresent: _failureKind != null,
+          ),
+          2,
+        ) ==
+        0) {
       return const Padding(
         key: Key('server-profile-loading'),
         padding: EdgeInsets.symmetric(vertical: 12),
@@ -300,7 +356,14 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
     }
 
     final failure = _failureKind;
-    if (_spshInt(() => rust_spsh.spshContentCode(loading: _loading, failurePresent: failure != null), () => _loading ? 0 : failure != null ? 1 : 2) == 1) {
+    if (_spshCode(
+          () => rust_spsh.spshContentCode(
+            loading: _loading,
+            failurePresent: failure != null,
+          ),
+          2,
+        ) ==
+        1) {
       final message = _failureMessage(l10n, failure!);
       if (widget.useNextGenTheme) {
         return Padding(
@@ -350,7 +413,14 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
     final current = _currentProfile;
     final hasCurrentInList =
         current == null || directory.profiles.any((p) => p.name == current);
-    final defaultSubtitle = _spshInt(() => rust_spsh.spshDefaultSubtitleCode(serverCurrentPresent: directory.serverCurrentProfile != null), () => directory.serverCurrentProfile != null ? 0 : 1) == 0
+    final defaultSubtitle =
+        _spshCode(
+              () => rust_spsh.spshDefaultSubtitleCode(
+                serverCurrentPresent: directory.serverCurrentProfile != null,
+              ),
+              1,
+            ) ==
+            0
         ? l10n.server_profile_server_default_subtitle(
             directory.serverCurrentProfile!,
           )
@@ -359,7 +429,12 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (_spshBool(() => rust_spsh.spshMissingVisible(currentPresent: current != null, hasCurrentInList: hasCurrentInList), () => current != null && !hasCurrentInList))
+        if (_spshBool(
+          () => rust_spsh.spshMissingVisible(
+            currentPresent: current != null,
+            hasCurrentInList: hasCurrentInList,
+          ),
+        ))
           ListTile(
             key: ValueKey('server-profile-option-missing-$current'),
             leading: Icon(Icons.radio_button_checked, color: accentColor),
@@ -373,10 +448,21 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
         ListTile(
           key: const ValueKey('server-profile-option-server-default'),
           leading: Icon(
-            _spshInt(() => rust_spsh.spshRadioCode(selected: current == null), () => current == null ? 0 : 1) == 0
+            _spshCode(
+                      () => rust_spsh.spshRadioCode(selected: current == null),
+                      1,
+                    ) ==
+                    0
                 ? Icons.radio_button_checked
                 : Icons.radio_button_off,
-            color: _spshInt(() => rust_spsh.spshRadioCode(selected: current == null), () => current == null ? 0 : 1) == 0 ? accentColor : mutedColor,
+            color:
+                _spshCode(
+                      () => rust_spsh.spshRadioCode(selected: current == null),
+                      1,
+                    ) ==
+                    0
+                ? accentColor
+                : mutedColor,
           ),
           title: Text(
             l10n.ng_server_default,
@@ -389,10 +475,25 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
           ListTile(
             key: ValueKey('server-profile-option-${option.name}'),
             leading: Icon(
-              _spshInt(() => rust_spsh.spshRadioCode(selected: current == option.name), () => current == option.name ? 0 : 1) == 0
+              _spshCode(
+                        () => rust_spsh.spshRadioCode(
+                          selected: current == option.name,
+                        ),
+                        1,
+                      ) ==
+                      0
                   ? Icons.radio_button_checked
                   : Icons.radio_button_off,
-              color: _spshInt(() => rust_spsh.spshRadioCode(selected: current == option.name), () => current == option.name ? 0 : 1) == 0 ? accentColor : mutedColor,
+              color:
+                  _spshCode(
+                        () => rust_spsh.spshRadioCode(
+                          selected: current == option.name,
+                        ),
+                        1,
+                      ) ==
+                      0
+                  ? accentColor
+                  : mutedColor,
             ),
             title: Text(option.title, style: TextStyle(color: titleColor)),
             subtitle: _profileSubtitle(option) == null

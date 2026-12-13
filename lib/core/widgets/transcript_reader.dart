@@ -203,16 +203,8 @@ class TranscriptReaderState extends State<TranscriptReader> {
     _timeline = null;
     if (route == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_trdCode(
-            () => rust_trd.trdDismissRouteCode(
-              hasRoute: true,
-              isActive: route.isActive,
-            ),
-            1,
-          ) ==
-          1) {
-        route.navigator?.removeRoute(route);
-      }
+      // Plain fence: route removal after dispose must not be plan-gated.
+      if (route.isActive) route.navigator?.removeRoute(route);
     });
   }
 

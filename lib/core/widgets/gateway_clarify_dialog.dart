@@ -5,23 +5,49 @@ import '../models/gateway_clarify.dart';
 import 'package:hermes_android/core/l10n/l10n.dart';
 
 import '../../src/rust/api/gateway_clarify_dialog.dart' as rust_gcd;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _gcdInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteGcd();
-    return f();
-  }
+final class _GcdPlanError extends StateError {
+  _GcdPlanError(super.message);
 }
 
-bool _gcdInit = false;
-void _noteGcd() {
-  if (!_gcdInit) {
-    _gcdInit = true;
-    RustLib.init().catchError((_) {});
+int _gcdRaw(Object Function() call) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _GcdPlanError('gateway_clarify_dialog.dart plan failed: $e');
   }
+  return v is int ? v : (v as dynamic).toInt() as int;
+}
+
+int _gcdCode(Object Function() call, int max) {
+  final code = _gcdRaw(call);
+  if (code < 0 || code > max) {
+    throw _GcdPlanError(
+      'gateway_clarify_dialog.dart plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
+}
+
+int _gcdExact(Object Function() call, int expected) {
+  final code = _gcdRaw(call);
+  if (code != expected) {
+    throw _GcdPlanError(
+      'gateway_clarify_dialog.dart plan decline/out-of-range: $code (exact $expected)',
+    );
+  }
+  return code;
+}
+
+int _gcdCount(Object Function() call) {
+  final code = _gcdRaw(call);
+  if (code < 0) {
+    throw _GcdPlanError(
+      'gateway_clarify_dialog.dart plan decline/out-of-range: $code (count)',
+    );
+  }
+  return code;
 }
 
 typedef ClarifyResponder = Future<void> Function(String answer);
@@ -69,19 +95,13 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
 
   String get _answer {
     final custom = _otherController.text.trim();
-    final route = _gcdInt(
+    final route = _gcdCode(
       () => rust_gcd.gcdAnswerRoute(
         multi: widget.request.multiSelect,
         customNonempty: custom.isNotEmpty,
         hasSelected: _selectedIndex != null,
       ),
-      () => widget.request.multiSelect
-          ? 3
-          : custom.isNotEmpty
-          ? 0
-          : _selectedIndex != null
-          ? 1
-          : 2,
+      3,
     );
     if (route == 0) return custom;
     if (route == 1) return widget.request.choices[_selectedIndex!];
@@ -96,35 +116,35 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
   }
 
   void _selectChoice(int index) {
-    if (_gcdInt(
+    if (_gcdCode(
           () => rust_gcd.gcdSelectRoute(
             submitting: _submitting,
             multi: widget.request.multiSelect,
             addSucceeded: true,
           ),
-          () => _submitting
-              ? 0
-              : widget.request.multiSelect
-              ? 2
-              : 3,
+          3,
         ) ==
         0) {
       return;
     }
-    setState(() {
-      _error = null;
-      if (widget.request.multiSelect) {
-        final added = _selectedIndices.add(index);
-        if (_gcdInt(
+    final toggleOff =
+        widget.request.multiSelect &&
+        _gcdCode(
               () => rust_gcd.gcdSelectRoute(
                 submitting: false,
                 multi: true,
-                addSucceeded: added,
+                addSucceeded: !_selectedIndices.contains(index),
               ),
-              () => added ? 2 : 1,
+              3,
             ) ==
-            1) {
+            1;
+    setState(() {
+      _error = null;
+      if (widget.request.multiSelect) {
+        if (toggleOff) {
           _selectedIndices.remove(index);
+        } else {
+          _selectedIndices.add(index);
         }
       } else {
         _selectedIndex = index;
@@ -134,10 +154,7 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
   }
 
   Future<void> _respond(String answer) async {
-    if (_gcdInt(
-          () => rust_gcd.gcdRespondRoute(submitting: _submitting),
-          () => _submitting ? 0 : 1,
-        ) ==
+    if (_gcdCode(() => rust_gcd.gcdRespondRoute(submitting: _submitting), 1) ==
         0) {
       return;
     }
@@ -153,19 +170,19 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
       // this card no longer owns.
       final canClose = mounted ? (widget.canCloseRoute?.call() ?? true) : false;
       if (mounted &&
-          _gcdInt(
+          _gcdCode(
                 () => rust_gcd.gcdCloseRoute(
                   mounted: mounted,
                   canClose: canClose,
                 ),
-                () => mounted && canClose ? 1 : 0,
+                1,
               ) ==
               1) {
         final route = ModalRoute.of<bool>(context)!;
         final navigator = Navigator.of(context);
-        if (_gcdInt(
+        if (_gcdCode(
               () => rust_gcd.gcdPopRoute(isCurrent: route.isCurrent),
-              () => route.isCurrent ? 1 : 2,
+              2,
             ) ==
             1) {
           navigator.pop(true);
@@ -175,12 +192,13 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
           navigator.removeRoute(route, true);
         }
       }
+    } on _GcdPlanError {
+      // Plain fence: never leave the card stuck submitting.
+      if (mounted) setState(() => _submitting = false);
+      rethrow;
     } catch (_) {
-      if (_gcdInt(
-            () => rust_gcd.gcdErrorRoute(mounted: mounted),
-            () => mounted ? 1 : 0,
-          ) ==
-          0) {
+      if (!mounted) {
+        // Plain fence in catch: plan throw must not stick submitting.
         return;
       }
       setState(() {
@@ -202,13 +220,13 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
       title: Text(context.l10n.hermes_needs_your_input),
       content: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: _gcdInt(
+          maxWidth: _gcdExact(
             () => rust_gcd.gcdContentMaxWidthCount(),
-            () => 560,
+            560,
           ).toDouble(),
-          maxHeight: _gcdInt(
+          maxHeight: _gcdExact(
             () => rust_gcd.gcdContentMaxHeightCount(),
-            () => 620,
+            620,
           ).toDouble(),
         ),
         child: SingleChildScrollView(
@@ -224,11 +242,11 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
               if (request.hasChoices) ...[
                 const SizedBox(height: 12),
                 Text(
-                  _gcdInt(
+                  _gcdCode(
                             () => rust_gcd.gcdHintCode(
                               multi: request.multiSelect,
                             ),
-                            () => request.multiSelect ? 1 : 0,
+                            1,
                           ) ==
                           1
                       ? context.l10n.select_one_or_more_options_then_continue
@@ -239,18 +257,13 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
                 for (var index = 0; index < request.choices.length; index++)
                   Semantics(
                     selected:
-                        _gcdInt(
+                        _gcdCode(
                           () => rust_gcd.gcdSelectedCode(
                             multi: request.multiSelect,
                             inSet: _selectedIndices.contains(index),
                             isSelectedIndex: _selectedIndex == index,
                           ),
-                          () =>
-                              (request.multiSelect
-                                  ? _selectedIndices.contains(index)
-                                  : _selectedIndex == index)
-                              ? 1
-                              : 0,
+                          1,
                         ) ==
                         1,
                     button: true,
@@ -258,16 +271,14 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
                       key: Key('clarify-choice-$index'),
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(switch (_gcdInt(
+                      leading: Icon(switch (_gcdCode(
                         () => rust_gcd.gcdIconCode(
                           multi: request.multiSelect,
                           selected: request.multiSelect
                               ? _selectedIndices.contains(index)
                               : _selectedIndex == index,
                         ),
-                        () => request.multiSelect
-                            ? (_selectedIndices.contains(index) ? 0 : 1)
-                            : (_selectedIndex == index ? 2 : 3),
+                        3,
                       )) {
                         0 => Icons.check_box_rounded,
                         1 => Icons.check_box_outline_blank_rounded,
@@ -276,11 +287,11 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
                       }),
                       title: Text(request.choices[index]),
                       enabled:
-                          _gcdInt(
+                          _gcdCode(
                             () => rust_gcd.gcdEnabledCode(
                               submitting: _submitting,
                             ),
-                            () => _submitting ? 0 : 1,
+                            1,
                           ) ==
                           1,
                       onTap: () => _selectChoice(index),
@@ -288,26 +299,25 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
                   ),
               ],
               SizedBox(
-                height: _gcdInt(
+                height: _gcdCount(
                   () => rust_gcd.gcdGapCount(hasChoices: request.hasChoices),
-                  () => request.hasChoices ? 8 : 16,
                 ).toDouble(),
               ),
               TextField(
                 key: const Key('clarify-other-field'),
                 controller: _otherController,
                 autofocus:
-                    _gcdInt(
+                    _gcdCode(
                       () => rust_gcd.gcdAutofocusCode(
                         hasChoices: request.hasChoices,
                       ),
-                      () => request.hasChoices ? 0 : 1,
+                      1,
                     ) ==
                     1,
                 enabled:
-                    _gcdInt(
+                    _gcdCode(
                       () => rust_gcd.gcdEnabledCode(submitting: _submitting),
-                      () => _submitting ? 0 : 1,
+                      1,
                     ) ==
                     1,
                 minLines: 1,
@@ -317,11 +327,11 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
                 decoration: InputDecoration(
                   border: const OutlineInputBorder(),
                   labelText:
-                      _gcdInt(
+                      _gcdCode(
                             () => rust_gcd.gcdLabelCode(
                               hasChoices: request.hasChoices,
                             ),
-                            () => request.hasChoices ? 1 : 0,
+                            1,
                           ) ==
                           1
                       ? context.l10n.other_answer
@@ -330,14 +340,12 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
                 onChanged: (value) {
                   setState(() {
                     _error = null;
-                    if (_gcdInt(
+                    if (_gcdCode(
                           () => rust_gcd.gcdOtherChangedRoute(
                             multi: request.multiSelect,
                             valueNonempty: value.trim().isNotEmpty,
                           ),
-                          () => !request.multiSelect && value.trim().isNotEmpty
-                              ? 1
-                              : 0,
+                          1,
                         ) ==
                         1) {
                       _selectedIndex = null;
@@ -346,21 +354,21 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
                 },
                 onSubmitted: (_) {
                   final currentAnswer = _answer;
-                  if (_gcdInt(
+                  if (_gcdCode(
                         () => rust_gcd.gcdSubmitRoute(
                           answerNonempty: currentAnswer.isNotEmpty,
                         ),
-                        () => currentAnswer.isNotEmpty ? 1 : 0,
+                        1,
                       ) ==
                       1) {
                     _respond(currentAnswer);
                   }
                 },
               ),
-              if (_gcdInt(
+              if (_gcdCode(
                     () =>
                         rust_gcd.gcdErrorVisibleCode(hasError: _error != null),
-                    () => _error != null ? 1 : 0,
+                    1,
                   ) ==
                   1) ...[
                 const SizedBox(height: 12),
@@ -380,9 +388,9 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
         TextButton(
           key: const Key('clarify-skip'),
           onPressed:
-              _gcdInt(
+              _gcdCode(
                     () => rust_gcd.gcdEnabledCode(submitting: _submitting),
-                    () => _submitting ? 0 : 1,
+                    1,
                   ) ==
                   1
               ? () => _respond('')
@@ -392,21 +400,21 @@ class _GatewayClarifyDialogState extends State<GatewayClarifyDialog> {
         FilledButton(
           key: const Key('clarify-continue'),
           onPressed:
-              _gcdInt(
+              _gcdCode(
                     () => rust_gcd.gcdContinueEnabledCode(
                       submitting: _submitting,
                       answerEmpty: answer.isEmpty,
                     ),
-                    () => _submitting || answer.isEmpty ? 0 : 1,
+                    1,
                   ) ==
                   1
               ? () => _respond(answer)
               : null,
           child:
-              _gcdInt(
+              _gcdCode(
                     () =>
                         rust_gcd.gcdContinueChildCode(submitting: _submitting),
-                    () => _submitting ? 1 : 0,
+                    1,
                   ) ==
                   1
               ? const SizedBox.square(
