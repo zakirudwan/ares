@@ -10,23 +10,36 @@ import 'sessions_sidebar.dart';
 import 'widgets.dart';
 
 import '../../src/rust/api/brand.dart' as rust_ngbr;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _ngbrInt(int Function() c, int Function() f) {
+final class _NgbrPlanError extends StateError {
+  _NgbrPlanError(super.message);
+}
+
+int _ngbrRaw(Object Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteNgbr();
-    return f();
+    final v = call();
+    return v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    throw _NgbrPlanError('brand.dart plan failed: $e');
   }
 }
 
-bool _ngbrInit = false;
-void _noteNgbr() {
-  if (!_ngbrInit) {
-    _ngbrInit = true;
-    RustLib.init().catchError((_) {});
+int _ngbrCode(Object Function() call, int max) {
+  final code = _ngbrRaw(call);
+  if (code < 0 || code > max) {
+    throw _NgbrPlanError(
+      'brand.dart plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
+}
+
+int _ngbrCount(Object Function() call) {
+  final code = _ngbrRaw(call);
+  if (code < 0) {
+    throw _NgbrPlanError('brand.dart plan decline/out-of-range: $code (count)');
+  }
+  return code;
 }
 
 /// The black-on-white Ares mark (transparent background, black art).
@@ -54,14 +67,11 @@ class NgBrandLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = _dark(context);
-    final mask = _ngbrInt(
-      () => rust_ngbr.ngbrLogoMask(dark: dark),
-      () => dark ? 10 : 5,
-    );
+    final mask = _ngbrCode(() => rust_ngbr.ngbrLogoMask(dark: dark), 10);
     final shadowAlpha =
-        _ngbrInt(
+        _ngbrCode(
           () => rust_ngbr.ngbrLogoShadowAlphaPermille(dark: dark),
-          () => dark ? 100 : 70,
+          100,
         ) /
         1000;
     final radius = size * 0.14; // 28 at 200
@@ -105,10 +115,7 @@ class NgBrandLogo extends StatelessWidget {
         border: Border.all(
           color: ngBrandSilver.last.withValues(
             alpha:
-                _ngbrInt(
-                  () => rust_ngbr.ngbrLogoRingAlphaPermille(),
-                  () => 450,
-                ) /
+                _ngbrCode(() => rust_ngbr.ngbrLogoRingAlphaPermille(), 450) /
                 1000,
           ),
           width: 1,
@@ -130,11 +137,7 @@ class NgBrandWordmark extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = _dark(context);
     final colors =
-        _ngbrInt(
-              () => rust_ngbr.ngbrWordmarkPaletteCode(dark: dark),
-              () => dark ? 0 : 1,
-            ) ==
-            0
+        _ngbrCode(() => rust_ngbr.ngbrWordmarkPaletteCode(dark: dark), 1) == 0
         ? ngBrandSilver
         : ngBrandGraphite;
     final tracking = size * ngBrandTracking;
@@ -153,10 +156,7 @@ class NgBrandWordmark extends StatelessWidget {
           colors: colors,
         ).createShader(rect),
         child:
-            _ngbrInt(
-                  () => rust_ngbr.ngbrWordmarkExcludeSemanticsCode(),
-                  () => 1,
-                ) ==
+            _ngbrCode(() => rust_ngbr.ngbrWordmarkExcludeSemanticsCode(), 1) ==
                 1
             ? ExcludeSemantics(child: _wordmarkText(tracking))
             : _wordmarkText(tracking),
@@ -200,16 +200,12 @@ class NgBrandMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final space =
-        _ngbrInt(
-              () => rust_ngbr.ngbrMarkGapRoute(hasGap: gap != null),
-              () => gap != null ? 1 : 0,
-            ) ==
-            1
+        _ngbrCode(() => rust_ngbr.ngbrMarkGapRoute(hasGap: gap != null), 1) == 1
         ? gap!
         : logoSize * 0.13;
-    if (_ngbrInt(
+    if (_ngbrCode(
           () => rust_ngbr.ngbrMarkOrientationCode(horizontal: horizontal),
-          () => horizontal ? 1 : 0,
+          1,
         ) ==
         1) {
       return Row(
@@ -247,12 +243,12 @@ class NgSetupBrandHeader extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final NgBrandMark mark;
-        switch (_ngbrInt(
+        switch (_ngbrCode(
           () => rust_ngbr.ngbrSetupHeaderCode(
             heightLt700: height < 700,
             maxWidthGe600: constraints.maxWidth >= 600,
           ),
-          () => height < 700 ? 0 : (constraints.maxWidth >= 600 ? 1 : 2),
+          2,
         )) {
           case 0:
             mark = const NgBrandMark(
@@ -281,12 +277,12 @@ class NgSetupBrandHeader extends StatelessWidget {
 Widget? ngNewChatBrand(double height, {double textScale = 1}) {
   // Reserve room for the sparkle, wrapping project greeting and body first.
   final greeting = 220.0 * textScale;
-  switch (_ngbrInt(
+  switch (_ngbrCode(
     () => rust_ngbr.ngbrNewChatBrandCode(
       fitsStacked: height >= greeting + 165,
       fitsCompact: height >= greeting + 72,
     ),
-    () => height >= greeting + 165 ? 0 : (height >= greeting + 72 ? 1 : 2),
+    2,
   )) {
     case 0:
       return const NgBrandMark(logoSize: 72, wordSize: 28, gap: 12);
@@ -327,10 +323,7 @@ class NgBrandLanding extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
-    final mask = _ngbrInt(
-      () => rust_ngbr.ngbrLandingMask(docked: docked),
-      () => docked ? 1 : 14,
-    );
+    final mask = _ngbrCode(() => rust_ngbr.ngbrLandingMask(docked: docked), 14);
     return ColoredBox(
       color: c.background,
       child: NgGlow(
@@ -341,18 +334,18 @@ class NgBrandLanding extends StatelessWidget {
                 child: SingleChildScrollView(
                   padding: EdgeInsets.symmetric(
                     horizontal: 24,
-                    vertical: _ngbrInt(
+                    vertical: _ngbrCode(
                       () => rust_ngbr.ngbrLandingVerticalPaddingCode(
                         docked: docked,
                       ),
-                      () => docked ? 40 : 28,
+                      40,
                     ).toDouble(),
                   ),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxWidth: _ngbrInt(
+                      maxWidth: _ngbrCode(
                         () => rust_ngbr.ngbrLandingMaxWidthCode(docked: docked),
-                        () => docked ? 360 : 380,
+                        380,
                       ).toDouble(),
                     ),
                     child: Column(
@@ -361,30 +354,30 @@ class NgBrandLanding extends StatelessWidget {
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           child: NgBrandMark(
-                            logoSize: _ngbrInt(
+                            logoSize: _ngbrCode(
                               () => rust_ngbr.ngbrLandingLogoSizeCode(
                                 docked: docked,
                               ),
-                              () => docked ? 240 : 200,
+                              240,
                             ).toDouble(),
-                            wordSize: _ngbrInt(
+                            wordSize: _ngbrCode(
                               () => rust_ngbr.ngbrLandingWordSizeCode(
                                 docked: docked,
                               ),
-                              () => docked ? 80 : 56,
+                              80,
                             ).toDouble(),
-                            gap: _ngbrInt(
+                            gap: _ngbrCode(
                               () =>
                                   rust_ngbr.ngbrLandingGapCode(docked: docked),
-                              () => docked ? 30 : 24,
+                              30,
                             ).toDouble(),
                           ),
                         ),
                         SizedBox(
-                          height: _ngbrInt(
+                          height: _ngbrCode(
                             () =>
                                 rust_ngbr.ngbrLandingSpacerCode(docked: docked),
-                            () => docked ? 44 : 34,
+                            44,
                           ).toDouble(),
                         ),
                         NgPrimaryButton(
@@ -395,11 +388,11 @@ class NgBrandLanding extends StatelessWidget {
                         ),
                         if (mask & 1 != 0) ...[
                           SizedBox(
-                            height: _ngbrInt(
+                            height: _ngbrCode(
                               () => rust_ngbr.ngbrLandingBranchSpacerCode(
                                 docked: docked,
                               ),
-                              () => docked ? 14 : 10,
+                              14,
                             ).toDouble(),
                           ),
                           Text(
@@ -412,11 +405,11 @@ class NgBrandLanding extends StatelessWidget {
                         ],
                         if (mask & 2 != 0) ...[
                           SizedBox(
-                            height: _ngbrInt(
+                            height: _ngbrCode(
                               () => rust_ngbr.ngbrLandingBranchSpacerCode(
                                 docked: docked,
                               ),
-                              () => docked ? 14 : 10,
+                              14,
                             ).toDouble(),
                           ),
                           NgSecondaryButton(
@@ -477,16 +470,11 @@ class _Recent extends StatelessWidget {
       builder: (context, _) {
         final recent = sessions.sessions
             .where(sessions.includesChat)
-            .take(
-              _ngbrInt(
-                () => rust_ngbr.ngbrRecentTakeCount(count: count),
-                () => count,
-              ),
-            )
+            .take(_ngbrCount(() => rust_ngbr.ngbrRecentTakeCount(count: count)))
             .toList();
-        if (_ngbrInt(
+        if (_ngbrCode(
               () => rust_ngbr.ngbrRecentRoute(isEmpty: recent.isEmpty),
-              () => recent.isEmpty ? 0 : 1,
+              1,
             ) ==
             0) {
           return const SizedBox(height: 0);
@@ -501,9 +489,9 @@ class _Recent extends StatelessWidget {
               child: Column(
                 children: [
                   for (final (i, s) in recent.indexed) ...[
-                    if (_ngbrInt(
+                    if (_ngbrCode(
                           () => rust_ngbr.ngbrRecentDividerRoute(index: i),
-                          () => i > 0 ? 1 : 0,
+                          1,
                         ) ==
                         1)
                       Divider(height: 1, thickness: 1, color: c.stroke),

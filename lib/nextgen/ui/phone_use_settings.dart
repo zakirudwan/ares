@@ -7,37 +7,41 @@ import '../../l10n/app_localizations.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
 import '../../src/rust/api/phone_use_settings.dart' as rust_pus;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'phone_use_remote_guide.dart';
 import 'widgets.dart';
 
-bool _pusInitStarted = false;
-void _noteRustPusFailure() {
-  if (!_pusInitStarted) {
-    _pusInitStarted = true;
-    RustLib.init().catchError((_) {});
+final class _PusPlanError extends StateError {
+  _PusPlanError(super.message);
+}
+
+int _pusRaw(Object Function() call) {
+  try {
+    final v = call();
+    return v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    throw _PusPlanError('phone_use_settings.dart plan failed: $e');
   }
 }
 
-bool _pusBool(bool Function() call, bool Function() fallback) {
+int _pusCode(Object Function() call, int max) {
+  final code = _pusRaw(call);
+  if (code < 0 || code > max) {
+    throw _PusPlanError(
+      'phone_use_settings.dart plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
+}
+
+bool _pusBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    _noteRustPusFailure();
-    return fallback();
+  } catch (e) {
+    throw _PusPlanError('phone_use_settings.dart plan failed: $e');
   }
 }
 
-int _pusInt(int Function() call, int Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    _noteRustPusFailure();
-    return fallback();
-  }
-}
-
-int _pusCategoryCode(String key) => _pusInt(
+int _pusCategoryCode(String key) => _pusCode(
   () => rust_pus.pusCategoryCode(
     screenRead: key == PhoneCategories.screenRead,
     screenControl: key == PhoneCategories.screenControl,
@@ -50,22 +54,10 @@ int _pusCategoryCode(String key) => _pusInt(
     notifications: key == PhoneCategories.notifications,
     clipboard: key == PhoneCategories.clipboard,
   ),
-  () => switch (key) {
-    PhoneCategories.screenRead => 1,
-    PhoneCategories.screenControl => 2,
-    PhoneCategories.apps => 3,
-    PhoneCategories.calendar => 4,
-    PhoneCategories.contacts => 5,
-    PhoneCategories.messaging => 6,
-    PhoneCategories.alarms => 7,
-    PhoneCategories.location => 8,
-    PhoneCategories.notifications => 9,
-    PhoneCategories.clipboard => 10,
-    _ => 0,
-  },
+  10,
 );
 
-int _pusDisclosureCode(String key) => _pusInt(
+int _pusDisclosureCode(String key) => _pusCode(
   () => rust_pus.pusDisclosureCode(
     accessibility: key == PhoneDisclosures.accessibility,
     notifications: key == PhoneDisclosures.notifications,
@@ -73,14 +65,7 @@ int _pusDisclosureCode(String key) => _pusInt(
     contacts: key == PhoneDisclosures.contacts,
     location: key == PhoneDisclosures.location,
   ),
-  () => switch (key) {
-    PhoneDisclosures.accessibility => 1,
-    PhoneDisclosures.notifications => 2,
-    PhoneDisclosures.calendar => 3,
-    PhoneDisclosures.contacts => 4,
-    PhoneDisclosures.location => 5,
-    _ => 0,
-  },
+  5,
 );
 
 /// Prominent in-app disclosure copy for each sensitive Android access gate.
@@ -144,7 +129,6 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
               isApps: true,
               isLocation: false,
             ),
-            () => isIos,
           )
           ? l.ng_phone_use_cat_apps_desc_ios
           : l.ng_phone_use_cat_apps_desc,
@@ -178,7 +162,6 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
               isApps: false,
               isLocation: true,
             ),
-            () => isIos,
           )
           ? l.ng_phone_use_cat_location_desc_ios
           : l.ng_phone_use_cat_location_desc,
@@ -223,7 +206,6 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
       dataAccessed:
           _pusBool(
             () => rust_pus.pusDisclosureIosBody(isIos: isIos, isLocation: true),
-            () => isIos,
           )
           ? l.ng_phone_use_disclosure_location_body_ios
           : l.ng_phone_use_disclosure_location_body,
@@ -259,13 +241,25 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
           .audit(limit: 50)
           .catchError((_) => const <Map<String, Object?>>[]);
     }
-    if (!_pusBool(
-      () => rust_pus.pusRefreshApply(
-        mounted: mounted,
-        generationCurrent: generation == _generation,
-      ),
-      () => mounted && generation == _generation,
-    )) {
+    bool applyRefresh;
+    try {
+      applyRefresh = _pusBool(
+        () => rust_pus.pusRefreshApply(
+          mounted: mounted,
+          generationCurrent: generation == _generation,
+        ),
+      );
+    } on _PusPlanError {
+      // Plain fence: fresh status still applies, spinner never sticks.
+      if (mounted && generation == _generation) {
+        setState(() {
+          _status = status;
+          _audit = audit;
+        });
+      }
+      rethrow;
+    }
+    if (!applyRefresh) {
       return;
     }
     setState(() {
@@ -341,26 +335,30 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
     String disclosureKey,
     Future<bool> Function() action,
   ) async {
-    final openCode = _pusInt(
+    Object? stepPlanError;
+    final openCode = _pusCode(
       () => rust_pus.pusOpenAccessCode(
         saving: _saving,
         disclosureAccepted: status.settings.hasAcceptedDisclosure(
           disclosureKey,
         ),
       ),
-      () => _saving
-          ? 0
-          : status.settings.hasAcceptedDisclosure(disclosureKey)
-          ? 2
-          : 1,
+      2,
     );
     if (openCode == 0) return;
     if (openCode == 1) {
       final agreed = await _showDisclosureDialog(disclosureKey);
-      if (!_pusBool(
-        () => rust_pus.pusStepContinue(ok: agreed, mounted: mounted),
-        () => agreed && mounted,
-      )) {
+      bool stepContinueAgreed;
+      try {
+        stepContinueAgreed = _pusBool(
+          () => rust_pus.pusStepContinue(ok: agreed, mounted: mounted),
+        );
+      } on _PusPlanError catch (e) {
+        if (!agreed || !mounted) rethrow;
+        stepPlanError ??= e;
+        stepContinueAgreed = true;
+      }
+      if (!stepContinueAgreed) {
         return;
       }
       final saved = await _save(
@@ -371,14 +369,24 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
           },
         ),
       );
-      if (!_pusBool(
-        () => rust_pus.pusStepContinue(ok: saved, mounted: mounted),
-        () => saved && mounted,
-      )) {
+      bool stepContinue;
+      try {
+        stepContinue = _pusBool(
+          () => rust_pus.pusStepContinue(ok: saved, mounted: mounted),
+        );
+      } on _PusPlanError catch (e) {
+        // Plain fence: consent already saved; continue, then fail loud.
+        if (!saved || !mounted) rethrow;
+        stepPlanError ??= e;
+        stepContinue = true;
+      }
+      if (!stepContinue) {
+        if (stepPlanError != null) throw stepPlanError;
         return;
       }
     }
     await action();
+    if (stepPlanError != null) throw stepPlanError;
   }
 
   Future<void> _toggleCategory(
@@ -386,9 +394,10 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
     String key,
     bool enabled,
   ) async {
+    Object? stepPlanError;
     final settings = status.settings;
     final disclosureKey0 = PhoneDisclosures.forCategory(key);
-    final toggleCode = _pusInt(
+    final toggleCode = _pusCode(
       () => rust_pus.pusToggleCode(
         saving: _saving,
         enabled: enabled,
@@ -397,14 +406,7 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
             disclosureKey0 != null &&
             settings.disclosuresAccepted.contains(disclosureKey0),
       ),
-      () => _saving
-          ? 0
-          : !enabled
-          ? 1
-          : (disclosureKey0 != null &&
-                !settings.disclosuresAccepted.contains(disclosureKey0))
-          ? 2
-          : 3,
+      3,
     );
     if (toggleCode == 0) return;
     if (toggleCode == 1) {
@@ -420,10 +422,17 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
     var accepted = settings.disclosuresAccepted;
     if (toggleCode == 2 && disclosureKey != null) {
       final agreed = await _showDisclosureDialog(disclosureKey);
-      if (!_pusBool(
-        () => rust_pus.pusStepContinue(ok: agreed, mounted: mounted),
-        () => agreed && mounted,
-      )) {
+      bool stepContinueAgreed;
+      try {
+        stepContinueAgreed = _pusBool(
+          () => rust_pus.pusStepContinue(ok: agreed, mounted: mounted),
+        );
+      } on _PusPlanError catch (e) {
+        if (!agreed || !mounted) rethrow;
+        stepPlanError ??= e;
+        stepContinueAgreed = true;
+      }
+      if (!stepContinueAgreed) {
         return;
       }
       accepted = {...accepted, disclosureKey};
@@ -434,29 +443,46 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
         disclosuresAccepted: accepted,
       ),
     );
-    if (!_pusBool(
-      () => rust_pus.pusStepContinue(ok: saved, mounted: mounted),
-      () => saved && mounted,
-    )) {
+    bool stepContinueSaved;
+    try {
+      stepContinueSaved = _pusBool(
+        () => rust_pus.pusStepContinue(ok: saved, mounted: mounted),
+      );
+    } on _PusPlanError catch (e) {
+      if (!saved || !mounted) rethrow;
+      stepPlanError ??= e;
+      stepContinueSaved = true;
+    }
+    if (!stepContinueSaved) {
+      if (stepPlanError != null) throw stepPlanError;
       return;
     }
     // Runtime permissions are requested only when the user enables that
     // category, never at startup.
-    if (_pusBool(
-      () => rust_pus.pusRequestPermission(
-        isCalendar: key == PhoneCategories.calendar,
-        isContacts: key == PhoneCategories.contacts,
-        isLocation: key == PhoneCategories.location,
-        permissionGranted: status.permissions[key] == true,
-      ),
-      () =>
+    bool requestPermission;
+    try {
+      requestPermission = _pusBool(
+        () => rust_pus.pusRequestPermission(
+          isCalendar: key == PhoneCategories.calendar,
+          isContacts: key == PhoneCategories.contacts,
+          isLocation: key == PhoneCategories.location,
+          permissionGranted: status.permissions[key] == true,
+        ),
+      );
+    } on _PusPlanError {
+      // Plain fence: category already saved; request plainly if needed.
+      final plain =
           (key == PhoneCategories.calendar ||
               key == PhoneCategories.contacts ||
               key == PhoneCategories.location) &&
-          status.permissions[key] != true,
-    )) {
+          status.permissions[key] != true;
+      if (plain) unawaited(_platform.requestPermission(key));
+      rethrow;
+    }
+    if (requestPermission) {
       unawaited(_platform.requestPermission(key));
     }
+    if (stepPlanError != null) throw stepPlanError;
   }
 
   void _openGuide() => Navigator.of(context).push(
@@ -483,13 +509,6 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
         contacts: supported.contains(PhoneCategories.contacts),
         location: supported.contains(PhoneCategories.location),
       ),
-      () =>
-          supported.contains(PhoneCategories.screenRead) ||
-          supported.contains(PhoneCategories.screenControl) ||
-          supported.contains(PhoneCategories.notifications) ||
-          supported.contains(PhoneCategories.calendar) ||
-          supported.contains(PhoneCategories.contacts) ||
-          supported.contains(PhoneCategories.location),
     );
     return Scaffold(
       backgroundColor: c.background,
@@ -513,7 +532,6 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
                       supported: status.supported,
                       visibleCount: visibleCategories.length,
                     ),
-                    () => !status.supported || visibleCategories.isEmpty,
                   ))
                     NgCard(
                       child: Text(
@@ -538,10 +556,6 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
                                       .disclosuresAccepted
                                       .length,
                                 ),
-                                () => status
-                                    .settings
-                                    .disclosuresAccepted
-                                    .isNotEmpty,
                               )
                               ? null
                               : TextButton(
@@ -578,7 +592,6 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
                       trailing:
                           !_pusBool(
                             () => rust_pus.pusNonempty(count: _audit.length),
-                            () => _audit.isNotEmpty,
                           )
                           ? null
                           : TextButton(
@@ -682,9 +695,6 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
               screenRead: supported.contains(PhoneCategories.screenRead),
               screenControl: supported.contains(PhoneCategories.screenControl),
             ),
-            () =>
-                supported.contains(PhoneCategories.screenRead) ||
-                supported.contains(PhoneCategories.screenControl),
           ))
             row(
               'phone-use-a11y',
@@ -750,16 +760,12 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
               'phone-use-location',
               l.ng_phone_use_access_location_title,
               perms['location'] == true,
-              _pusInt(
+              _pusCode(
                         () => rust_pus.pusLocationPrecisionCode(
                           locationOk: perms['location'] == true,
                           fine: perms['locationFine'] == true,
                         ),
-                        () => perms['location'] != true
-                            ? 0
-                            : perms['locationFine'] == true
-                            ? 2
-                            : 1,
+                        2,
                       ) ==
                       2
                   ? l.ng_phone_use_location_precise
@@ -811,9 +817,6 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
                 categoryEnabled: settings.enabled.contains(key),
                 hasActions: PhoneCategories.withActions.contains(key),
               ),
-              () =>
-                  settings.enabled.contains(key) &&
-                  PhoneCategories.withActions.contains(key),
             ))
               Padding(
                 padding: const EdgeInsets.only(left: 56),
@@ -840,10 +843,7 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
   }
 
   Widget _auditList(NgColors c, AppLocalizations l) {
-    if (!_pusBool(
-      () => rust_pus.pusNonempty(count: _audit.length),
-      () => _audit.isNotEmpty,
-    )) {
+    if (!_pusBool(() => rust_pus.pusNonempty(count: _audit.length))) {
       return NgCard(
         child: Text(
           l.ng_phone_use_no_activity,
@@ -858,16 +858,13 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
           for (final e in _audit)
             Builder(
               builder: (_) {
-                final code = _pusInt(
+                final code = _pusCode(
                   () => rust_pus.pusAuditRowCode(
                     allowed: e['allowed'] == true,
                     resultIsOk: e['result'] == 'ok',
                     hasTarget: e['target_package'] != null,
                   ),
-                  () =>
-                      (e['allowed'] == true ? 1 : 0) +
-                      (e['result'] == 'ok' ? 0 : 2) +
-                      (e['target_package'] != null ? 4 : 0),
+                  7,
                 );
                 return NgRow(
                   icon: code & 1 != 0 ? Icons.check : Icons.block,

@@ -27,38 +27,40 @@ import 'local_runtime_screen.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
 import '../../src/rust/api/connect_screen.dart' as rust_cs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustCsInitStarted = false;
+final class _CsPlanError extends StateError {
+  _CsPlanError(super.message);
+}
+
+int _csRaw(Object Function() call) {
+  try {
+    final v = call();
+    return v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    throw _CsPlanError('connect_screen.dart plan failed: $e');
+  }
+}
+
+int _csCode(Object Function() call, int max) {
+  final code = _csRaw(call);
+  if (code < 0 || code > max) {
+    throw _CsPlanError(
+      'connect_screen.dart plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
+}
+
+bool _csBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _CsPlanError('connect_screen.dart plan failed: $e');
+  }
+}
 
 /// Connect screen decisions live in Rust (`rust/src/api/connect_screen.rs`);
-/// any native failure falls back to the Dart original. The fallback is
-/// lazy so it never runs when Rust answers, and it is the original
-/// expression, never this wrapper.
-bool _csBool(bool Function() call, bool Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    _noteRustCsFailure();
-    return fallback();
-  }
-}
-
-int _csCode(int Function() call, int Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    _noteRustCsFailure();
-    return fallback();
-  }
-}
-
-void _noteRustCsFailure() {
-  if (!_rustCsInitStarted) {
-    _rustCsInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
+/// Rust-only plans: native failure or decline throws loud.
 
 class NgConnectScreen extends StatefulWidget {
   const NgConnectScreen({
@@ -133,7 +135,6 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         isLocalBuild: isLocalRuntimeBuild,
         hasLocalCtrl: widget.localRuntime != null,
       ),
-      () => isLocalRuntimeBuild || widget.localRuntime != null,
     )) {
       unawaited(localCtrl.refresh());
     }
@@ -155,13 +156,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           tokenNonEmpty: existing.deploymentToken?.isNotEmpty == true,
           certPresent: existing.clientCertificate != null,
         ),
-        () =>
-            (existing.customHeaders.isNotEmpty ? 1 : 0) +
-            ((existing.signInMethod == 'token' ||
-                    existing.deploymentToken?.isNotEmpty == true)
-                ? 2
-                : 0) +
-            (existing.clientCertificate != null ? 4 : 0),
+        7,
       );
       _showCustomHeaders = showMask & 1 != 0;
       _deploymentToken.text = existing.deploymentToken ?? '';
@@ -229,7 +224,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         idEmpty: id.isEmpty,
         secretEmpty: secret.isEmpty,
       ),
-      () => id.isEmpty != secret.isEmpty ? 0 : (id.isNotEmpty ? 1 : 2),
+      2,
     );
     if (accessCode == 0) {
       setState(() => _addressError = ngL.ng_enter_both_the_client_id_and);
@@ -247,7 +242,6 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     if (_csBool(
       () =>
           rust_cs.csHeadersBlocked(problemCount: parsedHeaders.problems.length),
-      () => parsedHeaders.problems.isNotEmpty,
     )) {
       setState(() {
         _addressError = describeHeaderIssue(ngL, parsedHeaders.issues.first);
@@ -267,11 +261,10 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       customHeaders: parsedHeaders.headers,
     );
     if (!mounted) return;
-    setState(() {
-      _testing = false;
-      _probe = result;
-      final profiles = _status?.profiles ?? const [];
-      final probeMask = _csCode(
+    final profiles = _status?.profiles ?? const [];
+    final int probeMask;
+    try {
+      probeMask = _csCode(
         () => rust_cs.csProbeMask(
           accessBlocked: result is ProbeAccessBlocked,
           certRequired: result is ProbeClientCertRequired,
@@ -279,15 +272,16 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           profilesNonEmpty: profiles.isNotEmpty,
           containsProfile: profiles.contains(_profile),
         ),
-        () =>
-            (result is ProbeAccessBlocked ? 1 : 0) +
-            (result is ProbeClientCertRequired ? 2 : 0) +
-            ((_profile != null &&
-                    profiles.isNotEmpty &&
-                    !profiles.contains(_profile))
-                ? 4
-                : 0),
+        7,
       );
+    } on _CsPlanError {
+      // Plain fence: testing spinner never sticks.
+      if (mounted) setState(() => _testing = false);
+      rethrow;
+    }
+    setState(() {
+      _testing = false;
+      _probe = result;
       if (probeMask & 1 != 0) _showAccess = true;
       if (probeMask & 2 != 0) _showCertificate = true;
       if (probeMask & 4 != 0) _profile = null;
@@ -295,8 +289,8 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
   }
 
   /// Profiles from the authenticated API and the one holding the user's
-  /// visible chats, when that is clear. Best effort: any failure keeps what
-  /// the probe offered and the server default.
+  /// visible chats, when that is clear. Best effort for network failure:
+  /// it keeps what the probe offered; a Rust plan failure throws loud.
   Future<(List<String>, String?)> _profilesAndOwner(
     SavedConnection saved,
     List<String> probed, {
@@ -305,10 +299,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     final client = DashboardApiClient.fromConnection(saved);
     try {
       final profiles =
-          _csBool(
-            () => rust_cs.csUseProbed(probedCount: probed.length),
-            () => probed.isNotEmpty,
-          )
+          _csBool(() => rust_cs.csUseProbed(probedCount: probed.length))
           ? probed
           : await client.listProfiles();
       if (!_csBool(
@@ -316,7 +307,6 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           profileCount: profiles.length,
           countFlag: countChats,
         ),
-        () => profiles.length >= 2 && countChats,
       )) {
         return (profiles, null);
       }
@@ -329,6 +319,8 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         // A failed count must not cost the chooser the profiles we have.
         return (profiles, null);
       }
+    } on _CsPlanError {
+      rethrow;
     } catch (_) {
       return (probed, null);
     } finally {
@@ -361,17 +353,14 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         fleetEnrollment: widget.fleetEnrollment,
         initialNull: widget.initialAddress == null,
       ),
-      () =>
-          !widget.fleetEnrollment ? 0 : (widget.initialAddress == null ? 1 : 2),
+      2,
     );
     final labelSource = _csCode(
       () => rust_cs.csLabelSource(
         existingPresent: widget.existing?.label != null,
         urlEqInitial: url.uri == widget.initialAddress,
       ),
-      () => widget.existing?.label != null
-          ? 0
-          : (url.uri == widget.initialAddress ? 1 : 2),
+      2,
     );
     final methodCode = method == 'password'
         ? 0
@@ -384,12 +373,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         headersEmpty: customHeaders.isEmpty,
         certCleared: _certificate.cleared,
       ),
-      () =>
-          (method == 'password' ? 1 : 0) +
-          (method == 'token' ? 2 : 0) +
-          (method != 'token' ? 4 : 0) +
-          (customHeaders.isEmpty ? 8 : 0) +
-          (_certificate.cleared ? 16 : 0),
+      31,
     );
     Future<SavedConnection> persist(String? profile) =>
         widget.connManager.saveSingleLoginConnection(
@@ -422,43 +406,49 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     // again now that the sign-in works. When none was chosen and the default
     // holds no chats while exactly one other profile does, use that one.
     final probed = _status?.profiles ?? const <String>[];
-    final (profiles, owner) = await _profilesAndOwner(
-      saved,
-      probed,
-      countChats: _profile == null,
-    );
-    if (_csBool(
-          () => rust_cs.csAdoptOwner(
-            profileNull: _profile == null,
-            ownerPresent: owner != null,
-          ),
-          () => _profile == null && owner != null,
-        ) &&
-        owner != null) {
-      _profile = owner;
-      saved = await persist(owner);
-    }
-    if (_csBool(
-      () => rust_cs.csOfferChooser(
-        probedEmpty: probed.isEmpty,
-        profileCount: profiles.length,
-      ),
-      () => probed.isEmpty && profiles.length > 1,
-    )) {
-      // The chooser was not on the sign-in page: offer it now.
+    try {
+      final (profiles, owner) = await _profilesAndOwner(
+        saved,
+        probed,
+        countChats: _profile == null,
+      );
+      if (_csBool(
+            () => rust_cs.csAdoptOwner(
+              profileNull: _profile == null,
+              ownerPresent: owner != null,
+            ),
+          ) &&
+          owner != null) {
+        _profile = owner;
+        saved = await persist(owner);
+      }
+      if (_csBool(
+        () => rust_cs.csOfferChooser(
+          probedEmpty: probed.isEmpty,
+          profileCount: profiles.length,
+        ),
+      )) {
+        // The chooser was not on the sign-in page: offer it now.
+        unawaited(widget.connManager.cleanupUnreferencedCertificates());
+        if (!mounted) return;
+        setState(() {
+          _signedInProfiles = profiles;
+          _pendingProfileChoice = saved;
+          // A profile removed on the server falls back to the server default.
+          _profile = profiles.contains(saved.gatewayProfile)
+              ? saved.gatewayProfile
+              : null;
+          _persistPending = persist;
+          _signInStep = true;
+        });
+        return;
+      }
+    } on _CsPlanError {
+      // Plain fence: persist already succeeded; connect instead of
+      // re-running sign-in (which would persist again), then fail loud.
       unawaited(widget.connManager.cleanupUnreferencedCertificates());
-      if (!mounted) return;
-      setState(() {
-        _signedInProfiles = profiles;
-        _pendingProfileChoice = saved;
-        // A profile removed on the server falls back to the server default.
-        _profile = profiles.contains(saved.gatewayProfile)
-            ? saved.gatewayProfile
-            : null;
-        _persistPending = persist;
-        _signInStep = true;
-      });
-      return;
+      if (mounted) widget.onConnected(saved);
+      rethrow;
     }
     // A replaced or removed identity is no longer referenced.
     unawaited(widget.connManager.cleanupUnreferencedCertificates());
@@ -480,12 +470,13 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
             () => rust_cs.csReuseSaved(
               profilesEqual: (chosen ?? '') == (wanted ?? ''),
             ),
-            () => (chosen ?? '') == (wanted ?? ''),
           )
           ? saved
           : await _persistPending!(wanted);
       if (!mounted) return;
       widget.onConnected(result);
+    } on _CsPlanError {
+      rethrow;
     } catch (e) {
       if (mounted) {
         setState(() => _signInError = ngL.ng_couldn_t_save_the_sign_in(e));
@@ -536,7 +527,6 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         userEmpty: user.isEmpty,
         passEmpty: pass.isEmpty,
       ),
-      () => user.isEmpty || pass.isEmpty,
     )) {
       setState(() => _signInError = ngL.ng_enter_your_username_and_password);
       return;
@@ -558,10 +548,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
 
   Future<void> _tokenSignIn() async {
     final token = _deploymentToken.text.trim();
-    if (_csBool(
-      () => rust_cs.csTokenError(tokenEmpty: token.isEmpty),
-      () => token.isEmpty,
-    )) {
+    if (_csBool(() => rust_cs.csTokenError(tokenEmpty: token.isEmpty))) {
       setState(() => _signInError = ngL.ng_enter_a_deployment_token);
       return;
     }
@@ -601,6 +588,14 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       case SignInOk():
         try {
           await _save(method);
+        } on _CsPlanError {
+          if (mounted) {
+            setState(() {
+              _signingIn = false;
+              _waitingForBrowser = false;
+            });
+          }
+          rethrow;
         } catch (e) {
           if (mounted) {
             setState(() => _signInError = ngL.ng_couldn_t_save_the_sign_in(e));
@@ -733,13 +728,11 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           signInStep: _signInStep,
           pendingPresent: _pendingProfileChoice != null,
         ),
-        () => !_signInStep || _pendingProfileChoice != null,
       ),
       onPopInvokedWithResult: (didPop, _) {
         if (_csBool(
           () =>
               rust_cs.csInterceptBack(didPop: didPop, signInStep: _signInStep),
-          () => !didPop && _signInStep,
         )) {
           setState(() {
             _signInStep = false;
@@ -772,7 +765,6 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                 firstRun: widget.firstRun,
                 signInStep: _signInStep,
               ),
-              () => widget.firstRun && !_signInStep,
             ))
               IconButton(
                 key: const Key('connect-appearance-button'),
@@ -930,7 +922,6 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           onPressed:
               !_csBool(
                 () => rust_cs.csContinueEnabled(statusPresent: status != null),
-                () => status != null,
               )
               ? null
               : () => setState(() {
@@ -940,7 +931,6 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         ),
         if (_csBool(
           () => rust_cs.csLocalOption(existingPresent: widget.existing != null),
-          () => widget.existing == null,
         ))
           _localDeviceOption(c),
       ],
@@ -1281,7 +1271,6 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         Text(detail, style: NgType.body.copyWith(color: c.text2)),
         if (_csBool(
           () => rust_cs.csChooserShown(profileCount: status.profiles.length),
-          () => status.profiles.length > 1,
         )) ...[
           const SizedBox(height: 22),
           _profileChooser(c),
@@ -1575,9 +1564,7 @@ class _DiscoverySheetState extends State<_DiscoverySheet> {
             parseOk: custom != null,
             value: custom ?? 0,
           ),
-          () => raw.isEmpty
-              ? 0
-              : (custom != null && custom >= 1 && custom <= 65535 ? 1 : 2),
+          2,
         ) ==
         2) {
       setState(() => _portError = ngL.ng_enter_a_port_from_1_to);
@@ -1684,7 +1671,6 @@ class _DiscoverySheetState extends State<_DiscoverySheet> {
                   foundPresent: found != null,
                   errorPresent: _error != null,
                 ),
-                () => found != null || _error != null,
               )) ...[
                 const SizedBox(height: 12),
                 NgSecondaryButton(label: ngL.ng_search_again, onPressed: _run),

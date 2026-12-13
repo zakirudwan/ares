@@ -8,23 +8,28 @@ import '../services/voice_live_engine.dart';
 import '../services/voice_live_mode.dart';
 
 import '../../src/rust/api/voice_live_controls.dart' as rust_vlc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _vlcInt(int Function() c, int Function() f) {
+final class _VlcPlanError extends StateError {
+  _VlcPlanError(super.message);
+}
+
+int _vlcRaw(Object Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteVlc();
-    return f();
+    final v = call();
+    return v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    throw _VlcPlanError('voice_live_controls.dart plan failed: $e');
   }
 }
 
-bool _vlcInit = false;
-void _noteVlc() {
-  if (!_vlcInit) {
-    _vlcInit = true;
-    RustLib.init().catchError((_) {});
+int _vlcCode(Object Function() call, int max) {
+  final code = _vlcRaw(call);
+  if (code < 0 || code > max) {
+    throw _VlcPlanError(
+      'voice_live_controls.dart plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 /// Menu value for the narrow-pane (`< 480 px`) "More chat tools" voice-engine row.
@@ -33,20 +38,14 @@ const String voiceEngineToolValue = 'voice-live-engine';
 ///Localized state label for [VoiceLiveEngine].
 String voiceLiveStateLabel(BuildContext context, VoiceLiveEngine engine) {
   final l10n = context.sharedL10n;
-  final code = _vlcInt(
+  final code = _vlcCode(
     () => rust_vlc.vlcStateLabelCode(
       muted: engine.muted,
       isListening: engine.state == VoiceLiveState.listening,
       isSpeaking: engine.state == VoiceLiveState.speaking,
       isThinking: engine.state == VoiceLiveState.thinking,
     ),
-    () => engine.muted && engine.state == VoiceLiveState.listening
-        ? 0
-        : engine.state == VoiceLiveState.speaking
-        ? 1
-        : engine.state == VoiceLiveState.thinking
-        ? 2
-        : 3,
+    3,
   );
   return switch (code) {
     0 => l10n.voice_live_muted,
@@ -69,19 +68,13 @@ String? voiceLiveEndedNotice(BuildContext context, String reason) {
       text == 'start_failed' ||
       text == 'cancelled' ||
       text == 'disposed';
-  final code = _vlcInt(
+  final code = _vlcCode(
     () => rust_vlc.vlcEndedNoticeCode(
       silent: silent,
       connectionLost: text == 'connection_lost',
       closedOrEmpty: text == 'closed' || text == '',
     ),
-    () => silent
-        ? 0
-        : text == 'connection_lost'
-        ? 1
-        : text == 'closed' || text == ''
-        ? 2
-        : 3,
+    3,
   );
   return switch (code) {
     0 => null,
@@ -98,11 +91,11 @@ PopupMenuItem<String> voiceEngineToolItem(
 ) {
   final l10n = context.sharedL10n;
   final isLive =
-      _vlcInt(
+      _vlcCode(
         () => rust_vlc.vlcLiveCode(
           isLive: controller.effectiveMode == 'gpt-live',
         ),
-        () => controller.effectiveMode == 'gpt-live' ? 1 : 0,
+        1,
       ) ==
       1;
   final shortName = isLive
@@ -120,9 +113,9 @@ PopupMenuItem<String> voiceEngineToolItem(
       ),
       title: Text('${l10n.voice_engine_title} · $shortName'),
       subtitle:
-          _vlcInt(
+          _vlcCode(
                 () => rust_vlc.vlcOptionalTextCode(hasText: reason != null),
-                () => reason != null ? 1 : 0,
+                1,
               ) ==
               1
           ? Text(reason!, maxLines: 2, overflow: TextOverflow.ellipsis)
@@ -154,9 +147,9 @@ Future<void> showVoiceEngineSheet(
       return ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight:
-              _vlcInt(
+              _vlcCode(
                     () => rust_vlc.vlcSheetHeightCode(capBelow200: cap < 200),
-                    () => cap < 200 ? 0 : 1,
+                    1,
                   ) ==
                   0
               ? 200
@@ -203,9 +196,9 @@ class VoiceEngineSettingsPanel extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final status = controller.status;
-        if (_vlcInt(
+        if (_vlcCode(
               () => rust_vlc.vlcPanelVisibleCode(hasStatus: status != null),
-              () => status != null ? 1 : 0,
+              1,
             ) ==
             0) {
           return const SizedBox.shrink();
@@ -214,22 +207,22 @@ class VoiceEngineSettingsPanel extends StatelessWidget {
         final effective = controller.effectiveMode;
         final liveAvailable = controller.liveAvailable;
         final reason =
-            _vlcInt(
+            _vlcCode(
                   () => rust_vlc.vlcOptionalTextCode(
                     hasText: controller.unavailableReason != null,
                   ),
-                  () => controller.unavailableReason != null ? 1 : 0,
+                  1,
                 ) ==
                 1
             ? controller.unavailableReason!
             : l10n.voice_engine_live_needs_key;
         final busy =
-            _vlcInt(
+            _vlcCode(
               () => rust_vlc.vlcBusyCode(
                 disabled: disabled,
                 saving: controller.saving,
               ),
-              () => disabled || controller.saving ? 1 : 0,
+              1,
             ) ==
             1;
 
@@ -239,11 +232,11 @@ class VoiceEngineSettingsPanel extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              _vlcInt(
+              _vlcCode(
                         () => rust_vlc.vlcOptionalTextCode(
                           hasText: titleOverride != null,
                         ),
-                        () => titleOverride != null ? 1 : 0,
+                        1,
                       ) ==
                       1
                   ? titleOverride!
@@ -252,22 +245,22 @@ class VoiceEngineSettingsPanel extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              _vlcInt(
+              _vlcCode(
                         () => rust_vlc.vlcOptionalTextCode(
                           hasText: subtitleOverride != null,
                         ),
-                        () => subtitleOverride != null ? 1 : 0,
+                        1,
                       ) ==
                       1
                   ? subtitleOverride!
                   : l10n.voice_engine_subtitle,
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            if (_vlcInt(
+            if (_vlcCode(
                   () => rust_vlc.vlcFallbackNoticeCode(
                     fellBack: controller.fellBackToChained,
                   ),
-                  () => controller.fellBackToChained ? 1 : 0,
+                  1,
                 ) ==
                 1) ...[
               const SizedBox(height: 6),
@@ -284,23 +277,23 @@ class VoiceEngineSettingsPanel extends StatelessWidget {
               rowKey: const ValueKey('voice-engine-chained'),
               label: l10n.voice_engine_chained,
               selected:
-                  _vlcInt(
+                  _vlcCode(
                     () => rust_vlc.vlcEngineSelectedCode(
                       rowIsLive: false,
                       isChained: effective == 'chained',
                       isLive: effective == 'gpt-live',
                     ),
-                    () => effective == 'chained' ? 1 : 0,
+                    1,
                   ) ==
                   1,
               enabled:
-                  _vlcInt(
+                  _vlcCode(
                     () => rust_vlc.vlcRowEnabledCode(
                       busy: busy,
                       rowIsLive: false,
                       liveAvailable: liveAvailable,
                     ),
-                    () => !busy ? 1 : 0,
+                    1,
                   ) ==
                   1,
               onTap: () => unawaited(controller.setMode('chained')),
@@ -309,33 +302,33 @@ class VoiceEngineSettingsPanel extends StatelessWidget {
               rowKey: const ValueKey('voice-engine-gpt-live'),
               label: l10n.voice_engine_live,
               subtitle:
-                  _vlcInt(
+                  _vlcCode(
                         () => rust_vlc.vlcLiveSubtitleCode(
                           liveAvailable: liveAvailable,
                         ),
-                        () => liveAvailable ? 0 : 1,
+                        1,
                       ) ==
                       1
                   ? reason
                   : null,
               selected:
-                  _vlcInt(
+                  _vlcCode(
                     () => rust_vlc.vlcEngineSelectedCode(
                       rowIsLive: true,
                       isChained: effective == 'chained',
                       isLive: effective == 'gpt-live',
                     ),
-                    () => effective == 'gpt-live' ? 1 : 0,
+                    1,
                   ) ==
                   1,
               enabled:
-                  _vlcInt(
+                  _vlcCode(
                     () => rust_vlc.vlcRowEnabledCode(
                       busy: busy,
                       rowIsLive: true,
                       liveAvailable: liveAvailable,
                     ),
-                    () => !busy && liveAvailable ? 1 : 0,
+                    1,
                   ) ==
                   1,
               onTap: () => unawaited(controller.setMode('gpt-live')),
@@ -367,9 +360,9 @@ class _EngineRadioRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final styleCode = _vlcInt(
+    final styleCode = _vlcCode(
       () => rust_vlc.vlcRadioStyleCode(selected: selected, enabled: enabled),
-      () => selected ? (enabled ? 0 : 1) : (enabled ? 2 : 3),
+      3,
     );
     return Semantics(
       key: rowKey,
@@ -393,9 +386,9 @@ class _EngineRadioRow extends StatelessWidget {
         ),
         title: Text(label),
         subtitle:
-            _vlcInt(
+            _vlcCode(
                   () => rust_vlc.vlcOptionalTextCode(hasText: subtitle != null),
-                  () => subtitle != null ? 1 : 0,
+                  1,
                 ) ==
                 1
             ? Text(subtitle!)
@@ -434,10 +427,7 @@ class VoiceLiveInlineControls extends StatelessWidget {
         final scheme = Theme.of(context).colorScheme;
         final label = voiceLiveStateLabel(context, engine);
         final muted = engine.muted;
-        final muteCode = _vlcInt(
-          () => rust_vlc.vlcMuteCode(muted: muted),
-          () => muted ? 1 : 0,
-        );
+        final muteCode = _vlcCode(() => rust_vlc.vlcMuteCode(muted: muted), 1);
         return Row(
           key: const ValueKey('voice-live-inline-controls'),
           mainAxisSize: MainAxisSize.min,
@@ -460,7 +450,7 @@ class VoiceLiveInlineControls extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        switch (_vlcInt(
+                        switch (_vlcCode(
                           () => rust_vlc.vlcStateIconCode(
                             muted: muted,
                             isListening:
@@ -468,13 +458,7 @@ class VoiceLiveInlineControls extends StatelessWidget {
                             isThinking: engine.state == VoiceLiveState.thinking,
                             isSpeaking: engine.state == VoiceLiveState.speaking,
                           ),
-                          () => engine.state == VoiceLiveState.speaking
-                              ? 0
-                              : engine.state == VoiceLiveState.thinking
-                              ? 1
-                              : muted
-                              ? 2
-                              : 3,
+                          3,
                         )) {
                           0 => Icons.volume_up,
                           1 => Icons.hourglass_top,
@@ -484,10 +468,10 @@ class VoiceLiveInlineControls extends StatelessWidget {
                         size: 15,
                         color: scheme.onSecondaryContainer,
                       ),
-                      if (_vlcInt(
+                      if (_vlcCode(
                             () =>
                                 rust_vlc.vlcCompactLabelCode(compact: compact),
-                            () => compact ? 0 : 1,
+                            1,
                           ) ==
                           1) ...[
                         const SizedBox(width: 4),

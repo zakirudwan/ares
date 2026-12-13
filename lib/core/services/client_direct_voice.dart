@@ -9,34 +9,26 @@ import '../l10n/service_strings.dart';
 import 'connection_manager.dart';
 import 'connection_mutation_barrier.dart';
 import '../../src/rust/api/client_direct_voice.dart' as rust_cdv;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _cdvNativeFailed = false;
-void _cdvNoteFailure(Object error) {
-  if (_cdvNativeFailed) return;
-  _cdvNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _cdvNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _cdvNativeFailed = false;
-      });
+final class _CdvPlanError extends StateError {
+  _CdvPlanError(super.message);
 }
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _cdvPlan(Object Function() call, int Function() fallback, int max) {
-  if (_cdvNativeFailed) return fallback();
+/// Rust-only plan: native failure or decline/out-of-range throws loud.
+int _cdvPlan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    code = v is int ? v : (v as dynamic).toInt() as int;
   } catch (e) {
-    _cdvNoteFailure(e);
-    return fallback();
+    throw _CdvPlanError('client_direct_voice.dart plan failed: $e');
   }
+  if (code < 0 || code > max) {
+    throw _CdvPlanError(
+      'client_direct_voice.dart plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 /// Process-wide, scope-keyed stores. A store is bound to one saved
@@ -63,17 +55,24 @@ class VoiceClientRuntime {
     final identity = _connectionIdentity(connection);
     final existing = _stores[key];
     final identityEq = existing != null && existing.identity == identity;
-    final reusePlan = _cdvPlan(
-      () => rust_cdv.cdvStoreReuse(
-        hasExisting: existing != null,
-        identityEq: identityEq,
-        current: identityEq && existing.current,
-      ),
-      () => existing == null
-          ? 0
-          : (existing.identity == identity && existing.current ? 1 : 2),
-      2,
-    );
+    final int reusePlan;
+    try {
+      reusePlan = _cdvPlan(
+        () => rust_cdv.cdvStoreReuse(
+          hasExisting: existing != null,
+          identityEq: identityEq,
+          current: identityEq && existing.current,
+        ),
+        2,
+      );
+    } catch (_) {
+      // Plain fence: an unprovable store never retains credentials.
+      if (existing != null) {
+        _stores.remove(key);
+        existing.close();
+      }
+      rethrow;
+    }
     if (reusePlan == 1) return existing!.store;
     if (reusePlan == 2) {
       _stores.remove(key);
@@ -100,7 +99,6 @@ class VoiceClientRuntime {
                 current: current,
                 statusOk: current && response.statusCode == 200,
               ),
-              () => current && response.statusCode == 200 ? 1 : 0,
               1,
             ) ==
             0) {
@@ -129,22 +127,43 @@ class VoiceClientRuntime {
   /// An edit or deletion of a saved connection begins here, before anything
   /// is committed: close every store bound to it.
   static void _onConnectionMutation() {
-    final stale = [
-      for (final entry in _stores.entries)
-        if (!entry.value.current) entry.key,
-    ];
-    for (final key in stale) {
-      _stores.remove(key)?.close();
+    // Plain fence: a plan failure must not retain stale credentials;
+    // close every store whose currency cannot be proven, then rethrow.
+    Object? firstError;
+    for (final key in _stores.keys.toList()) {
+      final entry = _stores[key]!;
+      bool current;
+      try {
+        current = entry.current;
+      } catch (e) {
+        firstError ??= e;
+        current = false;
+      }
+      if (!current) {
+        _stores.remove(key);
+        try {
+          entry.close();
+        } catch (e) {
+          firstError ??= e;
+        }
+      }
     }
+    if (firstError != null) throw firstError;
   }
 
   /// Sign-out: drops every store and the credentials it holds.
   static void closeAll() {
     final entries = _stores.values.toList();
     _stores.clear();
+    Object? firstError;
     for (final entry in entries) {
-      entry.close();
+      try {
+        entry.close();
+      } catch (e) {
+        firstError ??= e;
+      }
     }
+    if (firstError != null) throw firstError;
   }
 }
 
@@ -173,26 +192,26 @@ class _VoiceStoreEntry {
               !_closed &&
               ConnectionMutationBarrier.isCurrent(connectionId, epoch),
         ),
-        () =>
-            !_closed && ConnectionMutationBarrier.isCurrent(connectionId, epoch)
-            ? 1
-            : 0,
         1,
       ) ==
       1;
 
   void close() {
-    if (_cdvPlan(
-          () => rust_cdv.cdvCloseGate(alreadyClosed: _closed),
-          () => _closed ? 0 : 1,
-          1,
-        ) ==
-        0) {
-      return;
+    if (_closed) return;
+    try {
+      if (_cdvPlan(() => rust_cdv.cdvCloseGate(alreadyClosed: _closed), 1) ==
+          0) {
+        return;
+      }
+    } finally {
+      // Plain fence: credentials are always dropped.
+      _closed = true;
+      try {
+        store.dispose();
+      } finally {
+        dashboard.close();
+      }
     }
-    _closed = true;
-    store.dispose();
-    dashboard.close();
   }
 }
 
@@ -313,7 +332,6 @@ double? _positiveSeconds(Object? value) {
               hasNumber: number != null,
               positive: number != null && number > 0,
             ),
-            () => number != null && number > 0 ? 1 : 0,
             1,
           ) ==
           1
@@ -338,18 +356,6 @@ DirectSttConfig? _parseStt(Object? raw) {
           keyEmpty: wireKnown && key.isEmpty,
           baseEmpty: wireKnown && base.isEmpty,
         ),
-        () =>
-            map == null ||
-                map['mode'] != 'direct' ||
-                !const {
-                  'openai-multipart',
-                  'xai-stt',
-                  'elevenlabs-stt',
-                }.contains(wire) ||
-                key.isEmpty ||
-                base.isEmpty
-            ? 0
-            : 1,
         1,
       ) ==
       0) {
@@ -368,11 +374,6 @@ DirectSttConfig? _parseStt(Object? raw) {
       repeatNonempty:
           filterMap != null && _trim(filterMap['repeat_regex']).isNotEmpty,
     ),
-    () =>
-        (filterMap != null && filterValues is List ? 1 : 0) |
-        (filterMap != null && _trim(filterMap['repeat_regex']).isNotEmpty
-            ? 2
-            : 0),
     3,
   );
   if (filterMap != null) {
@@ -415,14 +416,6 @@ DirectTtsConfig? _parseTts(Object? raw) {
           keyEmpty: wireKnown && key.isEmpty,
           baseEmpty: wireKnown && base.isEmpty,
         ),
-        () =>
-            map == null ||
-                map['mode'] != 'direct' ||
-                !const {'openai-speech', 'elevenlabs-tts'}.contains(wire) ||
-                key.isEmpty ||
-                base.isEmpty
-            ? 0
-            : 1,
         1,
       ) ==
       0) {
@@ -454,7 +447,6 @@ VoiceClientConfig? parseVoiceClientConfig(Object? body) {
           isMap: map != null,
           okTrue: map != null && map['ok'] == true,
         ),
-        () => map == null || map['ok'] != true ? 0 : 1,
         1,
       ) ==
       0) {
@@ -497,22 +489,22 @@ class VoiceClientConfigStore {
   bool _disposed = false;
 
   void _onLifecycle(AppLifecycleState state) {
-    if (_cdvPlan(
-          () => rust_cdv.cdvLifecycleClear(
-            paused: state == AppLifecycleState.paused,
-            hidden: state == AppLifecycleState.hidden,
-            detached: state == AppLifecycleState.detached,
-          ),
-          () =>
-              state == AppLifecycleState.paused ||
-                  state == AppLifecycleState.hidden ||
-                  state == AppLifecycleState.detached
-              ? 1
-              : 0,
-          1,
-        ) ==
-        1) {
-      clear();
+    try {
+      if (_cdvPlan(
+            () => rust_cdv.cdvLifecycleClear(
+              paused: state == AppLifecycleState.paused,
+              hidden: state == AppLifecycleState.hidden,
+              detached: state == AppLifecycleState.detached,
+            ),
+            1,
+          ) ==
+          1) {
+        clear();
+      }
+    } on _CdvPlanError {
+      // Plain fence: backgrounding always drops credentials.
+      if (state != AppLifecycleState.resumed) clear();
+      rethrow;
     }
   }
 
@@ -546,19 +538,17 @@ class VoiceClientConfigStore {
         fresh: fresh,
         hasPending: pending != null && scopeEq,
       ),
-      () => disposed
-          ? 0
-          : (_scopeKey == scopeKey &&
-                    _cachedAt != null &&
-                    now!.difference(_cachedAt!).compareTo(ttl) < 0
-                ? 1
-                : (pending != null && _scopeKey == scopeKey ? 2 : 3)),
       3,
     );
     if (gate == 0) return null;
     if (gate == 1) return _cached;
     if (gate == 2) return pending;
 
+    // Plain fence: a new scope never inherits the old scope's cache.
+    if (_scopeKey != scopeKey) {
+      _cached = null;
+      _cachedAt = null;
+    }
     _scopeKey = scopeKey;
     final flight = _load(scopeKey);
     _inFlight = flight;
@@ -578,7 +568,6 @@ class VoiceClientConfigStore {
               disposed: disposed,
               scopeEq: !disposed && _scopeKey == scopeKey,
             ),
-            () => _disposed || _scopeKey != scopeKey ? 0 : 1,
             1,
           ) ==
           0) {
@@ -587,6 +576,8 @@ class VoiceClientConfigStore {
       _cached = config;
       _cachedAt = DateTime.now();
       return config;
+    } on _CdvPlanError {
+      rethrow;
     } catch (_) {
       // Older backend / transient gateway failure → the caller relays.
       return null;
@@ -610,7 +601,6 @@ class VoiceClientConfigStore {
         wireXai: wireXai,
         wireEleven: !wireXai && stt.wire == 'elevenlabs-stt',
       ),
-      () => stt.wire == 'xai-stt' ? 1 : (stt.wire == 'elevenlabs-stt' ? 2 : 0),
       2,
     );
     final uri = wireCode == 1
@@ -638,10 +628,6 @@ class VoiceClientConfigStore {
         hasModel: stt.model != null,
         hasLanguage: stt.language != null,
       ),
-      () =>
-          (stt.model != null ? 1 : 0) |
-          (stt.language != null ? 2 : 0) |
-          (fieldsWireCode == 1 && stt.language != null ? 4 : 0),
       7,
     );
     if (fieldsWireCode == 0) {
@@ -675,11 +661,7 @@ class VoiceClientConfigStore {
       );
     }
     final body = await http.Response.fromStream(response);
-    if (_cdvPlan(
-          () => rust_cdv.cdvHttpOk(statusCode: body.statusCode),
-          () => body.statusCode < 200 || body.statusCode >= 300 ? 0 : 1,
-          1,
-        ) ==
+    if (_cdvPlan(() => rust_cdv.cdvHttpOk(statusCode: body.statusCode), 1) ==
         0) {
       throw ClientDirectVoiceException(
         serviceStrings.voice_direct_stt_error(
@@ -705,7 +687,6 @@ class VoiceClientConfigStore {
             hasTts: ttsOrNull != null,
             textEmpty: ttsOrNull != null && text.trim().isEmpty,
           ),
-          () => ttsOrNull == null || text.trim().isEmpty ? 0 : 1,
           1,
         ) ==
         0) {
@@ -725,10 +706,6 @@ class VoiceClientConfigStore {
         hasSpeed: hasSpeed,
         speedNeOne: hasSpeed && tts.speed != 1,
       ),
-      () =>
-          (isOpenAi ? 1 : 0) |
-          (!isOpenAi ? 2 : 0) |
-          (isOpenAi && tts.speed != null && tts.speed != 1 ? 4 : 0),
       7,
     );
     final payload = <String, dynamic>{
@@ -763,7 +740,6 @@ class VoiceClientConfigStore {
     }
     if (_cdvPlan(
           () => rust_cdv.cdvHttpOk(statusCode: response.statusCode),
-          () => response.statusCode < 200 || response.statusCode >= 300 ? 0 : 1,
           1,
         ) ==
         0) {
@@ -778,19 +754,20 @@ class VoiceClientConfigStore {
   }
 
   void dispose() {
-    if (_cdvPlan(
-          () => rust_cdv.cdvCloseGate(alreadyClosed: _disposed),
-          () => _disposed ? 0 : 1,
-          1,
-        ) ==
-        0) {
-      return;
+    if (_disposed) return;
+    try {
+      if (_cdvPlan(() => rust_cdv.cdvCloseGate(alreadyClosed: _disposed), 1) ==
+          0) {
+        return;
+      }
+    } finally {
+      // Plain fence: dispose always completes.
+      _disposed = true;
+      clear();
+      ConnectionMutationBarrier.removeListener(_onAccountMutation);
+      WidgetsBinding.instance.removeObserver(_lifetime);
+      _http.close();
     }
-    _disposed = true;
-    clear();
-    ConnectionMutationBarrier.removeListener(_onAccountMutation);
-    WidgetsBinding.instance.removeObserver(_lifetime);
-    _http.close();
   }
 }
 
@@ -805,9 +782,6 @@ String transcriptFromProviderBody(String wire, String body) {
       wireOpenai: wireOpenai,
       startsBrace: wireOpenai && trimmed.startsWith('{'),
     ),
-    () => trimmed.isEmpty
-        ? 0
-        : (wire == 'openai-multipart' && !trimmed.startsWith('{') ? 1 : 2),
     2,
   );
   if (pre == 0) return '';
@@ -821,12 +795,13 @@ String transcriptFromProviderBody(String wire, String body) {
             isMap: decodedMap != null,
             textIsString: decodedMap != null && text is String,
           ),
-          () => decoded is Map && decoded['text'] is String ? 1 : 0,
           1,
         ) ==
         1) {
       return (text as String).trim();
     }
+  } on _CdvPlanError {
+    rethrow;
   } catch (_) {
     if (wire == 'openai-multipart') return trimmed;
   }
@@ -849,9 +824,6 @@ bool isSilenceHallucination(String transcript, DirectSttConfig stt) {
       phraseContains: phraseContains,
       hasPattern: pattern != null,
     ),
-    () => cleaned.isEmpty || stt.hallucinationPhrases.contains(stripped)
-        ? 1
-        : (stt.repeatPattern == null ? 0 : 2),
     2,
   );
   if (plan == 1) return true;

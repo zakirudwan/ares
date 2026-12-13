@@ -9,32 +9,36 @@ import 'package:flutter/foundation.dart';
 import '../../core/models/fallback_config.dart';
 import '../../core/services/connection_manager.dart';
 import '../../src/rust/api/model_settings.dart' as rust_ms;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'model_catalog.dart';
 
-bool _msInitStarted = false;
-void _noteRustMsFailure() {
-  if (!_msInitStarted) {
-    _msInitStarted = true;
-    RustLib.init().catchError((_) {});
+final class _MsPlanError extends StateError {
+  _MsPlanError(super.message);
+}
+
+int _msRaw(Object Function() call) {
+  try {
+    final v = call();
+    return v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    throw _MsPlanError('model_settings_controller.dart plan failed: $e');
   }
 }
 
-bool _msBool(bool Function() call, bool Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    _noteRustMsFailure();
-    return fallback();
+int _msCode(Object Function() call, int max) {
+  final code = _msRaw(call);
+  if (code < 0 || code > max) {
+    throw _MsPlanError(
+      'model_settings_controller.dart plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
-int _msInt(int Function() call, int Function() fallback) {
+bool _msBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    _noteRustMsFailure();
-    return fallback();
+  } catch (e) {
+    throw _MsPlanError('model_settings_controller.dart plan failed: $e');
   }
 }
 
@@ -98,7 +102,6 @@ class NgModelSettingsController extends ChangeNotifier {
       aux: auxLoading,
       fallback: fallbackLoading,
     ),
-    () => mainLoading || catalogLoading || auxLoading || fallbackLoading,
   );
 
   /// The default model's route was read and matches what `model/info` names.
@@ -115,7 +118,6 @@ class NgModelSettingsController extends ChangeNotifier {
       routeVerified: _routeVerified,
       onlyHere: _endpointOnlyHere,
     ),
-    () => !_routeVerified || _endpointOnlyHere,
   );
 
   bool get canChangeMain => _msBool(
@@ -128,14 +130,6 @@ class NgModelSettingsController extends ChangeNotifier {
       catalogPresent: catalog != null,
       endpointOnlyHere: endpointOnlyHere,
     ),
-    () =>
-        !_disposed &&
-        !saving &&
-        !mainLoading &&
-        !mainFailed &&
-        main != null &&
-        catalog != null &&
-        !endpointOnlyHere,
   );
 
   bool get canEditFallbacks => _msBool(
@@ -146,12 +140,6 @@ class NgModelSettingsController extends ChangeNotifier {
       failed: fallbackFailed,
       present: fallback != null,
     ),
-    () =>
-        !_disposed &&
-        !saving &&
-        !fallbackLoading &&
-        !fallbackFailed &&
-        fallback != null,
   );
 
   bool get canEditAux => _msBool(
@@ -162,18 +150,16 @@ class NgModelSettingsController extends ChangeNotifier {
       failed: auxFailed,
       present: auxTasks != null,
     ),
-    () =>
-        !_disposed && !saving && !auxLoading && !auxFailed && auxTasks != null,
   );
 
   bool get fallbackDirty {
     final saved = fallback?.entries;
-    final code = _msInt(
+    final code = _msCode(
       () => rust_ms.msFallbackDirtyCode(
         savedPresent: saved != null,
         sameLength: saved != null && saved.length == fallbackDraft.length,
       ),
-      () => saved == null ? 2 : (saved.length != fallbackDraft.length ? 1 : 0),
+      2,
     );
     if (code != 0) return code == 1;
     if (saved == null) return false;
@@ -194,10 +180,6 @@ class NgModelSettingsController extends ChangeNotifier {
       assignableContains:
           catalog?.assignable.any((p) => p.slug == entry.provider) ?? false,
     ),
-    () =>
-        entry.hasMetadata ||
-        (catalog != null &&
-            !catalog!.assignable.any((p) => p.slug == entry.provider)),
   );
 
   bool _alive(int generation) => _msBool(
@@ -205,7 +187,6 @@ class NgModelSettingsController extends ChangeNotifier {
       disposed: _disposed,
       generationEqual: generation == _generation,
     ),
-    () => !_disposed && generation == _generation,
   );
 
   void _notify() {
@@ -224,7 +205,6 @@ class NgModelSettingsController extends ChangeNotifier {
   Future<void> load() async {
     if (_msBool(
       () => rust_ms.msLoadBlocked(saving: saving, disposed: _disposed),
-      () => saving || _disposed,
     )) {
       return;
     }
@@ -251,8 +231,14 @@ class NgModelSettingsController extends ChangeNotifier {
       if (!_alive(generation)) return;
       main = NgMainModel.fromInfo(results[0] as Map<String, dynamic>);
       _acceptRoute(results[1] as _Route?);
+    } on _MsPlanError {
+      if (!_disposed && generation == _generation) {
+        mainLoading = false;
+        _notify();
+      }
+      rethrow;
     } catch (_) {
-      if (!_alive(generation)) return;
+      if (_disposed || generation != _generation) return;
       mainFailed = true;
     }
     mainLoading = false;
@@ -264,8 +250,14 @@ class NgModelSettingsController extends ChangeNotifier {
       final data = await _client.getModelOptions();
       if (!_alive(generation)) return;
       catalog = NgModelCatalog.fromOptions(data);
+    } on _MsPlanError {
+      if (!_disposed && generation == _generation) {
+        catalogLoading = false;
+        _notify();
+      }
+      rethrow;
     } catch (_) {
-      if (!_alive(generation)) return;
+      if (_disposed || generation != _generation) return;
       catalog = null;
       catalogFailed = true;
     }
@@ -278,8 +270,14 @@ class NgModelSettingsController extends ChangeNotifier {
       final data = await _client.getAuxiliaryModels();
       if (!_alive(generation)) return;
       auxTasks = NgAuxTask.parseAll(data);
+    } on _MsPlanError {
+      if (!_disposed && generation == _generation) {
+        auxLoading = false;
+        _notify();
+      }
+      rethrow;
     } catch (_) {
-      if (!_alive(generation)) return;
+      if (_disposed || generation != _generation) return;
       auxTasks = null;
       auxFailed = true;
     }
@@ -293,8 +291,14 @@ class NgModelSettingsController extends ChangeNotifier {
       if (!_alive(generation)) return;
       fallback = config;
       if (!keepDraft) fallbackDraft = config.entries.toList();
+    } on _MsPlanError {
+      if (!_disposed && generation == _generation) {
+        fallbackLoading = false;
+        _notify();
+      }
+      rethrow;
     } catch (_) {
-      if (!_alive(generation)) return;
+      if (_disposed || generation != _generation) return;
       // A list that cannot be read in full must not be left half editable.
       // Unsaved edits are kept for the next read that works; until then
       // [fallbackFailed] keeps them from being changed or saved.
@@ -326,10 +330,6 @@ class NgModelSettingsController extends ChangeNotifier {
         providerEqual: route != null && route.provider == main?.provider,
         modelEqual: route != null && route.model == main?.model,
       ),
-      () =>
-          route != null &&
-          route.provider == main?.provider &&
-          route.model == main?.model,
     );
     _endpointOnlyHere = route?.endpointOnlyHere ?? false;
   }
@@ -346,7 +346,6 @@ class NgModelSettingsController extends ChangeNotifier {
         canChange: canChangeMain,
         canAssign: catalog?.canAssign(provider, model) ?? false,
       ),
-      () => canChangeMain && catalog!.canAssign(provider, model),
     )) {
       return const NgModelSaveFailed();
     }
@@ -374,7 +373,6 @@ class NgModelSettingsController extends ChangeNotifier {
           providerEqual: info.provider == provider,
           modelEqual: info.model == model,
         ),
-        () => info.provider == provider && info.model == model,
       );
       if (!matches) {
         return const NgModelSaveFailed();
@@ -386,7 +384,6 @@ class NgModelSettingsController extends ChangeNotifier {
               matches: matches,
               endpointOnlyHere: endpointOnlyHere,
             ),
-            () => matches && !endpointOnlyHere,
           )
           ? const NgModelSaved()
           : const NgModelSaveFailed();
@@ -415,7 +412,6 @@ class NgModelSettingsController extends ChangeNotifier {
         rowPresent: row != null,
         effortSupported: row?.effortSupported ?? false,
       ),
-      () => row != null && row.effortSupported,
     )) {
       return Future.value(const NgModelSaveFailed());
     }
@@ -450,7 +446,6 @@ class NgModelSettingsController extends ChangeNotifier {
         providerAuto: provider == 'auto',
         modelEmpty: model.isEmpty,
       ),
-      () => provider == 'auto' && model.isEmpty,
     );
     final unchangedRoute = _msBool(
       () => rust_ms.msAuxUnchanged(
@@ -458,10 +453,6 @@ class NgModelSettingsController extends ChangeNotifier {
         providerEqual: current != null && current.provider == provider,
         modelEqual: current != null && current.model == model,
       ),
-      () =>
-          current != null &&
-          current.provider == provider &&
-          current.model == model,
     );
     if (!_msBool(
       () => rust_ms.msAuxWriteAllowed(
@@ -473,13 +464,6 @@ class NgModelSettingsController extends ChangeNotifier {
         unchanged: unchangedRoute,
         canAssign: catalog?.canAssign(provider, model) ?? false,
       ),
-      () =>
-          canEditAux &&
-          current != null &&
-          !current.endpoint &&
-          (auto ||
-              unchangedRoute ||
-              (catalog?.canAssign(provider, model) ?? false)),
     )) {
       return const NgModelSaveFailed();
     }
@@ -507,11 +491,6 @@ class NgModelSettingsController extends ChangeNotifier {
               setEffort: setEffort,
               effortEqual: saved != null && saved.effort == effort,
             ),
-            () =>
-                saved != null &&
-                saved.provider == provider &&
-                saved.model == model &&
-                (!setEffort || saved.effort == effort),
           )
           ? const NgModelSaved()
           : const NgModelSaveFailed();
@@ -522,21 +501,14 @@ class NgModelSettingsController extends ChangeNotifier {
   // expensive model. Neither is a save.
   NgModelSave? _refusal(Map<String, dynamic> result, bool confirmed) {
     final message = result['confirm_message'];
-    final code = _msInt(
+    final code = _msCode(
       () => rust_ms.msRefusalCode(
         ok: result['ok'] == true,
         confirmed: confirmed,
         confirmRequired: result['confirm_required'] == true,
         messageNonempty: message is String && message.trim().isNotEmpty,
       ),
-      () => result['ok'] == true
-          ? 0
-          : (!confirmed &&
-                    result['confirm_required'] == true &&
-                    message is String &&
-                    message.trim().isNotEmpty
-                ? 1
-                : 2),
+      2,
     );
     if (code == 0) return null;
     if (code == 1 && message is String) {
@@ -556,10 +528,6 @@ class NgModelSettingsController extends ChangeNotifier {
           (e) => e.provider == provider && e.model == model,
         ),
       ),
-      () =>
-          canEditFallbacks &&
-          (catalog?.canAssign(provider, model) ?? false) &&
-          !fallbackDraft.any((e) => e.provider == provider && e.model == model),
     )) {
       return false;
     }
@@ -577,7 +545,6 @@ class NgModelSettingsController extends ChangeNotifier {
   bool replaceFallback(int index, String provider, String model) {
     final inRange = _msBool(
       () => rust_ms.msIndexInRange(index: index, length: fallbackDraft.length),
-      () => index >= 0 && index < fallbackDraft.length,
     );
     var duplicateOther = false;
     for (var i = 0; i < fallbackDraft.length; i++) {
@@ -599,14 +566,6 @@ class NgModelSettingsController extends ChangeNotifier {
             current.provider == provider &&
             current.model == model,
       ),
-      () =>
-          canEditFallbacks &&
-          inRange &&
-          current != null &&
-          !fallbackLocked(current) &&
-          (catalog?.canAssign(provider, model) ?? false) &&
-          !duplicateOther &&
-          !(current.provider == provider && current.model == model),
     )) {
       return false;
     }
@@ -623,7 +582,6 @@ class NgModelSettingsController extends ChangeNotifier {
             index: index,
             length: fallbackDraft.length,
           ),
-          () => index >= 0 && index < fallbackDraft.length,
         )) {
       return;
     }
@@ -640,12 +598,6 @@ class NgModelSettingsController extends ChangeNotifier {
         by: by,
         length: fallbackDraft.length,
       ),
-      () =>
-          canEditFallbacks &&
-          index >= 0 &&
-          index < fallbackDraft.length &&
-          to >= 0 &&
-          to < fallbackDraft.length,
     )) {
       return;
     }
@@ -669,7 +621,6 @@ class NgModelSettingsController extends ChangeNotifier {
         canEdit: canEditFallbacks,
         anyIncomplete: fallbackDraft.any((e) => !e.complete),
       ),
-      () => canEditFallbacks && !fallbackDraft.any((e) => !e.complete),
     )) {
       return const NgModelSaveFailed();
     }
@@ -698,10 +649,17 @@ class NgModelSettingsController extends ChangeNotifier {
     NgModelSave result;
     try {
       result = await run(generation);
+    } on _MsPlanError {
+      // Plain fence: clear the busy flag before failing loud.
+      if (!_disposed && generation == _generation) {
+        saving = false;
+        _notify();
+      }
+      rethrow;
     } catch (_) {
       result = const NgModelSaveFailed();
     }
-    if (_alive(generation)) {
+    if (!_disposed && generation == _generation) {
       saving = false;
       _notify();
     }

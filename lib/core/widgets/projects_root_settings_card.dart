@@ -26,31 +26,35 @@ import '../theme/hermes_theme.dart';
 import 'package:hermes_android/core/l10n/l10n.dart';
 
 import '../../src/rust/api/projects_root_settings_card.dart' as rust_prsc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _prscBool(bool Function() c, bool Function() f) {
+final class _PrscPlanError extends StateError {
+  _PrscPlanError(super.message);
+}
+
+int _prscRaw(Object Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _notePrsc();
-    return f();
+    final v = call();
+    return v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    throw _PrscPlanError('projects_root_settings_card.dart plan failed: $e');
   }
 }
 
-int _prscInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _notePrsc();
-    return f();
+int _prscCode(Object Function() call, int max) {
+  final code = _prscRaw(call);
+  if (code < 0 || code > max) {
+    throw _PrscPlanError(
+      'projects_root_settings_card.dart plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
-bool _prscInit = false;
-void _notePrsc() {
-  if (!_prscInit) {
-    _prscInit = true;
-    RustLib.init().catchError((_) {});
+bool _prscBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _PrscPlanError('projects_root_settings_card.dart plan failed: $e');
   }
 }
 
@@ -104,26 +108,36 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
   @override
   void didUpdateWidget(ProjectsRootSettingsCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final rebind = _prscBool(
-      () => rust_prsc.prscRebind(
-        idNeq: oldWidget.connection.id != widget.connection.id,
-        clientNeq: oldWidget.dashboardClient != widget.dashboardClient,
-      ),
-      () =>
-          oldWidget.connection.id != widget.connection.id ||
-          oldWidget.dashboardClient != widget.dashboardClient,
-    );
-    if (rebind) {
-      if (_prscBool(
-        () => rust_prsc.prscCloseOwnedOnRebind(
-          rebind: rebind,
-          ownedPresent: _ownedClient != null,
+    final bool rebind;
+    try {
+      rebind = _prscBool(
+        () => rust_prsc.prscRebind(
+          idNeq: oldWidget.connection.id != widget.connection.id,
+          clientNeq: oldWidget.dashboardClient != widget.dashboardClient,
         ),
-        () => rebind && _ownedClient != null,
-      )) {
-        _ownedClient!.close();
-      }
+      );
+    } on _PrscPlanError {
+      // Plain fence: never keep the old connection's client/resolution.
+      _ownedClient?.close();
       _ownedClient = null;
+      _load();
+      rethrow;
+    }
+    if (rebind) {
+      try {
+        if (_prscBool(
+          () => rust_prsc.prscCloseOwnedOnRebind(
+            rebind: rebind,
+            ownedPresent: _ownedClient != null,
+          ),
+        )) {
+          _ownedClient!.close();
+        }
+      } finally {
+        // Plain fence: owned client never survives a rebind.
+        _ownedClient?.close();
+        _ownedClient = null;
+      }
       _load();
     }
   }
@@ -132,13 +146,19 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
   void dispose() {
     _generation++;
     _controller.dispose();
-    if (_prscBool(
-      () => rust_prsc.prscDisposeCloseOwned(ownedPresent: _ownedClient != null),
-      () => _ownedClient != null,
-    )) {
-      _ownedClient!.close();
+    try {
+      if (_prscBool(
+        () =>
+            rust_prsc.prscDisposeCloseOwned(ownedPresent: _ownedClient != null),
+      )) {
+        _ownedClient!.close();
+      }
+    } finally {
+      // Plain fence: dispose always completes.
+      _ownedClient?.close();
+      _ownedClient = null;
+      super.dispose();
     }
-    super.dispose();
   }
 
   String get _identity => ProjectsRootPreference.identityOf(widget.connection);
@@ -154,25 +174,37 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
           ? (widget.connection.desktopGatewayUrl?.trim().isNotEmpty ?? false)
           : false,
     ),
-    () =>
-        widget.dashboardClient != null ||
-        (widget.connection.desktopGatewayUrl?.trim().isNotEmpty ?? false),
   );
 
   /// Re-reads the server root. [keepSavedNotice] survives the reload that
   /// follows a save, so the confirmation is not wiped by its own refresh.
   Future<void> _load({bool keepSavedNotice = false}) async {
     final generation = ++_generation;
+    try {
+      await _loadInner(generation, keepSavedNotice: keepSavedNotice);
+    } on _PrscPlanError {
+      // Plain fence: loading never sticks.
+      if (mounted && generation == _generation) {
+        setState(() => _loading = false);
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _loadInner(
+    int generation, {
+    required bool keepSavedNotice,
+  }) async {
+    final savedOnStart = _prscBool(
+      () => rust_prsc.prscSavedOnLoadStart(
+        saved: _saved,
+        keepSavedNotice: keepSavedNotice,
+      ),
+    );
     setState(() {
       _loading = true;
       _issue = null;
-      _saved = _prscBool(
-        () => rust_prsc.prscSavedOnLoadStart(
-          saved: _saved,
-          keepSavedNotice: keepSavedNotice,
-        ),
-        () => _saved && keepSavedNotice,
-      );
+      _saved = savedOnStart;
     });
     if (!_hasDashboardRoute) {
       if (!_prscBool(
@@ -180,7 +212,6 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
           mounted: mounted,
           generationCurrent: generation == _generation,
         ),
-        () => mounted && generation == _generation,
       )) {
         return;
       }
@@ -191,16 +222,12 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
       });
       return;
     }
-    final preference = _preference ??= switch (_prscInt(
+    final preference = _preference ??= switch (_prscCode(
       () => rust_prsc.prscPreferenceSourceCode(
         cachedPresent: _preference != null,
         injectedPresent: widget.preference != null,
       ),
-      () => _preference != null
-          ? 0
-          : widget.preference != null
-          ? 1
-          : 2,
+      2,
     )) {
       0 => _preference!,
       1 => widget.preference!,
@@ -211,21 +238,16 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
         mounted: mounted,
         generationCurrent: generation == _generation,
       ),
-      () => mounted && generation == _generation,
     )) {
       return;
     }
     final configured = preference.read(connectionIdentity: _identity);
-    final client = switch (_prscInt(
+    final client = switch (_prscCode(
       () => rust_prsc.prscClientSourceCode(
         injectedPresent: widget.dashboardClient != null,
         ownedPresent: _ownedClient != null,
       ),
-      () => widget.dashboardClient != null
-          ? 0
-          : _ownedClient != null
-          ? 1
-          : 2,
+      2,
     )) {
       0 => widget.dashboardClient!,
       1 => _ownedClient!,
@@ -240,30 +262,26 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
         mounted: mounted,
         generationCurrent: generation == _generation,
       ),
-      () => mounted && generation == _generation,
     )) {
       return;
     }
+    final controllerText = switch (_prscCode(
+      () => rust_prsc.prscControllerTextCode(
+        isLocked: resolution.isLocked,
+        configuredPresent: configured != null,
+      ),
+      2,
+    )) {
+      1 => configured!,
+      _ => '',
+    };
     setState(() {
       _loading = false;
       _supported = true;
       _resolution = resolution;
       // Show the configured value; the server default stays the placeholder so
       // an untouched connection reads as "unchanged", not as a stored path.
-      _controller.text = switch (_prscInt(
-        () => rust_prsc.prscControllerTextCode(
-          isLocked: resolution.isLocked,
-          configuredPresent: configured != null,
-        ),
-        () => resolution.isLocked
-            ? 0
-            : configured != null
-            ? 1
-            : 2,
-      )) {
-        1 => configured!,
-        _ => '',
-      };
+      _controller.text = controllerText;
     });
   }
 
@@ -271,14 +289,12 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
     final preference = _preference;
     if (_prscBool(
       () => rust_prsc.prscSaveBlocked(preferencePresent: preference != null),
-      () => preference == null,
     )) {
       return;
     }
     final validation = ProjectsRootPreference.validate(_controller.text);
     if (_prscBool(
       () => rust_prsc.prscValidationBlocked(isValid: validation.isValid),
-      () => !validation.isValid,
     )) {
       setState(() {
         _issue = validation.issue;
@@ -291,13 +307,27 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
       connectionIdentity: _identity,
       path: validation.path!,
     );
-    if (!_prscBool(
-      () => rust_prsc.prscContinueAfterSave(
-        mounted: mounted,
-        generationCurrent: generation == _generation,
-      ),
-      () => mounted && generation == _generation,
-    )) {
+    final bool continueAfterSave;
+    try {
+      continueAfterSave = _prscBool(
+        () => rust_prsc.prscContinueAfterSave(
+          mounted: mounted,
+          generationCurrent: generation == _generation,
+        ),
+      );
+    } on _PrscPlanError {
+      // Plain fence: the save landed; refresh plainly, then fail loud.
+      if (mounted && generation == _generation) {
+        setState(() {
+          _issue = null;
+          _saved = true;
+          _controller.text = validation.path!;
+        });
+        await _load(keepSavedNotice: true);
+      }
+      rethrow;
+    }
+    if (!continueAfterSave) {
       return;
     }
     setState(() {
@@ -312,19 +342,32 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
     final preference = _preference;
     if (_prscBool(
       () => rust_prsc.prscResetBlocked(preferencePresent: preference != null),
-      () => preference == null,
     )) {
       return;
     }
     final generation = _generation;
     await preference!.clear(connectionIdentity: _identity);
-    if (!_prscBool(
-      () => rust_prsc.prscContinueAfterReset(
-        mounted: mounted,
-        generationCurrent: generation == _generation,
-      ),
-      () => mounted && generation == _generation,
-    )) {
+    final bool continueAfterReset;
+    try {
+      continueAfterReset = _prscBool(
+        () => rust_prsc.prscContinueAfterReset(
+          mounted: mounted,
+          generationCurrent: generation == _generation,
+        ),
+      );
+    } on _PrscPlanError {
+      // Plain fence: the clear landed; refresh plainly, then fail loud.
+      if (mounted && generation == _generation) {
+        setState(() {
+          _issue = null;
+          _saved = true;
+          _controller.clear();
+        });
+        await _load(keepSavedNotice: true);
+      }
+      rethrow;
+    }
+    if (!continueAfterReset) {
       return;
     }
     setState(() {
@@ -335,12 +378,12 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
     await _load(keepSavedNotice: true);
   }
 
-  String? _issueText(AppLocalizations l10n) => switch (_prscInt(
+  String? _issueText(AppLocalizations l10n) => switch (_prscCode(
     () => rust_prsc.prscIssueCode(
       issuePresent: _issue != null,
       issueIndex: _issue?.index ?? -1,
     ),
-    () => _issue?.index ?? 3,
+    3,
   )) {
     0 => l10n.projects_root_invalid_empty,
     1 => l10n.projects_root_invalid_absolute,
@@ -367,23 +410,14 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
       const SizedBox(height: 12),
     ];
 
-    final bodyCode = _prscInt(
+    final bodyCode = _prscCode(
       () => rust_prsc.prscBodyCode(
         loading: _loading,
         supported: _supported,
         resolutionPresent: resolution != null,
         sourceIndex: resolution?.source.index ?? -1,
       ),
-      () => _loading
-          ? 0
-          : !_supported
-          ? 1
-          : resolution == null ||
-                resolution.source == ProjectsRootSource.unavailable
-          ? 2
-          : resolution.isLocked
-          ? 3
-          : 4,
+      4,
     );
     if (bodyCode == 0) {
       children.add(
@@ -462,7 +496,6 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
                   () => rust_prsc.prscHintPresent(
                     serverDefaultPresent: resolution!.serverDefault != null,
                   ),
-                  () => resolution!.serverDefault != null,
                 )
                 ? l10n.projects_root_default_hint(resolution!.serverDefault!)
                 : null,
@@ -485,7 +518,6 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
               () => rust_prsc.prscResetVisible(
                 sourceIndex: resolution!.source.index,
               ),
-              () => resolution!.source.index == 1,
             ))
               OutlinedButton(
                 key: const Key('projects-root-reset'),
@@ -499,7 +531,6 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
             saved: _saved,
             issuePresent: _issue != null,
           ),
-          () => _saved && _issue == null,
         )) ...[
           const SizedBox(height: 8),
           Text(

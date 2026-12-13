@@ -4,23 +4,28 @@ import '../models/gateway_approval.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 import '../../src/rust/api/gateway_approval_dialog.dart' as rust_gad;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _gadInt(int Function() c, int Function() f) {
+final class _GadPlanError extends StateError {
+  _GadPlanError(super.message);
+}
+
+int _gadRaw(Object Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteGad();
-    return f();
+    final v = call();
+    return v is int ? v : (v as dynamic).toInt() as int;
+  } catch (e) {
+    throw _GadPlanError('gateway_approval_dialog.dart plan failed: $e');
   }
 }
 
-bool _gadInit = false;
-void _noteGad() {
-  if (!_gadInit) {
-    _gadInit = true;
-    RustLib.init().catchError((_) {});
+int _gadCode(Object Function() call, int max) {
+  final code = _gadRaw(call);
+  if (code < 0 || code > max) {
+    throw _GadPlanError(
+      'gateway_approval_dialog.dart plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 typedef ApprovalResponder = Future<void> Function(GatewayApprovalChoice choice);
@@ -45,15 +50,13 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
   String? _error;
 
   Future<void> _respond(GatewayApprovalChoice choice) async {
-    final respondCode = _gadInt(
+    final respondCode = _gadCode(
       () => rust_gad.gadRespondCode(
         busy: _submitting != null,
         choiceIdx: choice.index,
         confirmAlways: _confirmAlways,
       ),
-      () => _submitting != null
-          ? 0
-          : (choice == GatewayApprovalChoice.always && !_confirmAlways ? 1 : 2),
+      2,
     );
     if (respondCode == 0) return;
     if (respondCode == 1) {
@@ -72,15 +75,13 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
     try {
       await widget.onRespond(choice);
       // Normal-owner cleanup may already have removed this dialog's route.
-      final afterCode = _gadInt(
+      final afterCode = _gadCode(
         () => rust_gad.gadAfterSuccessCode(
           mounted: mounted,
           routeActive: route?.isActive == true,
           routeCurrent: route?.isCurrent == true,
         ),
-        () => (!mounted || route?.isActive != true)
-            ? 0
-            : (route!.isCurrent ? 1 : 2),
+        2,
       );
       if (afterCode == 0) return;
       final navigator = route!.navigator;
@@ -90,12 +91,30 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
         // A newer prompt may be above this one; close only our own route.
         navigator?.removeRoute(route, true);
       }
+    } on _GadPlanError {
+      // Plain fence: the response may already be sent; close this route
+      // plainly so it cannot be submitted twice or trap the user.
+      if (mounted && route?.isActive == true) {
+        if (route!.isCurrent) {
+          route.navigator?.pop(true);
+        } else {
+          route.navigator?.removeRoute(route, true);
+        }
+      }
+      rethrow;
     } catch (error) {
-      if (_gadInt(
-            () => rust_gad.gadAfterErrorCode(mounted: mounted),
-            () => mounted ? 1 : 0,
-          ) ==
-          0) {
+      final int afterError;
+      try {
+        afterError = _gadCode(
+          () => rust_gad.gadAfterErrorCode(mounted: mounted),
+          1,
+        );
+      } on _GadPlanError {
+        // The response failed, so retry stays possible: clear busy plain.
+        if (mounted) setState(() => _submitting = null);
+        rethrow;
+      }
+      if (afterError == 0) {
         return;
       }
       setState(() {
@@ -106,17 +125,12 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
   }
 
   String _labelFor(GatewayApprovalChoice choice) {
-    final code = _gadInt(
+    final code = _gadCode(
       () => rust_gad.gadLabelCode(
         choiceIdx: choice.index,
         confirmAlways: _confirmAlways,
       ),
-      () => switch (choice) {
-        GatewayApprovalChoice.once => 0,
-        GatewayApprovalChoice.session => 1,
-        GatewayApprovalChoice.always => _confirmAlways ? 3 : 2,
-        GatewayApprovalChoice.deny => 4,
-      },
+      4,
     );
     return switch (code) {
       0 => context.sharedL10n.allow_once,
@@ -130,18 +144,12 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
   String _scopeFor(GatewayApprovalChoice choice) {
     final request = widget.request;
     final l = context.sharedL10n;
-    final code = _gadInt(
+    final code = _gadCode(
       () => rust_gad.gadScopeCode(
         kindIdx: request.kind.index,
         choiceIdx: choice.index,
       ),
-      () =>
-          (request.kind == GatewayApprovalKind.access
-              ? 0
-              : request.kind == GatewayApprovalKind.network
-              ? 4
-              : 8) +
-          choice.index,
+      11,
     );
     return switch (code) {
       0 => l.allow_folder_until_sandbox_off,
@@ -160,9 +168,9 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
   }
 
   IconData _iconFor(GatewayApprovalChoice choice) {
-    final code = _gadInt(
+    final code = _gadCode(
       () => rust_gad.gadIconCode(choiceIdx: choice.index),
-      () => choice.index,
+      3,
     );
     return switch (code) {
       0 => Icons.play_arrow_rounded,
@@ -178,19 +186,15 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
     final l = context.sharedL10n;
     final request = widget.request;
     final busy =
-        _gadInt(
+        _gadCode(
           () => rust_gad.gadBusyCode(hasSubmitting: _submitting != null),
-          () => _submitting != null ? 1 : 0,
+          1,
         ) ==
         1;
 
-    final titleCode = _gadInt(
+    final titleCode = _gadCode(
       () => rust_gad.gadTitleCode(kindIdx: request.kind.index),
-      () => switch (request.kind) {
-        GatewayApprovalKind.access => 0,
-        GatewayApprovalKind.network => 1,
-        GatewayApprovalKind.command => 2,
-      },
+      2,
     );
     final title = switch (titleCode) {
       0 => l.ng_folder_access,
@@ -202,9 +206,9 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
       'read_write' => 1,
       _ => 2,
     };
-    final accessLabel = switch (_gadInt(
+    final accessLabel = switch (_gadCode(
       () => rust_gad.gadAccessLabelCode(folderAccessCode: folderAccessCode),
-      () => folderAccessCode,
+      2,
     )) {
       0 => l.ng_folder_read_only,
       1 => l.ng_folder_read_write,
@@ -214,18 +218,13 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
     // Back is a denial only before submission. Once a response is in flight,
     // dismissing would race that response against the route owner's denial.
     return PopScope(
-      canPop:
-          _gadInt(
-            () => rust_gad.gadCanPopCode(busy: busy),
-            () => busy ? 0 : 1,
-          ) ==
-          1,
+      canPop: _gadCode(() => rust_gad.gadCanPopCode(busy: busy), 1) == 1,
       child: AlertDialog(
         icon: Icon(
-          _gadInt(
+          _gadCode(
                     () =>
                         rust_gad.gadHeaderIconCode(kindIdx: request.kind.index),
-                    () => request.kind == GatewayApprovalKind.command ? 0 : 1,
+                    1,
                   ) ==
                   0
               ? Icons.gpp_maybe_outlined
@@ -240,11 +239,11 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(request.description),
-                if (_gadInt(
+                if (_gadCode(
                       () => rust_gad.gadAccessSectionCode(
                         kindIdx: request.kind.index,
                       ),
-                      () => request.kind == GatewayApprovalKind.access ? 1 : 0,
+                      1,
                     ) ==
                     1) ...[
                   const SizedBox(height: 16),
@@ -254,14 +253,12 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
                   ),
                   const SizedBox(height: 6),
                   SelectableText(
-                    _gadInt(
+                    _gadCode(
                               () => rust_gad.gadFolderPathCode(
                                 pathNonempty:
                                     request.folderPath?.isNotEmpty == true,
                               ),
-                              () => request.folderPath?.isNotEmpty == true
-                                  ? 1
-                                  : 0,
+                              1,
                             ) ==
                             1
                         ? request.folderPath!
@@ -270,11 +267,11 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
                   const SizedBox(height: 8),
                   Text(accessLabel, key: const Key('approval-access')),
                 ],
-                if (_gadInt(
+                if (_gadCode(
                       () => rust_gad.gadNetworkSectionCode(
                         kindIdx: request.kind.index,
                       ),
-                      () => request.kind == GatewayApprovalKind.network ? 1 : 0,
+                      1,
                     ) ==
                     1) ...[
                   const SizedBox(height: 16),
@@ -284,11 +281,11 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
                   ),
                   const SizedBox(height: 6),
                   SelectableText(
-                    _gadInt(
+                    _gadCode(
                               () => rust_gad.gadHostCode(
                                 hostNonempty: request.host?.isNotEmpty == true,
                               ),
-                              () => request.host?.isNotEmpty == true ? 1 : 0,
+                              1,
                             ) ==
                             1
                         ? request.host!
@@ -296,16 +293,12 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
                     key: const Key('approval-host'),
                   ),
                 ],
-                if (_gadInt(
+                if (_gadCode(
                       () => rust_gad.gadCommandSectionCode(
                         kindIdx: request.kind.index,
                         commandNonempty: request.command.isNotEmpty,
                       ),
-                      () =>
-                          request.kind == GatewayApprovalKind.command &&
-                              request.command.isNotEmpty
-                          ? 1
-                          : 0,
+                      1,
                     ) ==
                     1) ...[
                   const SizedBox(height: 16),
@@ -325,11 +318,11 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
                     ),
                   ),
                 ],
-                if (_gadInt(
+                if (_gadCode(
                       () => rust_gad.gadConfirmWarningCode(
                         confirmAlways: _confirmAlways,
                       ),
-                      () => _confirmAlways ? 1 : 0,
+                      1,
                     ) ==
                     1) ...[
                   const SizedBox(height: 14),
@@ -340,9 +333,9 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
                     ),
                   ),
                 ],
-                if (_gadInt(
+                if (_gadCode(
                       () => rust_gad.gadErrorCode(hasError: _error != null),
-                      () => _error != null ? 1 : 0,
+                      1,
                     ) ==
                     1) ...[
                   const SizedBox(height: 14),
@@ -359,19 +352,19 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
                   OutlinedButton.icon(
                     key: Key('approval-${choice.wireValue}'),
                     onPressed:
-                        _gadInt(
+                        _gadCode(
                               () => rust_gad.gadButtonEnabledCode(busy: busy),
-                              () => busy ? 0 : 1,
+                              1,
                             ) ==
                             1
                         ? () => _respond(choice)
                         : null,
                     icon:
-                        _gadInt(
+                        _gadCode(
                               () => rust_gad.gadButtonSpinnerCode(
                                 submittingIsChoice: _submitting == choice,
                               ),
-                              () => _submitting == choice ? 1 : 0,
+                              1,
                             ) ==
                             1
                         ? const SizedBox.square(
@@ -393,12 +386,11 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
                       ),
                     ),
                     style:
-                        _gadInt(
+                        _gadCode(
                               () => rust_gad.gadButtonStyleCode(
                                 choiceIdx: choice.index,
                               ),
-                              () =>
-                                  choice == GatewayApprovalChoice.deny ? 1 : 0,
+                              1,
                             ) ==
                             1
                         ? OutlinedButton.styleFrom(
