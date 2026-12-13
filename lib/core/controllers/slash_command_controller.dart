@@ -260,25 +260,41 @@ class SlashCommandController extends ChangeNotifier {
     if (update == 0) {
       throw SlashCommandPlanError('slash update code invalid for query');
     }
-    // Validate the post-mutation isOpen plan before mutating state.
-    _svCode(
-      _sv(
-        () => rust_sv.slashOpenCode(
-          open: true,
-          hasError: _catalogError != null,
-          localEmpty: _local.isEmpty,
+    // Validate post-mutation plans before mutating state.
+    final openAfter =
+        _svCode(
+          _sv(
+            () => rust_sv.slashOpenCode(
+              open: true,
+              hasError: _catalogError != null,
+              localEmpty: _local.isEmpty,
+            ),
+          ),
+          1,
+          'open',
+        ) ==
+        1;
+    if (update == 2) {
+      _svCode(
+        _sv(
+          () => rust_sv.slashEnsureCode(
+            disposed: _disposed,
+            hasCatalog: _catalog != null,
+            hasError: _catalogError != null,
+            hasFlight: _flight != null,
+          ),
         ),
-      ),
-      1,
-      'open',
-    );
+        3,
+        'ensure',
+      );
+    }
     _open = true;
     _query = query;
     if (update == 2) {
       unawaited(ensureCatalog());
     }
     _notify();
-    return isOpen;
+    return openAfter;
   }
 
   /// Loads the immutable catalogue once per scope. A
@@ -301,7 +317,12 @@ class SlashCommandController extends ChangeNotifier {
     if (code == 0) return Future<bool>.value(false);
     if (code == 1) return Future<bool>.value(true);
     final flight = _flight;
-    if (code == 2 && flight != null) return flight;
+    if (code == 2) {
+      if (flight == null) {
+        throw SlashCommandPlanError('slash ensure flight missing');
+      }
+      return flight;
+    }
     final generation = _generation;
     final started = _load(generation);
     _flight = started;

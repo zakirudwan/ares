@@ -423,6 +423,9 @@ String? _trimmedString(Object? value) {
 }
 
 int? _asInt(Object? value) {
+  // Pre-decline: int beyond 2^53 loses exactness in toDouble() before
+  // Rust can decline, so Dart plain keeps it exact.
+  if (value is int && value.abs() > 9007199254740992) return value;
   final plan = _rustOv(
     () => rust_ov.overviewAsIntPlan(
       kind: value is int ? 1 : (value is num ? 2 : 0),

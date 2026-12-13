@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../services/local_voice_recorder.dart';
+import '../services/windows_voice_tools.dart';
 import '../services/recording_screen_awake.dart';
 import '../../src/rust/api/slash_voice.dart' as rust_sv;
 
@@ -71,6 +72,9 @@ class VoiceRecordingController extends ChangeNotifier {
     try {
       hasDraft = await recorder.restore();
       if (hasDraft) _savedDuration = await recorder.duration;
+    } on WindowsVoiceToolsPlanError {
+      _notify();
+      rethrow;
     } catch (_) {
       /* No platform in headless tests. */
     }

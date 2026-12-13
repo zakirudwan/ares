@@ -39,7 +39,9 @@ int _avCode(int code, String what) {
 int _durationMs(double seconds) {
   final plan = _rustAv(() => rust_av.voiceDurationPlan(seconds: seconds));
   if (plan.length == 1) {
-    if (!plan.first.isFinite || plan.first != plan.first.truncateToDouble()) {
+    if (!plan.first.isFinite ||
+        plan.first.abs() > 9007199254740992 ||
+        plan.first != plan.first.truncateToDouble()) {
       throw WindowsVoiceToolsPlanError('windows voice duration invalid');
     }
     return plan.first.toInt();
@@ -232,6 +234,7 @@ class WindowsVoiceTools {
     if (inputLabels != expectedLabels) {
       throw WindowsVoiceToolsPlanError('windows voice concat filter invalid');
     }
+    final outputExistedBefore = await File(output).exists();
     late ProcessResult result;
     try {
       result = await Process.run(ffmpeg, [
@@ -266,6 +269,10 @@ class WindowsVoiceTools {
     );
     if (outCode == 0 || outCode == 1) return outCode == 1;
     if (outCode != -1) {
+      // Roll back the joined output so a retry starts clean.
+      try {
+        if (outExists && !outputExistedBefore) await out.delete();
+      } catch (_) {}
       throw WindowsVoiceToolsPlanError(
         'windows voice output code invalid: $outCode',
       );

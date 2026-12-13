@@ -62,25 +62,25 @@ class AndroidUserCaStore {
   ///
   /// Non-Android platforms return immediately without invoking the channel.
   /// Channel failures, timeouts, empty results, and malformed certificates
-  /// degrade safely without throwing, preserving system root verification.
+  /// degrade safely, preserving system root verification. A Rust plan
+  /// failure throws [AndroidUserCaPlanError] fail-loud.
   static Future<List<Uint8List>> load({
     MethodChannel? channel,
     bool Function()? isAndroid,
     Duration timeout = defaultTimeout,
   }) async {
-    final generation = ++_generation;
     final android = isAndroid?.call() ?? (!kIsWeb && Platform.isAndroid);
     if (!android) {
-      if (_cp(
-            () => rust_cp.caClearCode(
-              generationCurrent: generation == _generation,
-            ),
-          ) ==
-          1) {
+      // Validate the plan before claiming a generation, so a PlanError
+      // does not cancel an in-flight load.
+      final clear = _cp(() => rust_cp.caClearCode(generationCurrent: true));
+      final generation = ++_generation;
+      if (clear == 1 && generation == _generation) {
         _trustedCertificates = const <Uint8List>[];
       }
       return _trustedCertificates;
     }
+    final generation = ++_generation;
 
     final targetChannel = channel ?? defaultChannel;
     Object? raw;
@@ -98,15 +98,22 @@ class AndroidUserCaStore {
       raw = null;
     }
 
-    final validated = sanitizeCertificates(raw);
-    if (_cp(
-          () =>
-              rust_cp.caApplyCode(generationCurrent: generation == _generation),
-        ) ==
-        1) {
-      _trustedCertificates = validated;
+    try {
+      final validated = sanitizeCertificates(raw);
+      if (_cp(
+            () => rust_cp.caApplyCode(
+              generationCurrent: generation == _generation,
+            ),
+          ) ==
+          1) {
+        _trustedCertificates = validated;
+      }
+      return validated;
+    } on AndroidUserCaPlanError {
+      // Roll the claim back so an older in-flight load is current again.
+      if (generation == _generation) _generation = generation - 1;
+      rethrow;
     }
-    return validated;
   }
 
   /// Defensively validates, deduplicates, and bounds raw PEM certificate

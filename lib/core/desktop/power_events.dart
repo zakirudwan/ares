@@ -150,16 +150,20 @@ class PowerEventsListener with WidgetsBindingObserver {
   void dispose() {
     // Plain fence: cleanup must never be plan-gated or strand the pause.
     if (_disposed) return;
-    _disposed = true;
-    if (_started) {
-      _channel.setMethodCallHandler(null);
-      if (_gate.lockProbe == _probeLock) {
-        _gate.lockProbe = null;
+    try {
+      if (_started) {
+        _channel.setMethodCallHandler(null);
+        if (_gate.lockProbe == _probeLock) {
+          _gate.lockProbe = null;
+        }
+        WidgetsBinding.instance.removeObserver(this);
+        GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+        HardwareKeyboard.instance.removeHandler(_onKey);
+        _started = false;
       }
-      WidgetsBinding.instance.removeObserver(this);
-      GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
-      HardwareKeyboard.instance.removeHandler(_onKey);
+    } finally {
+      _gate.clear();
     }
-    _gate.clear();
+    _disposed = true;
   }
 }

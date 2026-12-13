@@ -211,7 +211,13 @@ class _StartupAppState extends State<StartupApp> {
       }(),
       _shareIntents.initialize(),
       _launchIntents.initialize(),
-      AndroidUserCaStore.load(),
+      () async {
+        try {
+          await AndroidUserCaStore.load();
+        } on AndroidUserCaPlanError catch (error) {
+          startupError ??= error;
+        }
+      }(),
     ]);
     if (!mounted) return;
     setState(() {
@@ -228,7 +234,7 @@ class _StartupAppState extends State<StartupApp> {
     final startupCode = _mnCode(
       () => rust_mn.mnStartupCode(
         prefsPresent: prefs != null,
-        managerPresent: connManager != null,
+        managerPresent: connManager != null && _startupError == null,
       ),
       2,
     );
@@ -246,7 +252,12 @@ class _StartupAppState extends State<StartupApp> {
         error: _startupError,
         createConnectionManager: _createConnectionManager,
         onRecovered: (manager) {
-          if (mounted) setState(() => _connManager = manager);
+          if (mounted) {
+            setState(() {
+              _connManager = manager;
+              _startupError = null;
+            });
+          }
         },
       );
     }
@@ -712,7 +723,15 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
 
     if (lifecycleCode == 0) {
       _background = false;
-      unawaited(AndroidUserCaStore.load());
+      unawaited(
+        AndroidUserCaStore.load().catchError((Object error) {
+          if (error is AndroidUserCaPlanError) {
+            _deferredMnPlanError ??= error;
+            return AndroidUserCaStore.trustedCertificates;
+          }
+          throw error;
+        }),
+      );
       fence(_restoreNormalSessions);
       if (_rootFrameReady) {
         if (!_backgroundPolicyReady) unawaited(_loadBackgroundPolicy());

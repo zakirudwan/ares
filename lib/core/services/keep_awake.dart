@@ -177,10 +177,10 @@ class KeepAwakeController {
   }) : _gate = sleepGate ?? SystemSleepGate.instance {
     _paused = _gate.value;
     _confirmed = !_paused;
-    _gate.addListener(_onSleepGate);
-    _gate.reconciled.addListener(_onReconciled);
     final mode = _store?.read() ?? KeepAwakeMode.off;
     _apply(mode, working: false);
+    _gate.addListener(_onSleepGate);
+    _gate.reconciled.addListener(_onReconciled);
   }
 
   final KeepAwakeAdapter _adapter;
@@ -326,8 +326,8 @@ class KeepAwakeController {
 
   void _commitAwake(bool shouldAwake) {
     if (_awake == shouldAwake) return;
-    _awake = shouldAwake;
     _adapter.setAwake(owner: _owner, enabled: shouldAwake);
+    _awake = shouldAwake;
   }
 
   void _apply(KeepAwakeMode mode, {required bool working}) {
@@ -346,12 +346,12 @@ class KeepAwakeController {
   void dispose() {
     // Plain fence: release must never be plan-gated.
     if (_disposed) return;
-    _disposed = true;
     _gate.removeListener(_onSleepGate);
     _gate.reconciled.removeListener(_onReconciled);
     if (_awake) {
-      _awake = false;
       _adapter.setAwake(owner: _owner, enabled: false);
+      _awake = false;
     }
+    _disposed = true;
   }
 }

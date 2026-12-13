@@ -138,6 +138,10 @@ class SystemSleepGate extends ChangeNotifier implements ValueListenable<bool> {
     bool? locked;
     try {
       locked = await probe();
+    } on StateError {
+      // The runner probe catches plugin failures itself; a StateError
+      // here is a Rust plan failure and must fail loud, not strand pause.
+      rethrow;
     } catch (_) {
       locked = null;
     }
