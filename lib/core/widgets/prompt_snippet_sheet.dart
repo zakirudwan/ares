@@ -1,29 +1,24 @@
 import 'package:flutter/material.dart';
 
 import '../../src/rust/api/prompt_snippet_sheet.dart' as rust_pss;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../composer/prompt_snippets.dart';
 
-bool _rustPssInitStarted = false;
-
-void _noteRustPssFailure() {
-  if (!_rustPssInitStarted) {
-    _rustPssInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
-int _pssCode(int Function() call, int Function() fallback) {
+final class _PssPlanError extends StateError {
+  _PssPlanError(super.message);
+}
+
+int _pssCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustPssFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _PssPlanError('_pssCode plan failed: $e');
   }
+  if (code < 0) throw _PssPlanError('_pssCode plan decline: $code');
+  return code;
 }
 
 class PromptSnippet {
@@ -93,10 +88,6 @@ Future<void> showPromptSnippets({
                           nextLen: next.length,
                         )
                         .toInt(),
-                    () => (selection.isValid
-                            ? selection.start + snippet.text.length
-                            : next.length)
-                        .clamp(0, next.length),
                   );
                   editor.value = TextEditingValue(
                     text: next,

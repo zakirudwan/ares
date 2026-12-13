@@ -1,29 +1,24 @@
 import 'package:flutter/material.dart';
 
 import '../../src/rust/api/session_search_mode_menu.dart' as rust_ssmm;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../services/session_search_preferences.dart';
 
-bool _rustSsmmInitStarted = false;
-
-void _noteRustSsmmFailure() {
-  if (!_rustSsmmInitStarted) {
-    _rustSsmmInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
-int _ssmmCode(int Function() call, int Function() fallback) {
+final class _SsmmPlanError extends StateError {
+  _SsmmPlanError(super.message);
+}
+
+int _ssmmCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustSsmmFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _SsmmPlanError('_ssmmCode plan failed: $e');
   }
+  if (code < 0) throw _SsmmPlanError('_ssmmCode plan decline: $code');
+  return code;
 }
 
 class SessionSearchModeMenu extends StatelessWidget {
@@ -42,7 +37,6 @@ class SessionSearchModeMenu extends StatelessWidget {
                   () => rust_ssmm
                       .ssmmTooltipCode(serverEnabled: access.value)
                       .toInt(),
-                  () => access.value ? 1 : 0,
                 ) ==
                 1
             ? gateway
@@ -53,7 +47,6 @@ class SessionSearchModeMenu extends StatelessWidget {
                   () => rust_ssmm
                       .ssmmIconCode(serverEnabled: access.value)
                       .toInt(),
-                  () => access.value ? 1 : 0,
                 ) ==
                 1
             ? Icons.manage_search
@@ -65,7 +58,6 @@ class SessionSearchModeMenu extends StatelessWidget {
           () => rust_ssmm
               .ssmmCheckedItemCode(serverEnabled: access.value)
               .toInt(),
-          () => access.value ? 1 : 0,
         );
         return [
           CheckedPopupMenuItem(
@@ -88,7 +80,6 @@ class SessionSearchModeMenu extends StatelessWidget {
                     () => rust_ssmm
                         .ssmmErrorNoticeCode(contextMounted: context.mounted)
                         .toInt(),
-                    () => context.mounted ? 1 : 0,
                   ) ==
                   1 &&
               context.mounted) {

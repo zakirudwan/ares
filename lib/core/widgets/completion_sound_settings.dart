@@ -3,30 +3,25 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../src/rust/api/completion_sound_settings.dart' as rust_csnd;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../services/notification_prefs.dart';
 import '../services/turn_notification_service.dart';
 
-bool _rustCsndInitStarted = false;
-
-void _noteRustCsndFailure() {
-  if (!_rustCsndInitStarted) {
-    _rustCsndInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
-int _csndCode(int Function() call, int Function() fallback) {
+final class _CsndPlanError extends StateError {
+  _CsndPlanError(super.message);
+}
+
+int _csndCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustCsndFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _CsndPlanError('_csndCode plan failed: $e');
   }
+  if (code < 0) throw _CsndPlanError('_csndCode plan decline: $code');
+  return code;
 }
 
 /// Activity sharing and the completion sound, shared by the Classic and
@@ -63,7 +58,6 @@ class CompletionSoundSettings extends StatelessWidget {
     };
     return switch (_csndCode(
       () => rust_csnd.csndSoundLabelCode(soundCode: soundCode).toInt(),
-      () => soundCode,
     )) {
       0 => l.completion_sound_system,
       1 => l.completion_sound_mail,
@@ -111,7 +105,6 @@ class CompletionSoundSettings extends StatelessWidget {
                       () => rust_csnd
                           .csndPickCode(valuePresent: value != null)
                           .toInt(),
-                      () => value != null ? 1 : 0,
                     )) {
                       case 1:
                         unawaited(_choose(value!));
@@ -156,7 +149,6 @@ class CompletionSoundSettings extends StatelessWidget {
             isAndroid: isAndroid,
           )
           .toInt(),
-      () => (showActivityShare ? 1 : 0) | (isAndroid ? 2 : 0),
     );
     final showShare = mask >= 0 && mask <= 3
         ? mask & 1 == 1

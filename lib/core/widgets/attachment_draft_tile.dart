@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../src/rust/api/attachment_draft_tile.dart' as rust_adt;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../theme/hermes_theme.dart';
 
 import '../models/attachment_draft.dart';
@@ -11,25 +10,21 @@ import 'attachment_audio_preview.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 
-bool _rustAdtInitStarted = false;
-
-void _noteRustAdtFailure() {
-  if (!_rustAdtInitStarted) {
-    _rustAdtInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
-int _adtCode(int Function() call, int Function() fallback) {
+final class _AdtPlanError extends StateError {
+  _AdtPlanError(super.message);
+}
+
+int _adtCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustAdtFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _AdtPlanError('_adtCode plan failed: $e');
   }
+  if (code < 0) throw _AdtPlanError('_adtCode plan decline: $code');
+  return code;
 }
 
 int _adtStatusCode(AttachmentDraftStatus status) => switch (status) {
@@ -74,11 +69,6 @@ class AttachmentDraftTile extends StatelessWidget {
             statusCode: _adtStatusCode(draft.status),
           )
           .toInt(),
-      () =>
-          (busy || index == 0 ? 0 : 1) |
-          (busy || index == total - 1 ? 0 : 2) |
-          (draft.status == AttachmentDraftStatus.failed ? 4 : 0) |
-          (busy ? 0 : 8),
     );
     return Semantics(
       container: true,
@@ -161,12 +151,6 @@ class AttachmentDraftTile extends StatelessWidget {
                 draft.status == AttachmentDraftStatus.ready && draft.isImage,
           )
           .toInt(),
-      () => switch (draft.status) {
-        AttachmentDraftStatus.uploading => 0,
-        AttachmentDraftStatus.attached => 1,
-        AttachmentDraftStatus.failed => 2,
-        AttachmentDraftStatus.ready => draft.isImage ? 3 : 4,
-      },
     );
     return switch (code) {
       0 => const SizedBox.square(
@@ -244,10 +228,7 @@ class AttachmentDraftTile extends StatelessWidget {
   }
 
   String _formatFileSize(int bytes) {
-    final code = _adtCode(
-      () => rust_adt.adtSizeCode(bytes: bytes).toInt(),
-      () => -1,
-    );
+    final code = _adtCode(() => rust_adt.adtSizeCode(bytes: bytes).toInt());
     if (code < 0) return _formatFileSizeDart(bytes);
     final tenths = code ~/ 4;
     return switch (code % 4) {

@@ -1,28 +1,23 @@
 import 'package:flutter/material.dart';
 
 import '../../src/rust/api/chat_activity_bar.dart' as rust_cab;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../theme/hermes_theme.dart';
-
-bool _rustCabInitStarted = false;
-
-void _noteRustCabFailure() {
-  if (!_rustCabInitStarted) {
-    _rustCabInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
 
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
-int _cabCode(int Function() call, int Function() fallback) {
+final class _CabPlanError extends StateError {
+  _CabPlanError(super.message);
+}
+
+int _cabCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustCabFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _CabPlanError('_cabCode plan failed: $e');
   }
+  if (code < 0) throw _CabPlanError('_cabCode plan decline: $code');
+  return code;
 }
 
 /// Ephemeral turn activity, never a message or an item in saved chat history.
@@ -46,7 +41,6 @@ class ChatActivityBar extends StatelessWidget {
     // declines to the field itself, verbatim.
     final terminal = switch (_cabCode(
       () => rust_cab.cabModeCode(isTerminalNotice: isTerminalNotice).toInt(),
-      () => isTerminalNotice ? 1 : 0,
     )) {
       1 => true,
       0 => false,
@@ -57,9 +51,7 @@ class ChatActivityBar extends StatelessWidget {
       label: text,
       excludeSemantics: true,
       child: Container(
-        key: ValueKey(
-          terminal ? 'chat-turn-notice' : 'chat-current-activity',
-        ),
+        key: ValueKey(terminal ? 'chat-turn-notice' : 'chat-current-activity'),
         width: double.infinity,
         margin: const EdgeInsets.fromLTRB(4, 2, 4, 2),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

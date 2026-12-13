@@ -9,7 +9,6 @@ int _rk2Defaults(int kind, bool aPresent, bool bPresent, int fallbackMask) =>
         aPresent: aPresent,
         bPresent: bPresent,
       ),
-      () => fallbackMask,
       3,
     );
 
@@ -124,7 +123,6 @@ class KanbanBoardMeta {
                   keyIsString: entry.key is String,
                   valueIsNum: entry.value is num,
                 ),
-                () => entry.key is String && entry.value is num ? 1 : 0,
                 1,
               ) ==
               1)
@@ -422,11 +420,6 @@ class KanbanBoardSnapshot {
                 entry['name'] is String &&
                 entry['tasks'] is List,
           ),
-          () => entry is! Map || entry['name'] is! String
-              ? 0
-              : 1 |
-                    (kanbanWorkflowColumns.contains(entry['name']) ? 0 : 2) |
-                    (entry['tasks'] is List ? 4 : 0),
           7,
         );
         if (rowMask & 1 == 0) continue;
@@ -715,11 +708,6 @@ class KanbanTaskDetail {
         parentsIsList: rawLinks is Map && rawLinks['parents'] is List,
         childrenIsList: rawLinks is Map && rawLinks['children'] is List,
       ),
-      () => rawTask is! Map
-          ? 0
-          : 1 |
-                (rawLinks is Map && rawLinks['parents'] is List ? 2 : 0) |
-                (rawLinks is Map && rawLinks['children'] is List ? 4 : 0),
       7,
     );
     if (detailGate & 1 == 0) _fail(WorkspaceFailure.invalid);
@@ -743,7 +731,6 @@ class KanbanTaskDetail {
             itemIsMap: item is Map,
             idNonempty: parsed != null && parsed.id.isNotEmpty,
           ),
-          () => item is Map && parsed!.id.isNotEmpty ? 1 : 0,
           1,
         );
         if (keep == 1) {
@@ -758,9 +745,6 @@ class KanbanTaskDetail {
                 listIsList: list is List,
                 itemIsMap: list is List && item is Map,
               ),
-              () =>
-                  (list is List ? 1 : 0) |
-                  (list is List && item is Map ? 2 : 0),
               3,
             ) &
             2 !=
@@ -1094,7 +1078,6 @@ String _kanbanPrefsScope(String connectionId, String? profile) {
       hasProfile: profile != null,
       trimEmpty: profile != null && profile.trim().isEmpty,
     ),
-    () => profile == null || profile.trim().isEmpty ? 0 : 1,
     1,
   );
   return 'kanban.v1.$connectionId.${pick == 0 ? 'default' : profile!.trim()}';
@@ -1184,7 +1167,6 @@ class KanbanBoardPreferences {
         keyIsString: false,
         valueIsBool: false,
       ),
-      () => raw == null || raw.isEmpty ? 0 : 1,
       1,
     );
     if (rawGate == 0) return const {};
@@ -1199,7 +1181,6 @@ class KanbanBoardPreferences {
           keyIsString: false,
           valueIsBool: false,
         ),
-        () => decoded is Map ? 1 : 0,
         1,
       );
       if (decodedGate == 1) {
@@ -1214,7 +1195,6 @@ class KanbanBoardPreferences {
                     keyIsString: e.key is String,
                     valueIsBool: e.value is bool,
                   ),
-                  () => e.key is String && e.value is bool ? 1 : 0,
                   1,
                 ) ==
                 1)
@@ -1229,7 +1209,6 @@ class KanbanBoardPreferences {
     final next = Map<String, bool>.from(collapsedLanes);
     final laneGate = _rwPlan(
       () => rust_kb.rk2LaneCollapsed(collapsedNull: collapsed == null),
-      () => collapsed == null ? 0 : 1,
       1,
     );
     if (laneGate == 0) {
@@ -1286,7 +1265,6 @@ extension WorkspaceKanban on WorkspaceTarget {
         listIsList: list is List,
         itemIsMap: false,
       ),
-      () => list is! List ? 0 : 1,
       1,
     );
     if (listGate == 0) _fail(WorkspaceFailure.invalid);
@@ -1299,7 +1277,6 @@ extension WorkspaceKanban on WorkspaceTarget {
                       listIsList: false,
                       itemIsMap: item is Map,
                     ),
-                    () => item is Map ? 2 : 0,
                     2,
                   ) &
                   2 !=
@@ -1330,7 +1307,6 @@ extension WorkspaceKanban on WorkspaceTarget {
                 kind: 0,
                 nestedIsMap: raw['board'] is Map,
               ),
-              () => raw['board'] is Map ? 1 : 0,
               1,
             ) ==
             1
@@ -1365,7 +1341,6 @@ extension WorkspaceKanban on WorkspaceTarget {
                 kind: 0,
                 nestedIsMap: raw['board'] is Map,
               ),
-              () => raw['board'] is Map ? 1 : 0,
               1,
             ) ==
             1
@@ -1379,7 +1354,6 @@ extension WorkspaceKanban on WorkspaceTarget {
     final result = raw['result'];
     final gate = _rwPlan(
       () => rust_kb.rk2ArchiveResult(resultIsMap: result is Map),
-      () => result is Map ? 1 : 0,
       1,
     );
     return gate == 1 ? (result as Map)['new_path'] as String? : null;
@@ -1405,7 +1379,6 @@ extension WorkspaceKanban on WorkspaceTarget {
         archiveIsString: archive is String,
         archiveEmpty: archive is String && archive.isEmpty,
       ),
-      () => archive is! String || archive.isEmpty ? 0 : 1,
       1,
     );
     if (exportGate == 0) {
@@ -1429,7 +1402,6 @@ extension WorkspaceKanban on WorkspaceTarget {
         boardIsString: board is String,
         boardEmpty: board is String && board.isEmpty,
       ),
-      () => board is! String || board.isEmpty ? 0 : 1,
       1,
     );
     if (importGate == 0) {
@@ -1460,7 +1432,6 @@ extension WorkspaceKanban on WorkspaceTarget {
     final list = raw['profiles'];
     final listGate = _rwPlan(
       () => rust_kb.rk2ListOrEmpty(kind: 0, listIsList: list is List),
-      () => list is! List ? 0 : 2,
       2,
     );
     if (listGate == 0) _fail(WorkspaceFailure.invalid);
@@ -1495,7 +1466,6 @@ extension WorkspaceKanban on WorkspaceTarget {
     final list = raw['projects'];
     final listGate = _rwPlan(
       () => rust_kb.rk2ListOrEmpty(kind: 1, listIsList: list is List),
-      () => list is! List ? 1 : 2,
       2,
     );
     if (listGate == 1) return const [];
@@ -1595,7 +1565,6 @@ extension WorkspaceKanban on WorkspaceTarget {
                 kind: 1,
                 nestedIsMap: raw['task'] is Map,
               ),
-              () => raw['task'] is Map ? 1 : 0,
               1,
             ) ==
             1
@@ -1648,7 +1617,6 @@ extension WorkspaceKanban on WorkspaceTarget {
                 kind: 1,
                 nestedIsMap: raw['task'] is Map,
               ),
-              () => raw['task'] is Map ? 1 : 0,
               1,
             ) ==
             1
@@ -1688,7 +1656,6 @@ extension WorkspaceKanban on WorkspaceTarget {
     final results = raw['results'];
     final listGate = _rwPlan(
       () => rust_kb.rk2ListOrEmpty(kind: 2, listIsList: results is List),
-      () => results is! List ? 1 : 2,
       2,
     );
     if (listGate == 1) return const [];
@@ -1700,7 +1667,6 @@ extension WorkspaceKanban on WorkspaceTarget {
                 itemIsMap: item is Map,
                 idIsString: item is Map && item['id'] is String,
               ),
-              () => item is Map && item['id'] is String ? 1 : 0,
               1,
             ) ==
             1)
@@ -1778,7 +1744,6 @@ extension WorkspaceKanban on WorkspaceTarget {
     // Nothing changed on a refusal, so there is nothing to dispatch.
     final nudgeGate = _rwPlan(
       () => rust_kb.rk2NudgeGate(isDecompose: true, ok: outcome.ok),
-      () => outcome.ok ? 1 : 0,
       1,
     );
     if (nudgeGate == 1) _scheduleKanbanDispatchNudge(board);
@@ -1828,7 +1793,6 @@ extension WorkspaceKanban on WorkspaceTarget {
                 kind: 2,
                 nestedIsMap: raw['attachment'] is Map,
               ),
-              () => raw['attachment'] is Map ? 1 : 0,
               1,
             ) ==
             1
@@ -1857,7 +1821,6 @@ extension WorkspaceKanban on WorkspaceTarget {
         isCurrent: isCurrent,
         socketOpened: false,
       ),
-      () => !isCurrent ? 0 : 1,
       1,
     );
     if (entryGate == 0) return null;
@@ -1879,7 +1842,6 @@ extension WorkspaceKanban on WorkspaceTarget {
                 decodedIsMap: false,
                 gateOk: false,
               ),
-              () => 1,
               2,
             );
             if (frameGate == 1) {
@@ -1909,7 +1871,6 @@ extension WorkspaceKanban on WorkspaceTarget {
                 decodedIsMap: true,
                 gateOk: gateOk,
               ),
-              () => gateOk ? 2 : 0,
               2,
             );
             if (frameGate != 2) {
@@ -1938,7 +1899,6 @@ extension WorkspaceKanban on WorkspaceTarget {
           isCurrent: isCurrent,
           socketOpened: false,
         ),
-        () => 0,
         1,
       );
       if (refusedGate == 0) return null;

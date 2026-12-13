@@ -810,38 +810,26 @@ final class WorkspaceTarget {
 
 bool _rustWorkspaceInitStarted = false;
 
-bool _rwNativeFailed = false;
-void _rwNoteFailure(Object error) {
-  if (_rwNativeFailed) return;
-  _rwNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _rwNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _rwNativeFailed = false;
-      });
-}
-
 /// Shared latch for the remote_workspace library parts (remote_kanban,
 /// workspace_git, remote_workspace). Rust plan code validated to 0..max
 /// before any side effect; decline (-1), out-of-range, or a native
 /// failure runs the verbatim Dart fallback lazily.
-int _rwPlan(Object Function() call, int Function() fallback, int max) {
-  if (_rwNativeFailed) return fallback();
-  try {
-    final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
-  } catch (e) {
-    _rwNoteFailure(e);
-    return fallback();
-  }
-}
-
 final class _RwPlanError extends StateError {
   _RwPlanError(super.message);
+}
+
+int _rwPlan(Object Function() call, int max) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _RwPlanError('_rwPlan plan failed: $e');
+  }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _RwPlanError('_rwPlan plan decline/out-of-range: $code (max $max)');
+  }
+  return code;
 }
 
 /// Rust-only plan for this part; decline/out-of-range/native failure throws.

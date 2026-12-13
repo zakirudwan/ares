@@ -5,31 +5,26 @@ import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 
 import '../../src/rust/api/prepared_image_recovery.dart' as rust_pir;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/attachment_draft.dart';
 import '../services/attachment_draft_service.dart';
 import '../services/prepared_image_store.dart';
 
-bool _rustPirInitStarted = false;
-
-void _noteRustPirFailure() {
-  if (!_rustPirInitStarted) {
-    _rustPirInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// Rust decision code, or the identical Dart fallback (computed
 /// from the same guarded locals) when the native library is
 /// unavailable or Rust declines with a negative code.
-int _pirCode(int Function() call, int Function() fallback) {
+final class _PirPlanError extends StateError {
+  _PirPlanError(super.message);
+}
+
+int _pirCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustPirFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _PirPlanError('_pirCode plan failed: $e');
   }
+  if (code < 0) throw _PirPlanError('_pirCode plan decline: $code');
+  return code;
 }
 
 /// Read only this chat's journal folder on mount, target/store/revision changes,
@@ -82,7 +77,6 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
             revisionChanged: revisionChanged,
           )
           .toInt(),
-      updateFallback,
     );
     final update = switch (updateCode) {
       0 || 1 || 2 => updateCode,
@@ -130,7 +124,6 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
             generationIsLatest: isLatest,
           )
           .toInt(),
-      completionFallback,
     );
     final completion = switch (completionCode) {
       0 || 1 || 2 => completionCode,
@@ -199,7 +192,6 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
               hasEntries: hasEntries,
             )
             .toInt(),
-        listFallback,
       );
       final listResult = switch (listCode) {
         0 || 1 || 2 => listCode,
@@ -282,7 +274,6 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
               discard: discard,
             )
             .toInt(),
-        choiceFallback,
       );
       final choiceResult = switch (choiceCode) {
         0 || 1 || 2 => choiceCode,
@@ -327,7 +318,6 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
         () => rust_pir
             .pirRestoreCode(hasDrafts: hasDrafts, current: restoreCurrent)
             .toInt(),
-        restoreFallback,
       );
       final restoreResult = switch (restoreCode) {
         0 || 1 || 2 => restoreCode,
@@ -369,7 +359,6 @@ class _PreparedImageRecoveryState extends State<PreparedImageRecovery> {
             checkedTargetMatches: matches,
           )
           .toInt(),
-      buildFallback,
     );
     final buildResult = switch (buildCode) {
       0 || 1 || 2 => buildCode,

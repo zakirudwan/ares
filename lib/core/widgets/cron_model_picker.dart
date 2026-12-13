@@ -3,29 +3,24 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../src/rust/api/cron_model_picker.dart' as rust_cmp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../services/connection_manager.dart';
 
-bool _rustCmpInitStarted = false;
-
-void _noteRustCmpFailure() {
-  if (!_rustCmpInitStarted) {
-    _rustCmpInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
-int _cmpCode(int Function() call, int Function() fallback) {
+final class _CmpPlanError extends StateError {
+  _CmpPlanError(super.message);
+}
+
+int _cmpCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustCmpFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _CmpPlanError('_cmpCode plan failed: $e');
   }
+  if (code < 0) throw _CmpPlanError('_cmpCode plan decline: $code');
+  return code;
 }
 
 int _cmpStateCode(ConnectionState state) => switch (state) {
@@ -87,7 +82,6 @@ class _CronModelPickerState extends State<CronModelPicker> {
             () => rust_cmp
                 .cmpProvidersCode(providersIsList: providers is List)
                 .toInt(),
-            () => providers is List ? 1 : 0,
           ) ==
           1) {
         for (final provider in (providers! as List).whereType<Map>()) {
@@ -98,7 +92,6 @@ class _CronModelPickerState extends State<CronModelPicker> {
                           hasSlugNonnull: provider['slug'] != null,
                         )
                         .toInt(),
-                    () => provider['slug'] != null ? 0 : 1,
                   ) ==
                   0
               ? provider['slug']
@@ -112,9 +105,6 @@ class _CronModelPickerState extends State<CronModelPicker> {
                       modelsIsList: models is List,
                     )
                     .toInt(),
-                () => (slug is String && slug.isNotEmpty && models is List)
-                    ? 1
-                    : 0,
               ) ==
               0) {
             continue;
@@ -127,7 +117,6 @@ class _CronModelPickerState extends State<CronModelPicker> {
                     entryIsMap: entry is Map,
                   )
                   .toInt(),
-              () => entry is String ? 0 : (entry is Map ? 1 : 2),
             );
             final model = entryCode == 0
                 ? entry
@@ -139,7 +128,6 @@ class _CronModelPickerState extends State<CronModelPicker> {
                         modelEmpty: model is String && model.isEmpty,
                       )
                       .toInt(),
-                  () => (model is String && model.isNotEmpty) ? 1 : 0,
                 ) ==
                 0) {
               continue;
@@ -158,9 +146,6 @@ class _CronModelPickerState extends State<CronModelPicker> {
               baseUrlEmpty: widget.baseUrl.isEmpty,
             )
             .toInt(),
-        () =>
-            ((widget.model.isNotEmpty || widget.provider.isNotEmpty) ? 1 : 0) |
-            (widget.baseUrl.isNotEmpty ? 2 : 0),
       );
       choices.putIfAbsent(
         selected,
@@ -189,7 +174,6 @@ class _CronModelPickerState extends State<CronModelPicker> {
                       () => rust_cmp
                           .cmpDropdownEnabledCode(enabled: widget.enabled)
                           .toInt(),
-                      () => widget.enabled ? 1 : 0,
                     ) ==
                     0
                 ? null
@@ -201,7 +185,6 @@ class _CronModelPickerState extends State<CronModelPicker> {
                                 valueEqualsSelected: value == selected,
                               )
                               .toInt(),
-                          () => (value == null || value == selected) ? 0 : 1,
                         ) ==
                         0) {
                       return;
@@ -221,14 +204,12 @@ class _CronModelPickerState extends State<CronModelPicker> {
                       stateCode: _cmpStateCode(snapshot.connectionState),
                     )
                     .toInt(),
-                () => snapshot.connectionState != ConnectionState.done ? 1 : 0,
               ) ==
               1)
             const LinearProgressIndicator(),
           if (_cmpCode(
                 () =>
                     rust_cmp.cmpErrorCode(hasError: snapshot.hasError).toInt(),
-                () => snapshot.hasError ? 1 : 0,
               ) ==
               1) ...[
             Text(

@@ -6,30 +6,25 @@ import 'package:hermes_android/core/l10n/l10n.dart';
 
 import '../services/attachment_document_service.dart';
 import '../../src/rust/api/attachment_document_preview.dart' as rust_adp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
 export '../services/attachment_document_service.dart' show attachmentIsDocument;
-
-bool _rustAdpInitStarted = false;
-
-void _noteRustAdpFailure() {
-  if (!_rustAdpInitStarted) {
-    _rustAdpInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
 
 /// Rust decision code, or the identical Dart fallback (computed
 /// from the same guarded locals) when the native library is
 /// unavailable or Rust declines with a negative code.
-int _adpCode(int Function() call, int Function() fallback) {
+final class _AdpPlanError extends StateError {
+  _AdpPlanError(super.message);
+}
+
+int _adpCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustAdpFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _AdpPlanError('_adpCode plan failed: $e');
   }
+  if (code < 0) throw _AdpPlanError('_adpCode plan decline: $code');
+  return code;
 }
 
 typedef AttachmentDocumentLoader =
@@ -87,7 +82,6 @@ class _AttachmentDocumentPreviewState extends State<AttachmentDocumentPreview> {
             running: running,
           )
           .toInt(),
-      fallback,
     );
     final resolved = switch (code) {
       0 || 1 || 2 => code,
@@ -114,7 +108,6 @@ class _AttachmentDocumentPreviewState extends State<AttachmentDocumentPreview> {
             generationMatches: false,
           )
           .toInt(),
-      entryFallback,
     );
     final entry = switch (entryCode) {
       0 || 1 => entryCode,
@@ -144,7 +137,6 @@ class _AttachmentDocumentPreviewState extends State<AttachmentDocumentPreview> {
             generationMatches: generationMatches,
           )
           .toInt(),
-      doneFallback,
     );
     final done = switch (doneCode) {
       0 || 1 || 2 => doneCode,
@@ -176,7 +168,6 @@ class _AttachmentDocumentPreviewState extends State<AttachmentDocumentPreview> {
       () => rust_adp
           .adpBodyCode(hasContent: hasContent, failed: failed, isEmpty: isEmpty)
           .toInt(),
-      bodyFallback,
     );
     final body = switch (bodyCode) {
       0 || 1 || 2 || 3 => bodyCode,

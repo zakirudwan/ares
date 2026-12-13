@@ -10,7 +10,6 @@ import 'package:flutter/material.dart' hide ShortcutRegistry;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/desktop_integration_card.dart' as rust_dic;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../services/shortcuts_store.dart';
 import '../widgets/keyboard_shortcuts_settings_card.dart'
@@ -20,25 +19,21 @@ import 'desktop_os.dart';
 import 'global_hotkey.dart';
 import 'tray_controller.dart';
 
-bool _rustDicInitStarted = false;
-
-void _noteRustDicFailure() {
-  if (!_rustDicInitStarted) {
-    _rustDicInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
-int _dicCode(int Function() call, int Function() fallback) {
+final class _DicPlanError extends StateError {
+  _DicPlanError(super.message);
+}
+
+int _dicCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustDicFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _DicPlanError('_dicCode plan failed: $e');
   }
+  if (code < 0) throw _DicPlanError('_dicCode plan decline: $code');
+  return code;
 }
 
 /// The settings text for a rejected hotkey chord.
@@ -55,12 +50,6 @@ String hotkeyProblemText(AppLocalizations l, HotkeyCheck check) {
           },
         )
         .toInt(),
-    () => switch (check.problem) {
-      HotkeyProblem.noModifier || null => 0,
-      HotkeyProblem.superKey => 1,
-      HotkeyProblem.reserved => 2,
-      HotkeyProblem.inAppShortcut => 3,
-    },
   );
   return switch (code) {
     1 => l.desktop_hotkey_super_key,
@@ -104,7 +93,6 @@ class DesktopIntegrationCard extends StatelessWidget {
                 contextMounted: context.mounted,
               )
               .toInt(),
-          () => next != null && context.mounted ? 1 : 0,
         ) !=
         1) {
       return;
@@ -120,7 +108,6 @@ class DesktopIntegrationCard extends StatelessWidget {
         );
     if (_dicCode(
           () => rust_dic.dicChangeApplyCode(checkOk: check.isOk).toInt(),
-          () => check.isOk ? 1 : 0,
         ) !=
         1) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -158,7 +145,6 @@ class DesktopIntegrationCard extends StatelessWidget {
                       () => rust_dic
                           .dicChordSourceCode(hasParsed: parsedChord != null)
                           .toInt(),
-                      () => parsedChord != null ? 1 : 0,
                     ) ==
                     1
                 ? parsedChord!
@@ -179,7 +165,6 @@ class DesktopIntegrationCard extends StatelessWidget {
                           },
                         )
                         .toInt(),
-                    () => platform == TargetPlatform.macOS ? 1 : 0,
                   ) ==
                   1,
             );
@@ -196,13 +181,6 @@ class DesktopIntegrationCard extends StatelessWidget {
                       },
                     )
                     .toInt(),
-                () => switch (status) {
-                  HotkeyStatus.off => 0,
-                  HotkeyStatus.registered => 1,
-                  HotkeyStatus.conflict => 2,
-                  HotkeyStatus.unsupported => 3,
-                  HotkeyStatus.invalid => 4,
-                },
               );
               return switch (code) {
                 1 => l.desktop_hotkey_help(chordLabel),
@@ -257,7 +235,6 @@ class DesktopIntegrationCard extends StatelessWidget {
                                         trayEnabled: prefs.trayEnabled,
                                       )
                                       .toInt(),
-                                  () => prefs.trayEnabled ? 1 : 0,
                                 ) ==
                                 1
                             ? (value) => prefs.setCloseToTray(value)
@@ -277,9 +254,6 @@ class DesktopIntegrationCard extends StatelessWidget {
                                           },
                                         )
                                         .toInt(),
-                                    () => status == TrayStatus.unsupported
-                                        ? 1
-                                        : 0,
                                   ) ==
                                   1
                               ? Padding(
@@ -354,7 +328,6 @@ class DesktopIntegrationCard extends StatelessWidget {
                                             prefs.hotkeyChord != null,
                                       )
                                       .toInt(),
-                                  () => prefs.hotkeyChord != null ? 1 : 0,
                                 ) ==
                                 1)
                               TextButton(
@@ -398,7 +371,6 @@ class DesktopIntegrationCard extends StatelessWidget {
           () => rust_dic
               .dicSupportPresentCode(hasSupport: support != null)
               .toInt(),
-          () => support != null ? 1 : 0,
         ) !=
         1) {
       return const SizedBox.shrink();
@@ -416,11 +388,6 @@ class DesktopIntegrationCard extends StatelessWidget {
                 },
               )
               .toInt(),
-          () => switch (value) {
-            null => 0,
-            true => 1,
-            false => 2,
-          },
         );
         return switch (code) {
           1 => supported(),

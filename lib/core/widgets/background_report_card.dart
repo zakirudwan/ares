@@ -1,29 +1,24 @@
 import 'package:flutter/material.dart';
 
 import '../../src/rust/api/background_report_card.dart' as rust_brc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../models/background_report.dart';
 
-bool _rustBrcInitStarted = false;
-
-void _noteRustBrcFailure() {
-  if (!_rustBrcInitStarted) {
-    _rustBrcInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
-int _brcCode(int Function() call, int Function() fallback) {
+final class _BrcPlanError extends StateError {
+  _BrcPlanError(super.message);
+}
+
+int _brcCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustBrcFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _BrcPlanError('_brcCode plan failed: $e');
   }
+  if (code < 0) throw _BrcPlanError('_brcCode plan decline: $code');
+  return code;
 }
 
 /// A read-only report, separate from both human bubbles and live task viewers.
@@ -68,10 +63,6 @@ class _BackgroundReportCardState extends State<BackgroundReportCard> {
             expanded: _expanded,
           )
           .toInt(),
-      () =>
-          (report.hasIssues ? 1 : 0) |
-          (report.summary != null ? 2 : 0) |
-          (_expanded ? 4 : 0),
     );
     final maskKnown = layoutMask >= 0 && layoutMask <= 7;
     final hasIssues = maskKnown ? layoutMask & 1 != 0 : report.hasIssues;
@@ -111,10 +102,6 @@ class _BackgroundReportCardState extends State<BackgroundReportCard> {
                   },
                 )
                 .toInt(),
-            () => switch (report.kind) {
-              BackgroundReportKind.task => 0,
-              BackgroundReportKind.process => 1,
-            },
           )) {
             0 => context.l10n.background_task_report,
             1 => context.l10n.background_process_report,

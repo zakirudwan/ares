@@ -4,32 +4,24 @@ import '../../src/rust/frb_generated.dart' show RustLib;
 
 bool _rustLegacyInitStarted = false;
 
-bool _lbmNativeFailed = false;
-void _lbmNoteFailure(Object error) {
-  if (_lbmNativeFailed) return;
-  _lbmNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _lbmNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _lbmNativeFailed = false;
-      });
-}
-
 /// Rust plan code validated to 0..max before any side effect; decline (-1),
 /// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _lbmPlan(Object Function() call, int Function() fallback, int max) {
-  if (_lbmNativeFailed) return fallback();
+final class _LbmPlanError extends StateError {
+  _LbmPlanError(super.message);
+}
+
+int _lbmPlan(Object Function() call, int max) {
+  final Object v;
   try {
-    final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    v = call();
   } catch (e) {
-    _lbmNoteFailure(e);
-    return fallback();
+    throw _LbmPlanError('_lbmPlan plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _LbmPlanError('_lbmPlan plan decline/out-of-range: $code (max $max)');
+  }
+  return code;
 }
 
 /// Rust classification bitmask (1 = task, 2 = process) for longer
@@ -97,16 +89,6 @@ abstract final class LegacyBackgroundMessage {
         delegation: delegation,
         templateAny: templateAny,
       ),
-      () =>
-          fixedContains ||
-              modelSwitch ||
-              personality ||
-              mcp ||
-              delivery ||
-              delegation ||
-              templateAny
-          ? 1
-          : 0,
       1,
     );
     return plan == 1;
@@ -176,7 +158,6 @@ abstract final class LegacyBackgroundMessage {
         boundaryFound: boundaryFound,
         outputAfter: outputAfter,
       ),
-      () => noticeAny || outputAfter ? 1 : 0,
       1,
     );
     return plan == 1;
@@ -274,7 +255,6 @@ abstract final class LegacyBackgroundMessage {
         valueNoTools: valueNoTools,
         valueToolsDigits: valueToolsDigits,
       ),
-      () => valueNoTools || valueToolsDigits ? 1 : 0,
       1,
     );
     return plan == 1;
@@ -298,7 +278,6 @@ abstract final class LegacyBackgroundMessage {
           boundaryValid: boundaryValid,
           nameClean: nameClean,
         ),
-        () => nameClean ? 1 : 0,
         1,
       );
       return plan == 1;
@@ -309,7 +288,6 @@ abstract final class LegacyBackgroundMessage {
         boundaryValid: false,
         nameClean: false,
       ),
-      () => 0,
       1,
     );
     return plan == 1;
@@ -358,7 +336,6 @@ abstract final class LegacyBackgroundMessage {
         codeQuestion: codeQuestion,
         codeDigits: codeDigits,
       ),
-      () => codeQuestion || codeDigits ? 1 : 0,
       1,
     );
     return plan == 1;
@@ -381,7 +358,6 @@ abstract final class LegacyBackgroundMessage {
         patternAtId: patternAtId,
         lengthOk: lengthOk,
       ),
-      () => lengthOk ? 1 : 0,
       1,
     );
     return plan == 1;
@@ -422,7 +398,6 @@ abstract final class LegacyBackgroundMessage {
         intervalValid: intervalValid,
         intervalDigits: intervalDigits,
       ),
-      () => intervalDigits ? 1 : 0,
       1,
     );
     return plan == 1;
@@ -465,13 +440,6 @@ abstract final class LegacyBackgroundMessage {
         batchHeader: batchHeader,
         batchIntroOk: batchIntroOk,
       ),
-      () => failedHeader
-          ? 1
-          : completeHeader
-          ? 2
-          : batchHeader
-          ? (batchIntroOk ? 3 : 4)
-          : 0,
       4,
     );
     if (kindPlan == 0 || kindPlan == 4) return false;
@@ -504,7 +472,6 @@ abstract final class LegacyBackgroundMessage {
             lineDelimiter: lineDelimiter,
             statusOk: statusOk,
           ),
-          () => (goalAfter ? 1 : 0) | (roleAfter ? 2 : 0) | (statusOk ? 4 : 0),
           7,
         );
         hasGoal = step & 1 != 0;
@@ -533,10 +500,6 @@ abstract final class LegacyBackgroundMessage {
           taskStart: taskStart,
           statusSuffix: statusSuffix,
         ),
-        () =>
-            (roleAfter ? 1 : 0) |
-            (taskAfter ? 2 : 0) |
-            (lineError || statusSuffix ? 4 : 0),
         7,
       );
       hasRole = step & 1 != 0;
@@ -569,7 +532,6 @@ abstract final class LegacyBackgroundMessage {
         batch: batch,
         durationValid: durationValid,
       ),
-      () => modelValid && (!batch || durationValid) ? 1 : 0,
       1,
     );
     return plan == 1;
@@ -863,7 +825,6 @@ class _TextEnvelope {
         allowEmptyLast: false,
         lastFieldValid: false,
       ),
-      () => prefixSuffixOk ? 1 : 0,
       1,
     );
     if (startPlan == 0) return false;
@@ -889,7 +850,6 @@ class _TextEnvelope {
           allowEmptyLast: false,
           lastFieldValid: false,
         ),
-        () => fieldValid ? 1 : 0,
         1,
       );
       if (plan == 0) return false;
@@ -911,7 +871,6 @@ class _TextEnvelope {
         allowEmptyLast: allowEmptyLastField,
         lastFieldValid: lastFieldValid,
       ),
-      () => cursorOk && lastFieldValid ? 1 : 0,
       1,
     );
     return endPlan == 1;

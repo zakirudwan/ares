@@ -6,29 +6,24 @@ import '../services/tailnet_native.dart';
 import '../services/tailnet_runtime.dart';
 import '../services/tailnet_settings.dart';
 import '../../src/rust/api/tailnet_connection_card.dart' as rust_tcc;
-import '../../src/rust/frb_generated.dart' show RustLib;
-
-bool _rustTccInitStarted = false;
-
-void _noteRustTccFailure() {
-  if (!_rustTccInitStarted) {
-    _rustTccInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
 
 /// Rust decision code, or the identical Dart fallback (computed
 /// from the same guarded locals) when the native library is
 /// unavailable or Rust declines with a negative code. Only
 /// flags cross; the auth key never leaves Dart.
-int _tccCode(int Function() call, int Function() fallback) {
+final class _TccPlanError extends StateError {
+  _TccPlanError(super.message);
+}
+
+int _tccCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustTccFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _TccPlanError('_tccCode plan failed: $e');
   }
+  if (code < 0) throw _TccPlanError('_tccCode plan decline: $code');
+  return code;
 }
 
 /// User-facing, per-connection embedded-node controls. Enabling persists the
@@ -114,7 +109,6 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
             activeMatches: activeMatches,
           )
           .toInt(),
-      statusFallback,
     );
     final status = switch (statusCode) {
       0 || 1 || 2 => statusCode,
@@ -146,7 +140,6 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
             nativePresent: nativePresent,
           )
           .toInt(),
-      guardFallback,
     );
     final guard = switch (guardCode) {
       0 || 1 => guardCode,
@@ -183,7 +176,6 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
         () => rust_tcc
             .tccStartResultCode(enabled: enabled, isRunning: startRunning)
             .toInt(),
-        startFallback,
       );
       final start = switch (startCode) {
         0 || 1 || 2 => startCode,
@@ -219,7 +211,6 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
               notifyWhenNotRunning: true,
             )
             .toInt(),
-        completionFallback,
       );
       final completion = switch (completionCode) {
         0 || 1 || 2 || 3 => completionCode,
@@ -303,7 +294,6 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
               notifyWhenNotRunning: false,
             )
             .toInt(),
-        completionFallback,
       );
       final completion = switch (completionCode) {
         0 || 1 || 2 || 3 => completionCode,
@@ -362,7 +352,6 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
             busy: busyNow,
           )
           .toInt(),
-      forgetFallback,
     );
     final forget = switch (forgetCode) {
       0 || 1 => forgetCode,
@@ -432,7 +421,6 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
             enabled: enabled,
           )
           .toInt(),
-      toggleFallback,
     );
     final toggle = switch (toggleCode) {
       0 || 1 => toggleCode,
@@ -447,7 +435,6 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
             busy: _busy,
           )
           .toInt(),
-      fieldsFallback,
     );
     final fields = switch (fieldsCode) {
       0 || 1 => fieldsCode,
@@ -465,7 +452,6 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
             busy: _busy,
           )
           .toInt(),
-      retryFallback,
     );
     final retry = switch (retryCode) {
       0 || 1 || 2 => retryCode,
@@ -483,7 +469,6 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
             busy: _busy,
           )
           .toInt(),
-      forgetBuildFallback,
     );
     final forgetBuild = switch (forgetBuildCode) {
       0 || 1 || 2 => forgetBuildCode,

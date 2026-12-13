@@ -6,32 +6,23 @@ import '../l10n/l10n.dart';
 import '../services/notification_prefs.dart';
 import '../services/turn_notification_service.dart';
 import '../../src/rust/api/settings_page.dart' as rust_sp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rnInitStarted = false;
-void _noteRustRecentFailure() {
-  if (!_rnInitStarted) {
-    _rnInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+final class _RnPlanError extends StateError {
+  _RnPlanError(super.message);
 }
 
-/// Rust decision with the identical Dart expression as fallback.
-/// Codes outside [min, max] decline to the fallback.
-int _rnCode(
-  int Function() call,
-  int Function() fallback, {
-  required int min,
-  required int max,
-}) {
+/// Rust-only decision; codes outside [min, max] throw.
+int _rnCode(int Function() call, {required int min, required int max}) {
+  final int code;
   try {
-    final code = call();
-    if (code < min || code > max) return fallback();
-    return code;
-  } catch (_) {
-    _noteRustRecentFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _RnPlanError('_rnCode plan failed: $e');
   }
+  if (code < min || code > max) {
+    throw _RnPlanError('_rnCode plan decline/out-of-range: $code');
+  }
+  return code;
 }
 
 /// Classic Settings' notification diagnostics: what Ares tried to post lately
@@ -80,13 +71,6 @@ class RecentNotificationsSheet extends StatelessWidget {
         succeeded: a.succeeded,
         outcomeCode: outcomeCode,
       ),
-      () => a.succeeded
-          ? 0
-          : a.outcome == 'skipped'
-          ? 1
-          : a.outcome == 'unknown'
-          ? 2
-          : 3,
       min: 0,
       max: 3,
     );
@@ -95,11 +79,6 @@ class RecentNotificationsSheet extends StatelessWidget {
         succeeded: a.succeeded,
         outcomeCode: outcomeCode,
       ),
-      () => a.succeeded
-          ? 0
-          : a.outcome == 'failed'
-          ? 1
-          : 2,
       min: 0,
       max: 2,
     );
@@ -114,10 +93,6 @@ class RecentNotificationsSheet extends StatelessWidget {
         referenceNonempty: reference.isNotEmpty,
         detailPresent: detail != null,
       ),
-      () =>
-          (title.isNotEmpty ? 1 : 0) |
-          (reference.isNotEmpty ? 2 : 0) |
-          (detail != null ? 4 : 0),
       min: 0,
       max: 7,
     );
@@ -172,10 +147,6 @@ class RecentNotificationsSheet extends StatelessWidget {
               masterOn: notificationPrefs.value.enabled,
               attemptCount: attempts.length,
             ),
-            () =>
-                (service.permissionGranted ? 1 : 0) |
-                (notificationPrefs.value.enabled ? 2 : 0) |
-                (attempts.isEmpty ? 4 : 0),
             min: 0,
             max: 7,
           );

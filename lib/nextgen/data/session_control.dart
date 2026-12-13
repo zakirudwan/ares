@@ -9,32 +9,27 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show Int64List;
 
 import '../../src/rust/api/session_control.dart' as rust_sc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _scInitStarted = false;
-void _noteRustScFailure() {
-  if (!_scInitStarted) {
-    _scInitStarted = true;
-    RustLib.init().catchError((_) {});
+final class _ScPlanError extends StateError {
+  _ScPlanError(super.message);
+}
+
+bool _scBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _ScPlanError('_scBool plan failed: $e');
   }
 }
 
-bool _scBool(bool Function() call, bool Function() fallback) {
+int _scInt(int Function() call) {
+  final int code;
   try {
-    return call();
-  } catch (_) {
-    _noteRustScFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _ScPlanError('_scInt plan failed: $e');
   }
-}
-
-int _scInt(int Function() call, int Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    _noteRustScFailure();
-    return fallback();
-  }
+  return code;
 }
 
 enum NgTodoStatus { pending, inProgress, completed, cancelled }
@@ -56,24 +51,11 @@ class NgTodoList {
       Int64List.fromList([for (final i in items) i.status.index]);
 
   /// Cancelled steps count on neither side, as on Desktop.
-  int get done => _scInt(
-    () => rust_sc.scTodoDone(codes: _codes),
-    () => items.where((i) => i.status == NgTodoStatus.completed).length,
-  );
-  int get total => _scInt(
-    () => rust_sc.scTodoTotal(codes: _codes),
-    () => items.where((i) => i.status != NgTodoStatus.cancelled).length,
-  );
+  int get done => _scInt(() => rust_sc.scTodoDone(codes: _codes));
+  int get total => _scInt(() => rust_sc.scTodoTotal(codes: _codes));
 
   /// Something is still to do.
-  bool get active => _scBool(
-    () => rust_sc.scTodoActive(codes: _codes),
-    () => items.any(
-      (i) =>
-          i.status == NgTodoStatus.pending ||
-          i.status == NgTodoStatus.inProgress,
-    ),
-  );
+  bool get active => _scBool(() => rust_sc.scTodoActive(codes: _codes));
 
   NgTodoItem? get current =>
       items.where((i) => i.status == NgTodoStatus.inProgress).firstOrNull;
@@ -138,7 +120,6 @@ class NgTodoList {
                   parentPresent: parent != null,
                   parentIsSelf: parent == id,
                 ),
-                () => parent != null && parent != id,
               )
               ? parent
               : null,
@@ -147,7 +128,6 @@ class NgTodoList {
     }
     if (_scBool(
       () => rust_sc.scTodoParseNull(empty: items.isEmpty, revision: revision),
-      () => items.isEmpty && revision == 0,
     )) {
       return null;
     }
@@ -179,12 +159,6 @@ class NgGoalContract {
       d: boundaries.isEmpty,
       e: stopWhen.isEmpty,
     ),
-    () =>
-        outcome.isEmpty &&
-        verification.isEmpty &&
-        constraints.isEmpty &&
-        boundaries.isEmpty &&
-        stopWhen.isEmpty,
   );
 
   static NgGoalContract parse(Object? json) {
@@ -220,7 +194,6 @@ class NgGoalGate {
         isMap: json is Map,
         commandPresent: command != null,
       ),
-      () => json is Map && command != null,
     )) {
       return null;
     }
@@ -257,12 +230,6 @@ class NgWaitBarrier {
         hasTargetText: _str(json['target']) != null,
         hasTargetNumber: _double(json['target']) != null,
       ),
-      () => switch (typeCode) {
-        0 when _double(json['until_at']) != null => 0,
-        1 when _str(json['target']) != null => 1,
-        2 when _double(json['target']) != null => 2,
-        _ => -1,
-      },
     );
     return switch (code) {
       0 => NgWaitBarrier('until', reason, untilAt: _double(json['until_at'])),
@@ -314,15 +281,6 @@ class NgGoal {
         paused: status == 'paused',
         done: status == 'done',
       ),
-      () => lastVerdict == 'blocked'
-          ? 3
-          : waitBarrier != null
-          ? 2
-          : status == 'paused'
-          ? 1
-          : status == 'done'
-          ? 4
-          : 0,
     );
     return NgGoalPhase.values[code];
   }
@@ -461,7 +419,6 @@ class NgSessionControl {
         loopPresent: loop != null,
         heartbeat: heartbeat != null,
       ),
-      () => goal != null || loop != null || heartbeat != null,
     )) {
       return null;
     }
@@ -515,10 +472,7 @@ enum NgSubagentStatus {
   failed,
   interrupted;
 
-  bool get live => _scBool(
-    () => rust_sc.scSubagentLive(code: index),
-    () => this == queued || this == running,
-  );
+  bool get live => _scBool(() => rust_sc.scSubagentLive(code: index));
 }
 
 /// A delegated child agent, as its relayed `subagent.*` events describe it.
@@ -562,13 +516,6 @@ class NgSubagent {
     };
     final code = _scInt(
       () => rust_sc.scSubagentEventCode(wireCode: wireCode, terminal: terminal),
-      () => switch (wireCode) {
-        0 => 2,
-        1 => 3,
-        2 => 4,
-        3 => terminal ? 3 : 0,
-        _ => terminal ? 3 : 1,
-      },
     );
     return NgSubagentStatus.values[code];
   }
@@ -612,7 +559,6 @@ NgSubagent? ngApplySubagentEvent(
                 running: wasRunning,
                 activityNonempty: hadActivity,
               ),
-              () => wasRunning && hadActivity,
             )
             ? agent.status
             : NgSubagentStatus.queued)
@@ -634,10 +580,7 @@ NgSubagent? ngApplySubagentEvent(
       final line = preview.isEmpty ? name : '$name: $preview';
       if (agent.activity.lastOrNull != line) agent.activity.add(line);
       final activityLength = agent.activity.length;
-      if (_scBool(
-        () => rust_sc.scActivityOverflow(length: activityLength),
-        () => activityLength > NgSubagent.maxActivity,
-      )) {
+      if (_scBool(() => rust_sc.scActivityOverflow(length: activityLength))) {
         agent.activity.removeAt(0);
       }
     }
@@ -658,11 +601,6 @@ NgSubagent? ngApplySubagentEvent(
         _ => 3,
       },
     ),
-    () => switch (type) {
-      'subagent.thinking' => 0,
-      'subagent.tool' || 'subagent.complete' => 1,
-      _ => 2,
-    },
   );
   agent.thinking = switch (thinkingAction) {
     0 => (str('text')?.replaceAll(RegExp(r'\s+'), ' ')) ?? agent.thinking,

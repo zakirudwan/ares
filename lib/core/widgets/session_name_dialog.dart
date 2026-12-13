@@ -1,28 +1,23 @@
 import 'package:flutter/material.dart';
 
 import '../../src/rust/api/session_name_dialog.dart' as rust_snd;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
-
-bool _rustSndInitStarted = false;
-
-void _noteRustSndFailure() {
-  if (!_rustSndInitStarted) {
-    _rustSndInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
 
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
-int _sndCode(int Function() call, int Function() fallback) {
+final class _SndPlanError extends StateError {
+  _SndPlanError(super.message);
+}
+
+int _sndCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustSndFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _SndPlanError('_sndCode plan failed: $e');
   }
+  if (code < 0) throw _SndPlanError('_sndCode plan decline: $code');
+  return code;
 }
 
 /// Asks for a non-empty conversation name without owning a controller outside
@@ -46,7 +41,6 @@ Future<String?> showSessionNameDialog({
             () => rust_snd
                 .sndSubmitCode(trimmedEmpty: draft.trim().isEmpty)
                 .toInt(),
-            () => draft.trim().isEmpty ? 0 : 1,
           )) {
             case 1:
               Navigator.pop(dialogContext, draft.trim());
@@ -80,7 +74,6 @@ Future<String?> showSessionNameDialog({
                 () => rust_snd
                     .sndSubmitCode(trimmedEmpty: draft.trim().isEmpty)
                     .toInt(),
-                () => draft.trim().isEmpty ? 0 : 1,
               )) {
                 1 => submit,
                 0 => null,

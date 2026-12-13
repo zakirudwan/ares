@@ -1,29 +1,24 @@
 import 'package:flutter/material.dart';
 
 import '../../src/rust/api/background_work_settings.dart' as rust_bws;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../services/background_work_prefs.dart';
 
-bool _rustBwsInitStarted = false;
-
-void _noteRustBwsFailure() {
-  if (!_rustBwsInitStarted) {
-    _rustBwsInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
-int _bwsCode(int Function() call, int Function() fallback) {
+final class _BwsPlanError extends StateError {
+  _BwsPlanError(super.message);
+}
+
+int _bwsCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustBwsFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _BwsPlanError('_bwsCode plan failed: $e');
   }
+  if (code < 0) throw _BwsPlanError('_bwsCode plan decline: $code');
+  return code;
 }
 
 /// Device-local controls, intentionally independent of dashboard/model reads.
@@ -54,7 +49,6 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
     switch (_bwsCode(
       () =>
           rust_bws.bwsSaveSettleCode(mounted: mounted, failed: failed).toInt(),
-      () => !mounted ? 0 : (failed ? 2 : 1),
     )) {
       case 0:
         break;
@@ -95,7 +89,6 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
       () => rust_bws
           .bwsBatterySettleCode(mounted: mounted, opened: opened)
           .toInt(),
-      () => !mounted ? 0 : (opened ? 1 : 2),
     )) {
       case 0:
         return;
@@ -124,7 +117,6 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
     final controls = _bwsCode(
       () =>
           rust_bws.bwsControlsCode(saving: _saving, opening: _opening).toInt(),
-      () => (_saving ? 1 : 0) | (_opening ? 2 : 0),
     );
     final switchDisabled = switch (controls) {
       0 || 2 => false,

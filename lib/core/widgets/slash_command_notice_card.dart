@@ -1,30 +1,25 @@
 import 'package:flutter/material.dart';
 
 import '../../src/rust/api/slash_command_notice_card.dart' as rust_scnc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../theme/hermes_theme.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 
-bool _rustScncInitStarted = false;
-
-void _noteRustScncFailure() {
-  if (!_rustScncInitStarted) {
-    _rustScncInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
-int _scncCode(int Function() call, int Function() fallback) {
+final class _ScncPlanError extends StateError {
+  _ScncPlanError(super.message);
+}
+
+int _scncCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustScncFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _ScncPlanError('_scncCode plan failed: $e');
   }
+  if (code < 0) throw _ScncPlanError('_scncCode plan decline: $code');
+  return code;
 }
 
 /// Command output is local transcript context, not an assistant turn. It
@@ -74,13 +69,13 @@ class SlashCommandNoticeCard extends StatelessWidget {
                     () => rust_scnc
                         .scncOutputCode(outputEmpty: output.isEmpty)
                         .toInt(),
-                    () => output.isEmpty ? 1 : 0,
                   )) {
                     1 => context.l10n.slash_command_no_output,
                     0 => output,
-                    _ => output.isEmpty
-                        ? context.l10n.slash_command_no_output
-                        : output,
+                    _ =>
+                      output.isEmpty
+                          ? context.l10n.slash_command_no_output
+                          : output,
                   },
                 ),
               ),

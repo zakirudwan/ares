@@ -164,17 +164,6 @@ final class GitTurnMemory {
         present: _order.contains(id),
         orderLen: _order.length,
       ),
-      () {
-        if (_sha[id] == sha) return 0;
-        final afterRemove = _order.length - (_order.contains(id) ? 1 : 0);
-        var evict = 0;
-        var len = afterRemove;
-        while (len >= _cap) {
-          evict++;
-          len--;
-        }
-        return 1 + evict;
-      },
       2,
     );
     if (plan == 0) return;
@@ -336,7 +325,6 @@ String _boundGitCwd(WorkspaceTarget target) {
       hasCwd: cwd != null,
       cwdSafe: cwd != null && isSafeWorkspacePath(cwd),
     ),
-    () => cwd == null || !isSafeWorkspacePath(cwd) ? 0 : 1,
     1,
   );
   if (gate == 0) {
@@ -356,13 +344,6 @@ Future<void> _requireHostGit(WorkspaceTarget target) async {
           target._binding?.backend != null &&
           target._binding!.backend == 'local',
     ),
-    () =>
-        backend is! Map ||
-            backend['active'] != 'local' ||
-            (target._binding?.backend != null &&
-                target._binding!.backend != 'local')
-        ? 0
-        : 1,
     1,
   );
   if (gate == 0) {
@@ -398,19 +379,6 @@ GitReviewFile? _reviewFile(Object? raw) {
       stagedIsBool: staged is bool,
       statusShown: rowOk && shown != null,
     ),
-    () =>
-        path is! String ||
-            !_gitRelative(path) ||
-            added is! int ||
-            added < 0 ||
-            removed is! int ||
-            removed < 0 ||
-            status is! String ||
-            staged is! bool
-        ? 0
-        : _gitStatus(status) == null
-        ? 2
-        : 1,
     2,
   );
   if (gate != 1) return null;
@@ -480,9 +448,6 @@ extension SessionGit on WorkspaceTarget {
         hasBase: base != null,
         baseShaOk: base != null && _gitSha.hasMatch(base),
       ),
-      () => scope == GitReviewScope.lastTurn
-          ? (base == null || !_gitSha.hasMatch(base) ? 1 : 0)
-          : (base != null ? 1 : 0),
       1,
     );
     if (scopeGate == 1) _fail(WorkspaceFailure.invalid);
@@ -502,12 +467,6 @@ extension SessionGit on WorkspaceTarget {
             reported is String &&
             _gitSha.hasMatch(reported),
       ),
-      () => raw is! Map || raw['files'] is! List
-          ? 1
-          : reported != null &&
-                (reported is! String || !_gitSha.hasMatch(reported))
-          ? 1
-          : 0,
       1,
     );
     if (listGate == 1) _fail(WorkspaceFailure.invalid);
@@ -544,11 +503,6 @@ extension SessionGit on WorkspaceTarget {
         isMap: false,
         diffIsString: false,
       ),
-      () => !_gitRelative(file)
-          ? 1
-          : scope == GitReviewScope.lastTurn
-          ? (base == null || !_gitSha.hasMatch(base) ? 1 : 0)
-          : (base != null ? 1 : 0),
       1,
     );
     if (diffPreGate == 1) _fail(WorkspaceFailure.invalid);
@@ -574,7 +528,6 @@ extension SessionGit on WorkspaceTarget {
         isMap: raw is Map,
         diffIsString: raw is Map && raw['diff'] is String,
       ),
-      () => raw is! Map || raw['diff'] is! String ? 1 : 0,
       1,
     );
     if (diffGate == 1) _fail(WorkspaceFailure.invalid);
@@ -611,13 +564,6 @@ extension SessionGit on WorkspaceTarget {
             pr['url'] is String &&
             (pr['url'] as String).isNotEmpty,
       ),
-      () => raw is! Map || raw['ghReady'] is! bool
-          ? 1
-          : pr == null
-          ? 2
-          : pr is! Map || pr['url'] is! String || (pr['url'] as String).isEmpty
-          ? 1
-          : 0,
       2,
     );
     if (shipGate == 1) _fail(WorkspaceFailure.invalid);
@@ -639,7 +585,6 @@ extension SessionGit on WorkspaceTarget {
         isMap: raw is Map,
         rowsIsList: raw is Map && raw['worktrees'] is List,
       ),
-      () => raw is! Map || raw['worktrees'] is! List ? 1 : 0,
       1,
     );
     if (rowsGate == 1) {
@@ -660,7 +605,6 @@ extension SessionGit on WorkspaceTarget {
         isMap: raw is Map,
         rowsIsList: raw is Map && raw['branches'] is List,
       ),
-      () => raw is! Map || raw['branches'] is! List ? 1 : 0,
       1,
     );
     if (rowsGate == 1) {
@@ -681,7 +625,6 @@ extension SessionGit on WorkspaceTarget {
         isMap: raw is Map,
         rowsIsList: raw is Map && raw['branches'] is List,
       ),
-      () => raw is! Map || raw['branches'] is! List ? 1 : 0,
       1,
     );
     if (rowsGate == 1) {
@@ -745,7 +688,6 @@ extension SessionGit on WorkspaceTarget {
         lengthMatches: false,
         allStagedListed: false,
       ),
-      () => !_commitMessage(message) ? 1 : 0,
       1,
     );
     if (messageGate == 1) _fail(WorkspaceFailure.invalid);
@@ -759,7 +701,6 @@ extension SessionGit on WorkspaceTarget {
         lengthMatches: false,
         allStagedListed: false,
       ),
-      () => reviewed.files.any((file) => file.staged) ? 1 : 0,
       1,
     );
     if (stagedGate == 0) {
@@ -779,14 +720,6 @@ extension SessionGit on WorkspaceTarget {
             (file) => file.staged && paths.contains(file.path),
           ),
         ),
-        () =>
-            now.omitted > 0 ||
-                now.files.length != paths.length ||
-                !now.files.every(
-                  (file) => file.staged && paths.contains(file.path),
-                )
-            ? 1
-            : 0,
         1,
       );
       if (confirmGate == 1) {
@@ -805,13 +738,6 @@ extension SessionGit on WorkspaceTarget {
         filesEmpty: reviewed.files.isEmpty,
         anyFolder: reviewed.files.any(_isFolderRow),
       ),
-      () => reviewed.omitted > 0
-          ? 1
-          : reviewed.files.isEmpty
-          ? 2
-          : reviewed.files.any(_isFolderRow)
-          ? 3
-          : 0,
       3,
     );
     if (preGate == 1) {
@@ -838,14 +764,6 @@ extension SessionGit on WorkspaceTarget {
         lengthsEqual: before.length == after.length,
         containsAll: before.containsAll(after),
       ),
-      () => now.omitted > 0
-          ? 1
-          : before.length != reviewed.files.length ||
-                after.length != now.files.length ||
-                before.length != after.length ||
-                !before.containsAll(after)
-          ? 2
-          : 0,
       2,
     );
     if (matchGate == 1) {
@@ -867,11 +785,6 @@ extension SessionGit on WorkspaceTarget {
         isMap: false,
         urlOk: false,
       ),
-      () => !ship.ghReady
-          ? 0
-          : ship.prUrl != null
-          ? 1
-          : 2,
       2,
     );
     if (shipGate == 0) _fail(WorkspaceFailure.denied);
@@ -888,10 +801,6 @@ extension SessionGit on WorkspaceTarget {
             raw['url'] is String &&
             (raw['url'] as String).isNotEmpty,
       ),
-      () =>
-          raw is! Map || raw['url'] is! String || (raw['url'] as String).isEmpty
-          ? 1
-          : 0,
       1,
     );
     if (resultGate == 1) _fail(WorkspaceFailure.invalid);
@@ -915,17 +824,6 @@ extension SessionGit on WorkspaceTarget {
         branchOk: branch != null && _gitBranch(branch),
         baseOk: base != null && _gitBranch(base),
       ),
-      () {
-        if (existingBranch != null) {
-          if (name != null || branch != null || base != null) return 1;
-          if (!_gitBranch(existingBranch)) return 1;
-        } else {
-          if (name != null && !_gitBranch(name)) return 1;
-          if (branch != null && !_gitBranch(branch)) return 1;
-          if (base != null && !_gitBranch(base)) return 1;
-        }
-        return 0;
-      },
       1,
     );
     if (addGate == 1) _fail(WorkspaceFailure.invalid);
@@ -945,16 +843,6 @@ extension SessionGit on WorkspaceTarget {
         branchOk: created is String && _gitBranch(created),
         rootOk: root is String && isSafeWorkspacePath(root),
       ),
-      () =>
-          raw is! Map ||
-              path is! String ||
-              !isSafeWorkspacePath(path) ||
-              created is! String ||
-              !_gitBranch(created) ||
-              root is! String ||
-              !isSafeWorkspacePath(root)
-          ? 1
-          : 0,
       1,
     );
     if (resultGate == 1) _fail(WorkspaceFailure.invalid);
@@ -976,9 +864,6 @@ extension SessionGit on WorkspaceTarget {
         equalsCanonical: worktreePath == canonicalCwd,
         knownNonMain: false,
       ),
-      () => !isSafeWorkspacePath(worktreePath) || worktreePath == canonicalCwd
-          ? 1
-          : 0,
       1,
     );
     if (pathGate == 1) _fail(WorkspaceFailure.invalid);
@@ -992,9 +877,6 @@ extension SessionGit on WorkspaceTarget {
           (tree) => tree.path == worktreePath && !tree.isMain,
         ),
       ),
-      () => !known.any((tree) => tree.path == worktreePath && !tree.isMain)
-          ? 1
-          : 0,
       1,
     );
     if (knownGate == 1) _fail(WorkspaceFailure.mismatch);
@@ -1012,7 +894,6 @@ extension SessionGit on WorkspaceTarget {
         isMap: false,
         branchMatches: false,
       ),
-      () => !_gitBranch(branch) ? 1 : 0,
       1,
     );
     if (branchGate == 1) _fail(WorkspaceFailure.invalid);
@@ -1024,7 +905,6 @@ extension SessionGit on WorkspaceTarget {
         isMap: raw is Map,
         branchMatches: raw is Map && raw['branch'] == branch,
       ),
-      () => raw is! Map || raw['branch'] != branch ? 1 : 0,
       1,
     );
     if (resultGate == 1) _fail(WorkspaceFailure.invalid);
@@ -1049,20 +929,6 @@ extension SessionGit on WorkspaceTarget {
         isCommit: operation == 'review/commit',
         isPush: operation == 'review/push',
       ),
-      () {
-        if (file != null && !_gitRelative(file)) return 0;
-        if (message != null && !_commitMessage(message)) return 0;
-        if (operation == 'review/stage' ||
-            operation == 'review/unstage' ||
-            operation == 'review/revert') {
-          return 1;
-        } else if (operation == 'review/commit') {
-          return 2;
-        } else if (operation != 'review/push') {
-          return 0;
-        }
-        return 3;
-      },
       3,
     );
     if (mutatePlan == 0) _fail(WorkspaceFailure.invalid);
@@ -1100,14 +966,6 @@ extension SessionGit on WorkspaceTarget {
         removedMatches: raw is Map && raw['removed'] == requested,
         okTrue: raw is Map && raw['ok'] == true,
       ),
-      () =>
-          operation == 'review/create-pr' ||
-              operation == 'worktree/add' ||
-              operation == 'branch/switch'
-          ? 0
-          : operation == 'worktree/remove'
-          ? (raw is! Map || raw['removed'] != requested ? 1 : 0)
-          : (raw is! Map || raw['ok'] != true ? 1 : 0),
       1,
     );
     if (postGate == 1) _fail(WorkspaceFailure.invalid);
@@ -1143,15 +1001,6 @@ GitWorktreeInfo? _worktree(Object? raw) {
           raw['detached'] is bool &&
           raw['locked'] is bool,
     ),
-    () =>
-        path is! String ||
-            !isSafeWorkspacePath(path) ||
-            (branch != null && (branch is! String || !_gitBranch(branch))) ||
-            raw['isMain'] is! bool ||
-            raw['detached'] is! bool ||
-            raw['locked'] is! bool
-        ? 0
-        : 1,
     1,
   );
   if (gate == 0) return null;
@@ -1182,16 +1031,6 @@ GitBranchInfo? _branch(Object? raw) {
           worktree is String &&
           isSafeWorkspacePath(worktree),
     ),
-    () =>
-        name is! String ||
-            !_gitBranch(name) ||
-            raw['checkedOut'] is! bool ||
-            raw['isDefault'] is! bool ||
-            raw['isRemote'] is! bool ||
-            (worktree != null &&
-                (worktree is! String || !isSafeWorkspacePath(worktree)))
-        ? 0
-        : 1,
     1,
   );
   if (gate == 0) return null;
@@ -1213,13 +1052,6 @@ GitBaseBranch? _baseBranch(Object? raw) {
       nameOk: name is String && _gitBranch(name),
       flagsAreBool: raw['isRemote'] is bool && raw['isDefault'] is bool,
     ),
-    () =>
-        name is! String ||
-            !_gitBranch(name) ||
-            raw['isRemote'] is! bool ||
-            raw['isDefault'] is! bool
-        ? 0
-        : 1,
     1,
   );
   if (gate == 0) return null;

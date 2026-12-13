@@ -37,32 +37,27 @@ import '../desktop/desktop_os.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 import '../../src/rust/api/settings_screen.dart' as rust_ss;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _ssInitStarted = false;
-void _noteRustSettingsScreenFailure() {
-  if (!_ssInitStarted) {
-    _ssInitStarted = true;
-    RustLib.init().catchError((_) {});
+final class _SsPlanError extends StateError {
+  _SsPlanError(super.message);
+}
+
+bool _ssBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _SsPlanError('_ssBool plan failed: $e');
   }
 }
 
-bool _ssBool(bool Function() call, bool Function() fallback) {
+int _ssCode(int Function() call) {
+  final int code;
   try {
-    return call();
-  } catch (_) {
-    _noteRustSettingsScreenFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _SsPlanError('_ssCode plan failed: $e');
   }
-}
-
-int _ssCode(int Function() call, int Function() fallback) {
-  try {
-    return call();
-  } catch (_) {
-    _noteRustSettingsScreenFailure();
-    return fallback();
-  }
+  return code;
 }
 
 class SettingsScreen extends StatefulWidget {
@@ -228,7 +223,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         if (_ssBool(
           () => rust_ss.ssVoiceVisible(parked: isParkedAutomotive),
-          () => !isParkedAutomotive,
         )) ...[
           SettingsItem(
             id: 'voice.reply',
@@ -256,10 +250,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             windows: isWindowsPlatform,
             ngNotif: extraIds.contains('ng.notifications'),
           ),
-          () =>
-              !isParkedAutomotive &&
-              (supportsLocalNotifications || isWindowsPlatform) &&
-              !extraIds.contains('ng.notifications'),
         ))
           SettingsItem(
             id: 'notifications',
@@ -306,7 +296,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           () => rust_ss.ssBackgroundVisible(
             androidBg: supportsAndroidBackgroundWork,
           ),
-          () => supportsAndroidBackgroundWork,
         )) ...[
           if (_ssBool(
             () => rust_ss.ssPushVisible(
@@ -315,10 +304,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               parked: isParkedAutomotive,
               ngNotif: extraIds.contains('ng.notifications'),
             ),
-            () =>
-                supportsEmbeddedMobilePush &&
-                !isParkedAutomotive &&
-                !extraIds.contains('ng.notifications'),
           ))
             SettingsItem(
               id: 'notifications.push',
@@ -342,17 +327,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: (l) =>
               _ssCode(
                     () => rust_ss.ssKeepAwakeTitleCode(isDesktop: isDesktopOs),
-                    () => isDesktopOs ? 1 : 0,
                   ) ==
                   1
               ? l.keep_awake_title
               : l.keep_awake_title_mobile,
           builder: (_) => KeepAwakeSettingsCard(preferences: prefs),
         ),
-        if (_ssBool(
-          () => rust_ss.ssDesktopVisible(desktopOs: isDesktopOs),
-          () => isDesktopOs,
-        ))
+        if (_ssBool(() => rust_ss.ssDesktopVisible(desktopOs: isDesktopOs)))
           SettingsItem(
             id: 'desktop',
             category: SettingsCategory.device,
@@ -363,7 +344,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           () => rust_ss.ssShortcutsVisible(
             shortcuts: desktopShortcutsAvailable(),
           ),
-          desktopShortcutsAvailable,
         ))
           SettingsItem(
             id: 'shortcuts',
@@ -375,7 +355,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           () => rust_ss.ssConnectionVisible(
             ngConnectionExtra: extraIds.contains('ng.connection'),
           ),
-          () => !extraIds.contains('ng.connection'),
         ))
           SettingsItem(
             id: 'connection.info',
@@ -401,7 +380,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           () => rust_ss.ssModelsVisible(
             ngModelsExtra: extraIds.contains('ng.models.picker'),
           ),
-          () => !extraIds.contains('ng.models.picker'),
         ))
           SettingsItem(
             id: 'models.picker',

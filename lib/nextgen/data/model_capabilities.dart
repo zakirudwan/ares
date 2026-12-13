@@ -19,13 +19,18 @@ void _rustModelSearchFallbackInit() {
   RustLib.init().catchError((Object _) {});
 }
 
-int _mcapCode(int Function() call, int Function() fallback) {
+final class _McapPlanError extends StateError {
+  _McapPlanError(super.message);
+}
+
+int _mcapCode(int Function() call) {
+  final int code;
   try {
-    return call();
-  } catch (_) {
-    _rustModelSearchFallbackInit();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _McapPlanError('_mcapCode plan failed: $e');
   }
+  return code;
 }
 
 /// The custom provider the embedded runtime registers for its llama.cpp
@@ -254,7 +259,6 @@ class NgModelCapabilities extends ChangeNotifier {
                 () => rust_model_search
                     .mcapFailureKeepCode(hasFailure: failure != null)
                     .toInt(),
-                () => failure != null ? 1 : 0,
               ) ==
               0) {
             failure = e;
@@ -269,7 +273,6 @@ class NgModelCapabilities extends ChangeNotifier {
                 () => rust_model_search
                     .mcapFailureKeepCode(hasFailure: failure != null)
                     .toInt(),
-                () => failure != null ? 1 : 0,
               ) ==
               0) {
             failure = e;
@@ -284,7 +287,6 @@ class NgModelCapabilities extends ChangeNotifier {
                 () => rust_model_search
                     .mcapInventoryRowsCode(rowsIsList: rows is List)
                     .toInt(),
-                () => rows is List ? 1 : 0,
               ) ==
               1) {
             for (final row in rows.whereType<Map>()) {
@@ -297,7 +299,6 @@ class NgModelCapabilities extends ChangeNotifier {
                       metaPresent: meta != null,
                     )
                     .toInt(),
-                () => slug == null ? 0 : (meta != null ? 3 : 1),
               );
               if (rowCode & 1 != 0) offeredProviders.add(slug!);
               if (rowCode & 2 != 0) providers[slug!] = meta!;
@@ -316,7 +317,6 @@ class NgModelCapabilities extends ChangeNotifier {
                 generationEq: generation == _generation,
               )
               .toInt(),
-          () => !_disposed && generation == _generation ? 1 : 0,
         ) ==
         0) {
       return;
@@ -345,7 +345,6 @@ class NgModelCapabilities extends ChangeNotifier {
           () => rust_model_search
               .mcapToolsetsStatusCode(status: res.statusCode)
               .toInt(),
-          () => res.statusCode == 200 ? 1 : 0,
         ) ==
         0) {
       throw StateError('tools/toolsets HTTP ${res.statusCode}');
@@ -355,7 +354,6 @@ class NgModelCapabilities extends ChangeNotifier {
           () => rust_model_search
               .mcapToolsetsDecodeCode(decodedIsList: decoded is List)
               .toInt(),
-          () => decoded is List ? 1 : 0,
         ) ==
         0) {
       throw const FormatException('tools/toolsets');
@@ -372,7 +370,6 @@ class NgModelCapabilities extends ChangeNotifier {
               namePresent: name != null,
             )
             .toInt(),
-        () => row['enabled'] == true && (label != null || name != null) ? 1 : 0,
       );
       if (keep == 1) labels.add((label ?? name)!);
     }
@@ -425,7 +422,6 @@ class NgModelCapabilities extends ChangeNotifier {
                           toolsetsPresent: _enabledToolsets != null,
                         )
                         .toInt(),
-                    () => plan[2] == 2 && _enabledToolsets != null ? 1 : 0,
                   ) ==
                   1
               ? List.unmodifiable(_enabledToolsets!)

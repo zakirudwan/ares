@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../src/rust/api/chat_preview.dart' as rust_cp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../models/attachment_draft.dart';
 import '../services/attachment_draft_service.dart';
@@ -16,39 +15,26 @@ import 'preview_messages.dart';
 import 'reader_canvas.dart';
 import 'reader_document.dart';
 
-bool _cpNativeFailed = false;
-void _cpNoteFailure(Object error) {
-  if (_cpNativeFailed) return;
-  _cpNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _cpNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _cpNativeFailed = false;
-      });
+final class _CpPlanError extends StateError {
+  _CpPlanError(super.message);
 }
 
-bool _cpBool(bool Function() call, bool Function() fallback) {
-  if (_cpNativeFailed) return fallback();
+bool _cpBool(bool Function() call) {
   try {
     return call();
   } catch (e) {
-    _cpNoteFailure(e);
-    return fallback();
+    throw _CpPlanError('_cpBool plan failed: $e');
   }
 }
 
-int _cpCode(Object Function() call, int Function() fallback) {
-  if (_cpNativeFailed) return fallback();
+int _cpCode(Object Function() call) {
+  final Object v;
   try {
-    final v = call();
-    return v is int ? v : (v as dynamic).toInt() as int;
+    v = call();
   } catch (e) {
-    _cpNoteFailure(e);
-    return fallback();
+    throw _CpPlanError('_cpCode plan failed: $e');
   }
+  return v is int ? v : (v as dynamic).toInt() as int;
 }
 
 /// Kept by the originating chat State; never resolve a pending operation via
@@ -367,15 +353,11 @@ class _ChatPreviewState extends State<ChatPreview> {
         } else {
           _history.removeRange(_index + 1, _history.length);
           _history.add(url);
-          if (_cpBool(
-            () => rust_cp.cpHistoryEvict(length: _history.length),
-            () => _history.length > 40,
-          )) {
+          if (_cpBool(() => rust_cp.cpHistoryEvict(length: _history.length))) {
             _history.removeAt(0);
           }
           _index = _cpCode(
             () => rust_cp.cpHistoryIndex(length: _history.length),
-            () => _history.length - 1,
           );
         }
         _document = next;
@@ -441,7 +423,6 @@ class _ChatPreviewState extends State<ChatPreview> {
         final text = doc.blocks.map((b) => b.text).join('\n');
         final from = _cpCode(
           () => rust_cp.cpSliceFrom(start: start, total: text.length),
-          () => start.clamp(0, text.length),
         );
         final end = _cpCode(
           () => rust_cp.cpSliceEnd(
@@ -450,7 +431,6 @@ class _ChatPreviewState extends State<ChatPreview> {
             from: from,
             total: text.length,
           ),
-          () => (start + count).clamp(from, text.length),
         );
         return switch (action) {
           PreviewAction.read => {
@@ -466,10 +446,7 @@ class _ChatPreviewState extends State<ChatPreview> {
             'success': true,
             'elements': [
               for (final b in doc.blocks.take(
-                _cpCode(
-                  () => rust_cp.cpElementsTake(total: doc.blocks.length),
-                  () => 60,
-                ),
+                _cpCode(() => rust_cp.cpElementsTake(total: doc.blocks.length)),
               ))
                 {
                   'selector': b.selector,
@@ -478,7 +455,6 @@ class _ChatPreviewState extends State<ChatPreview> {
                     0,
                     _cpCode(
                       () => rust_cp.cpElementTextLen(length: b.text.length),
-                      () => b.text.length.clamp(0, 100),
                     ),
                   ),
                 },
@@ -515,12 +491,6 @@ class _ChatPreviewState extends State<ChatPreview> {
         positions: _scroll.positions.length,
         directionCode: directionCode,
       ),
-      () =>
-          widget.visible &&
-          !_annotate &&
-          !_console &&
-          _scroll.positions.length == 1 &&
-          directionCode >= 0,
     )) {
       return null;
     }
@@ -532,15 +502,6 @@ class _ChatPreviewState extends State<ChatPreview> {
         amount: amount,
         maxMilli: (max * 1000).round(),
       ),
-      () {
-        final pos = switch (direction) {
-          'top' => 0.0,
-          'bottom' => max,
-          'up' => _scroll.offset - amount.abs(),
-          _ => _scroll.offset + amount.abs(),
-        };
-        return (pos.clamp(0.0, max) * 1000).round();
-      },
     );
     _scroll.jumpTo((posMilli / 1000).clamp(0.0, max));
     return {'success': true};
@@ -553,7 +514,6 @@ class _ChatPreviewState extends State<ChatPreview> {
         pins: _pins.length,
         visible: widget.visible,
       ),
-      () => !_busy && _pins.length < 10 && widget.visible,
     )) {
       return;
     }
@@ -907,10 +867,7 @@ class PreviewConsoleLog {
 
   void _add(String text, ({String origin, int count})? request) {
     lines.add((id: _next++, text: text, request: request));
-    if (_cpBool(
-      () => rust_cp.cpConsoleEvict(length: lines.length),
-      () => lines.length > 50,
-    )) {
+    if (_cpBool(() => rust_cp.cpConsoleEvict(length: lines.length))) {
       selected.remove(lines.first.id);
       lines.removeAt(0);
     }
@@ -939,10 +896,7 @@ class PreviewConsoleLog {
       for (final line in lines)
         if (selected.contains(line.id)) text(line),
     ];
-    if (_cpCode(
-          () => rust_cp.cpExportMode(selectedPicked: picked.length),
-          () => picked.isNotEmpty ? 0 : 1,
-        ) ==
+    if (_cpCode(() => rust_cp.cpExportMode(selectedPicked: picked.length)) ==
         0) {
       return picked;
     }

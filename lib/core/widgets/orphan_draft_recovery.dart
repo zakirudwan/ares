@@ -7,28 +7,23 @@ import '../services/chat_presentation_state.dart';
 import '../services/composer_draft_store.dart';
 import '../services/connection_manager.dart';
 import '../../src/rust/api/orphan_draft_recovery.dart' as rust_odr;
-import '../../src/rust/frb_generated.dart' show RustLib;
-
-bool _rustOdrInitStarted = false;
-
-void _noteRustOdrFailure() {
-  if (!_rustOdrInitStarted) {
-    _rustOdrInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
 
 /// Rust decision code, or the identical Dart fallback (computed
 /// from the same guarded locals) when the native library is
 /// unavailable or Rust declines with a negative code.
-int _odrCode(int Function() call, int Function() fallback) {
+final class _OdrPlanError extends StateError {
+  _OdrPlanError(super.message);
+}
+
+int _odrCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustOdrFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _OdrPlanError('_odrCode plan failed: $e');
   }
+  if (code < 0) throw _OdrPlanError('_odrCode plan decline: $code');
+  return code;
 }
 
 /// An explicit copy into a fresh, untouched composer. Never deletes a source
@@ -108,7 +103,6 @@ class _OrphanDraftRecoveryState extends State<OrphanDraftRecovery> {
               sourceKnown: sourceKnown,
             )
             .toInt(),
-        fallback,
       );
       return switch (code) {
         1 => true,
@@ -190,7 +184,6 @@ class _OrphanDraftRecoveryState extends State<OrphanDraftRecovery> {
               leaseOwned: leaseOwned,
             )
             .toInt(),
-        fallback,
       );
       return switch (code) {
         1 => true,
@@ -239,7 +232,6 @@ class _OrphanDraftRecoveryState extends State<OrphanDraftRecovery> {
               checking: _checking,
             )
             .toInt(),
-        buildFallback,
       );
       final resolvedBuildCode = switch (buildCode) {
         0 || 1 || 2 || 3 => buildCode,

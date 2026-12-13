@@ -14,29 +14,24 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/keep_awake_settings_card.dart' as rust_kac;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../services/keep_awake.dart';
 
-bool _rustKacInitStarted = false;
-
-void _noteRustKacFailure() {
-  if (!_rustKacInitStarted) {
-    _rustKacInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
-int _kacCode(int Function() call, int Function() fallback) {
+final class _KacPlanError extends StateError {
+  _KacPlanError(super.message);
+}
+
+int _kacCode(int Function() call) {
+  final int code;
   try {
-    final code = call();
-    return code < 0 ? fallback() : code;
-  } catch (_) {
-    _noteRustKacFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _KacPlanError('_kacCode plan failed: $e');
   }
+  if (code < 0) throw _KacPlanError('_kacCode plan decline: $code');
+  return code;
 }
 
 int _kacModeCode(KeepAwakeMode mode) => switch (mode) {
@@ -90,7 +85,6 @@ class _KeepAwakeSettingsCardState extends State<KeepAwakeSettingsCard> {
                 changed: supported != _runnerSupported,
               )
               .toInt(),
-          () => mounted && supported != _runnerSupported ? 1 : 0,
         ) ==
         1) {
       setState(() => _runnerSupported = supported);
@@ -105,18 +99,12 @@ class _KeepAwakeSettingsCardState extends State<KeepAwakeSettingsCard> {
               platformCode: _kacPlatformCode(defaultTargetPlatform),
             )
             .toInt(),
-        () =>
-            defaultTargetPlatform == TargetPlatform.android ||
-                defaultTargetPlatform == TargetPlatform.iOS
-            ? 1
-            : 0,
       ) ==
       1;
 
   static String _modeLabel(AppLocalizations l10n, KeepAwakeMode mode) =>
       switch (_kacCode(
         () => rust_kac.kacModeLabelCode(modeCode: _kacModeCode(mode)).toInt(),
-        () => _kacModeCode(mode),
       )) {
         1 => l10n.keep_awake_mode_while_working,
         2 => l10n.keep_awake_mode_always,
@@ -131,7 +119,6 @@ class _KeepAwakeSettingsCardState extends State<KeepAwakeSettingsCard> {
               modeCode: _kacModeCode(mode),
             )
             .toInt(),
-        () => _screenOnly ? _kacModeCode(mode) : _kacModeCode(mode) + 3,
       )) {
         0 => l10n.keep_awake_off_help_mobile,
         1 => l10n.keep_awake_while_working_help_mobile,
@@ -146,7 +133,6 @@ class _KeepAwakeSettingsCardState extends State<KeepAwakeSettingsCard> {
           () => rust_kac
               .kacCardVisibleCode(runnerSupported: _runnerSupported)
               .toInt(),
-          () => _runnerSupported ? 1 : 0,
         ) ==
         0) {
       return const SizedBox.shrink();
@@ -175,7 +161,6 @@ class _KeepAwakeSettingsCardState extends State<KeepAwakeSettingsCard> {
                                   () => rust_kac
                                       .kacTitleCode(screenOnly: _screenOnly)
                                       .toInt(),
-                                  () => _screenOnly ? 1 : 0,
                                 ) ==
                                 1
                             ? l10n.keep_awake_title_mobile
@@ -207,7 +192,6 @@ class _KeepAwakeSettingsCardState extends State<KeepAwakeSettingsCard> {
                                     modeCode: _kacModeCode(mode),
                                   )
                                   .toInt(),
-                              () => selected == mode ? 1 : 0,
                             ) ==
                             1,
                         onSelected: (_) => store.write(mode),
@@ -223,7 +207,6 @@ class _KeepAwakeSettingsCardState extends State<KeepAwakeSettingsCard> {
     final header = widget.header;
     if (_kacCode(
           () => rust_kac.kacHeaderCode(hasHeader: header != null).toInt(),
-          () => header != null ? 1 : 0,
         ) ==
         0) {
       return card;

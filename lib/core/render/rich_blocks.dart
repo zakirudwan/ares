@@ -54,11 +54,6 @@ DiagramNode? _node(String raw) {
       hasDiamond: match.group(3) != null,
       hasRound: match.group(4) != null,
     ),
-    () => match.group(2) != null
-        ? 0
-        : match.group(3) != null
-        ? 1
-        : 2,
     2,
   );
   final shape = shapePlan == 1
@@ -115,7 +110,6 @@ final _mermaidModels = ContentMemo<DiagramModel?>(32);
           fromNonempty: restSpace && from.isNotEmpty,
           toNonempty: restSpace && to.isNotEmpty,
         ),
-        () => restSpace && from.isNotEmpty && to.isNotEmpty ? 1 : 0,
         1,
       );
       if (plan == 1) {
@@ -164,11 +158,6 @@ final _mermaidModels = ContentMemo<DiagramModel?>(32);
       arrowInToken: arrowInToken,
       arrowAfterSpaces: arrowAfterSpaces,
     ),
-    () => arrowInToken
-        ? 1
-        : arrowAfterSpaces
-        ? 2
-        : 0,
     2,
   );
   if (arrowPlan == 0) return null;
@@ -209,7 +198,6 @@ final _mermaidModels = ContentMemo<DiagramModel?>(32);
         messagePresent: messagePresent,
         toNonempty: messagePresent && to.isNotEmpty,
       ),
-      () => messagePresent && to.isNotEmpty ? 1 : 0,
       1,
     );
     if (plan == 0) continue;
@@ -222,32 +210,24 @@ final _mermaidModels = ContentMemo<DiagramModel?>(32);
 /// Memoised by source, so a streaming reply re-parses only a changed diagram.
 bool _rustMermaidInitStarted = false;
 
-bool _rblNativeFailed = false;
-void _rblNoteFailure(Object error) {
-  if (_rblNativeFailed) return;
-  _rblNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _rblNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _rblNativeFailed = false;
-      });
-}
-
 /// Rust plan code validated to 0..max before any side effect; decline (-1),
 /// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _rblPlan(Object Function() call, int Function() fallback, int max) {
-  if (_rblNativeFailed) return fallback();
+final class _RblPlanError extends StateError {
+  _RblPlanError(super.message);
+}
+
+int _rblPlan(Object Function() call, int max) {
+  final Object v;
   try {
-    final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    v = call();
   } catch (e) {
-    _rblNoteFailure(e);
-    return fallback();
+    throw _RblPlanError('_rblPlan plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _RblPlanError('_rblPlan plan decline/out-of-range: $code (max $max)');
+  }
+  return code;
 }
 
 DiagramModel? parseMermaid(String source) {
@@ -258,7 +238,6 @@ DiagramModel? parseMermaid(String source) {
       rustEmpty: false,
       decodedIsMap: false,
     ),
-    () => source.length > mermaidMaxChars ? 0 : 1,
     1,
   );
   if (phase0 == 0) return null;
@@ -315,11 +294,6 @@ DiagramModel? parseMermaid(String source) {
         rustEmpty: rustEmpty,
         decodedIsMap: decodedIsMap,
       ),
-      () => rustEmpty
-          ? 1
-          : decodedIsMap
-          ? 2
-          : 0,
       2,
     );
     if (phase1 == 1) return null;
@@ -364,13 +338,6 @@ DiagramModel? _parseMermaid(String source) {
       headerFlowchart: headerFlowchart,
       headerGraph: headerGraph,
     ),
-    () => (lineCount < 1 || lineCount > mermaidMaxLines)
-        ? 0
-        : headerSequence
-        ? 1
-        : (headerFlowchart || headerGraph)
-        ? 2
-        : 3,
     3,
   );
   if (linesPlan == 0 || linesPlan == 3) return null;
@@ -403,11 +370,6 @@ DiagramModel? _parseMermaid(String source) {
       isLr: hasSecondToken && directionToken == 'LR',
       isRl: hasSecondToken && directionToken == 'RL',
     ),
-    () => directionToken == 'LR'
-        ? 1
-        : directionToken == 'RL'
-        ? 2
-        : 0,
     2,
   );
   final direction = directionPlan == 1
@@ -435,13 +397,6 @@ DiagramModel? _parseMermaid(String source) {
         fromFound: linkFound && from != null,
         toFound: linkFound && to != null,
       ),
-      () => line.length > mermaidMaxLineChars
-          ? 0
-          : loneFound
-          ? 1
-          : (linkFound && from != null && to != null)
-          ? 3
-          : 2,
       3,
     );
     if (plan == 1) {
@@ -534,11 +489,6 @@ SvgDrawing? parseSafeSvg(String source) {
         attrRefused: attrRefused,
         allowedOp: allowedOp,
       ),
-      () => refusedTag || attrRefused
-          ? 0
-          : allowedOp
-          ? 1
-          : 2,
       2,
     );
     if (plan == 0) {
@@ -690,17 +640,6 @@ SandboxDocument? parseSandboxedHtml(String source) {
         sendNonempty: sendNonempty,
         blockTag: blockTag,
       ),
-      () => droppedTag
-          ? 0
-          : sendNonempty
-          ? 1
-          : blockTag
-          ? 2
-          : isElement
-          ? 3
-          : isText
-          ? 4
-          : 5,
       5,
     );
     if (plan == 0) {
@@ -789,7 +728,6 @@ Map<String, String> _directiveAttrs(String raw) {
               quoteOk: quoteOk,
               closeFound: closeFound,
             ),
-            () => closeFound ? 1 : 0,
             1,
           );
     if (plan == 1) {
@@ -847,7 +785,6 @@ void _directives(String text, List<_Hit> into) {
               bodyClosed: bodyClosed,
               bodyLen: bodyClosed ? j - (i + 1) : 0,
             ),
-            () => bodyClosed ? 1 : 0,
             1,
           );
     if (plan == 1) {
@@ -928,7 +865,6 @@ bool _separatorCell(String cell) {
             trailingColon: trailingColon,
             allDashes: allDashes,
           ),
-          () => end - start >= 3 && allDashes ? 1 : 0,
           1,
         );
   return plan == 1;
@@ -967,11 +903,6 @@ List<ListingCard> parseListings(String code) {
       isMap: isMap,
       listingsIsList: listingsIsList,
     ),
-    () => isList
-        ? 0
-        : listingsIsList
-        ? 1
-        : 2,
     2,
   );
   final entries = entriesPlan == 0
@@ -1001,7 +932,6 @@ List<ListingCard> parseListings(String code) {
           positive: positive,
           within99: within99,
         ),
-        () => within99 ? 1 : 0,
         1,
       );
       if (plan == 0) return null;
@@ -1092,7 +1022,6 @@ List<TranscriptPiece> _piecesFromProse(String text, {bool tablesOnly = false}) {
               separatorOk: separatorOk,
               cellsEq: cellsEq,
             ),
-            () => cellsEq ? 1 : 0,
             1,
           );
     if (tablePlan == 1) {

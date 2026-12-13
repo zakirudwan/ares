@@ -157,7 +157,6 @@ final class BotRosterProfile {
             isString: name is String,
             nonempty: name is String && name.isNotEmpty,
           ),
-          () => (name is! String || name.isEmpty) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -374,7 +373,6 @@ String _botProfileSlugDart(String value) {
       .replaceAll(RegExp(r'^-+|-+$'), '');
   if (_rwPlan(
         () => rust_kb.rb2SlugFits(slugLength: slug.length, limit: 64),
-        () => (slug.length <= 64) ? 1 : 0,
         1,
       ) ==
       1) {
@@ -583,7 +581,6 @@ final class BotRoster {
             isList: rawProfiles is List,
             count: rawProfiles is List ? rawProfiles.length : 0,
           ),
-          () => (rawProfiles is! List) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -597,7 +594,6 @@ final class BotRoster {
                   isMap: item is Map,
                   isList: item is List,
                 ),
-                () => (item is! Map) ? 1 : 0,
                 1,
               ) ==
               1) {
@@ -699,7 +695,6 @@ final class RoutineJob {
             isString: name is String,
             nonempty: name is String && name.isNotEmpty,
           ),
-          () => (name is! String || name.isEmpty) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -777,7 +772,6 @@ final class RoomMember {
             isString: profile is String,
             nonempty: profile is String && profile.isNotEmpty,
           ),
-          () => (profile is! String || profile.isEmpty) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -801,7 +795,6 @@ final class RoomMember {
             isString: raw is String,
             nonempty: raw is String && raw.isNotEmpty,
           ),
-          () => (raw is String && raw.isNotEmpty) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -842,7 +835,6 @@ final class RoomCapabilities {
             isInt: raw['protocol_version'] is int,
             isNum: raw['protocol_version'] is num,
           ),
-          () => (raw['protocol_version'] is! int) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -911,7 +903,6 @@ final class RoomSummary {
             isString: roomId is String,
             nonempty: roomId is String && roomId.isNotEmpty,
           ),
-          () => (roomId is! String || roomId.isEmpty) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -1011,7 +1002,6 @@ final class RoomReadResult {
     if (_rwPlan(
           () =>
               rust_kb.rb2RoomInvalid(isMap: room is Map, isList: room is List),
-          () => (room is! Map) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -1103,7 +1093,6 @@ final class RoomLog {
             isList: events is List,
             count: events is List ? events.length : 0,
           ),
-          () => (events is! List) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -1319,7 +1308,6 @@ final class DisplayThumbnail {
               isImage: data.mimeType.startsWith('image/'),
               mimeNonempty: data.mimeType.isNotEmpty,
             ),
-            () => (!data.mimeType.startsWith('image/')) ? 1 : 0,
             1,
           ) ==
           1) {
@@ -1668,7 +1656,6 @@ extension WorkspaceBots on WorkspaceTarget {
             isList: sessions is List,
             count: sessions is List ? sessions.length : 0,
           ),
-          () => (sessions is! List) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -1791,7 +1778,6 @@ extension WorkspaceBots on WorkspaceTarget {
             isList: jobs is List,
             count: jobs is List ? jobs.length : 0,
           ),
-          () => (jobs is! List) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -1817,7 +1803,6 @@ extension WorkspaceBots on WorkspaceTarget {
                 legacyDelegated: job.isLegacyDelegated,
                 enabled: job.enabled,
               ),
-              () => (job.isLegacyDelegated && job.enabled) ? 1 : 0,
               1,
             ) ==
             1)
@@ -1838,7 +1823,6 @@ extension WorkspaceBots on WorkspaceTarget {
             pausedCount: pausedIds.length,
             rawPresent: true,
           ),
-          () => (pausedIds.isEmpty) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -1933,7 +1917,6 @@ extension WorkspaceBots on WorkspaceTarget {
             isString: jobId is String,
             nonempty: jobId is String && jobId.isNotEmpty,
           ),
-          () => (jobId is String && jobId.isNotEmpty) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -1992,7 +1975,6 @@ extension WorkspaceBots on WorkspaceTarget {
             isList: rooms is List,
             count: rooms is List ? rooms.length : 0,
           ),
-          () => (rooms is! List) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -2206,7 +2188,6 @@ extension WorkspaceBots on WorkspaceTarget {
             keyPresent: profileKey != null,
             keySame: profileKey != null && key == profileKey,
           ),
-          () => (profileKey != null && key != profileKey) ? 1 : 0,
           1,
         ) ==
         1) {
@@ -2263,7 +2244,6 @@ extension WorkspaceBots on WorkspaceTarget {
             isMap: lease is Map,
             isList: lease is List,
           ),
-          () => (lease is! Map) ? 1 : 0,
           1,
         ) ==
         1) {
