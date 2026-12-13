@@ -18,7 +18,6 @@ import '../../core/services/model_admin.dart';
 import '../../core/services/provider_oauth_flow_store.dart';
 import '../../core/services/remote_model_admin.dart';
 import '../../src/rust/api/cloud_providers_page.dart' as rust_cpp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../data/model_capabilities.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
@@ -26,30 +25,51 @@ import 'models_page.dart';
 import 'nextgen_scope.dart';
 import 'widgets.dart';
 
-bool _cppBool(bool Function() c, bool Function() f) {
+final class _CppPlanError extends StateError {
+  _CppPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _cppBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteCpp();
-    return f();
+    return call();
+  } catch (e) {
+    throw _CppPlanError('cloud_providers_page plan failed: $e');
   }
 }
 
-int _cppInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _cppCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteCpp();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _CppPlanError('cloud_providers_page plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _CppPlanError(
+      'cloud_providers_page plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-bool _cppInit = false;
-void _noteCpp() {
-  if (!_cppInit) {
-    _cppInit = true;
-    RustLib.init().catchError((_) {});
+/// Rust count validated exactly; a wrong smaller value must not truncate.
+int _cppExact(Object Function() call, int expected) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _CppPlanError('cloud_providers_page plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code != expected) {
+    throw _CppPlanError(
+      'cloud_providers_page plan exact mismatch: $code != $expected',
+    );
+  }
+  return code;
 }
 
 class NgCloudProvidersPage extends StatefulWidget {
@@ -83,11 +103,12 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
     _bind();
   }
 
-  void _bind() {
-    _ownsClient = _cppBool(
-      () => rust_cpp.cppOwnsClient(clientNull: widget.client == null),
-      () => widget.client == null,
-    );
+  void _bind([bool? ownsClient]) {
+    _ownsClient =
+        ownsClient ??
+        _cppBool(
+          () => rust_cpp.cppOwnsClient(clientNull: widget.client == null),
+        );
     _client =
         widget.client ?? DashboardClient.fromConnection(widget.connection);
     _admin = RemoteModelAdmin(_client);
@@ -99,54 +120,78 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
   @override
   void didUpdateWidget(covariant NgCloudProvidersPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    try {
+      _didUpdate(oldWidget);
+    } on _CppPlanError {
+      // Invalidate any in-flight load so stale keys cannot apply under
+      // the new props, equal to the normal rebind fence.
+      _generation++;
+      if (mounted) setState(() => _failed = true);
+      rethrow;
+    }
+  }
+
+  void _didUpdate(NgCloudProvidersPage oldWidget) {
     if (_cppBool(
       () => rust_cpp.cppRebind(
         clientChanged: !identical(oldWidget.client, widget.client),
         connectionChanged: oldWidget.connection != widget.connection,
       ),
-      () =>
-          !identical(oldWidget.client, widget.client) ||
-          oldWidget.connection != widget.connection,
     )) {
-      _generation = _cppInt(
+      // Evaluate every plan before any side-effect: a PlanError after the
+      // old client closes would strand _client on a closed client.
+      final nextGeneration = _cppExact(
         () => rust_cpp.cppNextGeneration(generation: _generation),
-        () => _generation + 1,
+        _generation + 1,
       );
-      if (_cppBool(
+      final closeOwned = _cppBool(
         () => rust_cpp.cppCloseOwned(ownsClient: _ownsClient),
-        () => _ownsClient,
-      )) {
-        _client.close();
-      }
-      _bind();
+      );
+      final ownsNew = _cppBool(
+        () => rust_cpp.cppOwnsClient(clientNull: widget.client == null),
+      );
+      _generation = nextGeneration;
+      if (closeOwned) _client.close();
+      _bind(ownsNew);
     }
   }
 
   @override
   void dispose() {
-    _generation = _cppInt(
-      () => rust_cpp.cppNextGeneration(generation: _generation),
-      () => _generation + 1,
-    );
-    if (_cppBool(
-      () => rust_cpp.cppCloseOwned(ownsClient: _ownsClient),
-      () => _ownsClient,
-    )) {
-      _client.close();
+    try {
+      _generation = _cppExact(
+        () => rust_cpp.cppNextGeneration(generation: _generation),
+        _generation + 1,
+      );
+      if (_cppBool(() => rust_cpp.cppCloseOwned(ownsClient: _ownsClient))) {
+        _client.close();
+      }
+    } on _CppPlanError {
+      _generation++;
+      if (_ownsClient) _client.close();
+      rethrow;
+    } finally {
+      super.dispose();
     }
-    super.dispose();
   }
 
   Future<void> _load() async {
-    _generation = _cppInt(
-      () => rust_cpp.cppNextGeneration(generation: _generation),
-      () => _generation + 1,
-    );
+    final int nextGeneration;
+    final bool loadReset;
+    try {
+      nextGeneration = _cppExact(
+        () => rust_cpp.cppNextGeneration(generation: _generation),
+        _generation + 1,
+      );
+      loadReset = _cppBool(() => rust_cpp.cppLoadReset(mounted: mounted));
+    } on _CppPlanError {
+      _generation++;
+      if (mounted) setState(() => _failed = true);
+      rethrow;
+    }
+    _generation = nextGeneration;
     final generation = _generation;
-    if (_cppBool(
-      () => rust_cpp.cppLoadReset(mounted: mounted),
-      () => mounted,
-    )) {
+    if (loadReset) {
       setState(() => _failed = false);
     }
     try {
@@ -156,20 +201,32 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
           mounted: mounted,
           generationCurrent: generation == _generation,
         ),
-        () => mounted && generation == _generation,
       )) {
         return;
       }
       setState(() => _keys = keys);
+    } on _CppPlanError {
+      if (generation == _generation) {
+        _generation++;
+        if (mounted) setState(() => _failed = true);
+      }
+      rethrow;
     } catch (_) {
-      if (!_cppBool(
-        () => rust_cpp.cppLoadApply(
-          mounted: mounted,
-          generationCurrent: generation == _generation,
-        ),
-        () => mounted && generation == _generation,
-      )) {
-        return;
+      try {
+        if (!_cppBool(
+          () => rust_cpp.cppLoadApply(
+            mounted: mounted,
+            generationCurrent: generation == _generation,
+          ),
+        )) {
+          return;
+        }
+      } on _CppPlanError {
+        if (generation == _generation) {
+          _generation++;
+          if (mounted) setState(() => _failed = true);
+        }
+        rethrow;
       }
       setState(() => _failed = true);
     }
@@ -182,7 +239,6 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
             profileNull: profile == null,
             profileEmpty: profile?.isEmpty ?? false,
           ),
-          () => profile != null && profile.isNotEmpty,
         )
         ? {'profile': profile!}
         : null;
@@ -192,10 +248,7 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
   /// the dialog, or null once saved.
   Future<String?> _save(ProviderKeyGroup group, String value) async {
     final secret = value.trim();
-    if (_cppBool(
-      () => rust_cpp.cppSecretRejected(trimEmpty: secret.isEmpty),
-      () => secret.isEmpty,
-    )) {
+    if (_cppBool(() => rust_cpp.cppSecretRejected(trimEmpty: secret.isEmpty))) {
       return ngL.ng_cloud_key_rejected;
     }
     try {
@@ -214,18 +267,14 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
             okFalse: decoded is Map && decoded['ok'] == false,
             reachableTrue: decoded is Map && decoded['reachable'] == true,
           ),
-          () =>
-              decoded is Map &&
-              decoded['ok'] == false &&
-              decoded['reachable'] == true,
         )) {
           final message = (decoded as Map)['message']?.toString().trim();
-          return _cppInt(
+          return _cppCode(
                     () => rust_cpp.cppValidateMessageCode(
                       messageNull: message == null,
                       messageEmpty: message?.isEmpty ?? false,
                     ),
-                    () => message == null || message.isEmpty ? 0 : 1,
+                    1,
                   ) ==
                   0
               ? ngL.ng_cloud_key_rejected
@@ -234,6 +283,10 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
       }
       // An older Hermes without the probe, or an offline probe: save anyway,
       // as the Hermes desktop does.
+    } on _CppPlanError {
+      // A plan failure must never fall through to saveKey: the validate
+      // verdict is unknown, so saving could store a rejected key.
+      rethrow;
     } catch (_) {}
     try {
       await _admin.saveKey(group.envKey, secret);
@@ -265,11 +318,7 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
       builder: (_) => _KeyDialog(
         group: group,
         onSave: (value) => _save(group, value),
-        onRemove:
-            _cppBool(
-              () => rust_cpp.cppRemovePresent(saved: group.saved),
-              () => group.saved,
-            )
+        onRemove: _cppBool(() => rust_cpp.cppRemovePresent(saved: group.saved))
             ? () => _remove(group)
             : null,
       ),
@@ -277,18 +326,17 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
     if (!_cppBool(
       () =>
           rust_cpp.cppEditApply(mounted: mounted, outcomeNull: outcome == null),
-      () => mounted && outcome != null,
     )) {
       return;
     }
     if (!mounted) return;
     ngToast(
       context,
-      _cppInt(
+      _cppCode(
                 () => rust_cpp.cppToastCode(
                   savedOutcome: outcome == _KeyOutcome.saved,
                 ),
-                () => outcome == _KeyOutcome.saved ? 0 : 1,
+                1,
               ) ==
               0
           ? ngL.ng_cloud_key_saved_toast(group.name)
@@ -328,19 +376,13 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
             ),
           ),
           NgSectionLabel(ngL.ng_cloud_api_keys),
-          if (_cppInt(
+          if (_cppCode(
                 () => rust_cpp.cppBodyCode(
                   failed: _failed,
                   keysNull: keys == null,
                   keysEmpty: keys?.isEmpty ?? false,
                 ),
-                () => _failed
-                    ? 0
-                    : keys == null
-                    ? 1
-                    : keys.isEmpty
-                    ? 2
-                    : 3,
+                3,
               ) ==
               0)
             NgCard(
@@ -357,38 +399,26 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
                 ],
               ),
             )
-          else if (_cppInt(
+          else if (_cppCode(
                 () => rust_cpp.cppBodyCode(
                   failed: _failed,
                   keysNull: keys == null,
                   keysEmpty: keys?.isEmpty ?? false,
                 ),
-                () => _failed
-                    ? 0
-                    : keys == null
-                    ? 1
-                    : keys.isEmpty
-                    ? 2
-                    : 3,
+                3,
               ) ==
               1)
             const Padding(
               padding: EdgeInsets.all(24),
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (_cppInt(
+          else if (_cppCode(
                 () => rust_cpp.cppBodyCode(
                   failed: _failed,
                   keysNull: keys == null,
                   keysEmpty: keys?.isEmpty ?? false,
                 ),
-                () => _failed
-                    ? 0
-                    : keys == null
-                    ? 1
-                    : keys.isEmpty
-                    ? 2
-                    : 3,
+                3,
               ) ==
               2)
             NgCard(
@@ -412,24 +442,23 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
                             () => rust_cpp.cppSubtitlePresent(
                               descriptionEmpty: group.description.isEmpty,
                             ),
-                            () => group.description.isNotEmpty,
                           )
                           ? group.description
                           : null,
                       trailing: NgPill(
-                        _cppInt(
+                        _cppCode(
                                   () =>
                                       rust_cpp.cppSavedCode(saved: group.saved),
-                                  () => group.saved ? 0 : 1,
+                                  1,
                                 ) ==
                                 0
                             ? ngL.ng_cloud_key_saved
                             : ngL.ng_cloud_key_not_set,
                         tone:
-                            _cppInt(
+                            _cppCode(
                                   () =>
                                       rust_cpp.cppSavedCode(saved: group.saved),
-                                  () => group.saved ? 0 : 1,
+                                  1,
                                 ) ==
                                 0
                             ? NgTone.success
@@ -459,7 +488,6 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
                             () => rust_cpp.cppFlowStorePresent(
                               preferencesNull: preferences == null,
                             ),
-                            () => preferences != null,
                           )
                           ? ProviderOAuthFlowStore(preferences!)
                           : null,
@@ -534,26 +562,44 @@ class _KeyDialogState extends State<_KeyDialog> {
       _busy = true;
       _error = null;
     });
-    final error = await action();
-    if (!_cppBool(
-      () => rust_cpp.cppRunApply(mounted: mounted),
-      () => mounted,
-    )) {
-      return;
+    final String? error;
+    try {
+      error = await action();
+    } on _CppPlanError {
+      // Action plans all run before saveKey/clearKey, so nothing was
+      // written; resetting busy makes retry safe.
+      if (mounted) setState(() => _busy = false);
+      rethrow;
     }
-    if (!mounted) return;
-    if (_cppBool(
-      () => rust_cpp.cppRunSuccess(errorNull: error == null),
-      () => error == null,
-    )) {
-      _value.clear();
-      Navigator.of(context).pop(outcome);
-      return;
+    try {
+      if (!_cppBool(() => rust_cpp.cppRunApply(mounted: mounted))) {
+        return;
+      }
+      if (!mounted) return;
+      if (_cppBool(() => rust_cpp.cppRunSuccess(errorNull: error == null))) {
+        _value.clear();
+        Navigator.of(context).pop(outcome);
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = error!;
+      });
+    } on _CppPlanError {
+      // Deferred plain fence mirroring the normal path; never just reset
+      // busy after success, that would allow a double save/remove.
+      if (!mounted) rethrow;
+      if (error == null) {
+        _value.clear();
+        Navigator.of(context).pop(outcome);
+      } else {
+        setState(() {
+          _busy = false;
+          _error = error;
+        });
+      }
+      rethrow;
     }
-    setState(() {
-      _busy = false;
-      _error = error!;
-    });
   }
 
   @override
@@ -570,7 +616,6 @@ class _KeyDialogState extends State<_KeyDialog> {
             () => rust_cpp.cppDialogDescriptionShown(
               descriptionNotEmpty: widget.group.description.isNotEmpty,
             ),
-            () => widget.group.description.isNotEmpty,
           )) ...[
             Text(
               widget.group.description,
@@ -587,20 +632,17 @@ class _KeyDialogState extends State<_KeyDialog> {
             enableIMEPersonalizedLearning: false,
             keyboardType: TextInputType.visiblePassword,
             autofillHints: const <String>[],
-            enabled: _cppBool(
-              () => rust_cpp.cppFieldEnabled(busy: _busy),
-              () => !_busy,
-            ),
+            enabled: _cppBool(() => rust_cpp.cppFieldEnabled(busy: _busy)),
             decoration: InputDecoration(
               labelText: ngL.ng_cloud_key_field,
               errorText: _error,
               errorMaxLines: 4,
               suffixIcon: IconButton(
                 icon: Icon(
-                  _cppInt(
+                  _cppCode(
                             () =>
                                 rust_cpp.cppObscureIconCode(obscure: _obscure),
-                            () => _obscure ? 0 : 1,
+                            1,
                           ) ==
                           0
                       ? Icons.visibility
@@ -613,47 +655,27 @@ class _KeyDialogState extends State<_KeyDialog> {
         ],
       ),
       actions: [
-        if (_cppBool(
-          () => rust_cpp.cppRemoveShown(removeNull: remove == null),
-          () => remove != null,
-        ))
+        if (_cppBool(() => rust_cpp.cppRemoveShown(removeNull: remove == null)))
           TextButton(
             key: const ValueKey('ng-cloud-key-remove'),
             style: TextButton.styleFrom(foregroundColor: c.danger),
-            onPressed:
-                _cppBool(
-                  () => rust_cpp.cppActionEnabled(busy: _busy),
-                  () => !_busy,
-                )
+            onPressed: _cppBool(() => rust_cpp.cppActionEnabled(busy: _busy))
                 ? () => _run(remove!, _KeyOutcome.removed)
                 : null,
             child: Text(ngL.ng_cloud_key_remove),
           ),
         TextButton(
-          onPressed:
-              _cppBool(
-                () => rust_cpp.cppActionEnabled(busy: _busy),
-                () => !_busy,
-              )
+          onPressed: _cppBool(() => rust_cpp.cppActionEnabled(busy: _busy))
               ? () => Navigator.of(context).pop()
               : null,
           child: Text(ngL.ng_cancel),
         ),
         FilledButton(
           key: const ValueKey('ng-cloud-key-save'),
-          onPressed:
-              _cppBool(
-                () => rust_cpp.cppActionEnabled(busy: _busy),
-                () => !_busy,
-              )
+          onPressed: _cppBool(() => rust_cpp.cppActionEnabled(busy: _busy))
               ? () => _run(() => widget.onSave(_value.text), _KeyOutcome.saved)
               : null,
-          child:
-              _cppInt(
-                    () => rust_cpp.cppSaveChildCode(busy: _busy),
-                    () => _busy ? 0 : 1,
-                  ) ==
-                  0
+          child: _cppCode(() => rust_cpp.cppSaveChildCode(busy: _busy), 1) == 0
               ? const SizedBox.square(
                   dimension: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
@@ -687,7 +709,7 @@ class _NgCloudProviderOnboardingStepState
   bool _done = false;
 
   void _finish() {
-    if (!_cppBool(() => rust_cpp.cppFinishOnce(done: _done), () => !_done)) {
+    if (!_cppBool(() => rust_cpp.cppFinishOnce(done: _done))) {
       return;
     }
     _done = true;

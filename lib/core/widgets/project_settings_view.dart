@@ -5,42 +5,36 @@ import '../services/connection_mutation_barrier.dart';
 import '../services/remote_workspace.dart';
 
 import '../../src/rust/api/project_settings_view.dart' as rust_psv;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _psvBool(bool Function() c, bool Function() f) {
+final class _PsvPlanError extends StateError {
+  _PsvPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _psvBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _notePsv();
-    return f();
+    return call();
+  } catch (e) {
+    throw _PsvPlanError('project_settings_view plan failed: $e');
   }
 }
 
-int _psvInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _psvCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _notePsv();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _PsvPlanError('project_settings_view plan failed: $e');
   }
-}
-
-bool _psvInit = false;
-void _notePsv() {
-  if (!_psvInit) {
-    _psvInit = true;
-    RustLib.init().catchError((_) {});
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _PsvPlanError(
+      'project_settings_view plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
-
-const _projectGlyphs = <String, IconData>{
-  'folder-library': Icons.folder_copy_outlined,
-  'repo': Icons.source_outlined,
-  'rocket': Icons.rocket_launch_outlined,
-  'star-full': Icons.star,
-  'book': Icons.menu_book,
-  'terminal': Icons.terminal,
-};
 
 // Use Desktop's swatch spelling so both pickers recognise the selected colour.
 String _swatch(int hue) => 'hsl($hue 68% 58%)';
@@ -50,7 +44,7 @@ final _swatchColors = {
 };
 
 /// The card and settings picker use the same glyph and colour vocabulary.
-IconData projectGlyph(String? name) => switch (_psvInt(
+IconData projectGlyph(String? name) => switch (_psvCode(
   () => rust_psv.psvGlyphCode(
     eqFolderLibrary: name == 'folder-library',
     eqRepo: name == 'repo',
@@ -60,16 +54,7 @@ IconData projectGlyph(String? name) => switch (_psvInt(
     eqTerminal: name == 'terminal',
     pickerContext: false,
   ),
-  () => _projectGlyphs.containsKey(name)
-      ? const [
-          'folder-library',
-          'repo',
-          'rocket',
-          'star-full',
-          'book',
-          'terminal',
-        ].indexOf(name!)
-      : 6,
+  6,
 )) {
   0 => Icons.folder_copy_outlined,
   1 => Icons.source_outlined,
@@ -79,22 +64,14 @@ IconData projectGlyph(String? name) => switch (_psvInt(
   5 => Icons.terminal,
   _ => Icons.folder_rounded,
 };
-Color? projectSwatch(String? name) => switch (_psvInt(
+Color? projectSwatch(String? name) => switch (_psvCode(
   () => rust_psv.psvSwatchCode(
     eqBlue210: name == _swatch(210),
     eqGreen120: name == _swatch(120),
     eqOrange30: name == _swatch(30),
     eqPurple270: name == _swatch(270),
   ),
-  () => name == _swatch(210)
-      ? 0
-      : name == _swatch(120)
-      ? 1
-      : name == _swatch(30)
-      ? 2
-      : name == _swatch(270)
-      ? 3
-      : 4,
+  4,
 )) {
   0 => _swatchColors[_swatch(210)],
   1 => _swatchColors[_swatch(120)],
@@ -142,6 +119,9 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
   void _bind() {
     _pane = widget.owner.pane();
     _account = ConnectionMutationBarrier.capture(widget.route.connectionId);
+    _target = null;
+    _settings = null;
+    _failure = null;
     _busy = false;
     _refresh(_pane);
   }
@@ -149,17 +129,31 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
   @override
   void didUpdateWidget(ProjectSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_psvBool(
-      () => rust_psv.psvRebindNeeded(
-        ownerEqual: oldWidget.owner == widget.owner,
-        routeEqual: oldWidget.route == widget.route,
-        projectIdEqual: oldWidget.projectId == widget.projectId,
-      ),
-      () =>
-          oldWidget.owner != widget.owner ||
+    final bool rebind;
+    try {
+      rebind = _psvBool(
+        () => rust_psv.psvRebindNeeded(
+          ownerEqual: oldWidget.owner == widget.owner,
+          routeEqual: oldWidget.route == widget.route,
+          projectIdEqual: oldWidget.projectId == widget.projectId,
+        ),
+      );
+    } on _PsvPlanError {
+      // Plain fence equal to the normal rebind path, minus the new bind:
+      // never leave the old project's pane under new props.
+      if (oldWidget.owner != widget.owner ||
           oldWidget.route != widget.route ||
-          oldWidget.projectId != widget.projectId,
-    )) {
+          oldWidget.projectId != widget.projectId) {
+        _pane.close();
+        _paths.clear();
+        _target = null;
+        _settings = null;
+        _busy = false;
+        _failure = WorkspaceFailure.stale;
+      }
+      rethrow;
+    }
+    if (rebind) {
       _pane.close();
       _paths.clear();
       _bind();
@@ -167,18 +161,33 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
   }
 
   void _accountChanged() {
-    if (!_psvBool(
-      () => rust_psv.psvAccountStale(
-        isCurrent: ConnectionMutationBarrier.isCurrent(
-          widget.route.connectionId,
-          _account,
+    final bool stale;
+    try {
+      stale = _psvBool(
+        () => rust_psv.psvAccountStale(
+          isCurrent: ConnectionMutationBarrier.isCurrent(
+            widget.route.connectionId,
+            _account,
+          ),
         ),
-      ),
-      () => !ConnectionMutationBarrier.isCurrent(
+      );
+    } on _PsvPlanError {
+      if (!ConnectionMutationBarrier.isCurrent(
         widget.route.connectionId,
         _account,
-      ),
-    )) {
+      )) {
+        _pane.close();
+        _paths.clear();
+        setState(() {
+          _target = null;
+          _settings = null;
+          _busy = false;
+          _failure = WorkspaceFailure.stale;
+        });
+      }
+      rethrow;
+    }
+    if (!stale) {
       return;
     }
     _pane.close();
@@ -206,7 +215,6 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
         paneEqual: pane == _pane,
         busy: _busy,
       ),
-      () => !mounted || pane != _pane || _busy,
     )) {
       return;
     }
@@ -225,7 +233,6 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
           mounted: mounted,
           paneEqual: pane == _pane,
         ),
-        () => !mounted || pane != _pane,
       )) {
         return;
       }
@@ -235,15 +242,32 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
         _settings = settings;
         _busy = false;
       });
+    } on _PsvPlanError {
+      if (mounted && pane == _pane) {
+        setState(() {
+          _busy = false;
+          _failure = WorkspaceFailure.stale;
+        });
+      }
+      rethrow;
     } on WorkspaceException catch (error) {
-      if (_psvBool(
-        () => rust_psv.psvRefreshStale(
-          mounted: mounted,
-          paneEqual: pane == _pane,
-        ),
-        () => !mounted || pane != _pane,
-      )) {
-        return;
+      try {
+        if (_psvBool(
+          () => rust_psv.psvRefreshStale(
+            mounted: mounted,
+            paneEqual: pane == _pane,
+          ),
+        )) {
+          return;
+        }
+      } on _PsvPlanError {
+        if (mounted && pane == _pane) {
+          setState(() {
+            _busy = false;
+            _failure = WorkspaceFailure.stale;
+          });
+        }
+        rethrow;
       }
       setState(() {
         _failure = error.reason;
@@ -266,7 +290,6 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
         targetEqual: target == _target,
         displayedEqual: displayed == _settings,
       ),
-      () => !mounted || _busy || target != _target || displayed != _settings,
     )) {
       return;
     }
@@ -278,76 +301,106 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
     try {
       confirmed = await change();
       target.checkCurrent();
+    } on _PsvPlanError {
+      // change() may have partially applied; never replay it. Null the
+      // displayed settings so no gesture re-enables on a stale snapshot.
+      if (mounted && target == _target) {
+        _paths.clear();
+        setState(() {
+          _settings = null;
+          _busy = false;
+          _failure = WorkspaceFailure.stale;
+        });
+      }
+      rethrow;
     } on WorkspaceException catch (error) {
-      if (_psvBool(
-        () => rust_psv.psvChangeStale(
-          mounted: mounted,
-          targetEqual: target == _target,
-        ),
-        () => !mounted || target != _target,
-      )) {
-        return;
-      }
-      ProjectSettingsSnapshot? observed;
-      if (_psvBool(
-        () => rust_psv.psvReconcileAllowed(targetCurrent: target.isCurrent),
-        () => target.isCurrent,
-      )) {
-        // A lost reply or partial batch may already have changed the project.
-        // Reconcile by reading, not by replaying any part of the gesture.
-        try {
-          observed = await target.readProjectSettings(displayed.id);
-        } on WorkspaceException {
-          // No verified snapshot; the Refresh action is still available.
+      try {
+        if (_psvBool(
+          () => rust_psv.psvChangeStale(
+            mounted: mounted,
+            targetEqual: target == _target,
+          ),
+        )) {
+          return;
         }
+        ProjectSettingsSnapshot? observed;
+        if (_psvBool(
+          () => rust_psv.psvReconcileAllowed(targetCurrent: target.isCurrent),
+        )) {
+          // A lost reply or partial batch may already have changed the project.
+          // Reconcile by reading, not by replaying any part of the gesture.
+          try {
+            observed = await target.readProjectSettings(displayed.id);
+          } on WorkspaceException {
+            // No verified snapshot; the Refresh action is still available.
+          }
+        }
+        if (_psvBool(
+          () => rust_psv.psvChangeStale(
+            mounted: mounted,
+            targetEqual: target == _target,
+          ),
+        )) {
+          return;
+        }
+        final kept = _psvBool(
+          () => rust_psv.psvReconciledSettingsKept(
+            targetCurrent: target.isCurrent,
+            observedPresent: observed != null,
+          ),
+        );
+        final failureCode = _psvCode(
+          () => rust_psv.psvReconciledFailureCode(
+            targetCurrent: target.isCurrent,
+          ),
+          1,
+        );
+        setState(() {
+          _settings = kept ? observed : null;
+          _failure = failureCode == 0 ? error.reason : WorkspaceFailure.stale;
+          _busy = false;
+        });
+        return;
+      } on _PsvPlanError {
+        // Plain reconciliation fence; do not replay change() or re-read.
+        if (mounted && target == _target) {
+          _paths.clear();
+          setState(() {
+            _settings = null;
+            _failure = WorkspaceFailure.stale;
+            _busy = false;
+          });
+        }
+        rethrow;
       }
-      if (_psvBool(
+    }
+    final bool staleAfter;
+    final bool clear;
+    try {
+      staleAfter = _psvBool(
         () => rust_psv.psvChangeStale(
           mounted: mounted,
           targetEqual: target == _target,
         ),
-        () => !mounted || target != _target,
-      )) {
-        return;
+      );
+      clear = _psvBool(() => rust_psv.psvClearPaths(clearPaths: clearPaths));
+    } on _PsvPlanError {
+      // Change already confirmed: apply it plainly, never replay.
+      if (mounted && target == _target) {
+        if (clearPaths) _paths.clear();
+        setState(() {
+          _settings = confirmed;
+          _busy = false;
+        });
+        widget.onChanged?.call(confirmed);
       }
-      setState(() {
-        _settings =
-            _psvBool(
-              () => rust_psv.psvReconciledSettingsKept(
-                targetCurrent: target.isCurrent,
-                observedPresent: observed != null,
-              ),
-              () => target.isCurrent && observed != null,
-            )
-            ? observed
-            : null;
-        _failure =
-            _psvInt(
-                  () => rust_psv.psvReconciledFailureCode(
-                    targetCurrent: target.isCurrent,
-                  ),
-                  () => target.isCurrent ? 0 : 1,
-                ) ==
-                0
-            ? error.reason
-            : WorkspaceFailure.stale;
-        _busy = false;
-      });
+      rethrow;
+    }
+    if (staleAfter) {
+      // Busy belongs to the rebind/account change that superseded us.
       return;
     }
-    if (_psvBool(
-      () => rust_psv.psvChangeStale(
-        mounted: mounted,
-        targetEqual: target == _target,
-      ),
-      () => !mounted || target != _target,
-    )) {
-      return;
-    }
-    if (_psvBool(
-      () => rust_psv.psvClearPaths(clearPaths: clearPaths),
-      () => clearPaths,
-    )) {
+    if (clear) {
       _paths.clear();
     }
     setState(() {
@@ -369,7 +422,6 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
             targetCurrent: target?.isCurrent ?? false,
             settingsPresent: _settings != null,
           ),
-          () => target != null && target.isCurrent && _settings != null,
         )
         ? _settings
         : null;
@@ -378,7 +430,6 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
         targetPresent: target != null,
         targetCurrent: target?.isCurrent ?? false,
       ),
-      () => target != null && !target.isCurrent,
     );
     final failure = forcedStale ? WorkspaceFailure.stale : _failure;
     return Scaffold(
@@ -392,11 +443,7 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
           IconButton(
             tooltip: l.refresh,
             icon: const Icon(Icons.refresh),
-            onPressed:
-                _psvBool(
-                  () => rust_psv.psvRefreshEnabled(busy: _busy),
-                  () => !_busy,
-                )
+            onPressed: _psvBool(() => rust_psv.psvRefreshEnabled(busy: _busy))
                 ? () => _refresh(pane)
                 : null,
           ),
@@ -406,21 +453,17 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (_psvBool(
-              () => rust_psv.psvProgressShown(busy: _busy),
-              () => _busy,
-            ))
+            if (_psvBool(() => rust_psv.psvProgressShown(busy: _busy)))
               const LinearProgressIndicator(),
             if (_psvBool(
               () => rust_psv.psvFailureShown(
                 forcedStale: forcedStale,
                 failurePresent: _failure != null,
               ),
-              () => forcedStale || _failure != null,
             ))
               Semantics(
                 liveRegion: true,
-                child: Text(switch (_psvInt(
+                child: Text(switch (_psvCode(
                   () => rust_psv.psvFailureTextCode(
                     isStale: failure == WorkspaceFailure.stale,
                     isDenied: failure == WorkspaceFailure.denied,
@@ -428,14 +471,7 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                     isMismatch: failure == WorkspaceFailure.mismatch,
                     isInvalid: failure == WorkspaceFailure.invalid,
                   ),
-                  () => switch (failure) {
-                    WorkspaceFailure.stale => 0,
-                    WorkspaceFailure.denied => 1,
-                    WorkspaceFailure.unsupported => 2,
-                    WorkspaceFailure.mismatch => 3,
-                    WorkspaceFailure.invalid => 4,
-                    _ => 5,
-                  },
+                  5,
                 )) {
                   0 => l.ng_the_gateway_connection_dropped_try_again,
                   1 => l.ng_notify_permission_denied,
@@ -456,18 +492,17 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                 targetPresent: target != null,
                 settingsVisible: settings != null,
               ),
-              () => target != null && settings != null,
             )) ...[
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(settings!.name),
                 subtitle: Text(settings.id),
                 trailing:
-                    _psvInt(
+                    _psvCode(
                           () => rust_psv.psvActiveTrailingCode(
                             isActive: settings.isActive,
                           ),
-                          () => settings.isActive ? 0 : 1,
+                          1,
                         ) ==
                         0
                     ? Chip(label: Text(l.active))
@@ -475,7 +510,6 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                         onPressed:
                             _psvBool(
                               () => rust_psv.psvSetActiveEnabled(busy: _busy),
-                              () => !_busy,
                             )
                             ? () => _change(
                                 target!,
@@ -499,7 +533,7 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                 label:
                     context.sharedL10n.release_core_project_settings_view_icon,
                 current: settings.icon,
-                mark: (key) => Icon(switch (_psvInt(
+                mark: (key) => Icon(switch (_psvCode(
                   () => rust_psv.psvGlyphCode(
                     eqFolderLibrary: key == 'folder-library',
                     eqRepo: key == 'repo',
@@ -509,16 +543,7 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                     eqTerminal: key == 'terminal',
                     pickerContext: true,
                   ),
-                  () => _projectGlyphs.containsKey(key)
-                      ? const [
-                          'folder-library',
-                          'repo',
-                          'rocket',
-                          'star-full',
-                          'book',
-                          'terminal',
-                        ].indexOf(key)
-                      : 7,
+                  7,
                 )) {
                   0 => Icons.folder_copy_outlined,
                   1 => Icons.source_outlined,
@@ -580,11 +605,11 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(
-                    _psvInt(
+                    _psvCode(
                               () => rust_psv.psvFolderIconCode(
                                 isPrimary: folder.isPrimary,
                               ),
-                              () => folder.isPrimary ? 0 : 1,
+                              1,
                             ) ==
                             0
                         ? Icons.folder_special_outlined
@@ -594,7 +619,6 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                           () => rust_psv.psvFolderSemanticShown(
                             isPrimary: folder.isPrimary,
                           ),
-                          () => folder.isPrimary,
                         )
                         ? context
                               .sharedL10n
@@ -607,7 +631,6 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                         () => rust_psv.psvFolderLabelShown(
                           labelPresent: folder.label != null,
                         ),
-                        () => folder.label != null,
                       )
                       ? Text(folder.label!)
                       : null,
@@ -617,7 +640,6 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                 controller: _paths,
                 enabled: _psvBool(
                   () => rust_psv.psvPathsFieldEnabled(busy: _busy),
-                  () => !_busy,
                 ),
                 minLines: 2,
                 maxLines: 5,
@@ -653,9 +675,10 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                             busy: _busy,
                             trimmedEmpty: value.text.trim().isEmpty,
                           ),
-                          () => !_busy && value.text.trim().isNotEmpty,
                         )
                         ? () {
+                            // Materialize now: plan throws before busy,
+                            // not lazily inside _change.
                             final paths = _paths.text
                                 .split(RegExp(r'\r?\n'))
                                 .where(
@@ -663,9 +686,9 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                                     () => rust_psv.psvPathLineIncluded(
                                       lineEmpty: p.isEmpty,
                                     ),
-                                    () => p.isNotEmpty,
                                   ),
-                                );
+                                )
+                                .toList();
                             _change(
                               target!,
                               settings,
@@ -698,7 +721,6 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
             currentPresent: current != null,
             currentEmpty: current?.isEmpty ?? true,
           ),
-          () => current == null || current.isEmpty,
         )
         ? ''
         : current!;
@@ -707,11 +729,11 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
       leading: mark(selected),
       title: Text(label),
       subtitle: Text(
-        _psvInt(
+        _psvCode(
                   () => rust_psv.psvPickerSubtitleCode(
                     selectedKnown: choices.containsKey(selected),
                   ),
-                  () => choices.containsKey(selected) ? 0 : 1,
+                  1,
                 ) ==
                 0
             ? choices[selected]!
@@ -721,10 +743,7 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
         // PopupMenuButton resolves onSelected from its latest widget when the
         // menu closes. Don't let an open menu borrow a later target/row.
         key: ValueKey((_target, _settings, label)),
-        enabled: _psvBool(
-          () => rust_psv.psvPickerEnabled(busy: _busy),
-          () => !_busy,
-        ),
+        enabled: _psvBool(() => rust_psv.psvPickerEnabled(busy: _busy)),
         tooltip: context.sharedL10n.release_core_project_settings_view_choose(
           label,
         ),
@@ -744,7 +763,6 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                     () => rust_psv.psvPickerCheckShown(
                       selectedEqualChoice: selected == choice.key,
                     ),
-                    () => selected == choice.key,
                   ))
                     const Icon(Icons.check, size: 18),
                 ],

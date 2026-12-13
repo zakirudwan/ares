@@ -1,21 +1,50 @@
 part of 'remote_workspace.dart';
 
-bool _rhoBool(bool Function() call, bool Function() fallback) {
+final class _RhoPlanError extends StateError {
+  _RhoPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _rhoBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+  } catch (e) {
+    throw _RhoPlanError('remote_host_ops plan failed: $e');
   }
 }
 
-int _rhoCode(int Function() call, int Function() fallback) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _rhoCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    v = call();
+  } catch (e) {
+    throw _RhoPlanError('remote_host_ops plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _RhoPlanError(
+      'remote_host_ops plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
+}
+
+/// Rust count validated exactly; a wrong smaller value must not truncate.
+int _rhoExact(Object Function() call, int expected) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _RhoPlanError('remote_host_ops plan failed: $e');
+  }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code != expected) {
+    throw _RhoPlanError(
+      'remote_host_ops plan exact mismatch: $code != $expected',
+    );
+  }
+  return code;
 }
 
 class RemoteHostStatus {
@@ -266,10 +295,7 @@ class MemoryProviderConfig {
 }
 
 Map<String, dynamic> _hostObject(Object? data) {
-  if (!_rhoBool(
-    () => rust_rho.rhoObjectValid(isMap: data is Map),
-    () => data is Map,
-  )) {
+  if (!_rhoBool(() => rust_rho.rhoObjectValid(isMap: data is Map))) {
     _fail(WorkspaceFailure.invalid);
   }
   return (data as Map).map((key, value) => MapEntry('$key', value));
@@ -312,13 +338,7 @@ Future<RemoteUpdateLaunch?> _hostUpdateAdmission(WorkspaceTarget target) async {
       agentsIsInt: agents is int,
       agents: agents is int ? agents : 0,
     ),
-    () => (install is! String || install.isEmpty || sessions is! int)
-        ? 1
-        : (sessions > 0 ||
-              map['gateway_busy'] == true ||
-              (agents is int && agents > 0))
-        ? 2
-        : 0,
+    2,
   );
   if (admission == 1) {
     return const RemoteUpdateLaunch.refused(
@@ -334,10 +354,7 @@ Future<RemoteUpdateLaunch?> _hostUpdateAdmission(WorkspaceTarget target) async {
 }
 
 bool _hostBool(Object? value) {
-  if (!_rhoBool(
-    () => rust_rho.rhoBoolValid(isBool: value is bool),
-    () => value is bool,
-  )) {
+  if (!_rhoBool(() => rust_rho.rhoBoolValid(isBool: value is bool))) {
     _fail(WorkspaceFailure.invalid);
   }
   return value as bool;
@@ -346,7 +363,7 @@ bool _hostBool(Object? value) {
 bool? _hostBoolOrNull(Object? value) {
   final gate = _rhoCode(
     () => rust_rho.rhoBoolOrNull(isNull: value == null, isBool: value is bool),
-    () => value == null ? 0 : (value is bool ? 1 : 2),
+    2,
   );
   if (gate == 0) return null;
   return _hostBool(value);
@@ -358,13 +375,12 @@ List<String> _hostLines(Object? value) {
       isList: value is List,
       anyNonString: value is List && value.any((line) => line is! String),
     ),
-    () => value is List && !value.any((line) => line is! String),
   );
   if (!linesOk) _fail(WorkspaceFailure.invalid);
   final list = value as List;
-  final take = _rhoCode(
+  final take = _rhoExact(
     () => rust_rho.rhoLinesTake(count: list.length),
-    () => list.length < 200 ? list.length : 200,
+    list.length < 200 ? list.length : 200,
   );
   return [for (final line in list.take(take)) line as String];
 }
@@ -372,7 +388,7 @@ List<String> _hostLines(Object? value) {
 HostUpdateReceipt? _hostReceipt(Object? value) {
   final receiptGate = _rhoCode(
     () => rust_rho.rhoReceiptGate(isNull: value == null),
-    () => value == null ? 0 : 1,
+    1,
   );
   if (receiptGate == 0) return null;
   final map = _hostObject(value);
@@ -383,7 +399,7 @@ HostUpdateReceipt? _hostReceipt(Object? value) {
       isNull: followups == null,
       isList: followups is List,
     ),
-    () => followups == null ? 0 : (followups is List ? 1 : 2),
+    2,
   );
   if (followupsGate == 2) _fail(WorkspaceFailure.invalid);
   if (followupsGate == 1) {
@@ -393,7 +409,6 @@ HostUpdateReceipt? _hostReceipt(Object? value) {
           isMap: row is Map,
           stepIsString: row is Map && row['step'] is String,
         ),
-        () => row is Map && row['step'] is String,
       )) {
         _fail(WorkspaceFailure.invalid);
       }
@@ -406,15 +421,11 @@ HostUpdateReceipt? _hostReceipt(Object? value) {
       isNull: actionId == null,
       isString: actionId is String,
     ),
-    () => actionId == null || actionId is String,
   )) {
     _fail(WorkspaceFailure.invalid);
   }
   final outcome = map['outcome'];
-  if (!_rhoBool(
-    () => rust_rho.rhoStringValid(isString: outcome is String),
-    () => outcome is String,
-  )) {
+  if (!_rhoBool(() => rust_rho.rhoStringValid(isString: outcome is String))) {
     _fail(WorkspaceFailure.invalid);
   }
   return HostUpdateReceipt(
@@ -431,10 +442,6 @@ void _ownJob(WorkspaceTarget target, RemoteCronJob job) {
       effectiveEq: target.effectiveProfile == job.profile,
       routeEq: target.route.profile == job.profile,
     ),
-    () =>
-        isProfileId(job.profile) &&
-        target.effectiveProfile == job.profile &&
-        target.route.profile == job.profile,
   );
   if (!ownOk) {
     _fail(WorkspaceFailure.mismatch);
@@ -454,11 +461,6 @@ RemoteCronJob _cronJob(Object? row) {
       namedIsString: named is String,
       namedProfileOk: named is String && isProfileId(named),
     ),
-    () =>
-        id is String &&
-        RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$').hasMatch(id) &&
-        named is String &&
-        isProfileId(named),
   );
   if (!cronOk) _fail(WorkspaceFailure.invalid);
   final profileMismatch = _rhoBool(
@@ -467,10 +469,6 @@ RemoteCronJob _cronJob(Object? row) {
       nameIsString: map['profile_name'] is String,
       differ: map['profile'] != map['profile_name'],
     ),
-    () =>
-        map['profile'] is String &&
-        map['profile_name'] is String &&
-        map['profile'] != map['profile_name'],
   );
   if (profileMismatch) _fail(WorkspaceFailure.mismatch);
   bool inFlight(Object? execution) {
@@ -482,7 +480,6 @@ RemoteCronJob _cronJob(Object? row) {
         claimed: status == 'claimed',
         running: status == 'running',
       ),
-      () => status == 'claimed' || status == 'running',
     );
   }
 
@@ -500,7 +497,7 @@ RemoteCronJob _cronJob(Object? row) {
                     isString: name is String,
                     trimNonEmpty: name is String && name.trim().isNotEmpty,
                   ),
-                  () => name is String && name.trim().isNotEmpty ? 1 : 0,
+                  1,
                 ) ==
                 1 &&
             name is String
@@ -514,7 +511,7 @@ RemoteCronJob _cronJob(Object? row) {
                     isString: deliver is String,
                     nonEmpty: deliver is String && deliver.isNotEmpty,
                   ),
-                  () => deliver is String && deliver.isNotEmpty ? 1 : 0,
+                  1,
                 ) ==
                 1 &&
             deliver is String
@@ -537,7 +534,6 @@ extension RemoteHostOps on WorkspaceTarget {
         staleIsNull: stale == null,
         staleIsNum: stale is num,
       ),
-      () => sessions is int && (stale == null || stale is num),
     );
     if (!statusOk) {
       _fail(WorkspaceFailure.invalid);
@@ -548,7 +544,7 @@ extension RemoteHostOps on WorkspaceTarget {
         isNull: shared == null,
         isList: shared is List,
       ),
-      () => shared == null ? 0 : (shared is List ? 1 : 2),
+      2,
     );
     if (sharedGate == 2) _fail(WorkspaceFailure.invalid);
     if (sharedGate == 1) {
@@ -558,7 +554,6 @@ extension RemoteHostOps on WorkspaceTarget {
             isString: name is String,
             profileOk: name is String && isProfileId(name),
           ),
-          () => name is String && isProfileId(name),
         )) {
           _fail(WorkspaceFailure.invalid);
         }
@@ -574,7 +569,7 @@ extension RemoteHostOps on WorkspaceTarget {
                 () => rust_rho.rhoStringOrEmpty(
                   isString: map['version'] is String,
                 ),
-                () => map['version'] is String ? 1 : 0,
+                1,
               ) ==
               1
           ? map['version'] as String
@@ -602,10 +597,7 @@ extension RemoteHostOps on WorkspaceTarget {
   Future<RemoteComputerUse> computerUse() => _withOwner(() async {
     final map = await _hostCall(this, const HostComputerUseRead());
     final checks = map['checks'];
-    if (!_rhoBool(
-      () => rust_rho.rhoListValid(isList: checks is List),
-      () => checks is List,
-    )) {
+    if (!_rhoBool(() => rust_rho.rhoListValid(isList: checks is List))) {
       _fail(WorkspaceFailure.invalid);
     }
     return RemoteComputerUse(
@@ -615,7 +607,6 @@ extension RemoteHostOps on WorkspaceTarget {
       ready: _hostBoolOrNull(map['ready']),
       canGrant: _rhoBool(
         () => rust_rho.rhoTrueFlag(isTrue: map['can_grant'] == true),
-        () => map['can_grant'] == true,
       ),
       accessibility: _hostBoolOrNull(map['accessibility']),
       screenRecording: _hostBoolOrNull(map['screen_recording']),
@@ -623,7 +614,7 @@ extension RemoteHostOps on WorkspaceTarget {
           _rhoCode(
                 () =>
                     rust_rho.rhoStringOrNull(isString: map['error'] is String),
-                () => map['error'] is String ? 1 : 0,
+                1,
               ) ==
               1
           ? map['error'] as String
@@ -654,7 +645,6 @@ extension RemoteHostOps on WorkspaceTarget {
             isNull: behind == null,
             isInt: behind is int,
           ),
-          () => behind == null || behind is int,
         )) {
           _fail(WorkspaceFailure.invalid);
         }
@@ -666,7 +656,7 @@ extension RemoteHostOps on WorkspaceTarget {
                     () => rust_rho.rhoStringOrFallback(
                       isString: map['install_method'] is String,
                     ),
-                    () => map['install_method'] is String ? 1 : 0,
+                    1,
                   ) ==
                   1
               ? map['install_method'] as String
@@ -710,7 +700,7 @@ extension RemoteHostOps on WorkspaceTarget {
         nameOk: nameOk,
         okTrue: nameOk && map['ok'] == true,
       ),
-      () => !nameOk ? 0 : (map['ok'] != true ? 1 : 2),
+      2,
     );
     if (startGate == 0) _fail(WorkspaceFailure.invalid);
     if (startGate == 1) {
@@ -726,7 +716,6 @@ extension RemoteHostOps on WorkspaceTarget {
         regexOk:
             actionId is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(actionId),
       ),
-      () => actionId is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(actionId),
     )) {
       _fail(WorkspaceFailure.invalid);
     }
@@ -759,8 +748,6 @@ extension RemoteHostOps on WorkspaceTarget {
             actionId is String &&
             receipt.actionId != actionId,
       ),
-      () =>
-          receipt != null && actionId is String && receipt.actionId != actionId,
     )) {
       _fail(WorkspaceFailure.mismatch);
     }
@@ -793,7 +780,6 @@ extension RemoteHostOps on WorkspaceTarget {
         okTrue: okTrue,
         nameOk: okTrue && map['name'] == 'gateway-restart',
       ),
-      () => okTrue && map['name'] == 'gateway-restart',
     )) {
       _fail(WorkspaceFailure.invalid);
     }
@@ -808,13 +794,7 @@ extension RemoteHostOps on WorkspaceTarget {
             audit: name == 'security-audit',
             curator: name == 'curator-run',
           ),
-          () => name == 'doctor'
-              ? 1
-              : name == 'security-audit'
-              ? 2
-              : name == 'curator-run'
-              ? 3
-              : 0,
+          3,
         );
         final request = switch (kind) {
           1 => const HostDoctorStart(),
@@ -850,7 +830,6 @@ extension RemoteHostOps on WorkspaceTarget {
             okTrue: okTrue,
             pausedEq: okTrue && map['paused'] == paused,
           ),
-          () => okTrue && map['paused'] == paused,
         )) {
           _fail(WorkspaceFailure.mismatch);
         }
@@ -865,7 +844,6 @@ extension RemoteHostOps on WorkspaceTarget {
         okTrue: okTrue,
         deletedIsList: okTrue && map['deleted'] is List,
       ),
-      () => okTrue && map['deleted'] is List,
     )) {
       _fail(WorkspaceFailure.invalid);
     }
@@ -895,7 +873,7 @@ extension RemoteHostOps on WorkspaceTarget {
           redactedTrue: redacted,
           urlsIsMap: urls is Map,
         ),
-        () => !redacted ? 0 : (urls is Map ? 1 : 2),
+        2,
       );
       if (diagGate == 0) {
         return DiagnosticShare(
@@ -936,7 +914,6 @@ extension RemoteScheduleDesk on WorkspaceTarget {
         idDiffer: idDiffer,
         profileDiffer: !idDiffer && after.profile != job.profile,
       ),
-      () => idDiffer || after.profile != job.profile,
     )) {
       _fail(WorkspaceFailure.mismatch);
     }
@@ -953,7 +930,6 @@ extension RemoteScheduleDesk on WorkspaceTarget {
         jobEq: jobEq,
         cancelledIsBool: jobEq && map['cancelled'] is bool,
       ),
-      () => jobEq && map['cancelled'] is bool,
     )) {
       _fail(WorkspaceFailure.invalid);
     }
@@ -1029,7 +1005,6 @@ extension RemoteScheduleDesk on WorkspaceTarget {
         profilePresent: profile != null,
         profileOk: profile != null && isProfileId(profile),
       ),
-      () => profile != null && isProfileId(profile),
     )) {
       _fail(WorkspaceFailure.unbound);
     }
@@ -1100,7 +1075,6 @@ extension RemoteMemoryGraphOps on WorkspaceTarget {
         nodesIsList: nodesIsList,
         edgesIsList: nodesIsList && edges is List,
       ),
-      () => nodesIsList && edges is List,
     )) {
       _fail(WorkspaceFailure.invalid);
     }
@@ -1134,7 +1108,6 @@ extension RemoteMemoryGraphOps on WorkspaceTarget {
         isMemory: isMemory,
         isSkill: !isMemory && kind == 'skill',
       ),
-      () => isMemory || kind == 'skill',
     )) {
       _fail(WorkspaceFailure.invalid);
     }
@@ -1176,7 +1149,6 @@ extension RemoteMemoryGraphOps on WorkspaceTarget {
         memoryIsInt: memoryIsInt,
         userIsInt: memoryIsInt && files['user'] is int,
       ),
-      () => providersIsList && files['memory'] is int && files['user'] is int,
     )) {
       _fail(WorkspaceFailure.invalid);
     }
@@ -1217,7 +1189,6 @@ extension RemoteMemoryGraphOps on WorkspaceTarget {
             nameEq: nameEq,
             fieldsIsList: nameEq && fields is List,
           ),
-          () => nameEq && fields is List,
         )) {
           _fail(WorkspaceFailure.invalid);
         }
@@ -1280,7 +1251,6 @@ MemoryGraphNode _graphNode(Object? row) {
       regexOk: regexOk,
       kindOk: regexOk && (kind == 'memory' || kind == 'skill'),
     ),
-    () => idIsString && regexOk && (kind == 'memory' || kind == 'skill'),
   )) {
     _fail(WorkspaceFailure.invalid);
   }

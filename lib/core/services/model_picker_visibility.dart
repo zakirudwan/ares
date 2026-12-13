@@ -23,27 +23,59 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/model_picker.dart' as rust_model_picker;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'connection_manager.dart';
 import 'desktop_gateway_client.dart';
 
-bool _rustModelPickerInitStarted = false;
+final class _MpvPlanError extends StateError {
+  _MpvPlanError(super.message);
+}
 
-bool _mpvBool(bool Function() call, bool Function() fallback) {
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _mpvBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    _noteRustModelPickerFailure();
-    return fallback();
+  } catch (e) {
+    throw _MpvPlanError('model_picker plan failed: $e');
   }
 }
 
-int _mpvCode(int Function() call, int Function() fallback) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _mpvCode(Object Function() call, int max) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _MpvPlanError('model_picker plan failed: $e');
+  }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _MpvPlanError(
+      'model_picker plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
+}
+
+/// Signed Rust code; negative sentinel is a legitimate decline value.
+int _mpvSigned(Object Function() call, int min, int max) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _MpvPlanError('model_picker plan failed: $e');
+  }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < min || code > max) {
+    throw _MpvPlanError('model_picker plan decline/out-of-range: $code');
+  }
+  return code;
+}
+
+String _mpvString(String Function() call) {
   try {
     return call();
-  } catch (_) {
-    _noteRustModelPickerFailure();
-    return fallback();
+  } catch (e) {
+    throw _MpvPlanError('model_picker plan failed: $e');
   }
 }
 
@@ -53,13 +85,6 @@ int _choiceCode(ProviderVisibility c) => switch (c) {
   ProviderVisibility.hide => 2,
 };
 
-void _noteRustModelPickerFailure() {
-  if (!_rustModelPickerInitStarted) {
-    _rustModelPickerInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 /// A user's choice for one provider.
 enum ProviderVisibility {
   automatic,
@@ -67,22 +92,14 @@ enum ProviderVisibility {
   hide;
 
   static ProviderVisibility? fromStorage(Object? value) {
-    if (value is String) {
-      try {
-        return switch (rust_model_picker.modelPickerVisibilityCode(
-          value: value,
-        )) {
-          1 => show,
-          2 => hide,
-          _ => null,
-        };
-      } catch (_) {
-        _noteRustModelPickerFailure();
-      }
-    }
-    return switch (value) {
-      'show' => show,
-      'hide' => hide,
+    if (value is! String) return null;
+    return switch (_mpvSigned(
+      () => rust_model_picker.modelPickerVisibilityCode(value: value),
+      -1,
+      2,
+    )) {
+      1 => show,
+      2 => hide,
       _ => null,
     };
   }
@@ -111,7 +128,6 @@ class ModelPickerVisibility {
       providersEmpty: providers.isEmpty,
       hiddenEmpty: hiddenModels.isEmpty,
     ),
-    () => providers.isEmpty && hiddenModels.isEmpty,
   );
 
   ProviderVisibility providerChoice(String slug) {
@@ -121,7 +137,7 @@ class ModelPickerVisibility {
         present: stored != null,
         storedCode: stored == null ? 0 : _choiceCode(stored),
       ),
-      () => stored == null ? 0 : _choiceCode(stored),
+      2,
     );
     return switch (code) {
       1 => ProviderVisibility.show,
@@ -141,7 +157,7 @@ class ModelPickerVisibility {
             () => rust_model_picker.mpvShownProvider(
               choiceCode: _choiceCode(entry.value),
             ),
-            () => entry.value == ProviderVisibility.show ? 1 : 0,
+            1,
           ) ==
           1)
         entry.key,
@@ -153,7 +169,7 @@ class ModelPickerVisibility {
           () => rust_model_picker.mpvWithProviderCode(
             choiceCode: _choiceCode(choice),
           ),
-          () => choice == ProviderVisibility.automatic ? 0 : 1,
+          1,
         ) ==
         0) {
       next.remove(slug);
@@ -172,7 +188,7 @@ class ModelPickerVisibility {
     final pair = (provider: provider, model: model);
     _mpvCode(
               () => rust_model_picker.mpvWithModelHiddenCode(hidden: hidden),
-              () => hidden ? 1 : 0,
+              1,
             ) ==
             1
         ? next.add(pair)
@@ -190,7 +206,6 @@ class ModelPickerVisibility {
           () => rust_model_picker.mpvForgetPairKept(
             providerEq: pair.provider == slug,
           ),
-          () => pair.provider != slug,
         ))
           pair,
     },
@@ -204,7 +219,7 @@ class ModelPickerVisibility {
               () => rust_model_picker.mpvToJsonProviderKept(
                 choiceCode: _choiceCode(entry.value),
               ),
-              () => entry.value != ProviderVisibility.automatic ? 1 : 0,
+              1,
             ) ==
             1)
           entry.key: entry.value.name,
@@ -231,7 +246,6 @@ class ModelPickerVisibility {
             slugTrimNonempty: slug is String && slug.trim().isNotEmpty,
             choicePresent: choice != null,
           ),
-          () => slug is String && slug.trim().isNotEmpty && choice != null,
         )) {
           providers[(slug as String).trim()] = choice!;
         }
@@ -249,7 +263,7 @@ class ModelPickerVisibility {
                       () => rust_model_picker.mpvFromJsonHiddenLenCode(
                         pairLen: pair.length,
                       ),
-                      () => pair.length == 2 ? 1 : 0,
+                      1,
                     ) ==
                     1,
             firstIsString:
@@ -267,13 +281,6 @@ class ModelPickerVisibility {
                 pair[1] is String &&
                 (pair[1] as String).isNotEmpty,
           ),
-          () =>
-              pair is List &&
-              pair.length == 2 &&
-              pair[0] is String &&
-              pair[1] is String &&
-              (pair[0] as String).isNotEmpty &&
-              (pair[1] as String).isNotEmpty,
         )) {
           hidden.add((
             provider: (pair as List)[0] as String,
@@ -297,25 +304,26 @@ abstract final class ModelPickerVisibilityStore {
   /// The connection id and the selected profile. A host or port edit keeps
   /// the overrides; choosing another profile starts from Automatic.
   static String identityOf(SavedConnection connection) {
-    try {
-      return rust_model_picker.modelPickerIdentity(
+    final identity = _mpvString(
+      () => rust_model_picker.modelPickerIdentity(
         connectionId: connection.id,
         profile: connection.gatewayProfile,
-      );
-    } catch (_) {
-      _noteRustModelPickerFailure();
+      ),
+    );
+    if (identity.isEmpty) {
+      throw _MpvPlanError('model_picker identity empty');
     }
-    final profile = connection.gatewayProfile?.trim() ?? '';
-    return jsonEncode([connection.id, profile]);
+    return identity;
   }
 
   static String keyFor(String identity) {
-    try {
-      return rust_model_picker.modelPickerKey(identity: identity);
-    } catch (_) {
-      _noteRustModelPickerFailure();
+    final key = _mpvString(
+      () => rust_model_picker.modelPickerKey(identity: identity),
+    );
+    if (!key.startsWith('$_prefix.')) {
+      throw _MpvPlanError('model_picker key prefix mismatch');
     }
-    return '$_prefix.${Uri.encodeComponent(identity)}';
+    return key;
   }
 
   static ModelPickerVisibility read(
@@ -329,12 +337,14 @@ abstract final class ModelPickerVisibilityStore {
               rawPresent: raw != null,
               rawEmpty: raw?.isEmpty ?? false,
             ),
-            () => raw != null && raw.isNotEmpty ? 1 : 0,
+            1,
           ) ==
           0) {
         return ModelPickerVisibility.empty;
       }
       return ModelPickerVisibility.fromJson(jsonDecode(raw!));
+    } on _MpvPlanError {
+      rethrow;
     } catch (_) {
       return ModelPickerVisibility.empty;
     }
@@ -346,6 +356,8 @@ abstract final class ModelPickerVisibilityStore {
     try {
       final preferences = await SharedPreferences.getInstance();
       return read(preferences, identityOf(connection));
+    } on _MpvPlanError {
+      rethrow;
     } catch (_) {
       return ModelPickerVisibility.empty;
     }
@@ -370,7 +382,7 @@ abstract final class ModelPickerVisibilityStore {
           if (_mpvCode(
                 () =>
                     rust_model_picker.mpvSaveCode(isEmpty: visibility.isEmpty),
-                () => visibility.isEmpty ? 0 : 1,
+                1,
               ) ==
               0) {
             await preferences.remove(key);
@@ -382,7 +394,7 @@ abstract final class ModelPickerVisibilityStore {
                     setOk: false,
                     readbackEq: false,
                   ),
-                  () => readback == null ? 1 : 0,
+                  1,
                 ) ==
                 0) {
               throw StateError('Model picker settings were not cleared.');
@@ -399,7 +411,7 @@ abstract final class ModelPickerVisibilityStore {
                   setOk: setOk,
                   readbackEq: readbackEq,
                 ),
-                () => setOk && readbackEq ? 1 : 0,
+                1,
               ) ==
               0) {
             throw StateError('Model picker settings were not saved.');
@@ -484,11 +496,7 @@ class ModelPickerInventory {
             slugPresent: row['slug'] != null,
             idPresent: row['id'] != null,
           ),
-          () => row['slug'] != null
-              ? 1
-              : row['id'] != null
-              ? 2
-              : 0,
+          2,
         )) {
           1 => row['slug'],
           2 => row['id'],
@@ -502,7 +510,6 @@ class ModelPickerInventory {
             slugEmpty: slug.isEmpty,
             slugSeen: slugSeen,
           ),
-          () => slug.isNotEmpty && !slugSeen,
         )) {
           continue;
         }
@@ -518,18 +525,19 @@ class ModelPickerInventory {
                         namePresent: name != null,
                         nameEmpty: name?.isEmpty ?? false,
                       ),
-                      () => name != null && name.isNotEmpty ? 1 : 0,
+                      1,
                     ) ==
                     1
                 ? name!
                 : slug,
             models: _modelIds(row['models']),
-            authenticated: switch (_mpvCode(
+            authenticated: switch (_mpvSigned(
               () => rust_model_picker.mpvAuthenticatedCode(
                 isBool: authenticated is bool,
                 value: authenticated == true,
               ),
-              () => authenticated is bool ? (authenticated ? 1 : 0) : -1,
+              -1,
+              1,
             )) {
               1 => true,
               0 => false,
@@ -543,9 +551,6 @@ class ModelPickerInventory {
                   explicitSlugsPresent: explicitSlugs != null,
                   explicitContains: explicitSlugs?.contains(slug) ?? false,
                 ),
-                () =>
-                    explicitFilterConfirmed &&
-                    (explicitSlugs == null || explicitSlugs.contains(slug)),
               ),
             ),
           ),
@@ -591,17 +596,7 @@ class ModelPickerInventory {
         trust: trustAuthenticated,
         authenticatedIsFalse: row['authenticated'] == false,
       ),
-      () => row['is_user_defined'] == true
-          ? 1
-          : row['is_current'] == true
-          ? 2
-          : sourceCode == 1
-          ? 3
-          : sourceCode == 2
-          ? 4
-          : trustAuthenticated && row['authenticated'] != false
-          ? 5
-          : 0,
+      5,
     );
     return switch (code) {
       1 => ProviderConfiguredReason.userDefined,
@@ -626,17 +621,7 @@ class ModelPickerInventory {
           modelPresent: isMap && model['model'] != null,
           namePresent: isMap && model['name'] != null,
         ),
-        () => model is String
-            ? 1
-            : !isMap
-            ? 0
-            : model['id'] != null
-            ? 2
-            : model['model'] != null
-            ? 3
-            : model['name'] != null
-            ? 4
-            : 0,
+        4,
       );
       final raw = switch (code) {
         1 => model,
@@ -651,7 +636,6 @@ class ModelPickerInventory {
           idNonempty: id.isNotEmpty,
           alreadyContains: ids.contains(id),
         ),
-        () => id.isNotEmpty && !ids.contains(id),
       )) {
         ids.add(id);
       }
@@ -733,21 +717,19 @@ Future<ModelPickerInventory> loadModelPickerInventory(
                       '')
                   .isEmpty,
         ),
-        () =>
-            row is Map &&
-            ((row['slug'] ?? row['id'])?.toString().trim() ?? '').isNotEmpty,
       ))
         ((row as Map)['slug'] ?? row['id'])?.toString().trim() ?? '',
   }..remove('');
   final wanted = visibility.shownProviders.difference(explicitSlugs);
   var merged = options;
-  if (_mpvCode(
+  if (_mpvSigned(
         () => rust_model_picker.mpvLoadCode(
           confirmed: true,
           everyProvider: everyProvider,
           wantedNonempty: wanted.isNotEmpty,
         ),
-        () => everyProvider || wanted.isNotEmpty ? 2 : 1,
+        1,
+        2,
       ) ==
       2) {
     try {
@@ -772,21 +754,11 @@ Future<ModelPickerInventory> loadModelPickerInventory(
                     (row['slug'] ?? row['id'])?.toString().trim() ?? '',
                   ),
             ),
-            () =>
-                row is Map &&
-                !explicitSlugs.contains(
-                  (row['slug'] ?? row['id'])?.toString().trim() ?? '',
-                ) &&
-                (everyProvider ||
-                    wanted.contains(
-                      (row['slug'] ?? row['id'])?.toString().trim() ?? '',
-                    )),
           ))
             row,
       ];
       if (_mpvBool(
         () => rust_model_picker.mpvMergeExtra(extraNonempty: extra.isNotEmpty),
-        () => extra.isNotEmpty,
       )) {
         merged = {
           ...options,
@@ -798,6 +770,8 @@ Future<ModelPickerInventory> loadModelPickerInventory(
           ],
         };
       }
+    } on _MpvPlanError {
+      rethrow;
     } catch (_) {
       // The filtered answer is still a complete, trusted picker inventory.
     }
@@ -851,7 +825,6 @@ ModelPickerFilterResult filterModelPickerChoices(
       pinnedPresent: pinned != null,
       choicesContainsPinned: pinned != null && choices.contains(pinned),
     ),
-    () => pinned != null && choices.contains(pinned),
   );
   final base =
       _mpvCode(
@@ -860,11 +833,7 @@ ModelPickerFilterResult filterModelPickerChoices(
               automaticEmpty: automatic.isEmpty,
               pinnedPresent: pinnedPresent,
             ),
-            () =>
-                automaticallyConfigured.isEmpty ||
-                    (automatic.isEmpty && !pinnedPresent)
-                ? 0
-                : 1,
+            1,
           ) ==
           0
       ? choices.toSet()
@@ -876,7 +845,6 @@ ModelPickerFilterResult filterModelPickerChoices(
     seen.add(pair);
     if (!_mpvBool(
       () => rust_model_picker.mpvPairFirstCode(seenContains: seenContains),
-      () => !seenContains,
     )) {
       continue;
     }
@@ -886,11 +854,7 @@ ModelPickerFilterResult filterModelPickerChoices(
             choiceCode: _choiceCode(visibility.providerChoice(pair.provider)),
             baseContains: base.contains(pair),
           ),
-          () => switch (visibility.providerChoice(pair.provider)) {
-            ProviderVisibility.show => 1,
-            ProviderVisibility.hide => 0,
-            ProviderVisibility.automatic => base.contains(pair) ? 1 : 0,
-          },
+          1,
         ) ==
         1;
     final shown = _mpvBool(
@@ -899,9 +863,6 @@ ModelPickerFilterResult filterModelPickerChoices(
         baseContains: choiceShown,
         modelHidden: visibility.isModelHidden(pair.provider, pair.model),
       ),
-      () =>
-          pair == pinned ||
-          (choiceShown && !visibility.isModelHidden(pair.provider, pair.model)),
     );
     if (shown) visible.add(pair);
   }
@@ -912,7 +873,6 @@ ModelPickerFilterResult filterModelPickerChoices(
         visibleEmpty: visible.isEmpty,
         choicesNonempty: choices.isNotEmpty,
       ),
-      () => visible.isEmpty && choices.isNotEmpty,
     ),
   );
 }
