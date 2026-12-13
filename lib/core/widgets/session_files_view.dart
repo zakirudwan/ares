@@ -13,24 +13,50 @@ import '../services/remote_files_client.dart';
 import '../utils/attachment_types.dart';
 import '../utils/media_tags.dart';
 import '../../src/rust/api/session_files.dart' as rust_sf;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _sfBool(bool Function() call, bool Function() fallback) {
+final class _SfPlanError extends StateError {
+  _SfPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _sfBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+  } catch (e) {
+    throw _SfPlanError('session_files plan failed: $e');
   }
 }
 
-int _sfCode(int Function() call, int Function() fallback) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _sfCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    v = call();
+  } catch (e) {
+    throw _SfPlanError('session_files plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _SfPlanError(
+      'session_files plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
+}
+
+/// Rust code validated to an exact set; other values throw.
+int _sfCodeSet(Object Function() call, Set<int> allowed) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _SfPlanError('session_files plan failed: $e');
+  }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (!allowed.contains(code)) {
+    throw _SfPlanError('session_files plan decline/out-of-set: $code');
+  }
+  return code;
 }
 
 /// Same tree beside either chat; on a phone it takes the body while the live
@@ -45,7 +71,7 @@ class SessionFilesLayout extends StatelessWidget {
       final wide = box.maxWidth >= 850;
       final mode = _sfCode(
         () => rust_sf.sfLayoutMode(hasFiles: files != null, wide: wide).toInt(),
-        () => files == null ? 0 : (wide ? 1 : 2),
+        2,
       );
       return Stack(
         children: [
@@ -73,7 +99,7 @@ class SessionFilesLayout extends StatelessWidget {
 void appendWorkspaceReference(TextEditingController input, String reference) {
   final prefix = _sfCode(
     () => rust_sf.sfAppendPrefix(textEmpty: input.text.isEmpty).toInt(),
-    () => input.text.isEmpty ? 0 : 1,
+    1,
   );
   final text = prefix == 0 ? '$reference ' : '${input.text}\n$reference ';
   input.value = TextEditingValue(
@@ -98,7 +124,6 @@ bool _referenceNeedsQuoting(String value) {
   final markCount = value.split('').where(marks.contains).length;
   return _sfBool(
     () => rust_sf.sfNeedsQuoting(wsCount: ws, markCount: markCount),
-    () => ws > 0 || markCount > 0,
   );
 }
 
@@ -115,15 +140,7 @@ String formatGatewayReferenceValue(String value) {
           hasSquote: value.contains("'"),
         )
         .toInt(),
-    () => !needs
-        ? 0
-        : !value.contains('`')
-        ? 1
-        : !value.contains('"')
-        ? 2
-        : !value.contains("'")
-        ? 3
-        : 0,
+    3,
   );
   return switch (code) {
     1 => '`$value`',
@@ -148,11 +165,7 @@ String gatewayContextReference({
           endEqStart: lineEnd == lineStart,
         )
         .toInt(),
-    () => lineStart == null
-        ? 0
-        : (lineEnd == null || lineEnd == lineStart)
-        ? 1
-        : 2,
+    2,
   );
   final range = switch (rangeCode) {
     1 => ':$lineStart',
@@ -216,12 +229,10 @@ class _FilesState extends State<SessionFilesView> {
       hasFile: _file != null,
       textEq: _file != null && _source.text == _file!.text,
     ),
-    () => _editing && _file != null && _source.text != _file!.text,
   );
-  bool _owns(int e) => _sfBool(
-    () => rust_sf.sfOwns(mounted: mounted, epochEq: e == _epoch),
-    () => mounted && e == _epoch,
-  );
+  bool _ownsPlain(int e) => mounted && e == _epoch;
+  bool _owns(int e) =>
+      _sfBool(() => rust_sf.sfOwns(mounted: mounted, epochEq: e == _epoch));
 
   @override
   void initState() {
@@ -234,24 +245,34 @@ class _FilesState extends State<SessionFilesView> {
   @override
   void didUpdateWidget(SessionFilesView old) {
     super.didUpdateWidget(old);
-    if (_sfBool(
-      () => rust_sf.sfRebind(
-        routeEq: old.route == widget.route,
-        ownerEq: old.owner == widget.owner,
-      ),
-      () => old.route != widget.route || old.owner != widget.owner,
-    )) {
+    final bool rebind;
+    final bool gitNext;
+    try {
+      rebind = _sfBool(
+        () => rust_sf.sfRebind(
+          routeEq: old.route == widget.route,
+          ownerEq: old.owner == widget.owner,
+        ),
+      );
+      gitNext = _sfBool(
+        () => rust_sf.sfGitNext(
+          current: _git,
+          newStart: widget.startOnGit,
+          oldStart: old.startOnGit,
+        ),
+      );
+    } on _SfPlanError {
+      _epoch++;
+      _pane.close();
+      _target = null;
+      _busy = false;
+      rethrow;
+    }
+    if (rebind) {
       _pane.close();
       _bind();
     }
-    _git = _sfBool(
-      () => rust_sf.sfGitNext(
-        current: _git,
-        newStart: widget.startOnGit,
-        oldStart: old.startOnGit,
-      ),
-      () => _git || (widget.startOnGit && !old.startOnGit),
-    );
+    _git = gitNext;
   }
 
   void _bind() {
@@ -312,7 +333,7 @@ class _FilesState extends State<SessionFilesView> {
             reason: e is WorkspaceException ? e.reason.index : 0,
           )
           .toInt(),
-      () => e is WorkspaceException ? e.reason.index : 9,
+      9,
     );
     return (l10n) => switch (code) {
       0 =>
@@ -367,7 +388,6 @@ class _FilesState extends State<SessionFilesView> {
             directory: n.directory,
             wasExpanded: previous.contains(n.path),
           ),
-          () => n.directory && previous.contains(n.path),
         )) {
           final kids = await t.listSessionFiles(n);
           fresh[n.path] = kids;
@@ -382,11 +402,7 @@ class _FilesState extends State<SessionFilesView> {
       } on WorkspaceException catch (err) {
         if (_sfCode(
               () => rust_sf.sfChangedError(reason: err.reason.index).toInt(),
-              () =>
-                  err.reason == WorkspaceFailure.stale ||
-                      err.reason == WorkspaceFailure.mismatch
-                  ? 0
-                  : 1,
+              1,
             ) ==
             0) {
           rethrow;
@@ -401,11 +417,10 @@ class _FilesState extends State<SessionFilesView> {
       _detachAudioTarget = t.observeInvalidation(() {
         validity.value = false;
         if (mounted) {
-          setState(
-            () => _message = _failure(
-              const WorkspaceException(WorkspaceFailure.stale),
-            ),
+          final failure = _failure(
+            const WorkspaceException(WorkspaceFailure.stale),
           );
+          setState(() => _message = failure);
         }
       });
       setState(() {
@@ -415,19 +430,21 @@ class _FilesState extends State<SessionFilesView> {
         _changed = changed;
         _message = statusMessage;
       });
+    } on _SfPlanError {
+      rethrow;
     } catch (err) {
-      if (_owns(e)) setState(() => _message = _failure(err));
+      if (_ownsPlain(e)) {
+        final failure = _failure(err);
+        setState(() => _message = failure);
+      }
     } finally {
-      if (_owns(e)) setState(() => _busy = false);
+      if (_ownsPlain(e)) setState(() => _busy = false);
     }
   }
 
   Future<void> _act(Future<void> Function(WorkspaceTarget t, int e) f) async {
     final t = _target;
-    if (!_sfBool(
-      () => rust_sf.sfActGate(hasTarget: t != null, busy: _busy),
-      () => t != null && !_busy,
-    )) {
+    if (!_sfBool(() => rust_sf.sfActGate(hasTarget: t != null, busy: _busy))) {
       return;
     }
     final target = t!;
@@ -439,10 +456,15 @@ class _FilesState extends State<SessionFilesView> {
     try {
       target.checkCurrent();
       await f(target, e);
+    } on _SfPlanError {
+      rethrow;
     } catch (err) {
-      if (_owns(e)) setState(() => _message = _failure(err));
+      if (_ownsPlain(e)) {
+        final failure = _failure(err);
+        setState(() => _message = failure);
+      }
     } finally {
-      if (_owns(e)) setState(() => _busy = false);
+      if (_ownsPlain(e)) setState(() => _busy = false);
     }
   }
 
@@ -454,7 +476,7 @@ class _FilesState extends State<SessionFilesView> {
             expanded: _expanded.contains(node.path),
           )
           .toInt(),
-      () => node.directory ? (_expanded.contains(node.path) ? 0 : 1) : 2,
+      2,
     );
     if (action == 0) {
       setState(() => _expanded.remove(node.path));
@@ -475,10 +497,7 @@ class _FilesState extends State<SessionFilesView> {
     final present = await t.guardedSavePresent();
     if (!_owns(e)) return;
     final note =
-        _sfCode(
-              () => rust_sf.sfSaveNoteSource(present: present).toInt(),
-              () => present ? 1 : 0,
-            ) ==
+        _sfCode(() => rust_sf.sfSaveNoteSource(present: present).toInt(), 1) ==
             1
         ? t.saveRefusal(file.entry)
         : guardedSaveUnavailable;
@@ -488,16 +507,19 @@ class _FilesState extends State<SessionFilesView> {
       _saveNote = note;
     });
   });
-  void _display(WorkspaceDocument file) {
+  void _display(WorkspaceDocument file, {bool? showSourceOverride}) {
+    final showSource =
+        showSourceOverride ??
+        _sfBool(
+          () => rust_sf.sfShowSource(
+            isMarkdown: isMarkdownFilename(file.entry.name),
+          ),
+        );
     _file = file;
     _source.text = file.text;
     _editing = false;
     _review = false;
-    _showSource = _sfBool(
-      () =>
-          rust_sf.sfShowSource(isMarkdown: isMarkdownFilename(file.entry.name)),
-      () => !isMarkdownFilename(file.entry.name),
-    );
+    _showSource = showSource;
   }
 
   Future<void> _reference(
@@ -522,14 +544,7 @@ class _FilesState extends State<SessionFilesView> {
             entryMatches: _file?.entry == n,
           )
           .toInt(),
-      () => !lines
-          ? 0
-          : (!selection.isValid ||
-                selection.isCollapsed ||
-                _editing ||
-                _file?.entry != n)
-          ? 2
-          : 1,
+      2,
     );
     if (linesGate == 2) return;
     if (linesGate == 1) {
@@ -538,16 +553,13 @@ class _FilesState extends State<SessionFilesView> {
       lineStart = lineAt(selection.start);
       final last = lineAt(selection.end - 1);
       lineEnd =
-          _sfBool(
-            () => rust_sf.sfLineEndKept(startEqLast: lineStart == last),
-            () => lineStart != last,
-          )
+          _sfBool(() => rust_sf.sfLineEndKept(startEqLast: lineStart == last))
           ? last
           : null;
     }
     final dispatch = _sfCode(
       () => rust_sf.sfDispatch(copy: copy, relative: relative).toInt(),
-      () => !copy ? 0 : (relative ? 1 : 2),
+      2,
     );
     if (dispatch != 0) {
       await Clipboard.setData(
@@ -602,12 +614,11 @@ class _FilesState extends State<SessionFilesView> {
     );
     if (!_sfBool(
       () => rust_sf.sfDialogProceed(resultOk: path != null, owns: _owns(e)),
-      () => path != null && _owns(e),
     )) {
       return;
     }
     await t.changeCwd(path!, fences);
-    if (!_owns(e)) return;
+    if (!_ownsPlain(e)) return;
     _expanded.clear();
     await _reload();
   });
@@ -644,31 +655,30 @@ class _FilesState extends State<SessionFilesView> {
     );
     if (!_sfBool(
       () => rust_sf.sfDialogProceed(resultOk: ok == true, owns: _owns(e)),
-      () => ok == true && _owns(e),
     )) {
       return;
     }
+    final savedShowSource = _sfBool(
+      () =>
+          rust_sf.sfShowSource(isMarkdown: isMarkdownFilename(file.entry.name)),
+    );
     try {
       final saved = await t.replaceDocument(file, draft);
-      if (!_owns(e)) return;
+      if (!_ownsPlain(e)) return;
       t.checkCurrent();
       setState(() {
-        _display(saved);
+        _display(saved, showSourceOverride: savedShowSource);
         _message = (l10n) => l10n
             .release_core_session_files_view_saved_and_verified_on_the_gateway;
       });
     } on WorkspaceException catch (err) {
-      if (!_owns(e)) return;
+      if (!_ownsPlain(e)) return;
+      final saveCode = _sfCode(
+        () => rust_sf.sfSaveError(reason: err.reason.index).toInt(),
+        2,
+      );
       setState(() {
         _review = true;
-        final saveCode = _sfCode(
-          () => rust_sf.sfSaveError(reason: err.reason.index).toInt(),
-          () => err.reason == WorkspaceFailure.unsupported
-              ? 0
-              : err.reason == WorkspaceFailure.ineligible
-              ? 1
-              : 2,
-        );
         _message = (l10n) => switch (saveCode) {
           0 =>
             l10n.release_core_session_files_view_guarded_saving_is_unavailable_on_this_gateway_your,
@@ -730,7 +740,7 @@ class _FilesState extends State<SessionFilesView> {
             owns: _owns(e),
           )
           .toInt(),
-      () => choice == null || !_owns(e) ? 0 : (choice ? 2 : 1),
+      2,
     );
     if (reviewAction == 0) return;
     t.checkCurrent();
@@ -748,7 +758,7 @@ class _FilesState extends State<SessionFilesView> {
     final dirty = _dirty;
     final precheck = _sfCode(
       () => rust_sf.sfBackPrecheck(busy: _busy, dirty: dirty).toInt(),
-      () => _busy ? 0 : (dirty ? 1 : 2),
+      2,
     );
     if (precheck == 0) return;
     final e = _epoch;
@@ -794,11 +804,7 @@ class _FilesState extends State<SessionFilesView> {
             hasFile: _file != null,
           )
           .toInt(),
-      () => (dirty && !dialogTrue) || !_owns(e)
-          ? 0
-          : _file == null
-          ? 1
-          : 2,
+      2,
     );
     if (resolution == 0) return;
     if (resolution == 1) {
@@ -829,9 +835,7 @@ class _FilesState extends State<SessionFilesView> {
               expanded: _expanded.contains(n.path),
             )
             .toInt(),
-        () => !_showIgnored && n.ignored == true
-            ? 0
-            : (n.directory && _expanded.contains(n.path) ? 2 : 1),
+        2,
       );
       if (code == 0) continue;
       yield (node: n, depth: depth);
@@ -844,14 +848,11 @@ class _FilesState extends State<SessionFilesView> {
   Widget _tree(WorkspaceTarget t) {
     final visible = _visible(t.fileRoot).toList();
     final flags = (_rows.values.expand((v) => v)).any((n) => n.ignored != null);
-    final chrome = _sfCode(
+    final chrome = _sfCodeSet(
       () => rust_sf
           .sfTreeChrome(hasFlags: flags, visibleEmpty: visible.isEmpty)
           .toInt(),
-      () =>
-          (flags ? 1 : 0) |
-          (!flags && visible.isNotEmpty ? 2 : 0) |
-          (visible.isEmpty ? 4 : 0),
+      const {1, 2, 4, 5},
     );
     return Column(
       children: [
@@ -884,7 +885,6 @@ class _FilesState extends State<SessionFilesView> {
                 () => rust_sf.sfShowIgnoredValue(
                   code: v == null ? 0 : (v ? 2 : 1),
                 ),
-                () => v ?? false,
               ),
             ),
           ),
@@ -909,11 +909,11 @@ class _FilesState extends State<SessionFilesView> {
                     final n = visible[i].node;
                     return Padding(
                       padding: EdgeInsets.only(
-                        left: _sfCode(
+                        left: _sfCodeSet(
                           () => rust_sf
                               .sfDepthPadding(depth: visible[i].depth)
                               .toInt(),
-                          () => visible[i].depth.clamp(0, 6) * 10,
+                          const {0, 10, 20, 30, 40, 50, 60},
                         ).toDouble(),
                       ),
                       child: ListTile(
@@ -938,11 +938,7 @@ class _FilesState extends State<SessionFilesView> {
                                   expanded: _expanded.contains(n.path),
                                 )
                                 .toInt(),
-                            () => !n.directory
-                                ? 0
-                                : _expanded.contains(n.path)
-                                ? 1
-                                : 2,
+                            2,
                           )) {
                             1 => Icons.folder_open,
                             2 => Icons.folder_outlined,
@@ -957,11 +953,7 @@ class _FilesState extends State<SessionFilesView> {
                                 ignoredTrue: n.ignored == true,
                               )
                               .toInt(),
-                          () => _changed.contains(n.path)
-                              ? 1
-                              : n.ignored == true
-                              ? 2
-                              : 0,
+                          2,
                         )) {
                           1 => Text(
                             context
@@ -994,13 +986,7 @@ class _FilesState extends State<SessionFilesView> {
                                         : 1,
                                   )
                                   .toInt(),
-                              () => n.owner != _target
-                                  ? 0
-                                  : v == 'relative'
-                                  ? 1
-                                  : v == 'attach'
-                                  ? 3
-                                  : 2,
+                              3,
                             );
                             if (popup != 0) {
                               _reference(
@@ -1071,7 +1057,7 @@ class _FilesState extends State<SessionFilesView> {
   }
 
   Widget _document(WorkspaceDocument file) {
-    final actions = _sfCode(
+    final actions = _sfCodeSet(
       () => rust_sf
           .sfDocActions(
             editing: _editing,
@@ -1083,13 +1069,7 @@ class _FilesState extends State<SessionFilesView> {
             dirty: _dirty,
           )
           .toInt(),
-      () =>
-          (!_editing && !file.binary ? 1 : 0) |
-          (!_editing && file.editable && _saveNote == null ? 2 : 0) |
-          (_editing ? 4 : 0) |
-          (_editing && !_busy && !_review && _dirty ? 8 : 0) |
-          (_review ? 16 : 0) |
-          (_review && !_busy ? 32 : 0),
+      const {0, 1, 2, 3, 4, 12, 16, 17, 18, 19, 20, 48, 49, 50, 51, 52},
     );
     final body = _sfCode(
       () => rust_sf
@@ -1102,16 +1082,7 @@ class _FilesState extends State<SessionFilesView> {
             busy: _busy,
           )
           .toInt(),
-      () =>
-          (widget.audioFilesClient != null &&
-                  attachmentIsAudio(file.entry.name.split('.').last)
-              ? 0
-              : file.binary
-              ? 1
-              : !_showSource
-              ? 2
-              : 3) +
-          (!_editing || _busy ? 4 : 0),
+      7,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1184,13 +1155,7 @@ class _FilesState extends State<SessionFilesView> {
                                   collapsed: v.selection.isCollapsed,
                                 )
                                 .toInt(),
-                            () => _editing || !_showSource || file.binary
-                                ? 0
-                                : (_busy ||
-                                          !v.selection.isValid ||
-                                          v.selection.isCollapsed
-                                      ? 1
-                                      : 2),
+                            2,
                           ) !=
                           2
                       ? null
@@ -1259,7 +1224,7 @@ class _FilesState extends State<SessionFilesView> {
             hasWidget: widget.turnBaseline != null,
           )
           .toInt(),
-      () => recorded != null ? 0 : (widget.turnBaseline != null ? 1 : 2),
+      2,
     );
     return switch (code) {
       0 => recorded,
@@ -1278,7 +1243,7 @@ class _FilesState extends State<SessionFilesView> {
             hasFile: _file != null,
           )
           .toInt(),
-      () => _git ? 0 : (_target == null ? 1 : (_file == null ? 2 : 3)),
+      3,
     );
     if (root == 0) {
       return GitReviewPane(
@@ -1295,9 +1260,9 @@ class _FilesState extends State<SessionFilesView> {
     }
     final t = _target;
     final file = _file;
-    final header = _sfCode(
+    final header = _sfCodeSet(
       () => rust_sf.sfHeader(hasFile: file != null, busy: _busy).toInt(),
-      () => (file == null ? 3 : 0) | (!_busy ? 4 : 0),
+      const {0, 3, 4, 7},
     );
     return PopScope(
       canPop: false,

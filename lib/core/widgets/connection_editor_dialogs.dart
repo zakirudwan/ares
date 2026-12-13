@@ -13,24 +13,35 @@ import '../services/gateway_headers.dart';
 import '../theme/hermes_theme.dart';
 import 'tailnet_connection_card.dart';
 import '../../src/rust/api/connection_editor.dart' as rust_ce;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _ceBool(bool Function() call, bool Function() fallback) {
+final class _CePlanError extends StateError {
+  _CePlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _ceBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+  } catch (e) {
+    throw _CePlanError('connection_editor plan failed: $e');
   }
 }
 
-int _ceCode(int Function() call, int Function() fallback) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _ceCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    v = call();
+  } catch (e) {
+    throw _CePlanError('connection_editor plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _CePlanError(
+      'connection_editor plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 String localizedApiHealthMessage(
@@ -47,15 +58,7 @@ String localizedApiHealthMessage(
       statusCode: statusCode ?? 0,
       apiKeyProvided: apiKeyProvided,
     ),
-    () => result.isHealthy
-        ? 0
-        : (statusCode == 401 || statusCode == 403)
-        ? (apiKeyProvided ? 1 : 2)
-        : statusCode == 404
-        ? 3
-        : statusCode != null
-        ? 4
-        : 5,
+    5,
   );
   return switch (code) {
     0 => '',
@@ -130,15 +133,20 @@ Future<SavedConnection?> showLegacyConnectionDialog(
               );
               final all = connManager.getConnections();
               final fresh = all.where((c) => !before.contains(c.id));
-              saved =
-                  _ceCode(
-                        () => rust_ce.ceSavedPickCode(hasNew: fresh.isNotEmpty),
-                        () => fresh.isNotEmpty ? 0 : 1,
-                      ) ==
-                      0
-                  ? fresh.lastOrNull
-                  : all.lastOrNull;
+              // Plain fence: connection already created; a plan throw here
+              // would invite a duplicate retry.
+              saved = fresh.isNotEmpty ? fresh.lastOrNull : all.lastOrNull;
             } else {
+              final clearDeploymentToken = _ceBool(
+                () => rust_ce.ceClearDeploymentToken(
+                  tokenMissing: deploymentToken == null,
+                ),
+              );
+              final clearCustomHeaders = _ceBool(
+                () => rust_ce.ceClearCustomHeaders(
+                  headersEmpty: customHeaders.isEmpty,
+                ),
+              );
               await connManager.updateConnection(
                 existing.id,
                 label,
@@ -157,18 +165,8 @@ Future<SavedConnection?> showLegacyConnectionDialog(
                 clearClientCertificate: clearClientCertificate,
                 deploymentToken: deploymentToken,
                 customHeaders: customHeaders,
-                clearDeploymentToken: _ceBool(
-                  () => rust_ce.ceClearDeploymentToken(
-                    tokenMissing: deploymentToken == null,
-                  ),
-                  () => deploymentToken == null,
-                ),
-                clearCustomHeaders: _ceBool(
-                  () => rust_ce.ceClearCustomHeaders(
-                    headersEmpty: customHeaders.isEmpty,
-                  ),
-                  () => customHeaders.isEmpty,
-                ),
+                clearDeploymentToken: clearDeploymentToken,
+                clearCustomHeaders: clearCustomHeaders,
               );
               saved = connManager
                   .getConnections()
@@ -254,7 +252,6 @@ Future<bool> showApiKeyUpdateDialog(
                     final key = ctrl.text.trim();
                     if (_ceBool(
                       () => rust_ce.ceApiKeyRefused(keyEmpty: key.isEmpty),
-                      () => key.isEmpty,
                     )) {
                       return;
                     }
@@ -281,12 +278,13 @@ Future<bool> showApiKeyUpdateDialog(
                         FocusManager.instance.primaryFocus?.unfocus();
                         Navigator.of(ctx).pop();
                       } else {
+                        final healthError = localizedApiHealthMessage(
+                          l10n,
+                          result,
+                          apiKeyProvided: true,
+                        );
                         setDialogState(() {
-                          error = localizedApiHealthMessage(
-                            l10n,
-                            result,
-                            apiKeyProvided: true,
-                          );
+                          error = healthError;
                           validating = false;
                         });
                       }
@@ -297,6 +295,11 @@ Future<bool> showApiKeyUpdateDialog(
                             ctx.l10n.the_api_key_could_not_be_stored_securely;
                         validating = false;
                       });
+                    } on _CePlanError {
+                      if (ctx.mounted) {
+                        setDialogState(() => validating = false);
+                      }
+                      rethrow;
                     } catch (_) {
                       if (!ctx.mounted) return;
                       setDialogState(() {
@@ -486,7 +489,6 @@ Future<bool> showDashboardAuthDialog(
                         portMissing: port == null,
                         port: port ?? 0,
                       ),
-                      () => portText.isNotEmpty && (port == null || port <= 0),
                     )) {
                       setDialogState(
                         () => error = ctx.l10n.invalid_port_number,
@@ -498,39 +500,50 @@ Future<bool> showDashboardAuthDialog(
                     final gatewayPrefix = gatewayPrefixCtrl.text.trim();
                     final dashboardPrefix = dashboardPrefixCtrl.text.trim();
 
+                    final prefixChanged = _ceBool(
+                      () => rust_ce.cePrefixChanged(
+                        prefixEqual:
+                            gatewayPrefix == (connection.gatewayPrefix ?? ''),
+                      ),
+                    );
                     setDialogState(() {
                       validating = true;
                       error = null;
                     });
 
-                    if (_ceBool(
-                      () => rust_ce.cePrefixChanged(
-                        prefixEqual:
-                            gatewayPrefix == (connection.gatewayPrefix ?? ''),
-                      ),
-                      () => gatewayPrefix != (connection.gatewayPrefix ?? ''),
-                    )) {
-                      final apiClient = ApiClient(
-                        baseUrl: connection.baseUrl,
-                        apiKey: connection.apiKey,
-                        pathPrefix: gatewayPrefix,
-                        clientCertificate: connection.clientCertificate,
-                        customHeaders: connection.customHeaders,
-                      );
-                      final result = await apiClient.checkHealth();
-                      apiClient.close();
-                      if (!ctx.mounted) return;
-                      if (!result.isHealthy) {
-                        setDialogState(() {
-                          error = localizedApiHealthMessage(
+                    try {
+                      if (prefixChanged) {
+                        final apiClient = ApiClient(
+                          baseUrl: connection.baseUrl,
+                          apiKey: connection.apiKey,
+                          pathPrefix: gatewayPrefix,
+                          clientCertificate: connection.clientCertificate,
+                          customHeaders: connection.customHeaders,
+                        );
+                        final result = await apiClient
+                            .checkHealth()
+                            .whenComplete(apiClient.close);
+                        if (!ctx.mounted) return;
+                        if (!result.isHealthy) {
+                          final healthError = localizedApiHealthMessage(
                             l10n,
                             result,
                             apiKeyProvided: connection.apiKey.isNotEmpty,
                           );
-                          validating = false;
-                        });
-                        return;
+                          setDialogState(() {
+                            error = healthError;
+                            validating = false;
+                          });
+                          return;
+                        }
                       }
+                    } catch (_) {
+                      // Plain fence: a plan/health throw must not leave the
+                      // dialog locked with validating stuck true.
+                      if (ctx.mounted) {
+                        setDialogState(() => validating = false);
+                      }
+                      rethrow;
                     }
 
                     final client = DashboardClient.fromConnection(
@@ -568,6 +581,11 @@ Future<bool> showDashboardAuthDialog(
                             .the_dashboard_credentials_could_not_be_stored_securely;
                         validating = false;
                       });
+                    } on _CePlanError {
+                      if (ctx.mounted) {
+                        setDialogState(() => validating = false);
+                      }
+                      rethrow;
                     } catch (_) {
                       client.close();
                       if (!ctx.mounted) return;
@@ -689,14 +707,12 @@ class _LegacyConnectionEditorDialogState
 
   bool get _isEditing => _ceBool(
     () => rust_ce.ceIsEditing(hasInitial: widget.initialConnection != null),
-    () => widget.initialConnection != null,
   );
   bool get _certificateBusy => _ceBool(
     () => rust_ce.ceCertificateBusy(
       picking: _pickingCertificate,
       importing: _importingCertificate,
     ),
-    () => _pickingCertificate || _importingCertificate,
   );
 
   static const List<String> _certificatePickerExtensions = [
@@ -765,10 +781,7 @@ class _LegacyConnectionEditorDialogState
         (conn?.customHeaders.isNotEmpty == true ? 128 : 0) |
         (_dashboardProxied ? 256 : 0) |
         (conn?.desktopGatewayUrl?.isNotEmpty == true ? 512 : 0);
-    _showDashboard = _ceBool(
-      () => rust_ce.ceShowDashboard(mask: dashMask),
-      () => dashMask != 0,
-    );
+    _showDashboard = _ceBool(() => rust_ce.ceShowDashboard(mask: dashMask));
   }
 
   @override
@@ -782,7 +795,6 @@ class _LegacyConnectionEditorDialogState
           labelMissing: widget.initialLabel == null,
           connMissing: widget.initialConnection == null,
         ),
-        () => widget.initialLabel == null && widget.initialConnection == null,
       )) {
         _label.text = context.l10n.nav_home;
       }
@@ -810,10 +822,7 @@ class _LegacyConnectionEditorDialogState
       TargetPlatform.windows => 4,
       TargetPlatform.fuchsia => 5,
     };
-    return _ceBool(
-      () => rust_ce.cePickerFilters(platformCode: platformCode),
-      () => platformCode >= 2,
-    );
+    return _ceBool(() => rust_ce.cePickerFilters(platformCode: platformCode));
   }
 
   Future<List<int>?> _fileBytes(PlatformFile file) async {
@@ -822,7 +831,6 @@ class _LegacyConnectionEditorDialogState
         size: file.size,
         cap: _maxCertificateFileBytes,
       ),
-      () => file.size > _maxCertificateFileBytes,
     )) {
       throw const ClientCertificateImportException(
         'Certificate file too large.',
@@ -835,7 +843,6 @@ class _LegacyConnectionEditorDialogState
           size: bytes.length,
           cap: _maxCertificateFileBytes,
         ),
-        () => bytes.length > _maxCertificateFileBytes,
       )) {
         throw const ClientCertificateImportException(
           'Certificate file too large.',
@@ -855,7 +862,6 @@ class _LegacyConnectionEditorDialogState
           size: contents.length,
           cap: _maxCertificateFileBytes,
         ),
-        () => contents.length > _maxCertificateFileBytes,
       )) {
         throw const ClientCertificateImportException(
           'Certificate file too large.',
@@ -883,7 +889,6 @@ class _LegacyConnectionEditorDialogState
             size: file.size,
             cap: _maxCertificateFileBytes,
           ),
-          () => file.size > _maxCertificateFileBytes,
         )) {
           if (!mounted) return const <PlatformFile>[];
           setState(() => _error = context.l10n.certificate_import_failed);
@@ -891,6 +896,8 @@ class _LegacyConnectionEditorDialogState
         }
       }
       return files;
+    } on _CePlanError {
+      rethrow;
     } catch (_) {
       if (!mounted) return const <PlatformFile>[];
       setState(() => _error = context.l10n.certificate_import_failed);
@@ -898,6 +905,8 @@ class _LegacyConnectionEditorDialogState
     }
   }
 
+  bool _isCurrentPlain(int selection) =>
+      mounted && _useClientCertificate && selection == _certificateSelection;
   bool _isCurrentCertificateSelection(int selection) => _ceBool(
     () => rust_ce.ceCurrentSelection(
       mounted: mounted,
@@ -905,8 +914,6 @@ class _LegacyConnectionEditorDialogState
       selection: selection,
       current: _certificateSelection,
     ),
-    () =>
-        mounted && _useClientCertificate && selection == _certificateSelection,
   );
 
   Future<void> _pickCertificateIdentity() async {
@@ -917,8 +924,6 @@ class _LegacyConnectionEditorDialogState
         busy: _certificateBusy,
         validating: _validating,
       ),
-      () =>
-          !mounted || !_useClientCertificate || _certificateBusy || _validating,
     )) {
       return;
     }
@@ -929,6 +934,8 @@ class _LegacyConnectionEditorDialogState
       await _certificateFileLease.run(
         () => _pickCertificateIdentityOwned(selection),
       );
+    } on _CePlanError {
+      rethrow;
     } catch (_) {
       if (_isCurrentCertificateSelection(selection)) {
         setState(() => _error = context.l10n.certificate_import_failed);
@@ -945,7 +952,6 @@ class _LegacyConnectionEditorDialogState
         current: _isCurrentCertificateSelection(selection),
         filesEmpty: files.isEmpty,
       ),
-      () => !_isCurrentCertificateSelection(selection) || files.isEmpty,
     )) {
       return;
     }
@@ -979,7 +985,6 @@ class _LegacyConnectionEditorDialogState
         }
         final keepPending = _ceBool(
           () => rust_ce.cePendingKeep(pendingPassword: _pendingPasswordBytes),
-          () => _pendingPasswordBytes,
         );
         _pendingCertificateBytes = keepPending ? bytes : null;
         _pendingCertificateName = keepPending ? file.name : null;
@@ -1007,7 +1012,6 @@ class _LegacyConnectionEditorDialogState
         pendingPassword: _pendingPasswordBytes,
         pendingMissing: _pendingCertificateBytes == null,
       ),
-      () => !_pendingPasswordBytes && _pendingCertificateBytes == null,
     )) {
       return;
     }
@@ -1031,14 +1035,6 @@ class _LegacyConnectionEditorDialogState
         busy: _certificateBusy,
         validating: _validating,
       ),
-      () =>
-          bytes == null ||
-          name == null ||
-          _certificatePassword.text.isEmpty ||
-          !mounted ||
-          !_useClientCertificate ||
-          _certificateBusy ||
-          _validating,
     )) {
       return;
     }
@@ -1065,10 +1061,9 @@ class _LegacyConnectionEditorDialogState
   static bool _looksLikePrivateKeyBytes(List<int> bytes) {
     try {
       final marker = String.fromCharCodes(bytes).contains('PRIVATE KEY-----');
-      return _ceBool(
-        () => rust_ce.ceLooksPrivateKey(markerPresent: marker),
-        () => marker,
-      );
+      return _ceBool(() => rust_ce.ceLooksPrivateKey(markerPresent: marker));
+    } on _CePlanError {
+      rethrow;
     } catch (_) {
       return false;
     }
@@ -1107,7 +1102,7 @@ class _LegacyConnectionEditorDialogState
         if (mounted) setState(() => _importingCertificate = false);
         return null;
       }
-      if (!_isCurrentCertificateSelection(selection)) {
+      if (!_isCurrentPlain(selection)) {
         await _certificateService.discard(config);
         _certificateFileLease.releaseIdentity(config);
         return null;
@@ -1117,7 +1112,7 @@ class _LegacyConnectionEditorDialogState
         await _certificateService.discard(previous);
         _certificateFileLease.releaseIdentity(previous);
       }
-      if (!_isCurrentCertificateSelection(selection)) {
+      if (!_isCurrentPlain(selection)) {
         await _certificateService.discard(config);
         _certificateFileLease.releaseIdentity(config);
         return null;
@@ -1143,6 +1138,8 @@ class _LegacyConnectionEditorDialogState
         _importingCertificate = false;
       });
       return null;
+    } on _CePlanError {
+      rethrow;
     } catch (_) {
       if (!mounted) return null;
       setState(() {
@@ -1161,7 +1158,6 @@ class _LegacyConnectionEditorDialogState
         previousPresent: previous != null,
         saved: _certificateSaved,
       ),
-      () => previous != null && !_certificateSaved,
     )) {
       unawaited(_certificateService.discard(previous!));
       _certificateFileLease.releaseIdentity(previous);
@@ -1197,7 +1193,6 @@ class _LegacyConnectionEditorDialogState
         portPresent: port != null,
         port: port ?? 0,
       ),
-      () => label.isEmpty || host.isEmpty || (port != null && port <= 0),
     )) {
       return;
     }
@@ -1209,9 +1204,7 @@ class _LegacyConnectionEditorDialogState
         certMissing: clientCertificate == null,
         pendingPassword: _pendingPasswordBytes,
       ),
-      () => _useClientCertificate && clientCertificate == null
-          ? (_pendingPasswordBytes ? 1 : 2)
-          : 0,
+      2,
     );
     if (certGate != 0) {
       setState(() {
@@ -1226,7 +1219,6 @@ class _LegacyConnectionEditorDialogState
     if (_ceBool(
       () =>
           rust_ce.ceHeadersProblem(problemCount: parsedHeaders.problems.length),
-      () => parsedHeaders.problems.isNotEmpty,
     )) {
       setState(() {
         _error = describeHeaderIssue(context.l10n, parsedHeaders.issues.first);
@@ -1283,9 +1275,6 @@ class _LegacyConnectionEditorDialogState
           hasSlash: gatewayProfile.contains('/'),
           hasWhitespace: gatewayProfile.contains(RegExp(r'\s')),
         ),
-        () =>
-            gatewayProfile.contains('/') ||
-            gatewayProfile.contains(RegExp(r'\s')),
       )) {
         setState(() {
           _error =
@@ -1305,10 +1294,7 @@ class _LegacyConnectionEditorDialogState
           (desktopGatewayUrl.isNotEmpty ? 16 : 0) |
           (dashboardPrefix.isNotEmpty ? 32 : 0) |
           (_dashboardProxied ? 64 : 0);
-      if (_ceBool(
-        () => rust_ce.ceDashboardCheckNeeded(mask: dashCheckMask),
-        () => dashCheckMask != 0,
-      )) {
+      if (_ceBool(() => rust_ce.ceDashboardCheckNeeded(mask: dashCheckMask))) {
         final dashClient = DashboardClient.fromConnection(
           SavedConnection(
             id: '',
@@ -1323,14 +1309,12 @@ class _LegacyConnectionEditorDialogState
             dashboardUsername:
                 _ceBool(
                   () => rust_ce.ceOptionalNull(textEmpty: dashUser.isEmpty),
-                  () => dashUser.isEmpty,
                 )
                 ? null
                 : dashUser,
             dashboardPassword:
                 _ceBool(
                   () => rust_ce.ceOptionalNull(textEmpty: dashPass.isEmpty),
-                  () => dashPass.isEmpty,
                 )
                 ? null
                 : dashPass,
@@ -1342,7 +1326,6 @@ class _LegacyConnectionEditorDialogState
                   () => rust_ce.ceOptionalNull(
                     textEmpty: deploymentToken.isEmpty,
                   ),
-                  () => deploymentToken.isEmpty,
                 )
                 ? null
                 : deploymentToken,
@@ -1374,6 +1357,29 @@ class _LegacyConnectionEditorDialogState
         _clientCertificate = savedCertificate;
       }
 
+      final dashUserArg =
+          _ceBool(() => rust_ce.ceOptionalNull(textEmpty: dashUser.isEmpty))
+          ? null
+          : dashUser;
+      final dashPassArg =
+          _ceBool(() => rust_ce.ceOptionalNull(textEmpty: dashPass.isEmpty))
+          ? null
+          : dashPass;
+      final gatewayProfileArg =
+          _ceBool(
+            () => rust_ce.ceOptionalNull(textEmpty: gatewayProfile.isEmpty),
+          )
+          ? null
+          : gatewayProfile;
+      final clearCertificate = _ceBool(
+        () => rust_ce.ceClearCertificate(certMissing: savedCertificate == null),
+      );
+      final deploymentTokenArg =
+          _ceBool(
+            () => rust_ce.ceOptionalNull(textEmpty: deploymentToken.isEmpty),
+          )
+          ? null
+          : deploymentToken;
       await widget.onSave(
         label,
         host,
@@ -1384,40 +1390,12 @@ class _LegacyConnectionEditorDialogState
         dashboardProxied: _dashboardProxied,
         desktopGatewayUrl: desktopGatewayUrl,
         dashboardPort: dashPort,
-        dashboardUsername:
-            _ceBool(
-              () => rust_ce.ceOptionalNull(textEmpty: dashUser.isEmpty),
-              () => dashUser.isEmpty,
-            )
-            ? null
-            : dashUser,
-        dashboardPassword:
-            _ceBool(
-              () => rust_ce.ceOptionalNull(textEmpty: dashPass.isEmpty),
-              () => dashPass.isEmpty,
-            )
-            ? null
-            : dashPass,
-        gatewayProfile:
-            _ceBool(
-              () => rust_ce.ceOptionalNull(textEmpty: gatewayProfile.isEmpty),
-              () => gatewayProfile.isEmpty,
-            )
-            ? null
-            : gatewayProfile,
+        dashboardUsername: dashUserArg,
+        dashboardPassword: dashPassArg,
+        gatewayProfile: gatewayProfileArg,
         clientCertificate: savedCertificate,
-        clearClientCertificate: _ceBool(
-          () =>
-              rust_ce.ceClearCertificate(certMissing: savedCertificate == null),
-          () => savedCertificate == null,
-        ),
-        deploymentToken:
-            _ceBool(
-              () => rust_ce.ceOptionalNull(textEmpty: deploymentToken.isEmpty),
-              () => deploymentToken.isEmpty,
-            )
-            ? null
-            : deploymentToken,
+        clearClientCertificate: clearCertificate,
+        deploymentToken: deploymentTokenArg,
         customHeaders: parsedHeaders.headers,
       );
       _certificateSaved = true;
@@ -1428,6 +1406,9 @@ class _LegacyConnectionEditorDialogState
         _error = context.l10n.the_connection_could_not_be_stored_securely;
         _validating = false;
       });
+    } on _CePlanError {
+      if (mounted) setState(() => _validating = false);
+      rethrow;
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -1482,11 +1463,7 @@ class _LegacyConnectionEditorDialogState
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(
-        _ceCode(
-                  () => rust_ce.ceTitleCode(editing: _isEditing),
-                  () => _isEditing ? 1 : 0,
-                ) ==
-                1
+        _ceCode(() => rust_ce.ceTitleCode(editing: _isEditing), 1) == 1
             ? context.l10n.edit_gateway_connection
             : context.l10n.add_gateway_connection,
       ),
@@ -1712,7 +1689,6 @@ class _LegacyConnectionEditorDialogState
                 httpsInput: _isHttpsInput,
                 useCert: _useClientCertificate,
               ),
-              () => _isHttpsInput || _useClientCertificate,
             )) ...[
               const Divider(height: 24),
               SwitchListTile(
@@ -1851,7 +1827,7 @@ class _LegacyConnectionEditorDialogState
               : Text(
                   _ceCode(
                             () => rust_ce.ceSaveLabelCode(editing: _isEditing),
-                            () => _isEditing ? 1 : 0,
+                            1,
                           ) ==
                           1
                       ? context.l10n.save_changes

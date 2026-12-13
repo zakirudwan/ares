@@ -8,33 +8,38 @@ import '../composer/emoji_completion.dart';
 import '../composer/reference_completion.dart';
 import '../composer/composer_commands.dart';
 import '../../src/rust/api/composer_reference_assist.dart' as rust_cra;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _craBool(bool Function() c, bool Function() f) {
+final class _CraPlanError extends StateError {
+  _CraPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _craBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteCra();
-    return f();
+    return call();
+  } catch (e) {
+    throw _CraPlanError('composer_reference_assist plan failed: $e');
   }
 }
 
-int _craInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _craCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteCra();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _CraPlanError('composer_reference_assist plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _CraPlanError(
+      'composer_reference_assist plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-bool _craInit = false;
-void _noteCra() {
-  if (!_craInit) {
-    _craInit = true;
-    RustLib.init().catchError((_) {});
-  }
-}
+int _craInt(Object Function() call, int max) => _craCode(call, max);
 
 /// Chips for references already in the draft, plus @ / : / argument rows.
 /// Suggestions come from [completePath] and [completeSlash]; a missing or
@@ -43,6 +48,14 @@ void _noteCra() {
 /// Like Desktop's live completion adapter, a lookup waits [debounce] after
 /// the last keystroke unless its answer is cached; answers are cached per
 /// prefix so typing back over a prefix never asks the gateway again.
+int _craExact(Object Function() call, int expected) {
+  final code = _craInt(call, expected < 0 ? 0 : expected);
+  if (code != expected) {
+    throw _CraPlanError('composer_reference_assist plan mismatch: $code');
+  }
+  return code;
+}
+
 class ComposerReferenceAssist extends StatefulWidget {
   const ComposerReferenceAssist({
     super.key,
@@ -93,21 +106,39 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
   @override
   void didUpdateWidget(covariant ComposerReferenceAssist oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_craBool(
-      () => rust_cra.craScopeChanged(
-        changed: oldWidget.cacheScope != widget.cacheScope,
-      ),
-      () => oldWidget.cacheScope != widget.cacheScope,
-    )) {
+    final bool scopeChanged;
+    final bool controllerChanged;
+    try {
+      scopeChanged = _craBool(
+        () => rust_cra.craScopeChanged(
+          changed: oldWidget.cacheScope != widget.cacheScope,
+        ),
+      );
+      controllerChanged = _craBool(
+        () => rust_cra.craControllerChanged(
+          changed: oldWidget.controller != widget.controller,
+        ),
+      );
+    } on _CraPlanError {
+      // Same scope fence as the normal path: stale async callbacks from the
+      // old scope must not apply rows or repopulate the cleared cache.
+      _generation++;
+      _debounce?.cancel();
+      _pathCache.clear();
+      _slashCache.clear();
+      if (oldWidget.controller != widget.controller) {
+        oldWidget.controller.removeListener(_refresh);
+        widget.controller.addListener(_refresh);
+      }
+      rethrow;
+    }
+    if (scopeChanged) {
+      _generation++;
+      _debounce?.cancel();
       _pathCache.clear();
       _slashCache.clear();
     }
-    if (_craBool(
-      () => rust_cra.craControllerChanged(
-        changed: oldWidget.controller != widget.controller,
-      ),
-      () => oldWidget.controller != widget.controller,
-    )) {
+    if (controllerChanged) {
       oldWidget.controller.removeListener(_refresh);
       widget.controller.addListener(_refresh);
       _refresh();
@@ -126,51 +157,62 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
   static void _remember<T>(Map<String, T> cache, String key, T v) {
     cache.remove(key);
     cache[key] = v;
-    while (_craBool(
-      () => rust_cra.craCacheEvict(length: cache.length, limit: _cacheLimit),
-      () => cache.length > _cacheLimit,
-    )) {
-      cache.remove(cache.keys.first);
+    try {
+      while (_craBool(
+        () => rust_cra.craCacheEvict(length: cache.length, limit: _cacheLimit),
+      )) {
+        cache.remove(cache.keys.first);
+      }
+    } on _CraPlanError {
+      while (cache.length > _cacheLimit) {
+        cache.remove(cache.keys.first);
+      }
+      rethrow;
     }
   }
 
   void _collect({required bool notify}) {
+    try {
+      _collectInner(notify: notify);
+    } on _CraPlanError {
+      _generation++;
+      _debounce?.cancel();
+      rethrow;
+    }
+  }
+
+  void _collectInner({required bool notify}) {
     final value = widget.controller.value;
-    final caret = _craInt(
+    final caret = _craExact(
       () => rust_cra.craCaretClamped(
         valid: value.selection.isValid,
         extent: value.selection.extentOffset,
         length: value.text.length,
       ),
-      () => value.selection.isValid
+      value.selection.isValid
           ? value.selection.extentOffset.clamp(0, value.text.length)
           : value.text.length,
     );
     final at = activeTrigger(value.text, caret, '@');
     final emoji =
-        _craBool(
-          () => rust_cra.craEmojiTrigger(atPresent: at != null),
-          () => at == null,
-        )
+        _craBool(() => rust_cra.craEmojiTrigger(atPresent: at != null))
         ? activeTrigger(value.text, caret, ':')
         : null;
     final line = value.text.substring(0, caret);
     final slash = _argumentQuery(line);
-    final shift = _craInt(
+    final shift = _craExact(
       () => rust_cra.craShiftCount(
         lineLen: line.length,
         trimmedLen: line.trimLeft().length,
       ),
-      () => line.length - line.trimLeft().length,
+      line.length - line.trimLeft().length,
     );
-    final generation = ++_generation;
-    _debounce?.cancel();
     final referencesCode = _craInt(
       () => rust_cra.craReferencesCode(
         atPresent: at != null,
         cachePresent: at != null && _pathCache.containsKey(at.query),
       ),
-      () => at == null ? 0 : (_pathCache.containsKey(at.query) ? 1 : 2),
+      2,
     );
     final references = referencesCode == 0
         ? const <ReferenceSuggestion>[]
@@ -178,36 +220,47 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
         ? _pathCache[at!.query]!
         : starterSuggestions(at!.query);
     final emojiHits =
-        _craBool(
-          () => rust_cra.craEmojiHitsShown(emojiPresent: emoji != null),
-          () => emoji != null,
-        )
+        _craBool(() => rust_cra.craEmojiHitsShown(emojiPresent: emoji != null))
         ? emojiMatches(emoji!.query)
         : const <EmojiHit>[];
     final cachedSlash =
-        _craBool(
-          () => rust_cra.craSlashLookup(slashPresent: slash != null),
-          () => slash != null,
-        )
+        _craBool(() => rust_cra.craSlashLookup(slashPresent: slash != null))
         ? _slashCache[slash!.toLowerCase()]
         : null;
+    final argumentsCode = _craInt(
+      () => rust_cra.craArgumentsApplyCode(
+        slashPresent: slash != null,
+        cachedPresent: cachedSlash != null,
+        lineEq: _argumentLine == slash,
+      ),
+      3,
+    );
+    final notifyPlan = _craBool(() => rust_cra.craNotify(notify: notify));
+    final complete = widget.completePath;
+    final needPath = _craBool(
+      () => rust_cra.craNeedPath(
+        atPresent: at != null,
+        completePresent: complete != null,
+        cacheContains: at != null && _pathCache.containsKey(at.query),
+      ),
+    );
+    final slashComplete = widget.completeSlash;
+    final needSlash = _craBool(
+      () => rust_cra.craNeedSlash(
+        slashPresent: slash != null,
+        completePresent: slashComplete != null,
+        cachedPresent: cachedSlash != null,
+      ),
+    );
+    final needAny = _craBool(
+      () => rust_cra.craNeedAny(needPath: needPath, needSlash: needSlash),
+    );
+    final generation = ++_generation;
+    _debounce?.cancel();
     void apply() {
       _references = references;
       _emoji = emojiHits;
-      final code = _craInt(
-        () => rust_cra.craArgumentsApplyCode(
-          slashPresent: slash != null,
-          cachedPresent: cachedSlash != null,
-          lineEq: _argumentLine == slash,
-        ),
-        () => slash == null
-            ? 0
-            : cachedSlash != null
-            ? 1
-            : _argumentLine != slash
-            ? 2
-            : 3,
-      );
+      final code = argumentsCode;
       if (code == 0) {
         _arguments = ArgumentCompletion.empty;
       } else if (code == 1) {
@@ -220,82 +273,40 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
       }
     }
 
-    if (_craBool(() => rust_cra.craNotify(notify: notify), () => notify)) {
+    if (notifyPlan) {
       setState(apply);
     } else {
       apply();
     }
-    final complete = widget.completePath;
-    final needPath = _craBool(
-      () => rust_cra.craNeedPath(
-        atPresent: at != null,
-        completePresent: complete != null,
-        cacheContains: at != null && _pathCache.containsKey(at.query),
-      ),
-      () => at != null && complete != null && !_pathCache.containsKey(at.query),
-    );
-    final slashComplete = widget.completeSlash;
-    final needSlash = _craBool(
-      () => rust_cra.craNeedSlash(
-        slashPresent: slash != null,
-        completePresent: slashComplete != null,
-        cachedPresent: cachedSlash != null,
-      ),
-      () => slash != null && slashComplete != null && cachedSlash == null,
-    );
-    if (!_craBool(
-      () => rust_cra.craNeedAny(needPath: needPath, needSlash: needSlash),
-      () => needPath || needSlash,
-    )) {
+    if (!needAny) {
       return;
     }
     void run() {
-      if (!_craBool(
-        () => rust_cra.craRunProceed(
-          mounted: mounted,
-          generationEq: generation == _generation,
-        ),
-        () => mounted && generation == _generation,
-      )) {
+      if (!(mounted && generation == _generation)) {
         return;
       }
       if (needPath) {
         complete!(at!.query).then(
           (rows) {
-            _remember(_pathCache, at.query, rows);
-            if (!_craBool(
-              () => rust_cra.craRunProceed(
-                mounted: mounted,
-                generationEq: generation == _generation,
-              ),
-              () => mounted && generation == _generation,
-            )) {
+            if (!(mounted && generation == _generation)) {
               return;
             }
+            _remember(_pathCache, at.query, rows);
+            final rowsCode = _craInt(
+              () => rust_cra.craPathRowsCode(rowsEmpty: rows.isEmpty),
+              1,
+            );
             setState(() {
-              _references =
-                  _craInt(
-                        () => rust_cra.craPathRowsCode(rowsEmpty: rows.isEmpty),
-                        () => rows.isEmpty ? 0 : 1,
-                      ) ==
-                      0
-                  ? starterSuggestions(at.query)
-                  : rows;
+              _references = rowsCode == 0 ? starterSuggestions(at.query) : rows;
             });
           },
           onError: (_) {
-            if (!_craBool(
-              () => rust_cra.craRunProceed(
-                mounted: mounted,
-                generationEq: generation == _generation,
-              ),
-              () => mounted && generation == _generation,
-            )) {
+            if (!(mounted && generation == _generation)) {
               return;
             }
+            final errorCode = _craInt(() => rust_cra.craPathErrorCode(), 0);
             setState(
-              () => _references =
-                  _craInt(() => rust_cra.craPathErrorCode(), () => 0) == 0
+              () => _references = errorCode == 0
                   ? starterSuggestions(at.query)
                   : _references,
             );
@@ -305,16 +316,10 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
       if (needSlash) {
         slashComplete!(slash!).then(
           (answer) {
-            _remember(_slashCache, slash.toLowerCase(), answer);
-            if (!_craBool(
-              () => rust_cra.craRunProceed(
-                mounted: mounted,
-                generationEq: generation == _generation,
-              ),
-              () => mounted && generation == _generation,
-            )) {
+            if (!(mounted && generation == _generation)) {
               return;
             }
+            _remember(_slashCache, slash.toLowerCase(), answer);
             setState(() {
               _arguments = answer;
               _argumentLine = slash;
@@ -322,18 +327,12 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
             });
           },
           onError: (_) {
-            if (!_craBool(
-              () => rust_cra.craRunProceed(
-                mounted: mounted,
-                generationEq: generation == _generation,
-              ),
-              () => mounted && generation == _generation,
-            )) {
+            if (!(mounted && generation == _generation)) {
               return;
             }
+            final errorCode = _craInt(() => rust_cra.craSlashErrorCode(), 0);
             setState(
-              () => _arguments =
-                  _craInt(() => rust_cra.craSlashErrorCode(), () => 0) == 0
+              () => _arguments = errorCode == 0
                   ? ArgumentCompletion.empty
                   : _arguments,
             );
@@ -348,25 +347,25 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
   void _apply(int start, int end, String insert) {
     final text = widget.controller.text;
     final next = applyInsert(text, start, end, insert);
-    final added = _craInt(
+    final added = _craExact(
       () => rust_cra.craAddedCount(
         nextLen: next.length,
         textLen: text.length,
         end: end,
         start: start,
       ),
-      () => next.length - (text.length - (end - start)),
+      next.length - (text.length - (end - start)),
     );
     widget.controller.value = TextEditingValue(
       text: next,
       selection: TextSelection.collapsed(
-        offset: _craInt(
+        offset: _craExact(
           () => rust_cra.craClampCount(
             value: start + added,
             low: 0,
             high: next.length,
           ),
-          () => (start + added).clamp(0, next.length),
+          (start + added).clamp(0, next.length),
         ),
       ),
     );
@@ -382,10 +381,6 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
         containsSpace: trimmed.contains(' '),
         containsNewline: trimmed.contains('\n'),
       ),
-      () =>
-          trimmed.startsWith('/') &&
-          trimmed.contains(' ') &&
-          !trimmed.contains('\n'),
     )) {
       return null;
     }
@@ -404,31 +399,23 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
         emojiEmpty: _emoji.isEmpty,
         argsEmpty: arguments.isEmpty,
       ),
-      () =>
-          chips.isEmpty &&
-          _references.isEmpty &&
-          _emoji.isEmpty &&
-          arguments.isEmpty,
     )) {
       return const SizedBox.shrink();
     }
     final value = widget.controller.value;
-    final caret = _craInt(
+    final caret = _craExact(
       () => rust_cra.craBuildCaret(
         valid: value.selection.isValid,
         extent: value.selection.extentOffset,
         length: value.text.length,
       ),
-      () => value.selection.isValid
+      value.selection.isValid
           ? value.selection.extentOffset
           : value.text.length,
     );
     final at = activeTrigger(value.text, caret, '@');
     final emoji =
-        _craBool(
-          () => rust_cra.craEmojiTrigger(atPresent: at != null),
-          () => at == null,
-        )
+        _craBool(() => rust_cra.craEmojiTrigger(atPresent: at != null))
         ? activeTrigger(value.text, caret, ':')
         : null;
     // Rows are ListTiles: their ink needs a Material between them and the
@@ -440,7 +427,6 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
         children: [
           if (_craBool(
             () => rust_cra.craChipsShown(nonempty: chips.isNotEmpty),
-            () => chips.isNotEmpty,
           ))
             Wrap(
               spacing: 6,
@@ -459,7 +445,6 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
               nonempty: _references.isNotEmpty,
               atPresent: at != null,
             ),
-            () => _references.isNotEmpty && at != null,
           ))
             _rows(
               _references.map(
@@ -475,7 +460,6 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
               nonempty: _emoji.isNotEmpty,
               emojiPresent: emoji != null,
             ),
-            () => _emoji.isNotEmpty && emoji != null,
           ))
             _rows(
               _emoji.map(
@@ -488,7 +472,6 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
             ),
           if (_craBool(
             () => rust_cra.craArgumentsShown(nonempty: arguments.isNotEmpty),
-            () => arguments.isNotEmpty,
           ))
             _rows(
               arguments.map(
@@ -498,7 +481,6 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
                         () => rust_cra.craArgumentMetaShown(
                           labelEqText: row.label == row.text,
                         ),
-                        () => row.label != row.text,
                       )
                       ? row.text
                       : '',
@@ -517,13 +499,13 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
   void _replaceArgument(ArgumentHint hint) {
     final value = widget.controller.value;
     final text = value.text;
-    final caret = _craInt(
+    final caret = _craExact(
       () => rust_cra.craCaretClamped(
         valid: value.selection.isValid,
         extent: value.selection.extentOffset,
         length: text.length,
       ),
-      () => value.selection.isValid
+      value.selection.isValid
           ? value.selection.extentOffset.clamp(0, text.length)
           : text.length,
     );
@@ -536,7 +518,6 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
             ? text.substring(start, end) == _argumentLine
             : false,
       ),
-      () => end == caret && text.substring(start, end) == _argumentLine,
     )) {
       return; // the line changed under the rows; they no longer apply
     }
@@ -585,11 +566,7 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
         isCopy: action == 'copy',
         isRemove: action == 'remove',
       ),
-      () => action == 'copy'
-          ? 1
-          : action == 'remove'
-          ? 2
-          : 0,
+      2,
     );
     if (actionCode == 1) {
       await Clipboard.setData(ClipboardData(text: chip.value));
@@ -603,9 +580,9 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
     return Column(
       children: [
         for (final row in list.take(
-          _craInt(
+          _craExact(
             () => rust_cra.craRowsTake(count: list.length),
-            () => list.length < 8 ? list.length : 8,
+            list.length < 8 ? list.length : 8,
           ),
         ))
           ListTile(
@@ -614,7 +591,6 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
             subtitle:
                 _craBool(
                   () => rust_cra.craSubtitleShown(nonempty: row.$2.isNotEmpty),
-                  () => row.$2.isNotEmpty,
                 )
                 ? Text(row.$2)
                 : null,

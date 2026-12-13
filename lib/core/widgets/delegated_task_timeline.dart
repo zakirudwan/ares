@@ -13,33 +13,38 @@ import 'delegated_task_labels.dart';
 import 'markdown_link_handler.dart';
 
 import '../../src/rust/api/delegated_task_timeline.dart' as rust_dtt;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _dttBool(bool Function() c, bool Function() f) {
+final class _DttPlanError extends StateError {
+  _DttPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _dttBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteDtt();
-    return f();
+    return call();
+  } catch (e) {
+    throw _DttPlanError('delegated_task_timeline plan failed: $e');
   }
 }
 
-int _dttInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _dttCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteDtt();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _DttPlanError('delegated_task_timeline plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _DttPlanError(
+      'delegated_task_timeline plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-bool _dttInit = false;
-void _noteDtt() {
-  if (!_dttInit) {
-    _dttInit = true;
-    RustLib.init().catchError((_) {});
-  }
-}
+int _dttInt(Object Function() call, int max) => _dttCode(call, max);
 
 /// A modal route keeps the parent chat, composer and scroll controller mounted.
 Future<void> showDelegatedTaskTimeline(
@@ -50,7 +55,7 @@ Future<void> showDelegatedTaskTimeline(
         () => rust_dtt.dttRouteCode(
           widthGe700: MediaQuery.sizeOf(context).width >= 700,
         ),
-        () => MediaQuery.sizeOf(context).width >= 700 ? 0 : 1,
+        1,
       ) ==
       0) {
     return showDialog<void>(
@@ -91,74 +96,80 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    controller.addListener(_changed);
-    controller.setForeground(
-      _dttBool(
-        () => rust_dtt.dttForegroundInitial(
-          lifecycleNull: WidgetsBinding.instance.lifecycleState == null,
-          resumed:
-              WidgetsBinding.instance.lifecycleState ==
-              AppLifecycleState.resumed,
-        ),
-        () =>
-            WidgetsBinding.instance.lifecycleState == null ||
+    final foreground = _dttBool(
+      () => rust_dtt.dttForegroundInitial(
+        lifecycleNull: WidgetsBinding.instance.lifecycleState == null,
+        resumed:
             WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
       ),
     );
+    WidgetsBinding.instance.addObserver(this);
+    controller.addListener(_changed);
+    controller.setForeground(foreground);
     controller.start();
   }
 
   void _changed() {
-    if (_dttBool(
-      () => rust_dtt.dttChangedApply(mounted: mounted),
-      () => mounted,
-    )) {
-      setState(() {});
-    }
+    // Plain fence: a plan throw here would deadlock the controller flight.
+    if (mounted) setState(() {});
   }
 
   @override
   void didUpdateWidget(covariant DelegatedTaskTimeline oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_dttBool(
-      () => rust_dtt.dttControllerSwapped(
-        identical: identical(oldWidget.controller, controller),
-      ),
-      () => !identical(oldWidget.controller, controller),
-    )) {
-      return;
-    }
-    oldWidget.controller.removeListener(_changed);
-    oldWidget.controller.dispose();
-    _backgroundReportExpansions.clear();
-    controller.addListener(_changed);
-    controller.setForeground(
-      _dttBool(
+    final bool foreground;
+    try {
+      if (!_dttBool(
+        () => rust_dtt.dttControllerSwapped(
+          identical: identical(oldWidget.controller, controller),
+        ),
+      )) {
+        return;
+      }
+      foreground = _dttBool(
         () => rust_dtt.dttForegroundInitial(
           lifecycleNull: WidgetsBinding.instance.lifecycleState == null,
           resumed:
               WidgetsBinding.instance.lifecycleState ==
               AppLifecycleState.resumed,
         ),
-        () =>
-            WidgetsBinding.instance.lifecycleState == null ||
-            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
-      ),
-    );
+      );
+    } on _DttPlanError {
+      // Plain fence: keep the listener on the current controller even when
+      // the swap/foreground plan throws.
+      if (!identical(oldWidget.controller, controller)) {
+        oldWidget.controller.removeListener(_changed);
+        oldWidget.controller.dispose();
+        _backgroundReportExpansions.clear();
+        controller.addListener(_changed);
+        controller.setForeground(false);
+      }
+      rethrow;
+    }
+    oldWidget.controller.removeListener(_changed);
+    oldWidget.controller.dispose();
+    _backgroundReportExpansions.clear();
+    controller.addListener(_changed);
+    controller.setForeground(foreground);
     controller.start();
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) =>
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    try {
       controller.setForeground(
         _dttBool(
           () => rust_dtt.dttForegroundLifecycle(
             resumed: state == AppLifecycleState.resumed,
           ),
-          () => state == AppLifecycleState.resumed,
         ),
       );
+    } on _DttPlanError {
+      controller.setForeground(false);
+      rethrow;
+    }
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -197,10 +208,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                           loadingOlder: controller.loadingOlder,
                           childPresent: task.childSessionId != null,
                         ),
-                        () =>
-                            !controller.loading &&
-                            !controller.loadingOlder &&
-                            task.childSessionId != null,
                       )
                       ? () => unawaited(controller.refresh())
                       : null,
@@ -220,7 +227,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
               loading: controller.loading,
               loadingOlder: controller.loadingOlder,
             ),
-            () => controller.loading || controller.loadingOlder,
           ))
             const LinearProgressIndicator(),
           const Divider(height: 1),
@@ -235,7 +241,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                   () => rust_dtt.dttPreviewShown(
                     present: task.livePreview != null,
                   ),
-                  () => task.livePreview != null,
                 ))
                   Card(
                     child: ExpansionTile(
@@ -246,7 +251,7 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                         Padding(
                           padding: const EdgeInsets.all(12),
                           child: SelectableText(
-                            '${_dttBool(() => rust_dtt.dttPreviewKindFallback(present: task.previewKind != null), () => task.previewKind == null) ? context.l10n.task_preview : task.previewKind}\n${task.livePreview}',
+                            '${_dttBool(() => rust_dtt.dttPreviewKindFallback(present: task.previewKind != null)) ? context.l10n.task_preview : task.previewKind}\n${task.livePreview}',
                             key: PageStorageKey('task-preview-text-${task.id}'),
                           ),
                         ),
@@ -261,7 +266,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                   () => rust_dtt.dttLimitationShown(
                     present: controller.limitation != null,
                   ),
-                  () => controller.limitation != null,
                 ))
                   _notice(
                     taskHistoryProblemLabel(
@@ -273,7 +277,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                   () => rust_dtt.dttUnavailableShown(
                     present: controller.unavailable != null,
                   ),
-                  () => controller.unavailable != null,
                 ))
                   _notice(
                     taskHistoryProblemLabel(
@@ -284,7 +287,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                 if (_dttBool(
                   () =>
                       rust_dtt.dttErrorShown(present: controller.error != null),
-                  () => controller.error != null,
                 ))
                   _notice(
                     taskHistoryProblemLabel(context.l10n, controller.error!),
@@ -294,9 +296,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                     unavailable: controller.unavailable != null,
                     error: controller.error != null,
                   ),
-                  () =>
-                      controller.unavailable != null ||
-                      controller.error != null,
                 ))
                   Align(
                     alignment: Alignment.centerLeft,
@@ -306,7 +305,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                             () => rust_dtt.dttRetryEnabled(
                               loading: controller.loading,
                             ),
-                            () => !controller.loading,
                           )
                           ? () => unawaited(controller.refresh())
                           : null,
@@ -318,7 +316,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                     hasRead: controller.hasRead,
                     loading: controller.loading,
                   ),
-                  () => !controller.hasRead && controller.loading,
                 ))
                   Padding(
                     padding: const EdgeInsets.all(16),
@@ -330,10 +327,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                     transcriptCount: transcript.length,
                     limitationPresent: controller.limitation != null,
                   ),
-                  () =>
-                      controller.hasRead &&
-                      transcript.isEmpty &&
-                      controller.limitation == null,
                 ))
                   Padding(
                     padding: const EdgeInsets.all(16),
@@ -342,7 +335,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                 if (_dttBool(
                   () =>
                       rust_dtt.dttLoadOlderShown(hasOlder: controller.hasOlder),
-                  () => controller.hasOlder,
                 ))
                   Align(
                     alignment: Alignment.centerLeft,
@@ -353,8 +345,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                               loading: controller.loading,
                               loadingOlder: controller.loadingOlder,
                             ),
-                            () =>
-                                !controller.loading && !controller.loadingOlder,
                           )
                           ? () => unawaited(controller.loadOlder())
                           : null,
@@ -366,7 +356,7 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                         () => rust_dtt.dttRowBranchCode(
                           reportPresent: row.backgroundReport != null,
                         ),
-                        () => row.backgroundReport != null ? 0 : 1,
+                        1,
                       ) ==
                       0)
                     BackgroundReportCard(
@@ -379,18 +369,20 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                           present: _backgroundReportExpansions[row.id] != null,
                           value: _backgroundReportExpansions[row.id] ?? false,
                         ),
-                        () => _backgroundReportExpansions[row.id] ?? false,
                       ),
                       onExpansionChanged: (expanded) {
-                        _backgroundReportExpansions.remove(row.id);
-                        _backgroundReportExpansions[row.id] = expanded;
-                        if (_dttBool(
+                        final evict = _dttBool(
                           () => rust_dtt.dttExpansionEvict(
                             countAfterInsert:
-                                _backgroundReportExpansions.length,
+                                _backgroundReportExpansions.length +
+                                (_backgroundReportExpansions.containsKey(row.id)
+                                    ? 0
+                                    : 1),
                           ),
-                          () => _backgroundReportExpansions.length > 128,
-                        )) {
+                        );
+                        _backgroundReportExpansions.remove(row.id);
+                        _backgroundReportExpansions[row.id] = expanded;
+                        if (evict) {
                           _backgroundReportExpansions.remove(
                             _backgroundReportExpansions.keys.first,
                           );
@@ -432,7 +424,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
             ),
             if (_dttBool(
               () => rust_dtt.dttModelShown(present: task.model != null),
-              () => task.model != null,
             ))
               Text(task.model!),
             if (_dttBool(
@@ -440,7 +431,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                 present: task.detail != null,
                 eqLivePreview: task.detail == task.livePreview,
               ),
-              () => task.detail != null && task.detail != task.livePreview,
             ))
               Text(task.detail!),
             Text(context.l10n.task_identity(task.id)),
@@ -448,7 +438,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
               () => rust_dtt.dttChildSessionShown(
                 present: task.childSessionId != null,
               ),
-              () => task.childSessionId != null,
             ))
               Text(
                 context.l10n.task_stored_session(
@@ -456,7 +445,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
                         () => rust_dtt.dttCanonicalFallback(
                           present: controller.canonicalSessionId != null,
                         ),
-                        () => controller.canonicalSessionId == null,
                       )
                       ? task.childSessionId!
                       : controller.canonicalSessionId!,
@@ -466,7 +454,6 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
               () => rust_dtt.dttDelegationShown(
                 present: task.delegationId != null,
               ),
-              () => task.delegationId != null,
             ))
               Text(context.l10n.task_delegation(task.delegationId!)),
             Text(context.l10n.task_read_only_notice),
@@ -506,7 +493,6 @@ class _TranscriptRow extends StatelessWidget {
                 eqTool: row.role == 'tool',
                 trimmedEmpty: row.text.trim().isEmpty,
               ),
-              () => row.role != 'tool' && row.text.trim().isNotEmpty,
             ))
               // Preserve non-table selection geometry and lazy-row storage.
               // Only table-bearing rows need the horizontal grid/SelectionArea.
@@ -516,12 +502,7 @@ class _TranscriptRow extends StatelessWidget {
                         row.text,
                       ).whereType<String>().any(richProseContainsTable),
                     ),
-                    () =>
-                        splitMarkdownCodeBlocks(
-                          row.text,
-                        ).whereType<String>().any(richProseContainsTable)
-                        ? 1
-                        : 0,
+                    1,
                   ) ==
                   0)
                 MarkdownBody(
@@ -534,7 +515,6 @@ class _TranscriptRow extends StatelessWidget {
                           () => rust_dtt.dttImageAltFallback(
                             present: config.alt != null,
                           ),
-                          () => config.alt == null,
                         )
                         ? context.l10n.task_image_placeholder
                         : config.alt!,
@@ -565,7 +545,6 @@ class _TranscriptRow extends StatelessWidget {
                                       () => rust_dtt.dttImageAltFallback(
                                         present: config.alt != null,
                                       ),
-                                      () => config.alt == null,
                                     )
                                     ? context.l10n.task_image_placeholder
                                     : config.alt!,
@@ -577,14 +556,13 @@ class _TranscriptRow extends StatelessWidget {
                 ),
             for (var i = 0; i < row.calls.length; i++)
               _detail(
-                'call:${row.id}:${_dttBool(() => rust_dtt.dttCallIdFallback(present: row.calls[i].id != null), () => row.calls[i].id == null) ? i : row.calls[i].id}',
+                'call:${row.id}:${_dttBool(() => rust_dtt.dttCallIdFallback(present: row.calls[i].id != null)) ? i : row.calls[i].id}',
                 context.l10n.task_tool_call(row.calls[i].name),
                 context.l10n.task_call_details(
                   _dttBool(
                         () => rust_dtt.dttCallIdFallback(
                           present: row.calls[i].id != null,
                         ),
-                        () => row.calls[i].id == null,
                       )
                       ? context.l10n.task_not_supplied
                       : row.calls[i].id!,
@@ -592,7 +570,6 @@ class _TranscriptRow extends StatelessWidget {
                         () => rust_dtt.dttCallArgumentsFallback(
                           present: row.calls[i].arguments != null,
                         ),
-                        () => row.calls[i].arguments == null,
                       )
                       ? context.l10n.task_missing_arguments
                       : row.calls[i].arguments!,
@@ -600,7 +577,6 @@ class _TranscriptRow extends StatelessWidget {
               ),
             if (_dttBool(
               () => rust_dtt.dttToolResultShown(eqTool: row.role == 'tool'),
-              () => row.role == 'tool',
             ))
               _detail(
                 'result:${row.id}',
@@ -609,7 +585,6 @@ class _TranscriptRow extends StatelessWidget {
                         () => rust_dtt.dttToolNameFallback(
                           present: row.toolName != null,
                         ),
-                        () => row.toolName == null,
                       )
                       ? context.l10n.task_role_tool
                       : row.toolName!,
@@ -619,7 +594,6 @@ class _TranscriptRow extends StatelessWidget {
                         () => rust_dtt.dttToolIdFallback(
                           present: row.toolId != null,
                         ),
-                        () => row.toolId == null,
                       )
                       ? context.l10n.task_not_supplied
                       : row.toolId!,

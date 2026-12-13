@@ -14,32 +14,48 @@ import '../theme/hermes_theme.dart';
 import '../widgets/hermes_components.dart';
 import '../widgets/media_artifact_card.dart';
 import '../../src/rust/api/assets_screen.dart' as rust_ast;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _astInit = false;
-void _noteAst() {
-  if (!_astInit) {
-    _astInit = true;
-    RustLib.init().catchError((_) {});
+final class _AstPlanError extends StateError {
+  _AstPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _astBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _AstPlanError('assets_screen plan failed: $e');
   }
 }
 
-bool _astBool(bool Function() c, bool Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _astCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteAst();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _AstPlanError('assets_screen plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _AstPlanError(
+      'assets_screen plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-int _astInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteAst();
-    return f();
+int _astInt(Object Function() call, int max) => _astCode(call, max);
+
+/// Rust count/index validated exactly; mismatch throws.
+int _astExact(Object Function() call, int expected) {
+  final code = _astCode(call, expected < 0 ? 0 : expected);
+  if (code != expected) {
+    throw _AstPlanError(
+      'assets_screen plan mismatch: $code (expected $expected)',
+    );
   }
+  return code;
 }
 
 /// A deliberately incremental view of explicit files in saved Hermes replies.
@@ -105,12 +121,19 @@ class _AssetsScreenState extends State<AssetsScreen> {
   @override
   void didUpdateWidget(AssetsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_astBool(
-      () => rust_ast.astSourceChanged(
-        identical: identical(oldWidget.source, widget.source),
-      ),
-      () => !identical(oldWidget.source, widget.source),
-    )) {
+    final bool sourceChanged;
+    try {
+      sourceChanged = _astBool(
+        () => rust_ast.astSourceChanged(
+          identical: identical(oldWidget.source, widget.source),
+        ),
+      );
+    } on _AstPlanError {
+      _generation++;
+      _loading = false;
+      rethrow;
+    }
+    if (sourceChanged) {
       unawaited(_scan(_Scan.chats, reset: true));
     }
   }
@@ -122,19 +145,27 @@ class _AssetsScreenState extends State<AssetsScreen> {
     super.dispose();
   }
 
+  bool _ownsPlain(int generation) => mounted && generation == _generation;
+
   bool _owns(int generation) => _astBool(
     () => rust_ast.astOwns(
       mounted: mounted,
       generationEq: generation == _generation,
     ),
-    () => mounted && generation == _generation,
   );
 
   Future<void> _scan(_Scan mode, {bool reset = false}) async {
-    if (_astBool(
-      () => rust_ast.astScanRefused(loading: _loading, reset: reset),
-      () => _loading && !reset,
-    )) {
+    final bool scanRefused;
+    try {
+      scanRefused = _astBool(
+        () => rust_ast.astScanRefused(loading: _loading, reset: reset),
+      );
+    } on _AstPlanError {
+      _generation++;
+      if (mounted) setState(() => _loading = false);
+      rethrow;
+    }
+    if (scanRefused) {
       return;
     }
     final generation = ++_generation;
@@ -164,7 +195,6 @@ class _AssetsScreenState extends State<AssetsScreen> {
           recentEmpty: _recent.isEmpty,
           more: _moreSessions,
         ),
-        () => mode == _Scan.chats && _recent.isEmpty && _moreSessions,
       )) {
         final page = await source.listSessions(
           offset: _sessionOffset,
@@ -177,17 +207,16 @@ class _AssetsScreenState extends State<AssetsScreen> {
             offset: _sessionOffset,
             hasMore: page.hasMore,
           ),
-          () => page.nextOffset <= _sessionOffset && page.hasMore,
         )) {
           throw const FormatException('Session pagination made no progress');
         }
-        _sessionOffset = page.nextOffset;
-        _moreSessions = page.hasMore;
-        _partial = _astBool(
+        final partial = _astBool(
           () =>
               rust_ast.astPartial(partial: _partial, pagePartial: page.partial),
-          () => _partial || page.partial,
         );
+        _sessionOffset = page.nextOffset;
+        _moreSessions = page.hasMore;
+        _partial = partial;
         for (final session in page.sessions) {
           if (_seenSessions.add(session.id)) {
             _recent.add(_MessageCursor(session));
@@ -202,19 +231,19 @@ class _AssetsScreenState extends State<AssetsScreen> {
       };
       // Both recent and older scans are bounded. Newly discovered older pages
       // stay queued for an explicit later action, not an unbounded startup scan.
-      final count = _astInt(
+      final count = _astExact(
         () => rust_ast.astBatchCount(queueLen: queue.length, batch: _batchSize),
-        () => queue.length.clamp(0, _batchSize),
+        queue.length < _batchSize ? queue.length : _batchSize,
+      );
+      final retryRemove = _astBool(
+        () => rust_ast.astRetryRemove(retryMode: mode == _Scan.retry),
       );
       for (var i = 0; i < count; i++) {
         if (!_owns(generation)) return;
         final cursor = queue.removeFirst();
         // Remove before retrying so another failure rotates to the tail.
         // A permanently failing first batch must not starve later cursors.
-        if (_astBool(
-          () => rust_ast.astRetryRemove(retryMode: mode == _Scan.retry),
-          () => mode == _Scan.retry,
-        )) {
+        if (retryRemove) {
           _failed.remove(cursor.key);
         }
         try {
@@ -230,10 +259,25 @@ class _AssetsScreenState extends State<AssetsScreen> {
               offset: cursor.offset,
               hasMore: page.hasMore,
             ),
-            () => page.nextOffset <= cursor.offset && page.hasMore,
           )) {
             throw const FormatException('Message pagination made no progress');
           }
+          final olderEnqueue = _astBool(
+            () => rust_ast.astOlderEnqueue(hasMore: page.hasMore),
+          );
+          final artifacts = indexArtifactsFromMessages(
+            sessionId: cursor.session.id,
+            sessionTitle: cursor.session.title,
+            messages: page.messages,
+          );
+          final linkFlags = [
+            for (final item in artifacts)
+              _astBool(
+                () => rust_ast.astLinkKind(
+                  isLink: item.kind == IndexedArtifactKind.link,
+                ),
+              ),
+          ];
           for (final asset in chatAssetsFromMessages(
             cursor.session,
             page.messages,
@@ -241,45 +285,37 @@ class _AssetsScreenState extends State<AssetsScreen> {
             final previous = _assets[asset.id];
             _assets[asset.id] = previous?.merge(asset) ?? asset;
           }
-          for (final item in indexArtifactsFromMessages(
-            sessionId: cursor.session.id,
-            sessionTitle: cursor.session.title,
-            messages: page.messages,
-          )) {
-            if (_astBool(
-              () => rust_ast.astLinkKind(
-                isLink: item.kind == IndexedArtifactKind.link,
-              ),
-              () => item.kind == IndexedArtifactKind.link,
-            )) {
-              _links[item.id] = item;
-            }
+          for (var a = 0; a < artifacts.length; a++) {
+            if (linkFlags[a]) _links[artifacts[a].id] = artifacts[a];
           }
           _scannedSessions.add(cursor.session.id);
           _failed.remove(cursor.key);
-          if (_astBool(
-            () => rust_ast.astOlderEnqueue(hasMore: page.hasMore),
-            () => page.hasMore,
-          )) {
+          if (olderEnqueue) {
             _older.add(_MessageCursor(cursor.session, page.nextOffset));
           }
+        } on _AstPlanError {
+          // Plain fence: cursor already left its queue, so re-queue it for
+          // retry instead of dropping the session until the next reset.
+          if (_ownsPlain(generation)) _failed[cursor.key] = cursor;
+          rethrow;
         } catch (_) {
-          if (!_owns(generation)) return;
+          if (!_ownsPlain(generation)) return;
           _failed[cursor.key] = cursor;
         }
         setState(() {});
       }
+    } on _AstPlanError {
+      rethrow;
     } catch (_) {
-      if (_owns(generation)) setState(() => _listFailed = true);
+      if (_ownsPlain(generation)) setState(() => _listFailed = true);
     } finally {
-      if (_owns(generation)) setState(() => _loading = false);
+      if (_ownsPlain(generation)) setState(() => _loading = false);
     }
   }
 
   List<IndexedArtifact> get _linkRows {
     if (_astBool(
       () => rust_ast.astLinkRowsHidden(kindPresent: _kind != null),
-      () => _kind != null,
     )) {
       return const [];
     }
@@ -293,29 +329,17 @@ class _AssetsScreenState extends State<AssetsScreen> {
               item.label.toLowerCase().contains(query) ||
               item.sessionTitle.toLowerCase().contains(query),
         ),
-        () =>
-            query.isEmpty ||
-            item.value.toLowerCase().contains(query) ||
-            item.label.toLowerCase().contains(query) ||
-            item.sessionTitle.toLowerCase().contains(query),
       );
     }).toList()..sort((a, b) {
       final time = b.timestamp.compareTo(a.timestamp);
-      return _astInt(
-                () => rust_ast.astSortCode(timeCmp: time),
-                () => time == 0 ? 1 : 0,
-              ) ==
-              1
+      return _astInt(() => rust_ast.astSortCode(timeCmp: time), 1) == 1
           ? a.id.compareTo(b.id)
           : time;
     });
   }
 
   List<ChatAsset> get _visible {
-    if (_astBool(
-      () => rust_ast.astVisibleHidden(linksOnly: _linksOnly),
-      () => _linksOnly,
-    )) {
+    if (_astBool(() => rust_ast.astVisibleHidden(linksOnly: _linksOnly))) {
       return const [];
     }
     final query = _search.text.trim().toLowerCase();
@@ -325,7 +349,6 @@ class _AssetsScreenState extends State<AssetsScreen> {
           kindPresent: _kind != null,
           kindEqual: asset.kind == _kind,
         ),
-        () => _kind == null || asset.kind == _kind,
       )) {
         return false;
       }
@@ -336,18 +359,10 @@ class _AssetsScreenState extends State<AssetsScreen> {
               asset.ref.path.toLowerCase().contains(query) ||
               asset.session.title.toLowerCase().contains(query),
         ),
-        () =>
-            query.isEmpty ||
-            asset.ref.path.toLowerCase().contains(query) ||
-            asset.session.title.toLowerCase().contains(query),
       );
     }).toList()..sort((a, b) {
       final time = b.timestamp.compareTo(a.timestamp);
-      return _astInt(
-                () => rust_ast.astSortCode(timeCmp: time),
-                () => time == 0 ? 1 : 0,
-              ) ==
-              1
+      return _astInt(() => rust_ast.astSortCode(timeCmp: time), 1) == 1
           ? a.id.compareTo(b.id)
           : time;
     });
@@ -384,7 +399,6 @@ class _AssetsScreenState extends State<AssetsScreen> {
                 !_astBool(
                   () =>
                       rust_ast.astClearShown(searchEmpty: _search.text.isEmpty),
-                  () => _search.text.isNotEmpty,
                 )
                 ? null
                 : IconButton(
@@ -414,9 +428,6 @@ class _AssetsScreenState extends State<AssetsScreen> {
                         linksOnly: _linksOnly,
                         kindEqual: _kind == kind,
                       ),
-                      () => kind == null
-                          ? _kind == null && !_linksOnly
-                          : _kind == kind,
                     ),
                     onSelected: (_) => setState(() {
                       _kind = kind;
@@ -451,17 +462,13 @@ class _AssetsScreenState extends State<AssetsScreen> {
             listFailed: _listFailed,
             failedEmpty: _failed.isEmpty,
           ),
-          () => _listFailed || _failed.isNotEmpty,
         )) ...[
           const SizedBox(height: HermesSpacing.sm),
           Text(l10n.assets_load_failed),
           if (_listFailed)
             TextButton(
               onPressed:
-                  _astBool(
-                    () => rust_ast.astRetryEnabled(loading: _loading),
-                    () => !_loading,
-                  )
+                  _astBool(() => rust_ast.astRetryEnabled(loading: _loading))
                   ? () => unawaited(_scan(_Scan.chats))
                   : null,
               child: Text(l10n.retry),
@@ -469,10 +476,7 @@ class _AssetsScreenState extends State<AssetsScreen> {
           if (_failed.isNotEmpty)
             TextButton(
               onPressed:
-                  _astBool(
-                    () => rust_ast.astRetryEnabled(loading: _loading),
-                    () => !_loading,
-                  )
+                  _astBool(() => rust_ast.astRetryEnabled(loading: _loading))
                   ? () => unawaited(_scan(_Scan.retry))
                   : null,
               child: Text(l10n.assets_retry_failed),
@@ -506,15 +510,11 @@ class _AssetsScreenState extends State<AssetsScreen> {
                 more: _moreSessions,
                 recentEmpty: _recent.isEmpty,
               ),
-              () => _moreSessions || _recent.isNotEmpty,
             ))
               OutlinedButton.icon(
                 key: const Key('assets-more-chats'),
                 onPressed:
-                    _astBool(
-                      () => rust_ast.astRetryEnabled(loading: _loading),
-                      () => !_loading,
-                    )
+                    _astBool(() => rust_ast.astRetryEnabled(loading: _loading))
                     ? () => unawaited(_scan(_Scan.chats))
                     : null,
                 icon: const Icon(Icons.forum_outlined),
@@ -522,15 +522,11 @@ class _AssetsScreenState extends State<AssetsScreen> {
               ),
             if (_astBool(
               () => rust_ast.astOlderShown(olderEmpty: _older.isEmpty),
-              () => _older.isNotEmpty,
             ))
               OutlinedButton.icon(
                 key: const Key('assets-older-messages'),
                 onPressed:
-                    _astBool(
-                      () => rust_ast.astRetryEnabled(loading: _loading),
-                      () => !_loading,
-                    )
+                    _astBool(() => rust_ast.astRetryEnabled(loading: _loading))
                     ? () => unawaited(_scan(_Scan.older))
                     : null,
                 icon: const Icon(Icons.history),
@@ -547,9 +543,9 @@ class _AssetsScreenState extends State<AssetsScreen> {
     final visible = _visible;
     final indices = <Key, int>{
       for (var i = 0; i < visible.length; i++)
-        ValueKey('asset-$_assetEpoch-${visible[i].id}'): _astInt(
+        ValueKey('asset-$_assetEpoch-${visible[i].id}'): _astExact(
           () => rust_ast.astOffsetIndex(index: i, delta: 1),
-          () => i + 1,
+          i + 1,
         ),
     };
     return Scaffold(
@@ -580,9 +576,9 @@ class _AssetsScreenState extends State<AssetsScreen> {
         child: ListView.builder(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(HermesSpacing.lg),
-          itemCount: _astInt(
+          itemCount: _astExact(
             () => rust_ast.astItemCount(visibleLen: visible.length),
-            () => visible.length + 3,
+            visible.length + 3,
           ),
           findChildIndexCallback: (key) {
             final code = _astInt(
@@ -591,27 +587,21 @@ class _AssetsScreenState extends State<AssetsScreen> {
                 isFooter: key == const Key('assets-footer'),
                 isEmpty: key == const Key('assets-empty'),
               ),
-              () => key == const Key('assets-header')
-                  ? 0
-                  : key == const Key('assets-footer')
-                  ? 1
-                  : key == const Key('assets-empty')
-                  ? 2
-                  : 3,
+              3,
             );
             if (code == 0) {
               return 0;
             }
             if (code == 1) {
-              return _astInt(
+              return _astExact(
                 () => rust_ast.astOffsetIndex(index: visible.length, delta: 2),
-                () => visible.length + 2,
+                visible.length + 2,
               );
             }
             if (code == 2) {
-              return _astInt(
+              return _astExact(
                 () => rust_ast.astOffsetIndex(index: visible.length, delta: 1),
-                () => visible.length + 1,
+                visible.length + 1,
               );
             }
             return indices[key];
@@ -624,10 +614,10 @@ class _AssetsScreenState extends State<AssetsScreen> {
               );
             }
             if (index ==
-                _astInt(
+                _astExact(
                   () =>
                       rust_ast.astOffsetIndex(index: visible.length, delta: 2),
-                  () => visible.length + 2,
+                  visible.length + 2,
                 )) {
               return KeyedSubtree(
                 key: const Key('assets-footer'),
@@ -635,10 +625,10 @@ class _AssetsScreenState extends State<AssetsScreen> {
               );
             }
             if (index ==
-                _astInt(
+                _astExact(
                   () =>
                       rust_ast.astOffsetIndex(index: visible.length, delta: 1),
-                  () => visible.length + 1,
+                  visible.length + 1,
                 )) {
               if (!_astBool(
                 () => rust_ast.astEmptyShown(
@@ -646,7 +636,6 @@ class _AssetsScreenState extends State<AssetsScreen> {
                   loading: _loading,
                   linksEmpty: _linkRows.isEmpty,
                 ),
-                () => visible.isEmpty && !_loading && _linkRows.isEmpty,
               )) {
                 return const SizedBox.shrink(key: Key('assets-empty'));
               }
@@ -660,7 +649,7 @@ class _AssetsScreenState extends State<AssetsScreen> {
                             () => rust_ast.astEmptyTitleCode(
                               assetsEmpty: _assets.isEmpty,
                             ),
-                            () => _assets.isEmpty ? 0 : 1,
+                            1,
                           ) ==
                           0
                       ? context.l10n.assets_empty
@@ -670,9 +659,9 @@ class _AssetsScreenState extends State<AssetsScreen> {
               );
             }
             final asset =
-                visible[_astInt(
+                visible[_astExact(
                   () => rust_ast.astOffsetIndex(index: index, delta: -1),
-                  () => index - 1,
+                  index - 1,
                 )];
             return Column(
               key: ValueKey('asset-$_assetEpoch-${asset.id}'),
