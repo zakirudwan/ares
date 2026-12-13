@@ -160,6 +160,11 @@ class MemoryLayout {
   }
 
   static MemoryLayout decode(String raw) {
+    if (raw.codeUnits.any((c) => c < 0x21 && c != 0x20)) {
+      // Dart tryParse trims tab/control whitespace in numeric fields;
+      // Rust parse rejects it, so Dart decides plainly.
+      return _decodeDecline(raw);
+    }
     final plan = _hostPlan(() => rust_host.memoryDecodePlan(raw: raw));
     if (plan.length == 1 && plan.first == '-1') {
       // Decline: non-ASCII, Dart length/parse semantics stay exact.
@@ -173,11 +178,18 @@ class MemoryLayout {
     }
     final zoom = double.tryParse(plan[1]);
     final playback = int.tryParse(plan[2]);
+    final rawParts = raw.split('|');
     if (zoom == null ||
         !zooms.contains(zoom) ||
         playback == null ||
         !kinds.contains(plan[3]) ||
-        (plan[4] != '0' && plan[4] != '1')) {
+        (plan[4] != '0' && plan[4] != '1') ||
+        rawParts.length != 5 ||
+        rawParts[0] != 'HML1' ||
+        double.tryParse(rawParts[1]) != zoom ||
+        int.tryParse(rawParts[2]) != playback ||
+        rawParts[3] != plan[3] ||
+        rawParts[4] != plan[4]) {
       throw HostOperationsPlanError('memory decode payload invalid: $plan');
     }
     return MemoryLayout(
@@ -228,7 +240,19 @@ String toggleDeliveryTarget(String current, String id) {
     throw HostOperationsPlanError('toggle delivery plan malformed: $plan');
   }
   final parts = plan[1].split(',');
-  if (parts.isEmpty || parts.any((part) => !_deliveryId.hasMatch(part))) {
+  final selected = [
+    for (final part in current.split(','))
+      if (part.isNotEmpty) part,
+  ];
+  final expected = [...selected];
+  if (expected.contains(id)) {
+    if (expected.length > 1) expected.remove(id);
+  } else {
+    expected.add(id);
+  }
+  if (parts.isEmpty ||
+      parts.any((part) => !_deliveryId.hasMatch(part)) ||
+      parts.join(',') != expected.join(',')) {
     throw HostOperationsPlanError('toggle delivery payload invalid: $plan');
   }
   return plan[1];

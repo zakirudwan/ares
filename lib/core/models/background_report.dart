@@ -136,8 +136,8 @@ class BackgroundReport {
         // Decline: non-ASCII, Dart rune/Unicode trim stays exact.
         preview = String.fromCharCodes(displayText.runes.take(240)).trim();
       } else if (plan.length == 1 &&
-          plan.first.runes.length <= 240 &&
-          plan.first == plan.first.trim()) {
+          plan.first ==
+              String.fromCharCodes(displayText.runes.take(240)).trim()) {
         preview = plan.first;
       } else {
         throw BackgroundReportPlanError(
@@ -164,6 +164,18 @@ class BackgroundReport {
     Object? total,
     Object? completed,
   ) {
+    // Pre-decline on the exact ints: converting >2^53 to double first
+    // would round the boundary away before Rust could decline.
+    bool huge(Object? v) => v is int && v.abs() > 9007199254740992;
+    if (huge(failed) || huge(total) || huge(completed)) {
+      return fields['has_issues'] == true ||
+          (failed is int && failed > 0) ||
+          (total is int &&
+              total > 0 &&
+              completed is int &&
+              completed >= 0 &&
+              completed < total);
+    }
     final code = _reportPlan(
       () => rust_report.reportHasIssuesCode(
         hasIssues: fields['has_issues'] == true,

@@ -46,14 +46,17 @@ List<Map<String, dynamic>> buildRestChatHistory(
     );
   }
   for (var i = 0; i < rows.length; i++) {
-    if (plan[i * 2] != 0 && plan[i * 2] != 1) {
+    final expectedRole = rows[i]['role'] == null ? 1 : 0;
+    final expectedContent =
+        rows[i]['role'] == 'user' &&
+            rows[i].containsKey(AndroidPromptContext.wireContentKey)
+        ? 0
+        : rows[i]['content'] != null
+        ? 1
+        : 2;
+    if (plan[i * 2] != expectedRole || plan[i * 2 + 1] != expectedContent) {
       throw ChatScrollPlanError(
-        'chat scroll history role code invalid: ${plan[i * 2]}',
-      );
-    }
-    if (plan[i * 2 + 1] < 0 || plan[i * 2 + 1] > 2) {
-      throw ChatScrollPlanError(
-        'chat scroll history content code invalid: ${plan[i * 2 + 1]}',
+        'chat scroll history plan inconsistent at $i: $plan',
       );
     }
   }
@@ -117,8 +120,46 @@ class ChatScrollCoordinator {
         'chat scroll coordinator plan malformed: $plan',
       );
     }
-    // Validate every code before mutating any field.
+    // Validate every code and the transition before mutating any field.
     final next = [for (final code in plan) _scrollBool(code)];
+    var consumed = _initialEndAlignmentConsumed;
+    var streaming = _streaming;
+    var follow = _followStreaming;
+    var target = false;
+    switch (event) {
+      case 0:
+        if (!consumed) {
+          consumed = true;
+          target = true;
+        }
+      case 1:
+        if (!streaming) {
+          streaming = true;
+          follow = isNearEnd;
+        }
+      case 2:
+        if (streaming) follow = isNearEnd;
+      case 3:
+        target = streaming && follow;
+      case 4:
+        target = streaming && follow;
+        streaming = false;
+        follow = false;
+      case 5:
+        streaming = false;
+        follow = false;
+      default:
+        throw ChatScrollPlanError('chat scroll event invalid: $event');
+    }
+    if (next[0] != consumed ||
+        next[1] != streaming ||
+        next[2] != follow ||
+        next[3] != target ||
+        next[4] != (streaming && follow)) {
+      throw ChatScrollPlanError(
+        'chat scroll coordinator plan inconsistent: $plan',
+      );
+    }
     _initialEndAlignmentConsumed = next[0];
     _streaming = next[1];
     _followStreaming = next[2];
@@ -208,6 +249,24 @@ class ChatEndAffordanceController {
     final nextAtEnd = _scrollBool(plan[0]);
     final nextVisible = _scrollBool(plan[1]);
     final changed = _scrollBool(plan[3]);
+    final distance = (maxScrollExtent - pixels).clamp(0, double.infinity);
+    final expectedAtEnd = distance <= endTolerance;
+    final expectedVisible = distance > showThreshold;
+    final expectedCount = expectedAtEnd && clearUnreadAtEnd
+        ? 0
+        : _newMessageCount;
+    final expectedChanged =
+        _isAtEnd != expectedAtEnd ||
+        _isVisible != expectedVisible ||
+        _newMessageCount != expectedCount;
+    if (nextAtEnd != expectedAtEnd ||
+        nextVisible != expectedVisible ||
+        plan[2] != expectedCount ||
+        changed != expectedChanged) {
+      throw ChatScrollPlanError(
+        'chat scroll affordance plan inconsistent: $plan',
+      );
+    }
     _isAtEnd = nextAtEnd;
     _isVisible = nextVisible;
     _newMessageCount = plan[2];
@@ -235,6 +294,12 @@ class ChatEndAffordanceController {
       throw ChatScrollPlanError('chat scroll register plan malformed: $plan');
     }
     final changed = _scrollBool(plan[1]);
+    final expectedCount = willFollow ? _newMessageCount : _newMessageCount + 1;
+    if (plan[0] != expectedCount || changed == willFollow) {
+      throw ChatScrollPlanError(
+        'chat scroll register plan inconsistent: $plan',
+      );
+    }
     _newMessageCount = plan[0];
     return changed;
   }

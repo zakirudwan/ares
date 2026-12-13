@@ -200,7 +200,8 @@ abstract final class NotificationPrefsStore {
   static const storageKey = 'hermes_notification_prefs';
 
   /// Reads the persisted value into [notificationPrefs]. Safe to call on every
-  /// startup; a corrupt value keeps the defaults instead of throwing.
+  /// startup; a corrupt value keeps the defaults, but a Rust plan failure
+  /// throws [NotificationPrefsPlanError] fail-loud for the caller to route.
   static Future<void> load() async {
     try {
       final store = await SharedPreferences.getInstance();

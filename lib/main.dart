@@ -182,7 +182,11 @@ class _StartupAppState extends State<StartupApp> {
         NextGenPreferences.load(prefs);
 
         if (defaultTargetPlatform == TargetPlatform.windows) {
-          await NotificationPrefsStore.load();
+          try {
+            await NotificationPrefsStore.load();
+          } on NotificationPrefsPlanError catch (error) {
+            startupError ??= error;
+          }
         }
         unawaited(clearRetiredPreferences(prefs));
         try {
