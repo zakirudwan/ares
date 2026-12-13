@@ -16,32 +16,35 @@ import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
 import '../../src/rust/api/setup_beat.dart' as rust_sb;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _sbBool(bool Function() c, bool Function() f) {
+final class _SbPlanError extends StateError {
+  _SbPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _sbBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteSb();
-    return f();
+    return call();
+  } catch (e) {
+    throw _SbPlanError('setup_beat plan failed: $e');
   }
 }
 
-int _sbInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _sbCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteSb();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _SbPlanError('setup_beat plan failed: $e');
   }
-}
-
-bool _sbInit = false;
-void _noteSb() {
-  if (!_sbInit) {
-    _sbInit = true;
-    RustLib.init().catchError((_) {});
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _SbPlanError(
+      'setup_beat plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 enum SetupBeatKind { name, theme, layout, connectors, plugins, tour, build }
@@ -91,27 +94,23 @@ class SetupBeatRequest {
         : SetupBeatKind.values
               .where((kind) => kind.name == params['beat'])
               .firstOrNull;
-    final gate = _sbInt(
+    final gate = _sbCode(
       () => rust_sb.sbParseGateCode(
         requestIdEmpty: requestId.isEmpty,
         beatPresent: beat != null,
       ),
-      () => requestId.isEmpty ? 0 : (beat == null ? 1 : 2),
+      2,
     );
     if (gate != 2) return null;
     final card = params['card'];
     final data =
-        _sbInt(
-              () => rust_sb.sbCardMapCode(cardIsMap: card is Map),
-              () => card is Map ? 1 : 0,
-            ) ==
-            1
+        _sbCode(() => rust_sb.sbCardMapCode(cardIsMap: card is Map), 1) == 1
         ? card as Map
         : const {};
     List<String> strings(Object? value) {
-      if (_sbInt(
+      if (_sbCode(
             () => rust_sb.sbStringsListCode(valueIsList: value is List),
-            () => value is List ? 1 : 0,
+            1,
           ) !=
           1) {
         return const [];
@@ -121,27 +120,22 @@ class SetupBeatRequest {
           if (_sbBool(
             () => rust_sb.sbStringKeep(
               isString: item is String,
-              trimNonempty: item is String
-                  ? item.trim().isNotEmpty
-                  : false,
+              trimNonempty: item is String ? item.trim().isNotEmpty : false,
             ),
-            () => item is String && item.trim().isNotEmpty,
           ))
             (item as String).trim(),
       ];
     }
+
     final options = <SetupBeatOption>[];
     final rawOptions = data['options'];
-    if (_sbInt(
+    if (_sbCode(
           () => rust_sb.sbOptionsListCode(rawIsList: rawOptions is List),
-          () => rawOptions is List ? 1 : 0,
+          1,
         ) ==
         1) {
       for (final raw in rawOptions as List) {
-        if (_sbBool(
-          () => rust_sb.sbOptionSkip(isMap: raw is Map),
-          () => raw is! Map,
-        )) {
+        if (_sbBool(() => rust_sb.sbOptionSkip(isMap: raw is Map))) {
           continue;
         }
         final id = (raw as Map)['id'];
@@ -151,7 +145,6 @@ class SetupBeatRequest {
             idIsString: id is String,
             idNonempty: id is String ? id.isNotEmpty : false,
           ),
-          () => id is String && id.isNotEmpty,
         )) {
           options.add(
             SetupBeatOption(
@@ -159,11 +152,8 @@ class SetupBeatRequest {
               _sbBool(
                     () => rust_sb.sbOptionLabelFallback(
                       labelIsString: label is String,
-                      labelNonempty: label is String
-                          ? label.isNotEmpty
-                          : false,
+                      labelNonempty: label is String ? label.isNotEmpty : false,
                     ),
-                    () => !(label is String && label.isNotEmpty),
                   )
                   ? id
                   : label as String,
@@ -177,42 +167,36 @@ class SetupBeatRequest {
     return SetupBeatRequest(
       requestId: requestId,
       beat: beat!,
-      question: _sbBool(
+      question:
+          _sbBool(
             () => rust_sb.sbQuestionFallback(
               questionIsNull: params['question'] == null,
             ),
-            () => params['question'] == null,
           )
           ? ''
           : params['question'].toString().trim(),
-      toolCallId: _sbBool(
+      toolCallId:
+          _sbBool(
             () => rust_sb.sbToolCallKeep(
               isString: toolCallId is String,
-              nonempty: toolCallId is String
-                  ? toolCallId.isNotEmpty
-                  : false,
+              nonempty: toolCallId is String ? toolCallId.isNotEmpty : false,
             ),
-            () => toolCallId is String && toolCallId.isNotEmpty,
           )
           ? toolCallId as String
           : null,
-      suggestedName: _sbBool(
+      suggestedName:
+          _sbBool(
             () => rust_sb.sbSuggestedKeep(
               beatCode: beat.index,
               isString: suggested is String,
             ),
-            () => beat == SetupBeatKind.name && suggested is String,
           )
           ? (suggested as String).trim()
           : null,
       options: List.unmodifiable(options),
-      names: List.unmodifiable(switch (_sbInt(
+      names: List.unmodifiable(switch (_sbCode(
         () => rust_sb.sbNamesSourceCode(beatCode: beat.index),
-        () => beat == SetupBeatKind.plugins
-            ? 0
-            : beat == SetupBeatKind.connectors
-            ? 1
-            : 2,
+        2,
       )) {
         0 => strings(data['plugins']),
         1 => strings(suggested),
@@ -227,26 +211,13 @@ class SetupBeatRequest {
       beatCode: beat.index,
       optionsNonempty: options.isNotEmpty,
     ),
-    () => switch (beat) {
-      SetupBeatKind.name => true,
-      SetupBeatKind.layout ||
-      SetupBeatKind.tour ||
-      SetupBeatKind.build => options.isNotEmpty,
-      SetupBeatKind.theme ||
-      SetupBeatKind.connectors ||
-      SetupBeatKind.plugins => false,
-    },
   );
 
   /// The `{answer: …}` result for [option] on an options beat.
   Map<String, dynamic> answerFor(SetupBeatOption option) => {
-    'answer': switch (_sbInt(
+    'answer': switch (_sbCode(
       () => rust_sb.sbAnswerShapeCode(beatCode: beat.index),
-      () => switch (beat) {
-        SetupBeatKind.layout => 0,
-        SetupBeatKind.tour => 1,
-        _ => 2,
-      },
+      2,
     )) {
       0 => {'layout': option.id},
       1 => {'tour': option.id, 'label': option.label},
@@ -301,7 +272,6 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
       () => rust_sb.sbRequestChanged(
         changed: oldWidget.request.requestId != widget.request.requestId,
       ),
-      () => oldWidget.request.requestId != widget.request.requestId,
     )) {
       _name.clear();
       _sending = false;
@@ -316,10 +286,7 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
   }
 
   Future<void> _send(Map<String, dynamic> result) async {
-    if (_sbBool(
-      () => rust_sb.sbSendBlocked(sending: _sending),
-      () => _sending,
-    )) {
+    if (_sbBool(() => rust_sb.sbSendBlocked(sending: _sending))) {
       return;
     }
     setState(() {
@@ -333,27 +300,45 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
     } catch (_) {
       outcome = SetupBeatSend.failed;
     }
-    if (!_sbBool(
-      () => rust_sb.sbSendApply(
-        mounted: mounted,
-        requestIdEq: widget.request.requestId == requestId,
-      ),
-      () => mounted && widget.request.requestId == requestId,
-    )) {
+    final bool apply;
+    try {
+      apply = _sbBool(
+        () => rust_sb.sbSendApply(
+          mounted: mounted,
+          requestIdEq: widget.request.requestId == requestId,
+        ),
+      );
+    } on _SbPlanError {
+      // Plain fence: never leave _sending stuck after a completed send.
+      if (mounted) {
+        setState(() => _sending = false);
+      } else {
+        _sending = false;
+      }
+      rethrow;
+    }
+    if (!apply) {
       return;
     }
     if (!mounted) return;
     final l = context.sharedL10n;
+    final int errorCode;
+    try {
+      errorCode = _sbCode(
+        () => rust_sb.sbSendErrorCode(outcomeCode: outcome.index),
+        2,
+      );
+    } on _SbPlanError {
+      if (mounted) {
+        setState(() => _sending = false);
+      } else {
+        _sending = false;
+      }
+      rethrow;
+    }
     setState(() {
       _sending = false;
-      _error = switch (_sbInt(
-        () => rust_sb.sbSendErrorCode(outcomeCode: outcome.index),
-        () => switch (outcome) {
-          SetupBeatSend.sent => 0,
-          SetupBeatSend.failed => 1,
-          SetupBeatSend.closed => 2,
-        },
-      )) {
+      _error = switch (errorCode) {
         1 => l.setup_beat_send_failed,
         2 => l.setup_beat_not_waiting,
         _ => null,
@@ -368,17 +353,9 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
     final theme = Theme.of(context);
     final typed = _name.text.trim();
     final body = <Widget>[];
-    switch (_sbInt(
+    switch (_sbCode(
       () => rust_sb.sbBodyCode(beatCode: request.beat.index),
-      () => switch (request.beat) {
-        SetupBeatKind.name => 0,
-        SetupBeatKind.layout ||
-        SetupBeatKind.tour ||
-        SetupBeatKind.build => 1,
-        SetupBeatKind.theme ||
-        SetupBeatKind.connectors ||
-        SetupBeatKind.plugins => 2,
-      },
+      2,
     )) {
       case 0:
         final suggested = request.suggestedName;
@@ -387,7 +364,6 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
             present: suggested != null,
             nonempty: suggested?.isNotEmpty ?? false,
           ),
-          () => suggested != null && suggested.isNotEmpty,
         )) {
           body.add(
             Align(
@@ -395,10 +371,8 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
               child: ActionChip(
                 key: const Key('setup-beat-suggested-name'),
                 label: Text(l.setup_beat_use_name(suggested!)),
-                onPressed: _sbBool(
-                      () => rust_sb.sbSuggestedEnabled(sending: _sending),
-                      () => !_sending,
-                    )
+                onPressed:
+                    _sbBool(() => rust_sb.sbSuggestedEnabled(sending: _sending))
                     ? () => _send({
                         'answer': {'name': suggested},
                       })
@@ -416,7 +390,6 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
                   controller: _name,
                   enabled: _sbBool(
                     () => rust_sb.sbNameFieldEnabled(sending: _sending),
-                    () => !_sending,
                   ),
                   decoration: InputDecoration(
                     hintText: l.setup_beat_name_hint,
@@ -428,7 +401,6 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
                       () => rust_sb.sbNameSubmitProceed(
                         trimNonempty: value.trim().isNotEmpty,
                       ),
-                      () => value.trim().isNotEmpty,
                     )) {
                       _send({
                         'answer': {'name': value.trim()},
@@ -440,12 +412,12 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
               const SizedBox(width: 8),
               FilledButton(
                 key: const Key('setup-beat-name-continue'),
-                onPressed: _sbBool(
+                onPressed:
+                    _sbBool(
                       () => rust_sb.sbNameContinueEnabled(
                         sending: _sending,
                         typedEmpty: typed.isEmpty,
                       ),
-                      () => !_sending && typed.isNotEmpty,
                     )
                     ? () => _send({
                         'answer': {'name': typed},
@@ -465,10 +437,8 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
               for (final option in request.options)
                 OutlinedButton(
                   key: Key('setup-beat-option-${option.id}'),
-                  onPressed: _sbBool(
-                        () => rust_sb.sbOptionEnabled(sending: _sending),
-                        () => !_sending,
-                      )
+                  onPressed:
+                      _sbBool(() => rust_sb.sbOptionEnabled(sending: _sending))
                       ? () => _send(request.answerFor(option))
                       : null,
                   child: Text(option.label),
@@ -479,7 +449,6 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
       default:
         if (_sbBool(
           () => rust_sb.sbNamesShown(namesNonempty: request.names.isNotEmpty),
-          () => request.names.isNotEmpty,
         )) {
           body.add(Text(request.names.join(', ')));
         }
@@ -507,7 +476,6 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
                       () => rust_sb.sbQuestionShown(
                         questionNonempty: request.question.isNotEmpty,
                       ),
-                      () => request.question.isNotEmpty,
                     )
                     ? request.question
                     : l.setup_beat_title,
@@ -517,7 +485,6 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
               ...body,
               if (_sbBool(
                 () => rust_sb.sbErrorShown(errorPresent: _error != null),
-                () => _error != null,
               )) ...[
                 const SizedBox(height: 6),
                 Text(
@@ -530,18 +497,16 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
                 alignment: AlignmentDirectional.centerEnd,
                 child: TextButton(
                   key: const Key('setup-beat-close'),
-                  onPressed: _sbBool(
-                        () => rust_sb.sbCloseEnabled(sending: _sending),
-                        () => !_sending,
-                      )
+                  onPressed:
+                      _sbBool(() => rust_sb.sbCloseEnabled(sending: _sending))
                       ? () => _send(const {})
                       : null,
                   child: Text(
-                    _sbInt(
+                    _sbCode(
                               () => rust_sb.sbCloseLabelCode(
                                 answerable: request.answerable,
                               ),
-                              () => request.answerable ? 1 : 0,
+                              1,
                             ) ==
                             1
                         ? l.ng_not_now

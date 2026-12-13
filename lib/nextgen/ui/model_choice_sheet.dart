@@ -10,32 +10,35 @@ import 'model_sheet.dart' show ngEfforts;
 import 'widgets.dart';
 
 import '../../src/rust/api/model_choice_sheet.dart' as rust_mcs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _mcsBool(bool Function() c, bool Function() f) {
+final class _McsPlanError extends StateError {
+  _McsPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _mcsBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteMcs();
-    return f();
+    return call();
+  } catch (e) {
+    throw _McsPlanError('model_choice_sheet plan failed: $e');
   }
 }
 
-int _mcsInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _mcsCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteMcs();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _McsPlanError('model_choice_sheet plan failed: $e');
   }
-}
-
-bool _mcsInit = false;
-void _noteMcs() {
-  if (!_mcsInit) {
-    _mcsInit = true;
-    RustLib.init().catchError((_) {});
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _McsPlanError(
+      'model_choice_sheet plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 /// What was tapped in the sheet.
@@ -63,7 +66,7 @@ class NgPickEffort extends NgModelPick {
 /// `$3.00 in · $15.00 out per 1M tokens`, or null when no price is known.
 String? ngPriceLine(NgModelPrice? price) {
   String show(String v) => v == 'free' ? ngL.ng_models_free : v;
-  final code = _mcsInt(
+  final code = _mcsCode(
     () => rust_mcs.mcsPriceCode(
       present: price != null,
       free: price?.free ?? false,
@@ -72,28 +75,18 @@ String? ngPriceLine(NgModelPrice? price) {
       inputEqFree: price?.input == 'free',
       outputEqFree: price?.output == 'free',
     ),
-    () => price == null
-        ? 0
-        : price.free
-        ? 1
-        : price.input.isNotEmpty && price.output.isNotEmpty
-        ? 2
-        : price.input.isEmpty && price.output.isEmpty
-        ? 0
-        : (price.input.isNotEmpty ? price.input : price.output) == 'free'
-        ? 1
-        : 3,
+    3,
   );
   if (code == 0) return null;
   if (code == 1) return ngL.ng_models_free;
   if (code == 2) {
     return ngL.ng_models_price_pair(show(price!.input), show(price.output));
   }
-  final one = _mcsBool(
+  final one =
+      _mcsBool(
         () => rust_mcs.mcsPriceSingleFromInput(
           inputPresent: price!.input.isNotEmpty,
         ),
-        () => price!.input.isNotEmpty,
       )
       ? price!.input
       : price!.output;
@@ -181,11 +174,6 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
             gatewayOnly: p.gatewayOnly,
             modelsPresent: p.models.isNotEmpty,
           ),
-          () => only != null
-              ? p.slug == only
-              : widget.selectable
-              ? !p.gatewayOnly && p.models.isNotEmpty
-              : p.models.isNotEmpty,
         ))
           p,
     ];
@@ -194,10 +182,8 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
         if (_mcsBool(
           () => rust_mcs.mcsProviderVisible(
             filterPresent: _providerFilter != null,
-            slugEqFilter:
-                _providerFilter != null && p.slug == _providerFilter,
+            slugEqFilter: _providerFilter != null && p.slug == _providerFilter,
           ),
-          () => _providerFilter == null || p.slug == _providerFilter,
         ))
           p,
     ];
@@ -209,11 +195,6 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
         nameContains: q.isNotEmpty && p.name.toLowerCase().contains(q),
         slugContains: q.isNotEmpty && p.slug.toLowerCase().contains(q),
       ),
-      () =>
-          q.isEmpty ||
-          m.id.toLowerCase().contains(q) ||
-          p.name.toLowerCase().contains(q) ||
-          p.slug.toLowerCase().contains(q),
     );
 
     Widget tile(NgCatalogProvider p, NgCatalogModel m) {
@@ -222,8 +203,6 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
           modelEq: widget.selectedModel == m.id,
           providerEq: widget.selectedProvider == p.slug,
         ),
-        () =>
-            widget.selectedModel == m.id && widget.selectedProvider == p.slug,
       );
       final enabled = _mcsBool(
         () => rust_mcs.mcsEnabled(
@@ -232,19 +211,14 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
           locked: m.locked,
           takenContains: widget.taken.contains('${p.slug}/${m.id}'),
         ),
-        () =>
-            widget.selectable &&
-            !p.gatewayOnly &&
-            !m.locked &&
-            !widget.taken.contains('${p.slug}/${m.id}'),
       );
       final price = ngPriceLine(m.price);
       final pills = [
-        if (_mcsBool(() => rust_mcs.mcsPillShown(flag: m.fast), () => m.fast))
+        if (_mcsBool(() => rust_mcs.mcsPillShown(flag: m.fast)))
           NgPill(ngL.ng_models_fast),
-        if (_mcsBool(() => rust_mcs.mcsPillShown(flag: m.locked), () => m.locked))
+        if (_mcsBool(() => rust_mcs.mcsPillShown(flag: m.locked)))
           NgPill(ngL.ng_models_plan_locked, tone: NgTone.warning),
-        if (_mcsBool(() => rust_mcs.mcsPillShown(flag: m.limited), () => m.limited))
+        if (_mcsBool(() => rust_mcs.mcsPillShown(flag: m.limited)))
           NgPill(ngL.ng_models_rate_limited, tone: NgTone.warning),
       ];
       return ListTile(
@@ -254,21 +228,14 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
         leading:
             _mcsBool(
               () => rust_mcs.mcsLeadingShown(selectable: widget.selectable),
-              () => widget.selectable,
             )
             ? Icon(
-                _mcsBool(
-                      () => rust_mcs.mcsLeadingCurrent(current: current),
-                      () => current,
-                    )
+                _mcsBool(() => rust_mcs.mcsLeadingCurrent(current: current))
                     ? Icons.check_circle
                     : Icons.circle_outlined,
                 size: 20,
                 color:
-                    _mcsBool(
-                      () => rust_mcs.mcsLeadingCurrent(current: current),
-                      () => current,
-                    )
+                    _mcsBool(() => rust_mcs.mcsLeadingCurrent(current: current))
                     ? c.accent
                     : c.text3,
               )
@@ -282,7 +249,6 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
                     enabled: enabled,
                     selectable: widget.selectable,
                   ),
-                  () => enabled || !widget.selectable,
                 )
                 ? c.text
                 : c.text3,
@@ -294,7 +260,6 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
                 pricePresent: price != null,
                 pillsPresent: pills.isNotEmpty,
               ),
-              () => price != null || pills.isNotEmpty,
             )
             ? null
             : Padding(
@@ -302,12 +267,20 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (_mcsBool(() => rust_mcs.mcsSubtitlePriceShown(pricePresent: price != null), () => price != null))
+                    if (_mcsBool(
+                      () => rust_mcs.mcsSubtitlePriceShown(
+                        pricePresent: price != null,
+                      ),
+                    ))
                       Text(
                         price!,
                         style: NgType.caption.copyWith(color: c.text3),
                       ),
-                    if (_mcsBool(() => rust_mcs.mcsSubtitlePillsShown(pillsPresent: pills.isNotEmpty), () => pills.isNotEmpty))
+                    if (_mcsBool(
+                      () => rust_mcs.mcsSubtitlePillsShown(
+                        pillsPresent: pills.isNotEmpty,
+                      ),
+                    ))
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Wrap(spacing: 6, runSpacing: 4, children: pills),
@@ -325,14 +298,13 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
       () => rust_mcs.mcsAnyMatch(
         present: visible.any((p) => p.models.any((m) => matches(p, m))),
       ),
-      () => visible.any((p) => p.models.any((m) => matches(p, m))),
     );
-    final emptyCode = _mcsInt(
+    final emptyCode = _mcsCode(
       () => rust_mcs.mcsEmptyCode(
         providersEmpty: providers.isEmpty,
         anyMatch: anyMatch,
       ),
-      () => providers.isEmpty ? 1 : !anyMatch ? 2 : 0,
+      2,
     );
     return DraggableScrollableSheet(
       expand: false,
@@ -353,7 +325,6 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
               present: widget.subtitle != null,
               nonempty: widget.subtitle?.isNotEmpty ?? false,
             ),
-            () => widget.subtitle != null && widget.subtitle!.isNotEmpty,
           ))
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -362,7 +333,9 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
                 style: NgType.bodySmall.copyWith(color: c.text3),
               ),
             ),
-          if (_mcsBool(() => rust_mcs.mcsOfferDefaultShown(offer: widget.offerDefault), () => widget.offerDefault))
+          if (_mcsBool(
+            () => rust_mcs.mcsOfferDefaultShown(offer: widget.offerDefault),
+          ))
             ListTile(
               key: const ValueKey('ng-choice-default'),
               dense: true,
@@ -372,7 +345,6 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
                       () => rust_mcs.mcsDefaultSelected(
                         selectedModelNull: widget.selectedModel == null,
                       ),
-                      () => widget.selectedModel == null,
                     )
                     ? Icons.check_circle
                     : Icons.circle_outlined,
@@ -382,7 +354,6 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
                       () => rust_mcs.mcsDefaultSelected(
                         selectedModelNull: widget.selectedModel == null,
                       ),
-                      () => widget.selectedModel == null,
                     )
                     ? c.accent
                     : c.text3,
@@ -393,7 +364,9 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
               ),
               onTap: () => Navigator.pop(context, const NgPickDefault()),
             ),
-          if (_mcsBool(() => rust_mcs.mcsOfferEffortShown(offer: widget.offerEffort), () => widget.offerEffort)) ...[
+          if (_mcsBool(
+            () => rust_mcs.mcsOfferEffortShown(offer: widget.offerEffort),
+          )) ...[
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: NgSectionLabel(ngL.ng_models_thinking_level),
@@ -413,7 +386,11 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
                       child: ChoiceChip(
                         key: ValueKey('ng-choice-effort-${wire ?? 'default'}'),
                         label: Text(label),
-                        selected: _mcsBool(() => rust_mcs.mcsEffortSelected(eq: widget.effort == wire), () => widget.effort == wire),
+                        selected: _mcsBool(
+                          () => rust_mcs.mcsEffortSelected(
+                            eq: widget.effort == wire,
+                          ),
+                        ),
                         showCheckmark: false,
                         shape: const StadiumBorder(),
                         onSelected: (_) =>
@@ -442,7 +419,10 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
               ),
             ),
           ),
-          if (_mcsBool(() => rust_mcs.mcsShowProviderChrome(providerCount: providers.length), () => providers.length > 1))
+          if (_mcsBool(
+            () =>
+                rust_mcs.mcsShowProviderChrome(providerCount: providers.length),
+          ))
             SizedBox(
               height: 44,
               child: ListView(
@@ -454,7 +434,11 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
                     child: ChoiceChip(
                       key: const ValueKey('ng-choice-provider-all'),
                       label: Text(ngL.ng_all),
-                      selected: _mcsBool(() => rust_mcs.mcsFilterAllSelected(filterNull: _providerFilter == null), () => _providerFilter == null),
+                      selected: _mcsBool(
+                        () => rust_mcs.mcsFilterAllSelected(
+                          filterNull: _providerFilter == null,
+                        ),
+                      ),
                       showCheckmark: false,
                       shape: const StadiumBorder(),
                       onSelected: (_) => setState(() => _providerFilter = null),
@@ -466,21 +450,24 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
                       child: ChoiceChip(
                         key: ValueKey('ng-choice-provider-${p.slug}'),
                         label: Text(p.name),
-                        selected: _mcsBool(() => rust_mcs.mcsFilterChipSelected(eq: _providerFilter == p.slug), () => _providerFilter == p.slug),
+                        selected: _mcsBool(
+                          () => rust_mcs.mcsFilterChipSelected(
+                            eq: _providerFilter == p.slug,
+                          ),
+                        ),
                         showCheckmark: false,
                         shape: const StadiumBorder(),
-                        onSelected: (_) => setState(() {
-                          _providerFilter =
-                              _mcsInt(
-                                    () => rust_mcs.mcsFilterToggleCode(
-                                      currentEq: _providerFilter == p.slug,
-                                    ),
-                                    () => _providerFilter == p.slug ? 0 : 1,
-                                  ) ==
-                                  0
-                              ? null
-                              : p.slug;
-                        }),
+                        onSelected: (_) {
+                          final code = _mcsCode(
+                            () => rust_mcs.mcsFilterToggleCode(
+                              currentEq: _providerFilter == p.slug,
+                            ),
+                            1,
+                          );
+                          setState(
+                            () => _providerFilter = code == 0 ? null : p.slug,
+                          );
+                        },
                       ),
                     ),
                 ],
@@ -507,9 +494,12 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
               () => rust_mcs.mcsSectionShown(
                 present: p.models.any((m) => matches(p, m)),
               ),
-              () => p.models.any((m) => matches(p, m)),
             )) ...[
-              if (_mcsBool(() => rust_mcs.mcsSectionLabelShown(providerCount: providers.length), () => providers.length > 1))
+              if (_mcsBool(
+                () => rust_mcs.mcsSectionLabelShown(
+                  providerCount: providers.length,
+                ),
+              ))
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: NgSectionLabel(p.name),
@@ -517,7 +507,6 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
               for (final m in p.models)
                 if (_mcsBool(
                   () => rust_mcs.mcsTileShown(matched: matches(p, m)),
-                  () => matches(p, m),
                 ))
                   tile(p, m),
             ],

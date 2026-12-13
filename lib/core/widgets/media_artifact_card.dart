@@ -12,32 +12,50 @@ import 'attachment_preview_dialog.dart';
 import 'attachment_audio_preview.dart';
 
 import '../../src/rust/api/media_artifact_card.dart' as rust_mac;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _macBool(bool Function() c, bool Function() f) {
+final class _MacPlanError extends StateError {
+  _MacPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _macBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteMac();
-    return f();
+    return call();
+  } catch (e) {
+    throw _MacPlanError('media_artifact_card plan failed: $e');
   }
 }
 
-int _macInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _macCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteMac();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _MacPlanError('media_artifact_card plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _MacPlanError(
+      'media_artifact_card plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
-bool _macInit = false;
-void _noteMac() {
-  if (!_macInit) {
-    _macInit = true;
-    RustLib.init().catchError((_) {});
+/// Rust count validated non-negative.
+int _macCount(Object Function() call) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _MacPlanError('media_artifact_card plan failed: $e');
   }
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0) {
+    throw _MacPlanError('media_artifact_card plan decline/out-of-range: $code');
+  }
+  return code;
 }
 
 /// Compatibility API for callers that explicitly request the share sheet.
@@ -52,7 +70,6 @@ Future<void> downloadAndShareMediaFile({
     if (_macBool(
       () =>
           rust_mac.macShareThrow(feedbackPresent: controller.feedback != null),
-      () => controller.feedback != null,
     )) {
       throw controller.lastError ?? StateError('Could not share attachment');
     }
@@ -72,20 +89,14 @@ Future<void> openMediaFilePreview({
   Object? sourceIdentity,
   InlineMediaPreviewOwner? owner,
 }) async {
-  if (!_macBool(
-    () => rust_mac.macOpenProceed(mounted: context.mounted),
-    () => context.mounted,
-  )) {
+  if (!_macBool(() => rust_mac.macOpenProceed(mounted: context.mounted))) {
     return;
   }
   owner ??= InlineMediaPreviewScope.ownerOf(context);
   if (owner != null && !owner.accepts(filesClient, sourceIdentity, ref)) return;
   final navigator = Navigator.of(context, rootNavigator: true);
   final existing = _inlinePreviews[navigator];
-  if (_macBool(
-    () => rust_mac.macExistingReturn(present: existing != null),
-    () => existing != null,
-  )) {
+  if (_macBool(() => rust_mac.macExistingReturn(present: existing != null))) {
     return existing;
   }
   final completion = Completer<void>();
@@ -143,7 +154,6 @@ class InlineMediaPreviewOwner extends State<InlineMediaPreviewScope> {
         pathEq: current.path == ref.path,
         filenameEq: current.filename == ref.filename,
       ),
-      () => current.path == ref.path && current.filename == ref.filename,
     ),
   );
 
@@ -167,13 +177,6 @@ class InlineMediaPreviewOwner extends State<InlineMediaPreviewScope> {
           ? _contains(ref)
           : false,
     ),
-    () =>
-        mounted &&
-        (widget.sourceIdentity != null || sourceIdentity != null
-            ? widget.sourceIdentity == sourceIdentity
-            : widget.filesClient == filesClient) &&
-        widget.filesClient != null &&
-        _contains(ref),
   );
 
   void attach(AttachmentController controller, DialogRoute<void> route) {
@@ -182,12 +185,8 @@ class InlineMediaPreviewOwner extends State<InlineMediaPreviewScope> {
   }
 
   void detach(AttachmentController controller) {
-    if (!_macBool(
-      () => rust_mac.macDetachApply(
-        identical: identical(controller, _controller),
-      ),
-      () => identical(controller, _controller),
-    )) {
+    // Plain fence: cleanup must never be plan-gated.
+    if (!identical(controller, _controller)) {
       return;
     }
     _controller = null;
@@ -199,23 +198,13 @@ class InlineMediaPreviewOwner extends State<InlineMediaPreviewScope> {
     _controller = null;
     final route = _route;
     _route = null;
-    if (!_macBool(
-      () => rust_mac.macReleaseRoutePresent(present: route != null),
-      () => route != null,
-    )) {
+    if (route == null) {
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final navigator = route!.navigator;
-      if (_macBool(
-        () => rust_mac.macRemoveRoute(
-          navigatorPresent: navigator != null,
-          navigatorMounted: navigator?.mounted ?? false,
-          routeActive: route.isActive,
-        ),
-        () => navigator != null && navigator.mounted && route.isActive,
-      )) {
-        navigator!.removeRoute(route);
+      final navigator = route.navigator;
+      if (navigator != null && navigator.mounted && route.isActive) {
+        navigator.removeRoute(route);
       }
     });
   }
@@ -230,9 +219,6 @@ class InlineMediaPreviewOwner extends State<InlineMediaPreviewScope> {
         identityNeq: oldWidget.sourceIdentity != widget.sourceIdentity,
         clientNeq: oldWidget.filesClient != widget.filesClient,
       ),
-      () => widget.sourceIdentity != null || oldWidget.sourceIdentity != null
-          ? oldWidget.sourceIdentity != widget.sourceIdentity
-          : oldWidget.filesClient != widget.filesClient,
     );
     if (_macBool(
       () => rust_mac.macScopeRelease(
@@ -241,10 +227,6 @@ class InlineMediaPreviewOwner extends State<InlineMediaPreviewScope> {
         controllerNotContains:
             _controller != null && !_contains(_controller!.ref),
       ),
-      () =>
-          sourceChanged ||
-          widget.filesClient == null ||
-          (_controller != null && !_contains(_controller!.ref)),
     )) {
       _release();
     }
@@ -298,18 +280,12 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
   }
 
   void _authorityChanged() {
-    if (_macBool(
-      () => rust_mac.macAuthorityRelease(
-        validity: widget.ownerValidity?.value ?? true,
-      ),
-      () => !(widget.ownerValidity?.value ?? true),
-    )) {
+    // Plain fence: listener cleanup must not throw plan errors into the
+    // notifier or strand other listeners.
+    if (!(widget.ownerValidity?.value ?? true)) {
       _releaseController();
     }
-    if (_macBool(
-      () => rust_mac.macAuthoritySetstate(mounted: mounted),
-      () => mounted,
-    )) {
+    if (mounted) {
       setState(() {});
     }
   }
@@ -325,7 +301,6 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
           validity: validity?.value ?? true,
           check: (validity?.value ?? true) ? (check?.call() ?? true) : false,
         ),
-        () => (validity?.value ?? true) && (check?.call() ?? true),
       ),
     );
     validity?.addListener(_authorityChanged);
@@ -333,10 +308,7 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
   }
 
   void _changed() {
-    if (_macBool(
-      () => rust_mac.macChangedSetstate(mounted: mounted),
-      () => mounted,
-    )) {
+    if (mounted) {
       setState(() {});
     }
   }
@@ -346,23 +318,13 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
     _controller.dispose();
     final route = _previewRoute;
     _previewRoute = null;
-    if (_macBool(
-      () => rust_mac.macReleaseRoutePresent(present: route != null),
-      () => route != null,
-    )) {
+    if (route != null) {
       // didUpdateWidget/dispose can occur during the build phase. Remove the
       // captured old route after that frame, never pop an unrelated route.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        final navigator = route!.navigator;
-        if (_macBool(
-          () => rust_mac.macRemoveRoute(
-            navigatorPresent: navigator != null,
-            navigatorMounted: navigator?.mounted ?? false,
-            routeActive: route.isActive,
-          ),
-          () => navigator != null && navigator.mounted && route.isActive,
-        )) {
-          navigator!.removeRoute(route);
+        final navigator = route.navigator;
+        if (navigator != null && navigator.mounted && route.isActive) {
+          navigator.removeRoute(route);
         }
       });
     }
@@ -378,9 +340,6 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
         identityNeq: oldWidget.sourceIdentity != widget.sourceIdentity,
         clientNeq: oldWidget.filesClient != widget.filesClient,
       ),
-      () => widget.sourceIdentity != null || oldWidget.sourceIdentity != null
-          ? oldWidget.sourceIdentity != widget.sourceIdentity
-          : oldWidget.filesClient != widget.filesClient,
     );
     if (_macBool(
       () => rust_mac.macCardRecreate(
@@ -389,11 +348,6 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
         sourceChanged: sourceChanged,
         validityNeq: oldWidget.ownerValidity != widget.ownerValidity,
       ),
-      () =>
-          oldWidget.ref.path != widget.ref.path ||
-          oldWidget.ref.filename != widget.ref.filename ||
-          sourceChanged ||
-          oldWidget.ownerValidity != widget.ownerValidity,
     )) {
       oldWidget.ownerValidity?.removeListener(_authorityChanged);
       _releaseController();
@@ -410,10 +364,7 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
   }
 
   Future<void> _openPreview() async {
-    if (_macBool(
-      () => rust_mac.macOpenGuard(opening: _openingPreview),
-      () => _openingPreview,
-    )) {
+    if (_macBool(() => rust_mac.macOpenGuard(opening: _openingPreview))) {
       return;
     }
     final controller = _controller;
@@ -427,11 +378,6 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
           active: controller.active,
           bytesPresent: bytes != null,
         ),
-        () =>
-            !mounted ||
-            !identical(controller, _controller) ||
-            !controller.active ||
-            bytes == null,
       )) {
         return;
       }
@@ -450,24 +396,31 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
           identical: identical(controller, _controller),
           active: controller.active,
         ),
-        () =>
-            !mounted ||
-            !identical(controller, _controller) ||
-            !controller.active,
       )) {
         return;
       }
       _previewRoute = null;
     } finally {
-      if (_macBool(
-        () => rust_mac.macFinallyReset(
-          mounted: mounted,
-          identical: identical(controller, _controller),
-          active: controller.active,
-        ),
-        () =>
-            mounted && identical(controller, _controller) && controller.active,
-      )) {
+      // Plain fence: a plan failure must not leave _openingPreview stuck
+      // or mask the primary error from the try body.
+      final bool reset;
+      try {
+        reset = _macBool(
+          () => rust_mac.macFinallyReset(
+            mounted: mounted,
+            identical: identical(controller, _controller),
+            active: controller.active,
+          ),
+        );
+      } on _MacPlanError {
+        if (mounted && identical(controller, _controller)) {
+          setState(() => _openingPreview = false);
+        } else {
+          _openingPreview = false;
+        }
+        rethrow;
+      }
+      if (reset) {
         setState(() => _openingPreview = false);
       }
     }
@@ -475,22 +428,14 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
 
   IconData get _icon {
     final extension = widget.ref.extension;
-    final code = _macInt(
+    final code = _macCode(
       () => rust_mac.macIconCode(
         isImageAsset: attachmentIsImageAsset(extension),
         isVideo: attachmentIsVideo(extension),
         isAudio: attachmentIsAudio(extension),
         isPdf: extension == 'pdf',
       ),
-      () => attachmentIsImageAsset(extension)
-          ? 0
-          : attachmentIsVideo(extension)
-          ? 1
-          : attachmentIsAudio(extension)
-          ? 2
-          : extension == 'pdf'
-          ? 3
-          : 4,
+      4,
     );
     return switch (code) {
       0 => Icons.image_outlined,
@@ -503,16 +448,12 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
 
   String? _largeProgressText(BuildContext context) {
     final controller = _controller;
-    final branch = _macInt(
+    final branch = _macCode(
       () => rust_mac.macLargeBranchCode(
         streaming: controller.streamingLarge,
         progressPresent: controller.largeProgress != null,
       ),
-      () => !controller.streamingLarge
-          ? 0
-          : controller.largeProgress != null
-          ? 1
-          : 2,
+      2,
     );
     if (branch == 0) return null;
     if (branch == 1) {
@@ -522,9 +463,8 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
       );
     }
     return context.l10n.attachment_downloading_mb(
-      _macInt(
+      _macCount(
         () => rust_mac.macLargeMb(received: controller.largeReceived ?? 0),
-        () => (controller.largeReceived ?? 0) ~/ (1024 * 1024),
       ),
     );
   }
@@ -535,19 +475,13 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
     bool bytesPresent,
   ) {
     final large = _largeProgressText(context);
-    final code = _macInt(
+    final code = _macCode(
       () => rust_mac.macSubtitleCode(
         largePresent: large != null,
         feedbackPresent: feedback != null,
         bytesPresent: bytesPresent,
       ),
-      () => large != null
-          ? 0
-          : feedback != null
-          ? 1
-          : bytesPresent
-          ? 2
-          : 3,
+      3,
     );
     return switch (code) {
       0 => large!,
@@ -582,13 +516,11 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
                 isImage: attachmentIsImage(widget.ref.extension),
                 bytesPresent: bytes != null,
               ),
-              () => attachmentIsImage(widget.ref.extension) && bytes != null,
             ))
               InkWell(
                 onTap:
                     _macBool(
                       () => rust_mac.macTapEnabled(opening: _openingPreview),
-                      () => !_openingPreview,
                     )
                     ? () => unawaited(_openPreview())
                     : null,
@@ -601,7 +533,6 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
               () => rust_mac.macAudioShown(
                 isAudio: attachmentIsAudio(widget.ref.extension),
               ),
-              () => attachmentIsAudio(widget.ref.extension),
             ))
               AttachmentAudioPreview(
                 sourceIdentity: _controller,
@@ -621,7 +552,6 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
                         loading: controller.loading,
                         acting: controller.acting,
                       ),
-                      () => controller.loading || controller.acting,
                     )
                     ? SizedBox(
                         width: 24,
@@ -646,7 +576,6 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
                 onTap:
                     _macBool(
                       () => rust_mac.macTapEnabled(opening: _openingPreview),
-                      () => !_openingPreview,
                     )
                     ? () => unawaited(_openPreview())
                     : null,

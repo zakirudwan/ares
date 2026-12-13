@@ -9,32 +9,35 @@ import '../composer/context_status.dart';
 import 'generation_speed.dart';
 
 import '../../src/rust/api/composer_context_status.dart' as rust_ccst;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _ccstBool(bool Function() c, bool Function() f) {
+final class _CcstPlanError extends StateError {
+  _CcstPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _ccstBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteCcst();
-    return f();
+    return call();
+  } catch (e) {
+    throw _CcstPlanError('composer_context_status plan failed: $e');
   }
 }
 
-int _ccstInt(int Function() c, int Function() f) {
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _ccstCode(Object Function() call, int max) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteCcst();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _CcstPlanError('composer_context_status plan failed: $e');
   }
-}
-
-bool _ccstInit = false;
-void _noteCcst() {
-  if (!_ccstInit) {
-    _ccstInit = true;
-    RustLib.init().catchError((_) {});
+  final code = v is int ? v : (v as dynamic).toInt() as int;
+  if (code < 0 || code > max) {
+    throw _CcstPlanError(
+      'composer_context_status plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 /// A static context gauge, not a task/loading indicator. No animation timer
@@ -138,7 +141,6 @@ Future<void> showComposerStatusSheet({
             id,
             _ccstBool(
               () => rust_ccst.ccstToggleValue(visible: current.visible(id)),
-              () => !current.visible(id),
             ),
           );
           setSheet(() {});
@@ -165,7 +167,6 @@ Future<void> showComposerStatusSheet({
                       () => rust_ccst.ccstCheckboxValue(
                         visible: current.visible(item.id),
                       ),
-                      () => current.visible(item.id),
                     ),
                     title: Text(item.label),
                     subtitle:
@@ -173,7 +174,6 @@ Future<void> showComposerStatusSheet({
                           () => rust_ccst.ccstNotReportedShown(
                             reported: item.reported,
                           ),
-                          () => !item.reported,
                         )
                         ? Text(l10n.composer_status_not_reported)
                         : null,
@@ -243,8 +243,8 @@ class ComposerStatusMenu extends StatelessWidget {
           PopupMenuItem(
             value: item.id,
             child: Text(
-              '${item.label} ${_ccstBool(() => rust_ccst.ccstCheckShown(visible: layout.visible(item.id)), () => layout.visible(item.id)) ? '\u2713' : ''}'
-              '${_ccstBool(() => rust_ccst.ccstNotReportedShown(reported: item.reported), () => !item.reported) ? ' \u00b7 ${l10n.composer_status_not_reported}' : ''}',
+              '${item.label} ${_ccstBool(() => rust_ccst.ccstCheckShown(visible: layout.visible(item.id))) ? '\u2713' : ''}'
+              '${_ccstBool(() => rust_ccst.ccstNotReportedShown(reported: item.reported)) ? ' \u00b7 ${l10n.composer_status_not_reported}' : ''}',
             ),
           ),
         const PopupMenuDivider(),
@@ -253,7 +253,6 @@ class ComposerStatusMenu extends StatelessWidget {
       onSelected: (id) {
         if (_ccstBool(
           () => rust_ccst.ccstResetSelected(isReset: id == 'reset'),
-          () => id == 'reset',
         )) {
           onLayout(layout.reset());
           return;
@@ -263,7 +262,6 @@ class ComposerStatusMenu extends StatelessWidget {
             id,
             _ccstBool(
               () => rust_ccst.ccstToggleValue(visible: layout.visible(id)),
-              () => !layout.visible(id),
             ),
           ),
         );
@@ -297,10 +295,6 @@ List<_StatusItem> _statusItems(
             ? false
             : contextUsagePercent(usage) != null,
       ),
-      () =>
-          (breakdown != null && breakdown.usable) ||
-          contextSummary(usage).isNotEmpty ||
-          contextUsagePercent(usage) != null,
     ),
   ),
   (
@@ -310,7 +304,6 @@ List<_StatusItem> _statusItems(
       () => rust_ccst.ccstCacheReported(
         labelNonempty: cacheHitLabel(usage.cacheHitPct).isNotEmpty,
       ),
-      () => cacheHitLabel(usage.cacheHitPct).isNotEmpty,
     ),
   ),
   (
@@ -320,7 +313,6 @@ List<_StatusItem> _statusItems(
       () => rust_ccst.ccstTpsReported(
         labelNonempty: tokensPerSecondLabel(usage.avgTps).isNotEmpty,
       ),
-      () => tokensPerSecondLabel(usage.avgTps).isNotEmpty,
     ),
   ),
   (
@@ -328,12 +320,10 @@ List<_StatusItem> _statusItems(
     label: l10n.composer_status_running,
     reported: _ccstBool(
       () => rust_ccst.ccstRunningReported(present: runningSinceMs != null),
-      () => runningSinceMs != null,
     ),
   ),
   if (_ccstBool(
     () => rust_ccst.ccstSessionItemShown(present: sessionSinceMs != null),
-    () => sessionSinceMs != null,
   ))
     (id: 'session-timer', label: l10n.composer_status_session, reported: true),
 ];
@@ -355,7 +345,6 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
     super.didUpdateWidget(oldWidget);
     if (_ccstBool(
       () => rust_ccst.ccstNowFromWidget(nowPresent: widget.nowMs != null),
-      () => widget.nowMs != null,
     )) {
       _now = widget.nowMs!;
     }
@@ -364,9 +353,6 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
         oldVisible: oldWidget.layout.visible('context-usage'),
         newVisible: widget.layout.visible('context-usage'),
       ),
-      () =>
-          oldWidget.layout.visible('context-usage') !=
-          widget.layout.visible('context-usage'),
     )) {
       _expanded = null;
     }
@@ -380,38 +366,59 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
   }
 
   void _arm() {
-    final live = _ccstBool(
-      () => rust_ccst.ccstTimerLive(
-        nowNull: widget.nowMs == null,
-        runningVisible: widget.nowMs == null
-            ? widget.layout.visible('running-timer')
-            : false,
-        runningPresent: widget.runningSinceMs != null,
-        sessionVisible:
-            widget.nowMs == null &&
-                !(widget.layout.visible('running-timer') &&
-                    widget.runningSinceMs != null)
-            ? widget.layout.visible('session-timer')
-            : false,
-        sessionPresent: widget.sessionSinceMs != null,
-      ),
-      () =>
-          widget.nowMs == null &&
-          ((widget.layout.visible('running-timer') &&
-                  widget.runningSinceMs != null) ||
-              (widget.layout.visible('session-timer') &&
-                  widget.sessionSinceMs != null)),
-    );
-    if (_ccstBool(() => rust_ccst.ccstTimerCancel(live: live), () => !live)) {
+    final bool live;
+    try {
+      live = _ccstBool(
+        () => rust_ccst.ccstTimerLive(
+          nowNull: widget.nowMs == null,
+          runningVisible: widget.nowMs == null
+              ? widget.layout.visible('running-timer')
+              : false,
+          runningPresent: widget.runningSinceMs != null,
+          sessionVisible:
+              widget.nowMs == null &&
+                  !(widget.layout.visible('running-timer') &&
+                      widget.runningSinceMs != null)
+              ? widget.layout.visible('session-timer')
+              : false,
+          sessionPresent: widget.sessionSinceMs != null,
+        ),
+      );
+    } on _CcstPlanError {
+      _tick?.cancel();
+      _tick = null;
+      rethrow;
+    }
+    final bool cancel;
+    try {
+      cancel = _ccstBool(() => rust_ccst.ccstTimerCancel(live: live));
+    } on _CcstPlanError {
+      _tick?.cancel();
+      _tick = null;
+      rethrow;
+    }
+    if (cancel) {
       _tick?.cancel();
       _tick = null;
       return;
     }
     _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!_ccstBool(
-        () => rust_ccst.ccstTickApply(mounted: mounted),
-        () => mounted,
-      )) {
+      // Plain fence first: never let a plan failure escape a timer callback
+      // or keep firing after dispose.
+      if (!mounted) {
+        _tick?.cancel();
+        _tick = null;
+        return;
+      }
+      final bool apply;
+      try {
+        apply = _ccstBool(() => rust_ccst.ccstTickApply(mounted: mounted));
+      } on _CcstPlanError {
+        _tick?.cancel();
+        _tick = null;
+        rethrow;
+      }
+      if (!apply) {
         return;
       }
       setState(() => _now = DateTime.now().millisecondsSinceEpoch);
@@ -428,56 +435,39 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
       preferUsageContext: widget.preferUsageContext,
     );
     final percent = contextUsagePercent(reading);
-    final warning = _ccstBool(
-      () => rust_ccst.ccstWarning(
-        percentPresent: percent != null,
-        percent: percent ?? 0,
-      ),
-      () => percent != null && percent >= 65,
-    );
     final colorScheme = Theme.of(context).colorScheme;
     final tokens = HermesTokens.of(context);
     // Quiet green below compression's 65% warning, amber at the threshold,
     // and red near exhaustion. Unknown usage is deliberately neutral.
-    final meterColor = switch (_ccstInt(
+    final meterColor = switch (_ccstCode(
       () => rust_ccst.ccstMeterColorCode(
         percentPresent: percent != null,
         percent: percent ?? 0,
       ),
-      () => percent == null
-          ? 0
-          : percent >= 90
-          ? 1
-          : warning
-          ? 2
-          : 3,
+      3,
     )) {
       1 => tokens.danger,
       2 => tokens.warning,
       3 => tokens.success,
       _ => colorScheme.onSurfaceVariant,
     };
-    final percentText = switch (_ccstInt(
+    final percentText = switch (_ccstCode(
       () => rust_ccst.ccstPercentTextCode(
         percentPresent: percent != null,
         estimated: reading.estimated,
       ),
-      () => percent == null
-          ? 0
-          : reading.estimated
-          ? 2
-          : 1,
+      2,
     )) {
       1 => '$percent%',
       2 => '~$percent%',
       _ => '—',
     };
     final percentColor =
-        _ccstInt(
+        _ccstCode(
               () => rust_ccst.ccstPercentColorCode(
                 percentPresent: percent != null,
               ),
-              () => percent == null ? 0 : 1,
+              1,
             ) ==
             1
         ? meterColor
@@ -491,9 +481,6 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
               ? cacheHitLabel(reading.cacheHitPct).isNotEmpty
               : false,
         ),
-        () =>
-            widget.layout.visible('cache-hit-rate') &&
-            cacheHitLabel(reading.cacheHitPct).isNotEmpty,
       ))
         _chip(l10n.composer_status_cache, cacheHitLabel(reading.cacheHitPct)),
       if (_ccstBool(
@@ -503,9 +490,6 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
               ? tokensPerSecondLabel(reading.avgTps).isNotEmpty
               : false,
         ),
-        () =>
-            widget.layout.visible('tokens-per-second') &&
-            tokensPerSecondLabel(reading.avgTps).isNotEmpty,
       ))
         _chip(
           l10n.composer_status_throughput,
@@ -516,9 +500,6 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
           visible: widget.layout.visible('running-timer'),
           present: widget.runningSinceMs != null,
         ),
-        () =>
-            widget.layout.visible('running-timer') &&
-            widget.runningSinceMs != null,
       ))
         _chip(
           l10n.composer_status_running,
@@ -529,9 +510,6 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
           visible: widget.layout.visible('session-timer'),
           present: widget.sessionSinceMs != null,
         ),
-        () =>
-            widget.layout.visible('session-timer') &&
-            widget.sessionSinceMs != null,
       ))
         _chip(
           l10n.composer_status_session,
@@ -548,9 +526,6 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
             : false,
         compact: widget.compact,
       ),
-      () =>
-          _expanded ??
-          (widget.layout.visible('context-usage') && !widget.compact),
     );
     final bar = Column(
       mainAxisSize: MainAxisSize.min,
@@ -566,12 +541,12 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
               child: InkWell(
                 key: const ValueKey('composer-context-breakdown-toggle'),
                 borderRadius: BorderRadius.circular(8),
-                onTap: () => setState(
-                  () => _expanded = _ccstBool(
+                onTap: () {
+                  final next = _ccstBool(
                     () => rust_ccst.ccstToggleExpanded(expanded: expanded),
-                    () => !expanded,
-                  ),
-                ),
+                  );
+                  setState(() => _expanded = next);
+                },
                 child: Container(
                   key: const ValueKey('composer-context-meter'),
                   color: Colors.transparent,
@@ -658,11 +633,11 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
                           const SizedBox(width: chevronGap),
                           ExcludeSemantics(
                             child: Icon(
-                              _ccstInt(
+                              _ccstCode(
                                         () => rust_ccst.ccstChevronCode(
                                           expanded: expanded,
                                         ),
-                                        () => expanded ? 0 : 1,
+                                        1,
                                       ) ==
                                       0
                                   ? Icons.expand_less
@@ -684,7 +659,6 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
             chipsEmpty: chips.isEmpty,
             showMenu: widget.showMenu,
           ),
-          () => chips.isNotEmpty || widget.showMenu,
         ))
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -693,7 +667,6 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
               ...chips,
               if (_ccstBool(
                 () => rust_ccst.ccstMenuShown(showMenu: widget.showMenu),
-                () => widget.showMenu,
               ))
                 _menu(l10n),
             ],
@@ -712,7 +685,6 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
             if (showBreakdown &&
                 _ccstBool(
                   () => rust_ccst.ccstBreakdownSectionShown(expanded: expanded),
-                  () => expanded,
                 ))
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -742,20 +714,14 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
 
   Widget _breakdown(AppLocalizations l10n) {
     final breakdown = widget.breakdown;
-    final code = _ccstInt(
+    final code = _ccstCode(
       () => rust_ccst.ccstBreakdownCode(
         loading: widget.breakdownLoading,
         breakdownPresent: breakdown != null,
         usable: breakdown?.usable ?? false,
         categoriesEmpty: breakdown?.categories.isEmpty ?? true,
       ),
-      () => widget.breakdownLoading && (breakdown == null || !breakdown.usable)
-          ? 0
-          : breakdown == null ||
-                !breakdown.usable ||
-                breakdown.categories.isEmpty
-          ? 1
-          : 2,
+      2,
     );
     if (code == 0) {
       return Text(l10n.composer_status_loading);
