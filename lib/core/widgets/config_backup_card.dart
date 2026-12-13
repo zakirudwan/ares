@@ -6,32 +6,39 @@ import '../services/config_backup_service.dart';
 import 'package:hermes_android/core/l10n/l10n.dart';
 
 import '../../src/rust/api/config_backup_card.dart' as rust_cbc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _cbcBool(bool Function() c, bool Function() f) {
+final class _CbcPlanError extends StateError {
+  _CbcPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _cbcBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteCbc();
-    return f();
+    return call();
+  } catch (e) {
+    throw _CbcPlanError('config_backup_card.dart plan failed: $e');
   }
 }
 
-int _cbcInt(int Function() c, int Function() f) {
+int _cbcRaw(Object Function() call) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteCbc();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _CbcPlanError('config_backup_card.dart plan failed: $e');
   }
+  return v is int ? v : (v as dynamic).toInt() as int;
 }
 
-bool _cbcInit = false;
-void _noteCbc() {
-  if (!_cbcInit) {
-    _cbcInit = true;
-    RustLib.init().catchError((_) {});
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _cbcCode(Object Function() call, int max) {
+  final code = _cbcRaw(call);
+  if (code < 0 || code > max) {
+    throw _CbcPlanError(
+      'config_backup_card.dart plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 /// Result of the export sheet: the passphrase the user chose.
@@ -73,19 +80,13 @@ class _ExportPassphraseSheetState extends State<ExportPassphraseSheet> {
 
   void _submit() {
     final value = _passphrase.text;
-    final code = _cbcInt(
+    final code = _cbcCode(
       () => rust_cbc.cbcExportSubmitCode(
         trimEmpty: value.trim().isEmpty,
         tooShort: value.length < 8,
         matches: value == _confirm.text,
       ),
-      () => value.trim().isEmpty
-          ? 0
-          : value.length < 8
-          ? 1
-          : value != _confirm.text
-          ? 2
-          : 3,
+      3,
     );
     if (code == 0) {
       setState(() => _error = context.l10n.enter_a_passphrase);
@@ -139,10 +140,10 @@ class _ExportPassphraseSheetState extends State<ExportPassphraseSheet> {
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
                 icon: Icon(
-                  _cbcInt(
+                  _cbcCode(
                             () =>
                                 rust_cbc.cbcObscureIconCode(obscure: _obscure),
-                            () => _obscure ? 0 : 1,
+                            1,
                           ) ==
                           0
                       ? Icons.visibility
@@ -151,14 +152,13 @@ class _ExportPassphraseSheetState extends State<ExportPassphraseSheet> {
                 onPressed: () => setState(
                   () => _obscure = _cbcBool(
                     () => rust_cbc.cbcNextObscure(obscure: _obscure),
-                    () => !_obscure,
                   ),
                 ),
                 tooltip:
-                    _cbcInt(
+                    _cbcCode(
                           () =>
                               rust_cbc.cbcObscureTooltipCode(obscure: _obscure),
-                          () => _obscure ? 0 : 1,
+                          1,
                         ) ==
                         0
                     ? context.l10n.show_passphrase
@@ -179,7 +179,6 @@ class _ExportPassphraseSheetState extends State<ExportPassphraseSheet> {
           ),
           if (_cbcBool(
             () => rust_cbc.cbcExportErrorShown(errorNull: _error == null),
-            () => _error != null,
           )) ...[
             const SizedBox(height: 12),
             Text(
@@ -234,7 +233,6 @@ class _ImportOptionsSheetState extends State<ImportOptionsSheet> {
       () => rust_cbc.cbcImportRejected(
         trimEmpty: _passphrase.text.trim().isEmpty,
       ),
-      () => _passphrase.text.trim().isEmpty,
     )) {
       setState(
         () => _error = context.l10n.enter_the_passphrase_for_this_backup,
@@ -274,10 +272,10 @@ class _ImportOptionsSheetState extends State<ImportOptionsSheet> {
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
                 icon: Icon(
-                  _cbcInt(
+                  _cbcCode(
                             () =>
                                 rust_cbc.cbcObscureIconCode(obscure: _obscure),
-                            () => _obscure ? 0 : 1,
+                            1,
                           ) ==
                           0
                       ? Icons.visibility
@@ -286,14 +284,13 @@ class _ImportOptionsSheetState extends State<ImportOptionsSheet> {
                 onPressed: () => setState(
                   () => _obscure = _cbcBool(
                     () => rust_cbc.cbcNextObscure(obscure: _obscure),
-                    () => !_obscure,
                   ),
                 ),
                 tooltip:
-                    _cbcInt(
+                    _cbcCode(
                           () =>
                               rust_cbc.cbcObscureTooltipCode(obscure: _obscure),
-                          () => _obscure ? 0 : 1,
+                          1,
                         ) ==
                         0
                     ? context.l10n.show_passphrase
@@ -308,7 +305,6 @@ class _ImportOptionsSheetState extends State<ImportOptionsSheet> {
             onChanged: (value) {
               if (_cbcBool(
                 () => rust_cbc.cbcModeApply(valueNull: value == null),
-                () => value != null,
               )) {
                 setState(() => _mode = value!);
               }
@@ -341,7 +337,6 @@ class _ImportOptionsSheetState extends State<ImportOptionsSheet> {
           ),
           if (_cbcBool(
             () => rust_cbc.cbcImportErrorShown(errorNull: _error == null),
-            () => _error != null,
           )) ...[
             const SizedBox(height: 8),
             Text(
@@ -422,7 +417,6 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
         choiceNull: choice == null,
         mounted: mounted,
       ),
-      () => choice != null && mounted,
     )) {
       return;
     }
@@ -436,50 +430,54 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
     try {
       final contents = await widget.onExport(choice!.passphrase);
       final destination = await widget.onDeliverExport(contents);
-      if (!_cbcBool(
-        () => rust_cbc.cbcExportResultApply(mounted: mounted),
-        () => mounted,
-      )) {
+      if (!_cbcBool(() => rust_cbc.cbcExportResultApply(mounted: mounted))) {
         return;
       }
       if (!mounted) return;
       setState(() {
         _busy = false;
         _status =
-            _cbcInt(
+            _cbcCode(
                   () => rust_cbc.cbcDestinationStatusCode(
                     destinationNull: destination == null,
                   ),
-                  () => destination == null ? 0 : 1,
+                  1,
                 ) ==
                 0
             ? null
             : context.l10n.backup_exported(destination!);
       });
     } on ConfigBackupException catch (error) {
-      if (!_cbcBool(
-        () => rust_cbc.cbcExportFailureApply(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
+      try {
+        if (!_cbcBool(() => rust_cbc.cbcExportFailureApply(mounted: mounted))) {
+          return;
+        }
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _error = error.message;
+        });
+      } on _CbcPlanError {
+        if (mounted) setState(() => _busy = false);
+        rethrow;
       }
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = error.message;
-      });
+    } on _CbcPlanError {
+      if (mounted) setState(() => _busy = false);
+      rethrow;
     } catch (_) {
-      if (!_cbcBool(
-        () => rust_cbc.cbcExportFailureApply(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
+      try {
+        if (!_cbcBool(() => rust_cbc.cbcExportFailureApply(mounted: mounted))) {
+          return;
+        }
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _error = context.l10n.the_backup_could_not_be_exported;
+        });
+      } on _CbcPlanError {
+        if (mounted) setState(() => _busy = false);
+        rethrow;
       }
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = context.l10n.the_backup_could_not_be_exported;
-      });
     }
   }
 
@@ -490,7 +488,6 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
         contentsNull: contents == null,
         mounted: mounted,
       ),
-      () => contents != null && mounted,
     )) {
       return;
     }
@@ -506,7 +503,6 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
         choiceNull: choice == null,
         mounted: mounted,
       ),
-      () => choice != null && mounted,
     )) {
       return;
     }
@@ -523,10 +519,7 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
         choice!.passphrase,
         choice.mode,
       );
-      if (!_cbcBool(
-        () => rust_cbc.cbcImportResultApply(mounted: mounted),
-        () => mounted,
-      )) {
+      if (!_cbcBool(() => rust_cbc.cbcImportResultApply(mounted: mounted))) {
         return;
       }
       if (!mounted) return;
@@ -535,29 +528,36 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
         _status = result.summary;
       });
     } on ConfigBackupException catch (error) {
-      if (!_cbcBool(
-        () => rust_cbc.cbcImportFailureApply(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
+      try {
+        if (!_cbcBool(() => rust_cbc.cbcImportFailureApply(mounted: mounted))) {
+          return;
+        }
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _error = error.message;
+        });
+      } on _CbcPlanError {
+        if (mounted) setState(() => _busy = false);
+        rethrow;
       }
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = error.message;
-      });
+    } on _CbcPlanError {
+      if (mounted) setState(() => _busy = false);
+      rethrow;
     } catch (_) {
-      if (!_cbcBool(
-        () => rust_cbc.cbcImportFailureApply(mounted: mounted),
-        () => mounted,
-      )) {
-        return;
+      try {
+        if (!_cbcBool(() => rust_cbc.cbcImportFailureApply(mounted: mounted))) {
+          return;
+        }
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _error = context.l10n.the_backup_could_not_be_restored;
+        });
+      } on _CbcPlanError {
+        if (mounted) setState(() => _busy = false);
+        rethrow;
       }
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = context.l10n.the_backup_could_not_be_restored;
-      });
     }
   }
 
@@ -594,11 +594,7 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
               ),
             ),
             const SizedBox(height: 16),
-            if (_cbcInt(
-                  () => rust_cbc.cbcBusyChildCode(busy: _busy),
-                  () => _busy ? 0 : 1,
-                ) ==
-                0)
+            if (_cbcCode(() => rust_cbc.cbcBusyChildCode(busy: _busy), 1) == 0)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: LinearProgressIndicator(),
@@ -627,7 +623,6 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
               ),
             if (_cbcBool(
               () => rust_cbc.cbcStatusShown(statusNull: _status == null),
-              () => _status != null,
             )) ...[
               const SizedBox(height: 12),
               Text(
@@ -638,7 +633,6 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
             ],
             if (_cbcBool(
               () => rust_cbc.cbcCardErrorShown(errorNull: _error == null),
-              () => _error != null,
             )) ...[
               const SizedBox(height: 12),
               Text(

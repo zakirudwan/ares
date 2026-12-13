@@ -12,32 +12,72 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/transcript_reader.dart' as rust_trd;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _trdInit = false;
-void _noteTrd() {
-  if (!_trdInit) {
-    _trdInit = true;
-    RustLib.init().catchError((_) {});
+final class _TrdPlanError extends StateError {
+  _TrdPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _trdBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _TrdPlanError('transcript_reader.dart plan failed: $e');
   }
 }
 
-bool _trdBool(bool Function() c, bool Function() f) {
+int _trdRaw(Object Function() call) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _noteTrd();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _TrdPlanError('transcript_reader.dart plan failed: $e');
   }
+  return v is int ? v : (v as dynamic).toInt() as int;
 }
 
-int _trdInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteTrd();
-    return f();
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _trdCode(Object Function() call, int max) {
+  final code = _trdRaw(call);
+  if (code < 0 || code > max) {
+    throw _TrdPlanError(
+      'transcript_reader.dart plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
+}
+
+/// Rust constant validated exactly; any other value throws.
+int _trdExact(Object Function() call, int expected) {
+  final code = _trdRaw(call);
+  if (code != expected) {
+    throw _TrdPlanError(
+      'transcript_reader.dart plan decline/out-of-range: $code (exact $expected)',
+    );
+  }
+  return code;
+}
+
+/// Rust positive count validated > 0; zero/negative throws.
+int _trdPositive(Object Function() call) {
+  final code = _trdRaw(call);
+  if (code <= 0) {
+    throw _TrdPlanError(
+      'transcript_reader.dart plan decline/out-of-range: $code (positive)',
+    );
+  }
+  return code;
+}
+
+/// Rust count/index validated non-negative; negative throws.
+int _trdCount(Object Function() call) {
+  final code = _trdRaw(call);
+  if (code < 0) {
+    throw _TrdPlanError(
+      'transcript_reader.dart plan decline/out-of-range: $code (count)',
+    );
+  }
+  return code;
 }
 
 /// [index] is the actual builder index (including paging/status rows), not
@@ -151,10 +191,6 @@ class TranscriptReaderState extends State<TranscriptReader> {
         storageChanged: oldWidget.storageKey != widget.storageKey,
         scrollChanged: oldWidget.scroll != widget.scroll,
       ),
-      () =>
-          oldWidget.owner != widget.owner ||
-          oldWidget.storageKey != widget.storageKey ||
-          oldWidget.scroll != widget.scroll,
     )) {
       _resetScope();
     }
@@ -167,12 +203,12 @@ class TranscriptReaderState extends State<TranscriptReader> {
     _timeline = null;
     if (route == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_trdInt(
+      if (_trdCode(
             () => rust_trd.trdDismissRouteCode(
               hasRoute: true,
               isActive: route.isActive,
             ),
-            () => route.isActive ? 1 : 0,
+            1,
           ) ==
           1) {
         route.navigator?.removeRoute(route);
@@ -206,18 +242,17 @@ class TranscriptReaderState extends State<TranscriptReader> {
           savedLeOne: saved != null && saved <= 1,
           savedFinite: saved?.isFinite ?? false,
         ),
-        () => saved != null && saved > 1 && saved.isFinite,
       )) {
         return;
       }
       // A direct gesture or a newer destination always wins over hydration.
       for (
         int frame = 0;
-        frame < _trdInt(rust_trd.trdRestoreMaxFrames, () => 8);
+        frame < _trdExact(rust_trd.trdRestoreMaxFrames, 8);
         frame++
       ) {
         await WidgetsBinding.instance.endOfFrame;
-        final frameCode = _trdInt(
+        final frameCode = _trdCode(
           () => rust_trd.trdRestoreFrameCode(
             mounted: mounted,
             epochCurrent: epoch == _generation,
@@ -229,13 +264,7 @@ class TranscriptReaderState extends State<TranscriptReader> {
                 widget.scroll.hasClients &&
                 widget.scroll.position.maxScrollExtent > 0,
           ),
-          () => !mounted || epoch != _generation
-              ? 0
-              : !widget.scroll.hasClients ||
-                    !widget.scroll.position.hasContentDimensions ||
-                    widget.scroll.position.maxScrollExtent <= 0
-              ? 1
-              : 2,
+          2,
         );
         if (frameCode == 0) return;
         if (frameCode == 1) continue;
@@ -246,6 +275,8 @@ class TranscriptReaderState extends State<TranscriptReader> {
         if ((p.pixels - target).abs() < 1) break;
         widget.scroll.jumpTo(target.toDouble());
       }
+    } on _TrdPlanError {
+      rethrow;
     } catch (_) {
       /* Position is optional; never block transcript loading. */
     }
@@ -259,7 +290,6 @@ class TranscriptReaderState extends State<TranscriptReader> {
         hasKey: key != null,
         hasPrefs: _prefs != null,
       ),
-      () => key != null && _prefs != null,
     )) {
       unawaited(_prefs!.remove(key!).catchError((Object _) => false));
     }
@@ -268,16 +298,12 @@ class TranscriptReaderState extends State<TranscriptReader> {
   void _latest() {
     _close();
     rememberLatest();
-    final latestCode = _trdInt(
+    final latestCode = _trdCode(
       () => rust_trd.trdLatestCode(
         hasOnLatest: widget.onLatest != null,
         hasClients: widget.scroll.hasClients,
       ),
-      () => widget.onLatest != null
-          ? 1
-          : widget.scroll.hasClients
-          ? 2
-          : 0,
+      2,
     );
     if (latestCode == 1) {
       widget.onLatest!();
@@ -292,7 +318,6 @@ class TranscriptReaderState extends State<TranscriptReader> {
         hasClients: widget.scroll.hasClients,
         hasScope: _scope != null,
       ),
-      () => widget.scroll.hasClients && _scope != null,
     )) {
       return;
     }
@@ -304,7 +329,6 @@ class TranscriptReaderState extends State<TranscriptReader> {
         hasPrefs: prefs != null,
         distanceFinite: distance.isFinite,
       ),
-      () => prefs != null && distance.isFinite,
     )) {
       unawaited(
         prefs!
@@ -359,18 +383,18 @@ class TranscriptReaderState extends State<TranscriptReader> {
   }
 
   void step(int delta) {
-    if (_trdInt(
+    if (_trdCode(
           () => rust_trd.trdStepCode(isOpen: _open, hitsEmpty: false),
-          () => !_open ? 0 : 2,
+          2,
         ) ==
         0) {
       open();
       return;
     }
     final hits = _matches(widget.entries());
-    if (_trdInt(
+    if (_trdCode(
           () => rust_trd.trdStepCode(isOpen: true, hitsEmpty: hits.isEmpty),
-          () => hits.isEmpty ? 1 : 2,
+          2,
         ) ==
         1) {
       ++_generation;
@@ -384,15 +408,12 @@ class TranscriptReaderState extends State<TranscriptReader> {
       (h) => h.id == _selectedId && h.occurrence == _occurrence,
     );
     final hit =
-        hits[_trdInt(
+        hits[_trdCount(
           () => rust_trd.trdStepIndex(
             at: at,
             delta: delta,
             hitCount: hits.length,
           ),
-          () =>
-              (at < 0 ? (delta < 0 ? hits.length - 1 : 0) : at + delta) %
-              hits.length,
         )];
     _select(hit.id, hit.occurrence);
   }
@@ -490,7 +511,7 @@ class TranscriptReaderState extends State<TranscriptReader> {
     double? lower, upper;
     for (
       var frame = 0;
-      frame < _trdInt(rust_trd.trdRevealMaxFrames, () => 48);
+      frame < _trdExact(rust_trd.trdRevealMaxFrames, 48);
       frame++
     ) {
       await WidgetsBinding.instance.endOfFrame;
@@ -499,7 +520,7 @@ class TranscriptReaderState extends State<TranscriptReader> {
       final row = target != null && sliver != null
           ? _boxAt(sliver, target.index)
           : null;
-      final revealCode = _trdInt(
+      final revealCode = _trdCode(
         () => rust_trd.trdRevealFrameCode(
           mounted: mounted,
           epochCurrent: epoch == _generation,
@@ -509,13 +530,7 @@ class TranscriptReaderState extends State<TranscriptReader> {
           hasFirstChild: sliver?.firstChild != null,
           hasRow: row != null,
         ),
-        () => !mounted || epoch != _generation || !widget.scroll.hasClients
-            ? 0
-            : target == null || sliver == null || sliver.firstChild == null
-            ? 1
-            : row != null
-            ? 2
-            : 3,
+        3,
       );
       if (revealCode == 0) return;
       if (revealCode == 1) break;
@@ -541,7 +556,6 @@ class TranscriptReaderState extends State<TranscriptReader> {
           targetIndex: target!.index,
           lastIndex: last,
         ),
-        () => target!.index > last,
       );
       if (forward) {
         lower = pos.pixels;
@@ -552,21 +566,16 @@ class TranscriptReaderState extends State<TranscriptReader> {
           (sliver.childScrollOffset(sliver.lastChild!)! +
               sliver.lastChild!.size.height -
               sliver.childScrollOffset(sliver.firstChild!)!) /
-          _trdInt(
+          _trdPositive(
             () => rust_trd.trdSeekSpanCount(firstIndex: first, lastIndex: last),
-            () => last - first + 1,
           );
-      final guessCode = _trdInt(
+      final guessCode = _trdCode(
         () => rust_trd.trdSeekGuessCode(
           hasLower: lower != null,
           hasUpper: upper != null,
           forward: forward,
         ),
-        () => lower != null && upper != null
-            ? 0
-            : forward
-            ? 1
-            : 2,
+        2,
       );
       final guess = guessCode == 0
           ? (lower! + upper!) / 2
@@ -641,16 +650,12 @@ class TranscriptReaderState extends State<TranscriptReader> {
     if (!mounted || !identical(_timeline, route)) return;
     _timeline = null;
     final prompt = choice?.prompt;
-    final resultCode = _trdInt(
+    final resultCode = _trdCode(
       () => rust_trd.trdTimelineResultCode(
         hasChoice: choice != null,
         hasPrompt: prompt != null,
       ),
-      () => choice == null
-          ? 0
-          : prompt == null
-          ? 1
-          : 2,
+      2,
     );
     if (resultCode == 0) return;
     if (resultCode == 1) {
@@ -717,7 +722,6 @@ class TranscriptReaderState extends State<TranscriptReader> {
                             () => rust_trd.trdCounterVisible(
                               queryEmpty: _field.text.isEmpty,
                             ),
-                            () => _field.text.isNotEmpty,
                           )
                           ? '${at + 1}/${hits.length}'
                           : '',
@@ -729,7 +733,6 @@ class TranscriptReaderState extends State<TranscriptReader> {
                       onPressed:
                           _trdBool(
                             () => rust_trd.trdNavEnabled(hitCount: hits.length),
-                            () => hits.isNotEmpty,
                           )
                           ? () => step(-1)
                           : null,
@@ -742,7 +745,6 @@ class TranscriptReaderState extends State<TranscriptReader> {
                       onPressed:
                           _trdBool(
                             () => rust_trd.trdNavEnabled(hitCount: hits.length),
-                            () => hits.isNotEmpty,
                           )
                           ? () => step(1)
                           : null,
@@ -776,7 +778,7 @@ class TranscriptReaderState extends State<TranscriptReader> {
         Expanded(
           child: NotificationListener<ScrollNotification>(
             onNotification: (n) {
-              final noticeCode = _trdInt(
+              final noticeCode = _trdCode(
                 () => rust_trd.trdScrollNoticeCode(
                   depthZero: n.depth == 0,
                   isUserScroll: n is UserScrollNotification,
@@ -786,14 +788,7 @@ class TranscriptReaderState extends State<TranscriptReader> {
                   isScrollEnd: n is ScrollEndNotification,
                   userScrolling: _userScrolling,
                 ),
-                () => n.depth != 0
-                    ? 0
-                    : n is UserScrollNotification &&
-                          n.direction != ScrollDirection.idle
-                    ? 1
-                    : n is ScrollEndNotification && _userScrolling
-                    ? 2
-                    : 0,
+                2,
               );
               if (noticeCode == 1) {
                 _userScrolling = true;
@@ -812,7 +807,6 @@ class TranscriptReaderState extends State<TranscriptReader> {
                       () => rust_trd.trdMarkerEnabled(
                         hasSelected: selected != null,
                       ),
-                      () => selected != null,
                     )
                     ? null
                     : _Marker(widget.scroll, (canvas) {
@@ -827,7 +821,6 @@ class TranscriptReaderState extends State<TranscriptReader> {
                             hasRow: row != null,
                             hasRoot: root != null,
                           ),
-                          () => sliver != null && row != null && root != null,
                         )) {
                           return;
                         }

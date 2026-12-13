@@ -10,17 +10,39 @@ import '../../l10n/app_localizations.dart';
 import '../theme/nextgen_theme.dart';
 import 'widgets.dart';
 import '../../src/rust/api/mobile_connector_card.dart' as rust_mcc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _mccBool(bool Function() c, bool Function() f) {
-  try { return c(); } catch (_) { _noteMcc(); return f(); }
+final class _MccPlanError extends StateError {
+  _MccPlanError(super.message);
 }
-int _mccInt(int Function() c, int Function() f) {
-  try { return c(); } catch (_) { _noteMcc(); return f(); }
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _mccBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _MccPlanError('mobile_connector_card.dart plan failed: $e');
+  }
 }
-bool _mccInit = false;
-void _noteMcc() {
-  if (!_mccInit) { _mccInit = true; RustLib.init().catchError((_) {}); }
+
+int _mccRaw(Object Function() call) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _MccPlanError('mobile_connector_card.dart plan failed: $e');
+  }
+  return v is int ? v : (v as dynamic).toInt() as int;
+}
+
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _mccCode(Object Function() call, int max) {
+  final code = _mccRaw(call);
+  if (code < 0 || code > max) {
+    throw _MccPlanError(
+      'mobile_connector_card.dart plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 /// Nous's official `hermes-mobile-app-connector` plugin, delivered to Ares by
@@ -77,7 +99,7 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
   String? _actionError;
   int _generation = 0;
 
-  ConnectorPush get _push => _mccInt(() => rust_mcc.mccPushSourceCode(pushPresent: widget.push != null), () => widget.push != null ? 0 : 1) == 0 ? widget.push! : ConnectorPush.instance;
+  late final ConnectorPush _push;
 
   /// Link buttons start at the card's left edge like the rows above them.
   static final _flush = TextButton.styleFrom(
@@ -89,6 +111,15 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
   @override
   void initState() {
     super.initState();
+    _push =
+        _mccCode(
+              () =>
+                  rust_mcc.mccPushSourceCode(pushPresent: widget.push != null),
+              1,
+            ) ==
+            0
+        ? widget.push!
+        : ConnectorPush.instance;
     _push.state.addListener(_onLocal);
     unawaited(_refresh());
   }
@@ -96,7 +127,13 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
   @override
   void didUpdateWidget(NgMobileConnectorCard old) {
     super.didUpdateWidget(old);
-    if (_mccBool(() => rust_mcc.mccUpdateRefresh(dashboardNotIdentical: !identical(old.dashboard, widget.dashboard), profileNeq: old.profile != widget.profile, connectionNeq: old.connectionId != widget.connectionId), () => !identical(old.dashboard, widget.dashboard) || old.profile != widget.profile || old.connectionId != widget.connectionId)) {
+    if (_mccBool(
+      () => rust_mcc.mccUpdateRefresh(
+        dashboardNotIdentical: !identical(old.dashboard, widget.dashboard),
+        profileNeq: old.profile != widget.profile,
+        connectionNeq: old.connectionId != widget.connectionId,
+      ),
+    )) {
       unawaited(_refresh());
     }
   }
@@ -110,33 +147,69 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
   /// Local pairing changed (native counters, pair/unpair): re-derive only.
   /// Never start a refresh here: refresh() itself updates the local state.
   void _onLocal() {
-    if (!_mccBool(() => rust_mcc.mccOnLocalProceed(mounted: mounted, serverChecked: _serverChecked), () => mounted && _serverChecked)) return;
+    if (!_mccBool(
+      () => rust_mcc.mccOnLocalProceed(
+        mounted: mounted,
+        serverChecked: _serverChecked,
+      ),
+    )) {
+      return;
+    }
     setState(() => _state = _derive());
   }
 
   _ConnectorState _derive() {
-    final code = _mccInt(() => rust_mcc.mccDeriveCode(delivers: _push.state.value.deliversRepliesFor(widget.connectionId), relayRunning: _relayRunning), () => _push.state.value.deliversRepliesFor(widget.connectionId) ? 1 : (_relayRunning ? 2 : 3));
+    final code = _mccCode(
+      () => rust_mcc.mccDeriveCode(
+        delivers: _push.state.value.deliversRepliesFor(widget.connectionId),
+        relayRunning: _relayRunning,
+      ),
+      3,
+    );
     return _ConnectorState.values[code];
   }
 
   Future<void> _refresh({bool quiet = false}) async {
     final generation = ++_generation;
-    if (_mccBool(() => rust_mcc.mccRefreshLoading(mounted: mounted, quiet: quiet), () => mounted && !quiet)) setState(() => _state = _ConnectorState.loading);
+    if (_mccBool(
+      () => rust_mcc.mccRefreshLoading(mounted: mounted, quiet: quiet),
+    )) {
+      setState(() => _state = _ConnectorState.loading);
+    }
     try {
       final res = await widget.dashboard.apiRequest(
         'GET',
         'plugins/${NgMobileConnectorCard.pluginName}/pair',
-        queryParameters: _mccInt(() => rust_mcc.mccProfileQueryCode(profileIsNull: widget.profile == null), () => widget.profile == null ? 0 : 1) == 0
+        queryParameters:
+            _mccCode(
+                  () => rust_mcc.mccProfileQueryCode(
+                    profileIsNull: widget.profile == null,
+                  ),
+                  1,
+                ) ==
+                0
             ? null
             : {'profile': widget.profile!},
         timeout: const Duration(seconds: 8),
       );
-      if (_mccBool(() => rust_mcc.mccStale(mounted: mounted, generationEq: generation == _generation), () => !mounted || generation != _generation)) return;
-      if (_mccBool(() => rust_mcc.mccIsMissing(statusCode: res.statusCode), () => res.statusCode == 404)) {
+      if (_mccBool(
+        () => rust_mcc.mccStale(
+          mounted: mounted,
+          generationEq: generation == _generation,
+        ),
+      )) {
+        return;
+      }
+      if (_mccBool(() => rust_mcc.mccIsMissing(statusCode: res.statusCode))) {
         setState(() => _state = _ConnectorState.missing);
         return;
       }
-      if (_mccBool(() => rust_mcc.mccIsError(statusCode: res.statusCode, bodyIsMap: jsonDecode(res.body) is Map), () => res.statusCode != 200 || jsonDecode(res.body) is! Map)) {
+      if (_mccBool(
+        () => rust_mcc.mccIsError(
+          statusCode: res.statusCode,
+          bodyIsMap: jsonDecode(res.body) is Map,
+        ),
+      )) {
         setState(() {
           _state = _ConnectorState.error;
           _detail = 'HTTP ${res.statusCode}';
@@ -145,19 +218,55 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
       }
       await _push.refresh();
       final relay = await _push.relayStatus(widget.dashboard);
-      if (_mccBool(() => rust_mcc.mccStale(mounted: mounted, generationEq: generation == _generation), () => !mounted || generation != _generation)) return;
+      if (_mccBool(
+        () => rust_mcc.mccStale(
+          mounted: mounted,
+          generationEq: generation == _generation,
+        ),
+      )) {
+        return;
+      }
+      final relayRunning = _mccBool(
+        () => rust_mcc.mccRelayRunning(
+          relayPresent: relay != null,
+          relayRunningTrue: relay?['relay_running'] == true,
+        ),
+      );
+      _relayRunning = relayRunning;
+      final derived = _derive();
       setState(() {
         _detail = null;
         _serverChecked = true;
-        _relayRunning = _mccBool(() => rust_mcc.mccRelayRunning(relayPresent: relay != null, relayRunningTrue: relay?['relay_running'] == true), () => relay != null && relay['relay_running'] == true);
-        _state = _derive();
+        _state = derived;
       });
+    } on _MccPlanError {
+      if (mounted && generation == _generation) {
+        setState(() => _state = _ConnectorState.error);
+      }
+      rethrow;
     } catch (e) {
-      if (_mccBool(() => rust_mcc.mccStale(mounted: mounted, generationEq: generation == _generation), () => !mounted || generation != _generation)) return;
-      setState(() {
-        _state = _ConnectorState.error;
-        _detail = '$e';
-      });
+      try {
+        if (_mccBool(
+          () => rust_mcc.mccStale(
+            mounted: mounted,
+            generationEq: generation == _generation,
+          ),
+        )) {
+          return;
+        }
+        setState(() {
+          _state = _ConnectorState.error;
+          _detail = '$e';
+        });
+      } on _MccPlanError {
+        if (mounted && generation == _generation) {
+          setState(() {
+            _state = _ConnectorState.error;
+            _detail = '$e';
+          });
+        }
+        rethrow;
+      }
     }
   }
 
@@ -168,10 +277,15 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
     });
     try {
       await action();
+    } on _MccPlanError {
+      rethrow;
     } catch (e) {
-      if (_mccBool(() => rust_mcc.mccRunErrorApply(mounted: mounted), () => mounted)) setState(() => _actionError = '$e');
+      if (_mccBool(() => rust_mcc.mccRunErrorApply(mounted: mounted))) {
+        setState(() => _actionError = '$e');
+      }
     } finally {
-      if (_mccBool(() => rust_mcc.mccRunFinallyApply(mounted: mounted), () => mounted)) setState(() => _busy = false);
+      // Plain fence: busy reset must not be plan-gated.
+      if (mounted) setState(() => _busy = false);
       await _refresh(quiet: true);
     }
   }
@@ -237,7 +351,13 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
         Icons.error_outline_rounded,
         NgTone.warning,
         ngL.ng_connector_unavailable,
-        _mccInt(() => rust_mcc.mccDetailCode(detailPresent: _detail != null), () => _detail != null ? 0 : 1) == 0 ? _detail! : ngL.ng_connector_hint,
+        _mccCode(
+                  () => rust_mcc.mccDetailCode(detailPresent: _detail != null),
+                  1,
+                ) ==
+                0
+            ? _detail!
+            : ngL.ng_connector_hint,
       ),
     };
     return NgCard(
@@ -272,7 +392,9 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
               ),
             ],
           ),
-          if (_mccBool(() => rust_mcc.mccActionErrorVisible(present: _actionError != null), () => _actionError != null)) ...[
+          if (_mccBool(
+            () => rust_mcc.mccActionErrorVisible(present: _actionError != null),
+          )) ...[
             const SizedBox(height: 8),
             Text(
               _actionError!,
@@ -286,24 +408,42 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (_mccBool(() => rust_mcc.mccPairVisible(stateCode: _state.index), () => _state == _ConnectorState.notPaired))
+              if (_mccBool(
+                () => rust_mcc.mccPairVisible(stateCode: _state.index),
+              ))
                 FilledButton.icon(
                   key: const ValueKey('ng-mobile-connector-pair'),
-                  onPressed: _mccBool(() => rust_mcc.mccButtonDisabled(busy: _busy), () => _busy) ? null : _pair,
-                  icon: _mccInt(() => rust_mcc.mccPairIconCode(busy: _busy), () => _busy ? 0 : 1) == 0
+                  onPressed:
+                      _mccBool(() => rust_mcc.mccButtonDisabled(busy: _busy))
+                      ? null
+                      : _pair,
+                  icon:
+                      _mccCode(
+                            () => rust_mcc.mccPairIconCode(busy: _busy),
+                            1,
+                          ) ==
+                          0
                       ? const SizedBox.square(
                           dimension: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.link_rounded, size: 18),
                   label: Text(
-                    _mccInt(() => rust_mcc.mccPairLabelCode(busy: _busy), () => _busy ? 0 : 1) == 0 ? ngL.ng_connector_pairing : ngL.ng_connector_pair,
+                    _mccCode(() => rust_mcc.mccPairLabelCode(busy: _busy), 1) ==
+                            0
+                        ? ngL.ng_connector_pairing
+                        : ngL.ng_connector_pair,
                   ),
                 ),
-              if (_mccBool(() => rust_mcc.mccUnpairVisible(stateCode: _state.index), () => _state == _ConnectorState.paired))
+              if (_mccBool(
+                () => rust_mcc.mccUnpairVisible(stateCode: _state.index),
+              ))
                 OutlinedButton.icon(
                   key: const ValueKey('ng-mobile-connector-unpair'),
-                  onPressed: _mccBool(() => rust_mcc.mccButtonDisabled(busy: _busy), () => _busy) ? null : _unpair,
+                  onPressed:
+                      _mccBool(() => rust_mcc.mccButtonDisabled(busy: _busy))
+                      ? null
+                      : _unpair,
                   icon: const Icon(Icons.link_off_rounded, size: 18),
                   label: Text(ngL.ng_connector_unpair),
                 ),
@@ -324,7 +464,13 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
               TextButton.icon(
                 key: const ValueKey('ng-mobile-connector-refresh'),
                 style: _flush,
-                onPressed: _mccBool(() => rust_mcc.mccRefreshDisabled(stateCode: _state.index, busy: _busy), () => _state == _ConnectorState.loading || _busy)
+                onPressed:
+                    _mccBool(
+                      () => rust_mcc.mccRefreshDisabled(
+                        stateCode: _state.index,
+                        busy: _busy,
+                      ),
+                    )
                     ? null
                     : _refresh,
                 icon: const Icon(Icons.refresh, size: 18),

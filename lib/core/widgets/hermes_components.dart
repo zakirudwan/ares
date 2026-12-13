@@ -12,23 +12,52 @@ import '../theme/hermes_theme.dart';
 import 'package:hermes_android/core/l10n/l10n.dart';
 
 import '../../src/rust/api/hermes_components.dart' as rust_hcmp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _hcmpInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteHcmp();
-    return f();
-  }
+final class _HcmpPlanError extends StateError {
+  _HcmpPlanError(super.message);
 }
 
-bool _hcmpInit = false;
-void _noteHcmp() {
-  if (!_hcmpInit) {
-    _hcmpInit = true;
-    RustLib.init().catchError((_) {});
+int _hcmpRaw(Object Function() call) {
+  final Object v;
+  try {
+    v = call();
+  } catch (e) {
+    throw _HcmpPlanError('hermes_components.dart plan failed: $e');
   }
+  return v is int ? v : (v as dynamic).toInt() as int;
+}
+
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _hcmpCode(Object Function() call, int max) {
+  final code = _hcmpRaw(call);
+  if (code < 0 || code > max) {
+    throw _HcmpPlanError(
+      'hermes_components.dart plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
+}
+
+/// Rust constant validated exactly; any other value throws.
+int _hcmpExact(Object Function() call, int expected) {
+  final code = _hcmpRaw(call);
+  if (code != expected) {
+    throw _HcmpPlanError(
+      'hermes_components.dart plan decline/out-of-range: $code (exact $expected)',
+    );
+  }
+  return code;
+}
+
+/// Rust count/index validated non-negative; negative throws.
+int _hcmpCount(Object Function() call) {
+  final code = _hcmpRaw(call);
+  if (code < 0) {
+    throw _HcmpPlanError(
+      'hermes_components.dart plan decline/out-of-range: $code (count)',
+    );
+  }
+  return code;
 }
 
 /// A semantic notice must choose its text for the actual background, not the
@@ -46,9 +75,9 @@ SnackBar hermesStatusSnackBar(
     duration:
         duration ??
         Duration(
-          seconds: _hcmpInt(
+          seconds: _hcmpExact(
             () => rust_hcmp.hcmpSnackbarDefaultDurationSecondsCode(),
-            () => 4,
+            4,
           ),
         ),
   );
@@ -57,9 +86,9 @@ SnackBar hermesStatusSnackBar(
 /// Default wording for each semantic status, phrased for a person, not a state
 /// machine: a blocked turn is something that "needs you".
 String defaultStatusLabel(BuildContext context, HermesStatus status) {
-  switch (_hcmpInt(
+  switch (_hcmpCode(
     () => rust_hcmp.hcmpStatusLabelCode(statusIndex: status.index),
-    () => status.index,
+    4,
   )) {
     case 1:
       return context.l10n.needs_you;
@@ -86,9 +115,9 @@ class StatusChip extends StatelessWidget {
     final tokens = HermesTokens.of(context);
     final color = tokens.colorForStatus(status);
     final text =
-        _hcmpInt(
+        _hcmpCode(
               () => rust_hcmp.hcmpChipTextRoute(hasLabel: label != null),
-              () => label != null ? 1 : 0,
+              1,
             ) ==
             1
         ? label!
@@ -97,8 +126,7 @@ class StatusChip extends StatelessWidget {
     return Semantics(
       label: text,
       container:
-          _hcmpInt(() => rust_hcmp.hcmpChipSemanticsContainerCode(), () => 1) ==
-          1,
+          _hcmpExact(() => rust_hcmp.hcmpChipSemanticsContainerCode(), 1) == 1,
       child: ExcludeSemantics(
         child: Container(
           padding: const EdgeInsets.symmetric(
@@ -108,19 +136,16 @@ class StatusChip extends StatelessWidget {
           decoration: BoxDecoration(
             color: color.withValues(
               alpha:
-                  _hcmpInt(
-                    () => rust_hcmp.hcmpChipBgAlphaPermille(),
-                    () => 140,
-                  ) /
+                  _hcmpExact(() => rust_hcmp.hcmpChipBgAlphaPermille(), 140) /
                   1000,
             ),
             borderRadius: BorderRadius.circular(HermesRadius.sm),
             border: Border.all(
               color: color.withValues(
                 alpha:
-                    _hcmpInt(
+                    _hcmpExact(
                       () => rust_hcmp.hcmpChipBorderAlphaPermille(),
-                      () => 400,
+                      400,
                     ) /
                     1000,
               ),
@@ -155,12 +180,12 @@ class SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = HermesTokens.of(context);
     final showAction =
-        _hcmpInt(
+        _hcmpCode(
           () => rust_hcmp.hcmpOptionalActionRoute(
             hasActionLabel: actionLabel != null,
             hasOnAction: onAction != null,
           ),
-          () => actionLabel != null && onAction != null ? 1 : 0,
+          1,
         ) ==
         1;
 
@@ -181,18 +206,18 @@ class SectionHeader extends StatelessWidget {
               ),
             ),
           ),
-          if (_hcmpInt(
+          if (_hcmpCode(
                 () => rust_hcmp.hcmpSectionShowCount(hasCount: count != null),
-                () => count != null ? 1 : 0,
+                1,
               ) ==
               1) ...[
             const SizedBox(width: HermesSpacing.sm),
             Container(
               padding: EdgeInsets.symmetric(
                 horizontal: HermesSpacing.sm,
-                vertical: _hcmpInt(
+                vertical: _hcmpExact(
                   () => rust_hcmp.hcmpSectionCountVerticalPaddingCode(),
-                  () => 2,
+                  2,
                 ).toDouble(),
               ),
               decoration: BoxDecoration(
@@ -245,18 +270,18 @@ class HermesCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = HermesTokens.of(context);
     final hasAccent =
-        _hcmpInt(
+        _hcmpCode(
           () => rust_hcmp.hcmpCardAccentRoute(hasStatus: status != null),
-          () => status != null ? 1 : 0,
+          1,
         ) ==
         1;
     final accent = hasAccent ? tokens.colorForStatus(status!) : null;
 
     final surface = Container(
       constraints: BoxConstraints(
-        minHeight: _hcmpInt(
+        minHeight: _hcmpExact(
           () => rust_hcmp.hcmpCardMinHeightCode(),
-          () => 48,
+          48,
         ).toDouble(),
       ),
       padding: padding,
@@ -265,11 +290,11 @@ class HermesCard extends StatelessWidget {
             ? tokens.raised
             : accent.withValues(
                 alpha:
-                    _hcmpInt(
+                    _hcmpCode(
                       () => rust_hcmp.hcmpCardBgAlphaPermille(
                         hasStatus: status != null,
                       ),
-                      () => status != null ? 80 : 0,
+                      80,
                     ) /
                     1000,
               ),
@@ -279,11 +304,11 @@ class HermesCard extends StatelessWidget {
               ? tokens.border
               : accent.withValues(
                   alpha:
-                      _hcmpInt(
+                      _hcmpCode(
                         () => rust_hcmp.hcmpCardBorderAlphaPermille(
                           hasStatus: status != null,
                         ),
-                        () => status != null ? 500 : 0,
+                        500,
                       ) /
                       1000,
                 ),
@@ -292,12 +317,12 @@ class HermesCard extends StatelessWidget {
       child: child,
     );
 
-    if (_hcmpInt(
+    if (_hcmpCode(
           () => rust_hcmp.hcmpCardTappableRoute(
             hasOnTap: onTap != null,
             hasOnLongPress: onLongPress != null,
           ),
-          () => onTap != null || onLongPress != null ? 1 : 0,
+          1,
         ) !=
         1) {
       return surface;
@@ -336,12 +361,12 @@ class EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = HermesTokens.of(context);
     final showAction =
-        _hcmpInt(
+        _hcmpCode(
           () => rust_hcmp.hcmpOptionalActionRoute(
             hasActionLabel: actionLabel != null,
             hasOnAction: onAction != null,
           ),
-          () => actionLabel != null && onAction != null ? 1 : 0,
+          1,
         ) ==
         1;
 
@@ -352,9 +377,9 @@ class EmptyState extends StatelessWidget {
         children: [
           Icon(
             icon,
-            size: _hcmpInt(
+            size: _hcmpExact(
               () => rust_hcmp.hcmpStateIconSizeCode(),
-              () => 40,
+              40,
             ).toDouble(),
             color: tokens.muted,
           ),
@@ -408,9 +433,9 @@ class ErrorState extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = HermesTokens.of(context);
     final informational =
-        _hcmpInt(
+        _hcmpCode(
           () => rust_hcmp.hcmpErrorToneRoute(informational: _informational),
-          () => _informational ? 1 : 0,
+          1,
         ) ==
         1;
     final color = informational ? tokens.muted : tokens.danger;
@@ -422,9 +447,9 @@ class ErrorState extends StatelessWidget {
         children: [
           Icon(
             informational ? Icons.info_outline : Icons.error_outline_rounded,
-            size: _hcmpInt(
+            size: _hcmpExact(
               () => rust_hcmp.hcmpStateIconSizeCode(),
-              () => 40,
+              40,
             ).toDouble(),
             color: color,
           ),
@@ -440,9 +465,9 @@ class ErrorState extends StatelessWidget {
             textAlign: TextAlign.center,
             style: tokens.typography.body.copyWith(color: tokens.muted),
           ),
-          if (_hcmpInt(
+          if (_hcmpCode(
                 () => rust_hcmp.hcmpErrorShowRetry(hasOnRetry: onRetry != null),
-                () => onRetry != null ? 1 : 0,
+                1,
               ) ==
               1) ...[
             const SizedBox(height: HermesSpacing.xl),
@@ -481,17 +506,14 @@ class _LoadingSkeletonState extends State<LoadingSkeleton>
         AnimationController(
           vsync: this,
           duration: Duration(
-            milliseconds: _hcmpInt(
+            milliseconds: _hcmpExact(
               () => rust_hcmp.hcmpSkeletonDurationMsCode(),
-              () => 1200,
+              1200,
             ),
           ),
         )..repeat(
           reverse:
-              _hcmpInt(
-                () => rust_hcmp.hcmpSkeletonRepeatReverseCode(),
-                () => 1,
-              ) ==
+              _hcmpExact(() => rust_hcmp.hcmpSkeletonRepeatReverseCode(), 1) ==
               1,
         );
   }
@@ -509,16 +531,12 @@ class _LoadingSkeletonState extends State<LoadingSkeleton>
     return Semantics(
       label: context.l10n.loading,
       container:
-          _hcmpInt(
-            () => rust_hcmp.hcmpSkeletonSemanticsContainerCode(),
-            () => 1,
-          ) ==
+          _hcmpExact(() => rust_hcmp.hcmpSkeletonSemanticsContainerCode(), 1) ==
           1,
       child: Column(
         children: List.generate(
-          _hcmpInt(
+          _hcmpCount(
             () => rust_hcmp.hcmpSkeletonRowCountCode(rows: widget.rows),
-            () => widget.rows,
           ),
           (index) {
             return Padding(
@@ -533,9 +551,9 @@ class _LoadingSkeletonState extends State<LoadingSkeleton>
                 animation: _controller,
                 builder: (context, _) {
                   return Container(
-                    height: _hcmpInt(
+                    height: _hcmpExact(
                       () => rust_hcmp.hcmpSkeletonRowHeightCode(),
-                      () => 64,
+                      64,
                     ).toDouble(),
                     decoration: BoxDecoration(
                       color: tokens.raised.withValues(

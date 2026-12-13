@@ -14,32 +14,39 @@ import 'presentation_scope.dart';
 import 'radio.dart';
 import 'reading_controls.dart';
 import '../../src/rust/api/presentation_settings.dart' as rust_prs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _prsInit = false;
-void _notePrs() {
-  if (!_prsInit) {
-    _prsInit = true;
-    RustLib.init().catchError((_) {});
+final class _PrsPlanError extends StateError {
+  _PrsPlanError(super.message);
+}
+
+/// Rust-only decision; native failure is fail-loud, never a Dart fallback.
+bool _prsBool(bool Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw _PrsPlanError('presentation_settings.dart plan failed: $e');
   }
 }
 
-bool _prsBool(bool Function() c, bool Function() f) {
+int _prsRaw(Object Function() call) {
+  final Object v;
   try {
-    return c();
-  } catch (_) {
-    _notePrs();
-    return f();
+    v = call();
+  } catch (e) {
+    throw _PrsPlanError('presentation_settings.dart plan failed: $e');
   }
+  return v is int ? v : (v as dynamic).toInt() as int;
 }
 
-int _prsInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _notePrs();
-    return f();
+/// Rust plan code validated to 0..max; decline/out-of-range throws.
+int _prsCode(Object Function() call, int max) {
+  final code = _prsRaw(call);
+  if (code < 0 || code > max) {
+    throw _PrsPlanError(
+      'presentation_settings.dart plan decline/out-of-range: $code (max $max)',
+    );
   }
+  return code;
 }
 
 /// A theme file the panel can parse without touching the platform picker.
@@ -122,8 +129,7 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
 
   GlobalKey _key(String id) => _targets.putIfAbsent(id, GlobalKey.new);
 
-  bool get _enabled =>
-      _prsBool(() => rust_prs.prsEnabled(busy: _busy), () => !_busy);
+  bool get _enabled => _prsBool(() => rust_prs.prsEnabled(busy: _busy));
 
   ReadingControls get _reading =>
       PresentationScope.maybeOf(context)?.reading ?? _ownedReading!;
@@ -138,9 +144,9 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final host = PresentationScope.maybeOf(context);
-    final prepareCode = _prsInt(
+    final prepareCode = _prsCode(
       () => rust_prs.prsPrepareCode(prepared: _prepared, hasHost: host != null),
-      () => _prepared ? 0 : (host != null ? 1 : 2),
+      2,
     );
     if (prepareCode == 0) return;
     _prepared = true;
@@ -174,7 +180,6 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
     ].any((text) => text.toLowerCase().contains(query));
     return _prsBool(
       () => rust_prs.prsVisible(queryEmpty: query.isEmpty, anyMatch: anyMatch),
-      () => query.isEmpty || anyMatch,
     );
   }
 
@@ -190,7 +195,6 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
         hasTarget: target != null,
         mounted: target?.mounted ?? false,
       ),
-      () => target != null && target.mounted,
     )) {
       if (target == null || !target.mounted) return;
       await Scrollable.ensureVisible(
@@ -220,7 +224,6 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
         hasTarget: target != null,
         mounted: target?.mounted ?? false,
       ),
-      () => target != null && target.mounted,
     )) {
       if (target == null || !target.mounted) return;
       await Scrollable.ensureVisible(target, alignment: 0.15);
@@ -231,13 +234,13 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
     final index = _tour;
     if (index == null) return;
     final next = index + delta;
-    final moveCode = _prsInt(
+    final moveCode = _prsCode(
       () => rust_prs.prsTourMoveCode(
         hasTour: true,
         next: next,
         count: _steps.length,
       ),
-      () => next < 0 || next >= _steps.length ? 1 : 2,
+      2,
     );
     if (moveCode == 1) {
       setState(() => _tour = null);
@@ -248,7 +251,7 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
   }
 
   Future<void> _run(Future<void> Function() action) async {
-    if (!_prsBool(() => rust_prs.prsRunGate(busy: _busy), () => !_busy)) {
+    if (!_prsBool(() => rust_prs.prsRunGate(busy: _busy))) {
       return;
     }
     setState(() {
@@ -257,17 +260,17 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
     });
     try {
       await action();
+    } on _PrsPlanError {
+      rethrow;
     } catch (error) {
       if (!mounted) return;
+      // A parser's reason is English; the reader gets a localised one.
+      final errorCode = _prsCode(
+        () => rust_prs.prsErrorCode(isFormat: error is FormatException),
+        2,
+      );
       setState(() {
-        // A parser's reason is English; the reader gets a localised one.
-        _error =
-            _prsInt(
-                  () =>
-                      rust_prs.prsErrorCode(isFormat: error is FormatException),
-                  () => error is FormatException ? 1 : 2,
-                ) ==
-                1
+        _error = errorCode == 1
             ? context.sharedL10n.appearance_theme_import_failed
             : context.sharedL10n.appearance_save_failed;
       });
@@ -280,14 +283,14 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
     final injected = widget.pickTheme;
     if (injected != null) {
       final file = await injected();
-      final pickCode = _prsInt(
+      final pickCode = _prsCode(
         () => rust_prs.prsPickCode(
           hasInjected: true,
           fileNull: file == null,
           pickedEmpty: false,
           streamNull: false,
         ),
-        () => file == null ? 0 : 1,
+        1,
       );
       if (pickCode == 0 || file == null) return null;
       return ImportedThemeParser.parse(file.name, file.bytes);
@@ -301,14 +304,14 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
     final pickedEmpty = picked == null || picked.files.isEmpty;
     final file = pickedEmpty ? null : picked.files.single;
     final stream = file?.readStream;
-    final pickCode = _prsInt(
+    final pickCode = _prsCode(
       () => rust_prs.prsPickCode(
         hasInjected: false,
         fileNull: false,
         pickedEmpty: pickedEmpty,
         streamNull: stream == null,
       ),
-      () => pickedEmpty ? 0 : (stream == null ? 2 : 3),
+      3,
     );
     if (pickCode == 0 || file == null) return null;
     if (pickCode == 2 || stream == null) {
@@ -325,7 +328,6 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
     final variants = await _loadTheme();
     if (!_prsBool(
       () => rust_prs.prsImportGate(isNull: variants == null, mounted: mounted),
-      () => variants != null && mounted,
     )) {
       return;
     }
@@ -339,7 +341,7 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, theme),
               child: Text(
-                '${theme.label} · ${_prsInt(() => rust_prs.prsBrightnessCode(isDark: theme.brightness == Brightness.dark), () => theme.brightness == Brightness.dark ? 1 : 0) == 1 ? context.sharedL10n.dark : context.sharedL10n.light}',
+                '${theme.label} · ${_prsCode(() => rust_prs.prsBrightnessCode(isDark: theme.brightness == Brightness.dark), 1) == 1 ? context.sharedL10n.dark : context.sharedL10n.light}',
               ),
             ),
         ],
@@ -347,7 +349,6 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
     );
     if (!_prsBool(
       () => rust_prs.prsImportGate(isNull: chosen == null, mounted: mounted),
-      () => chosen != null && mounted,
     )) {
       return;
     }
@@ -376,7 +377,6 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
         hasTour: _tour != null,
         idEqual: _tour != null && _steps[_tour!].id == id,
       ),
-      () => _tour != null && _steps[_tour!].id == id,
     );
     final step = active ? _steps[_tour!] : null;
     return Container(
@@ -413,12 +413,12 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
                 TextButton(
                   onPressed: () => _moveTour(1),
                   child: Text(
-                    _prsInt(
+                    _prsCode(
                               () => rust_prs.prsTourLastCode(
                                 index: _tour ?? -1,
                                 count: _steps.length,
                               ),
-                              () => _tour == _steps.length - 1 ? 1 : 0,
+                              1,
                             ) ==
                             1
                         ? context.sharedL10n.appearance_tour_finish
@@ -440,7 +440,6 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
   Widget _tip(String id, String text) {
     if (!_prsBool(
       () => rust_prs.prsTipShown(dismissed: _dismissedTips.contains(id)),
-      () => !_dismissedTips.contains(id),
     )) {
       return const SizedBox.shrink();
     }
@@ -458,11 +457,7 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
 
   @override
   Widget build(BuildContext context) {
-    if (_prsInt(
-          () => rust_prs.prsBuildCode(prepared: _prepared),
-          () => _prepared ? 1 : 0,
-        ) ==
-        0) {
+    if (_prsCode(() => rust_prs.prsBuildCode(prepared: _prepared), 1) == 0) {
       return const SizedBox.shrink();
     }
     final library = _themes.read();
@@ -481,7 +476,6 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
         ),
         if (_prsBool(
           () => rust_prs.prsSearchShown(queryEmpty: _query.trim().isEmpty),
-          () => _query.trim().isNotEmpty,
         ))
           for (final step in matches)
             ListTile(
@@ -495,7 +489,6 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
             queryEmpty: _query.trim().isEmpty,
             matchesEmpty: matches.isEmpty,
           ),
-          () => _query.trim().isNotEmpty && matches.isEmpty,
         ))
           Text(context.sharedL10n.appearance_no_matching_setting),
         Wrap(
@@ -525,10 +518,7 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
         if (_visible(_steps[3])) _section('pet', _petSection()),
         if (_visible(_steps[4]))
           _section('radio', AresRadioSettingsBody(radio: _radio)),
-        if (_prsBool(
-          () => rust_prs.prsErrorShown(hasError: _error != null),
-          () => _error != null,
-        ))
+        if (_prsBool(() => rust_prs.prsErrorShown(hasError: _error != null)))
           Text(
             _error!,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -557,11 +547,11 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
             title: Text(theme.label),
             subtitle: Text(theme.source),
             leading: Icon(
-              _prsInt(
+              _prsCode(
                         () => rust_prs.prsThemeSelectedCode(
                           equal: library.selectedId == theme.id,
                         ),
-                        () => library.selectedId == theme.id ? 1 : 0,
+                        1,
                       ) ==
                       1
                   ? Icons.radio_button_checked
@@ -573,11 +563,11 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
                     final host = PresentationScope.maybeOf(context);
                     final id = theme.id;
                     final clear =
-                        _prsInt(
+                        _prsCode(
                           () => rust_prs.prsThemeSelectedCode(
                             equal: library.selectedId == id,
                           ),
-                          () => library.selectedId == id ? 1 : 0,
+                          1,
                         ) ==
                         1;
                     _run(() async {
@@ -654,15 +644,13 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
     );
   }
 
-  String _face(AresTypeface face) => switch (_prsInt(
-    () => rust_prs.prsFaceCode(index: face.index),
-    () => face.index >= 0 && face.index <= 3 ? face.index : 0,
-  )) {
-    1 => 'Geist',
-    2 => 'Geist Mono',
-    3 => 'Cinzel',
-    _ => context.sharedL10n.appearance_font_platform,
-  };
+  String _face(AresTypeface face) =>
+      switch (_prsCode(() => rust_prs.prsFaceCode(index: face.index), 3)) {
+        1 => 'Geist',
+        2 => 'Geist Mono',
+        3 => 'Cinzel',
+        _ => context.sharedL10n.appearance_font_platform,
+      };
 
   Widget _directionSection() {
     final reading = _reading;
@@ -780,10 +768,7 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
               ? null
               : (choice) => _run(() => reading.setEmbedMode(choice.single)),
         ),
-        if (_prsBool(
-          () => rust_prs.prsResetShown(count: allowed),
-          () => allowed > 0,
-        ))
+        if (_prsBool(() => rust_prs.prsResetShown(count: allowed)))
           TextButton(
             key: const ValueKey('presentation-embeds-reset'),
             onPressed: _enabled ? () => _run(reading.resetAllowedEmbeds) : null,
