@@ -3,23 +3,24 @@ import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import '../composer/composer_commands.dart';
 import '../../src/rust/api/resume_session_picker.dart' as rust_rsp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _rspInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteRsp();
-    return f();
-  }
+final class _RspPlanError extends StateError {
+  _RspPlanError(super.message);
 }
 
-bool _rspInit = false;
-void _noteRsp() {
-  if (!_rspInit) {
-    _rspInit = true;
-    RustLib.init().catchError((_) {});
+int _rspCode(int Function() c, int max) {
+  final int v;
+  try {
+    v = c();
+  } on _RspPlanError {
+    rethrow;
+  } catch (e) {
+    throw _RspPlanError('rsp plan native failure: $e');
   }
+  if (v < 0 || v > max) {
+    throw _RspPlanError('rsp plan code out of range: $v (max $max)');
+  }
+  return v;
 }
 
 Future<ResumeCandidate?> showResumePicker({
@@ -31,7 +32,7 @@ Future<ResumeCandidate?> showResumePicker({
   return showModalBottomSheet<ResumeCandidate>(
     context: context,
     isScrollControlled:
-        _rspInt(() => rust_rsp.rspSheetScrollControlledCode(), () => 1) == 1,
+        _rspCode(() => rust_rsp.rspSheetScrollControlledCode(), 1) == 1,
     builder: (context) => _ResumePicker(
       initialQuery: initialQuery,
       listAvailable: listAvailable,
@@ -66,10 +67,10 @@ class _ResumePickerState extends State<_ResumePicker> {
   @override
   void initState() {
     super.initState();
-    if (_rspInt(
+    if (_rspCode(
           () =>
               rust_rsp.rspInitSearchRoute(listAvailable: widget.listAvailable),
-          () => widget.listAvailable ? 1 : 0,
+          1,
         ) ==
         1) {
       _search(_query.text);
@@ -83,19 +84,18 @@ class _ResumePickerState extends State<_ResumePicker> {
   }
 
   Future<void> _search(String query) async {
+    final startLoading =
+        _rspCode(() => rust_rsp.rspSearchStartLoadingCode(), 1) == 1;
+    final clearsError =
+        _rspCode(() => rust_rsp.rspSearchClearsErrorCode(), 1) == 1;
     setState(() {
-      _loading =
-          _rspInt(() => rust_rsp.rspSearchStartLoadingCode(), () => 1) == 1;
-      _error = _rspInt(() => rust_rsp.rspSearchClearsErrorCode(), () => 1) == 1
-          ? null
-          : _error;
+      _loading = startLoading;
+      _error = clearsError ? null : _error;
     });
     try {
       final rows = filterResume(await widget.load(query), query);
-      if (_rspInt(
-            () => rust_rsp.rspSearchSuccessRoute(mounted: mounted),
-            () => mounted ? 1 : 0,
-          ) !=
+      if (!mounted) return;
+      if (_rspCode(() => rust_rsp.rspSearchSuccessRoute(mounted: mounted), 1) !=
           1) {
         return;
       }
@@ -103,12 +103,25 @@ class _ResumePickerState extends State<_ResumePicker> {
         _rows = rows;
         _loading = false;
       });
+    } on _RspPlanError {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+      rethrow;
     } catch (error) {
-      if (_rspInt(
-            () => rust_rsp.rspSearchErrorRoute(mounted: mounted),
-            () => mounted ? 1 : 0,
-          ) !=
-          1) {
+      final int errorRoute;
+      try {
+        errorRoute = _rspCode(
+          () => rust_rsp.rspSearchErrorRoute(mounted: mounted),
+          1,
+        );
+      } on _RspPlanError {
+        if (mounted) {
+          setState(() => _loading = false);
+        }
+        rethrow;
+      }
+      if (errorRoute != 1) {
         return;
       }
       setState(() {
@@ -131,25 +144,25 @@ class _ResumePickerState extends State<_ResumePicker> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(title: Text(l10n.composer_resume_title)),
-            if (_rspInt(
+            if (_rspCode(
                   () => rust_rsp.rspBodyRoute(
                     listAvailable: widget.listAvailable,
                   ),
-                  () => widget.listAvailable ? 1 : 0,
+                  1,
                 ) ==
                 0)
               Padding(
                 padding: EdgeInsets.all(
-                  _rspInt(() => rust_rsp.rspPaddingCode(), () => 16).toDouble(),
+                  _rspCode(() => rust_rsp.rspPaddingCode(), 16).toDouble(),
                 ),
                 child: Text(l10n.composer_resume_unavailable),
               )
             else ...[
               Padding(
                 padding: EdgeInsets.symmetric(
-                  horizontal: _rspInt(
+                  horizontal: _rspCode(
                     () => rust_rsp.rspPaddingCode(),
-                    () => 16,
+                    16,
                   ).toDouble(),
                 ),
                 child: TextField(
@@ -161,41 +174,35 @@ class _ResumePickerState extends State<_ResumePicker> {
                   onChanged: _search,
                 ),
               ),
-              if (_rspInt(
+              if (_rspCode(
                     () => rust_rsp.rspLoadingIndicatorRoute(loading: _loading),
-                    () => _loading ? 1 : 0,
+                    1,
                   ) ==
                   1)
                 const LinearProgressIndicator(),
-              if (_rspInt(
+              if (_rspCode(
                     () => rust_rsp.rspErrorRoute(hasError: _error != null),
-                    () => _error != null ? 1 : 0,
+                    1,
                   ) ==
                   1)
                 Padding(
                   padding: EdgeInsets.all(
-                    _rspInt(
-                      () => rust_rsp.rspPaddingCode(),
-                      () => 16,
-                    ).toDouble(),
+                    _rspCode(() => rust_rsp.rspPaddingCode(), 16).toDouble(),
                   ),
                   child: Text('$_error'),
                 ),
-              if (_rspInt(
+              if (_rspCode(
                     () => rust_rsp.rspEmptyRoute(
                       loading: _loading,
                       hasError: _error != null,
                       rowCount: _rows.length,
                     ),
-                    () => !_loading && _error == null && _rows.isEmpty ? 1 : 0,
+                    1,
                   ) ==
                   1)
                 Padding(
                   padding: EdgeInsets.all(
-                    _rspInt(
-                      () => rust_rsp.rspPaddingCode(),
-                      () => 16,
-                    ).toDouble(),
+                    _rspCode(() => rust_rsp.rspPaddingCode(), 16).toDouble(),
                   ),
                   child: Text(l10n.composer_resume_empty),
                 ),
@@ -207,11 +214,11 @@ class _ResumePickerState extends State<_ResumePicker> {
                       ListTile(
                         key: ValueKey('resume-${row.id}'),
                         title: Text(
-                          _rspInt(
+                          _rspCode(
                                     () => rust_rsp.rspTitleRoute(
                                       titleEmpty: row.title.isEmpty,
                                     ),
-                                    () => row.title.isEmpty ? 1 : 0,
+                                    1,
                                   ) ==
                                   1
                               ? row.id

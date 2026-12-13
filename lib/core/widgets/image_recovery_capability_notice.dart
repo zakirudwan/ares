@@ -3,23 +3,24 @@ import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import '../l10n/service_strings.dart';
 import '../../src/rust/api/image_recovery_capability_notice.dart' as rust_ircn;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _ircnInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteIrcn();
-    return f();
-  }
+final class _IrcnPlanError extends StateError {
+  _IrcnPlanError(super.message);
 }
 
-bool _ircnInit = false;
-void _noteIrcn() {
-  if (!_ircnInit) {
-    _ircnInit = true;
-    RustLib.init().catchError((_) {});
+int _ircnCode(int Function() c, int max) {
+  final int v;
+  try {
+    v = c();
+  } on _IrcnPlanError {
+    rethrow;
+  } catch (e) {
+    throw _IrcnPlanError('ircn plan native failure: $e');
   }
+  if (v < 0 || v > max) {
+    throw _IrcnPlanError('ircn plan code out of range: $v (max $max)');
+  }
+  return v;
 }
 
 /// Why this composer cannot restore an image together with its text.
@@ -49,49 +50,48 @@ class ImageRecoveryCapabilityNotice extends StatefulWidget {
 
 class _ImageRecoveryCapabilityNoticeState
     extends State<ImageRecoveryCapabilityNotice> {
-  bool _expanded =
-      _ircnInt(() => rust_ircn.ircnInitialExpandedCode(), () => 0) == 1;
+  bool _expanded = _ircnCode(() => rust_ircn.ircnInitialExpandedCode(), 0) == 1;
 
   @override
   Widget build(BuildContext context) {
     final l = context.sharedL10n;
     final text =
-        _ircnInt(
+        _ircnCode(
               () => rust_ircn.ircnTextRoute(
                 isRestSse: widget.gap == ImageRecoveryGap.restSse,
               ),
-              () => widget.gap == ImageRecoveryGap.restSse ? 0 : 1,
+              1,
             ) ==
             0
         ? l.rel_svc_misc_image_recovery_rest_gap
         : l.rel_svc_misc_image_recovery_companion_gap;
-    final padH = _ircnInt(
+    final padH = _ircnCode(
       () => rust_ircn.ircnPaddingHorizontalCode(),
-      () => 8,
+      8,
     ).toDouble();
-    final padV = _ircnInt(
+    final padV = _ircnCode(
       () => rust_ircn.ircnPaddingVerticalCode(),
-      () => 4,
+      4,
     ).toDouble();
-    final iconSize = _ircnInt(
+    final iconSize = _ircnCode(
       () => rust_ircn.ircnIconSizeCode(),
-      () => 16,
+      16,
     ).toDouble();
     final style = Theme.of(context).textTheme.bodySmall;
     return Semantics(
-      button: _ircnInt(() => rust_ircn.ircnSemanticsButtonCode(), () => 1) == 1,
+      button: _ircnCode(() => rust_ircn.ircnSemanticsButtonCode(), 1) == 1,
       expanded:
-          _ircnInt(
+          _ircnCode(
             () => rust_ircn.ircnSemanticsExpandedCode(expanded: _expanded),
-            () => _expanded ? 1 : 0,
+            1,
           ) ==
           1,
       child: InkWell(
         onTap: () => setState(
           () => _expanded =
-              _ircnInt(
+              _ircnCode(
                 () => rust_ircn.ircnToggleExpandedCode(expanded: _expanded),
-                () => _expanded ? 0 : 1,
+                1,
               ) ==
               1,
         ),
@@ -102,13 +102,13 @@ class _ImageRecoveryCapabilityNoticeState
             children: [
               Padding(
                 padding: EdgeInsets.only(
-                  right: _ircnInt(
+                  right: _ircnCode(
                     () => rust_ircn.ircnLeadingIconRightCode(),
-                    () => 6,
+                    6,
                   ).toDouble(),
-                  top: _ircnInt(
+                  top: _ircnCode(
                     () => rust_ircn.ircnLeadingIconTopCode(),
-                    () => 1,
+                    1,
                   ).toDouble(),
                 ),
                 child: Icon(
@@ -123,20 +123,20 @@ class _ImageRecoveryCapabilityNoticeState
                   key: ValueKey('image-recovery-gap-${widget.gap.name}'),
                   style: style,
                   maxLines:
-                      _ircnInt(
+                      _ircnCode(
                             () =>
                                 rust_ircn.ircnMaxLinesCode(expanded: _expanded),
-                            () => _expanded ? 0 : 1,
+                            1,
                           ) ==
                           0
                       ? null
                       : 1,
                   overflow:
-                      _ircnInt(
+                      _ircnCode(
                             () => rust_ircn.ircnOverflowRoute(
                               expanded: _expanded,
                             ),
-                            () => _expanded ? 0 : 1,
+                            1,
                           ) ==
                           0
                       ? null
@@ -144,11 +144,11 @@ class _ImageRecoveryCapabilityNoticeState
                 ),
               ),
               Icon(
-                _ircnInt(
+                _ircnCode(
                           () => rust_ircn.ircnTrailingIconRoute(
                             expanded: _expanded,
                           ),
-                          () => _expanded ? 1 : 0,
+                          1,
                         ) ==
                         1
                     ? Icons.expand_less

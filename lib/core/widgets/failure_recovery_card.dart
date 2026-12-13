@@ -6,23 +6,24 @@ import 'package:flutter/services.dart';
 import '../l10n/l10n.dart';
 import '../composer/failure_recovery.dart';
 import '../../src/rust/api/failure_recovery_card.dart' as rust_frc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _frcInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteFrc();
-    return f();
-  }
+final class _FrcPlanError extends StateError {
+  _FrcPlanError(super.message);
 }
 
-bool _frcInit = false;
-void _noteFrc() {
-  if (!_frcInit) {
-    _frcInit = true;
-    RustLib.init().catchError((_) {});
+int _frcCode(int Function() c, int max) {
+  final int v;
+  try {
+    v = c();
+  } on _FrcPlanError {
+    rethrow;
+  } catch (e) {
+    throw _FrcPlanError('frc plan native failure: $e');
   }
+  if (v < 0 || v > max) {
+    throw _FrcPlanError('frc plan code out of range: $v (max $max)');
+  }
+  return v;
 }
 
 class FailureRecoveryCard extends StatefulWidget {
@@ -85,7 +86,7 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
   /// A Switch to button that will not re-run the failed turn.
   // RecoveryAction index order is a contract with the Rust frc_* codes.
   bool get _switchOnly =>
-      _frcInt(
+      _frcCode(
         () => rust_frc.frcSwitchOnlyCode(
           switchRetries: widget.switchRetries,
           hasSwitchTo: widget.onSwitchTo != null,
@@ -93,14 +94,7 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
           primaryIdx: widget.recovery.primary?.index ?? -1,
           secondaryIdx: widget.recovery.secondary?.index ?? -1,
         ),
-        () =>
-            !widget.switchRetries &&
-                widget.onSwitchTo != null &&
-                widget.recovery.suggestion != null &&
-                (widget.recovery.primary == RecoveryAction.switchToModel ||
-                    widget.recovery.secondary == RecoveryAction.switchToModel)
-            ? 0
-            : 1,
+        1,
       ) ==
       0;
 
@@ -108,27 +102,19 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
   Widget build(BuildContext context) {
     final l10n = context.sharedL10n;
     final scheme = Theme.of(context).colorScheme;
-    final omittedCode = _frcInt(
+    final omittedCode = _frcCode(
       () => rust_frc.frcOmittedCode(
         omittedExternal: widget.recovery.omittedExternal,
         hasPrimary: widget.recovery.primary != null,
       ),
-      () => !widget.recovery.omittedExternal
-          ? 0
-          : widget.recovery.primary == null
-          ? 1
-          : 2,
+      2,
     );
-    final diagCode = _frcInt(
+    final diagCode = _frcCode(
       () => rust_frc.frcDiagnosticsCode(
         showDiagnostics: widget.showDiagnostics,
         details: _details,
       ),
-      () => !widget.showDiagnostics
-          ? 0
-          : _details
-          ? 2
-          : 1,
+      2,
     );
     return Material(
       color: scheme.errorContainer,
@@ -141,11 +127,11 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
             Row(
               children: [
                 Expanded(child: Text(widget.message)),
-                if (_frcInt(
+                if (_frcCode(
                       () => rust_frc.frcDismissCode(
                         hasDismiss: widget.onDismiss != null,
                       ),
-                      () => widget.onDismiss != null ? 0 : 1,
+                      1,
                     ) ==
                     0)
                   IconButton(
@@ -164,10 +150,10 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
             Wrap(
               spacing: 8,
               children: [
-                if (_frcInt(
+                if (_frcCode(
                       () =>
                           rust_frc.frcActionsCode(hasFiresAt: _firesAt != null),
-                      () => _firesAt != null ? 0 : 1,
+                      1,
                     ) ==
                     0)
                   TextButton(
@@ -198,10 +184,10 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
                 child: TextButton(
                   onPressed: () => setState(
                     () => _details =
-                        _frcInt(
+                        _frcCode(
                           () =>
                               rust_frc.frcDetailsToggleCode(details: _details),
-                          () => _details ? 0 : 1,
+                          1,
                         ) ==
                         1,
                   ),
@@ -231,7 +217,7 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
     if (action == null) return null;
     final l10n = context.sharedL10n;
     final label = _label(l10n, action);
-    final handlerCode = _frcInt(
+    final handlerCode = _frcCode(
       () => rust_frc.frcHandlerCode(
         actionIdx: action.index,
         hasRetry: widget.onRetry != null,
@@ -242,25 +228,7 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
         hasNewSession: widget.onNewSession != null,
         hasEdit: widget.onEdit != null,
       ),
-      () => switch (action) {
-        RecoveryAction.retry => widget.onRetry == null ? 0 : 1,
-        RecoveryAction.retryAtReset => widget.onRetry == null ? 0 : 2,
-        RecoveryAction.compress => widget.onCompress == null ? 0 : 3,
-        RecoveryAction.chooseModel ||
-        RecoveryAction.switchProvider ||
-        RecoveryAction.openModelSettings =>
-          widget.onChooseModel == null ? 0 : 4,
-        RecoveryAction.switchToModel =>
-          widget.onSwitchTo == null || widget.recovery.suggestion == null
-              ? widget.onChooseModel == null
-                    ? 0
-                    : 4
-              : 5,
-        RecoveryAction.startNewSession => widget.onNewSession == null ? 0 : 6,
-        RecoveryAction.editMessage ||
-        RecoveryAction.continueReply => widget.onEdit == null ? 0 : 7,
-        _ => 0,
-      },
+      7,
     );
     final VoidCallback? onPressed = switch (handlerCode) {
       1 => widget.onRetry,
@@ -272,17 +240,13 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
       7 => widget.onEdit,
       _ => null,
     };
-    final buttonCode = _frcInt(
+    final buttonCode = _frcCode(
       () => rust_frc.frcButtonCode(
         handlerCode: handlerCode,
         labelPresent: label != null,
         primary: primary,
       ),
-      () => handlerCode == 0 || label == null
-          ? 0
-          : primary
-          ? 1
-          : 2,
+      2,
     );
     if (buttonCode == 0) return null;
     return buttonCode == 1
@@ -291,25 +255,13 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
   }
 
   String? _label(AppLocalizations l10n, RecoveryAction action) {
-    final labelCode = _frcInt(
+    final labelCode = _frcCode(
       () => rust_frc.frcLabelCode(
         actionIdx: action.index,
         hasResetsAt: widget.resetsAt != null,
         hasSuggestion: widget.recovery.suggestion != null,
       ),
-      () => switch (action) {
-        RecoveryAction.retry => 1,
-        RecoveryAction.retryAtReset => widget.resetsAt == null ? 1 : 2,
-        RecoveryAction.compress => 3,
-        RecoveryAction.chooseModel ||
-        RecoveryAction.switchProvider ||
-        RecoveryAction.openModelSettings => 4,
-        RecoveryAction.switchToModel =>
-          widget.recovery.suggestion == null ? 4 : 5,
-        RecoveryAction.startNewSession => 6,
-        RecoveryAction.editMessage || RecoveryAction.continueReply => 7,
-        _ => 0,
-      },
+      7,
     );
     return switch (labelCode) {
       1 => l10n.composer_failure_retry,
@@ -325,10 +277,7 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
 
   void _schedule() {
     final delay = scheduledRetryDelayMs(widget.resetsAt, _now);
-    if (_frcInt(
-          () => rust_frc.frcScheduleCode(hasDelay: delay != null),
-          () => delay == null ? 0 : 1,
-        ) ==
+    if (_frcCode(() => rust_frc.frcScheduleCode(hasDelay: delay != null), 1) ==
         0) {
       widget.onRetry?.call();
       return;
@@ -336,11 +285,18 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
     _retry?.cancel();
     setState(() => _firesAt = _now + delay!);
     _retry = Timer(Duration(milliseconds: delay!), () {
-      if (_frcInt(
-            () => rust_frc.frcTimerFireCode(mounted: mounted),
-            () => mounted ? 0 : 1,
-          ) ==
-          1) {
+      if (!mounted) return;
+      final int fireCode;
+      try {
+        fireCode = _frcCode(
+          () => rust_frc.frcTimerFireCode(mounted: mounted),
+          1,
+        );
+      } on _FrcPlanError {
+        setState(() => _firesAt = null);
+        rethrow;
+      }
+      if (fireCode == 1) {
         return;
       }
       setState(() => _firesAt = null);
@@ -366,7 +322,7 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
         ],
       ),
     );
-    if (_frcInt(
+    if (_frcCode(
           () => rust_frc.frcConfirmCode(
             resultCode: confirmed == null
                 ? -1
@@ -374,7 +330,7 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
                 ? 1
                 : 0,
           ),
-          () => confirmed == true ? 0 : 1,
+          1,
         ) ==
         0) {
       await widget.onCompress?.call();
@@ -384,12 +340,12 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
   Future<void> _switchTo() async {
     final suggestion = widget.recovery.suggestion;
     final compress = widget.onSwitchTo;
-    if (_frcInt(
+    if (_frcCode(
           () => rust_frc.frcSwitchGuardCode(
             hasSuggestion: suggestion != null,
             hasSwitchTo: compress != null,
           ),
-          () => suggestion == null || compress == null ? 0 : 1,
+          1,
         ) ==
         0) {
       widget.onChooseModel?.call();
@@ -402,11 +358,11 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
         content: Text(
           [
             l10n.composer_failure_confirm_model(suggestion!.label),
-            if (_frcInt(
+            if (_frcCode(
                   () => rust_frc.frcSwitchNoteCode(
                     switchRetries: widget.switchRetries,
                   ),
-                  () => widget.switchRetries ? 1 : 0,
+                  1,
                 ) ==
                 0)
               l10n.composer_failure_switch_no_retry,
@@ -424,7 +380,7 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
         ],
       ),
     );
-    if (_frcInt(
+    if (_frcCode(
           () => rust_frc.frcConfirmCode(
             resultCode: confirmed == null
                 ? -1
@@ -432,7 +388,7 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
                 ? 1
                 : 0,
           ),
-          () => confirmed == true ? 0 : 1,
+          1,
         ) ==
         0) {
       await compress!(suggestion!);

@@ -6,23 +6,24 @@ import 'delegated_task_labels.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 import '../../src/rust/api/gateway_insight_card.dart' as rust_gic;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _gicInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteGic();
-    return f();
-  }
+final class _GicPlanError extends StateError {
+  _GicPlanError(super.message);
 }
 
-bool _gicInit = false;
-void _noteGic() {
-  if (!_gicInit) {
-    _gicInit = true;
-    RustLib.init().catchError((_) {});
+int _gicCode(int Function() c, int max) {
+  final int v;
+  try {
+    v = c();
+  } on _GicPlanError {
+    rethrow;
+  } catch (e) {
+    throw _GicPlanError('gic plan native failure: $e');
   }
+  if (v < 0 || v > max) {
+    throw _GicPlanError('gic plan code out of range: $v (max $max)');
+  }
+  return v;
 }
 
 int _gicTri(bool? v) => v == null ? -1 : (v ? 1 : 0);
@@ -61,37 +62,36 @@ class _GatewayReasoningCardState extends State<GatewayReasoningCard> {
   @override
   void didUpdateWidget(GatewayReasoningCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_gicInt(
+    if (_gicCode(
           () => rust_gic.gicPinnedChangedCode(
             pinnedChanged: widget.pinnedExpansion != oldWidget.pinnedExpansion,
           ),
-          () => widget.pinnedExpansion != oldWidget.pinnedExpansion ? 1 : 0,
+          1,
         ) ==
         1) {
       _userExpanded = widget.pinnedExpansion;
     }
-    final syncCode = _gicInt(
+    final syncCode = _gicCode(
       () => rust_gic.gicReasoningSyncCode(
         userExpandedNonnull: _userExpanded != null,
         controllerExpanded: _controller.isExpanded,
         initiallyExpanded: widget.initiallyExpanded,
       ),
-      () =>
-          (_userExpanded != null ||
-              _controller.isExpanded == widget.initiallyExpanded)
-          ? 0
-          : (widget.initiallyExpanded ? 1 : 2),
+      2,
     );
     if (syncCode == 0) {
       return;
     }
     _syncing = true;
-    if (syncCode == 1) {
-      _controller.expand();
-    } else {
-      _controller.collapse();
+    try {
+      if (syncCode == 1) {
+        _controller.expand();
+      } else {
+        _controller.collapse();
+      }
+    } finally {
+      _syncing = false;
     }
-    _syncing = false;
   }
 
   @override
@@ -108,18 +108,18 @@ class _GatewayReasoningCardState extends State<GatewayReasoningCard> {
       child: ExpansionTile(
         controller: _controller,
         initiallyExpanded:
-            _gicInt(
+            _gicCode(
               () => rust_gic.gicReasoningInitialCode(
                 userExpandedCode: _gicTri(_userExpanded),
                 initiallyExpanded: widget.initiallyExpanded,
               ),
-              () => (_userExpanded ?? widget.initiallyExpanded) ? 1 : 0,
+              1,
             ) ==
             1,
         onExpansionChanged: (expanded) {
-          if (_gicInt(
+          if (_gicCode(
                 () => rust_gic.gicExpansionChangedCode(syncing: _syncing),
-                () => _syncing ? 0 : 1,
+                1,
               ) ==
               0) {
             return;
@@ -161,9 +161,9 @@ class GatewayNoticeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final noticeIconCode = _gicInt(
+    final noticeIconCode = _gicCode(
       () => rust_gic.gicNoticeIconCode(kindIdx: notice.kind.index),
-      () => notice.kind == GatewayNoticeKind.background ? 0 : 1,
+      1,
     );
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -213,7 +213,7 @@ class GatewaySubagentCard extends StatelessWidget {
     );
     final hasCancelled = activities.any((task) => task.status == 'cancelled');
     final allSucceeded = activities.every((task) => task.succeeded);
-    final statusColorCode = _gicInt(
+    final statusColorCode = _gicCode(
       () => rust_gic.gicSubagentStatusColorCode(
         hasFailures: hasFailures,
         hasInterruptedStatus: hasInterrupted,
@@ -221,17 +221,7 @@ class GatewaySubagentCard extends StatelessWidget {
         allSucceeded: allSucceeded,
         complete: complete,
       ),
-      () => hasFailures
-          ? 0
-          : hasInterrupted
-          ? 1
-          : hasCancelled
-          ? 2
-          : allSucceeded
-          ? 3
-          : complete
-          ? 2
-          : 4,
+      4,
     );
     final statusColor = switch (statusColorCode) {
       0 => tokens.danger,
@@ -240,40 +230,34 @@ class GatewaySubagentCard extends StatelessWidget {
       4 => tokens.running,
       _ => tokens.muted,
     };
-    final leadingIconCode = _gicInt(
+    final leadingIconCode = _gicCode(
       () => rust_gic.gicSubagentLeadingIconCode(
         anyFailed: activities.any((task) => task.failed),
         anyInterrupted: activities.any((task) => task.interrupted),
         complete: complete,
       ),
-      () => activities.any((task) => task.failed)
-          ? 0
-          : activities.any((task) => task.interrupted)
-          ? 1
-          : complete
-          ? 2
-          : 3,
+      3,
     );
-    final titleCode = _gicInt(
+    final titleCode = _gicCode(
       () => rust_gic.gicSubagentTitleCode(
         complete: complete,
         everySucceeded: activities.every((task) => task.succeeded),
       ),
-      () => complete ? (activities.every((task) => task.succeeded) ? 0 : 1) : 2,
+      2,
     );
-    final tapCode = _gicInt(
+    final tapCode = _gicCode(
       () => rust_gic.gicSubagentTapCode(hasOnOpenTask: onOpenTask != null),
-      () => onOpenTask != null ? 1 : 0,
+      1,
     );
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: ExpansionTile(
         initiallyExpanded:
-            _gicInt(
+            _gicCode(
               () => rust_gic.gicSubagentInitialCode(
                 pinnedExpansionCode: _gicTri(pinnedExpansion),
               ),
-              () => (pinnedExpansion ?? false) ? 1 : 0,
+              1,
             ) ==
             1,
         onExpansionChanged: onPinChanged,
@@ -322,7 +306,7 @@ class GatewaySubagentCard extends StatelessWidget {
     HermesTokens tokens,
     GatewaySubagentActivity activity,
   ) {
-    final code = _gicInt(
+    final code = _gicCode(
       () => rust_gic.gicActivityLeadingCode(
         isComplete: activity.isComplete,
         failed: activity.failed,
@@ -330,17 +314,7 @@ class GatewaySubagentCard extends StatelessWidget {
         interrupted: activity.interrupted,
         succeeded: activity.succeeded,
       ),
-      () => !activity.isComplete
-          ? 0
-          : activity.failed
-          ? 1
-          : activity.status == 'cancelled'
-          ? 2
-          : activity.interrupted
-          ? 3
-          : activity.succeeded
-          ? 4
-          : 5,
+      5,
     );
     if (code == 0) {
       return SizedBox.square(
@@ -365,7 +339,7 @@ class GatewaySubagentCard extends StatelessWidget {
   }
 
   Color _statusColor(HermesTokens tokens, GatewaySubagentActivity activity) {
-    final code = _gicInt(
+    final code = _gicCode(
       () => rust_gic.gicActivityStatusColorCode(
         failed: activity.failed,
         cancelledStatus: activity.status == 'cancelled',
@@ -373,17 +347,7 @@ class GatewaySubagentCard extends StatelessWidget {
         succeeded: activity.succeeded,
         isComplete: activity.isComplete,
       ),
-      () => activity.failed
-          ? 0
-          : activity.status == 'cancelled'
-          ? 1
-          : activity.interrupted
-          ? 2
-          : activity.succeeded
-          ? 3
-          : activity.isComplete
-          ? 1
-          : 4,
+      4,
     );
     // A terminal phase alone does not prove that the delegated task succeeded.
     return switch (code) {
