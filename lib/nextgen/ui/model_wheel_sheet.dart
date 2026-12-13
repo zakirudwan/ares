@@ -85,6 +85,9 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
     } on _MwPlanError {
       if (mounted) setState(() => _loading = false);
       rethrow;
+    } on NgModelCapabilitiesPlanError {
+      if (mounted) setState(() => _loading = false);
+      rethrow;
     } catch (error) {
       if (mounted) {
         setState(() {

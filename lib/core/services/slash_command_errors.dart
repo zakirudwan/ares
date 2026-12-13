@@ -2,17 +2,13 @@
 // a gateway refusal and a lost reply the same way.
 import 'ws_client.dart';
 import '../../src/rust/api/gateway_errors.dart' as rust_errors;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustGatewayErrorsInitStarted = false;
-
-void _noteRustGatewayErrorsFailure() {
-  if (!_rustGatewayErrorsInitStarted) {
-    _rustGatewayErrorsInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust slash-error plan failed/malformed. Fail-loud, fence at callers.
+final class SlashErrorPlanError extends StateError {
+  SlashErrorPlanError(super.message);
 }
 
+bool _isAscii(String s) => s.codeUnits.every((c) => c < 128);
 
 /// The gateway refused this invocation before running it.
 ///
@@ -22,23 +18,44 @@ void _noteRustGatewayErrorsFailure() {
 /// legacy not-a-command forms count without a reason.
 bool isSlashCommandRefusal(JsonRpcError error) {
   final plan = _slashErrorPlan(error);
-  if (plan != null) return plan[0] == 1;
-  return _dartIsSlashCommandRefusal(error);
+  if (plan == null) return _dartIsSlashCommandRefusal(error);
+  return plan[0] == 1;
 }
 
+/// Null only on a legitimate decline: non-ASCII message/reason (Dart
+/// semantics) or a code that does not fit the FFI i32.
 List<int>? _slashErrorPlan(JsonRpcError error) {
+  final code = error.code;
+  if (code != null && (code < -2147483648 || code > 2147483647)) return null;
+  if (!_isAscii(error.message) ||
+      (error.reason != null && !_isAscii(error.reason!))) {
+    return null;
+  }
+  final List<int> plan;
   try {
-    final plan = rust_errors.slashErrorPlan(
+    plan = rust_errors.slashErrorPlan(
       reason: error.reason,
-      hasCode: error.code != null,
-      code: error.code ?? 0,
+      hasCode: code != null,
+      code: code ?? 0,
       message: error.message,
     );
-    if (plan.length == 2) return plan;
   } catch (_) {
-    _noteRustGatewayErrorsFailure();
+    throw SlashErrorPlanError('slashErrorPlan failed');
   }
-  return null;
+  if (plan.length == 1 && plan.first == -1) {
+    throw SlashErrorPlanError('slashErrorPlan decline');
+  }
+  if (plan.length != 2 || plan.any((v) => v != 0 && v != 1)) {
+    throw SlashErrorPlanError('slashErrorPlan shape');
+  }
+  final expected = [
+    _dartIsSlashCommandRefusal(error) ? 1 : 0,
+    (error.message == 'Timeout' || error.reason == 'connection_closed') ? 1 : 0,
+  ];
+  if (plan[0] != expected[0] || plan[1] != expected[1]) {
+    throw SlashErrorPlanError('slashErrorPlan payload');
+  }
+  return plan;
 }
 
 bool _dartIsSlashCommandRefusal(JsonRpcError error) =>
@@ -55,6 +72,8 @@ bool _dartIsSlashCommandRefusal(JsonRpcError error) =>
 /// running, so the caller must never retry it or send it another way.
 bool isSlashDeliveryUnknown(JsonRpcError error) {
   final plan = _slashErrorPlan(error);
-  if (plan != null) return plan[1] == 1;
-  return error.message == 'Timeout' || error.reason == 'connection_closed';
+  if (plan == null) {
+    return error.message == 'Timeout' || error.reason == 'connection_closed';
+  }
+  return plan[1] == 1;
 }

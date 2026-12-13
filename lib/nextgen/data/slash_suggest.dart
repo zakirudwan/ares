@@ -12,11 +12,15 @@ import 'package:flutter/services.dart';
 
 import '../../core/models/slash_command.dart';
 import '../../src/rust/api/slash.dart' as rust_slash;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../../core/services/ws_client.dart';
 import 'nextgen_gateway.dart';
 import 'slash_catalog.dart';
 import 'slash_exec.dart';
+
+/// Rust suggestion ranking failed/malformed. Fail-loud, fence at callers.
+final class NgSlashSuggestPlanError extends StateError {
+  NgSlashSuggestPlanError(super.message);
+}
 
 /// How long typing pauses before `complete.slash` is asked.
 const Duration kNgSlashSuggestDebounce = Duration(milliseconds: 120);
@@ -309,83 +313,157 @@ List<NgSlashSuggestion> ngLocalSlashSuggestions(
   bool fallback = true,
   int limit = 60,
 }) {
-  // Rust ranking (`rust/src/api/slash.rs`): Dart still decides which names
-  // resolve; Rust dedupes and orders prefix/alias/contains. Any native
-  // failure falls back to the Dart original below.
-  try {
-    final commands = catalog.commands;
-    final input = jsonEncode({
-      'query': name,
-      'limit': limit,
-      'rows': [
-        if (commands != null)
-          for (final command in commands)
-            {
-              'name': command.name,
-              'description': command.description,
-              'skill': command.category == 'Skills',
-              'resolvable': catalog.resolve(command.name) != null,
-            },
-        for (final local in kNgLocalSlashCommands)
-          {
-            'name': local,
-            'description': localDescription?.call(local) ?? '',
-            'skill': false,
-            'resolvable': catalog.resolve(local) != null,
-          },
-        if (commands == null && fallback)
-          for (final command in kSlashExecutableCommands)
-            {
-              'name': command,
-              'description': '',
-              'skill': false,
-              'resolvable': catalog.resolve(command) != null,
-            },
-      ],
-      'aliases': [
-        for (final MapEntry(key: alias, value: target)
-            in catalog.aliases.entries)
-          {
-            'alias': alias,
-            'target': target,
-            'description': catalog.resolve(alias)?.description ?? '',
-            'resolvable': catalog.resolve(alias) != null,
-          },
-      ],
-    });
-    final decoded = jsonDecode(
-      rust_slash.rankLocalSlashSuggestions(input: input),
-    );
-    if (decoded is List) {
-      return List.unmodifiable([
-        for (final entry in decoded)
-          if (entry is Map)
-            NgSlashSuggestion(
-              label: entry['label'] as String,
-              insert: entry['insert'] as String,
-              description: entry['description'] as String? ?? '',
-              kind: entry['kind'] == 'skill'
-                  ? NgSlashSuggestionKind.skill
-                  : NgSlashSuggestionKind.command,
-            ),
-      ]);
-    }
-  } catch (_) {
-    if (!_rustSlashInitStarted) {
-      _rustSlashInitStarted = true;
-      RustLib.init().catchError((_) {});
-    }
+  if (limit < 0) {
+    throw NgSlashSuggestPlanError('ngLocalSlashSuggestions limit');
   }
-  return _ngLocalSlashSuggestionsDart(
+  bool ascii(String s) => s.codeUnits.every((c) => c < 128);
+  bool surrogate(String s) {
+    final units = s.codeUnits;
+    for (var i = 0; i < units.length; i++) {
+      final c = units[i];
+      if (c >= 0xd800 && c <= 0xdbff) {
+        if (i + 1 >= units.length ||
+            units[i + 1] < 0xdc00 ||
+            units[i + 1] > 0xdfff) {
+          return true;
+        }
+        i++;
+      } else if (c >= 0xdc00 && c <= 0xdfff) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Pre-decline: Unicode lowercase ordering is Dart's authority.
+  final commands = catalog.commands;
+  final nonAscii =
+      !ascii(name) ||
+      surrogate(name) ||
+      (commands?.any(
+            (c) =>
+                !ascii(c.name) || surrogate(c.name) || surrogate(c.description),
+          ) ??
+          false) ||
+      catalog.aliases.entries.any(
+        (e) =>
+            !ascii(e.key) ||
+            surrogate(e.key) ||
+            surrogate(e.value) ||
+            surrogate(catalog.resolve(e.key)?.description ?? ''),
+      ) ||
+      kNgLocalSlashCommands.any(
+        (local) => surrogate(localDescription?.call(local) ?? ''),
+      );
+  if (nonAscii) {
+    return _ngLocalSlashSuggestionsDart(
+      name,
+      catalog,
+      localDescription: localDescription,
+      fallback: fallback,
+      limit: limit,
+    );
+  }
+  // Build the input outside the plan wrapper: resolve/description errors
+  // (including other PlanErrors) must surface as themselves.
+  final input = jsonEncode({
+    'query': name,
+    'limit': limit,
+    'rows': [
+      if (commands != null)
+        for (final command in commands)
+          {
+            'name': command.name,
+            'description': command.description,
+            'skill': command.category == 'Skills',
+            'resolvable': catalog.resolve(command.name) != null,
+          },
+      for (final local in kNgLocalSlashCommands)
+        {
+          'name': local,
+          'description': localDescription?.call(local) ?? '',
+          'skill': false,
+          'resolvable': catalog.resolve(local) != null,
+        },
+      if (commands == null && fallback)
+        for (final command in kSlashExecutableCommands)
+          {
+            'name': command,
+            'description': '',
+            'skill': false,
+            'resolvable': catalog.resolve(command) != null,
+          },
+    ],
+    'aliases': [
+      for (final MapEntry(key: alias, value: target) in catalog.aliases.entries)
+        {
+          'alias': alias,
+          'target': target,
+          'description': catalog.resolve(alias)?.description ?? '',
+          'resolvable': catalog.resolve(alias) != null,
+        },
+    ],
+  });
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(rust_slash.rankLocalSlashSuggestions(input: input));
+  } catch (_) {
+    throw NgSlashSuggestPlanError('rankLocalSlashSuggestions failed');
+  }
+  if (decoded is! List) {
+    throw NgSlashSuggestPlanError('rankLocalSlashSuggestions shape');
+  }
+  final rows = <NgSlashSuggestion>[];
+  final seen = <String>{};
+  for (final entry in decoded) {
+    if (entry is! Map ||
+        entry['label'] is! String ||
+        entry['insert'] is! String ||
+        (entry['description'] != null && entry['description'] is! String) ||
+        (entry['kind'] != 'skill' && entry['kind'] != 'command')) {
+      throw NgSlashSuggestPlanError('rankLocalSlashSuggestions entry');
+    }
+    final label = entry['label'] as String;
+    final insert = entry['insert'] as String;
+    if (insert != label || !seen.add(insert.toLowerCase())) {
+      throw NgSlashSuggestPlanError('rankLocalSlashSuggestions rows');
+    }
+    rows.add(
+      NgSlashSuggestion(
+        label: label,
+        insert: insert,
+        description: entry['description'] as String? ?? '',
+        kind: entry['kind'] == 'skill'
+            ? NgSlashSuggestionKind.skill
+            : NgSlashSuggestionKind.command,
+      ),
+    );
+  }
+  if (rows.length > limit) {
+    throw NgSlashSuggestPlanError('rankLocalSlashSuggestions limit');
+  }
+  // Exact payload check against the Dart ranking for ASCII input.
+  final expected = _ngLocalSlashSuggestionsDart(
     name,
     catalog,
     localDescription: localDescription,
     fallback: fallback,
     limit: limit,
   );
+  bool same(NgSlashSuggestion a, NgSlashSuggestion b) =>
+      a.label == b.label &&
+      a.insert == b.insert &&
+      a.description == b.description &&
+      a.kind == b.kind;
+  if (rows.length != expected.length ||
+      !List.generate(
+        rows.length,
+        (i) => same(rows[i], expected[i]),
+      ).every((v) => v)) {
+    throw NgSlashSuggestPlanError('rankLocalSlashSuggestions payload');
+  }
+  return List.unmodifiable(rows);
 }
-
-bool _rustSlashInitStarted = false;
 
 List<NgSlashSuggestion> _ngLocalSlashSuggestionsDart(
   String name,

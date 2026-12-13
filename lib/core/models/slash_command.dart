@@ -1,14 +1,58 @@
 import 'package:flutter/foundation.dart';
 
 import '../../src/rust/api/slash_catalog.dart' as rust_slash_catalog;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustSlashCatalogInitStarted = false;
+/// Rust catalogue plan failed or returned a malformed plan. Fail-loud:
+/// callers must fence this, never swallow it as a gateway failure.
+final class SlashCatalogPlanError extends StateError {
+  SlashCatalogPlanError(super.message);
+}
 
-void _rustSlashCatalogFallbackInit() {
-  if (_rustSlashCatalogInitStarted) return;
-  _rustSlashCatalogInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+T _slashPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on SlashCatalogPlanError {
+    rethrow;
+  } catch (_) {
+    throw SlashCatalogPlanError('slash catalogue plan failed');
+  }
+}
+
+bool _isAscii(String s) => s.codeUnits.every((c) => c < 128);
+
+bool _hasUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+final _unicodeWs = RegExp(
+  '[\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]',
+);
+
+/// True when Dart Unicode trim could differ from the Rust ASCII trim:
+/// a Unicode-whitespace char sits at an edge after ASCII trimming.
+bool _unicodeWsEdge(String s, {bool both = true}) {
+  final cleaned = s.replaceAll('\u0000', '');
+  final ascii = RegExp(r'^[ \t\n\x0b\x0c\r]+|[ \t\n\x0b\x0c\r]+$');
+  final t = both
+      ? cleaned.replaceAll(ascii, '')
+      : cleaned.replaceAll(RegExp(r'[ \t\n\x0b\x0c\r]+$'), '');
+  if (t.isEmpty) return false;
+  return _unicodeWs.hasMatch(t[0]) && both ||
+      _unicodeWs.hasMatch(t[t.length - 1]);
 }
 
 /// One slash command advertised by the gateway's `commands.catalog` RPC.
@@ -114,20 +158,30 @@ class SlashCommandCatalog {
   final Set<String> executable;
 
   String canonicalName(String name) {
-    try {
-      final bare = _canonicalName(name) ?? '';
-      final plan = rust_slash_catalog.slashCanonicalResolvePlan(
-        name: name,
-        alias: _aliases[bare],
-      );
-      if (plan.length == 1 && plan.first.isNotEmpty) return plan.first;
-      if (plan.length == 1 && bare.isEmpty && !_aliases.containsKey(bare)) {
-        return '';
-      }
-    } catch (_) {
-      _rustSlashCatalogFallbackInit();
+    if (_hasUnpairedSurrogate(name)) return _canonicalNameDart(name);
+    final bare = _canonicalName(name) ?? '';
+    if (_aliases[bare] != null && _hasUnpairedSurrogate(_aliases[bare]!)) {
+      return _canonicalNameDart(name);
     }
-    return _canonicalNameDart(name);
+    final alias = _aliases[bare];
+    final plan = _slashPlan(
+      () => rust_slash_catalog.slashCanonicalResolvePlan(
+        name: name,
+        alias: alias,
+      ),
+    );
+    if (plan.length != 1) {
+      throw SlashCatalogPlanError('slashCanonicalResolvePlan shape');
+    }
+    // Decline: non-ASCII name/alias keeps Dart Unicode semantics.
+    if (plan.first.isEmpty &&
+        (!_isAscii(name) || (alias != null && !_isAscii(alias)))) {
+      return _canonicalNameDart(name);
+    }
+    if (plan.first != _canonicalNameDart(name)) {
+      throw SlashCatalogPlanError('slashCanonicalResolvePlan payload');
+    }
+    return plan.first;
   }
 
   String _canonicalNameDart(String name) {
@@ -303,20 +357,35 @@ class SlashCommandCatalog {
       if (key == null) continue;
       final value = entry.value;
       final rawMode = value is Map ? value['argument_mode'] : null;
-      var mode = '';
-      var resolved = false;
-      try {
-        final code = rust_slash_catalog.slashArgumentModeCode(
-          value: rawMode is String ? rawMode : null,
+      final String mode;
+      if (rawMode is String && _hasUnpairedSurrogate(rawMode)) {
+        mode = _text(rawMode);
+      } else {
+        final code = _slashPlan(
+          () => rust_slash_catalog.slashArgumentModeCode(
+            value: rawMode is String ? rawMode : null,
+          ),
         );
-        if (code >= 0) {
-          mode = const ['', 'options', 'text', 'mixed'][code];
-          resolved = true;
+        if (code < -1 || code > 3) {
+          throw SlashCatalogPlanError('slashArgumentModeCode range');
         }
-      } catch (_) {
-        _rustSlashCatalogFallbackInit();
+        if (code == -1 && !(rawMode is String && _unicodeWsEdge(rawMode))) {
+          throw SlashCatalogPlanError('slashArgumentModeCode decline');
+        }
+        // Decline -1: Unicode-whitespace edge, Dart trim decides.
+        mode = code == -1
+            ? _text(rawMode)
+            : const ['', 'options', 'text', 'mixed'][code];
+        if (code >= 0) {
+          final dartMode = _text(rawMode);
+          final expected = const {'options', 'text', 'mixed'}.contains(dartMode)
+              ? dartMode
+              : '';
+          if (mode != expected) {
+            throw SlashCatalogPlanError('slashArgumentModeCode payload');
+          }
+        }
       }
-      if (!resolved) mode = _text(rawMode);
       if (const {'options', 'text', 'mixed'}.contains(mode)) {
         modes[key] = mode;
       }
@@ -361,16 +430,26 @@ class SlashCommandCatalog {
   /// Canonical names are bare tokens. A gateway that echoes `/help` is
   /// normalised to `help`; anything with whitespace is not a command.
   static String? _bareName(Object? value) {
-    if (value is String) {
-      try {
-        final plan = rust_slash_catalog.slashBareNamePlan(value: value);
-        if (plan.isEmpty) return null;
-        if (plan.first.isNotEmpty) return plan.first;
-      } catch (_) {
-        _rustSlashCatalogFallbackInit();
-      }
+    if (value is! String) return null;
+    if (_hasUnpairedSurrogate(value)) return _bareNameDart(value);
+    final plan = _slashPlan(
+      () => rust_slash_catalog.slashBareNamePlan(value: value),
+    );
+    if (plan.length > 1) {
+      throw SlashCatalogPlanError('slashBareNamePlan shape');
     }
-    return _bareNameDart(value);
+    if (plan.length == 1 && plan.first.isEmpty) {
+      // Decline only for non-ASCII (Dart Unicode trim/whitespace).
+      if (_isAscii(value)) {
+        throw SlashCatalogPlanError('slashBareNamePlan decline');
+      }
+      return _bareNameDart(value);
+    }
+    final result = plan.isEmpty ? null : plan.first;
+    if (result != _bareNameDart(value)) {
+      throw SlashCatalogPlanError('slashBareNamePlan payload');
+    }
+    return result;
   }
 
   static String? _bareNameDart(Object? value) {
@@ -384,28 +463,45 @@ class SlashCommandCatalog {
   }
 
   static String? _canonicalName(Object? value) {
-    if (value is String) {
-      try {
-        final plan = rust_slash_catalog.slashCanonicalNamePlan(value: value);
-        if (plan.isEmpty) return null;
-        if (plan.first.isNotEmpty) return plan.first;
-      } catch (_) {
-        _rustSlashCatalogFallbackInit();
-      }
+    if (value is! String) return null;
+    if (_hasUnpairedSurrogate(value)) {
+      return _bareName(value)?.toLowerCase();
     }
-    return _bareName(value)?.toLowerCase();
+    final plan = _slashPlan(
+      () => rust_slash_catalog.slashCanonicalNamePlan(value: value),
+    );
+    if (plan.length > 1) {
+      throw SlashCatalogPlanError('slashCanonicalNamePlan shape');
+    }
+    if (plan.length == 1 && plan.first.isEmpty) {
+      if (_isAscii(value)) {
+        throw SlashCatalogPlanError('slashCanonicalNamePlan decline');
+      }
+      return _bareName(value)?.toLowerCase();
+    }
+    final result = plan.isEmpty ? null : plan.first;
+    if (result != _bareNameDart(value)?.toLowerCase()) {
+      throw SlashCatalogPlanError('slashCanonicalNamePlan payload');
+    }
+    return result;
   }
 
   static String _text(Object? value) {
-    if (value is String) {
-      try {
-        final plan = rust_slash_catalog.slashTextPlan(value: value);
-        if (plan.length == 2) return plan[1];
-      } catch (_) {
-        _rustSlashCatalogFallbackInit();
+    if (value is! String) return '';
+    if (_hasUnpairedSurrogate(value)) return _textDart(value);
+    final plan = _slashPlan(
+      () => rust_slash_catalog.slashTextPlan(value: value),
+    );
+    if (plan.length == 1 && plan.first == '0') {
+      if (!_unicodeWsEdge(value)) {
+        throw SlashCatalogPlanError('slashTextPlan decline');
       }
+      return _textDart(value);
     }
-    return _textDart(value);
+    if (plan.length != 2 || plan.first != '1' || plan[1] != _textDart(value)) {
+      throw SlashCatalogPlanError('slashTextPlan payload');
+    }
+    return plan[1];
   }
 
   static String _textDart(Object? value) {
@@ -535,36 +631,92 @@ class SlashCommandResult {
   bool get isPrefill => kind == SlashCommandResultKind.prefill;
 
   static SlashCommandResult fromResult(Object? result) {
-    if (result is Map) {
-      String? field(String key) {
-        final value = result[key];
-        return value is String ? value : null;
-      }
-
-      try {
-        final plan = rust_slash_catalog.slashResultPlan(
-          output: field('output'),
-          warning: field('warning'),
-          kind: field('type'),
-          message: field('message'),
-          display: field('display'),
-          notice: field('notice'),
-          target: field('target'),
-        );
-        if (plan.length == 5) {
-          return SlashCommandResult._(
-            SlashCommandResultKind.values[int.parse(plan[0])],
-            plan[1],
-            display: plan[2],
-            notice: plan[3],
-            aliasTarget: plan[4],
-          );
-        }
-      } catch (_) {
-        _rustSlashCatalogFallbackInit();
-      }
+    if (result is! Map) return const SlashCommandResult.exec('');
+    String? field(String key) {
+      final value = result[key];
+      return value is String ? value : null;
     }
-    return _fromResultDart(result);
+
+    if ([
+      'output',
+      'warning',
+      'type',
+      'message',
+      'display',
+      'notice',
+      'target',
+    ].any((k) {
+      final v = field(k);
+      return v != null && _hasUnpairedSurrogate(v);
+    })) {
+      return _fromResultDart(result);
+    }
+
+    final plan = _slashPlan(
+      () => rust_slash_catalog.slashResultPlan(
+        output: field('output'),
+        warning: field('warning'),
+        kind: field('type'),
+        message: field('message'),
+        display: field('display'),
+        notice: field('notice'),
+        target: field('target'),
+      ),
+    );
+    if (plan.length == 1 && plan.first.isEmpty) {
+      // Decline only with a real trigger: non-ASCII kind or a
+      // Unicode-whitespace edge Dart trim would treat differently.
+      final kind = field('type');
+      final decline =
+          (kind != null && !_isAscii(kind)) ||
+          [
+            'output',
+            'warning',
+            'type',
+            'message',
+            'display',
+            'notice',
+            'target',
+          ].any((k) {
+            final v = field(k);
+            return v != null && _unicodeWsEdge(v, both: false);
+          }) ||
+          ['display', 'notice', 'target'].any((k) {
+            final v = field(k);
+            return v != null && _unicodeWsEdge(v);
+          });
+      if (!decline) {
+        throw SlashCatalogPlanError('slashResultPlan decline');
+      }
+      return _fromResultDart(result);
+    }
+    if (plan.length != 5) {
+      throw SlashCatalogPlanError('slashResultPlan shape');
+    }
+    final kindIndex = int.tryParse(plan[0]);
+    if (kindIndex == null || kindIndex < 0 || kindIndex > 2) {
+      throw SlashCatalogPlanError('slashResultPlan kind');
+    }
+    if ((kindIndex != 0 && plan[4].isNotEmpty) ||
+        (kindIndex == 2 && plan[2].isNotEmpty) ||
+        (kindIndex != 0 && plan[1].isEmpty)) {
+      throw SlashCatalogPlanError('slashResultPlan invariants');
+    }
+    final expected = _fromResultDart(result);
+    if (SlashCommandResultKind.values[kindIndex] != expected.kind ||
+        plan[1] != expected.text ||
+        plan[2] != expected.display ||
+        plan[3] != expected.notice ||
+        plan[4] != expected.aliasTarget) {
+      throw SlashCatalogPlanError('slashResultPlan payload');
+    }
+    return SlashCommandResult._(
+      SlashCommandResultKind.values[kindIndex],
+      plan[1],
+      display: plan[2],
+      notice: plan[3],
+      aliasTarget: plan[4],
+    );
   }
 
   static SlashCommandResult _fromResultDart(Object? result) {
@@ -640,15 +792,23 @@ class SlashCommandResult {
   }
 
   static String _resultText(Object? value) {
-    if (value is String) {
-      try {
-        final plan = rust_slash_catalog.slashResultTextPlan(value: value);
-        if (plan.length == 2) return plan[1];
-      } catch (_) {
-        _rustSlashCatalogFallbackInit();
+    if (value is! String) return '';
+    if (_hasUnpairedSurrogate(value)) return _resultTextDart(value);
+    final plan = _slashPlan(
+      () => rust_slash_catalog.slashResultTextPlan(value: value),
+    );
+    if (plan.length == 1 && plan.first == '0') {
+      if (!_unicodeWsEdge(value, both: false)) {
+        throw SlashCatalogPlanError('slashResultTextPlan decline');
       }
+      return _resultTextDart(value);
     }
-    return _resultTextDart(value);
+    if (plan.length != 2 ||
+        plan.first != '1' ||
+        plan[1] != _resultTextDart(value)) {
+      throw SlashCatalogPlanError('slashResultTextPlan payload');
+    }
+    return plan[1];
   }
 
   static String _resultTextDart(Object? value) {
@@ -673,15 +833,17 @@ class SlashCommandNotice {
   final int observedAt;
 
   String get identity {
-    try {
-      return rust_slash_catalog.slashNoticeIdentity(
+    if (_hasUnpairedSurrogate(command)) return '$command|$observedAt';
+    final result = _slashPlan(
+      () => rust_slash_catalog.slashNoticeIdentity(
         command: command,
         observedAt: observedAt,
-      );
-    } catch (_) {
-      _rustSlashCatalogFallbackInit();
+      ),
+    );
+    if (result != '$command|$observedAt') {
+      throw SlashCatalogPlanError('slashNoticeIdentity payload');
     }
-    return '$command|$observedAt';
+    return result;
   }
 }
 

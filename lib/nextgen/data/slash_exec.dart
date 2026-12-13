@@ -3,10 +3,42 @@
 // definite refusal. Rules shared by the chat controller, the composer and
 // the highlight.
 import '../../src/rust/api/slash_exec.dart' as rust_slash;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
 import '../../core/services/ws_client.dart';
 import '../../core/widgets/slash_command_highlight.dart';
+
+/// Rust slash-exec plan failed/malformed. Fail-loud, fence at callers.
+final class NgSlashExecPlanError extends StateError {
+  NgSlashExecPlanError(super.message);
+}
+
+bool _hasUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+T _execPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on NgSlashExecPlanError {
+    rethrow;
+  } catch (_) {
+    throw NgSlashExecPlanError('slash exec plan failed');
+  }
+}
 
 /// Commands NextGen answers itself. They always run, whatever the catalogue
 /// says: `/new` and `/reset` start a new chat, `/stop` stops the running turn
@@ -46,12 +78,17 @@ class NgSlashLine {
   String get label => '/$line';
 
   bool get isLocal {
-    try {
-      return rust_slash.ngSlashLocalCode(name: name) == 1;
-    } catch (_) {
-      RustLib.init().catchError((_) {});
+    if (_hasUnpairedSurrogate(name)) {
       return kNgLocalSlashCommands.contains(name);
     }
+    final code = _execPlan(() => rust_slash.ngSlashLocalCode(name: name));
+    if (code != 0 && code != 1) {
+      throw NgSlashExecPlanError('ngSlashLocalCode range');
+    }
+    if ((code == 1) != kNgLocalSlashCommands.contains(name)) {
+      throw NgSlashExecPlanError('ngSlashLocalCode payload');
+    }
+    return code == 1;
   }
 
   /// The command at the start of [text], parsed with the highlight's token
@@ -81,16 +118,9 @@ class NgSlashLine {
 /// commands on the same socket skip the call. A reconnect forgets it, since
 /// the gateway may have been upgraded meanwhile.
 int _ngSlashErrorMask(JsonRpcError error) {
-  try {
-    final mask = rust_slash.ngSlashErrorMask(
-      code: error.code ?? 0,
-      hasReason: error.reason != null,
-      message: error.message,
-    );
-    if (mask < 0) throw StateError('declined');
-    return mask;
-  } catch (_) {
-    RustLib.init().catchError((_) {});
+  // Surrogate message cannot cross FFI; Dart mask below decides via
+  // the non-ASCII decline (surrogates are non-ASCII code units).
+  int dartMask() {
     var mask = 0;
     if (error.code == -32601) mask |= 1;
     if (error.reason == null &&
@@ -106,6 +136,25 @@ int _ngSlashErrorMask(JsonRpcError error) {
     }
     return mask;
   }
+
+  // Declines: non-ASCII message (Dart regex semantics) or code outside
+  // the FFI i32 range.
+  final code = error.code;
+  if (!error.message.codeUnits.every((c) => c < 128) ||
+      (code != null && (code < -2147483648 || code > 2147483647))) {
+    return dartMask();
+  }
+  final mask = _execPlan(
+    () => rust_slash.ngSlashErrorMask(
+      code: code ?? 0,
+      hasReason: error.reason != null,
+      message: error.message,
+    ),
+  );
+  if (mask < 0 || mask > 7 || mask != dartMask()) {
+    throw NgSlashExecPlanError('ngSlashErrorMask payload');
+  }
+  return mask;
 }
 
 bool ngIsMethodNotFound(JsonRpcError error) =>
@@ -134,10 +183,10 @@ void ngMarkSlashExecUnsupported(Object connection) =>
 final RegExp _ansi = RegExp(r'\x1B\[[0-?]*[ -/]*[@-~]');
 
 String ngStripAnsi(String text) {
-  try {
-    return rust_slash.ngStripAnsiPlan(text: text);
-  } catch (_) {
-    RustLib.init().catchError((_) {});
-    return text.replaceAll(_ansi, '');
+  if (_hasUnpairedSurrogate(text)) return text.replaceAll(_ansi, '');
+  final result = _execPlan(() => rust_slash.ngStripAnsiPlan(text: text));
+  if (result != text.replaceAll(_ansi, '')) {
+    throw NgSlashExecPlanError('ngStripAnsiPlan payload');
   }
+  return result;
 }

@@ -821,6 +821,8 @@ int _rwPlan(Object Function() call, int max) {
   final Object v;
   try {
     v = call();
+  } on WorkspaceGitPlanError {
+    rethrow;
   } catch (e) {
     throw _RwPlanError('_rwPlan plan failed: $e');
   }
@@ -837,6 +839,8 @@ int _rwCode(Object Function() call, int max) {
   final Object v;
   try {
     v = call();
+  } on WorkspaceGitPlanError {
+    rethrow;
   } catch (e) {
     throw _RwPlanError('remote_workspace plan failed: $e');
   }
@@ -1030,6 +1034,7 @@ Future<T> _guard<T>(void Function() check, Future<T> Function() run) async {
   } catch (error) {
     if (error is _RwPlanError ||
         error is KbPlanError ||
+        error is WorkspaceGitPlanError ||
         error is HostOperationsPlanError) {
       rethrow;
     }

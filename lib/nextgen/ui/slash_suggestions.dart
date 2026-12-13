@@ -19,6 +19,8 @@ import '../data/chat_controller.dart';
 import '../data/nextgen_gateway.dart';
 import '../data/slash_catalog.dart';
 import '../data/slash_suggest.dart';
+import '../../core/models/slash_command.dart';
+import '../data/slash_exec.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
 import '../../src/rust/api/slash_suggestions.dart' as rust_ssg;
@@ -273,7 +275,18 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     )) {
       return;
     }
-    _recompute();
+    final previousItems = _items;
+    try {
+      _recompute();
+    } on NgSlashSuggestPlanError {
+      _items = previousItems;
+      _sync();
+      rethrow;
+    } on SlashCatalogPlanError {
+      _items = previousItems;
+      _sync();
+      rethrow;
+    }
     _sync();
   }
 
@@ -328,24 +341,40 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     // when an older/partial catalogue omitted them (5.0 completion behaviour).
     final previous = _query;
     final previousItems = _items;
+    final previousServer = _server;
+    final previousMarkedByUser = _markedByUser;
     _query = query;
     _epoch++;
     _markedByUser = false;
     if (_server?.text != query.text) _server = null;
     if (query.isArgument) _server = _argumentCache[query.text];
     if (!query.isArgument) unawaited(widget.catalog.ensureLoaded());
-    _recompute(
-      carried:
-          _ssgBool(
-            () => rust_ssg.ssgCarry(
-              previousPresent: previous != null,
-              previousArgument: previous?.isArgument ?? false,
-              isArgument: query.isArgument,
-            ),
-          )
-          ? previousItems
-          : const [],
-    );
+    try {
+      _recompute(
+        carried:
+            _ssgBool(
+              () => rust_ssg.ssgCarry(
+                previousPresent: previous != null,
+                previousArgument: previous?.isArgument ?? false,
+                isArgument: query.isArgument,
+              ),
+            )
+            ? previousItems
+            : const [],
+      );
+    } on NgSlashSuggestPlanError {
+      _query = previous;
+      _server = previousServer;
+      _markedByUser = previousMarkedByUser;
+      _items = previousItems;
+      rethrow;
+    } on SlashCatalogPlanError {
+      _query = previous;
+      _server = previousServer;
+      _markedByUser = previousMarkedByUser;
+      _items = previousItems;
+      rethrow;
+    }
     _schedule(query);
     _sync(reset: true);
   }
@@ -478,6 +507,9 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
         query.text,
         sessionId: widget.chat.runtimeId,
       );
+    } on NgSlashExecPlanError {
+      if (epoch == _epoch) _asking = null;
+      rethrow;
     } catch (_) {
       // Old gateway (remembered for the socket), error or timeout: the
       // catalogue's matches stay.
@@ -491,6 +523,9 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     }
     _asking = null;
     if (answer != null) {
+      final previousServer = _server;
+      final previousItems = _items;
+      final previousCached = _argumentCache[query.text];
       _server = answer;
       if (query.isArgument) {
         _argumentCache[query.text] = answer;
@@ -500,7 +535,29 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
           _argumentCache.remove(_argumentCache.keys.first);
         }
       }
-      _recompute();
+      try {
+        _recompute();
+      } on NgSlashSuggestPlanError {
+        _server = previousServer;
+        _items = previousItems;
+        if (previousCached == null) {
+          _argumentCache.remove(query.text);
+        } else {
+          _argumentCache[query.text] = previousCached;
+        }
+        _sync();
+        rethrow;
+      } on SlashCatalogPlanError {
+        _server = previousServer;
+        _items = previousItems;
+        if (previousCached == null) {
+          _argumentCache.remove(query.text);
+        } else {
+          _argumentCache[query.text] = previousCached;
+        }
+        _sync();
+        rethrow;
+      }
     } else if (query.isArgument) {
       _items = const [];
     }

@@ -4424,6 +4424,34 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     String runtime, {
     required bool followAlias,
   }) async {
+    try {
+      return await _executeInner(
+        card,
+        command,
+        runtime,
+        followAlias: followAlias,
+      );
+    } on SlashCatalogPlanError {
+      card.running = false;
+      _changedNow();
+      rethrow;
+    } on SlashErrorPlanError {
+      card.running = false;
+      _changedNow();
+      rethrow;
+    } on NgSlashExecPlanError {
+      card.running = false;
+      _changedNow();
+      rethrow;
+    }
+  }
+
+  Future<NgCommandOutcome> _executeInner(
+    NgCommandItem card,
+    NgSlashLine command,
+    String runtime, {
+    required bool followAlias,
+  }) async {
     final connection = gateway.socket ?? gateway;
     Map<String, dynamic> reply;
     try {
@@ -4524,10 +4552,11 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         item: card,
       );
     }
+    final output = result.text.trim().isEmpty
+        ? ngL.ng_slash_command_done
+        : ngStripAnsi(result.text).trimRight();
     card
-      ..output = result.text.trim().isEmpty
-          ? ngL.ng_slash_command_done
-          : ngStripAnsi(result.text).trimRight()
+      ..output = output
       ..running = false;
     _changedNow();
     return NgCommandOutcome(NgCommandResult.done, item: card);
@@ -4554,9 +4583,12 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     String notice, {
     bool keep = false,
   }) {
+    final stripped = notice.trim().isNotEmpty
+        ? ngStripAnsi(notice).trim()
+        : null;
     card.running = false;
-    if (notice.trim().isNotEmpty) {
-      card.output = ngStripAnsi(notice).trim();
+    if (stripped != null) {
+      card.output = stripped;
     } else if (!keep) {
       items.remove(card);
     }

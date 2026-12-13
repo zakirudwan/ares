@@ -339,6 +339,8 @@ class SlashCommandController extends ChangeNotifier {
       return true;
     } on SlashCommandPlanError {
       rethrow;
+    } on SlashCatalogPlanError {
+      rethrow;
     } catch (error) {
       if (_disposed || generation != _generation) return false;
       _catalogError = error;

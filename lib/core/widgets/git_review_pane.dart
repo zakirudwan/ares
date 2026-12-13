@@ -307,6 +307,9 @@ class _GitReviewPaneState extends State<GitReviewPane> {
     } on _GrPlanError {
       if (_ownsPlain(epoch)) setState(() => _busy = false);
       rethrow;
+    } on WorkspaceGitPlanError {
+      if (_ownsPlain(epoch)) setState(() => _busy = false);
+      rethrow;
     } on WorkspaceException catch (error) {
       if (!_ownsPlain(epoch)) return;
       setState(() {
@@ -404,6 +407,8 @@ class _GitReviewPaneState extends State<GitReviewPane> {
       setState(() => _diff = diff);
     } on _GrPlanError {
       rethrow;
+    } on WorkspaceGitPlanError {
+      rethrow;
     } on WorkspaceException catch (error) {
       if (_ownsPlain(epoch)) setState(() => _message = _why(error));
     }
@@ -426,6 +431,9 @@ class _GitReviewPaneState extends State<GitReviewPane> {
       if (!_owns(epoch)) return;
       await _load();
     } on _GrPlanError {
+      if (_ownsPlain(epoch)) setState(() => _busy = false);
+      rethrow;
+    } on WorkspaceGitPlanError {
       if (_ownsPlain(epoch)) setState(() => _busy = false);
       rethrow;
     } on GitReviewScopeException catch (error) {

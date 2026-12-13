@@ -193,53 +193,94 @@ final gitTurnMemory = GitTurnMemory();
 final _gitSha = RegExp(r'^[0-9a-f]{7,64}$');
 const _knownGitStatus = {'M', 'A', 'D', 'R', 'C', 'T', 'U', '?'};
 
-/// Git validators run in the Rust port (`rust/src/api/workspace.rs`, same
-/// rules); any native-library failure falls back to the Dart originals.
-bool _gitRelative(String file) {
+/// Rust workspace-git plan failed/malformed. Fail-loud, fence at
+/// callers; messages never carry path/branch/message input.
+final class WorkspaceGitPlanError extends StateError {
+  WorkspaceGitPlanError(super.message);
+}
+
+T _wgPlan<T>(T Function() call) {
   try {
-    return rust_workspace.gitRelativeOk(file: file);
+    return call();
+  } on WorkspaceGitPlanError {
+    rethrow;
   } catch (_) {
-    _rustWorkspaceFallbackInit();
+    throw WorkspaceGitPlanError('workspace git plan failed');
   }
-  return _gitRelativeDart(file);
+}
+
+/// Unpaired surrogates cannot cross the FFI as a Rust String; those
+/// inputs stay with the Dart originals (decline-only twins below).
+bool _hasUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Git validators run in the Rust port (`rust/src/api/workspace.rs`, same
+/// rules), fail-loud; Dart twins serve only the surrogate decline.
+bool _gitRelative(String file) {
+  if (_hasUnpairedSurrogate(file)) return _gitRelativeDart(file);
+  final result = _wgPlan(() => rust_workspace.gitRelativeOk(file: file));
+  if (result != _gitRelativeDart(file)) {
+    throw WorkspaceGitPlanError('gitRelativeOk payload');
+  }
+  return result;
 }
 
 bool _gitBranch(String name) {
-  try {
-    return rust_workspace.gitBranchOk(name: name);
-  } catch (_) {
-    _rustWorkspaceFallbackInit();
+  if (_hasUnpairedSurrogate(name)) return _gitBranchDart(name);
+  final result = _wgPlan(() => rust_workspace.gitBranchOk(name: name));
+  if (result != _gitBranchDart(name)) {
+    throw WorkspaceGitPlanError('gitBranchOk payload');
   }
-  return _gitBranchDart(name);
+  return result;
 }
 
 String? _gitStatus(String status) {
-  try {
-    return rust_workspace.gitStatusShown(status: status);
-  } catch (_) {
-    _rustWorkspaceFallbackInit();
+  if (_hasUnpairedSurrogate(status)) return _gitStatusDart(status);
+  final shown = _wgPlan(() => rust_workspace.gitStatusShown(status: status));
+  if (shown != _gitStatusDart(status)) {
+    throw WorkspaceGitPlanError('gitStatusShown payload');
   }
-  return _gitStatusDart(status);
+  return shown;
 }
 
 bool _commitMessage(String message) {
-  try {
-    return rust_workspace.commitMessageOk(message: message);
-  } catch (_) {
-    _rustWorkspaceFallbackInit();
+  if (_hasUnpairedSurrogate(message)) return _commitMessageDart(message);
+  final result = _wgPlan(
+    () => rust_workspace.commitMessageOk(message: message),
+  );
+  if (result != _commitMessageDart(message)) {
+    throw WorkspaceGitPlanError('commitMessageOk payload');
   }
-  return _commitMessageDart(message);
+  return result;
 }
 
-/// A commit subject drafted from the files the gateway would commit
-/// (Rust port, Dart fallback).
+/// A commit subject drafted from the files the gateway would commit.
 String draftGitCommitMessage(String diff, {String avoid = ''}) {
-  try {
-    return rust_workspace.draftGitCommitMessage(diff: diff, avoid: avoid);
-  } catch (_) {
-    _rustWorkspaceFallbackInit();
+  if (_hasUnpairedSurrogate(diff) || _hasUnpairedSurrogate(avoid)) {
+    return _draftGitCommitMessageDart(diff, avoid: avoid);
   }
-  return _draftGitCommitMessageDart(diff, avoid: avoid);
+  final result = _wgPlan(
+    () => rust_workspace.draftGitCommitMessage(diff: diff, avoid: avoid),
+  );
+  if (result != _draftGitCommitMessageDart(diff, avoid: avoid)) {
+    throw WorkspaceGitPlanError('draftGitCommitMessage payload');
+  }
+  return result;
 }
 
 /// A repository-relative path Git can return: a leading dot, spaces and a
@@ -358,9 +399,9 @@ GitReviewFile? _reviewFile(Object? raw) {
   final removed = raw['removed'];
   final status = raw['status'];
   final staged = raw['staged'];
+  final pathOk = path is String && _gitRelative(path);
   final rowOk =
-      path is String &&
-      _gitRelative(path) &&
+      pathOk &&
       added is int &&
       added >= 0 &&
       removed is int &&
@@ -371,7 +412,7 @@ GitReviewFile? _reviewFile(Object? raw) {
   final gate = _rwPlan(
     () => rust_workspace.wgReviewFileGate(
       isMap: true,
-      pathOk: path is String && _gitRelative(path),
+      pathOk: pathOk,
       addedOk: added is int && added >= 0,
       removedOk: removed is int && removed >= 0,
       statusIsString: status is String,
@@ -651,6 +692,9 @@ extension SessionGit on WorkspaceTarget {
   /// Stages exactly the reviewed, unstaged paths, one `file` request each.
   /// Never sends the no-file form, which runs `git add -A` on the gateway.
   Future<void> gitStageReviewed(GitReviewList reviewed) async {
+    for (final file in reviewed.files) {
+      _gitRelative(file.path);
+    }
     await _requireReviewed(reviewed);
     for (final file in reviewed.files) {
       if (!file.staged) await gitStage(file: file.path);
@@ -661,6 +705,9 @@ extension SessionGit on WorkspaceTarget {
   /// no-file form runs `git checkout HEAD -- .` and `git clean -fd -- .`,
   /// which would also delete untracked files created after the review.
   Future<void> gitRevertReviewed(GitReviewList reviewed) async {
+    for (final file in reviewed.files) {
+      _gitRelative(file.path);
+    }
     await _requireReviewed(reviewed);
     for (final file in reviewed.files) {
       await gitRevert(file: file.path);
@@ -690,6 +737,9 @@ extension SessionGit on WorkspaceTarget {
       1,
     );
     if (messageGate == 1) _fail(WorkspaceFailure.invalid);
+    for (final file in reviewed.files) {
+      _gitRelative(file.path);
+    }
     await _requireReviewed(reviewed);
     final stagedGate = _rwPlan(
       () => rust_workspace.wgCommitReviewedGate(

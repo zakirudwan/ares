@@ -493,6 +493,8 @@ class _ModelSheetState extends State<_ModelSheet> {
       }
     } on _MwPlanError {
       rethrow;
+    } on NgModelCapabilitiesPlanError {
+      rethrow;
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }

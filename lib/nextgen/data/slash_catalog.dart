@@ -261,23 +261,37 @@ class NgSlashCatalog extends ChangeNotifier {
     String? sessionId,
     Completer<void> done,
   ) async {
+    Object? planError;
     try {
       // The socket adds the connection's profile to every call; a live
       // session also binds the server to its workspace's skills.
       final result = await gateway.call('commands.catalog', {
         'session_id': ?sessionId,
       });
+      // Precompute before mutating the entry.
+      final lookup = SlashCommandLookup.fromCatalogResult(result);
+      final catalog = SlashCommandCatalog.fromResult(result);
+      final aliases = _aliasesOf(result);
       entry
-        ..lookup = SlashCommandLookup.fromCatalogResult(result)
-        ..catalog = SlashCommandCatalog.fromResult(result)
-        ..aliases = _aliasesOf(result)
+        ..lookup = lookup
+        ..catalog = catalog
+        ..aliases = aliases
         ..stale = false
         ..failedAt = null;
+    } on SlashCatalogPlanError catch (e) {
+      // Fail loud via done.completeError below; failedAt only stops a
+      // per-keystroke refetch loop repeating the same PlanError.
+      planError = e;
+      entry.failedAt = DateTime.now();
     } catch (_) {
       entry.failedAt = DateTime.now();
     } finally {
       entry.flight = null;
-      done.complete();
+      if (planError != null) {
+        done.completeError(planError);
+      } else {
+        done.complete();
+      }
       _notify();
     }
   }

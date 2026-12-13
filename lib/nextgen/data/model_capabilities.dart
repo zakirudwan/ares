@@ -8,29 +8,55 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/services/connection_manager.dart';
 import '../../src/rust/api/model_search.dart' as rust_model_search;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
 
-bool _rustModelSearchInitStarted = false;
-
-void _rustModelSearchFallbackInit() {
-  if (_rustModelSearchInitStarted) return;
-  _rustModelSearchInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust model-capability plan failed/malformed. Fail-loud, fence at
+/// callers; never swallow as a dashboard/network failure.
+final class NgModelCapabilitiesPlanError extends StateError {
+  NgModelCapabilitiesPlanError(super.message);
 }
 
-final class _McapPlanError extends StateError {
-  _McapPlanError(super.message);
-}
-
-int _mcapCode(int Function() call) {
+int _mcapCode(int Function() call, Set<int> valid) {
   final int code;
   try {
     code = call();
-  } catch (e) {
-    throw _McapPlanError('_mcapCode plan failed: $e');
+  } on NgModelCapabilitiesPlanError {
+    rethrow;
+  } catch (_) {
+    throw NgModelCapabilitiesPlanError('model capability plan failed');
+  }
+  if (!valid.contains(code)) {
+    throw NgModelCapabilitiesPlanError('model capability code range');
   }
   return code;
+}
+
+bool _hasUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+T _mcapPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on NgModelCapabilitiesPlanError {
+    rethrow;
+  } catch (_) {
+    throw NgModelCapabilitiesPlanError('model capability plan failed');
+  }
 }
 
 /// The custom provider the embedded runtime registers for its llama.cpp
@@ -40,13 +66,24 @@ const String kAresLocalProvider = 'ares-local';
 /// True for the on-device llama.cpp provider: `ares-local` or a
 /// `custom:ares-local` / `custom-ares-local` named endpoint.
 bool ngIsOnDeviceProvider(String? provider) {
-  try {
-    final code = rust_model_search.onDeviceProviderCode(provider: provider);
-    if (code >= 0) return code == 1;
-  } catch (_) {
-    _rustModelSearchFallbackInit();
+  if (provider != null && _hasUnpairedSurrogate(provider)) {
+    return _ngIsOnDeviceProviderDart(provider);
   }
-  return _ngIsOnDeviceProviderDart(provider);
+  final code = _mcapCode(
+    () => rust_model_search.onDeviceProviderCode(provider: provider),
+    const {-1, 0, 1},
+  );
+  // Decline -1: non-ASCII slug, Dart Unicode trim/lowercase decides.
+  if (code == -1) {
+    if (provider == null || provider.codeUnits.every((c) => c < 128)) {
+      throw NgModelCapabilitiesPlanError('onDeviceProviderCode decline');
+    }
+    return _ngIsOnDeviceProviderDart(provider);
+  }
+  if ((code == 1) != _ngIsOnDeviceProviderDart(provider)) {
+    throw NgModelCapabilitiesPlanError('onDeviceProviderCode payload');
+  }
+  return code == 1;
 }
 
 bool _ngIsOnDeviceProviderDart(String? provider) {
@@ -107,32 +144,38 @@ class _ProviderRuntime {
   static _ProviderRuntime? parse(Object? raw) {
     int tri(String key) =>
         raw is Map && raw[key] is bool ? ((raw[key] as bool) ? 1 : 0) : -1;
-    bool? untri(int code) => code < 0 ? null : code == 1;
-    try {
-      final plan = rust_model_search.mcapRuntimeParsePlan(
+    final plan = _mcapPlan(
+      () => rust_model_search.mcapRuntimeParsePlan(
         isMap: raw is Map,
         onDeviceCode: tri('on_device'),
         toolsCode: tri('tools'),
         backgroundCode: tri('background'),
-      );
-      if (plan.length == 4) {
-        if (plan[0].toInt() == 0) return null;
-        return _ProviderRuntime(
-          onDevice: untri(plan[1].toInt()),
-          tools: untri(plan[2].toInt()),
-          background: untri(plan[3].toInt()),
-        );
-      }
-    } catch (_) {
-      _rustModelSearchFallbackInit();
+      ),
+    ).map((e) => e.toInt()).toList();
+    if (plan.length != 4 ||
+        (plan[0] != 0 && plan[0] != 1) ||
+        plan.skip(1).any((v) => v < -1 || v > 1)) {
+      throw NgModelCapabilitiesPlanError('mcapRuntimeParsePlan shape');
     }
-    if (raw is! Map) return null;
-    bool? flag(String key) => raw[key] is bool ? raw[key] as bool : null;
-    return _ProviderRuntime(
-      onDevice: flag('on_device'),
-      tools: flag('tools'),
-      background: flag('background'),
+    if (plan[0] == 0) {
+      if (raw is Map) {
+        throw NgModelCapabilitiesPlanError('mcapRuntimeParsePlan payload');
+      }
+      return null;
+    }
+    bool? untri(int code) => code < 0 ? null : code == 1;
+    final parsed = _ProviderRuntime(
+      onDevice: untri(plan[1]),
+      tools: untri(plan[2]),
+      background: untri(plan[3]),
     );
+    if (raw is! Map ||
+        parsed.onDevice != untri(tri('on_device')) ||
+        parsed.tools != untri(tri('tools')) ||
+        parsed.background != untri(tri('background'))) {
+      throw NgModelCapabilitiesPlanError('mcapRuntimeParsePlan payload');
+    }
+    return parsed;
   }
 }
 
@@ -149,7 +192,6 @@ class NgModelCapabilities extends ChangeNotifier {
 
   Future<void>? _pending;
   DateTime? _attemptedAt;
-  static const _retryAfter = Duration(seconds: 30);
   int _generation = 0;
   bool _disposed = false;
   bool _loaded = false;
@@ -176,61 +218,62 @@ class NgModelCapabilities extends ChangeNotifier {
   /// Loads once; concurrent callers share the read. [force] re-reads after a
   /// provider, key or model change.
   Future<void> load({bool force = false}) {
-    int? gate;
-    try {
-      gate = rust_model_search.capabilityLoadGateCode(
+    final ageMs = _attemptedAt == null
+        ? 30000
+        : DateTime.now().difference(_attemptedAt!).inMilliseconds;
+    final gate = _mcapCode(
+      () => rust_model_search.capabilityLoadGateCode(
         disposed: _disposed,
         force: force,
         pending: _pending != null,
         loaded: _loaded,
         hasError: _error != null,
-        ageMs: _attemptedAt == null
-            ? 30000
-            : DateTime.now().difference(_attemptedAt!).inMilliseconds,
-      );
-    } catch (_) {
-      _rustModelSearchFallbackInit();
+        ageMs: ageMs,
+      ),
+      const {0, 1, 2},
+    );
+    final expectedGate = _disposed
+        ? 0
+        : (!force && _pending != null)
+        ? 1
+        : (!force && _loaded && (_error == null || ageMs < 30000))
+        ? 0
+        : 2;
+    if (gate != expectedGate) {
+      throw NgModelCapabilitiesPlanError('capabilityLoadGateCode payload');
     }
-    if (gate != null) {
-      if (gate == 0) return Future.value();
-      if (gate == 1) return _pending!;
-    } else {
-      if (_disposed) return Future.value();
-      if (!force && _pending != null) return _pending!;
-      // Rebuilds call this freely: a settled answer is reused, and a failed
-      // one is retried only after a pause (or an explicit [invalidate]).
-      if (!force && _loaded) {
-        final last = _attemptedAt;
-        if (_error == null ||
-            (last != null && DateTime.now().difference(last) < _retryAfter)) {
-          return Future.value();
-        }
+    if (gate == 0) return Future.value();
+    if (gate == 1) {
+      final pending = _pending;
+      if (pending == null) {
+        throw NgModelCapabilitiesPlanError('capabilityLoadGateCode pending');
       }
+      return pending;
     }
     _attemptedAt = DateTime.now();
     final generation = ++_generation;
     final next = _load(generation);
     _pending = next;
     return next.whenComplete(() {
-      List<int>? plan;
-      try {
-        plan = rust_model_search
+      // Cleanup plain first so _pending never strands, then fail loud.
+      final identicalPending = identical(_pending, next);
+      final notify = !_disposed && generation == _generation;
+      if (identicalPending) _pending = null;
+      if (notify) notifyListeners();
+      final plan = _mcapPlan(
+        () => rust_model_search
             .mcapLoadCompletePlan(
-              identicalPending: identical(_pending, next),
+              identicalPending: identicalPending,
               disposed: _disposed,
               generationEq: generation == _generation,
             )
             .map((e) => e.toInt())
-            .toList();
-      } catch (_) {
-        _rustModelSearchFallbackInit();
-      }
-      if (plan != null && plan.length == 2) {
-        if (plan[0] == 1) _pending = null;
-        if (plan[1] == 1) notifyListeners();
-      } else {
-        if (identical(_pending, next)) _pending = null;
-        if (!_disposed && generation == _generation) notifyListeners();
+            .toList(),
+      );
+      if (plan.length != 2 ||
+          plan[0] != (identicalPending ? 1 : 0) ||
+          plan[1] != (notify ? 1 : 0)) {
+        throw NgModelCapabilitiesPlanError('mcapLoadCompletePlan payload');
       }
     });
   }
@@ -254,41 +297,55 @@ class NgModelCapabilities extends ChangeNotifier {
           provider = _string(info['provider']);
           model = _string(info['model']);
           modelInfoRead = true;
+        } on NgModelCapabilitiesPlanError {
+          rethrow;
         } catch (e) {
-          if (_mcapCode(
-                () => rust_model_search
-                    .mcapFailureKeepCode(hasFailure: failure != null)
-                    .toInt(),
-              ) ==
-              0) {
-            failure = e;
+          final hadFailure = failure != null;
+          final keepCode = _mcapCode(
+            () => rust_model_search
+                .mcapFailureKeepCode(hasFailure: hadFailure)
+                .toInt(),
+            const {0, 1},
+          );
+          if (keepCode != (hadFailure ? 1 : 0)) {
+            throw NgModelCapabilitiesPlanError('mcapFailureKeepCode payload');
           }
+          if (keepCode == 0) failure = e;
         }
       }(),
       () async {
         try {
           toolsets = await _readToolsets();
+        } on NgModelCapabilitiesPlanError {
+          rethrow;
         } catch (e) {
-          if (_mcapCode(
-                () => rust_model_search
-                    .mcapFailureKeepCode(hasFailure: failure != null)
-                    .toInt(),
-              ) ==
-              0) {
-            failure = e;
+          final hadFailure = failure != null;
+          final keepCode = _mcapCode(
+            () => rust_model_search
+                .mcapFailureKeepCode(hasFailure: hadFailure)
+                .toInt(),
+            const {0, 1},
+          );
+          if (keepCode != (hadFailure ? 1 : 0)) {
+            throw NgModelCapabilitiesPlanError('mcapFailureKeepCode payload');
           }
+          if (keepCode == 0) failure = e;
         }
       }(),
       () async {
         try {
           final options = await client.getModelOptions();
           final rows = options['providers'];
-          if (_mcapCode(
-                () => rust_model_search
-                    .mcapInventoryRowsCode(rowsIsList: rows is List)
-                    .toInt(),
-              ) ==
-              1) {
+          final rowsCode = _mcapCode(
+            () => rust_model_search
+                .mcapInventoryRowsCode(rowsIsList: rows is List)
+                .toInt(),
+            const {0, 1},
+          );
+          if (rowsCode != (rows is List ? 1 : 0)) {
+            throw NgModelCapabilitiesPlanError('mcapInventoryRowsCode payload');
+          }
+          if (rowsCode == 1) {
             for (final row in rows.whereType<Map>()) {
               final slug = _string(row['slug'] ?? row['id']);
               final meta = _ProviderRuntime.parse(row['mobile_runtime']);
@@ -299,28 +356,39 @@ class NgModelCapabilities extends ChangeNotifier {
                       metaPresent: meta != null,
                     )
                     .toInt(),
+                const {0, 1, 2, 3},
               );
+              final expectedRow = slug == null ? 0 : 1 + (meta != null ? 2 : 0);
+              if (rowCode != expectedRow) {
+                throw NgModelCapabilitiesPlanError(
+                  'mcapInventoryRowCode payload',
+                );
+              }
               if (rowCode & 1 != 0) offeredProviders.add(slug!);
               if (rowCode & 2 != 0) providers[slug!] = meta!;
             }
           }
           inventoryRead = true;
+        } on NgModelCapabilitiesPlanError {
+          rethrow;
         } catch (_) {
           // Optional metadata only; the fallback rules still apply.
         }
       }(),
     ]);
-    if (_mcapCode(
-          () => rust_model_search
-              .mcapLoadCommitCode(
-                disposed: _disposed,
-                generationEq: generation == _generation,
-              )
-              .toInt(),
-        ) ==
-        0) {
-      return;
+    final commitCode = _mcapCode(
+      () => rust_model_search
+          .mcapLoadCommitCode(
+            disposed: _disposed,
+            generationEq: generation == _generation,
+          )
+          .toInt(),
+      const {0, 1},
+    );
+    if (commitCode != (!_disposed && generation == _generation ? 1 : 0)) {
+      throw NgModelCapabilitiesPlanError('mcapLoadCommitCode payload');
     }
+    if (commitCode == 0) return;
     _defaultProvider = provider;
     _defaultModel = model;
     _enabledToolsets = toolsets;
@@ -341,21 +409,29 @@ class NgModelCapabilities extends ChangeNotifier {
       'tools/toolsets',
       queryParameters: query,
     );
-    if (_mcapCode(
-          () => rust_model_search
-              .mcapToolsetsStatusCode(status: res.statusCode)
-              .toInt(),
-        ) ==
-        0) {
+    final statusCode = _mcapCode(
+      () => rust_model_search
+          .mcapToolsetsStatusCode(status: res.statusCode)
+          .toInt(),
+      const {0, 1},
+    );
+    if (statusCode != (res.statusCode == 200 ? 1 : 0)) {
+      throw NgModelCapabilitiesPlanError('mcapToolsetsStatusCode payload');
+    }
+    if (statusCode == 0) {
       throw StateError('tools/toolsets HTTP ${res.statusCode}');
     }
     final decoded = jsonDecode(res.body);
-    if (_mcapCode(
-          () => rust_model_search
-              .mcapToolsetsDecodeCode(decodedIsList: decoded is List)
-              .toInt(),
-        ) ==
-        0) {
+    final decodeCode = _mcapCode(
+      () => rust_model_search
+          .mcapToolsetsDecodeCode(decodedIsList: decoded is List)
+          .toInt(),
+      const {0, 1},
+    );
+    if (decodeCode != (decoded is List ? 1 : 0)) {
+      throw NgModelCapabilitiesPlanError('mcapToolsetsDecodeCode payload');
+    }
+    if (decodeCode == 0) {
       throw const FormatException('tools/toolsets');
     }
     final labels = <String>[];
@@ -370,7 +446,13 @@ class NgModelCapabilities extends ChangeNotifier {
               namePresent: name != null,
             )
             .toInt(),
+        const {0, 1},
       );
+      final expectedKeep =
+          row['enabled'] == true && (label != null || name != null) ? 1 : 0;
+      if (keep != expectedKeep) {
+        throw NgModelCapabilitiesPlanError('mcapToolsetRowCode payload');
+      }
       if (keep == 1) labels.add((label ?? name)!);
     }
     return labels;
@@ -378,19 +460,24 @@ class NgModelCapabilities extends ChangeNotifier {
 
   /// False only after a successful inventory read omitted this provider.
   bool isProviderOffered(String? provider) {
-    try {
-      return rust_model_search.providerOfferedCode(
-            providerPresent: provider != null,
-            loaded: _loaded,
-            inventoryLoaded: _inventoryLoaded,
-            contains: provider != null && _offeredProviders.contains(provider),
-          ) ==
-          1;
-    } catch (_) {
-      _rustModelSearchFallbackInit();
+    final code = _mcapCode(
+      () => rust_model_search.providerOfferedCode(
+        providerPresent: provider != null,
+        loaded: _loaded,
+        inventoryLoaded: _inventoryLoaded,
+        contains: provider != null && _offeredProviders.contains(provider),
+      ),
+      const {0, 1},
+    );
+    final expected =
+        provider == null ||
+        !_loaded ||
+        !_inventoryLoaded ||
+        _offeredProviders.contains(provider);
+    if ((code == 1) != expected) {
+      throw NgModelCapabilitiesPlanError('providerOfferedCode payload');
     }
-    if (provider == null || !_loaded || !_inventoryLoaded) return true;
-    return _offeredProviders.contains(provider);
+    return code == 1;
   }
 
   /// What [provider]/[model] can do here. A null provider means the
@@ -398,9 +485,9 @@ class NgModelCapabilities extends ChangeNotifier {
   NgModelCapability forModel(String? provider, String? model) {
     final slug = provider ?? _defaultProvider;
     final meta = slug == null ? null : _providers[slug];
-    try {
-      int tri(bool? v) => v == null ? -1 : (v ? 1 : 0);
-      final plan = rust_model_search.capabilityPlan(
+    int tri(bool? v) => v == null ? -1 : (v ? 1 : 0);
+    final plan = _mcapPlan(
+      () => rust_model_search.capabilityPlan(
         metaOnDevice: tri(meta?.onDevice),
         metaTools: tri(meta?.tools),
         metaBackground: tri(meta?.background),
@@ -408,56 +495,56 @@ class NgModelCapabilities extends ChangeNotifier {
         enabledCount: _enabledToolsets?.length ?? -1,
         loaded: _loaded,
         metaPresent: meta != null,
-      );
-      if (plan.length == 4) {
-        if (plan[0] == 0) return NgModelCapability.unknown;
-        return NgModelCapability(
-          onDevice: plan[1] == 1,
-          tools: NgToolAvailability.values[plan[2]],
-          toolsetLabels:
-              _mcapCode(
-                    () => rust_model_search
-                        .mcapLabelsCode(
-                          toolsCode: plan[2],
-                          toolsetsPresent: _enabledToolsets != null,
-                        )
-                        .toInt(),
-                  ) ==
-                  1
-              ? List.unmodifiable(_enabledToolsets!)
-              : const [],
-          foregroundOnly: plan[3] == 1,
-        );
-      }
-    } catch (_) {
-      _rustModelSearchFallbackInit();
+      ),
+    );
+    if (plan.length != 4 ||
+        (plan[0] != 0 && plan[0] != 1) ||
+        (plan[1] != 0 && plan[1] != 1) ||
+        plan[2] < 0 ||
+        plan[2] > 2 ||
+        (plan[3] != 0 && plan[3] != 1)) {
+      throw NgModelCapabilitiesPlanError('capabilityPlan shape');
     }
-    return _forModelDart(slug, meta);
-  }
-
-  NgModelCapability _forModelDart(String? slug, _ProviderRuntime? meta) {
-    final onDevice = meta?.onDevice ?? ngIsOnDeviceProvider(slug);
-    final background = meta?.background ?? !onDevice;
-    final NgToolAvailability tools;
-    var labels = const <String>[];
-    if (meta?.tools == false || (meta?.tools == null && onDevice)) {
-      tools = NgToolAvailability.none;
-    } else if (_enabledToolsets case final enabled?) {
-      tools = enabled.isEmpty
-          ? NgToolAvailability.none
-          : NgToolAvailability.available;
-      labels = List.unmodifiable(enabled);
-    } else {
-      tools = NgToolAvailability.unknown;
+    // Exact payload vs the Dart rules.
+    final expOnDevice = meta?.onDevice ?? ngIsOnDeviceProvider(slug);
+    final expBackground = meta?.background ?? !expOnDevice;
+    final expTools =
+        (meta?.tools == false || (meta?.tools == null && expOnDevice))
+        ? 1
+        : _enabledToolsets != null
+        ? (_enabledToolsets!.isEmpty ? 1 : 2)
+        : 0;
+    final expKind = (!_loaded && meta == null && !expOnDevice) ? 0 : 1;
+    if (plan[0] != expKind ||
+        (expKind == 1 &&
+            (plan[1] != (expOnDevice ? 1 : 0) ||
+                plan[2] != expTools ||
+                plan[3] != (!expBackground ? 1 : 0)))) {
+      throw NgModelCapabilitiesPlanError('capabilityPlan payload');
     }
-    if (!_loaded && meta == null && !onDevice) {
-      return NgModelCapability.unknown;
+    if (plan[0] == 0) return NgModelCapability.unknown;
+    final labelsCode = _mcapCode(
+      () => rust_model_search
+          .mcapLabelsCode(
+            toolsCode: plan[2],
+            toolsetsPresent: _enabledToolsets != null,
+          )
+          .toInt(),
+      const {0, 1},
+    );
+    if (labelsCode != (plan[2] == 2 && _enabledToolsets != null ? 1 : 0)) {
+      throw NgModelCapabilitiesPlanError('mcapLabelsCode payload');
+    }
+    if (labelsCode == 1 && _enabledToolsets == null) {
+      throw NgModelCapabilitiesPlanError('mcapLabelsCode payload');
     }
     return NgModelCapability(
-      onDevice: onDevice,
-      tools: tools,
-      toolsetLabels: labels,
-      foregroundOnly: !background,
+      onDevice: plan[1] == 1,
+      tools: NgToolAvailability.values[plan[2]],
+      toolsetLabels: labelsCode == 1
+          ? List.unmodifiable(_enabledToolsets!)
+          : const [],
+      foregroundOnly: plan[3] == 1,
     );
   }
 
@@ -468,31 +555,68 @@ class NgModelCapabilities extends ChangeNotifier {
   }
 
   static String? _string(Object? value) {
-    try {
-      final plan = rust_model_search.trimmedStringPlan(
-        value: value?.toString(),
-      );
-      if (plan.isEmpty) return null;
-      if (plan.length == 1 && plan[0].isNotEmpty) return plan[0];
-    } catch (_) {
-      _rustModelSearchFallbackInit();
+    final raw = value?.toString();
+    if (raw != null && _hasUnpairedSurrogate(raw)) {
+      final text = raw.trim();
+      return text.isEmpty ? null : text;
     }
-    final text = value?.toString().trim();
-    return text == null || text.isEmpty ? null : text;
+    final plan = _mcapPlan(
+      () => rust_model_search.trimmedStringPlan(value: value?.toString()),
+    );
+    if (plan.isEmpty) {
+      final text = value?.toString().trim();
+      if (text != null && text.isNotEmpty) {
+        throw NgModelCapabilitiesPlanError('trimmedStringPlan payload');
+      }
+      return null;
+    }
+    if (plan.length == 1 && plan[0].isEmpty) {
+      // Decline: non-ASCII, Dart Unicode trim decides.
+      final raw = value?.toString();
+      if (raw == null || raw.codeUnits.every((c) => c < 128)) {
+        throw NgModelCapabilitiesPlanError('trimmedStringPlan decline');
+      }
+      final text = raw.trim();
+      return text.isEmpty ? null : text;
+    }
+    if (plan.length != 1 || plan[0] != value?.toString().trim()) {
+      throw NgModelCapabilitiesPlanError('trimmedStringPlan payload');
+    }
+    return plan[0];
   }
 }
 
 /// Labels joined for display, at most [max] then an ellipsis.
 String ngToolsetList(List<String> labels, {int max = 4}) {
-  try {
-    final listed = rust_model_search.toolsetList(labels: labels, max: max);
-    if (listed != null) return listed;
-  } catch (_) {
-    _rustModelSearchFallbackInit();
+  if (max > 2147483647 ||
+      max < -2147483648 ||
+      labels.any(_hasUnpairedSurrogate)) {
+    return labels.length <= max
+        ? labels.join(', ')
+        : '${labels.take(max).join(', ')}, \u2026';
   }
-  return labels.length <= max
+  final listed = _mcapPlan(
+    () => rust_model_search.toolsetList(labels: labels, max: max),
+  );
+  if (listed == null) {
+    // Decline only for negative max; Dart take() raises its RangeError.
+    if (max >= 0) {
+      throw NgModelCapabilitiesPlanError('toolsetList decline');
+    }
+    return labels.length <= max
+        ? labels.join(', ')
+        : '${labels.take(max).join(', ')}, \u2026';
+  }
+  if (max < 0) {
+    throw NgModelCapabilitiesPlanError('toolsetList decline');
+  }
+  final expected = labels.length <= max
       ? labels.join(', ')
-      : '${labels.take(max).join(', ')}, …';
+      : '${labels.take(max).join(', ')}, \u2026';
+  if (listed != expected) {
+    throw NgModelCapabilitiesPlanError('toolsetList payload');
+  }
+  return listed;
 }
 
 /// The empty-chat line for the device account: what [provider]/[model] (or
@@ -506,8 +630,8 @@ String ngLocalGreeting(
   final route = provider ?? caps.defaultProvider;
   final name = model ?? caps.defaultModel;
   final cap = caps.forModel(route, name);
-  try {
-    final code = rust_model_search.greetingCode(
+  final code = _mcapCode(
+    () => rust_model_search.greetingCode(
       routeOnDevice: ngIsOnDeviceProvider(route),
       offered: caps.isProviderOffered(route),
       capOnDevice: cap.onDevice,
@@ -519,32 +643,32 @@ String ngLocalGreeting(
         NgToolAvailability.none => 1,
         NgToolAvailability.available => 2,
       },
-    );
-    return switch (code) {
-      0 => ngL.ng_local_greeting_provider_required,
-      1 => ngL.ng_local_greeting_on_device,
-      3 => ngL.ng_local_greeting_tools(name!, ngToolsetList(cap.toolsetLabels)),
-      4 => ngL.ng_local_greeting_no_tools(name!),
-      _ => ngL.ng_local_greeting_checking,
-    };
-  } catch (_) {
-    _rustModelSearchFallbackInit();
-  }
-  if (ngIsOnDeviceProvider(route) && !caps.isProviderOffered(route)) {
-    return ngL.ng_local_greeting_provider_required;
-  }
-  if (cap.onDevice) return ngL.ng_local_greeting_on_device;
-  if (name == null || name.isEmpty) {
-    return caps.loaded && caps.hasConfirmedModelInfo
-        ? ngL.ng_local_greeting_provider_required
-        : ngL.ng_local_greeting_checking;
-  }
-  return switch (cap.tools) {
-    NgToolAvailability.available => ngL.ng_local_greeting_tools(
-      name,
-      ngToolsetList(cap.toolsetLabels),
     ),
-    NgToolAvailability.none => ngL.ng_local_greeting_no_tools(name),
-    NgToolAvailability.unknown => ngL.ng_local_greeting_checking,
+    const {0, 1, 2, 3, 4},
+  );
+  final expectedCode =
+      (ngIsOnDeviceProvider(route) && !caps.isProviderOffered(route))
+      ? 0
+      : cap.onDevice
+      ? 1
+      : (name == null || name.isEmpty)
+      ? (caps.loaded && caps.hasConfirmedModelInfo ? 0 : 2)
+      : switch (cap.tools) {
+          NgToolAvailability.available => 3,
+          NgToolAvailability.none => 4,
+          NgToolAvailability.unknown => 2,
+        };
+  if (code != expectedCode) {
+    throw NgModelCapabilitiesPlanError('greetingCode payload');
+  }
+  if ((code == 3 || code == 4) && (name == null || name.isEmpty)) {
+    throw NgModelCapabilitiesPlanError('greetingCode payload');
+  }
+  return switch (code) {
+    0 => ngL.ng_local_greeting_provider_required,
+    1 => ngL.ng_local_greeting_on_device,
+    3 => ngL.ng_local_greeting_tools(name!, ngToolsetList(cap.toolsetLabels)),
+    4 => ngL.ng_local_greeting_no_tools(name!),
+    _ => ngL.ng_local_greeting_checking,
   };
 }

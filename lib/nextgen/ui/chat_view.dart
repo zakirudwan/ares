@@ -103,6 +103,8 @@ import '../data/nextgen_gateway.dart';
 import '../data/read_aloud.dart';
 import '../data/slash_catalog.dart';
 import '../data/slash_exec.dart';
+import '../../core/models/slash_command.dart';
+import '../../core/services/slash_command_errors.dart';
 import '../theme/nextgen_theme.dart';
 import 'model_sheet.dart';
 import 'provider_logos.dart';
@@ -3011,7 +3013,25 @@ class _NgChatViewState extends State<NgChatView>
       return true;
     }
     _input.clear();
-    final outcome = await owner.runCommand(command);
+    final NgCommandOutcome outcome;
+    try {
+      outcome = await owner.runCommand(command);
+    } on SlashCatalogPlanError {
+      if (mounted && identical(owner, widget.chat) && _input.text.isEmpty) {
+        _setComposer(text);
+      }
+      rethrow;
+    } on SlashErrorPlanError {
+      if (mounted && identical(owner, widget.chat) && _input.text.isEmpty) {
+        _setComposer(text);
+      }
+      rethrow;
+    } on NgSlashExecPlanError {
+      if (mounted && identical(owner, widget.chat) && _input.text.isEmpty) {
+        _setComposer(text);
+      }
+      rethrow;
+    }
     if (!mounted || !identical(owner, widget.chat)) return true;
     final composerFree = _input.text.trim().isEmpty;
     final card = outcome.item;
