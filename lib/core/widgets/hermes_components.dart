@@ -502,20 +502,16 @@ class _LoadingSkeletonState extends State<LoadingSkeleton>
   @override
   void initState() {
     super.initState();
-    _controller =
-        AnimationController(
-          vsync: this,
-          duration: Duration(
-            milliseconds: _hcmpExact(
-              () => rust_hcmp.hcmpSkeletonDurationMsCode(),
-              1200,
-            ),
-          ),
-        )..repeat(
-          reverse:
-              _hcmpExact(() => rust_hcmp.hcmpSkeletonRepeatReverseCode(), 1) ==
-              1,
-        );
+    final durationMs = _hcmpExact(
+      () => rust_hcmp.hcmpSkeletonDurationMsCode(),
+      1200,
+    );
+    final reverse =
+        _hcmpExact(() => rust_hcmp.hcmpSkeletonRepeatReverseCode(), 1) == 1;
+    _controller = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: durationMs),
+    )..repeat(reverse: reverse);
   }
 
   @override

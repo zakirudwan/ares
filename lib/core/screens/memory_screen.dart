@@ -107,8 +107,11 @@ class _MemoryScreenState extends State<MemoryScreen> {
   @override
   void dispose() {
     _generation++;
-    _repository?.close();
-    super.dispose();
+    try {
+      _repository?.close();
+    } finally {
+      super.dispose();
+    }
   }
 
   Future<void> _loadMemory() {
@@ -154,7 +157,12 @@ class _MemoryScreenState extends State<MemoryScreen> {
         _loading = false;
       });
     } on _MscrPlanError {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _hasError = true;
+        });
+      }
       rethrow;
     } catch (error) {
       try {
@@ -405,7 +413,12 @@ class _MemoryFactCardState extends State<_MemoryFactCard> {
         _loading = false;
       });
     } on _MscrPlanError {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
+      }
       rethrow;
     } catch (_) {
       try {

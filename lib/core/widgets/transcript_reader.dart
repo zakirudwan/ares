@@ -70,15 +70,6 @@ int _trdPositive(Object Function() call) {
 }
 
 /// Rust count/index validated non-negative; negative throws.
-int _trdCount(Object Function() call) {
-  final code = _trdRaw(call);
-  if (code < 0) {
-    throw _TrdPlanError(
-      'transcript_reader.dart plan decline/out-of-range: $code (count)',
-    );
-  }
-  return code;
-}
 
 /// [index] is the actual builder index (including paging/status rows), not
 /// the chronological ordinal. [id] survives list growth while seeking.
@@ -185,15 +176,20 @@ class TranscriptReaderState extends State<TranscriptReader> {
   @override
   void didUpdateWidget(covariant TranscriptReader oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_trdBool(
-      () => rust_trd.trdScopeChanged(
-        ownerChanged: oldWidget.owner != widget.owner,
-        storageChanged: oldWidget.storageKey != widget.storageKey,
-        scrollChanged: oldWidget.scroll != widget.scroll,
-      ),
-    )) {
-      _resetScope();
+    final bool changed;
+    try {
+      changed = _trdBool(
+        () => rust_trd.trdScopeChanged(
+          ownerChanged: oldWidget.owner != widget.owner,
+          storageChanged: oldWidget.storageKey != widget.storageKey,
+          scrollChanged: oldWidget.scroll != widget.scroll,
+        ),
+      );
+    } on _TrdPlanError {
+      _resetScope(); // Plain fence: never keep stale scope.
+      rethrow;
     }
+    if (changed) _resetScope();
   }
 
   // A modal lives on the navigator, not under this State. Invalidate its
@@ -288,8 +284,6 @@ class TranscriptReaderState extends State<TranscriptReader> {
   }
 
   void _latest() {
-    _close();
-    rememberLatest();
     final latestCode = _trdCode(
       () => rust_trd.trdLatestCode(
         hasOnLatest: widget.onLatest != null,
@@ -297,6 +291,8 @@ class TranscriptReaderState extends State<TranscriptReader> {
       ),
       2,
     );
+    _close();
+    rememberLatest();
     if (latestCode == 1) {
       widget.onLatest!();
     } else if (latestCode == 2) {
@@ -400,12 +396,13 @@ class TranscriptReaderState extends State<TranscriptReader> {
       (h) => h.id == _selectedId && h.occurrence == _occurrence,
     );
     final hit =
-        hits[_trdCount(
+        hits[_trdCode(
           () => rust_trd.trdStepIndex(
             at: at,
             delta: delta,
             hitCount: hits.length,
           ),
+          hits.length - 1,
         )];
     _select(hit.id, hit.occurrence);
   }
@@ -770,18 +767,24 @@ class TranscriptReaderState extends State<TranscriptReader> {
         Expanded(
           child: NotificationListener<ScrollNotification>(
             onNotification: (n) {
-              final noticeCode = _trdCode(
-                () => rust_trd.trdScrollNoticeCode(
-                  depthZero: n.depth == 0,
-                  isUserScroll: n is UserScrollNotification,
-                  directionIdle:
-                      n is UserScrollNotification &&
-                      n.direction == ScrollDirection.idle,
-                  isScrollEnd: n is ScrollEndNotification,
-                  userScrolling: _userScrolling,
-                ),
-                2,
-              );
+              final int noticeCode;
+              try {
+                noticeCode = _trdCode(
+                  () => rust_trd.trdScrollNoticeCode(
+                    depthZero: n.depth == 0,
+                    isUserScroll: n is UserScrollNotification,
+                    directionIdle:
+                        n is UserScrollNotification &&
+                        n.direction == ScrollDirection.idle,
+                    isScrollEnd: n is ScrollEndNotification,
+                    userScrolling: _userScrolling,
+                  ),
+                  2,
+                );
+              } on _TrdPlanError {
+                _userScrolling = false;
+                rethrow;
+              }
               if (noticeCode == 1) {
                 _userScrolling = true;
                 ++_generation;

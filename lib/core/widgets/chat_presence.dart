@@ -358,10 +358,6 @@ class ChatPresenceCoordinator with WidgetsBindingObserver {
     _panes.remove(pane);
     try {
       evaluate();
-      _cprsCode(
-        () => rust_cprs.cprsDetachCode(paneCountAfter: _panes.length),
-        1,
-      );
     } finally {
       // Plain fence: listener/ticker cleanup must not be plan-gated.
       if (_panes.isEmpty) {
@@ -606,15 +602,8 @@ class ChatPresenceCoordinator with WidgetsBindingObserver {
         .then(
           (_) {},
           onError: (Object _) {
-            if (_cprsCode(
-                  () => rust_cprs.cprsSendErrorForgetCode(
-                    isIdenticalStatement: identical(_told[socket], statement),
-                  ),
-                  1,
-                ) ==
-                1) {
-              _told.remove(socket);
-            }
+            // Plain fence: forget must not be plan-gated.
+            if (identical(_told[socket], statement)) _told.remove(socket);
           },
         );
   }

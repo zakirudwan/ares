@@ -197,7 +197,12 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
         _loading = false;
       });
     } on _SpshPlanError {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && generation == _generation) {
+        setState(() {
+          _failureKind = ServerProfileLoadFailureKind.network;
+          _loading = false;
+        });
+      }
       rethrow;
     } on ServerProfileLoadException catch (e) {
       // Plain fence in catch: plan throw must not stick loading.
