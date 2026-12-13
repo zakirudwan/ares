@@ -104,4 +104,20 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test('non-ASCII decline paths keep Dart Unicode semantics', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final store = ChatSpaceStore(prefs, connectionId: 'gateway');
+
+    final cafe = await store.createSpace(' Café ');
+    expect(cafe.name, 'Café');
+    // Duplicate check declines to Dart Unicode lowercase.
+    expect(() => store.createSpace('CAFÉ'), throwsFormatException);
+    // NBSP-only session id declines to Dart trim and is rejected.
+    expect(() => store.assignSession('\u00a0', cafe.id), throwsArgumentError);
+    // Emoji count as 2 UTF-16 units on the decline path: 41 > 80 limit.
+    expect(() => store.createSpace('😀' * 41), throwsFormatException);
+    final ok = await store.createSpace('😀' * 40);
+    expect(ok.name.length, 80);
+  });
 }

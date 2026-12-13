@@ -621,7 +621,7 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
         return;
       }
     } catch (e) {
-      if (e is _ApdPlanError) rethrow;
+      if (e is _ApdPlanError || e is AttachmentPdfPlanError) rethrow;
       if (!mounted ||
           _apdBool(
             () => rust_apd.apdPdfStale(
@@ -672,7 +672,7 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
         _loading = false;
       });
     } catch (e) {
-      if (e is _ApdPlanError) rethrow;
+      if (e is _ApdPlanError || e is AttachmentPdfPlanError) rethrow;
       if (!mounted ||
           _apdBool(
             () => rust_apd.apdPdfStale(
@@ -695,7 +695,7 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
     try {
       await document.close();
     } catch (e) {
-      if (e is _ApdPlanError) rethrow;
+      if (e is _ApdPlanError || e is AttachmentPdfPlanError) rethrow;
       /* Native teardown may have already closed it. */
     }
   }

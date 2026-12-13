@@ -8,16 +8,33 @@ import 'package:pdfx/pdfx.dart';
 import 'remote_files_client.dart' show maxAttachmentDownloadBytes;
 
 import '../../src/rust/api/ca_pdf.dart' as rust_cp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-T? _cp<T>(T Function() f) {
-  try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    return null;
-  }
+/// Rust-only plan failure: native throw or code outside its valid range.
+/// No decline exists in `ca_pdf.rs`; every failure is fail-loud.
+final class AttachmentPdfPlanError extends StateError {
+  AttachmentPdfPlanError(super.message);
 }
+
+int _cp(int Function() f, int min, int max) {
+  final int code;
+  try {
+    code = f();
+  } on AttachmentPdfPlanError {
+    rethrow;
+  } catch (e) {
+    throw AttachmentPdfPlanError('attachment pdf plan failed: $e');
+  }
+  if (code < min || code > max) {
+    throw AttachmentPdfPlanError(
+      'attachment pdf code out of range: $code ($min..$max)',
+    );
+  }
+  return code;
+}
+
+/// Clamp an untrusted Dart int into the i32 crossing; the decision is
+/// unchanged (anything past the bound is invalid either way).
+int _i32(int value) => value.clamp(-2147483648, 2147483647);
 
 /// Whether this build has a PDF page renderer.
 ///
@@ -32,16 +49,10 @@ bool attachmentPdfPreviewSupported({TargetPlatform? platform, bool? isWeb}) {
   final target = platform ?? defaultTargetPlatform;
   final code = _cp(
     () => rust_cp.pdfSupportedCode(isWeb: web, platform: target.index),
+    0,
+    1,
   );
-  if (code != null) return code == 1;
-  if (web) return false;
-  return switch (target) {
-    TargetPlatform.android ||
-    TargetPlatform.iOS ||
-    TargetPlatform.macOS ||
-    TargetPlatform.windows => true,
-    TargetPlatform.linux || TargetPlatform.fuchsia => false,
-  };
+  return code == 1;
 }
 
 /// A native renderer handle, not a filesystem path. Android owns its cache
@@ -66,15 +77,14 @@ class AttachmentPdfDocument {
   var _closed = false;
 
   static Future<AttachmentPdfDocument> open(Uint8List bytes) async {
-    if ((_cp(
-              () => rust_cp.pdfOpenRejectCode(
-                len: bytes.length,
-                maxLen: maxAttachmentDownloadBytes,
-              ),
-            ) ??
-            ((bytes.isEmpty || bytes.length > maxAttachmentDownloadBytes)
-                ? 1
-                : 0)) ==
+    if (_cp(
+          () => rust_cp.pdfOpenRejectCode(
+            len: _i32(bytes.length),
+            maxLen: maxAttachmentDownloadBytes,
+          ),
+          0,
+          1,
+        ) ==
         1) {
       throw const FormatException('PDF exceeds preview bounds');
     }
@@ -86,22 +96,28 @@ class AttachmentPdfDocument {
     });
     final id = result?['id'];
     final pages = result?['pageCount'];
-    final handleCode =
-        _cp(
-          () => rust_cp.pdfHandleCode(
-            idIsString: id is String,
-            idEmpty: id is! String || id.isEmpty,
-            pagesIsInt: pages is int,
-            pages: pages is int ? pages : 0,
-          ),
-        ) ??
-        ((id is String &&
-                id.isNotEmpty &&
-                pages is int &&
-                pages >= 1 &&
-                pages <= maxPages)
-            ? 0
-            : (id is String && id.isNotEmpty ? 2 : 1));
+    final int handleCode;
+    try {
+      handleCode = _cp(
+        () => rust_cp.pdfHandleCode(
+          idIsString: id is String,
+          idEmpty: id is! String || id.isEmpty,
+          pagesIsInt: pages is int,
+          pages: pages is int ? _i32(pages) : 0,
+        ),
+        0,
+        2,
+      );
+    } on AttachmentPdfPlanError {
+      // Fence: the native handle already exists; close it before rethrow
+      // so a plan failure never leaks the cache file/descriptor.
+      if (id is String && id.isNotEmpty) {
+        try {
+          await channel.invokeMethod<void>('close', {'id': id});
+        } catch (_) {}
+      }
+      rethrow;
+    }
     if (handleCode != 0) {
       if (handleCode == 2) {
         await channel.invokeMethod<void>('close', {'id': id});
@@ -112,14 +128,15 @@ class AttachmentPdfDocument {
   }
 
   Future<Uint8List> render(int page) async {
-    if ((_cp(
-              () => rust_cp.pdfRenderRefuseCode(
-                closed: _closed,
-                page: page,
-                pageCount: pageCount,
-              ),
-            ) ??
-            ((_closed || page < 0 || page >= pageCount) ? 1 : 0)) ==
+    if (_cp(
+          () => rust_cp.pdfRenderRefuseCode(
+            closed: _closed,
+            page: _i32(page),
+            pageCount: pageCount,
+          ),
+          0,
+          1,
+        ) ==
         1) {
       throw StateError('PDF preview is closed or page is out of range');
     }
@@ -135,28 +152,18 @@ class AttachmentPdfDocument {
     final bytes = result?['bytes'];
     final width = result?['width'];
     final height = result?['height'];
-    if ((_cp(
-              () => rust_cp.pdfResultInvalidCode(
-                bytesPresent: bytes is Uint8List,
-                bytesLen: bytes is Uint8List ? bytes.length : 0,
-                widthPresent: width is int,
-                heightPresent: height is int,
-                width: width is int ? width : 0,
-                height: height is int ? height : 0,
-              ),
-            ) ??
-            ((bytes is! Uint8List ||
-                    bytes.isEmpty ||
-                    bytes.length > 16 * 1024 * 1024 ||
-                    width is! int ||
-                    height is! int ||
-                    width < 1 ||
-                    height < 1 ||
-                    width > maxPageDimension ||
-                    height > maxPageDimension ||
-                    width * height > maxPagePixels)
-                ? 1
-                : 0)) ==
+    if (_cp(
+          () => rust_cp.pdfResultInvalidCode(
+            bytesPresent: bytes is Uint8List,
+            bytesLen: bytes is Uint8List ? _i32(bytes.length) : 0,
+            widthPresent: width is int,
+            heightPresent: height is int,
+            width: width is int ? _i32(width) : 0,
+            height: height is int ? _i32(height) : 0,
+          ),
+          0,
+          1,
+        ) ==
         1) {
       throw const FormatException('Invalid rendered PDF page');
     }
@@ -164,11 +171,26 @@ class AttachmentPdfDocument {
   }
 
   Future<void> close() async {
-    if ((_cp(() => rust_cp.pdfCloseNoopCode(closed: _closed)) ??
-            (_closed ? 1 : 0)) ==
-        1) {
-      return;
+    final int noop;
+    try {
+      noop = _cp(() => rust_cp.pdfCloseNoopCode(closed: _closed), 0, 1);
+    } on AttachmentPdfPlanError {
+      // Fence: teardown plain before rethrow so a plan failure never
+      // leaks the native handle / Windows document.
+      if (!_closed) {
+        _closed = true;
+        try {
+          final windows = _windows;
+          if (windows != null) {
+            await windows.close();
+          } else {
+            await channel.invokeMethod<void>('close', {'id': id});
+          }
+        } catch (_) {}
+      }
+      rethrow;
     }
+    if (noop == 1) return;
     _closed = true;
     final windows = _windows;
     if (windows != null) {
@@ -191,9 +213,21 @@ class AttachmentPdfDocument {
       throw const FormatException('Invalid PDF preview handle');
     }
     final pages = document.pagesCount;
-    if ((_cp(() => rust_cp.pdfWindowsPagesInvalidCode(pages: pages)) ??
-            ((pages < 1 || pages > maxPages) ? 1 : 0)) ==
-        1) {
+    final int pagesInvalid;
+    try {
+      pagesInvalid = _cp(
+        () => rust_cp.pdfWindowsPagesInvalidCode(pages: _i32(pages)),
+        0,
+        1,
+      );
+    } on AttachmentPdfPlanError {
+      // Fence: close the opened pdfx document before rethrow.
+      try {
+        await document.close();
+      } catch (_) {}
+      rethrow;
+    }
+    if (pagesInvalid == 1) {
       await document.close();
       throw const FormatException('Invalid PDF preview handle');
     }
@@ -205,36 +239,30 @@ class AttachmentPdfDocument {
     final source = await document.getPage(page + 1);
     try {
       if (_closed) throw StateError('PDF preview closed during render');
-      if ((_cp(
-                () => rust_cp.pdfWindowsDimInvalidCode(
-                  width: source.width,
-                  height: source.height,
-                ),
-              ) ??
-              ((!(source.width > 0) || !(source.height > 0)) ? 1 : 0)) ==
+      if (_cp(
+            () => rust_cp.pdfWindowsDimInvalidCode(
+              width: source.width,
+              height: source.height,
+            ),
+            0,
+            1,
+          ) ==
           1) {
         throw const FormatException('Invalid rendered PDF page');
       }
       // Fit inside 1536x2048, the box the native renderers are asked for.
-      final widthScale = 1536 / source.width;
-      final heightScale = maxPageDimension / source.height;
-      final scale = widthScale < heightScale ? widthScale : heightScale;
-      final targetWidth =
-          _cp(
-            () => rust_cp.pdfTargetWidth(
-              width: source.width,
-              height: source.height,
-            ),
-          ) ??
-          (source.width * scale).floor().clamp(1, 1536);
-      final targetHeight =
-          _cp(
-            () => rust_cp.pdfTargetHeight(
-              width: source.width,
-              height: source.height,
-            ),
-          ) ??
-          (source.height * scale).floor().clamp(1, maxPageDimension);
+      final targetWidth = _cp(
+        () =>
+            rust_cp.pdfTargetWidth(width: source.width, height: source.height),
+        1,
+        1536,
+      );
+      final targetHeight = _cp(
+        () =>
+            rust_cp.pdfTargetHeight(width: source.width, height: source.height),
+        1,
+        maxPageDimension,
+      );
       // No background is passed: pdfx's Windows renderer fills the page white
       // and encodes without an alpha channel, so the page is opaque white
       // paper, as the native Android and Apple renderers produce.
@@ -247,28 +275,18 @@ class AttachmentPdfDocument {
       final bytes = image?.bytes;
       final width = image?.width;
       final height = image?.height;
-      if ((_cp(
-                () => rust_cp.pdfResultInvalidCode(
-                  bytesPresent: bytes != null,
-                  bytesLen: bytes?.length ?? 0,
-                  widthPresent: width != null,
-                  heightPresent: height != null,
-                  width: width ?? 0,
-                  height: height ?? 0,
-                ),
-              ) ??
-              ((bytes == null ||
-                      bytes.isEmpty ||
-                      bytes.length > 16 * 1024 * 1024 ||
-                      width == null ||
-                      height == null ||
-                      width < 1 ||
-                      height < 1 ||
-                      width > maxPageDimension ||
-                      height > maxPageDimension ||
-                      width * height > maxPagePixels)
-                  ? 1
-                  : 0)) ==
+      if (_cp(
+            () => rust_cp.pdfResultInvalidCode(
+              bytesPresent: bytes != null,
+              bytesLen: _i32(bytes?.length ?? 0),
+              widthPresent: width != null,
+              heightPresent: height != null,
+              width: _i32(width ?? 0),
+              height: _i32(height ?? 0),
+            ),
+            0,
+            1,
+          ) ==
           1) {
         throw const FormatException('Invalid rendered PDF page');
       }

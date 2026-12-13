@@ -9,7 +9,6 @@ import 'package:uuid/uuid.dart';
 
 import '../../src/rust/api/gateway_bounded.dart' as rust_gateway;
 import '../../src/rust/api/gateway_turn.dart' as rust_turn;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/gateway_turn_contract.dart';
 import 'gateway_turn_journal.dart';
 import 'gateway_turn_recovery.dart';
@@ -18,35 +17,26 @@ import 'ws_client.dart';
 typedef GatewayTurnFreshSocketFactory = Future<WsClient> Function();
 typedef GatewayTurnIdFactory = String Function();
 typedef GatewayTurnClock = DateTime Function();
-bool _rustGatewayBoundedInitStarted = false;
-
-/// The bounded-apply capability arithmetic lives in Rust
-/// (`rust/src/api/gateway_bounded.rs`); any native failure falls back to
-/// the Dart arithmetic in this file. The reducer stays Dart.
-void _noteRustGatewayBoundedFailure() {
-  if (!_rustGatewayBoundedInitStarted) {
-    _rustGatewayBoundedInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
 
 /// Rust-only plan failure: native throw, decline (-1/null), or
 /// out-of-range code. Fail-loud; callers fence cleanup/announce-uncertain
 /// and rethrow, never swallow into a discard/rejected state. Decisions
-/// live in Rust (`rust/src/api/gateway_turn.rs`); no Dart fallback.
-/// Bounded gateway sites (`rust_gateway.*`) are a separate cluster and
-/// keep their Dart arithmetic via [_noteRustGatewayBoundedFailure].
-class _GtcPlanError extends StateError {
-  _GtcPlanError(super.message);
+/// live in Rust (`rust/src/api/gateway_turn.rs` and
+/// `rust/src/api/gateway_bounded.rs`); no Dart fallback. Genuine declines
+/// stay Dart plain: validated-attachments missing-limit/-1 and i32
+/// overflow of untrusted capability numbers, plus cleanup paths
+/// (settle/tombstone) that must run inside finally/fence code.
+class GatewayTurnCoordinatorPlanError extends StateError {
+  GatewayTurnCoordinatorPlanError(super.message);
 }
 
 bool _gtcBool(bool Function() call) {
   try {
     return call();
-  } on _GtcPlanError {
+  } on GatewayTurnCoordinatorPlanError {
     rethrow;
   } catch (e) {
-    throw _GtcPlanError('gtc bool plan failed: $e');
+    throw GatewayTurnCoordinatorPlanError('gtc bool plan failed: $e');
   }
 }
 
@@ -55,12 +45,12 @@ bool _gtcBoolOption(bool? Function() call) {
   final bool? value;
   try {
     value = call();
-  } on _GtcPlanError {
+  } on GatewayTurnCoordinatorPlanError {
     rethrow;
   } catch (e) {
-    throw _GtcPlanError('gtc bool plan failed: $e');
+    throw GatewayTurnCoordinatorPlanError('gtc bool plan failed: $e');
   }
-  if (value == null) throw _GtcPlanError('gtc bool declined');
+  if (value == null) throw GatewayTurnCoordinatorPlanError('gtc bool declined');
   return value;
 }
 
@@ -68,13 +58,15 @@ int _gtcCode(int Function() call, int max) {
   final int value;
   try {
     value = call();
-  } on _GtcPlanError {
+  } on GatewayTurnCoordinatorPlanError {
     rethrow;
   } catch (e) {
-    throw _GtcPlanError('gtc code plan failed: $e');
+    throw GatewayTurnCoordinatorPlanError('gtc code plan failed: $e');
   }
   if (value < 0 || value > max) {
-    throw _GtcPlanError('gtc code out of range: $value (max $max)');
+    throw GatewayTurnCoordinatorPlanError(
+      'gtc code out of range: $value (max $max)',
+    );
   }
   return value;
 }
@@ -82,7 +74,9 @@ int _gtcCode(int Function() call, int max) {
 int _gtcCodeMin(int Function() call, int min, int max) {
   final value = _gtcCode(call, max);
   if (value < min) {
-    throw _GtcPlanError('gtc code below min: $value (min $min)');
+    throw GatewayTurnCoordinatorPlanError(
+      'gtc code below min: $value (min $min)',
+    );
   }
   return value;
 }
@@ -92,31 +86,56 @@ int _gtcCount(Object? Function() call) {
   final Object? raw;
   try {
     raw = call();
-  } on _GtcPlanError {
+  } on GatewayTurnCoordinatorPlanError {
     rethrow;
   } catch (e) {
-    throw _GtcPlanError('gtc count plan failed: $e');
+    throw GatewayTurnCoordinatorPlanError('gtc count plan failed: $e');
   }
-  if (raw == null) throw _GtcPlanError('gtc count declined');
+  if (raw == null) throw GatewayTurnCoordinatorPlanError('gtc count declined');
   final value = raw is int ? raw : (raw as dynamic).toInt() as int;
-  if (value < 0) throw _GtcPlanError('gtc count negative: $value');
+  if (value < 0) {
+    throw GatewayTurnCoordinatorPlanError('gtc count negative: $value');
+  }
   return value;
 }
 
 /// Rust plan code validated to 0..max before any side effect; decline
-/// (-1), out-of-range, or native failure throws [_GtcPlanError].
+/// (-1), out-of-range, or native failure throws [GatewayTurnCoordinatorPlanError].
 int _gtcPlan(Object Function() call, int max) {
   final int code;
   try {
     final v = call();
     code = v is int ? v : (v as dynamic).toInt() as int;
-  } on _GtcPlanError {
+  } on GatewayTurnCoordinatorPlanError {
     rethrow;
   } catch (e) {
-    throw _GtcPlanError('gtc plan failed: $e');
+    throw GatewayTurnCoordinatorPlanError('gtc plan failed: $e');
   }
   if (code < 0 || code > max) {
-    throw _GtcPlanError('gtc plan out of range: $code (max $max)');
+    throw GatewayTurnCoordinatorPlanError(
+      'gtc plan out of range: $code (max $max)',
+    );
+  }
+  return code;
+}
+
+bool _fitsI32(int value) => value >= -2147483648 && value <= 2147483647;
+
+/// Validated-attachments code: -1 is a genuine decline (missing limit),
+/// 0..3 are decisions; anything else or a native throw is fail-loud.
+int _gtcValidatedCode(int Function() call) {
+  final int code;
+  try {
+    code = call();
+  } on GatewayTurnCoordinatorPlanError {
+    rethrow;
+  } catch (e) {
+    throw GatewayTurnCoordinatorPlanError('gtc validated plan failed: $e');
+  }
+  if (code < -1 || code > 3) {
+    throw GatewayTurnCoordinatorPlanError(
+      'gtc validated code out of range: $code',
+    );
   }
   return code;
 }
@@ -519,7 +538,7 @@ class GatewayTurnCoordinatorRegistry {
           ),
           2,
         );
-      } on _GtcPlanError {
+      } on GatewayTurnCoordinatorPlanError {
         // Plain fence: poisoned stays registered, else remove+close;
         // original open error remains primary.
         openErrorPlan = coordinator._isPoisoned ? 2 : 1;
@@ -651,7 +670,7 @@ class GatewayTurnCoordinatorRegistry {
                   ) &
                   2 !=
               0;
-        } on _GtcPlanError {
+        } on GatewayTurnCoordinatorPlanError {
           removeCoordinator = identical(
             _coordinators[localSessionId],
             coordinator,
@@ -702,7 +721,7 @@ class GatewayTurnCoordinatorRegistry {
           ),
           2,
         );
-      } on _GtcPlanError {
+      } on GatewayTurnCoordinatorPlanError {
         closePlan = firstError != null ? 2 : 1;
       }
       if (closePlan == 2) {
@@ -723,7 +742,7 @@ class GatewayTurnCoordinatorRegistry {
         ),
         2,
       );
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       try {
         client.close();
       } catch (_) {}
@@ -836,7 +855,7 @@ class GatewayTurnCoordinator {
   void _notifyTurnActivity() {
     try {
       onTurnActivityChanged?.call(hasActiveTurn);
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       // Keep-alive signal is best-effort; never break settle/discard.
     }
   }
@@ -1011,7 +1030,7 @@ class GatewayTurnCoordinator {
             0) {
           _discardUnsubmittedState(state);
         }
-      } on _GtcPlanError {
+      } on GatewayTurnCoordinatorPlanError {
         // Never dispatched: discarding the local reservation is safe.
         _discardUnsubmittedState(state);
       }
@@ -1021,7 +1040,7 @@ class GatewayTurnCoordinator {
     bool admissionRevoked;
     try {
       admissionRevoked = _gatewayTurnAdmissionRevoked(maySubmit);
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       // Admission check failed after WAL, before dispatch: remove the
       // write-ahead and local reservation, then fail loud. Never submit.
       // entryIdentity is binding:clientTurnId; timestamp unused, and
@@ -1072,7 +1091,7 @@ class GatewayTurnCoordinator {
           ),
           3,
         );
-      } on _GtcPlanError {
+      } on GatewayTurnCoordinatorPlanError {
         // Post-dispatch plan failure: ack is uncertain, never
         // discard/remove/reject; announce durable state first.
         _announceUncertainSubmission(state);
@@ -1136,7 +1155,7 @@ class GatewayTurnCoordinator {
           ),
           3,
         );
-      } on _GtcPlanError {
+      } on GatewayTurnCoordinatorPlanError {
         // Post-dispatch plan failure: ack is uncertain, never
         // discard/remove/reject; announce durable state first.
         _announceUncertainSubmission(state);
@@ -1147,7 +1166,7 @@ class GatewayTurnCoordinator {
         return _reconcileSubmittedState(state, attachments);
       }
       rethrow;
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       // Plan failure inside dispatch (e.g. _resultOrThrow): ack uncertain,
       // never failReconcile/discard; announce durable state first.
       _announceUncertainSubmission(state);
@@ -1169,7 +1188,7 @@ class GatewayTurnCoordinator {
           ),
           3,
         );
-      } on _GtcPlanError {
+      } on GatewayTurnCoordinatorPlanError {
         // Post-dispatch plan failure: ack is uncertain, never
         // discard/remove/reject; announce durable state first.
         _announceUncertainSubmission(state);
@@ -1209,7 +1228,7 @@ class GatewayTurnCoordinator {
         ),
         3,
       );
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       // Post-dispatch plan failure: ack is uncertain, never
       // discard/remove/reject; announce durable state first.
       _announceUncertainSubmission(state);
@@ -1261,7 +1280,7 @@ class GatewayTurnCoordinator {
           ackUncertain: current?.ackUncertain == true,
         ),
       );
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       // Fence: announcing ack-uncertain must not depend on the plan that
       // just failed; plain Dart check, durable state stays authoritative.
       shouldAnnounce = current != null && current.ackUncertain;
@@ -1485,7 +1504,7 @@ class GatewayTurnCoordinator {
         try {
           final response = await client.send('turn.interrupt', params);
           result = _resultOrThrow('turn.interrupt', response);
-        } on _GtcPlanError {
+        } on GatewayTurnCoordinatorPlanError {
           rethrow;
         } catch (_) {
           if (_gatewayTurnCanReconcile(
@@ -1496,7 +1515,24 @@ class GatewayTurnCoordinator {
           }
           rethrow;
         }
-        if (!_interruptResultOk(result, clientTurnId, state)) {
+        bool interruptOk;
+        try {
+          interruptOk = _interruptResultOk(result, clientTurnId, state);
+        } on GatewayTurnCoordinatorPlanError {
+          // Fence: interrupt already sent; reconcile plain first, then
+          // fail loud instead of skipping reconcile. The gate is plain
+          // Dart, never a Rust plan that could fail the same way.
+          if (identical(_client, client) && client.isConnected) {
+            await _reconcile(uncertain);
+          }
+          rethrow;
+        } on GatewayTurnContractPlanError {
+          if (identical(_client, client) && client.isConnected) {
+            await _reconcile(uncertain);
+          }
+          rethrow;
+        }
+        if (!interruptOk) {
           if (_gatewayTurnCanReconcile(
             identical(_client, client),
             client.isConnected,
@@ -1986,6 +2022,17 @@ class GatewayTurnCoordinator {
       if (_gatewayTurnActionIsReconcile(state)) {
         await _reconcile(state);
       }
+    } on GatewayTurnCoordinatorPlanError {
+      // Fence: quarantine plain + settle, then fail loud.
+      try {
+        await _quarantineAndCloseExactSource(
+          source,
+          correlatedClientTurnId: correlatedClientTurnId,
+        );
+      } finally {
+        if (state != null) _settleIfDone(state);
+      }
+      rethrow;
     } catch (_) {
       try {
         await _quarantineAndCloseExactSource(
@@ -2019,7 +2066,7 @@ class GatewayTurnCoordinator {
         ),
         7,
       );
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       // Plain Dart fence: identical source still loses transport.
       transportLostPlan = identical(_client, source) ? 7 : 0;
     }
@@ -2071,7 +2118,7 @@ class GatewayTurnCoordinator {
           ),
           2,
         );
-      } on _GtcPlanError {
+      } on GatewayTurnCoordinatorPlanError {
         disconnectAction = previous.isTerminal || previous.isFailClosed
             ? 0
             : state.ackUncertain == previous.ackUncertain &&
@@ -2114,7 +2161,7 @@ class GatewayTurnCoordinator {
           clientPresent: _client != null,
         ),
       );
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       quarantineStates =
           ownsSource || (sourceOwnedAtDispatch && _client == null);
     }
@@ -2194,7 +2241,7 @@ class GatewayTurnCoordinator {
               ),
               1,
             );
-          } on _GtcPlanError {
+          } on GatewayTurnCoordinatorPlanError {
             socketAction = identical(_client, source) ? 0 : 1;
           }
           if (socketAction == 0) {
@@ -2226,31 +2273,24 @@ class GatewayTurnCoordinator {
     if (page.mode == GatewayTurnReconcileMode.snapshot) {
       final snapshot = page.snapshot;
       final maxTurnBytes = capability.maxTurnBytes!;
-      bool snapshotOk;
-      try {
-        final textBytes = snapshot == null
-            ? -1
-            : utf8.encode(snapshot.assistant.text).length;
-        final code = rust_gateway.gatewayBoundedSnapshotOk(
-          hasSnapshot: snapshot != null,
-          // Cap so an untrusted huge text cannot overflow the i32 crossing.
-          textUtf8Len: textBytes <= maxTurnBytes
-              ? textBytes
-              : (maxTurnBytes + 1).clamp(0, 2147483647),
-          maxTurnBytes: maxTurnBytes,
-        );
-        if (code != 0 && code != 1 && code != -1) {
-          throw StateError('snapshot plan invalid');
-        }
-        snapshotOk = code == -1
-            ? snapshot != null && textBytes <= maxTurnBytes
-            : code == 1;
-      } catch (_) {
-        _noteRustGatewayBoundedFailure();
-        snapshotOk =
-            snapshot != null &&
-            utf8.encode(snapshot.assistant.text).length <= maxTurnBytes;
-      }
+      final textBytes = snapshot == null
+          ? -1
+          : utf8.encode(snapshot.assistant.text).length;
+      // i32 overflow of an untrusted capability stays Dart plain.
+      final snapshotOk = !_fitsI32(maxTurnBytes)
+          ? snapshot != null && textBytes <= maxTurnBytes
+          : _gtcCode(
+                  () => rust_gateway.gatewayBoundedSnapshotOk(
+                    hasSnapshot: snapshot != null,
+                    // Cap so huge text cannot overflow the i32 crossing.
+                    textUtf8Len: textBytes <= maxTurnBytes
+                        ? textBytes
+                        : (maxTurnBytes + 1).clamp(0, 2147483647),
+                    maxTurnBytes: maxTurnBytes,
+                  ),
+                  1,
+                ) ==
+                1;
       if (!snapshotOk) {
         return state.failReconcile(
           GatewayTurnRecoveryFailure.protocolViolation,
@@ -2288,32 +2328,41 @@ class GatewayTurnCoordinator {
     // The original only dereferenced the turn budget for a newly accepted,
     // not-yet-failed event; keep that exact failure surface.
     final budgetApplies = next != null && newlyAccepted && !probe.isFailClosed;
-    int outcome;
-    try {
-      outcome = rust_gateway.gatewayBoundedEventOutcome(
-        payloadBytes: payloadBytes,
-        seq: event.seq,
-        lastSeq: state.lastSeq,
-        nextEventPayloadBytes: probe.eventPayloadBytes,
-        nextTerminalEventRecorded: probe.terminalEventRecorded,
-        nextFailClosed: probe.isFailClosed,
-        maxEventBytes: maxEventBytes,
-        maxTurnBytes: budgetApplies
-            ? capability.maxTurnBytes!
-            : capability.maxTurnBytes ?? 0,
-        terminalEventReserveBytes: budgetApplies
-            ? capability.terminalEventReserveBytes!
-            : capability.terminalEventReserveBytes ?? 0,
-      );
-    } catch (_) {
-      _noteRustGatewayBoundedFailure();
-      outcome = _boundedEventOutcomeDart(
-        payloadBytes: payloadBytes,
-        newlyAccepted: newlyAccepted,
-        next: probe,
-        capability: capability,
-      );
-    }
+    final maxTurnBytes = budgetApplies
+        ? capability.maxTurnBytes!
+        : capability.maxTurnBytes ?? 0;
+    final reserveBytes = budgetApplies
+        ? capability.terminalEventReserveBytes!
+        : capability.terminalEventReserveBytes ?? 0;
+    // i32 overflow of untrusted numbers stays Dart plain.
+    final outcome =
+        !_fitsI32(payloadBytes) ||
+            !_fitsI32(event.seq) ||
+            !_fitsI32(state.lastSeq) ||
+            !_fitsI32(probe.eventPayloadBytes) ||
+            !_fitsI32(maxEventBytes) ||
+            !_fitsI32(maxTurnBytes) ||
+            !_fitsI32(reserveBytes)
+        ? _boundedEventOutcomeDart(
+            payloadBytes: payloadBytes,
+            newlyAccepted: newlyAccepted,
+            next: probe,
+            capability: capability,
+          )
+        : _gtcCode(
+            () => rust_gateway.gatewayBoundedEventOutcome(
+              payloadBytes: payloadBytes,
+              seq: event.seq,
+              lastSeq: state.lastSeq,
+              nextEventPayloadBytes: probe.eventPayloadBytes,
+              nextTerminalEventRecorded: probe.terminalEventRecorded,
+              nextFailClosed: probe.isFailClosed,
+              maxEventBytes: maxEventBytes,
+              maxTurnBytes: maxTurnBytes,
+              terminalEventReserveBytes: reserveBytes,
+            ),
+            1,
+          );
     if (outcome == 0) {
       return state.failReconcile(GatewayTurnRecoveryFailure.protocolViolation);
     }
@@ -2341,20 +2390,22 @@ class GatewayTurnCoordinator {
   ) {
     final maxTurnBytes = capability.maxTurnBytes!;
     final reserve = capability.terminalEventReserveBytes!;
-    try {
-      return rust_gateway.gatewayStateBytesWithinCapability(
+    if (!_fitsI32(state.eventPayloadBytes) ||
+        !_fitsI32(maxTurnBytes) ||
+        !_fitsI32(reserve)) {
+      final allowed = state.terminalEventRecorded
+          ? maxTurnBytes
+          : maxTurnBytes - reserve;
+      return allowed >= 0 && state.eventPayloadBytes <= allowed;
+    }
+    return _gtcBool(
+      () => rust_gateway.gatewayStateBytesWithinCapability(
         eventPayloadBytes: state.eventPayloadBytes,
         terminalEventRecorded: state.terminalEventRecorded,
         maxTurnBytes: maxTurnBytes,
         terminalEventReserveBytes: reserve,
-      );
-    } catch (_) {
-      _noteRustGatewayBoundedFailure();
-    }
-    final allowed = state.terminalEventRecorded
-        ? maxTurnBytes
-        : maxTurnBytes - reserve;
-    return allowed >= 0 && state.eventPayloadBytes <= allowed;
+      ),
+    );
   }
 
   void _remember(GatewayTurnRecoveryState state) {
@@ -2396,7 +2447,7 @@ class GatewayTurnCoordinator {
         if (c < 0 || c > 2) throw StateError('decline');
         return c;
       }, 2);
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       // Gate failed before persist: poison unpersisted failure first.
       _poisonIfUnpersistedFailure(state);
       rethrow;
@@ -2421,7 +2472,7 @@ class GatewayTurnCoordinator {
         ),
         7,
       );
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       // Already persisted: notify observer, settle-if-done, fail loud.
       try {
         _observers[state.clientTurnId]?.call(state);
@@ -2505,13 +2556,16 @@ class GatewayTurnCoordinator {
         state.failure == null && !state.ackUncertain && !state.reconcilePending;
     bool settle;
     try {
-      settle = rust_gateway.gatewaySettleDecision(
-        isFailClosed: state.isFailClosed,
-        isTerminal: state.isTerminal,
-        requiredActionNone: requiredActionNone,
+      settle = _gtcBool(
+        () => rust_gateway.gatewaySettleDecision(
+          isFailClosed: state.isFailClosed,
+          isTerminal: state.isTerminal,
+          requiredActionNone: requiredActionNone,
+        ),
       );
-    } catch (_) {
-      _noteRustGatewayBoundedFailure();
+    } on GatewayTurnCoordinatorPlanError {
+      // Cleanup runs inside finally/fence paths; plain Dart decision so a
+      // plan failure never masks the original error or strands settle.
       settle = state.isFailClosed || state.isTerminal && requiredActionNone;
     }
     if (settle) _settleState(state);
@@ -2531,7 +2585,7 @@ class GatewayTurnCoordinator {
         if (c < 0 || c > 1) throw StateError('decline');
         return c;
       }, 1);
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       // Cleanup must still run; plain Dart mask.
       cleanupMask =
           turnId != null && _clientTurnByTurnId[turnId] == state.clientTurnId
@@ -2548,25 +2602,19 @@ class GatewayTurnCoordinator {
     _settledTombstones.remove(state.clientTurnId);
     _settledTombstones[state.clientTurnId] = state.releasePayloads();
     try {
-      final evict = rust_gateway.gatewayTombstoneEvictPlan(
-        count: _settledTombstones.length,
-        maxTombstones: maxSettledTombstones,
+      final evict = _gtcCode(
+        () => rust_gateway.gatewayTombstoneEvictPlan(
+          count: _settledTombstones.length,
+          maxTombstones: maxSettledTombstones,
+        ),
+        _settledTombstones.length,
       );
-      if (evict < -1 || evict > _settledTombstones.length) {
-        throw StateError('evict plan invalid');
+      for (var i = 0; i < evict; i++) {
+        _settledTombstones.remove(_settledTombstones.keys.first);
       }
-      if (evict == -1) {
-        // Decline is a design path: Dart original, no failure note.
-        while (_settledTombstones.length > maxSettledTombstones) {
-          _settledTombstones.remove(_settledTombstones.keys.first);
-        }
-      } else {
-        for (var i = 0; i < evict; i++) {
-          _settledTombstones.remove(_settledTombstones.keys.first);
-        }
-      }
-    } catch (_) {
-      _noteRustGatewayBoundedFailure();
+    } on GatewayTurnCoordinatorPlanError {
+      // Cleanup after mutation: eviction stays plain so notify/settled
+      // callbacks below still run.
       while (_settledTombstones.length > maxSettledTombstones) {
         _settledTombstones.remove(_settledTombstones.keys.first);
       }
@@ -2589,7 +2637,7 @@ class GatewayTurnCoordinator {
         if (c < 0 || c > 1) throw StateError('decline');
         return c;
       }, 1);
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       // Cleanup must still run; plain Dart mask.
       cleanupMask =
           turnId != null && _clientTurnByTurnId[turnId] == state.clientTurnId
@@ -2616,7 +2664,7 @@ class GatewayTurnCoordinator {
         if (c < 0 || c > 1) throw StateError('decline');
         return c;
       }, 1);
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       releaseMask = _states.isNotEmpty ? 1 : 0;
     }
     _states.clear();
@@ -2646,7 +2694,7 @@ class GatewayTurnCoordinator {
           alreadyPoisoned: _isPoisoned,
         ),
       );
-    } on _GtcPlanError {
+    } on GatewayTurnCoordinatorPlanError {
       // Poison recording runs inside failure paths; plain Dart check so
       // a plan failure never masks the original error.
       shouldRecord = state.isFailClosed && !_isPoisoned;
@@ -2661,41 +2709,32 @@ class GatewayTurnCoordinator {
   }
 
   String? _clientTurnIdForTurnId(Object? rawTurnId) {
-    try {
-      final entries = _settledTombstones.entries.toList(growable: false);
-      final hasActive =
-          rawTurnId is String && _clientTurnByTurnId.containsKey(rawTurnId);
-      var tombstoneIndex = -1;
-      if (rawTurnId is String && !hasActive) {
-        for (var i = 0; i < entries.length; i++) {
-          if (entries[i].value.turnId == rawTurnId) {
-            tombstoneIndex = i;
-            break;
-          }
+    final entries = _settledTombstones.entries.toList(growable: false);
+    final hasActive =
+        rawTurnId is String && _clientTurnByTurnId.containsKey(rawTurnId);
+    var tombstoneIndex = -1;
+    if (rawTurnId is String && !hasActive) {
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i].value.turnId == rawTurnId) {
+          tombstoneIndex = i;
+          break;
         }
       }
-      final plan = rust_gateway.gatewayClientTurnLookupPlan(
+    }
+    final plan = _gtcCode(
+      () => rust_gateway.gatewayClientTurnLookupPlan(
         rawIsString: rawTurnId is String,
         hasActive: hasActive,
         tombstoneMatchIndex: tombstoneIndex,
-      );
-      if (plan == 0) return null;
-      if (plan == 1 && hasActive) return _clientTurnByTurnId[rawTurnId];
-      if (plan >= 2 && plan - 2 == tombstoneIndex) {
-        return entries[tombstoneIndex].key;
-      }
-      if (plan != -1) throw StateError('lookup plan invalid');
-      // Decline: fall through to the Dart original without a failure note.
-    } catch (_) {
-      _noteRustGatewayBoundedFailure();
+      ),
+      entries.length + 1,
+    );
+    if (plan == 0) return null;
+    if (plan == 1 && hasActive) return _clientTurnByTurnId[rawTurnId];
+    if (plan >= 2 && plan - 2 == tombstoneIndex) {
+      return entries[tombstoneIndex].key;
     }
-    if (rawTurnId is! String) return null;
-    final active = _clientTurnByTurnId[rawTurnId];
-    if (active != null) return active;
-    for (final entry in _settledTombstones.entries) {
-      if (entry.value.turnId == rawTurnId) return entry.key;
-    }
-    return null;
+    throw GatewayTurnCoordinatorPlanError('lookup plan invalid: $plan');
   }
 
   int _nowEpochMs() {
@@ -2713,16 +2752,13 @@ class GatewayTurnCoordinator {
     final snapshot = attachments.toList(growable: false);
     final capability = runtime.capability;
     if (snapshot.isEmpty) return const [];
-    try {
-      bool fitsI32(int? value) =>
-          value == null || (value >= -2147483648 && value <= 2147483647);
-      if (!fitsI32(capability.maxAttachments) ||
-          !fitsI32(capability.maxImageAttachmentBytes) ||
-          !fitsI32(capability.maxFileAttachmentBytes) ||
-          !fitsI32(capability.maxAttachmentRegistryBytes) ||
-          snapshot.any((receipt) => !fitsI32(receipt.byteLength))) {
-        throw StateError('attachment plan out of range');
-      }
+    bool fitsI32(int? value) => value == null || _fitsI32(value);
+    // i32 overflow of untrusted limits stays Dart plain below.
+    if (fitsI32(capability.maxAttachments) &&
+        fitsI32(capability.maxImageAttachmentBytes) &&
+        fitsI32(capability.maxFileAttachmentBytes) &&
+        fitsI32(capability.maxAttachmentRegistryBytes) &&
+        snapshot.every((receipt) => fitsI32(receipt.byteLength))) {
       final seenIds = <String>{};
       bool duplicateOfEarlier(GatewayTurnAttachmentReceipt receipt) {
         // Dart's seen.add only runs when identical && generation match
@@ -2734,32 +2770,34 @@ class GatewayTurnCoordinator {
         return !seenIds.add(receipt.attachmentId);
       }
 
-      final code = rust_gateway.gatewayValidatedAttachmentsPlan(
-        supported: capability.attachmentsSupported,
-        hasMaxAttachments: capability.maxAttachments != null,
-        maxAttachments: capability.maxAttachments ?? 0,
-        hasMaxImageBytes: capability.maxImageAttachmentBytes != null,
-        maxImageBytes: capability.maxImageAttachmentBytes ?? 0,
-        hasMaxFileBytes: capability.maxFileAttachmentBytes != null,
-        maxFileBytes: capability.maxFileAttachmentBytes ?? 0,
-        hasMaxRegistryBytes: capability.maxAttachmentRegistryBytes != null,
-        maxRegistryBytes: capability.maxAttachmentRegistryBytes ?? 0,
-        rowIsImage: [
-          for (final receipt in snapshot)
-            receipt.kind == GatewayTurnAttachmentKind.image,
-        ],
-        rowByteLength: [for (final receipt in snapshot) receipt.byteLength],
-        rowStagedIdentical: [
-          for (final receipt in snapshot)
-            identical(_stagedAttachments[receipt.attachmentId], receipt),
-        ],
-        rowGenerationMatches: [
-          for (final receipt in snapshot)
-            receipt._transportGeneration == _transportGeneration,
-        ],
-        rowDuplicate: [
-          for (final receipt in snapshot) duplicateOfEarlier(receipt),
-        ],
+      final code = _gtcValidatedCode(
+        () => rust_gateway.gatewayValidatedAttachmentsPlan(
+          supported: capability.attachmentsSupported,
+          hasMaxAttachments: capability.maxAttachments != null,
+          maxAttachments: capability.maxAttachments ?? 0,
+          hasMaxImageBytes: capability.maxImageAttachmentBytes != null,
+          maxImageBytes: capability.maxImageAttachmentBytes ?? 0,
+          hasMaxFileBytes: capability.maxFileAttachmentBytes != null,
+          maxFileBytes: capability.maxFileAttachmentBytes ?? 0,
+          hasMaxRegistryBytes: capability.maxAttachmentRegistryBytes != null,
+          maxRegistryBytes: capability.maxAttachmentRegistryBytes ?? 0,
+          rowIsImage: [
+            for (final receipt in snapshot)
+              receipt.kind == GatewayTurnAttachmentKind.image,
+          ],
+          rowByteLength: [for (final receipt in snapshot) receipt.byteLength],
+          rowStagedIdentical: [
+            for (final receipt in snapshot)
+              identical(_stagedAttachments[receipt.attachmentId], receipt),
+          ],
+          rowGenerationMatches: [
+            for (final receipt in snapshot)
+              receipt._transportGeneration == _transportGeneration,
+          ],
+          rowDuplicate: [
+            for (final receipt in snapshot) duplicateOfEarlier(receipt),
+          ],
+        ),
       );
       if (code >= 0 && code <= 3) {
         switch (code) {
@@ -2781,12 +2819,13 @@ class GatewayTurnCoordinator {
             );
         }
       }
-    } on GatewayTurnCoordinatorException {
-      rethrow;
-    } on ArgumentError {
-      rethrow;
-    } catch (_) {
-      _noteRustGatewayBoundedFailure();
+      if (code != -1) {
+        throw GatewayTurnCoordinatorPlanError(
+          'validated attachments code invalid: $code',
+        );
+      }
+      // Decline -1: a needed limit is missing; Dart original below throws
+      // the original error exactly.
     }
     if (!capability.attachmentsSupported ||
         snapshot.length > capability.maxAttachments!) {
@@ -2825,81 +2864,46 @@ class GatewayTurnCoordinator {
     required int expectedByteLength,
     required GatewayTurnAttachmentKind kind,
   }) {
-    try {
+    {
       final attachmentId = result['attachment_id'];
       final digest = result['sha256'];
       final byteLength = result['byte_length'];
       final mediaType = result['media_type'];
-      final plan = rust_gateway.gatewayAttachmentReceiptPlan(
-        attachedTrue: result['attached'] == true,
-        hasForbiddenKey: result.keys.any(
-          const {'path', 'ref_path', 'ref_text'}.contains,
+      final plan = _gtcCode(
+        () => rust_gateway.gatewayAttachmentReceiptPlan(
+          attachedTrue: result['attached'] == true,
+          hasForbiddenKey: result.keys.any(
+            const {'path', 'ref_path', 'ref_text'}.contains,
+          ),
+          attachmentIdIsString: attachmentId is String,
+          attachmentIdOk:
+              attachmentId is String && _boundedIdentityDart(attachmentId),
+          digestIsString: digest is String,
+          digestOk: digest is String && _lowerHexDigestDart(digest),
+          byteLengthIsInt: byteLength is int,
+          byteLengthMatches:
+              byteLength is int && byteLength == expectedByteLength,
+          mediaTypeIsString: mediaType is String,
+          mediaTypeOk: mediaType is String && _validMediaTypeDart(mediaType),
         ),
-        attachmentIdIsString: attachmentId is String,
-        attachmentIdOk:
-            attachmentId is String && _boundedIdentityDart(attachmentId),
-        digestIsString: digest is String,
-        digestOk: digest is String && _lowerHexDigestDart(digest),
-        byteLengthIsInt: byteLength is int,
-        byteLengthMatches:
-            byteLength is int && byteLength == expectedByteLength,
-        mediaTypeIsString: mediaType is String,
-        mediaTypeOk: mediaType is String && _validMediaTypeDart(mediaType),
+        1,
       );
       if (plan == 0) {
         throw const GatewayTurnCoordinatorException(
           GatewayTurnCoordinatorFailure.invalidResponse,
         );
       }
-      if (plan == 1) {
-        return GatewayTurnAttachmentReceipt._(
-          attachmentId: attachmentId as String,
-          clientAttachmentId: clientAttachmentId,
-          sha256: digest as String,
-          byteLength: byteLength as int,
-          mediaType: mediaType as String,
-          kind: kind,
-          transportGeneration: _transportGeneration,
-        );
-      }
-      if (plan != -1) throw StateError('receipt plan invalid');
-      // Decline: fall through to the Dart original without a failure note.
-    } on GatewayTurnCoordinatorException {
-      rethrow;
-    } catch (_) {
-      _noteRustGatewayBoundedFailure();
-    }
-    if (result['attached'] != true ||
-        result.keys.any(const {'path', 'ref_path', 'ref_text'}.contains)) {
-      throw const GatewayTurnCoordinatorException(
-        GatewayTurnCoordinatorFailure.invalidResponse,
+      // plan is validated 0..1 above; 0 threw, so this is plan == 1.
+      return GatewayTurnAttachmentReceipt._(
+        attachmentId: attachmentId as String,
+        clientAttachmentId: clientAttachmentId,
+        sha256: digest as String,
+        byteLength: byteLength as int,
+        mediaType: mediaType as String,
+        kind: kind,
+        transportGeneration: _transportGeneration,
       );
     }
-    final attachmentId = result['attachment_id'];
-    final digest = result['sha256'];
-    final byteLength = result['byte_length'];
-    final mediaType = result['media_type'];
-    if (attachmentId is! String ||
-        !_boundedIdentity(attachmentId) ||
-        digest is! String ||
-        !_lowerHexDigest(digest) ||
-        byteLength is! int ||
-        byteLength != expectedByteLength ||
-        mediaType is! String ||
-        !_validMediaType(mediaType)) {
-      throw const GatewayTurnCoordinatorException(
-        GatewayTurnCoordinatorFailure.invalidResponse,
-      );
-    }
-    return GatewayTurnAttachmentReceipt._(
-      attachmentId: attachmentId,
-      clientAttachmentId: clientAttachmentId,
-      sha256: digest,
-      byteLength: byteLength,
-      mediaType: mediaType,
-      kind: kind,
-      transportGeneration: _transportGeneration,
-    );
   }
 
   void _consumeAttachments(Iterable<GatewayTurnAttachmentReceipt> attachments) {
@@ -2919,7 +2923,7 @@ class GatewayTurnCoordinator {
               3,
             ) >=
             2;
-      } on _GtcPlanError {
+      } on GatewayTurnCoordinatorPlanError {
         // Post-ack cleanup best-effort: remove identical receipt, never
         // throw (caller must not resubmit an accepted turn).
         consume = identical(_stagedAttachments[receipt.attachmentId], receipt);
@@ -2958,7 +2962,7 @@ class GatewayTurnCoordinator {
           );
         }
         _stagedAttachments.remove(receipt.attachmentId);
-      } on _GtcPlanError {
+      } on GatewayTurnCoordinatorPlanError {
         await _markTransportLost(client);
         rethrow;
       } catch (_) {
@@ -3052,39 +3056,25 @@ bool _interruptResultOk(
   String clientTurnId,
   GatewayTurnRecoveryState state,
 ) {
-  try {
-    final lastSeq = result['last_seq'];
-    final code = rust_gateway.gatewayInterruptResultOk(
-      automaticResubmitFalse: result['automatic_resubmit'] == false,
-      clientMatches: result['client_turn_id'] == clientTurnId,
-      hasTurnId: state.turnId != null,
-      turnMatches: state.turnId != null && result['turn_id'] == state.turnId,
-      statusKnown: GatewayRecoveryTurnStatus.fromWire(result['status']) != null,
-      lastSeqIsInt: lastSeq is int,
-      lastSeqNotBehind: lastSeq is int && lastSeq >= state.lastSeq,
-    );
-    if (code == 0 || code == 1) return code == 1;
-    if (code != -1) throw StateError('interrupt plan invalid');
-    return _interruptResultOkDart(result, clientTurnId, state);
-  } on GatewayTurnContractPlanError {
-    rethrow;
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
-  }
-  return _interruptResultOkDart(result, clientTurnId, state);
+  final lastSeq = result['last_seq'];
+  // fromWire may throw GatewayTurnContractPlanError; that propagates.
+  final statusKnown =
+      GatewayRecoveryTurnStatus.fromWire(result['status']) != null;
+  return _gtcCode(
+        () => rust_gateway.gatewayInterruptResultOk(
+          automaticResubmitFalse: result['automatic_resubmit'] == false,
+          clientMatches: result['client_turn_id'] == clientTurnId,
+          hasTurnId: state.turnId != null,
+          turnMatches:
+              state.turnId != null && result['turn_id'] == state.turnId,
+          statusKnown: statusKnown,
+          lastSeqIsInt: lastSeq is int,
+          lastSeqNotBehind: lastSeq is int && lastSeq >= state.lastSeq,
+        ),
+        1,
+      ) ==
+      1;
 }
-
-bool _interruptResultOkDart(
-  Map<String, dynamic> result,
-  String clientTurnId,
-  GatewayTurnRecoveryState state,
-) =>
-    result['automatic_resubmit'] == false &&
-    result['client_turn_id'] == clientTurnId &&
-    (state.turnId == null || result['turn_id'] == state.turnId) &&
-    GatewayRecoveryTurnStatus.fromWire(result['status']) != null &&
-    result['last_seq'] is int &&
-    (result['last_seq'] as int) >= state.lastSeq;
 
 bool _uuidHyphensOk(String value) =>
     value.length == 36 &&
@@ -3109,79 +3099,49 @@ bool _uuidVariantOk(String value) =>
     value.length == 36 && const {'8', '9', 'a', 'b'}.contains(value[19]);
 
 bool _canonicalV4Uuid(String value) {
-  try {
-    final code = rust_gateway.gatewayCanonicalV4Uuid(
-      lenIs36: value.length == 36,
-      hyphensOk: _uuidHyphensOk(value),
-      hexOk: _uuidHexOk(value),
-      versionIs4: value.length == 36 && value[14] == '4',
-      variantOk: _uuidVariantOk(value),
-    );
-    if (code == 0 || code == 1) return code == 1;
-    if (code != -1) throw StateError('uuid plan invalid');
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
-  }
-  return _canonicalV4UuidDart(value);
+  return _gtcCode(
+        () => rust_gateway.gatewayCanonicalV4Uuid(
+          lenIs36: value.length == 36,
+          hyphensOk: _uuidHyphensOk(value),
+          hexOk: _uuidHexOk(value),
+          versionIs4: value.length == 36 && value[14] == '4',
+          variantOk: _uuidVariantOk(value),
+        ),
+        1,
+      ) ==
+      1;
 }
-
-bool _canonicalV4UuidDart(String value) => RegExp(
-  r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
-).hasMatch(value);
 
 bool _canonicalPersistedUuid(String value) {
-  try {
+  {
     final version = value.length == 36 ? value.codeUnitAt(14) : 0;
-    final code = rust_gateway.gatewayCanonicalPersistedUuid(
-      lenIs36: value.length == 36,
-      hyphensOk: _uuidHyphensOk(value),
-      hexOk: _uuidHexOk(value),
-      version1To8: version >= 0x31 && version <= 0x38,
-      variantOk: _uuidVariantOk(value),
-      isNil: value == '00000000-0000-0000-0000-000000000000',
-    );
-    if (code == 0 || code == 1) return code == 1;
-    if (code != -1) throw StateError('uuid plan invalid');
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
+    return _gtcCode(
+          () => rust_gateway.gatewayCanonicalPersistedUuid(
+            lenIs36: value.length == 36,
+            hyphensOk: _uuidHyphensOk(value),
+            hexOk: _uuidHexOk(value),
+            version1To8: version >= 0x31 && version <= 0x38,
+            variantOk: _uuidVariantOk(value),
+            isNil: value == '00000000-0000-0000-0000-000000000000',
+          ),
+          1,
+        ) ==
+        1;
   }
-  return _canonicalPersistedUuidDart(value);
 }
 
-bool _canonicalPersistedUuidDart(String value) =>
-    value != '00000000-0000-0000-0000-000000000000' &&
-    RegExp(
-      r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
-    ).hasMatch(value);
-
-bool _ambiguousJsonRpcFailure(JsonRpcError error) {
-  try {
-    return rust_gateway.gatewayAmbiguousFailure(
-      messageIsTimeout: error.message == 'Timeout',
-      reasonInSet: const <String>{
-        'connection_closed',
-        'transport_closed',
-        'transport_error',
-        'websocket_error',
-        'socket_error',
-      }.contains(error.reason),
-    );
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
-  }
-  return _ambiguousJsonRpcFailureDart(error);
-}
-
-bool _ambiguousJsonRpcFailureDart(JsonRpcError error) {
-  if (error.message == 'Timeout') return true;
-  return const <String>{
-    'connection_closed',
-    'transport_closed',
-    'transport_error',
-    'websocket_error',
-    'socket_error',
-  }.contains(error.reason);
-}
+bool _ambiguousJsonRpcFailure(JsonRpcError error) => _gtcBool(
+  () => rust_gateway.gatewayAmbiguousFailure(
+    messageIsTimeout: error.message == 'Timeout',
+    reasonInSet: const <String>{
+      'connection_closed',
+      'transport_closed',
+      'transport_error',
+      'websocket_error',
+      'socket_error',
+    }.contains(error.reason),
+  ),
+);
 
 /// Whether the gateway returned an authoritative rejection rather than an
 /// ambiguous transport outcome. This never grants automatic resubmission; it
@@ -3194,27 +3154,23 @@ bool gatewayTurnSubmissionWasDefinitelyRejected(Object error) => _gtcBool(
 );
 
 bool _coordinatorCapabilitySupported(GatewayTurnRecoveryCapability capability) {
-  try {
-    return rust_gateway.gatewayCapabilitySupported(
-      supported: capability.supported,
-      maxTurnBytes: capability.maxTurnBytes,
-      terminalReserveBytes: capability.terminalEventReserveBytes,
-    );
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
-  }
-  return _coordinatorCapabilitySupportedDart(capability);
-}
-
-bool _coordinatorCapabilitySupportedDart(
-  GatewayTurnRecoveryCapability capability,
-) {
   final maxTurnBytes = capability.maxTurnBytes;
-  final terminalReserveBytes = capability.terminalEventReserveBytes;
-  return capability.supported &&
-      maxTurnBytes != null &&
-      terminalReserveBytes != null &&
-      terminalReserveBytes <= maxTurnBytes;
+  final reserve = capability.terminalEventReserveBytes;
+  if ((maxTurnBytes != null && !_fitsI32(maxTurnBytes)) ||
+      (reserve != null && !_fitsI32(reserve))) {
+    // i32 overflow of untrusted capability stays Dart plain.
+    return capability.supported &&
+        maxTurnBytes != null &&
+        reserve != null &&
+        reserve <= maxTurnBytes;
+  }
+  return _gtcBool(
+    () => rust_gateway.gatewayCapabilitySupported(
+      supported: capability.supported,
+      maxTurnBytes: maxTurnBytes,
+      terminalReserveBytes: reserve,
+    ),
+  );
 }
 
 int _capabilityFailureCode(GatewayTurnCapabilityFailure failure) =>
@@ -3236,7 +3192,7 @@ bool _readyFailureAllowsLegacy(
   GatewayTurnCapabilityFailure failure,
   Map<String, dynamic> frame,
 ) {
-  try {
+  {
     final params = frame['params'];
     final paramsReady =
         params is Map<String, dynamic> && params['type'] == 'gateway.ready';
@@ -3246,67 +3202,27 @@ bool _readyFailureAllowsLegacy(
     final protocolIsMap = protocol is Map<String, dynamic>;
     final capabilities = payloadIsMap ? payload['capabilities'] : null;
     final capabilitiesIsMap = capabilities is Map<String, dynamic>;
-    final code = rust_gateway.gatewayReadyFailureAllowsLegacy(
-      failureCode: _capabilityFailureCode(failure),
-      paramsReady: paramsReady,
-      payloadIsMap: payloadIsMap,
-      hasProtocol: payloadIsMap && payload.containsKey('protocol'),
-      protocolIsMap: protocolIsMap,
-      protocolNameIsString: protocolIsMap && protocol['name'] is String,
-      protocolMajorIsInt: protocolIsMap && protocol['major'] is int,
-      hasCapabilities: payloadIsMap && payload.containsKey('capabilities'),
-      capabilitiesIsMap: capabilitiesIsMap,
-      capabilitiesHasTurnRecovery:
-          capabilitiesIsMap && capabilities.containsKey('turn_recovery'),
-      turnRecoveryIsMap:
-          capabilitiesIsMap &&
-          capabilities['turn_recovery'] is Map<String, dynamic>,
-    );
-    if (code == 0 || code == 1) return code == 1;
-    if (code != -1) throw StateError('ready plan invalid');
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
-  }
-  return _readyFailureAllowsLegacyDart(failure, frame);
-}
-
-bool _readyFailureAllowsLegacyDart(
-  GatewayTurnCapabilityFailure failure,
-  Map<String, dynamic> frame,
-) {
-  final params = frame['params'];
-  if (params is! Map<String, dynamic> || params['type'] != 'gateway.ready') {
-    return false;
-  }
-  final payload = params['payload'];
-  if (payload is! Map<String, dynamic>) return false;
-  final protocol = payload['protocol'];
-  switch (failure) {
-    case GatewayTurnCapabilityFailure.missingProtocol:
-      return !payload.containsKey('protocol');
-    case GatewayTurnCapabilityFailure.unsupportedProtocol:
-      return protocol is Map<String, dynamic> &&
-          protocol['name'] is String &&
-          protocol['major'] is int;
-    case GatewayTurnCapabilityFailure.missingCapability:
-      if (protocol is! Map<String, dynamic>) return false;
-      if (!payload.containsKey('capabilities')) return true;
-      final capabilities = payload['capabilities'];
-      return capabilities is Map<String, dynamic> &&
-          !capabilities.containsKey('turn_recovery');
-    case GatewayTurnCapabilityFailure.unsupportedCapabilityVersion:
-      final capabilities = payload['capabilities'];
-      return protocol is Map<String, dynamic> &&
-          capabilities is Map<String, dynamic> &&
-          capabilities['turn_recovery'] is Map<String, dynamic>;
-    case GatewayTurnCapabilityFailure.none:
-    case GatewayTurnCapabilityFailure.notGatewayReady:
-    case GatewayTurnCapabilityFailure.unsafeShadowCapability:
-    case GatewayTurnCapabilityFailure.automaticResubmitNotDisabled:
-    case GatewayTurnCapabilityFailure.invalidRetention:
-    case GatewayTurnCapabilityFailure.invalidLimits:
-    case GatewayTurnCapabilityFailure.unsupportedCapability:
-      return false;
+    return _gtcCode(
+          () => rust_gateway.gatewayReadyFailureAllowsLegacy(
+            failureCode: _capabilityFailureCode(failure),
+            paramsReady: paramsReady,
+            payloadIsMap: payloadIsMap,
+            hasProtocol: payloadIsMap && payload.containsKey('protocol'),
+            protocolIsMap: protocolIsMap,
+            protocolNameIsString: protocolIsMap && protocol['name'] is String,
+            protocolMajorIsInt: protocolIsMap && protocol['major'] is int,
+            hasCapabilities:
+                payloadIsMap && payload.containsKey('capabilities'),
+            capabilitiesIsMap: capabilitiesIsMap,
+            capabilitiesHasTurnRecovery:
+                capabilitiesIsMap && capabilities.containsKey('turn_recovery'),
+            turnRecoveryIsMap:
+                capabilitiesIsMap &&
+                capabilities['turn_recovery'] is Map<String, dynamic>,
+          ),
+          1,
+        ) ==
+        1;
   }
 }
 
@@ -3324,7 +3240,7 @@ bool _readyLacksRecoveryContractCleanly(
   GatewayTurnCapabilityFailure failure,
   Map<String, dynamic> frame,
 ) {
-  try {
+  {
     final params = frame['params'];
     final paramsReady =
         params is Map<String, dynamic> && params['type'] == 'gateway.ready';
@@ -3332,41 +3248,20 @@ bool _readyLacksRecoveryContractCleanly(
     final payloadIsMap = payload is Map<String, dynamic>;
     final capabilities = payloadIsMap ? payload['capabilities'] : null;
     final capabilitiesIsMap = capabilities is Map<String, dynamic>;
-    final code = rust_gateway.gatewayReadyLacksRecoveryCleanly(
-      failureCode: _capabilityFailureCode(failure),
-      paramsReady: paramsReady,
-      payloadIsMap: payloadIsMap,
-      hasProtocol: payloadIsMap && payload.containsKey('protocol'),
-      capabilitiesIsMap: capabilitiesIsMap,
-      capabilitiesHasTurnRecovery:
-          capabilitiesIsMap && capabilities.containsKey('turn_recovery'),
-    );
-    if (code == 0 || code == 1) return code == 1;
-    if (code != -1) throw StateError('ready plan invalid');
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
+    return _gtcCode(
+          () => rust_gateway.gatewayReadyLacksRecoveryCleanly(
+            failureCode: _capabilityFailureCode(failure),
+            paramsReady: paramsReady,
+            payloadIsMap: payloadIsMap,
+            hasProtocol: payloadIsMap && payload.containsKey('protocol'),
+            capabilitiesIsMap: capabilitiesIsMap,
+            capabilitiesHasTurnRecovery:
+                capabilitiesIsMap && capabilities.containsKey('turn_recovery'),
+          ),
+          1,
+        ) ==
+        1;
   }
-  return _readyLacksRecoveryContractCleanlyDart(failure, frame);
-}
-
-bool _readyLacksRecoveryContractCleanlyDart(
-  GatewayTurnCapabilityFailure failure,
-  Map<String, dynamic> frame,
-) {
-  if (failure != GatewayTurnCapabilityFailure.missingProtocol &&
-      failure != GatewayTurnCapabilityFailure.missingCapability) {
-    return false;
-  }
-  final params = frame['params'];
-  if (params is! Map<String, dynamic> || params['type'] != 'gateway.ready') {
-    return false;
-  }
-  final payload = params['payload'];
-  if (payload is! Map<String, dynamic>) return false;
-  if (!payload.containsKey('protocol')) return true;
-  final capabilities = payload['capabilities'];
-  return capabilities is Map<String, dynamic> &&
-      !capabilities.containsKey('turn_recovery');
 }
 
 int _causalTimestamp(int? durablePrior, int current) => _gtcCount(
@@ -3377,21 +3272,18 @@ int _causalTimestamp(int? durablePrior, int current) => _gtcCount(
 );
 
 bool _boundedIdentity(String value) {
-  try {
-    final code = rust_gateway.gatewayBoundedIdentity(
-      nonempty: value.isNotEmpty,
-      lenLe256: value.length <= 256,
-      trimEq: value.trim() == value,
-      noControl: !value.codeUnits.any(
-        (unit) => unit < 32 || unit >= 127 && unit <= 159,
-      ),
-    );
-    if (code == 0 || code == 1) return code == 1;
-    if (code != -1) throw StateError('identity plan invalid');
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
-  }
-  return _boundedIdentityDart(value);
+  return _gtcCode(
+        () => rust_gateway.gatewayBoundedIdentity(
+          nonempty: value.isNotEmpty,
+          lenLe256: value.length <= 256,
+          trimEq: value.trim() == value,
+          noControl: !value.codeUnits.any(
+            (unit) => unit < 32 || unit >= 127 && unit <= 159,
+          ),
+        ),
+        1,
+      ) ==
+      1;
 }
 
 bool _boundedIdentityDart(String value) =>
@@ -3401,43 +3293,38 @@ bool _boundedIdentityDart(String value) =>
     !value.codeUnits.any((unit) => unit < 32 || unit >= 127 && unit <= 159);
 
 bool _lowerHexDigest(String value) {
-  try {
-    final code = rust_gateway.gatewayLowerHexDigest(
-      lenIs64: value.length == 64,
-      allLowerHex:
-          value.length == 64 &&
-          value.codeUnits.every(
-            (unit) =>
-                unit >= 0x30 && unit <= 0x39 || unit >= 0x61 && unit <= 0x66,
-          ),
-    );
-    if (code == 0 || code == 1) return code == 1;
-    if (code != -1) throw StateError('digest plan invalid');
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
-  }
-  return _lowerHexDigestDart(value);
+  return _gtcCode(
+        () => rust_gateway.gatewayLowerHexDigest(
+          lenIs64: value.length == 64,
+          allLowerHex:
+              value.length == 64 &&
+              value.codeUnits.every(
+                (unit) =>
+                    unit >= 0x30 && unit <= 0x39 ||
+                    unit >= 0x61 && unit <= 0x66,
+              ),
+        ),
+        1,
+      ) ==
+      1;
 }
 
 bool _lowerHexDigestDart(String value) =>
     RegExp(r'^[0-9a-f]{64}$').hasMatch(value);
 
 bool _validMediaType(String value) {
-  try {
-    final code = rust_gateway.gatewayValidMediaType(
-      nonempty: value.isNotEmpty,
-      lenLe256: value.length <= 256,
-      trimEq: value.trim() == value,
-      shapeOk: RegExp(
-        r'^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$',
-      ).hasMatch(value),
-    );
-    if (code == 0 || code == 1) return code == 1;
-    if (code != -1) throw StateError('media plan invalid');
-  } catch (_) {
-    _noteRustGatewayBoundedFailure();
-  }
-  return _validMediaTypeDart(value);
+  return _gtcCode(
+        () => rust_gateway.gatewayValidMediaType(
+          nonempty: value.isNotEmpty,
+          lenLe256: value.length <= 256,
+          trimEq: value.trim() == value,
+          shapeOk: RegExp(
+            r'^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$',
+          ).hasMatch(value),
+        ),
+        1,
+      ) ==
+      1;
 }
 
 bool _validMediaTypeDart(String value) =>

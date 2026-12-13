@@ -5,23 +5,23 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../src/rust/api/space_keepawake.dart' as rust_sk;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/service_strings.dart';
 import '../models/session.dart';
 
-bool _rustSkInitStarted = false;
-void _rustSkFallbackInit() {
-  if (_rustSkInitStarted) return;
-  _rustSkInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust-only plan failure: native throw or malformed/out-of-range plan.
+/// Fail-loud; only a genuine Rust decline (-1, non-ASCII edge where Dart
+/// Unicode trim/lowercase stays exact) falls through to Dart plain.
+final class ChatSpacePlanError extends StateError {
+  ChatSpacePlanError(super.message);
 }
 
-T? _rustSk<T>(T Function() call) {
+T _sk<T>(T Function() call) {
   try {
     return call();
-  } catch (_) {
-    _rustSkFallbackInit();
-    return null;
+  } on ChatSpacePlanError {
+    rethrow;
+  } catch (e) {
+    throw ChatSpacePlanError('chat space plan failed: $e');
   }
 }
 
@@ -46,7 +46,7 @@ class ChatSpace {
     final id = json['id'];
     final name = json['name'];
     final createdAt = json['created_at'];
-    final plan = _rustSk(
+    final plan = _sk(
       () => rust_sk.spaceFromJsonPlan(
         idIsString: id is String,
         id: id is String ? id : '',
@@ -55,16 +55,24 @@ class ChatSpace {
         createdIsInt: createdAt is int,
       ),
     );
-    if (plan != null && plan.isNotEmpty && plan.first != '-1') {
-      if (plan.first != '1') {
-        throw const FormatException('Invalid chat space');
+    if (plan.length == 2 && plan.first == '1') {
+      // Canonical payload: trimmed non-empty name, typed id/createdAt.
+      if (id is! String ||
+          id.isEmpty ||
+          createdAt is! int ||
+          plan[1].isEmpty ||
+          plan[1].trim() != plan[1]) {
+        throw ChatSpacePlanError('chat space fromJson payload invalid');
       }
-      return ChatSpace(
-        id: id as String,
-        name: plan[1],
-        createdAt: createdAt as int,
-      );
+      return ChatSpace(id: id, name: plan[1], createdAt: createdAt);
     }
+    if (plan.length == 1 && plan.first == '0') {
+      throw const FormatException('Invalid chat space');
+    }
+    if (!(plan.length == 1 && plan.first == '-1')) {
+      throw ChatSpacePlanError('chat space fromJson plan invalid: $plan');
+    }
+    // Decline: non-ASCII name edge, Dart Unicode trim decides plain.
     if (id is! String ||
         id.isEmpty ||
         name is! String ||
@@ -103,28 +111,37 @@ class ChatSpaceState {
 
   double? latestActivityFor(Iterable<Session> sessions, String spaceId) {
     final rows = sessions.toList(growable: false);
-    final plan = _rustSk(
+    final plan = _sk(
       () => rust_sk.spaceLatestPlan(
         matches: [for (final s in rows) assignments[s.id] == spaceId],
         started: [for (final s in rows) s.startedAt],
       ),
     );
-    if (plan != null && plan.isNotEmpty && plan.first != -1) {
-      return plan.first == 1 ? plan[1] : null;
-    }
-    double? latest;
-    for (final session in sessions) {
-      if (assignments[session.id] != spaceId) continue;
-      if (latest == null || session.startedAt > latest) {
-        latest = session.startedAt;
+    if (plan.length == 1 && plan.first == 0) {
+      if (rows.any((s) => assignments[s.id] == spaceId)) {
+        throw ChatSpacePlanError('chat space latest plan invalid: $plan');
       }
+      return null;
     }
-    return latest;
+    if (plan.length == 2 && plan.first == 1) {
+      // Canonical: value must be a matching row's startedAt (NaN-aware).
+      final value = plan[1];
+      final member = rows.any(
+        (s) =>
+            assignments[s.id] == spaceId &&
+            (s.startedAt == value || (s.startedAt.isNaN && value.isNaN)),
+      );
+      if (!member) {
+        throw ChatSpacePlanError('chat space latest payload invalid');
+      }
+      return value;
+    }
+    throw ChatSpacePlanError('chat space latest plan invalid: $plan');
   }
 
   List<Session> sessionsFor(Iterable<Session> sessions, ChatSpaceScope scope) {
     final rows = sessions.toList(growable: false);
-    final indices = _rustSk(
+    final indices = _sk(
       () => rust_sk.spaceSessionsIndices(
         kind: scope.kind.index,
         assignedPresent: [for (final s in rows) assignments[s.id] != null],
@@ -133,17 +150,15 @@ class ChatSpaceState {
         ],
       ),
     );
-    if (indices != null && !indices.contains(-1)) {
-      return [for (final i in indices) rows[i]];
+    var previous = -1;
+    for (final i in indices) {
+      // Canonical: strictly increasing in-range indices.
+      if (i <= previous || i >= rows.length) {
+        throw ChatSpacePlanError('chat space sessions index invalid: $i');
+      }
+      previous = i;
     }
-    return rows.where((session) {
-      final assigned = assignments[session.id];
-      return switch (scope.kind) {
-        ChatSpaceScopeKind.all => true,
-        ChatSpaceScopeKind.unassigned => assigned == null,
-        ChatSpaceScopeKind.space => assigned == scope.spaceId,
-      };
-    }).toList();
+    return [for (final i in indices) rows[i]];
   }
 }
 
@@ -156,9 +171,18 @@ class ChatSpaceStore {
 
   ChatSpaceStore(this._preferences, {required this.connectionId});
 
-  String get _key =>
-      _rustSk(() => rust_sk.spacePreferenceKey(connectionId: connectionId)) ??
-      'chat_spaces_v1_$connectionId';
+  String get _key {
+    final key = _sk(
+      () => rust_sk.spacePreferenceKey(connectionId: connectionId),
+    );
+    // Validate, never fall back: a drifted key would orphan stored spaces
+    // and split the confirmed/dirty authority keyed by this string.
+    if (key != 'chat_spaces_v1_$connectionId') {
+      throw ChatSpacePlanError('chat space preference key invalid: $key');
+    }
+    return key;
+  }
+
   _SpacePreferenceOwner get _owner =>
       _owners[_preferences] ??= _SpacePreferenceOwner();
 
@@ -185,10 +209,13 @@ class ChatSpaceStore {
   });
 
   Future<void> _reload() async {
+    final key = _key;
     try {
       await _preferences.reload();
-      _owner.confirmed[_key] = _preferences.getString(_key);
-      _owner.dirty.remove(_key);
+      _owner.confirmed[key] = _preferences.getString(key);
+      _owner.dirty.remove(key);
+    } on ChatSpacePlanError {
+      rethrow;
     } catch (_) {
       throw StateError('Could not read chat spaces on this device');
     }
@@ -197,10 +224,11 @@ class ChatSpaceStore {
   Future<ChatSpaceState> load() => _serialized(() async => _readState());
 
   ChatSpaceState _readState() {
-    final raw = _owner.dirty.contains(_key)
-        ? _owner.confirmed[_key]
-        : _preferences.getString(_key);
-    if (!_owner.dirty.contains(_key)) _owner.confirmed[_key] = raw;
+    final key = _key;
+    final raw = _owner.dirty.contains(key)
+        ? _owner.confirmed[key]
+        : _preferences.getString(key);
+    if (!_owner.dirty.contains(key)) _owner.confirmed[key] = raw;
     if (raw == null || raw.isEmpty) {
       return const ChatSpaceState(spaces: [], assignments: {});
     }
@@ -221,7 +249,7 @@ class ChatSpaceStore {
           .toList();
       final knownIds = spaces.map((space) => space.id).toSet();
       final entries = rawAssignments.entries.toList(growable: false);
-      final plan = _rustSk(
+      final plan = _sk(
         () => rust_sk.spaceAssignmentsPlan(
           keys: [
             for (final e in entries) e.key is String ? e.key as String : '',
@@ -234,26 +262,32 @@ class ChatSpaceStore {
           knownIds: knownIds.toList(growable: false),
         ),
       );
-      if (plan != null && plan.isNotEmpty && plan.first == '1') {
-        return ChatSpaceState(
-          spaces: List.unmodifiable(spaces),
-          assignments: Map.unmodifiable({
-            for (var i = 1; i + 1 < plan.length; i += 2) plan[i]: plan[i + 1],
-          }),
-        );
+      if (plan.isEmpty || plan.first != '1' || plan.length.isEven) {
+        throw ChatSpacePlanError('chat space assignments plan invalid');
       }
+      // Canonical subset: unique keys, each pair an input string entry
+      // whose value is a known space id.
+      final inputPairs = <String>{
+        for (final e in entries)
+          if (e.key is String && e.value is String) '${e.key}\u0000${e.value}',
+      };
       final assignments = <String, String>{};
-      for (final entry in rawAssignments.entries) {
-        if (entry.key is String &&
-            entry.value is String &&
-            knownIds.contains(entry.value)) {
-          assignments[entry.key as String] = entry.value as String;
+      for (var i = 1; i + 1 < plan.length; i += 2) {
+        final key = plan[i];
+        final value = plan[i + 1];
+        if (assignments.containsKey(key) ||
+            !knownIds.contains(value) ||
+            !inputPairs.contains('$key\u0000$value')) {
+          throw ChatSpacePlanError('chat space assignments payload invalid');
         }
+        assignments[key] = value;
       }
       return ChatSpaceState(
         spaces: List.unmodifiable(spaces),
         assignments: Map.unmodifiable(assignments),
       );
+    } on ChatSpacePlanError {
+      rethrow;
     } catch (_) {
       return const ChatSpaceState(spaces: [], assignments: {});
     }
@@ -262,7 +296,7 @@ class ChatSpaceStore {
   Future<ChatSpace> createSpace(String name) => _mutate(() async {
     final normalized = _normalizeName(name);
     final state = _readState();
-    final duplicate = _rustSk(
+    final duplicate = _sk(
       () => rust_sk.spaceDuplicateCode(
         ids: [for (final s in state.spaces) s.id],
         names: [for (final s in state.spaces) s.name],
@@ -271,10 +305,16 @@ class ChatSpaceStore {
         excludeId: '',
       ),
     );
-    if (duplicate != null && duplicate >= 0
-        ? duplicate == 1
-        : state.spaces.any(
+    if (duplicate == -1
+        ? state.spaces.any(
             (space) => space.name.toLowerCase() == normalized.toLowerCase(),
+          )
+        : duplicate == 1
+        ? true
+        : duplicate == 0
+        ? false
+        : throw ChatSpacePlanError(
+            'chat space duplicate code invalid: $duplicate',
           )) {
       throw FormatException(
         serviceStrings.rel_svc_backup_space_name_already_exists,
@@ -297,18 +337,23 @@ class ChatSpaceStore {
   Future<void> renameSpace(String spaceId, String name) => _mutate(() async {
     final normalized = _normalizeName(name);
     final state = _readState();
-    final rustIndex = _rustSk(
+    final rustIndex = _sk(
       () => rust_sk.spaceIndex(
         ids: [for (final s in state.spaces) s.id],
         target: spaceId,
       ),
     );
-    final index =
-        rustIndex ?? state.spaces.indexWhere((space) => space.id == spaceId);
+    if (rustIndex < -1 ||
+        rustIndex >= state.spaces.length ||
+        (rustIndex >= 0 && state.spaces[rustIndex].id != spaceId) ||
+        (rustIndex == -1 && state.spaces.any((space) => space.id == spaceId))) {
+      throw ChatSpacePlanError('chat space index invalid: $rustIndex');
+    }
+    final index = rustIndex;
     if (index < 0) {
       throw ArgumentError.value(spaceId, 'spaceId', 'Unknown chat space');
     }
-    final duplicate = _rustSk(
+    final duplicate = _sk(
       () => rust_sk.spaceDuplicateCode(
         ids: [for (final s in state.spaces) s.id],
         names: [for (final s in state.spaces) s.name],
@@ -317,12 +362,18 @@ class ChatSpaceStore {
         excludeId: spaceId,
       ),
     );
-    if (duplicate != null && duplicate >= 0
-        ? duplicate == 1
-        : state.spaces.any(
+    if (duplicate == -1
+        ? state.spaces.any(
             (space) =>
                 space.id != spaceId &&
                 space.name.toLowerCase() == normalized.toLowerCase(),
+          )
+        : duplicate == 1
+        ? true
+        : duplicate == 0
+        ? false
+        : throw ChatSpacePlanError(
+            'chat space duplicate code invalid: $duplicate',
           )) {
       throw FormatException(
         serviceStrings.rel_svc_backup_space_name_already_exists,
@@ -340,26 +391,35 @@ class ChatSpaceStore {
 
   Future<void> assignSession(String sessionId, String? spaceId) =>
       _mutate(() async {
-        final sessionCode = _rustSk(
+        final sessionCode = _sk(
           () => rust_sk.spaceSessionIdCode(sessionId: sessionId),
         );
-        if (sessionCode != null && sessionCode >= 0
-            ? sessionCode == 0
-            : sessionId.trim().isEmpty) {
+        if (sessionCode == -1
+            ? sessionId.trim().isEmpty
+            : sessionCode == 0
+            ? true
+            : sessionCode == 1
+            ? false
+            : throw ChatSpacePlanError(
+                'chat space session code invalid: $sessionCode',
+              )) {
           throw ArgumentError.value(sessionId, 'sessionId');
         }
         final state = _readState();
-        final targetCode = _rustSk(
+        final targetCode = _sk(
           () => rust_sk.spaceAssignTargetCode(
             ids: [for (final s in state.spaces) s.id],
             hasSpace: spaceId != null,
             spaceId: spaceId ?? '',
           ),
         );
-        if (targetCode != null
-            ? targetCode == 0
-            : (spaceId != null &&
-                  !state.spaces.any((space) => space.id == spaceId))) {
+        if (targetCode == 0
+            ? true
+            : targetCode == 1
+            ? false
+            : throw ChatSpacePlanError(
+                'chat space target code invalid: $targetCode',
+              )) {
           throw ArgumentError.value(spaceId, 'spaceId', 'Unknown chat space');
         }
         final assignments = Map<String, String>.from(state.assignments);
@@ -374,15 +434,28 @@ class ChatSpaceStore {
       });
 
   String _normalizeName(String value) {
-    final plan = _rustSk(() => rust_sk.spaceNormalizePlan(value: value));
-    if (plan != null && plan.isNotEmpty && plan.first != '-1') {
-      if (plan.first != '1') {
-        throw FormatException(
-          serviceStrings.rel_svc_backup_space_name_length_invalid,
-        );
+    final plan = _sk(() => rust_sk.spaceNormalizePlan(value: value));
+    if (plan.length == 2 && plan.first == '1') {
+      final normalized = plan[1];
+      if (normalized.isEmpty ||
+          normalized.length > 80 ||
+          normalized.trim() != normalized ||
+          normalized.codeUnits.any((unit) => unit > 127) ||
+          normalized.contains('\u0000') ||
+          RegExp(r'[\r\n]').hasMatch(normalized)) {
+        throw ChatSpacePlanError('chat space normalize payload invalid');
       }
-      return plan[1];
+      return normalized;
     }
+    if (plan.length == 1 && plan.first == '0') {
+      throw FormatException(
+        serviceStrings.rel_svc_backup_space_name_length_invalid,
+      );
+    }
+    if (!(plan.length == 1 && plan.first == '-1')) {
+      throw ChatSpacePlanError('chat space normalize plan invalid: $plan');
+    }
+    // Decline: non-ASCII, Dart trim/UTF-16 length decides plain.
     final normalized = value.trim();
     if (normalized.isEmpty ||
         normalized.length > 80 ||
@@ -396,25 +469,30 @@ class ChatSpaceStore {
   }
 
   Future<void> _save(ChatSpaceState state) async {
+    final key = _key;
     final encoded = jsonEncode({
       'spaces': state.spaces.map((space) => space.toJson()).toList(),
       'assignments': state.assignments,
     });
     try {
-      final saved = await _preferences.setString(_key, encoded);
+      final saved = await _preferences.setString(key, encoded);
       if (saved) {
-        _owner.confirmed[_key] = encoded;
+        _owner.confirmed[key] = encoded;
         return;
       }
+    } on ChatSpacePlanError {
+      rethrow;
     } catch (_) {
       // Surface one safe storage error, not a platform exception payload.
     }
     // SharedPreferences mutates cache before platform acknowledgement. Share
     // the confirmed snapshot across wrappers even if physical repair fails.
     // The dirty fence also blocks later writes until a fresh read succeeds.
-    _owner.dirty.add(_key);
+    _owner.dirty.add(key);
     try {
       await _reload();
+    } on ChatSpacePlanError {
+      rethrow;
     } catch (_) {
       // A failed cache repair is still a failed save, not a platform payload.
     }

@@ -187,6 +187,8 @@ class _ProjectsPaneState extends State<ProjectsPane>
     try {
       final spaces = await store.load();
       if (mounted) setState(() => _spaces = spaces);
+    } on ChatSpacePlanError {
+      rethrow;
     } catch (_) {
       // A corrupt local store is not a reason to hide server projects.
     }
