@@ -12,23 +12,26 @@ import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
 
 import '../../src/rust/api/slash_command_info.dart' as rust_ngsci;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _ngsciInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteNgsci();
-    return f();
-  }
+final class SlashCommandInfoPlanError extends StateError {
+  SlashCommandInfoPlanError(super.message);
 }
 
-bool _ngsciInit = false;
-void _noteNgsci() {
-  if (!_ngsciInit) {
-    _ngsciInit = true;
-    RustLib.init().catchError((_) {});
+int _ngsciInt(int Function() c, int min, int max) {
+  final int v;
+  try {
+    v = c();
+  } catch (e) {
+    throw SlashCommandInfoPlanError(
+      'slash command info plan native failure: $e',
+    );
   }
+  if (v < min || v > max) {
+    throw SlashCommandInfoPlanError(
+      'slash command info plan out of range: $v (min $min, max $max)',
+    );
+  }
+  return v;
 }
 
 class NgSlashCommandInfo extends StatefulWidget {
@@ -70,7 +73,8 @@ class _NgSlashCommandInfoState extends State<NgSlashCommandInfo> {
             () => rust_ngsci.ngsciCatalogOwnerCode(
               hasCustomCatalog: widget.catalog != null,
             ),
-            () => widget.catalog != null ? 0 : 1,
+            0,
+            1,
           ) ==
           0
       ? widget.catalog!
@@ -95,17 +99,15 @@ class _NgSlashCommandInfoState extends State<NgSlashCommandInfo> {
 
   @override
   void dispose() {
-    // Reads the current widget.catalog, not ownership at init (kept as-is).
-    if (_ngsciInt(
-          () => rust_ngsci.ngsciCatalogOwnerCode(
-            hasCustomCatalog: widget.catalog != null,
-          ),
-          () => widget.catalog != null ? 0 : 1,
-        ) ==
-        1) {
-      _catalog.dispose();
+    // Plain fence: cleanup must not be plan-gated. Reads the current
+    // widget.catalog, not ownership at init (kept as-is).
+    try {
+      if (widget.catalog == null) {
+        _catalog.dispose();
+      }
+    } finally {
+      super.dispose();
     }
-    super.dispose();
   }
 
   /// Fetches the catalogue lazily, the first time a draft starts with `/`,
@@ -148,7 +150,8 @@ class _NgSlashCommandInfoState extends State<NgSlashCommandInfo> {
                 () => rust_ngsci.ngsciNoteCode(
                   showsSentAsMessageNote: widget.showsSentAsMessageNote,
                 ),
-                () => widget.showsSentAsMessageNote ? 1 : 0,
+                0,
+                1,
               ) ==
               1
           ? ngL.ng_slash_command_sent_as_message

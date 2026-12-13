@@ -16,23 +16,24 @@ import '../data/nextgen_gateway.dart';
 import 'nextgen_scope.dart';
 
 import '../../src/rust/api/projects_page.dart' as rust_ngpp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _ngppInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteNgpp();
-    return f();
-  }
+final class ProjectsPagePlanError extends StateError {
+  ProjectsPagePlanError(super.message);
 }
 
-bool _ngppInit = false;
-void _noteNgpp() {
-  if (!_ngppInit) {
-    _ngppInit = true;
-    RustLib.init().catchError((_) {});
+int _ngppInt(int Function() c, int min, int max) {
+  final int v;
+  try {
+    v = c();
+  } catch (e) {
+    throw ProjectsPagePlanError('projects page plan native failure: $e');
   }
+  if (v < min || v > max) {
+    throw ProjectsPagePlanError(
+      'projects page plan out of range: $v (min $min, max $max)',
+    );
+  }
+  return v;
 }
 
 class NgProjectsPage extends StatelessWidget {
@@ -96,8 +97,8 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
                 widget.gateway,
               ),
             ),
-            () =>
-                identical(NgScope.of(context).gateway, widget.gateway) ? 1 : 0,
+            0,
+            1,
           ) ==
           1;
 
@@ -112,7 +113,8 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
   void _openSession(Session session) {
     if (_ngppInt(
           () => rust_ngpp.ngppOpenSessionCode(current: _isCurrent),
-          () => _isCurrent ? 1 : 0,
+          0,
+          1,
         ) ==
         0) {
       return;
@@ -129,7 +131,8 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
             current: _isCurrent,
             hasNewProjectChat: widget.onNewProjectChat != null,
           ),
-          () => _isCurrent && widget.onNewProjectChat != null ? 1 : 0,
+          0,
+          1,
         ) ==
         0) {
       return;
@@ -138,7 +141,8 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
           () => rust_ngpp.ngppNewChatFolderCode(
             hasWorkingDir: project.workingDirectory?.trim().isNotEmpty == true,
           ),
-          () => project.workingDirectory?.trim().isNotEmpty == true ? 1 : 0,
+          0,
+          1,
         ) ==
         0) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -149,7 +153,8 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
           duration: Duration(
             seconds: _ngppInt(
               () => rust_ngpp.ngppNoFolderSnackbarSeconds(),
-              () => 6,
+              6,
+              6,
             ),
           ),
         ),
@@ -163,7 +168,8 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
   Future<void> _openProject(String projectId) async {
     if (_ngppInt(
           () => rust_ngpp.ngppOpenProjectGateCode(current: _isCurrent),
-          () => _isCurrent ? 1 : 0,
+          0,
+          1,
         ) ==
         0) {
       return;
@@ -173,7 +179,8 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
         .firstOrNull;
     if (_ngppInt(
           () => rust_ngpp.ngppProjectFoundCode(projectPresent: project != null),
-          () => project != null ? 1 : 0,
+          0,
+          1,
         ) ==
         0) {
       return;
@@ -187,7 +194,8 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
             () => rust_ngpp.ngppDetailCallbacksCode(
               hasNewProjectChat: widget.onNewProjectChat != null,
             ),
-            () => widget.onNewProjectChat != null ? 1 : 0,
+            0,
+            1,
           );
           return ProjectDetailScreen(
             workspace: widget.gateway.workspace,
@@ -222,7 +230,8 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
             () => rust_ngpp.ngppPopCode(
               hasNavigatorState: _navigator.currentState != null,
             ),
-            () => _navigator.currentState != null ? 1 : 0,
+            0,
+            1,
           ) ==
           1) {
         _navigator.currentState?.maybePop();

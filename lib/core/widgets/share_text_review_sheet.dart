@@ -7,23 +7,24 @@ import '../utils/new_chat_options.dart';
 import 'package:hermes_android/core/l10n/l10n.dart';
 
 import '../../src/rust/api/share_text_review_sheet.dart' as rust_strs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _strsInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteStrs();
-    return f();
-  }
+final class ShareTextPlanError extends StateError {
+  ShareTextPlanError(super.message);
 }
 
-bool _strsInit = false;
-void _noteStrs() {
-  if (!_strsInit) {
-    _strsInit = true;
-    RustLib.init().catchError((_) {});
+int _strsInt(int Function() c, int min, int max) {
+  final int v;
+  try {
+    v = c();
+  } catch (e) {
+    throw ShareTextPlanError('share text plan native failure: $e');
   }
+  if (v < min || v > max) {
+    throw ShareTextPlanError(
+      'share text plan out of range: $v (min $min, max $max)',
+    );
+  }
+  return v;
 }
 
 enum ShareFavoriteAction {
@@ -61,7 +62,8 @@ String buildSharedPrompt(
           textTrimmedEmpty: text.isEmpty,
           hasAttachments: hasAttachments,
         ),
-        () => text.isEmpty && hasAttachments ? 1 : 0,
+        0,
+        1,
       ) ==
       1) {
     return switch (action) {
@@ -130,7 +132,8 @@ class _ShareTextReviewSheetState extends State<ShareTextReviewSheet> {
       () => rust_strs.strsProjectCode(
         projectChatEnabled: widget.projectChatEnabled,
       ),
-      () => widget.projectChatEnabled ? 1 : 0,
+      0,
+      1,
     );
     return SafeArea(
       child: Padding(
@@ -159,7 +162,8 @@ class _ShareTextReviewSheetState extends State<ShareTextReviewSheet> {
                                       .trim()
                                       .isEmpty,
                                 ),
-                                () => widget.sharedText.trim().isEmpty ? 1 : 0,
+                                0,
+                                1,
                               ) ==
                               1
                           ? context.l10n.no_text_shared
@@ -172,7 +176,8 @@ class _ShareTextReviewSheetState extends State<ShareTextReviewSheet> {
                           () => rust_strs.strsAttachmentsSectionCode(
                             fileCount: widget.sharedFiles.length,
                           ),
-                          () => widget.sharedFiles.isNotEmpty ? 1 : 0,
+                          0,
+                          1,
                         ) ==
                         1) ...[
                       const SizedBox(height: HermesSpacing.md),
@@ -192,7 +197,8 @@ class _ShareTextReviewSheetState extends State<ShareTextReviewSheet> {
                                       () => rust_strs.strsFileIconCode(
                                         isImage: file.isImage,
                                       ),
-                                      () => file.isImage ? 1 : 0,
+                                      0,
+                                      1,
                                     ) ==
                                     1
                                 ? Icons.image_outlined
@@ -225,7 +231,8 @@ class _ShareTextReviewSheetState extends State<ShareTextReviewSheet> {
                                   () => rust_strs.strsChipSelectedCode(
                                     isSelectedAction: _action == action,
                                   ),
-                                  () => _action == action ? 1 : 0,
+                                  0,
+                                  1,
                                 ) ==
                                 1,
                             onSelected: (_) => setState(() => _action = action),
@@ -244,7 +251,8 @@ class _ShareTextReviewSheetState extends State<ShareTextReviewSheet> {
                               () => rust_strs.strsModeChangeCode(
                                 modeIsNull: mode == null,
                               ),
-                              () => mode == null ? 0 : 1,
+                              0,
+                              1,
                             ) ==
                             1) {
                           setState(() => _mode = mode!);

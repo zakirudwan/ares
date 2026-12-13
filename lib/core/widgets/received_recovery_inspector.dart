@@ -11,23 +11,26 @@ import 'gateway_insight_card.dart';
 import 'media_artifact_card.dart';
 
 import '../../src/rust/api/received_recovery_inspector.dart' as rust_rri;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _rriInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteRri();
-    return f();
-  }
+final class ReceivedRecoveryPlanError extends StateError {
+  ReceivedRecoveryPlanError(super.message);
 }
 
-bool _rriInit = false;
-void _noteRri() {
-  if (!_rriInit) {
-    _rriInit = true;
-    RustLib.init().catchError((_) {});
+int _rriInt(int Function() c, int min, int max) {
+  final int v;
+  try {
+    v = c();
+  } catch (e) {
+    throw ReceivedRecoveryPlanError(
+      'received recovery plan native failure: $e',
+    );
   }
+  if (v < min || v > max) {
+    throw ReceivedRecoveryPlanError(
+      'received recovery plan out of range: $v (min $min, max $max)',
+    );
+  }
+  return v;
 }
 
 typedef RecoveryMessageBuilder =
@@ -70,20 +73,30 @@ class _ReceivedRecoveryInspectorState extends State<ReceivedRecoveryInspector> {
     super.dispose();
   }
 
-  void _pin(Object identity, bool expanded) => setState(() {
-    _pins.remove(identity);
-    _pins[identity] = expanded;
-    if (_rriInt(
+  void _pin(Object identity, bool expanded) {
+    // Plan first (prospective count), so a PlanError cannot strand a
+    // half-applied pin mutation inside setState.
+    final prospective = _pins.containsKey(identity)
+        ? _pins.length
+        : _pins.length + 1;
+    final evict =
+        _rriInt(
           () => rust_rri.rriPinEvictCode(
-            pinsCount: _pins.length,
+            pinsCount: prospective,
             maxPins: ToolActivityGroupPins.maxPins,
           ),
-          () => _pins.length > ToolActivityGroupPins.maxPins ? 1 : 0,
+          0,
+          1,
         ) ==
-        1) {
-      _pins.remove(_pins.keys.first);
-    }
-  });
+        1;
+    setState(() {
+      _pins.remove(identity);
+      _pins[identity] = expanded;
+      if (evict) {
+        _pins.remove(_pins.keys.first);
+      }
+    });
+  }
 
   Widget _item(dynamic item) {
     final identity = chatDisplayItemIdentity(item);
@@ -93,7 +106,8 @@ class _ReceivedRecoveryInspectorState extends State<ReceivedRecoveryInspector> {
             pinIsMissing: !_pins.containsKey(identity),
             pinnedExpanded: _pins[identity] ?? false,
           ),
-          () => (_pins[identity] ?? false) ? 1 : 0,
+          0,
+          1,
         ) ==
         1;
     void pin(bool value) => _pin(identity, value);
@@ -104,13 +118,8 @@ class _ReceivedRecoveryInspectorState extends State<ReceivedRecoveryInspector> {
         isReasoning: item is ChatReasoningItem,
         isAttachment: item is ChatAttachmentItem,
       ),
-      () => item is ChatToolActivityGroup
-          ? 0
-          : item is ChatReasoningItem
-          ? 1
-          : item is ChatAttachmentItem
-          ? 2
-          : 3,
+      0,
+      3,
     );
     if (kind == 0) {
       child = GatewayActivityCard(
@@ -141,7 +150,8 @@ class _ReceivedRecoveryInspectorState extends State<ReceivedRecoveryInspector> {
       child =
           _rriInt(
                 () => rust_rri.rriMessageKindCode(reportIsNull: report == null),
-                () => report == null ? 0 : 1,
+                0,
+                1,
               ) ==
               0
           ? widget.messageBuilder(message, expanded, pin)
@@ -158,7 +168,8 @@ class _ReceivedRecoveryInspectorState extends State<ReceivedRecoveryInspector> {
             isMap: item is Map<String, dynamic>,
             roleIsUser: item is Map<String, dynamic> && item['role'] == 'user',
           ),
-          () => item is Map<String, dynamic> && item['role'] == 'user' ? 1 : 0,
+          0,
+          1,
         ) ==
         1;
     final provenance = localPrompt
@@ -166,7 +177,8 @@ class _ReceivedRecoveryInspectorState extends State<ReceivedRecoveryInspector> {
         : context.l10n.received_output_badge;
     final outcome = switch (_rriInt(
       () => rust_rri.rriOutcomeCode(outcomeIndex: fact?.outcome.index ?? -1),
-      () => fact?.outcome.index ?? -1,
+      -1,
+      2,
     )) {
       0 => context.l10n.turn_completed,
       1 => context.l10n.turn_failed,
@@ -183,7 +195,8 @@ class _ReceivedRecoveryInspectorState extends State<ReceivedRecoveryInspector> {
                   verbose: widget.verbose,
                   outcomeIsNull: outcome == null,
                 ),
-                () => !widget.verbose ? 0 : (outcome == null ? 1 : 2),
+                0,
+                2,
               ) !=
               0)
             Padding(
@@ -234,12 +247,14 @@ class _ReceivedRecoveryInspectorState extends State<ReceivedRecoveryInspector> {
                   () => rust_rri.rriItemCountCode(
                     itemsCount: widget.section.items.length,
                   ),
-                  () => widget.section.items.length + 1,
+                  widget.section.items.length + 1,
+                  widget.section.items.length + 1,
                 ),
                 itemBuilder: (context, index) =>
                     _rriInt(
                           () => rust_rri.rriRowKindCode(index: index),
-                          () => index == 0 ? 0 : 1,
+                          0,
+                          1,
                         ) ==
                         0
                     ? Padding(

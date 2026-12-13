@@ -24,7 +24,6 @@ import 'preview_peer.dart';
 import '../history/foreign_session.dart';
 import '../history/fork_lineage.dart';
 import '../history/transcript_redaction.dart';
-import '../utils/rust_fallback_counter.dart';
 import '../../src/rust/api/redaction.dart' as rust_redaction;
 import '../../src/rust/api/slug.dart' as rust_slug;
 import '../../src/rust/api/workspace.dart' as rust_workspace;
@@ -857,32 +856,37 @@ void _rustWorkspaceFallbackInit() {
   }
 }
 
-/// Kanban/bots Rust decisions (`rust/src/api/kanban_bots.rs`): any
-/// native-library failure falls back to the Dart original at the call site.
-int? _kbCode(int Function() f) {
-  try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.bots,
-      RustFallbackReason.codeThrow,
-    );
-    return null;
-  }
+/// Kanban/bots Rust decisions (`rust/src/api/kanban_bots.rs`) are
+/// Rust-only (jalur cepat): native failure or out-of-range throws
+/// [KbPlanError] fail-loud, never a Dart recomputation.
+final class KbPlanError extends StateError {
+  KbPlanError(super.message);
 }
 
-List<int>? _kbIndices(List<int> Function() f) {
+int _kbCode(int Function() f, int max) {
+  final int v;
   try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    RustFallbackCounter.record(
-      RustFallbackModule.bots,
-      RustFallbackReason.nativeThrow,
-    );
-    return null;
+    v = f();
+  } catch (e) {
+    throw KbPlanError('kanban/bots plan native failure: $e');
   }
+  if (v < 0 || v > max) {
+    throw KbPlanError('kanban/bots plan out of range: $v (max $max)');
+  }
+  return v;
+}
+
+List<int> _kbIndices(List<int> Function() f, [int? len]) {
+  final List<int> v;
+  try {
+    v = f();
+  } catch (e) {
+    throw KbPlanError('kanban/bots indices native failure: $e');
+  }
+  if (len != null && !_kbIndicesValid(v, len)) {
+    throw KbPlanError('kanban/bots indices malformed: $v (len $len)');
+  }
+  return v;
 }
 
 /// Validates a keep-index plan: strictly increasing indices in range.
@@ -895,22 +899,30 @@ bool _kbIndicesValid(List<int> plan, int len) {
   return true;
 }
 
-double? _kbDouble(double Function() f) {
+double _kbDouble(double Function() f) {
+  final double v;
   try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    return null;
+    v = f();
+  } catch (e) {
+    throw KbPlanError('kanban/bots value native failure: $e');
   }
+  if (!v.isFinite) {
+    throw KbPlanError('kanban/bots value not finite: $v');
+  }
+  return v;
 }
 
-int? _kbCount(int Function() f) {
+int _kbCount(int Function() f, int min, int max) {
+  final int v;
   try {
-    RustLib.init().catchError((Object _) {});
-    return f().toInt();
-  } catch (_) {
-    return null;
+    v = f().toInt();
+  } catch (e) {
+    throw KbPlanError('kanban/bots count native failure: $e');
   }
+  if (v < min || v > max) {
+    throw KbPlanError('kanban/bots count out of range: $v ($min..$max)');
+  }
+  return v;
 }
 
 /// Workspace path safety runs in the Rust port
@@ -1016,7 +1028,7 @@ Future<T> _guard<T>(void Function() check, Future<T> Function() run) async {
     check();
     return value;
   } catch (error) {
-    if (error is _RwPlanError) rethrow;
+    if (error is _RwPlanError || error is KbPlanError) rethrow;
     check(); // Never surface an old owner's error on the replacement route.
     final map =
         (error is WorkspaceException ||

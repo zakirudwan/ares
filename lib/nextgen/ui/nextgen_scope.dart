@@ -9,23 +9,24 @@ import '../../core/widgets/server_profile_sheet.dart';
 import '../data/nextgen_gateway.dart';
 
 import '../../src/rust/api/nextgen_scope.dart' as rust_ngsc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _ngscInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteNgsc();
-    return f();
-  }
+final class NextgenScopePlanError extends StateError {
+  NextgenScopePlanError(super.message);
 }
 
-bool _ngscInit = false;
-void _noteNgsc() {
-  if (!_ngscInit) {
-    _ngscInit = true;
-    RustLib.init().catchError((_) {});
+int _ngscInt(int Function() c, int min, int max) {
+  final int v;
+  try {
+    v = c();
+  } catch (e) {
+    throw NextgenScopePlanError('nextgen scope plan native failure: $e');
   }
+  if (v < min || v > max) {
+    throw NextgenScopePlanError(
+      'nextgen scope plan out of range: $v (min $min, max $max)',
+    );
+  }
+  return v;
 }
 
 class NgScope extends InheritedWidget {
@@ -102,7 +103,8 @@ class NgScope extends InheritedWidget {
               gatewayChanged: true,
               connectionsChanged: false,
             ),
-            () => 1,
+            1,
+            1,
           ) ==
           1;
     }
@@ -112,7 +114,8 @@ class NgScope extends InheritedWidget {
             gatewayChanged: false,
             connectionsChanged: connectionsChanged,
           ),
-          () => connectionsChanged ? 1 : 0,
+          0,
+          1,
         ) ==
         1;
   }

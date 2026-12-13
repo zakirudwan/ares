@@ -11,23 +11,26 @@ import 'chat_view.dart';
 import 'sessions_sidebar.dart';
 
 import '../../src/rust/api/parallel_chat_pane.dart' as rust_ngpcp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _ngpcpInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteNgpcp();
-    return f();
-  }
+final class ParallelChatPanePlanError extends StateError {
+  ParallelChatPanePlanError(super.message);
 }
 
-bool _ngpcpInit = false;
-void _noteNgpcp() {
-  if (!_ngpcpInit) {
-    _ngpcpInit = true;
-    RustLib.init().catchError((_) {});
+int _ngpcpInt(int Function() c, int min, int max) {
+  final int v;
+  try {
+    v = c();
+  } catch (e) {
+    throw ParallelChatPanePlanError(
+      'parallel chat pane plan native failure: $e',
+    );
   }
+  if (v < min || v > max) {
+    throw ParallelChatPanePlanError(
+      'parallel chat pane plan out of range: $v (min $min, max $max)',
+    );
+  }
+  return v;
 }
 
 /// A stored chat on the workspace gateway. A new owner or stored ID gets a
@@ -77,7 +80,8 @@ class _NgPaneState extends State<NgParallelChatPane>
     final resumed = state == AppLifecycleState.resumed;
     if (_ngpcpInt(
           () => rust_ngpcp.ngpcpLifecycleResyncCode(isResumed: resumed),
-          () => resumed ? 1 : 0,
+          0,
+          1,
         ) ==
         1) {
       _chat.resync();
@@ -125,7 +129,8 @@ class _NgPaneState extends State<NgParallelChatPane>
             isCron: cron,
             isInternal: internal,
           ),
-          () => internal ? 0 : 1,
+          0,
+          1,
         ) ==
         1;
   }
@@ -133,9 +138,9 @@ class _NgPaneState extends State<NgParallelChatPane>
   Session _rowFor(String id, String title) {
     final match = _listed.where((row) => row.id == id).firstOrNull;
     if (_ngpcpInt(
-          () =>
-              rust_ngpcp.ngpcpRowSourceCode(hasListedMatch: match != null),
-          () => match != null ? 0 : 1,
+          () => rust_ngpcp.ngpcpRowSourceCode(hasListedMatch: match != null),
+          0,
+          1,
         ) ==
         0) {
       return match!;
@@ -162,11 +167,8 @@ class _NgPaneState extends State<NgParallelChatPane>
         mounted: mounted,
         sameSession: picked.id == _session.id,
       ),
-      () => open != null
-          ? 0
-          : (!mounted || picked.id == _session.id)
-          ? 1
-          : 2,
+      0,
+      2,
     );
     if (route == 0) {
       await open!(picked);

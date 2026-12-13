@@ -5,23 +5,26 @@ import '../controllers/voice_composer_controller.dart';
 import 'package:hermes_android/core/l10n/l10n.dart';
 
 import '../../src/rust/api/voice_composer_controls.dart' as rust_vcc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _vccInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteVcc();
-    return f();
-  }
+final class VoiceComposerControlsPlanError extends StateError {
+  VoiceComposerControlsPlanError(super.message);
 }
 
-bool _vccInit = false;
-void _noteVcc() {
-  if (!_vccInit) {
-    _vccInit = true;
-    RustLib.init().catchError((_) {});
+int _vccInt(int Function() c, int min, int max) {
+  final int v;
+  try {
+    v = c();
+  } catch (e) {
+    throw VoiceComposerControlsPlanError(
+      'voice composer controls plan native failure: $e',
+    );
   }
+  if (v < min || v > max) {
+    throw VoiceComposerControlsPlanError(
+      'voice composer controls plan out of range: $v (min $min, max $max)',
+    );
+  }
+  return v;
 }
 
 class VoiceComposerIndicator extends StatelessWidget {
@@ -65,16 +68,14 @@ class VoiceComposerIndicator extends StatelessWidget {
                 widthBelow420: constraints.maxWidth < 420,
                 scaleAbove14: MediaQuery.textScalerOf(context).scale(1) > 1.4,
               ),
-              () =>
-                  constraints.maxWidth < 420 ||
-                      MediaQuery.textScalerOf(context).scale(1) > 1.4
-                  ? 1
-                  : 0,
+              0,
+              1,
             );
             final compact =
                 _vccInt(
                   () => rust_vcc.vccLayoutCode(compact: compactCode == 1),
-                  () => compactCode,
+                  0,
+                  1,
                 ) ==
                 1;
             final status = Row(
@@ -148,11 +149,13 @@ class VoiceComposerIndicator extends StatelessWidget {
   static String _formatElapsed(Duration elapsed) {
     final minutes = _vccInt(
       () => rust_vcc.vccElapsedMinutesCount(totalSeconds: elapsed.inSeconds),
-      () => elapsed.inMinutes,
+      elapsed.inMinutes,
+      elapsed.inMinutes,
     ).toString().padLeft(2, '0');
     final seconds = _vccInt(
       () => rust_vcc.vccElapsedSecondsCount(totalSeconds: elapsed.inSeconds),
-      () => elapsed.inSeconds % 60,
+      elapsed.inSeconds % 60,
+      elapsed.inSeconds % 60,
     ).toString().padLeft(2, '0');
     return '$minutes:$seconds';
   }
@@ -180,7 +183,8 @@ class VoiceComposerPausedIndicator extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final continueCode = _vccInt(
       () => rust_vcc.vccPausedContinueCode(enabled: enabled),
-      () => enabled ? 1 : 0,
+      0,
+      1,
     );
     return Semantics(
       container: true,
@@ -274,7 +278,8 @@ class VoiceComposerStartButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final startCode = _vccInt(
       () => rust_vcc.vccStartCode(enabled: enabled),
-      () => enabled ? 1 : 0,
+      0,
+      1,
     );
     return Semantics(
       label: context.l10n.start_voice_input,

@@ -17,23 +17,26 @@ import 'widgets.dart';
 import '../nextgen_l10n.dart';
 
 import '../../src/rust/api/certificate_picker.dart' as rust_ngcp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _ngcpInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteNgcp();
-    return f();
-  }
+final class CertificatePickerPlanError extends StateError {
+  CertificatePickerPlanError(super.message);
 }
 
-bool _ngcpInit = false;
-void _noteNgcp() {
-  if (!_ngcpInit) {
-    _ngcpInit = true;
-    RustLib.init().catchError((_) {});
+int _ngcpInt(int Function() c, int min, int max) {
+  final int v;
+  try {
+    v = c();
+  } catch (e) {
+    throw CertificatePickerPlanError(
+      'certificate picker plan native failure: $e',
+    );
   }
+  if (v < min || v > max) {
+    throw CertificatePickerPlanError(
+      'certificate picker plan out of range: $v (min $min, max $max)',
+    );
+  }
+  return v;
 }
 
 class NgCertificateController extends ChangeNotifier {
@@ -88,7 +91,8 @@ class NgCertificateController extends ChangeNotifier {
     final fileSize = file.size;
     if (_ngcpInt(
           () => rust_ngcp.ngcpSizeGateCode(size: fileSize, maxBytes: _maxBytes),
-          () => fileSize > _maxBytes ? 0 : 1,
+          0,
+          1,
         ) ==
         0) {
       return null;
@@ -99,7 +103,8 @@ class NgCertificateController extends ChangeNotifier {
     final length = await f.length();
     if (_ngcpInt(
           () => rust_ngcp.ngcpSizeGateCode(size: length, maxBytes: _maxBytes),
-          () => length > _maxBytes ? 0 : 1,
+          0,
+          1,
         ) ==
         0) {
       return null;
@@ -134,12 +139,15 @@ class NgCertificateController extends ChangeNotifier {
                 hasConfig: hasConfig,
                 isWaiting: isWaiting,
               ),
-              () => (hasConfig && !isWaiting) ? 1 : 0,
+              0,
+              1,
             ) ==
             1) {
           break;
         }
       }
+    } on CertificatePickerPlanError {
+      rethrow;
     } catch (e) {
       error = ngL.ng_the_certificate_couldn_t_be_imported(e);
     } finally {
@@ -163,10 +171,8 @@ class NgCertificateController extends ChangeNotifier {
             passwordIsEmpty: passwordIsEmpty,
             busy: isBusy,
           ),
-          () =>
-              (hasPendingBytes && hasPendingName && !passwordIsEmpty && !isBusy)
-              ? 1
-              : 0,
+          0,
+          1,
         ) ==
         0) {
       return;
@@ -205,7 +211,8 @@ class NgCertificateController extends ChangeNotifier {
             hasCertMarker: hasCertMarker,
             hasKeyMarker: hasKeyMarker,
           ),
-          () => hasCertMarker ? 1 : (hasKeyMarker ? 2 : 0),
+          0,
+          2,
         );
         if (nullCode == 1) {
           _certBytes = bytes;
@@ -240,9 +247,9 @@ class NgCertificateController extends ChangeNotifier {
 
   Future<void> _replace(ClientCertificateConfig? next) async {
     final previous = config;
-    config = next;
-    // config is assigned before retain/release; retain next comes before
-    // releasing previous, and the initial identity is never released here.
+    // Plan first: a PlanError must not strand config assigned without
+    // retain/release. Retain next comes before releasing previous, and
+    // the initial identity is never released here.
     final hasNext = next != null;
     final hasPrevious = previous != null;
     final previousIsInitial = previous == _initial;
@@ -252,8 +259,10 @@ class NgCertificateController extends ChangeNotifier {
         hasPrevious: hasPrevious,
         previousIsInitial: previousIsInitial,
       ),
-      () => (hasNext ? 1 : 0) | ((hasPrevious && !previousIsInitial) ? 2 : 0),
+      0,
+      3,
     );
+    config = next;
     if (replaceCode & 1 != 0) _lease.retainIdentity(next!);
     if (replaceCode & 2 != 0) {
       _lease.releaseIdentity(previous!);
@@ -288,22 +297,17 @@ class NgCertificateController extends ChangeNotifier {
     // _committed is a permanent latch: an identity staged after a commit
     // is not discarded here either.
     final committed = _committed;
-    final hasConfig = current != null;
     final configIsInitial = current == _initial;
-    if (_ngcpInt(
-          () => rust_ngcp.ngcpDisposeDiscardCode(
-            committed: committed,
-            hasConfig: hasConfig,
-            configIsInitial: configIsInitial,
-          ),
-          () => (!committed && hasConfig && !configIsInitial) ? 1 : 0,
-        ) ==
-        1) {
-      unawaited(_service.discard(current!));
+    // Plain fence: dispose cleanup must not be plan-gated.
+    try {
+      if (!committed && current != null && !configIsInitial) {
+        unawaited(_service.discard(current));
+      }
+    } finally {
+      unawaited(_lease.close());
+      password.dispose();
+      super.dispose();
     }
-    unawaited(_lease.close());
-    password.dispose();
-    super.dispose();
   }
 }
 
@@ -330,7 +334,8 @@ class NgCertificateCard extends StatelessWidget {
         final hasConfig = config != null;
         final pickLabelCode = _ngcpInt(
           () => rust_ngcp.ngcpPickLabelCode(busy: isBusy, hasConfig: hasConfig),
-          () => isBusy ? 2 : (hasConfig ? 1 : 0),
+          0,
+          2,
         );
         return NgCard(
           child: Column(

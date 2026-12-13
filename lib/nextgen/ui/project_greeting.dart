@@ -11,23 +11,24 @@ import '../theme/nextgen_theme.dart';
 import 'nextgen_scope.dart';
 
 import '../../src/rust/api/project_greeting.dart' as rust_ngpg;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _ngpgInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteNgpg();
-    return f();
-  }
+final class ProjectGreetingPlanError extends StateError {
+  ProjectGreetingPlanError(super.message);
 }
 
-bool _ngpgInit = false;
-void _noteNgpg() {
-  if (!_ngpgInit) {
-    _ngpgInit = true;
-    RustLib.init().catchError((_) {});
+int _ngpgInt(int Function() c, int min, int max) {
+  final int v;
+  try {
+    v = c();
+  } catch (e) {
+    throw ProjectGreetingPlanError('project greeting plan native failure: $e');
   }
+  if (v < min || v > max) {
+    throw ProjectGreetingPlanError(
+      'project greeting plan out of range: $v (min $min, max $max)',
+    );
+  }
+  return v;
 }
 
 class NgProjectGreeting extends StatefulWidget {
@@ -51,7 +52,8 @@ class _NgProjectGreetingState extends State<NgProjectGreeting> {
           () => rust_ngpg.ngpgProjectsRebindCode(
             identicalProjects: identical(projects, _projects),
           ),
-          () => identical(projects, _projects) ? 0 : 1,
+          0,
+          1,
         ) ==
         0) {
       return;
@@ -61,7 +63,8 @@ class _NgProjectGreetingState extends State<NgProjectGreeting> {
     _changes = projects.repository.changes.listen((_) {
       if (_ngpgInt(
             () => rust_ngpg.ngpgChangeRebuildCode(mounted: mounted),
-            () => mounted ? 1 : 0,
+            0,
+            1,
           ) ==
           1) {
         setState(() {});
@@ -95,9 +98,8 @@ class _NgProjectGreetingState extends State<NgProjectGreeting> {
                           hasNonblankWorkingDir:
                               p.workingDirectory?.trim().isNotEmpty == true,
                         ),
-                        () => p.workingDirectory?.trim().isNotEmpty == true
-                            ? 1
-                            : 0,
+                        0,
+                        1,
                       ) ==
                       1,
             )
@@ -117,8 +119,8 @@ class _NgProjectGreetingState extends State<NgProjectGreeting> {
                   NgScope.of(context).gateway,
                 ),
               ),
-              () =>
-                  identical(chat.gateway, NgScope.of(context).gateway) ? 1 : 0,
+              0,
+              1,
             ) ==
             1;
     final show =
@@ -128,7 +130,8 @@ class _NgProjectGreetingState extends State<NgProjectGreeting> {
             hasProjects: projects.isNotEmpty,
             hasCwd: cwd != null,
           ),
-          () => enabled && (projects.isNotEmpty || cwd != null) ? 1 : 0,
+          0,
+          1,
         ) ==
         1;
     // Label is computed even when the picker is hidden; matched is found
@@ -143,7 +146,8 @@ class _NgProjectGreetingState extends State<NgProjectGreeting> {
         hasCwd: cwd != null,
         hasMatchedProject: matched != null,
       ),
-      () => cwd == null ? 0 : (matched != null ? 1 : 2),
+      0,
+      2,
     )) {
       0 => ngL.ng_project_home,
       1 => matched!.name,
@@ -154,7 +158,8 @@ class _NgProjectGreetingState extends State<NgProjectGreeting> {
     final projectLabel =
         _ngpgInt(
               () => rust_ngpg.ngpgLabelFallbackCode(labelEmpty: label.isEmpty),
-              () => label.isEmpty ? 1 : 0,
+              0,
+              1,
             ) ==
             1
         ? cwd!
@@ -186,10 +191,8 @@ class _NgProjectGreetingState extends State<NgProjectGreeting> {
                             NgScope.of(context).gateway,
                           ),
                         ),
-                        () =>
-                            identical(chat.gateway, NgScope.of(context).gateway)
-                            ? 1
-                            : 0,
+                        0,
+                        1,
                       ) ==
                       0) {
                 return;
@@ -199,7 +202,8 @@ class _NgProjectGreetingState extends State<NgProjectGreeting> {
                           () => rust_ngpg.ngpgSelectionFolderCode(
                             folderEmpty: folder.isEmpty,
                           ),
-                          () => folder.isEmpty ? 0 : 1,
+                          0,
+                          1,
                         ) ==
                         0
                     ? null
@@ -212,7 +216,8 @@ class _NgProjectGreetingState extends State<NgProjectGreeting> {
                 checked:
                     _ngpgInt(
                       () => rust_ngpg.ngpgHomeCheckedCode(hasCwd: cwd != null),
-                      () => cwd == null ? 1 : 0,
+                      0,
+                      1,
                     ) ==
                     1,
                 child: Text(ngL.ng_project_home),
@@ -231,9 +236,8 @@ class _NgProjectGreetingState extends State<NgProjectGreeting> {
                                 cwd,
                               ),
                             ),
-                            () => _samePath(project.workingDirectory!, cwd)
-                                ? 1
-                                : 0,
+                            0,
+                            1,
                           ) ==
                           1,
                   child: Text(project.name),

@@ -9,23 +9,24 @@ import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
 
 import '../../src/rust/api/phone_use_remote_guide.dart' as rust_purg;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _purgInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _notePurg();
-    return f();
-  }
+final class PhoneUseGuidePlanError extends StateError {
+  PhoneUseGuidePlanError(super.message);
 }
 
-bool _purgInit = false;
-void _notePurg() {
-  if (!_purgInit) {
-    _purgInit = true;
-    RustLib.init().catchError((_) {});
+int _purgInt(int Function() c, int min, int max) {
+  final int v;
+  try {
+    v = c();
+  } catch (e) {
+    throw PhoneUseGuidePlanError('phone use guide plan native failure: $e');
   }
+  if (v < min || v > max) {
+    throw PhoneUseGuidePlanError(
+      'phone use guide plan out of range: $v (min $min, max $max)',
+    );
+  }
+  return v;
 }
 
 /// The bundled "phone use on a remote Hermes server" guide, rendered offline
@@ -57,7 +58,8 @@ class _PhoneUseRemoteGuidePageState extends State<PhoneUseRemoteGuidePage> {
     final hasText = _text != null;
     if (_purgInt(
           () => rust_purg.purgShouldLoadCode(hasTextFuture: hasText),
-          () => hasText ? 0 : 1,
+          0,
+          1,
         ) ==
         1) {
       _text = DefaultAssetBundle.of(
@@ -80,7 +82,8 @@ class _PhoneUseRemoteGuidePageState extends State<PhoneUseRemoteGuidePage> {
             launchOk: ok,
             mounted: isMounted,
           ),
-          () => (!ok && isMounted) ? 1 : 0,
+          0,
+          1,
         ) ==
         1;
     // mounted re-read synchronously (no await since isMounted) so the
@@ -123,7 +126,8 @@ class _PhoneUseRemoteGuidePageState extends State<PhoneUseRemoteGuidePage> {
               hasError: hasError,
               hasData: hasData,
             ),
-            () => hasError ? 2 : (!hasData ? 0 : 1),
+            0,
+            2,
           );
           if (bodyCode == 2) {
             return Center(

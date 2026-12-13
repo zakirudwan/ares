@@ -8,23 +8,26 @@ import '../data/nextgen_gateway.dart';
 import 'parallel_chat_pane.dart';
 
 import '../../src/rust/api/parallel_workspace_page.dart' as rust_ngpwp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _ngpwpInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteNgpwp();
-    return f();
-  }
+final class ParallelWorkspacePlanError extends StateError {
+  ParallelWorkspacePlanError(super.message);
 }
 
-bool _ngpwpInit = false;
-void _noteNgpwp() {
-  if (!_ngpwpInit) {
-    _ngpwpInit = true;
-    RustLib.init().catchError((_) {});
+int _ngpwpInt(int Function() c, int min, int max) {
+  final int v;
+  try {
+    v = c();
+  } catch (e) {
+    throw ParallelWorkspacePlanError(
+      'parallel workspace plan native failure: $e',
+    );
   }
+  if (v < min || v > max) {
+    throw ParallelWorkspacePlanError(
+      'parallel workspace plan out of range: $v (min $min, max $max)',
+    );
+  }
+  return v;
 }
 
 class NgParallelWorkspacePage extends StatefulWidget {
@@ -72,7 +75,8 @@ class _NgParallelState extends State<NgParallelWorkspacePage> {
             isCron: cron,
             isInternal: internal,
           ),
-          () => internal ? 0 : 1,
+          0,
+          1,
         ) ==
         1;
   }
