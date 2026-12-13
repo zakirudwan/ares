@@ -11,44 +11,41 @@ import 'package:xml/xml_events.dart';
 import '../../src/rust/api/attachment_document.dart' as rust_ad;
 import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _adCode(int Function() call, int Function() fallback) {
+int _adCode(int Function() call) {
+  final int code;
   try {
-    return call();
-  } catch (_) {
-    RustLib.init().catchError((Object _) {});
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _AdocPlanError('attachment_document plan native failure: $e');
   }
+  if (code < 0 || code > 1) {
+    throw _AdocPlanError(
+      'attachment_document plan decline/out-of-range: $code',
+    );
+  }
+  return code;
 }
 
-bool _adocNativeFailed = false;
-void _adocNoteFailure(Object error) {
-  if (_adocNativeFailed) return;
-  _adocNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _adocNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _adocNativeFailed = false;
-      });
+/// Rust-only plan code validated to 0..max before any side effect;
+/// decline, out-of-range, or a native failure throws [_AdocPlanError] (fail-loud).
+final class _AdocPlanError extends StateError {
+  _AdocPlanError(super.message);
 }
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-/// The latch is per isolate: the preview worker falls back to the Dart
-/// original instead of re-initializing the native library repeatedly, and a
-/// native failure there never becomes a preview error by itself.
-int _adocPlan(Object Function() call, int Function() fallback, int max) {
-  if (_adocNativeFailed) return fallback();
+int _adocPlan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    code = v is int ? v : (v as dynamic).toInt() as int;
   } catch (e) {
-    _adocNoteFailure(e);
-    return fallback();
+    throw _AdocPlanError('attachment_document plan native failure: $e');
   }
+  if (code < 0 || code > max) {
+    throw _AdocPlanError(
+      'attachment_document plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 /// Only the ZIP/XML Office formats are supported, not legacy binary or macro
@@ -137,7 +134,6 @@ class AttachmentDocumentService {
         maxSharedStrings: limits.maxSharedStrings,
         maxSections: limits.maxSections,
       ),
-      () => _validInput(bytes, extension, limits) ? 1 : 0,
     );
     if (plan != 1) {
       return const AttachmentDocumentPreviewData.failed();
@@ -149,15 +145,9 @@ class AttachmentDocumentService {
       extension.toLowerCase(),
       limits,
     );
-    try {
-      return await compute(
-        _parseDocument,
-        request,
-        debugLabel: 'office-preview',
-      );
-    } catch (_) {
-      return const AttachmentDocumentPreviewData.failed();
-    }
+    // No catch: parser errors already become .failed inside the worker;
+    // a PlanError/init failure must stay fail-loud, not a silent preview.
+    return compute(_parseDocumentWorker, request, debugLabel: 'office-preview');
   }
 
   /// Synchronous seam for malicious-container/budget tests. UI code uses
@@ -189,6 +179,14 @@ class _DocumentRequest {
   final AttachmentDocumentLimits limits;
 }
 
+Future<AttachmentDocumentPreviewData> _parseDocumentWorker(
+  _DocumentRequest request,
+) async {
+  // Worker isolate: RustLib state is per-isolate, init before Rust-only parse.
+  await RustLib.init();
+  return _parseDocument(request);
+}
+
 AttachmentDocumentPreviewData _parseDocument(_DocumentRequest request) {
   final output = _LimitedText(request.limits.maxTextCharacters);
   try {
@@ -207,6 +205,8 @@ AttachmentDocumentPreviewData _parseDocument(_DocumentRequest request) {
     return AttachmentDocumentPreviewData(text: output.text);
   } on _TextLimitReached {
     return AttachmentDocumentPreviewData(text: output.text, truncated: true);
+  } on _AdocPlanError {
+    rethrow;
   } catch (_) {
     // No parser details or untrusted XML are exposed to the user on failure.
     return const AttachmentDocumentPreviewData.failed();
@@ -237,11 +237,6 @@ class _LimitedText {
         remaining: remaining,
         surrogateAtBoundary: surrogateAtBoundary,
       ),
-      () => value.length <= remaining
-          ? 0
-          : surrogateAtBoundary
-          ? 2
-          : 1,
       2,
     );
     if (plan == 0) {
@@ -344,13 +339,6 @@ void _readWord(_OfficePackage package, _LimitedText output) {
           inRunTab: inRunTab,
           inRunBreak: inRunBreak,
         ),
-        () =>
-            (isTr ? 1 : 0) |
-            (isTc && rowCellsNonempty && lastCellPositive ? 2 : 0) |
-            (isTc ? 4 : 0) |
-            (isPInTc && paraIndex > 0 ? 8 : 0) |
-            (inRunTab ? 16 : 0) |
-            (inRunBreak ? 32 : 0),
         63,
       );
       if (mask & 1 != 0) rowCells.add(0);
@@ -455,19 +443,6 @@ Map<String, _Relationship> _relationships(
           modeCode: modeCode,
           typeClass: typeClass,
         ),
-        () => !isRelationship
-            ? 0
-            : !valid
-            ? 1
-            : modeCode == 1
-            ? 2
-            : modeCode == 3
-            ? 3
-            : typeClass == 0
-            ? 4
-            : typeClass == 1
-            ? 5
-            : 6,
         6,
       );
       if (plan == 1) {
@@ -513,11 +488,6 @@ String _resolvePart(String source, String target) {
       hasBackslash: hasBackslash,
       absolute: absolute,
     ),
-    () => anyBad
-        ? 0
-        : absolute
-        ? 2
-        : 1,
     2,
   );
   if (route == 0) {
@@ -543,13 +513,6 @@ String _resolvePart(String source, String target) {
         segmentsEmpty: segmentsEmpty,
         segmentBad: segmentBad,
       ),
-      () => segmentCode == 0
-          ? 0
-          : segmentCode == 1
-          ? (segmentsEmpty ? 1 : 2)
-          : segmentBad
-          ? 3
-          : 4,
       4,
     );
     if (plan == 1) throw const FormatException('Part escapes package');
@@ -597,13 +560,6 @@ void _readWorkbook(_OfficePackage package, _LimitedText output) {
           maxSections: package.limits.maxSections,
           nameNonnull: nameNonnull,
         ),
-        () => !isSheet
-            ? 0
-            : sheets.length >= package.limits.maxSections
-            ? 1
-            : !nameNonnull
-            ? 2
-            : 3,
         3,
       );
       if (plan == 1) {
@@ -652,11 +608,6 @@ void _readWorkbook(_OfficePackage package, _LimitedText output) {
         unsupportedType: unsupportedType,
         seenAdded: seenAdded,
       ),
-      () => unsupportedType
-          ? 0
-          : seenAdded
-          ? 2
-          : 1,
       2,
     );
     if (plan == 0) continue;
@@ -720,11 +671,6 @@ class _Cell {
         typeCode == 1 && index != null && index >= 0 && index < shared.length;
     final plan = _adocPlan(
       () => rust_ad.adocCellText(typeCode: typeCode, indexValid: indexValid),
-      () => typeCode == 0
-          ? 0
-          : typeCode == 1
-          ? (indexValid ? 1 : 3)
-          : 2,
       3,
     );
     if (plan == 0) return inline.toString();
@@ -771,13 +717,6 @@ void _readSheet(
           inRow: isRow && inRow,
           numberValid: numberValid,
         ),
-        () => !isRow
-            ? 0
-            : inRow
-            ? 1
-            : !numberValid
-            ? 2
-            : 3,
         3,
       );
       if (rowPlan == 1) throw const FormatException('Nested row');
@@ -810,13 +749,6 @@ void _readSheet(
           hasCell: isC && cell != null,
           nextValid: nextValid,
         ),
-        () => !isC
-            ? 0
-            : (!inRow || cell != null)
-            ? 1
-            : !nextValid
-            ? 2
-            : 3,
         3,
       );
       if (cellPlan == 1) {
@@ -968,13 +900,6 @@ class _OfficeCompatibility {
         alreadySelected: alreadySelected,
         supported: supported,
       ),
-      () => suppressed
-          ? 0
-          : isAltContent
-          ? 1
-          : isBranchChild
-          ? (alreadySelected || !supported ? 2 : 3)
-          : 4,
       4,
     );
     if (plan == 0 || plan == 2) {
@@ -1002,9 +927,6 @@ class _OfficeCompatibility {
         alternativesNonempty: alternativesNonempty,
         identicalLast: identicalLast,
       ),
-      () => suppressed
-          ? (identicalSuppressed ? 2 : 0)
-          : 1 | (identicalLast ? 4 : 0),
       7,
     );
     if (mask & 2 != 0) _suppressed = null;
@@ -1125,15 +1047,6 @@ class _OfficePackage {
         dirSentinel: dirSentinel,
         dirEndEq: dirEndEq,
       ),
-      () =>
-          !nonzeroDisk &&
-              !countMismatch &&
-              !countBad &&
-              !dirSizeSentinel &&
-              !dirSentinel &&
-              dirEndEq
-          ? 1
-          : 0,
       1,
     );
     if (directoryPlan == 0) {
@@ -1177,18 +1090,6 @@ class _OfficePackage {
           maxCompressed: limits.maxCompressedBytes,
           nameLen: nameLength,
         ),
-        () =>
-            flags & ~0x080e != 0 ||
-                (method != 0 && method != 8) ||
-                diskStartNonzero ||
-                symlink ||
-                size > limits.maxEntryBytes ||
-                compressed > limits.maxCompressedBytes ||
-                (method == 0 && compressed != size) ||
-                nameLength < 1 ||
-                nameLength > 1024
-            ? 0
-            : 1,
         1,
       );
       if (entryPlan == 0) {
@@ -1235,11 +1136,6 @@ class _OfficePackage {
           localMethodEq: localMethodEq,
           localNameLenEq: localNameLenEq,
         ),
-        () => nameBad || duplicate
-            ? 0
-            : localSigOk && localFlagsEq && localMethodEq && localNameLenEq
-            ? 2
-            : 1,
         2,
       );
       if (namePlan == 0) {
@@ -1269,7 +1165,6 @@ class _OfficePackage {
           compressedEq: compressedEq,
           sizeEq: sizeEq,
         ),
-        () => hasDataDescriptor || sizeEq ? 1 : 0,
         1,
       );
       if (sizesPlan == 0) {
@@ -1298,11 +1193,6 @@ class _OfficePackage {
         pathEndsSlash: pathEndsSlash,
         method: hasPart && !pathEndsSlash ? part.method : 0,
       ),
-      () => !hasPart || pathEndsSlash
-          ? 0
-          : part.method == 0
-          ? 1
-          : 2,
       2,
     );
     if (readPlan == 0) {
@@ -1342,7 +1232,6 @@ class _OfficePackage {
         partSize: part.size,
         crcEq: crcEq,
       ),
-      () => sink.length == part.size && crcEq ? 1 : 0,
       1,
     );
     if (integrityPlan == 0) {
@@ -1412,11 +1301,6 @@ class _OfficePackage {
             compatAccepts: compatAccepts,
             selfClosing: event.isSelfClosing,
           ),
-          () => complexityBad
-              ? 0
-              : rootBad
-              ? 1
-              : 2 + (compatAccepts ? 1 : 0) + (event.isSelfClosing ? 2 : 4),
           7,
         );
         if (walkPlan == 0) {

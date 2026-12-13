@@ -12,31 +12,31 @@ import 'ssh_terminal_dialog.dart';
 import 'terminal_chat_link.dart';
 import 'workspace_registry.dart';
 import '../../src/rust/api/terminal_page.dart' as rust_tp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _tpInitStarted = false;
-void _noteRustTpFailure() {
-  if (!_tpInitStarted) {
-    _tpInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+final class _TpPlanError extends StateError {
+  _TpPlanError(super.message);
 }
 
-bool _tpBool(bool Function() call, bool Function() fallback) {
+/// Rust-only code/count; decline (negative) or native failure throws [_TpPlanError].
+int _tpInt(int Function() call) {
+  final int code;
   try {
-    return call();
-  } catch (_) {
-    _noteRustTpFailure();
-    return fallback();
+    code = call();
+  } catch (e) {
+    throw _TpPlanError('terminal_page plan native failure: $e');
   }
+  if (code < 0) {
+    throw _TpPlanError('terminal_page plan decline: $code');
+  }
+  return code;
 }
 
-int _tpInt(int Function() call, int Function() fallback) {
+/// Rust-only decision; native failure throws [_TpPlanError].
+bool _tpBool(bool Function() call) {
   try {
     return call();
-  } catch (_) {
-    _noteRustTpFailure();
-    return fallback();
+  } catch (e) {
+    throw _TpPlanError('terminal_page plan native failure: $e');
   }
 }
 
@@ -151,7 +151,6 @@ class _TerminalPageState extends State<TerminalPage> {
             sessionPresent: target.session != null,
             chatPresent: target.chatLink != null,
           ),
-          () => target.session == null && target.chatLink == null,
         )
         ? target.cli
         : null;
@@ -181,7 +180,6 @@ class _TerminalPageState extends State<TerminalPage> {
         launchPresent: launch != null,
         attempted: _cliAttempted,
       ),
-      () => mounted && launch != null && !_cliAttempted,
     )) {
       return;
     }
@@ -198,11 +196,6 @@ class _TerminalPageState extends State<TerminalPage> {
         sourceIdentical: identical(tab.source, source),
         sourceCurrent: tab.source?.current() ?? false,
       ),
-      () =>
-          !current ||
-          !tabs.contains(tab) ||
-          (tab.source != null &&
-              (!identical(tab.source, source) || !tab.source!.current())),
     )) {
       throw const remote.WorkspaceException(remote.WorkspaceFailure.stale);
     }
@@ -235,10 +228,7 @@ class _TerminalPageState extends State<TerminalPage> {
       };
 
   Future<void> run(Future<void> Function() task) async {
-    if (!_tpBool(
-      () => rust_tp.tpRunAllowed(busy: busy, current: current),
-      () => !busy && current,
-    )) {
+    if (!_tpBool(() => rust_tp.tpRunAllowed(busy: busy, current: current))) {
       return;
     }
     setState(() {
@@ -247,6 +237,8 @@ class _TerminalPageState extends State<TerminalPage> {
     });
     try {
       await task();
+    } on _TpPlanError {
+      rethrow;
     } catch (e) {
       show(
         (context) => switch (e) {
@@ -271,10 +263,7 @@ class _TerminalPageState extends State<TerminalPage> {
   }
 
   _Tab add(String Function(BuildContext context) label, {String? process}) {
-    if (_tpBool(
-      () => rust_tp.tpTabLimit(count: tabs.length),
-      () => tabs.length >= 12,
-    )) {
+    if (_tpBool(() => rust_tp.tpTabLimit(count: tabs.length))) {
       throw StateError('Tab limit');
     }
     final tab = _Tab(label, source, process: process);
@@ -285,7 +274,6 @@ class _TerminalPageState extends State<TerminalPage> {
           feeding: tab.feeding,
           processPresent: process != null,
         ),
-        () => tab.live && !tab.feeding && process == null,
       )) {
         return;
       }
@@ -293,6 +281,8 @@ class _TerminalPageState extends State<TerminalPage> {
         check(tab);
         tab.device?.write(s);
         tab.gateway?.write(s);
+      } on _TpPlanError {
+        rethrow;
       } catch (_) {
         show((context) => context.sharedL10n.rel_ops_term_input_refused);
       }
@@ -303,7 +293,6 @@ class _TerminalPageState extends State<TerminalPage> {
           live: tab.live,
           processPresent: process != null,
         ),
-        () => tab.live && process == null,
       )) {
         return;
       }
@@ -311,6 +300,8 @@ class _TerminalPageState extends State<TerminalPage> {
         check(tab);
         tab.device?.resize(cols, rows);
         tab.gateway?.resize(cols, rows);
+      } on _TpPlanError {
+        rethrow;
       } catch (_) {
         /* stale: resize cannot be redirected */
       }
@@ -329,7 +320,6 @@ class _TerminalPageState extends State<TerminalPage> {
     if (!_tpBool(
       () =>
           rust_tp.tpRemoveAllowed(mounted: mounted, contains: tabs.contains(t)),
-      () => mounted && tabs.contains(t),
     )) {
       return;
     }
@@ -459,8 +449,6 @@ class _TerminalPageState extends State<TerminalPage> {
         chatPresent: chat != null,
         chatCurrent: chat?.current() ?? false,
       ),
-      () =>
-          owner != null && (launch != null || (chat != null && chat.current())),
     )) {
       show((context) => context.sharedL10n.rel_ops_term_no_owner);
       return;
@@ -518,10 +506,7 @@ class _TerminalPageState extends State<TerminalPage> {
       disconnected: (code) => ended(
         t,
         (context) =>
-            _tpBool(
-              () => rust_tp.tpDisconnectExpired(code: code ?? -1),
-              () => code == 4410,
-            )
+            _tpBool(() => rust_tp.tpDisconnectExpired(code: code ?? -1))
             ? context.sharedL10n.rel_ops_term_shell_expired
             : context.sharedL10n.rel_ops_term_disconnected,
       ),
@@ -539,13 +524,7 @@ class _TerminalPageState extends State<TerminalPage> {
     final cols = t.emulator.viewWidth;
     final rows = t.emulator.viewHeight;
     if (t.gateway!.replayTrimmed) {
-      t.gateway!.resize(
-        cols,
-        _tpInt(
-          () => rust_tp.tpNudgeRows(rows: rows),
-          () => rows > 2 ? rows - 1 : rows + 1,
-        ),
-      );
+      t.gateway!.resize(cols, _tpInt(() => rust_tp.tpNudgeRows(rows: rows)));
     }
     t.gateway!.resize(cols, rows);
   }
@@ -557,7 +536,6 @@ class _TerminalPageState extends State<TerminalPage> {
             live: t.live,
             retained: t.gateway?.retained == true,
           ),
-          () => t.process == null && (t.live || t.gateway?.retained == true),
         ) &&
         !await confirm(
           context.sharedL10n.rel_ops_term_close_tab_title(t.label(context)),
@@ -591,7 +569,6 @@ class _TerminalPageState extends State<TerminalPage> {
         ownerPresent: owner != null,
         chatCurrent: chat?.current() ?? false,
       ),
-      () => chat != null && owner != null && chat.current(),
     )) {
       show((context) => context.sharedL10n.rel_ops_term_processes_require_chat);
       return;
@@ -617,13 +594,6 @@ class _TerminalPageState extends State<TerminalPage> {
           mirrorPresent: mirror(id) != null,
           count: tabs.length,
         ),
-        () => dismissed.contains(id)
-            ? 0
-            : mirror(id) != null
-            ? 1
-            : tabs.length < 12
-            ? 2
-            : 3,
       );
       if (code == 0 || code == 3) return null;
       if (code == 1) return mirror(id);
@@ -650,10 +620,7 @@ class _TerminalPageState extends State<TerminalPage> {
       if (!valid()) return;
       if (waiting) {
         buffered += (e.chunk?.length ?? 0) + 64;
-        if (!_tpBool(
-          () => rust_tp.tpBufferOverflow(buffered: buffered),
-          () => buffered > 131072,
-        )) {
+        if (!_tpBool(() => rust_tp.tpBufferOverflow(buffered: buffered))) {
           pending.add(e);
         } else {
           overflow = true;
@@ -738,11 +705,6 @@ class _TerminalPageState extends State<TerminalPage> {
         processPresent: t.process != null,
         length: text.length,
       ),
-      () => text.isEmpty || !t.live || t.process != null
-          ? 0
-          : text.length > 16384
-          ? 1
-          : 2,
     );
     if (pasteCode == 0) return;
     // A paste may contain a newline/escape that executes immediately. Never
@@ -800,11 +762,6 @@ class _TerminalPageState extends State<TerminalPage> {
         chatPresent: chat != null,
         chatCurrent: chat?.current() ?? false,
       ),
-      () => text.isEmpty
-          ? 0
-          : chat == null || !chat.current()
-          ? 1
-          : 2,
     );
     if (insertCode == 0) {
       show((context) => context.sharedL10n.rel_ops_term_select_first);
@@ -871,7 +828,6 @@ class _TerminalPageState extends State<TerminalPage> {
               tooltip: context.sharedL10n.rel_ops_term_new_terminal,
               enabled: _tpBool(
                 () => rust_tp.tpNewEnabled(busy: busy, count: tabs.length),
-                () => !busy && tabs.length < 12,
               ),
               icon: const Icon(Icons.add),
               onSelected: (v) => run(
@@ -928,7 +884,6 @@ class _TerminalPageState extends State<TerminalPage> {
                   live: t.live,
                   retained: t.gateway?.retained == true,
                 ),
-                () => !t.live && t.gateway?.retained == true,
               ))
                 action(
                   context.sharedL10n.rel_ops_term_reconnect,
@@ -1007,7 +962,6 @@ class _TerminalPageState extends State<TerminalPage> {
                       processPresent: t.process != null,
                       live: t.live,
                     ),
-                    () => t.process != null || !t.live,
                   ),
                   autofocus: false,
                   shortcuts: _reviewedShortcuts(),

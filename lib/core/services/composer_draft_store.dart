@@ -14,34 +14,28 @@ void _ensureRustDp() {
   RustLib.init().catchError((Object _) {});
 }
 
-bool _cdrNativeFailed = false;
-void _cdrNoteFailure(Object error) {
-  if (_cdrNativeFailed) return;
-  _cdrNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _cdrNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _cdrNativeFailed = false;
-      });
+/// Rust-only plan code validated to 0..max before any side effect;
+/// decline, out-of-range, or a native failure throws [_CdrPlanError] (fail-loud).
+final class _CdrPlanError extends StateError {
+  _CdrPlanError(super.message);
 }
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-/// Plans run inside the same `_serialized` queue as their mutation and add
-/// no await of their own.
-int _cdrPlan(Object Function() call, int Function() fallback, int max) {
-  if (_cdrNativeFailed) return fallback();
+int _cdrPlan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    code = v is int ? v : (v as dynamic).toInt() as int;
+  } on _CdrPlanError {
+    rethrow;
   } catch (e) {
-    _cdrNoteFailure(e);
-    return fallback();
+    throw _CdrPlanError('composer_draft plan native failure: $e');
   }
+  if (code < 0 || code > max) {
+    throw _CdrPlanError(
+      'composer_draft plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 /// An unavailable read is not evidence that a draft is absent. Keep provider
@@ -91,7 +85,7 @@ class ComposerDraftHandle {
           sessionId,
         )] ==
         _owner;
-  }).catchError((Object _) => false);
+  }).catchError((Object _) => false, test: (e) => e is! _CdrPlanError);
 
   /// Transfer only a participating lease after a verified durable alias. This
   /// does not manufacture user intent or reclaim an unrelated newer writer.
@@ -127,18 +121,11 @@ class ComposerDraftHandle {
         keyEqCanonical: keyEqCanonical,
         participantMatch: participantMatch,
       ),
-      () => !current
-          ? 0
-          : !keyEqCanonical
-          ? 1
-          : participantMatch
-          ? 2
-          : 3,
       3,
     );
     // A failed alias publication is not a handoff (plan 1).
     if (plan == 2) ComposerDraftStore._owners[key!] = _owner;
-  }).catchError((Object _) {});
+  }).catchError((Object _) {}, test: (e) => e is! _CdrPlanError);
 
   Future<void> save(String text, {bool Function()? isCurrent}) =>
       ComposerDraftStore._save(
@@ -176,6 +163,8 @@ abstract final class ComposerDraftStore {
     try {
       _ensureRustDp();
       return rust_dp.draftBaseConnection(storageId: storageConnectionId);
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       final idx = storageConnectionId.indexOf('::profile:');
       return idx < 0
@@ -188,6 +177,8 @@ abstract final class ComposerDraftStore {
     try {
       _ensureRustDp();
       return rust_dp.draftLegacyOwnerKey(baseId: baseConnectionId);
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       return '$_legacyOwnerPrefix.${base64Url.encode(utf8.encode(baseConnectionId)).replaceAll('=', '')}';
     }
@@ -201,6 +192,8 @@ abstract final class ComposerDraftStore {
         connectionId: connectionId,
         sessionId: sessionId,
       );
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       final namespace = base64Url
           .encode(utf8.encode('$connectionId\u0000$sessionId'))
@@ -227,6 +220,8 @@ abstract final class ComposerDraftStore {
           hasExplicitOwner: true,
         );
       });
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       // Best-effort; never block profile switching.
     }
@@ -268,6 +263,8 @@ abstract final class ComposerDraftStore {
               found = true;
               break;
             }
+          } on _CdrPlanError {
+            rethrow;
           } catch (_) {
             // Ignore malformed connection rows.
           }
@@ -282,13 +279,6 @@ abstract final class ComposerDraftStore {
         found: found,
         ownerNonnull: ownerNonnull,
       ),
-      () => !hasExplicitOwner && !rawNonnull
-          ? 0
-          : !hasExplicitOwner && !found
-          ? 1
-          : !ownerNonnull
-          ? 2
-          : 3,
       3,
     );
     if (ownerPlan == 0 || ownerPlan == 1) return;
@@ -326,11 +316,6 @@ abstract final class ComposerDraftStore {
             existingNonnull: existingNonnull,
             targetExists: targetExists,
           ),
-          () => !decodedMatch
-              ? 0
-              : existingNonnull && !targetExists
-              ? 1
-              : 2,
           2,
         );
         if (plan == 1) await prefs.setString(newKey!, existing!);
@@ -389,11 +374,6 @@ abstract final class ComposerDraftStore {
           targetExists: targetExists,
           valueNonnull: valueNonnull,
         ),
-        () => !startsMarker
-            ? 0
-            : !targetExists && valueNonnull
-            ? (prefixCode == 2 ? 1 : 2)
-            : 3,
         3,
       );
       if (plan == 0) continue;
@@ -414,6 +394,8 @@ abstract final class ComposerDraftStore {
     try {
       _ensureRustDp();
       return rust_dp.draftIsLocalKey(id: id) == 1;
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       return RegExp(
         r'^local-draft/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$',
@@ -437,6 +419,8 @@ abstract final class ComposerDraftStore {
       _ensureRustDp();
       final alias = rust_dp.draftAliasKey(key: key);
       if (alias.isNotEmpty) return alias;
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {}
     return '$_aliasPrefix.${key.substring(_prefix.length + 1)}';
   }
@@ -457,11 +441,6 @@ abstract final class ComposerDraftStore {
       final plan = _cdrPlan(
         () =>
             rust_cdr.cdrResolveStep(seenAdded: seenAdded, hasTarget: hasTarget),
-        () => !seenAdded
-            ? 2
-            : hasTarget
-            ? 1
-            : 0,
         2,
       );
       if (plan == 2) throw StateError('Cyclic composer draft alias.');
@@ -522,7 +501,7 @@ abstract final class ComposerDraftStore {
       await _ensureLegacyMigrated(prefs, handle.connectionId);
       _owners[_resolve(prefs, handle.connectionId, handle.sessionId)] =
           handle._owner;
-    }).ignore();
+    }).catchError((Object _) {}, test: (e) => e is! _CdrPlanError);
   }
 
   /// Copy before publishing the alias, with best-effort physical rollback.
@@ -583,13 +562,6 @@ abstract final class ComposerDraftStore {
             draftNonnull: draftNonnull,
             localMarkerTrue: localMarkerTrue,
           ),
-          () => isCurrentFalse
-              ? 0
-              : localEqStored
-              ? 1
-              : draftNonnull || localMarkerTrue
-              ? 2
-              : 3,
           3,
         );
         if (gatePlan == 0 || gatePlan == 1) return;
@@ -617,12 +589,19 @@ abstract final class ComposerDraftStore {
               isCurrentFalse: publishCurrentFalse,
               aliasSaved: aliasSaved,
             ),
-            () => aliasSaved ? 1 : 0,
             1,
           );
           if (publishPlan == 0) {
             throw StateError('Composer draft alias was not committed.');
           }
+        } on _CdrPlanError {
+          // Plain rollback fence: never strand a committed alias/copy.
+          await _restoreValue(prefs, aliasKey!, oldAlias);
+          if (copied) {
+            await _restoreValue(prefs, stored!, oldText);
+            await _restoreValue(prefs, targetMarker!, oldMarker);
+          }
+          rethrow;
         } catch (_) {
           await _restoreValue(prefs, aliasKey!, oldAlias);
           await prefs.reload();
@@ -635,11 +614,6 @@ abstract final class ComposerDraftStore {
               aliasCommitted: aliasCommitted,
               copied: copiedFlag,
             ),
-            () => aliasCommitted
-                ? 0
-                : copiedFlag
-                ? 1
-                : 2,
             2,
           );
           if (rollbackPlan == 1) {
@@ -662,11 +636,6 @@ abstract final class ComposerDraftStore {
             canonicalExists: canonicalExists,
             hasLocalOwner: hasLocalOwner,
           ),
-          () => hasStoredOwner
-              ? 0
-              : hasLocalOwner
-              ? 2
-              : 1,
           2,
         );
         if (ownerPlan == 1) _owners[stored!] = 0;
@@ -680,6 +649,8 @@ abstract final class ComposerDraftStore {
           }
         }
       });
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       // Best-effort; the untouched source remains available to retry migration.
     }
@@ -718,15 +689,12 @@ abstract final class ComposerDraftStore {
             stampMatches: stampMatches,
             valueNonempty: valueNonempty,
           ),
-          () => hasExpectedScope && valueNonnull && !stampMatches
-              ? 0
-              : !valueNonempty
-              ? 1
-              : 2,
           2,
         );
         return plan == 2 ? value : null;
       });
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       throw const ComposerDraftReadException();
     }
@@ -771,13 +739,6 @@ abstract final class ComposerDraftStore {
             hasOwner: owner != null,
             ownerMatches: ownerMatches,
           ),
-          () => isCurrentFalse
-              ? 0
-              : owner != null && !ownerMatches
-              ? 1
-              : owner == null
-              ? 2
-              : 3,
           3,
         );
         if (savePlan == 0 || savePlan == 1) return;
@@ -800,11 +761,6 @@ abstract final class ComposerDraftStore {
             keyDirect: keyDirect,
             pointerEqSession: pointerEqSession,
           ),
-          () => keyDirect
-              ? (pointerEqSession ? 1 : 0)
-              : pointerEqSession
-              ? 2
-              : 3,
           3,
         );
         if (pointerPlan == 0) {
@@ -831,11 +787,6 @@ abstract final class ComposerDraftStore {
             deviceLocalDirect: deviceLocalDirect,
             recoveryExists: recoveryExists,
           ),
-          () => hasScope && recoveryTextNonempty
-              ? (deviceLocalDirect ? 1 : 0)
-              : recoveryExists
-              ? 2
-              : 3,
           3,
         );
         if (recoveryPlan == 0 || recoveryPlan == 1) {
@@ -848,6 +799,8 @@ abstract final class ComposerDraftStore {
           await prefs.remove(_recoveryKey(key));
         }
       });
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       // Best-effort: a failed save must never break the screen.
     }
@@ -873,7 +826,6 @@ abstract final class ComposerDraftStore {
       final markerSaved = saved && await prefs.setBool(marker, true);
       final commitPlan = _cdrPlan(
         () => rust_cdr.cdrWriteCommit(saved: saved, markerSaved: markerSaved),
-        () => saved && markerSaved ? 1 : 0,
         1,
       );
       if (commitPlan == 0) {
@@ -961,13 +913,6 @@ abstract final class ComposerDraftStore {
         sourceEqTarget: sourceEqTarget,
         guardOk: guardOk,
       ),
-      () => !(hasScope && targetNewChat)
-          ? 0
-          : !sourceNonnull || sourceEqTarget
-          ? 1
-          : !guardOk
-          ? 2
-          : 3,
       3,
     );
     if (gatePlan != 3) return null;
@@ -977,7 +922,7 @@ abstract final class ComposerDraftStore {
     final stamp = prefs.getString(_recoveryKey(sourceKey));
     if (stamp != proof && stamp != '$proof:local') return null;
     return (source: source!, text: text);
-  }).catchError((Object _) => null);
+  }).catchError((Object _) => null, test: (e) => e is! _CdrPlanError);
 
   /// The new chat now holds [text]; the chat it was typed in gives it up, so
   /// it is offered neither twice nor as a separate orphan. Leaves the source
@@ -1013,7 +958,6 @@ abstract final class ComposerDraftStore {
         gateFlagC: textEq,
         gateFlagD: liveSource,
       ),
-      () => !sourceEqTarget && !aliasExists && textEq && !liveSource ? 1 : 0,
       1,
     );
     if (gatePlan == 0) return;
@@ -1037,12 +981,11 @@ abstract final class ComposerDraftStore {
         gateFlagC: legacyEq,
         gateFlagD: false,
       ),
-      () => (scopedEq ? 1 : 0) | (legacyEq ? 2 : 0),
       3,
     );
     if (pointerMask & 1 != 0) await prefs.remove(scopedPointer);
     if (pointerMask & 2 != 0) await prefs.remove(legacyPointer);
-  }).catchError((Object _) {});
+  }).catchError((Object _) {}, test: (e) => e is! _CdrPlanError);
 
   /// Only canonical, nonempty drafts written under this account can cross
   /// into a different chat. A legacy unscoped draft remains in its own chat.
@@ -1080,16 +1023,6 @@ abstract final class ComposerDraftStore {
               decodedPrefixOk: decodedPrefixOk,
               sessionNoNul: sessionNoNul,
             ),
-            () =>
-                prefixOk &&
-                    notExcluded &&
-                    aliasAbsent &&
-                    stampScope &&
-                    decodedNonnull &&
-                    decodedPrefixOk &&
-                    sessionNoNul
-                ? 1
-                : 0,
             1,
           );
           if (plan == 1) candidates.add(session);
@@ -1130,13 +1063,6 @@ abstract final class ComposerDraftStore {
         textNonempty: textNonempty,
         stampExpected: stampExpected,
       ),
-      () => !gateOk
-          ? 0
-          : !textNonempty
-          ? 1
-          : !stampExpected
-          ? 2
-          : 3,
       3,
     );
     return plan == 3 ? text : null;
@@ -1155,6 +1081,8 @@ abstract final class ComposerDraftStore {
       } else if (value is bool) {
         await prefs.setBool(key, value);
       }
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       // Continue restoring the other transaction keys if one rollback fails.
     }
@@ -1232,6 +1160,8 @@ abstract final class ComposerDraftStore {
         }
         return entries;
       });
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       return const <({String text, String? uncertainTurnId})>[];
     }
@@ -1272,6 +1202,8 @@ abstract final class ComposerDraftStore {
           throw StateError('Client-held queue write was rejected.');
         }
       });
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       // Best-effort, same as a draft save.
     }
@@ -1324,6 +1256,8 @@ abstract final class ComposerDraftStore {
           }
         }
       });
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       // Best-effort.
     }
@@ -1333,6 +1267,8 @@ abstract final class ComposerDraftStore {
     final encoded = key.substring(prefix.length + 1);
     try {
       return utf8.decode(base64Url.decode(base64Url.normalize(encoded)));
+    } on _CdrPlanError {
+      rethrow;
     } catch (_) {
       return null;
     }

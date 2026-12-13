@@ -48,31 +48,33 @@ import 'sessions_sidebar.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
 import '../../src/rust/api/more_page.dart' as rust_mor;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _morInit = false;
-void _noteMor() {
-  if (!_morInit) {
-    _morInit = true;
-    RustLib.init().catchError((_) {});
-  }
+final class _MorPlanError extends StateError {
+  _MorPlanError(super.message);
 }
 
-bool _morBool(bool Function() c, bool Function() f) {
+/// Rust-only code/count; decline (negative) or native failure throws [_MorPlanError].
+int _morInt(int Function() call) {
+  final int code;
   try {
-    return c();
-  } catch (_) {
-    _noteMor();
-    return f();
+    code = call();
+  } catch (e) {
+    throw _MorPlanError('more_page plan native failure: $e');
   }
+  if (code < 0) {
+    throw _MorPlanError('more_page plan decline: $code');
+  }
+  return code;
 }
 
-int _morInt(int Function() c, int Function() f) {
+/// Rust-only decision; native failure throws [_MorPlanError].
+bool _morBool(bool Function() call) {
   try {
-    return c();
-  } catch (_) {
-    _noteMor();
-    return f();
+    return call();
+  } on _MorPlanError {
+    rethrow;
+  } catch (e) {
+    throw _MorPlanError('more_page plan native failure: $e');
   }
 }
 
@@ -149,7 +151,6 @@ class NgMorePage extends StatelessWidget {
                       () => rust_mor.morCliCode(
                         canOpen: scope.gateway.workspace.canOpenHostTerminal,
                       ),
-                      () => scope.gateway.workspace.canOpenHostTerminal ? 1 : 0,
                     ) ==
                     1)
                   NgRow(
@@ -206,12 +207,6 @@ class NgMorePage extends StatelessWidget {
                               scope.gateway,
                             ),
                           ),
-                          () =>
-                              context.mounted &&
-                              identical(
-                                NgScope.of(context).gateway,
-                                scope.gateway,
-                              ),
                         )) {
                           return;
                         }
@@ -364,12 +359,6 @@ class NgMorePage extends StatelessWidget {
                               scope.gateway,
                             ),
                           ),
-                          () =>
-                              context.mounted &&
-                              identical(
-                                NgScope.of(context).gateway,
-                                scope.gateway,
-                              ),
                         )) {
                           return;
                         }
@@ -471,7 +460,6 @@ class NgMorePage extends StatelessWidget {
                                 present: socket != null,
                                 connected: socket?.isConnected ?? false,
                               ),
-                              () => socket != null && socket.isConnected,
                             )
                             ? socket!.send
                             : null,
@@ -496,7 +484,6 @@ class NgMorePage extends StatelessWidget {
                                 present: socket != null,
                                 connected: socket?.isConnected ?? false,
                               ),
-                              () => socket != null && socket.isConnected,
                             )
                             ? socket!.send
                             : null,
@@ -535,7 +522,6 @@ class NgMorePage extends StatelessWidget {
         hasLauncher: launcher != null,
         uriValid: uri != null,
       ),
-      () => launcher != null ? 1 : (uri != null ? 2 : 0),
     );
     if (code == 1) {
       await launcher!(url);
@@ -551,7 +537,6 @@ class NgMorePage extends StatelessWidget {
             launched: launched,
             mounted: context.mounted,
           ),
-          () => !launched && context.mounted,
         ) &&
         context.mounted) {
       ngToast(context, context.l10n.could_not_open_the_hermes_dashboard);
@@ -581,22 +566,17 @@ class _NgArchivedPageState extends State<NgArchivedPage> {
     final g = NgScope.of(context).gateway;
     try {
       final rows = await g.dashboard.getArchivedSessions(
-        maxPages: _morInt(() => rust_mor.morMaxPages(), () => 5),
+        maxPages: _morInt(() => rust_mor.morMaxPages()),
         gatewayProfile: g.profile,
       );
-      if (_morInt(
-            () => rust_mor.morMountedCode(mounted: mounted),
-            () => mounted ? 1 : 0,
-          ) ==
-          1) {
+      // Plain fence after the await.
+      if (mounted) {
         setState(() => _sessions = rows);
       }
+    } on _MorPlanError {
+      rethrow;
     } catch (e) {
-      if (_morInt(
-            () => rust_mor.morMountedCode(mounted: mounted),
-            () => mounted ? 1 : 0,
-          ) ==
-          1) {
+      if (mounted) {
         setState(() => _error = '$e');
       }
     }
@@ -610,6 +590,8 @@ class _NgArchivedPageState extends State<NgArchivedPage> {
       if (!mounted) return;
       setState(() => _sessions?.removeWhere((x) => x.id == s.id));
       ngToast(context, ngL.ng_restored);
+    } on _MorPlanError {
+      rethrow;
     } catch (e) {
       if (mounted) ngToast(context, '$e');
     }
@@ -628,9 +610,6 @@ class _NgArchivedPageState extends State<NgArchivedPage> {
                   loaded: rows != null,
                   empty: rows?.isEmpty ?? false,
                 ),
-                () => _error != null
-                    ? 1
-                    : (rows == null ? 2 : (rows.isEmpty ? 3 : 0)),
               ) ==
               1
           ? NgEmpty(
@@ -701,11 +680,7 @@ class _NgConfigPageState extends State<NgConfigPage> {
 
   Map<String, String>? _query() {
     final p = NgScope.of(context).gateway.profile;
-    return _morInt(
-              () => rust_mor.morQueryCode(hasProfile: p != null),
-              () => p != null ? 1 : 0,
-            ) ==
-            1
+    return _morInt(() => rust_mor.morQueryCode(hasProfile: p != null)) == 1
         ? {'profile': p!}
         : null;
   }
@@ -717,10 +692,7 @@ class _NgConfigPageState extends State<NgConfigPage> {
         'config/raw',
         queryParameters: _query(),
       );
-      if (!_morBool(
-        () => rust_mor.morStatusOk(code: res.statusCode),
-        () => res.statusCode == 200,
-      )) {
+      if (!_morBool(() => rust_mor.morStatusOk(code: res.statusCode))) {
         throw DashboardRequestException(
           res.statusCode,
           dashboardErrorMessage(res),
@@ -730,6 +702,8 @@ class _NgConfigPageState extends State<NgConfigPage> {
       _original = '${data['yaml'] ?? ''}';
       _text.text = _original;
       _path = data['path']?.toString();
+    } on _MorPlanError {
+      rethrow;
     } catch (e) {
       _error = '$e';
     }
@@ -745,10 +719,7 @@ class _NgConfigPageState extends State<NgConfigPage> {
         queryParameters: _query(),
         body: {'yaml_text': _text.text},
       );
-      if (!_morBool(
-        () => rust_mor.morStatusSuccess(code: res.statusCode),
-        () => res.statusCode >= 200 && res.statusCode < 300,
-      )) {
+      if (!_morBool(() => rust_mor.morStatusSuccess(code: res.statusCode))) {
         throw DashboardRequestException(
           res.statusCode,
           dashboardErrorMessage(res),
@@ -756,6 +727,8 @@ class _NgConfigPageState extends State<NgConfigPage> {
       }
       _original = _text.text;
       if (mounted) ngToast(context, ngL.ng_saved_new_chats_use_it);
+    } on _MorPlanError {
+      rethrow;
     } catch (e) {
       if (mounted) ngToast(context, ngL.ng_couldn_t_save(e));
     } finally {
@@ -777,16 +750,11 @@ class _NgConfigPageState extends State<NgConfigPage> {
                   saving: _saving,
                   hasError: _error != null,
                 ),
-                () => !_loading && !_saving && _error == null,
               )
               ? _save
               : null,
           child: Text(
-            _morInt(
-                      () => rust_mor.morSaveLabelCode(saving: _saving),
-                      () => _saving ? 1 : 0,
-                    ) ==
-                    1
+            _morInt(() => rust_mor.morSaveLabelCode(saving: _saving)) == 1
                 ? ngL.ng_saving
                 : ngL.ng_save,
           ),
@@ -798,7 +766,6 @@ class _NgConfigPageState extends State<NgConfigPage> {
                   loading: _loading,
                   hasError: _error != null,
                 ),
-                () => _loading ? 1 : (_error != null ? 2 : 0),
               ) ==
               1
           ? const Center(child: CircularProgressIndicator())
@@ -813,7 +780,6 @@ class _NgConfigPageState extends State<NgConfigPage> {
               children: [
                 if (_morBool(
                   () => rust_mor.morPathShown(hasPath: _path != null),
-                  () => _path != null,
                 ))
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),

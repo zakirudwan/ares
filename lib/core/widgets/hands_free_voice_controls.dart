@@ -4,23 +4,23 @@ import '../controllers/hands_free_conversation_controller.dart';
 import '../l10n/l10n.dart';
 
 import '../../src/rust/api/hands_free_voice_controls.dart' as rust_hfvc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _hfvcInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteHfvc();
-    return f();
-  }
+final class _HfvcPlanError extends StateError {
+  _HfvcPlanError(super.message);
 }
 
-bool _hfvcInit = false;
-void _noteHfvc() {
-  if (!_hfvcInit) {
-    _hfvcInit = true;
-    RustLib.init().catchError((_) {});
+/// Rust-only code/count; decline (negative) or native failure throws [_HfvcPlanError].
+int _hfvcInt(int Function() call) {
+  final int code;
+  try {
+    code = call();
+  } catch (e) {
+    throw _HfvcPlanError('hands_free_voice plan native failure: $e');
   }
+  if (code < 0) {
+    throw _HfvcPlanError('hands_free_voice plan decline: $code');
+  }
+  return code;
 }
 
 class HandsFreeVoiceControls extends StatelessWidget {
@@ -45,15 +45,6 @@ class HandsFreeVoiceControls extends StatelessWidget {
         ready: controller.ready,
         setupComplete: controller.permissionSetupComplete,
       ),
-      () => switch (controller.state) {
-        HandsFreeState.idle => controller.permissionSetupComplete ? 0 : 1,
-        HandsFreeState.listening => controller.ready ? 2 : 3,
-        HandsFreeState.recording => controller.ready ? 4 : 3,
-        HandsFreeState.waiting => 5,
-        HandsFreeState.speaking => 6,
-        HandsFreeState.followup => controller.ready ? 7 : 3,
-        HandsFreeState.error => 8,
-      },
     );
     return switch (code) {
       0 => context.l10n.hands_free_setup_complete,
@@ -75,21 +66,14 @@ class HandsFreeVoiceControls extends StatelessWidget {
         active: controller.active,
         stateIndex: controller.state.index,
       ),
-      () => (controller.active || controller.state == HandsFreeState.error)
-          ? 1
-          : 0,
     );
     final active = activeCode == 1;
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: _hfvcInt(
           () => rust_hfvc.hfvcLayoutCode(kind: 0),
-          () => 4,
         ).toDouble(),
-        vertical: _hfvcInt(
-          () => rust_hfvc.hfvcLayoutCode(kind: 0),
-          () => 4,
-        ).toDouble(),
+        vertical: _hfvcInt(() => rust_hfvc.hfvcLayoutCode(kind: 0)).toDouble(),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -117,7 +101,6 @@ class HandsFreeVoiceControls extends StatelessWidget {
                             () => rust_hfvc.hfvcStartEnabledCode(
                               starting: controller.starting,
                             ),
-                            () => controller.starting ? 0 : 1,
                           ) ==
                           1
                       ? onStart
@@ -136,7 +119,6 @@ class HandsFreeVoiceControls extends StatelessWidget {
                 () => rust_hfvc.hfvcPreviewCode(
                   previewIsNotEmpty: controller.preview.isNotEmpty,
                 ),
-                () => controller.preview.isNotEmpty ? 1 : 0,
               ) ==
               1)
             Semantics(
@@ -144,16 +126,12 @@ class HandsFreeVoiceControls extends StatelessWidget {
               child: Text(
                 context.l10n.hands_free_preview(controller.preview),
                 key: const Key('hands-free-preview'),
-                maxLines: _hfvcInt(
-                  () => rust_hfvc.hfvcLayoutCode(kind: 2),
-                  () => 2,
-                ),
+                maxLines: _hfvcInt(() => rust_hfvc.hfvcLayoutCode(kind: 2)),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
           if (_hfvcInt(
                 () => rust_hfvc.hfvcDisclosureCode(activeCode: activeCode),
-                () => active ? 0 : 1,
               ) ==
               1)
             Text(
@@ -164,7 +142,6 @@ class HandsFreeVoiceControls extends StatelessWidget {
                 () => rust_hfvc.hfvcErrorActionCode(
                   stateIndex: controller.state.index,
                 ),
-                () => controller.state == HandsFreeState.error ? 1 : 0,
               ) ==
               1)
             Text(
@@ -186,7 +163,6 @@ class HandsFreeVoiceControls extends StatelessWidget {
           () => rust_hfvc.hfvcSettingsSelectedCode(
             selectedIsNull: selected == null,
           ),
-          () => selected == null ? 0 : 1,
         ) ==
         1) {
       onFollowupChanged(selected!);
@@ -216,28 +192,24 @@ Future<int?> showHandsFreeSetup(
               SizedBox(
                 height: _hfvcInt(
                   () => rust_hfvc.hfvcLayoutCode(kind: 1),
-                  () => 12,
                 ).toDouble(),
               ),
               Text(context.l10n.hands_free_ready_cue),
               SizedBox(
                 height: _hfvcInt(
                   () => rust_hfvc.hfvcLayoutCode(kind: 1),
-                  () => 12,
                 ).toDouble(),
               ),
               Text(context.l10n.hands_free_timing_limit),
               SizedBox(
                 height: _hfvcInt(
                   () => rust_hfvc.hfvcLayoutCode(kind: 1),
-                  () => 12,
                 ).toDouble(),
               ),
               Text(
                 _hfvcInt(
                           () =>
                               rust_hfvc.hfvcFollowupLabelCode(seconds: seconds),
-                          () => seconds == 0 ? 0 : 1,
                         ) ==
                         0
                     ? context.l10n.hands_free_followup_off
@@ -247,22 +219,16 @@ Future<int?> showHandsFreeSetup(
                 value: seconds.toDouble(),
                 min: _hfvcInt(
                   () => rust_hfvc.hfvcSliderCode(kind: 0),
-                  () => 0,
                 ).toDouble(),
                 max: _hfvcInt(
                   () => rust_hfvc.hfvcSliderCode(kind: 1),
-                  () => 30,
                 ).toDouble(),
-                divisions: _hfvcInt(
-                  () => rust_hfvc.hfvcSliderCode(kind: 2),
-                  () => 30,
-                ),
+                divisions: _hfvcInt(() => rust_hfvc.hfvcSliderCode(kind: 2)),
                 label: context.l10n.hands_free_followup(seconds),
                 onChanged: (value) => setState(
                   () => seconds = _hfvcInt(
                     () =>
                         rust_hfvc.hfvcSecondsCode(roundedValue: value.round()),
-                    () => value.round(),
                   ),
                 ),
               ),
@@ -273,7 +239,6 @@ Future<int?> showHandsFreeSetup(
           if (_hfvcInt(
                 () =>
                     rust_hfvc.hfvcConfirmLabelCode(confirmStart: confirmStart),
-                () => confirmStart ? 0 : 1,
               ) ==
               0)
             TextButton(
@@ -288,7 +253,6 @@ Future<int?> showHandsFreeSetup(
                         () => rust_hfvc.hfvcConfirmLabelCode(
                           confirmStart: confirmStart,
                         ),
-                        () => confirmStart ? 0 : 1,
                       ) ==
                       0
                   ? context.l10n.hands_free_start

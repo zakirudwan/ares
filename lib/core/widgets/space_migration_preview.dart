@@ -19,23 +19,23 @@ import 'hermes_components.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 import '../../src/rust/api/space_migration_preview.dart' as rust_smp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _smpInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteSmp();
-    return f();
-  }
+final class _SmpPlanError extends StateError {
+  _SmpPlanError(super.message);
 }
 
-bool _smpInit = false;
-void _noteSmp() {
-  if (!_smpInit) {
-    _smpInit = true;
-    RustLib.init().catchError((_) {});
+/// Rust-only code/count; decline (negative) or native failure throws [_SmpPlanError].
+int _smpInt(int Function() call) {
+  final int code;
+  try {
+    code = call();
+  } catch (e) {
+    throw _SmpPlanError('space_migration plan native failure: $e');
   }
+  if (code < 0) {
+    throw _SmpPlanError('space_migration plan decline: $code');
+  }
+  return code;
 }
 
 int _smpTri(bool? v) => v == null ? -1 : (v ? 1 : 0);
@@ -70,7 +70,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
     final projects =
         _smpInt(
               () => rust_smp.smpSummaryProjectsCode(projectsToCreate: toCreate),
-              () => toCreate == 0 ? 0 : 1,
             ) ==
             0
         ? context.l10n.no_new_projects_needed
@@ -85,7 +84,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
             hasMigrate: migrate != null,
             migrating: _migrating,
           ),
-          () => migrate != null && !_migrating ? 1 : 0,
         ) ==
         0) {
       return;
@@ -96,29 +94,16 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
     });
     try {
       final result = await migrate!();
-      if (_smpInt(
-            () => rust_smp.smpApplyResultCode(mounted: mounted),
-            () => mounted ? 1 : 0,
-          ) ==
-          0) {
-        return;
-      }
+      // Plain fence after the await: no plan call may strand _migrating.
+      if (!mounted) return;
       setState(() => _result = result);
+    } on _SmpPlanError {
+      rethrow;
     } catch (error) {
-      if (_smpInt(
-            () => rust_smp.smpApplyResultCode(mounted: mounted),
-            () => mounted ? 1 : 0,
-          ) ==
-          0) {
-        return;
-      }
+      if (!mounted) return;
       setState(() => _error = error);
     } finally {
-      if (_smpInt(
-            () => rust_smp.smpFinallyResetCode(mounted: mounted),
-            () => mounted ? 1 : 0,
-          ) ==
-          1) {
+      if (mounted) {
         setState(() => _migrating = false);
       }
     }
@@ -129,11 +114,7 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
     final tokens = HermesTokens.of(context);
     final plan = widget.plan;
 
-    if (_smpInt(
-          () => rust_smp.smpBodyCode(planEmpty: plan.isEmpty),
-          () => plan.isEmpty ? 0 : 1,
-        ) ==
-        0) {
+    if (_smpInt(() => rust_smp.smpBodyCode(planEmpty: plan.isEmpty)) == 0) {
       return Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -148,7 +129,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
                 () => rust_smp.smpEmptyDismissCode(
                   hasDismiss: widget.onDismiss != null,
                 ),
-                () => widget.onDismiss != null ? 1 : 0,
               ) ==
               1)
             TextButton(
@@ -180,7 +160,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
         ),
         if (_smpInt(
               () => rust_smp.smpResultCardCode(hasResult: _result != null),
-              () => _result != null ? 1 : 0,
             ) ==
             1) ...[
           if (_result case final result?) ...[
@@ -196,7 +175,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
                                 () => rust_smp.smpResultTitleCode(
                                   isComplete: result.isComplete,
                                 ),
-                                () => result.isComplete ? 0 : 1,
                               ) ==
                               0
                           ? context.l10n.migration_complete
@@ -219,7 +197,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
                           () => rust_smp.smpUnlinkedCode(
                             unlinkedSessions: result.unlinkedSessions,
                           ),
-                          () => result.unlinkedSessions > 0 ? 1 : 0,
                         ) ==
                         1)
                       Text(
@@ -238,7 +215,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
         ],
         if (_smpInt(
               () => rust_smp.smpErrorCardCode(hasError: _error != null),
-              () => _error != null ? 1 : 0,
             ) ==
             1) ...[
           const SizedBox(height: HermesSpacing.md),
@@ -266,9 +242,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
                 hasMigrate: widget.onMigrate != null,
                 resultCompleteCode: _smpTri(_result?.isComplete),
               ),
-              () => widget.onMigrate != null && _result?.isComplete != true
-                  ? 1
-                  : 0,
             ) ==
             1)
           Padding(
@@ -279,7 +252,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
                         () => rust_smp.smpMigrateEnabledCode(
                           migrating: _migrating,
                         ),
-                        () => _migrating ? 0 : 1,
                       ) ==
                       1
                   ? _runMigration
@@ -288,7 +260,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
                   _smpInt(
                         () =>
                             rust_smp.smpMigrateBusyCode(migrating: _migrating),
-                        () => _migrating ? 1 : 0,
                       ) ==
                       1
                   ? const SizedBox.square(
@@ -301,7 +272,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
                           () => rust_smp.smpMigrateBusyCode(
                             migrating: _migrating,
                           ),
-                          () => _migrating ? 1 : 0,
                         ) ==
                         1
                     ? context.l10n.migrating
@@ -313,7 +283,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
               () => rust_smp.smpDismissButtonCode(
                 hasDismiss: widget.onDismiss != null,
               ),
-              () => widget.onDismiss != null ? 1 : 0,
             ) ==
             1)
           Padding(
@@ -324,7 +293,6 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
                         () => rust_smp.smpDismissEnabledCode(
                           migrating: _migrating,
                         ),
-                        () => _migrating ? 0 : 1,
                       ) ==
                       1
                   ? widget.onDismiss
@@ -372,7 +340,6 @@ class _EntryCard extends StatelessWidget {
                           () => rust_smp.smpEntryMatchedCode(
                             matchedNull: matched == null,
                           ),
-                          () => matched == null ? 0 : 1,
                         ) ==
                         0
                     ? HermesStatus.blocked
@@ -382,7 +349,6 @@ class _EntryCard extends StatelessWidget {
                           () => rust_smp.smpEntryMatchedCode(
                             matchedNull: matched == null,
                           ),
-                          () => matched == null ? 0 : 1,
                         ) ==
                         0
                     ? context.l10n.new_project
@@ -396,7 +362,6 @@ class _EntryCard extends StatelessWidget {
                       () => rust_smp.smpEntryMatchedCode(
                         matchedNull: matched == null,
                       ),
-                      () => matched == null ? 0 : 1,
                     ) ==
                     0
                 ? context.l10n.no_server_project_matches_this_name(assigned)

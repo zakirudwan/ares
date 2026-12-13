@@ -5,30 +5,29 @@ import '../l10n/l10n.dart';
 import '../services/theme_preference.dart';
 import '../theme/hermes_theme.dart';
 import '../../src/rust/api/theme_palette_picker.dart' as rust_tpp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _tppInt(int Function() c, int Function() f) {
-  try {
-    return c();
-  } catch (_) {
-    _noteTpp();
-    return f();
-  }
+final class _TppPlanError extends StateError {
+  _TppPlanError(super.message);
 }
 
-bool _tppInit = false;
-void _noteTpp() {
-  if (!_tppInit) {
-    _tppInit = true;
-    RustLib.init().catchError((_) {});
+/// Rust-only code/count; decline (negative) or native failure throws [_TppPlanError].
+int _tppInt(int Function() call) {
+  final int code;
+  try {
+    code = call();
+  } catch (e) {
+    throw _TppPlanError('theme_palette plan native failure: $e');
   }
+  if (code < 0) {
+    throw _TppPlanError('theme_palette plan decline: $code');
+  }
+  return code;
 }
 
 String paletteLabel(BuildContext context, HermesPalette palette) {
   final l10n = context.l10n;
   return switch (_tppInt(
     () => rust_tpp.tppPaletteLabelCode(paletteIndex: palette.index),
-    () => palette.index,
   )) {
     1 => l10n.theme_palette_purple,
     2 => l10n.theme_palette_orange,
@@ -89,35 +88,21 @@ class _ThemePalettePickerState extends State<ThemePalettePicker> {
     final onChanged = widget.onChanged;
     try {
       await ThemePreferenceStore(widget.preferences).savePalette(palette);
+    } on _TppPlanError {
+      rethrow;
     } catch (error) {
-      if (mounted &&
-          _tppInt(
-                () => rust_tpp.tppPaletteErrorCode(mounted: mounted),
-                () => mounted ? 1 : 0,
-              ) ==
-              1) {
+      // Plain fence in catch/finally: no plan call may strand onChanged.
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(context.l10n.failed(error))));
       }
     } finally {
-      if (_tppInt(
-            () => rust_tpp.tppPaletteFinallyCode(mounted: mounted),
-            () => mounted ? 1 : 0,
-          ) ==
-          1) {
+      if (mounted) {
         setState(() {});
       }
       // The app outlives this picker and still needs the settled save/rollback.
-      if (_tppInt(
-            () => rust_tpp.tppPaletteOnChangedCode(
-              hasOnChanged: onChanged != null,
-            ),
-            () => onChanged != null ? 1 : 0,
-          ) ==
-          1) {
-        onChanged?.call();
-      }
+      onChanged?.call();
     }
   }
 
@@ -151,7 +136,6 @@ class _ThemePalettePickerState extends State<ThemePalettePicker> {
                           () => rust_tpp.tppSemanticsSelectedCode(
                             isSelected: palette == selected,
                           ),
-                          () => palette == selected ? 1 : 0,
                         ) ==
                         1,
                     onTap: () => _select(palette),
@@ -164,7 +148,6 @@ class _ThemePalettePickerState extends State<ThemePalettePicker> {
                                     () => rust_tpp.tppMaterialColorCode(
                                       isSelected: palette == selected,
                                     ),
-                                    () => palette == selected ? 1 : 0,
                                   ) ==
                                   1
                               ? tokens.accentContainer
@@ -186,7 +169,6 @@ class _ThemePalettePickerState extends State<ThemePalettePicker> {
                                             () => rust_tpp.tppBorderColorCode(
                                               isSelected: palette == selected,
                                             ),
-                                            () => palette == selected ? 1 : 0,
                                           ) ==
                                           1
                                       ? tokens.accent
@@ -195,7 +177,6 @@ class _ThemePalettePickerState extends State<ThemePalettePicker> {
                                     () => rust_tpp.tppBorderWidthCode(
                                       isSelected: palette == selected,
                                     ),
-                                    () => palette == selected ? 2 : 1,
                                   ).toDouble(),
                                 ),
                               ),
@@ -216,7 +197,6 @@ class _ThemePalettePickerState extends State<ThemePalettePicker> {
                                               () => rust_tpp.tppCheckIconCode(
                                                 isSelected: palette == selected,
                                               ),
-                                              () => palette == selected ? 1 : 0,
                                             ) ==
                                             1
                                         ? Icon(
@@ -244,9 +224,6 @@ class _ThemePalettePickerState extends State<ThemePalettePicker> {
                                                               palette ==
                                                               selected,
                                                         ),
-                                                    () => palette == selected
-                                                        ? 1
-                                                        : 0,
                                                   ) ==
                                                   1
                                               ? tokens.onAccentContainer
@@ -259,9 +236,6 @@ class _ThemePalettePickerState extends State<ThemePalettePicker> {
                                                               palette ==
                                                               selected,
                                                         ),
-                                                    () => palette == selected
-                                                        ? 700
-                                                        : 500,
                                                   ) ==
                                                   700
                                               ? FontWeight.w700
@@ -300,33 +274,19 @@ class _ThemeModePickerState extends State<ThemeModePicker> {
     final onChanged = widget.onChanged;
     try {
       await ThemePreferenceStore(widget.preferences).saveMode(mode);
+    } on _TppPlanError {
+      rethrow;
     } catch (error) {
-      if (mounted &&
-          _tppInt(
-                () => rust_tpp.tppModeErrorCode(mounted: mounted),
-                () => mounted ? 1 : 0,
-              ) ==
-              1) {
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(context.l10n.failed(error))));
       }
     } finally {
-      if (_tppInt(
-            () => rust_tpp.tppModeFinallyCode(mounted: mounted),
-            () => mounted ? 1 : 0,
-          ) ==
-          1) {
+      if (mounted) {
         setState(() {});
       }
-      if (_tppInt(
-            () =>
-                rust_tpp.tppModeOnChangedCode(hasOnChanged: onChanged != null),
-            () => onChanged != null ? 1 : 0,
-          ) ==
-          1) {
-        onChanged?.call();
-      }
+      onChanged?.call();
     }
   }
 
@@ -342,7 +302,6 @@ class _ThemeModePickerState extends State<ThemeModePicker> {
             key: Key('theme_mode_${mode.name}'),
             avatar: Icon(switch (_tppInt(
               () => rust_tpp.tppModeIconCode(modeIndex: mode.index),
-              () => mode.index,
             )) {
               1 => Icons.light_mode,
               2 => Icons.dark_mode,
@@ -350,7 +309,6 @@ class _ThemeModePickerState extends State<ThemeModePicker> {
             }, size: 18),
             label: Text(switch (_tppInt(
               () => rust_tpp.tppModeLabelCode(modeIndex: mode.index),
-              () => mode.index,
             )) {
               1 => context.l10n.light,
               2 => context.l10n.dark,
@@ -361,11 +319,9 @@ class _ThemeModePickerState extends State<ThemeModePicker> {
                   () => rust_tpp.tppModeSelectedCode(
                     isSelected: selected == mode,
                   ),
-                  () => selected == mode ? 1 : 0,
                 ) ==
                 1,
-            showCheckmark:
-                _tppInt(() => rust_tpp.tppModeCheckmarkCode(), () => 0) == 1,
+            showCheckmark: _tppInt(() => rust_tpp.tppModeCheckmarkCode()) == 1,
             onSelected: (_) => _select(mode),
           ),
       ],

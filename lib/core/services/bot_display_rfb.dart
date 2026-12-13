@@ -15,34 +15,29 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../src/rust/api/bot_display_rfb.dart' as rust_rfb;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rfbNativeFailed = false;
-void _rfbNoteFailure(Object error) {
-  if (_rfbNativeFailed) return;
-  _rfbNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _rfbNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _rfbNativeFailed = false;
-      });
+/// Rust-only plan code validated to 0..max before any side effect;
+/// decline, out-of-range, or a native failure throws [_RfbPlanError] (fail-loud).
+final class _RfbPlanError extends StateError {
+  _RfbPlanError(super.message);
 }
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _rfbPlan(Object Function() call, int Function() fallback, int max) {
-  if (_rfbNativeFailed) return fallback();
+int _rfbPlan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    code = v is int ? v : (v as dynamic).toInt() as int;
+  } on _RfbPlanError {
+    rethrow;
   } catch (e) {
-    _rfbNoteFailure(e);
-    return fallback();
+    throw _RfbPlanError('bot_display_rfb plan native failure: $e');
   }
+  if (code < 0 || code > max) {
+    throw _RfbPlanError(
+      'bot_display_rfb plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 /// The byte pipe to one bot's screen.
@@ -104,7 +99,6 @@ class _ByteQueue {
   Uint8List? take(int count) {
     if (_rfbPlan(
           () => rust_rfb.rfbQueueTake(count: count, length: length),
-          () => count > length ? 0 : 1,
           1,
         ) ==
         0) {
@@ -162,7 +156,6 @@ class BotDisplayRfb {
 
   static const maxDimension = 8192;
   static const maxFramebufferBytes = 96 * 1024 * 1024;
-  static const _maxSkip = 1024 * 1024;
 
   static const keyBackspace = 0xff08;
   static const keyTab = 0xff09;
@@ -225,6 +218,9 @@ class BotDisplayRfb {
       while (!_closed && _advance()) {}
     } on BotDisplayRfbException catch (e) {
       _shutdown(e.message);
+    } on _RfbPlanError {
+      _shutdown('The screen sent data the viewer could not read');
+      rethrow;
     } catch (_) {
       _shutdown('The screen sent data the viewer could not read');
     }
@@ -249,9 +245,6 @@ class BotDisplayRfb {
             majorEq3: majorEq3,
             minor: minor,
           ),
-          () => match == null || int.parse(match.group(1)!) != 3
-              ? 0
-              : (minor >= 8 ? 8 : (minor == 7 ? 7 : 3)),
           8,
         );
         if (versionPlan == 0) {
@@ -268,7 +261,6 @@ class BotDisplayRfb {
           final type = ByteData.sublistView(raw).getUint32(0);
           final securityPlan = _rfbPlan(
             () => rust_rfb.rfbSecurityU32(mode: 0, value: type),
-            () => type == 0 ? 0 : (type == 1 ? 1 : 2),
             2,
           );
           if (securityPlan == 0) {
@@ -284,11 +276,7 @@ class BotDisplayRfb {
           final raw = _in.take(1);
           if (raw == null) return false;
           _securityCount = raw[0];
-          if (_rfbPlan(
-                () => rust_rfb.rfbSecurityCount(count: raw[0]),
-                () => raw[0] == 0 ? 0 : 1,
-                1,
-              ) ==
+          if (_rfbPlan(() => rust_rfb.rfbSecurityCount(count: raw[0]), 1) ==
               0) {
             _phase = _Phase.failureLength;
           }
@@ -301,7 +289,6 @@ class BotDisplayRfb {
             containsNone: types.contains(1),
             minor: _minor,
           ),
-          () => !types.contains(1) ? 0 : (_minor >= 8 ? 1 : 2),
           2,
         );
         if (typesPlan == 0) {
@@ -320,7 +307,6 @@ class BotDisplayRfb {
         final resultValue = ByteData.sublistView(raw).getUint32(0);
         if (_rfbPlan(
               () => rust_rfb.rfbSecurityU32(mode: 1, value: resultValue),
-              () => resultValue == 0 ? 0 : 1,
               1,
             ) ==
             0) {
@@ -333,12 +319,7 @@ class BotDisplayRfb {
         final raw = _in.take(4);
         if (raw == null) return false;
         _pending = ByteData.sublistView(raw).getUint32(0);
-        if (_rfbPlan(
-              () => rust_rfb.rfbTextLimit(pending: _pending),
-              () => _pending > 4096 ? 0 : 1,
-              1,
-            ) ==
-            0) {
+        if (_rfbPlan(() => rust_rfb.rfbTextLimit(pending: _pending), 1) == 0) {
           _refuse('The screen refused the connection');
         }
         _phase = _Phase.failureText;
@@ -354,12 +335,7 @@ class BotDisplayRfb {
         final view = ByteData.sublistView(raw);
         _resize(view.getUint16(0), view.getUint16(2));
         _pending = view.getUint32(20);
-        if (_rfbPlan(
-              () => rust_rfb.rfbTextLimit(pending: _pending),
-              () => _pending > 4096 ? 0 : 1,
-              1,
-            ) ==
-            0) {
+        if (_rfbPlan(() => rust_rfb.rfbTextLimit(pending: _pending), 1) == 0) {
           _refuse('The screen sent an invalid name');
         }
         _phase = _Phase.serverName;
@@ -395,7 +371,6 @@ class BotDisplayRfb {
         if (raw == null) return false;
         final messagePlan = _rfbPlan(
           () => rust_rfb.rfbMessage(msgType: raw[0]),
-          () => raw[0] <= 3 ? raw[0] : 4,
           4,
         );
         _phase = switch (messagePlan) {
@@ -410,11 +385,7 @@ class BotDisplayRfb {
         final raw = _in.take(3);
         if (raw == null) return false;
         _rectsLeft = ByteData.sublistView(raw).getUint16(1);
-        if (_rfbPlan(
-              () => rust_rfb.rfbUpdateHeader(rects: _rectsLeft),
-              () => _rectsLeft == 0 ? 0 : 1,
-              1,
-            ) ==
+        if (_rfbPlan(() => rust_rfb.rfbUpdateHeader(rects: _rectsLeft), 1) ==
             0) {
           _finishUpdate();
         } else {
@@ -437,12 +408,6 @@ class BotDisplayRfb {
         if (encoding == 0) _pending = rectPending;
         final rectPlan = _rfbPlan(
           () => rust_rfb.rfbRect(encoding: encoding, pending: rectPending),
-          () => switch (encoding) {
-            0 => rectPending == 0 ? 0 : 1,
-            1 => 2,
-            -223 => 3,
-            _ => 4,
-          },
           4,
         );
         switch (rectPlan) {
@@ -510,12 +475,7 @@ class BotDisplayRfb {
   }
 
   void _skip(int count) {
-    if (_rfbPlan(
-          () => rust_rfb.rfbSkip(count: count),
-          () => count > _maxSkip ? 0 : 1,
-          1,
-        ) ==
-        0) {
+    if (_rfbPlan(() => rust_rfb.rfbSkip(count: count), 1) == 0) {
       _refuse('The screen sent an oversized message');
     }
     _pending = count;
@@ -535,14 +495,6 @@ class BotDisplayRfb {
         curW: _width,
         curH: _height,
       ),
-      () =>
-          width < 1 ||
-              height < 1 ||
-              width > maxDimension ||
-              height > maxDimension ||
-              width * height * 4 > maxFramebufferBytes
-          ? 0
-          : (width == _width && height == _height ? 1 : 2),
       2,
     );
     if (plan == 0) {
@@ -564,7 +516,6 @@ class BotDisplayRfb {
             width: _width,
             height: _height,
           ),
-          () => x + _rectW > _width || y + _rectH > _height ? 0 : 1,
           1,
         ) ==
         0) {
@@ -574,12 +525,7 @@ class BotDisplayRfb {
 
   void _rectDone() {
     _rectsLeft--;
-    if (_rfbPlan(
-          () => rust_rfb.rfbRectDone(rectsLeft: _rectsLeft),
-          () => _rectsLeft > 0 ? 1 : 0,
-          1,
-        ) ==
-        1) {
+    if (_rfbPlan(() => rust_rfb.rfbRectDone(rectsLeft: _rectsLeft), 1) == 1) {
       _phase = _Phase.rectHeader;
     } else {
       _finishUpdate();
@@ -611,17 +557,12 @@ class BotDisplayRfb {
       ..setUint8(1, buttons & 0xff)
       ..setUint16(
         2,
-        _rfbPlan(
-          () => rust_rfb.rfbClamp(value: x, extent: _width),
-          () => x.clamp(0, _width - 1).toInt(),
-          _width - 1,
-        ),
+        _rfbPlan(() => rust_rfb.rfbClamp(value: x, extent: _width), _width - 1),
       )
       ..setUint16(
         4,
         _rfbPlan(
           () => rust_rfb.rfbClamp(value: y, extent: _height),
-          () => y.clamp(0, _height - 1).toInt(),
           _height - 1,
         ),
       );
@@ -657,14 +598,6 @@ class BotDisplayRfb {
         runeLt100:
             !isReturn && !isTab && !isBackspace && !isEscape && rune < 0x100,
       ),
-      () => switch (rune) {
-        0x0a || 0x0d => 0,
-        0x09 => 1,
-        0x08 => 2,
-        0x1b => 3,
-        < 0x100 => 4,
-        _ => 5,
-      },
       5,
     );
     return switch (plan) {
@@ -684,43 +617,27 @@ class BotDisplayRfb {
   }
 
   void _shutdown(String? error) {
-    final mask = _rfbPlan(
-      () => rust_rfb.rfbTeardown(
-        mode: 0,
-        closed: _closed,
-        readyCompleted: !_closed && _ready.isCompleted,
-      ),
-      () => _closed ? 0 : (1 | (!_ready.isCompleted ? 2 : 0) | 4),
-      7,
-    );
-    if (mask & 1 == 0) return;
+    // Plain fence: teardown must never be plan-gated.
+    if (_closed) return;
     _closed = true;
     _error = error;
     unawaited(_subscription.cancel());
     unawaited(_channel.close());
-    if (mask & 2 != 0) {
+    if (!_ready.isCompleted) {
       _ready.completeError(
         BotDisplayRfbException(error ?? 'The screen closed the connection'),
       );
     }
-    if (mask & 4 != 0) onClosed?.call(error);
+    onClosed?.call(error);
   }
 
   /// A clean close: the gateway reads it as the viewer window closing.
   Future<void> close() async {
-    final mask = _rfbPlan(
-      () => rust_rfb.rfbTeardown(
-        mode: 1,
-        closed: _closed,
-        readyCompleted: !_closed && _ready.isCompleted,
-      ),
-      () => _closed ? 0 : (1 | (!_ready.isCompleted ? 2 : 0)),
-      3,
-    );
-    if (mask & 1 == 0) return;
+    // Plain fence: teardown must never be plan-gated.
+    if (_closed) return;
     _closed = true;
     await _subscription.cancel();
-    if (mask & 2 != 0) {
+    if (!_ready.isCompleted) {
       _ready.completeError(const BotDisplayRfbException('Viewer closed'));
     }
     await _channel.close();

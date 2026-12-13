@@ -23,7 +23,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../nextgen/theme/nextgen_theme.dart';
 import '../../src/rust/api/embeds.dart' as rust_embeds;
 import '../../src/rust/api/inline_embeds.dart' as rust_iem;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../theme/hermes_theme.dart';
 import 'reading_controls.dart';
@@ -122,13 +121,6 @@ Uri? _webUri(String raw) {
       hostEmpty: uri != null && uri.host.isEmpty,
       userinfoNonempty: uri != null && uri.userInfo.isNotEmpty,
     ),
-    () =>
-        (uri == null ||
-            (uri.scheme != 'https' && uri.scheme != 'http') ||
-            uri.host.isEmpty ||
-            uri.userInfo.isNotEmpty)
-        ? 0
-        : 1,
     1,
   );
   return plan == 1 ? uri : null;
@@ -215,34 +207,28 @@ const _googleDomains = [
 List<String> _segments(Uri uri) =>
     uri.pathSegments.where((segment) => segment.isNotEmpty).toList();
 
-bool _rustEmbedInitStarted = false;
-
-bool _iemNativeFailed = false;
-void _iemNoteFailure(Object error) {
-  if (_iemNativeFailed) return;
-  _iemNativeFailed = true;
-  if (!error.toString().contains('not been initialized')) return;
-  RustLib.init()
-      .then((_) {
-        _iemNativeFailed = false;
-      })
-      .catchError((Object e) {
-        if (e.toString().contains('twice')) _iemNativeFailed = false;
-      });
+/// Rust-only plan code validated to 0..max before any side effect;
+/// decline, out-of-range, or a native failure throws [_IemPlanError] (fail-loud).
+final class _IemPlanError extends StateError {
+  _IemPlanError(super.message);
 }
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-int _iemPlan(Object Function() call, int Function() fallback, int max) {
-  if (_iemNativeFailed) return fallback();
+int _iemPlan(Object Function() call, int max) {
+  final int code;
   try {
     final v = call();
-    final code = v is int ? v : (v as dynamic).toInt() as int;
-    return code >= 0 && code <= max ? code : fallback();
+    code = v is int ? v : (v as dynamic).toInt() as int;
+  } on _IemPlanError {
+    rethrow;
   } catch (e) {
-    _iemNoteFailure(e);
-    return fallback();
+    throw _IemPlanError('inline_embeds plan native failure: $e');
   }
+  if (code < 0 || code > max) {
+    throw _IemPlanError(
+      'inline_embeds plan decline/out-of-range: $code (max $max)',
+    );
+  }
+  return code;
 }
 
 /// Resolves a link to a provider embed, or null. Pure and synchronous.
@@ -285,11 +271,6 @@ EmbedDescriptor? detectEmbed(String? raw) {
         providerKnown: providerKnown,
         uriOk: uriOk,
       ),
-      () => replyNullWord
-          ? 0
-          : (providerKnown && uriOk)
-          ? 1
-          : 2,
       2,
     );
     if (plan == 0) return null;
@@ -301,11 +282,10 @@ EmbedDescriptor? detectEmbed(String? raw) {
         detail: decodedMap['detail'],
       );
     }
+  } on _IemPlanError {
+    rethrow;
   } catch (_) {
-    if (!_rustEmbedInitStarted) {
-      _rustEmbedInitStarted = true;
-      RustLib.init().catchError((_) {});
-    }
+    // Native embed classification unavailable: Dart original decides.
   }
   return _detectEmbedDart(raw);
 }
@@ -343,13 +323,6 @@ EmbedDescriptor? _detectEmbedDart(String? raw) {
         segLen: segments.length,
         firstInEmbedSet: firstInEmbedSet,
       ),
-      () => isYoutuBe
-          ? 0
-          : firstWatch
-          ? 1
-          : firstInEmbedSet
-          ? 2
-          : 0,
       2,
     );
     // Code 0 is the first segment only for youtu.be; an unmatched
@@ -381,7 +354,6 @@ EmbedDescriptor? _detectEmbedDart(String? raw) {
         typeKnown: typeKnown,
         slugOk: slugOk,
       ),
-      () => typeKnown && slugOk ? 1 : 0,
       1,
     );
     if (plan == 0) return null;
@@ -396,7 +368,6 @@ EmbedDescriptor? _detectEmbedDart(String? raw) {
         firstPin: firstPin,
         digitsOk: digitsOk,
       ),
-      () => firstPin && digitsOk ? 1 : 0,
       1,
     );
     if (plan == 0) return null;
@@ -413,7 +384,6 @@ EmbedDescriptor? _detectEmbedDart(String? raw) {
         segLen: segments.length,
         digitsOk: digitsOk,
       ),
-      () => idPresent && digitsOk ? 1 : 0,
       1,
     );
     return plan == 1 ? make(EmbedProvider.tiktok, id) : null;
@@ -429,7 +399,6 @@ EmbedDescriptor? _detectEmbedDart(String? raw) {
         segLen: segments.length,
         digitsOk: digitsOk,
       ),
-      () => idPresent && digitsOk ? 1 : 0,
       1,
     );
     return plan == 1 ? make(EmbedProvider.twitter, id) : null;
@@ -446,7 +415,6 @@ EmbedDescriptor? _detectEmbedDart(String? raw) {
         typeKnown: typeKnown,
         idOk: idOk,
       ),
-      () => typeKnown && idOk ? 1 : 0,
       1,
     );
     if (plan == 0) return null;
@@ -483,13 +451,6 @@ EmbedDescriptor? _detectEmbedDart(String? raw) {
         placeNonempty: placeNonempty,
         detailLen: detail.length,
       ),
-      () => (detail.isEmpty || detail.length > 200)
-          ? 3
-          : coordsFound
-          ? 0
-          : queryNonempty
-          ? 1
-          : 2,
       3,
     );
     if (plan == 3) return null;
@@ -505,7 +466,6 @@ EmbedDescriptor? _detectEmbedDart(String? raw) {
         fragmentLen: uri.fragment.length,
         matchFound: matchFound,
       ),
-      () => matchFound ? 1 : 0,
       1,
     );
     if (plan == 0) return null;
@@ -536,13 +496,6 @@ List<EmbedDescriptor> bareProviderLinks(String markdown, {int max = 3}) {
       cachedFound: cachedFound,
       hintsFound: hintsFound,
     ),
-    () => !lenOk
-        ? 0
-        : cachedFound
-        ? 1
-        : hintsFound
-        ? 2
-        : 3,
     3,
   );
   if (scan == 0) return const [];
@@ -574,13 +527,6 @@ List<EmbedDescriptor> bareProviderLinks(String markdown, {int max = 3}) {
         embedFound: embedFound,
         tagCodePre: tagCodePre,
       ),
-      () => !active
-          ? 0
-          : tagA
-          ? (embedFound ? 2 : 1)
-          : tagCodePre
-          ? 3
-          : 4,
       4,
     );
     if (plan == 2) {
@@ -630,8 +576,6 @@ const _imageMaxBytes = 8 * 1024 * 1024;
 const _thumbnailMaxBytes = 2 * 1024 * 1024;
 const _oembedMaxBytes = 64 * 1024;
 const _maxDecodedEdge = 2048;
-const _maxSourcePixels = 40 * 1000 * 1000;
-const _redirects = 3;
 
 /// One https GET with no cookies, at most [maxBytes], following up to three
 /// redirects only to https URLs [allowed] accepts (the first request is
@@ -663,7 +607,6 @@ Future<Uint8List> fetchCappedHttps(
           userinfoNonempty: userinfoNonempty,
           allowedOk: allowedOk,
         ),
-        () => allowedOk ? 1 : 0,
         1,
       );
       if (targetPlan == 0) {
@@ -694,13 +637,6 @@ Future<Uint8List> fetchCappedHttps(
           contentLength: status == HttpStatus.ok ? response.contentLength : -1,
           maxBytes: maxBytes,
         ),
-        () => isRedirect
-            ? (hasLocation && hop < _redirects ? 0 : 1)
-            : status != HttpStatus.ok
-            ? 2
-            : response.contentLength > maxBytes
-            ? 3
-            : 4,
         4,
       );
       if (statusPlan == 0) {
@@ -787,9 +723,6 @@ class CappedHttpsImage extends ImageProvider<CappedHttpsImage> {
       final height = descriptor.height;
       final dimsPlan = _iemPlan(
         () => rust_iem.iemImageDims(width: width, height: height),
-        () => (width <= 0 || height <= 0 || width * height > _maxSourcePixels)
-            ? 0
-            : 1,
         1,
       );
       if (dimsPlan == 0) {
@@ -905,7 +838,6 @@ bool embedRequestAllowed(EmbedProvider provider, Uri uri) {
       hostEqEndpoint: hostEqEndpoint,
       thumbnailDomainMatch: thumbnailDomainMatch,
     ),
-    () => hostEqEndpoint || thumbnailDomainMatch ? 1 : 0,
     1,
   );
   return plan == 1;
@@ -932,11 +864,6 @@ Future<EmbedPreview> loadEmbedPreview(EmbedDescriptor embed) {
   final hasInflight = !hasDone && _inFlight.containsKey(embed.id);
   final plan = _iemPlan(
     () => rust_iem.iemPreviewRoute(hasDone: hasDone, hasInflight: hasInflight),
-    () => hasDone
-        ? 0
-        : hasInflight
-        ? 1
-        : 2,
     2,
   );
   if (plan == 0) return Future<EmbedPreview>.value(done);
@@ -976,7 +903,6 @@ Future<EmbedPreview> _fetchPreview(EmbedDescriptor embed) async {
         thumbUriOk: false,
         thumbAllowed: false,
       ),
-      () => 0,
       7,
     );
     return EmbedPreview(title: embed.detail);
@@ -1014,10 +940,6 @@ Future<EmbedPreview> _fetchPreview(EmbedDescriptor embed) async {
       thumbUriOk: thumbUriOk,
       thumbAllowed: thumbAllowed,
     ),
-    () =>
-        (providerTwitter ? 1 : 0) |
-        (providerYoutube ? 2 : 0) |
-        (thumbAllowed ? 4 : 0),
     7,
   );
   if (mask & 1 != 0) {
@@ -1075,6 +997,8 @@ String? _postText(Object? html) {
 Future<void> _open(Uri uri) async {
   try {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } on _IemPlanError {
+    rethrow;
   } catch (_) {
     // No browser or a refused intent: nothing else to do from a preview.
   }
@@ -1346,13 +1270,6 @@ class _EmbedGateState extends State<EmbedGate> {
         hasReading: hasReading,
         serviceKeyOk: serviceKeyOk,
       ),
-      () => modeCode == 2
-          ? 0
-          : (modeCode == 1 || once || savedAllowed)
-          ? 1
-          : serviceKeyOk
-          ? 3
-          : 2,
       3,
     );
     if (gatePlan == 0) {
