@@ -169,6 +169,8 @@ class _ProjectsPaneState extends State<ProjectsPane>
       }
     } on _PpPlanError {
       rethrow;
+    } on ProjectsTreeOverviewPlanError {
+      rethrow;
     } catch (_) {
       // Counts and previews are progressive enhancement. Keep the list usable.
     }

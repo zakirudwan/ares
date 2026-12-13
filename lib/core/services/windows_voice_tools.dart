@@ -11,22 +11,44 @@ library;
 import 'dart:io';
 
 import '../../src/rust/api/audio_voice.dart' as rust_av;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustAvInitStarted = false;
-void _rustAvFallbackInit() {
-  if (_rustAvInitStarted) return;
-  _rustAvInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust-only plan failure: native throw or malformed/out-of-range plan.
+/// Fail-loud; genuine declines (-1/[] inexact or non-ASCII path, where
+/// Dart stays exact) fall through to Dart plain.
+final class WindowsVoiceToolsPlanError extends StateError {
+  WindowsVoiceToolsPlanError(super.message);
 }
 
-T? _rustAv<T>(T Function() call) {
+T _rustAv<T>(T Function() call) {
   try {
     return call();
-  } catch (_) {
-    _rustAvFallbackInit();
-    return null;
+  } on WindowsVoiceToolsPlanError {
+    rethrow;
+  } catch (err) {
+    throw WindowsVoiceToolsPlanError('windows voice plan failed: $err');
   }
+}
+
+int _avCode(int code, String what) {
+  if (code != 0 && code != 1) {
+    throw WindowsVoiceToolsPlanError('windows voice $what code invalid: $code');
+  }
+  return code;
+}
+
+int _durationMs(double seconds) {
+  final plan = _rustAv(() => rust_av.voiceDurationPlan(seconds: seconds));
+  if (plan.length == 1) {
+    if (!plan.first.isFinite || plan.first != plan.first.truncateToDouble()) {
+      throw WindowsVoiceToolsPlanError('windows voice duration invalid');
+    }
+    return plan.first.toInt();
+  }
+  if (plan.isNotEmpty) {
+    throw WindowsVoiceToolsPlanError('windows voice duration plan invalid');
+  }
+  // Decline: inexact/huge seconds, Dart rounding decides plain.
+  return (seconds * 1000).round();
 }
 
 class WindowsVoiceTools {
@@ -44,8 +66,11 @@ class WindowsVoiceTools {
     final name = _rustAv(
       () => rust_av.voiceToolName(base: base, isWindows: Platform.isWindows),
     );
-    if (name != null) return name;
-    return Platform.isWindows ? '$base.exe' : base;
+    final expected = Platform.isWindows ? '$base.exe' : base;
+    if (name != expected) {
+      throw WindowsVoiceToolsPlanError('windows voice tool name invalid');
+    }
+    return name;
   }
 
   /// Only the executables shipped beside the app are used: an `ffmpeg`
@@ -61,16 +86,16 @@ class WindowsVoiceTools {
         hasExplicit: explicit != null && explicit.isNotEmpty,
       ),
     );
-    if (resolveCode == null
-        ? (explicit != null && explicit.isNotEmpty)
-        : resolveCode == 1) {
+    if (_avCode(resolveCode, 'resolve') == 1) {
       return explicit;
     }
+    final candidate =
+        '${File(Platform.resolvedExecutable).parent.path}'
+        '${Platform.pathSeparator}ffmpeg${Platform.pathSeparator}${_nameFor(base)}';
     try {
-      final exeDir = File(Platform.resolvedExecutable).parent.path;
-      final candidate =
-          '$exeDir${Platform.pathSeparator}ffmpeg${Platform.pathSeparator}${_nameFor(base)}';
       if (await File(candidate).exists()) return candidate;
+    } on WindowsVoiceToolsPlanError {
+      rethrow;
     } catch (_) {}
     return null;
   }
@@ -90,7 +115,13 @@ class WindowsVoiceTools {
         length: length.toDouble(),
       ),
     );
-    if (ownedCode != null && ownedCode >= 0) return ownedCode == 1;
+    if (ownedCode == 0 || ownedCode == 1) return ownedCode == 1;
+    if (ownedCode != -1) {
+      throw WindowsVoiceToolsPlanError(
+        'windows voice owned code invalid: $ownedCode',
+      );
+    }
+    // Decline: non-ASCII path/inexact length, Dart decides plain.
     if (file.parent.path != voiceDraftsRoot.path) return false;
     if (!path.toLowerCase().endsWith('.m4a')) return false;
     return length >= 1 && length <= maxFileBytes;
@@ -126,9 +157,7 @@ class WindowsVoiceTools {
       throw StateError('ffprobe failed (exit ${result.exitCode}).');
     }
     final seconds = double.tryParse(result.stdout.toString().trim()) ?? 0.0;
-    final plan = _rustAv(() => rust_av.voiceDurationPlan(seconds: seconds));
-    if (plan != null && plan.isNotEmpty) return plan.first.toInt();
-    return (seconds * 1000).round();
+    return _durationMs(seconds);
   }
 
   /// Concat [paths] (all .m4a fragments owned by [voiceDraftsRoot]) into
@@ -146,10 +175,7 @@ class WindowsVoiceTools {
         allSameDir: paths.every((p) => File(p).parent.path == outputDirectory),
       ),
     );
-    if (joinCode == null
-        ? (paths.length < 2 ||
-              !paths.every((p) => File(p).parent.path == outputDirectory))
-        : joinCode == 0) {
+    if (_avCode(joinCode, 'joinGate') == 0) {
       return false;
     }
     for (final path in paths) {
@@ -175,18 +201,19 @@ class WindowsVoiceTools {
       }
       if (result.exitCode != 0) return false;
       final seconds = double.tryParse(result.stdout.toString().trim()) ?? 0.0;
-      final plan = _rustAv(() => rust_av.voiceDurationPlan(seconds: seconds));
-      totalMs += plan != null && plan.isNotEmpty
-          ? plan.first.toInt()
-          : (seconds * 1000).round();
+      totalMs += _durationMs(seconds);
     }
     final totalCode = _rustAv(
       () => rust_av.voiceTotalCode(totalMs: totalMs.toDouble()),
     );
-    if (totalCode == null || totalCode < 0
-        ? totalMs > maxDurationMs
-        : totalCode == 0) {
-      return false;
+    if (totalCode == 0) return false;
+    if (totalCode == -1) {
+      // Decline: inexact total, Dart bound decides plain.
+      if (totalMs > maxDurationMs) return false;
+    } else if (totalCode != 1) {
+      throw WindowsVoiceToolsPlanError(
+        'windows voice total code invalid: $totalCode',
+      );
     }
 
     final ffmpeg = await _resolve(explicit: ffmpegPath, base: 'ffmpeg');
@@ -196,10 +223,15 @@ class WindowsVoiceTools {
     for (final path in paths) {
       inputArgs.addAll(['-i', path]);
     }
-    final inputLabels =
-        _rustAv(() => rust_av.voiceConcatFilter(count: paths.length)) ??
+    final inputLabels = _rustAv(
+      () => rust_av.voiceConcatFilter(count: paths.length),
+    );
+    final expectedLabels =
         '${List.generate(paths.length, (i) => '[$i:a]').join()}'
-            'concat=n=${paths.length}:v=0:a=1[out]';
+        'concat=n=${paths.length}:v=0:a=1[out]';
+    if (inputLabels != expectedLabels) {
+      throw WindowsVoiceToolsPlanError('windows voice concat filter invalid');
+    }
     late ProcessResult result;
     try {
       result = await Process.run(ffmpeg, [
@@ -232,7 +264,13 @@ class WindowsVoiceTools {
         length: outLength.toDouble(),
       ),
     );
-    if (outCode != null && outCode >= 0) return outCode == 1;
+    if (outCode == 0 || outCode == 1) return outCode == 1;
+    if (outCode != -1) {
+      throw WindowsVoiceToolsPlanError(
+        'windows voice output code invalid: $outCode',
+      );
+    }
+    // Decline: inexact length, Dart decides plain.
     return outExists && outLength > 0;
   }
 }

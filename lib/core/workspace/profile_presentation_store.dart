@@ -14,22 +14,32 @@ import 'profile_presentation.dart';
 import 'workspace_layout.dart';
 
 import '../../src/rust/api/profile_store.dart' as rust_ps;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPsInitStarted = false;
-void _rustPsFallbackInit() {
-  if (_rustPsInitStarted) return;
-  _rustPsInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust-only plan failure: native throw or malformed/out-of-range plan.
+/// Fail-loud; rollback cleanup stays plain Dart, never plan-gated.
+final class ProfilePresentationPlanError extends StateError {
+  ProfilePresentationPlanError(super.message);
 }
 
-T? _rustPs<T>(T Function() call) {
+T _rustPs<T>(T Function() call) {
   try {
     return call();
-  } catch (_) {
-    _rustPsFallbackInit();
-    return null;
+  } on ProfilePresentationPlanError {
+    rethrow;
+  } catch (err) {
+    throw ProfilePresentationPlanError(
+      'profile presentation plan failed: $err',
+    );
   }
+}
+
+int _psCode(int code, String what) {
+  if (code != 0 && code != 1) {
+    throw ProfilePresentationPlanError(
+      'profile presentation $what code invalid: $code',
+    );
+  }
+  return code;
 }
 
 typedef InstalledPresentation = ({
@@ -64,15 +74,41 @@ String workspaceLayoutKey(
   bool nextGen,
   InstalledPresentation? installed,
 ) {
-  final suffix =
-      _rustPs(
-        () => rust_ps.pstoreLayoutSuffix(
-          hasGeometry: installed?.style.geometry != null,
-          generation: installed?.generation ?? '',
-        ),
-      ) ??
-      (installed?.style.geometry == null ? '' : '.${installed!.generation}');
+  final suffix = _rustPs(
+    () => rust_ps.pstoreLayoutSuffix(
+      hasGeometry: installed?.style.geometry != null,
+      generation: installed?.generation ?? '',
+    ),
+  );
+  final expectedSuffix = installed?.style.geometry == null
+      ? ''
+      : '.${installed!.generation}';
+  if (suffix != expectedSuffix) {
+    throw ProfilePresentationPlanError('profile layout suffix invalid');
+  }
   return 'parallel.workspace.v1.${_digest(c, nextGen)}$suffix';
+}
+
+String _snapshotSkin(
+  bool nextGen,
+  String? importedSkin,
+  String accentName,
+  String paletteName,
+) {
+  final skin = _rustPs(
+    () => rust_ps.pstoreSnapshotSkin(
+      nextGen: nextGen,
+      hasImportedSkin: importedSkin != null,
+      importedSkin: importedSkin ?? '',
+      accentName: accentName,
+      paletteName: paletteName,
+    ),
+  );
+  final expected = importedSkin ?? 'ares-${nextGen ? accentName : paletteName}';
+  if (skin != expected) {
+    throw ProfilePresentationPlanError('profile snapshot skin invalid');
+  }
+  return skin;
 }
 
 class ProfilePresentationStore {
@@ -90,9 +126,12 @@ class ProfilePresentationStore {
         length: raw is String ? raw.length.toDouble() : 0,
       ),
     );
-    if (gate == null || gate < 0
-        ? raw is! String || raw.length > ProfilePresentation.sizeLimit
-        : gate == 0) {
+    if (gate == -1) {
+      // Decline: inexact length, Dart bound decides plain.
+      if (raw is! String || raw.length > ProfilePresentation.sizeLimit) {
+        return null;
+      }
+    } else if (_psCode(gate, 'readGate') == 0) {
       return null;
     }
     try {
@@ -124,9 +163,11 @@ class ProfilePresentationStore {
         profileLength: (c.gatewayProfile?.length ?? 0).toDouble(),
       ),
     );
-    if (applyGate == null || applyGate < 0
-        ? c.gatewayProfile?.isNotEmpty != true
-        : applyGate == 0) {
+    if (applyGate == -1) {
+      if (c.gatewayProfile?.isNotEmpty != true) {
+        throw ArgumentError('Explicit profile required');
+      }
+    } else if (_psCode(applyGate, 'applyGate') == 0) {
       throw ArgumentError('Explicit profile required');
     }
     final raw = jsonEncode({
@@ -142,29 +183,17 @@ class ProfilePresentationStore {
         () =>
             rust_ps.pstoreSaveCode(setOk: setOk, storedMatches: storedMatches),
       );
-      if (saveCode == null ? !setOk || !storedMatches : saveCode == 0) {
+      if (_psCode(saveCode, 'save') == 0) {
         throw StateError('Presentation not saved');
       }
     } catch (_) {
-      final currentMatches = prefs.get(key) == raw;
-      final rollback = _rustPs(
-        () => rust_ps.pstoreRollbackCode(
-          currentMatchesRaw: currentMatches,
-          previousIsString: previous is String,
-        ),
-      );
-      if (rollback == null) {
-        if (currentMatches) {
-          if (previous is String) {
-            await prefs.setString(key, previous);
-          } else {
-            await prefs.remove(key);
-          }
+      // Plain fence: rollback must never be plan-gated or mask the error.
+      if (prefs.get(key) == raw) {
+        if (previous is String) {
+          await prefs.setString(key, previous);
+        } else {
+          await prefs.remove(key);
         }
-      } else if (rollback == 1) {
-        await prefs.setString(key, previous as String);
-      } else if (rollback == 2) {
-        await prefs.remove(key);
       }
       rethrow;
     }
@@ -185,10 +214,9 @@ class ProfilePresentationStore {
       0 => geometryOf(WorkspaceLayout.decode(raw as String)),
       1 => installed!.style.geometry!,
       2 => geometryOf(WorkspaceLayout()),
-      _ =>
-        raw is String
-            ? geometryOf(WorkspaceLayout.decode(raw))
-            : installed?.style.geometry ?? geometryOf(WorkspaceLayout()),
+      _ => throw ProfilePresentationPlanError(
+        'profile geometry source invalid: $geometrySource',
+      ),
     };
     final device = ThemePreferenceStore(prefs), ng = NextGenLook.instance;
     final palette = device.readPalette();
@@ -206,18 +234,12 @@ class ProfilePresentationStore {
     }
 
     return ProfilePresentation(
-      skin:
-          _rustPs(
-            () => rust_ps.pstoreSnapshotSkin(
-              nextGen: nextGen,
-              hasImportedSkin: imported?.skin != null,
-              importedSkin: imported?.skin ?? '',
-              accentName: ng.accent.name,
-              paletteName: palette.name,
-            ),
-          ) ??
-          imported?.skin ??
-          'ares-${nextGen ? ng.accent.name : palette.name}',
+      skin: _snapshotSkin(
+        nextGen,
+        imported?.skin,
+        ng.accent.name,
+        palette.name,
+      ),
       mode: imported?.mode ?? (nextGen ? ng.themeMode : device.readMode()),
       light: imported?.light ?? colors(Brightness.light),
       dark: imported?.dark ?? colors(Brightness.dark),
@@ -268,9 +290,7 @@ class _ProfileThemeState extends State<ProfileTheme> {
           hasMode: style?.mode != null,
         ),
       );
-      if (themeGate == null
-          ? style?.skin == null && style?.mode == null
-          : themeGate == 1) {
+      if (_psCode(themeGate, 'themeGate') == 1) {
         return Theme(data: parent, child: child!);
       }
       final brightnessCode = _rustPs(
@@ -280,15 +300,13 @@ class _ProfileThemeState extends State<ProfileTheme> {
           parentDark: parent.brightness == Brightness.dark,
         ),
       );
+      // mode.index is always 0..2 or -1 null, so decline is malformed.
       final b = switch (brightnessCode) {
         1 => Brightness.dark,
         0 => Brightness.light,
-        _ => switch (style!.mode) {
-          ThemeMode.system => MediaQuery.platformBrightnessOf(ctx),
-          ThemeMode.dark => Brightness.dark,
-          ThemeMode.light => Brightness.light,
-          null => parent.brightness,
-        },
+        _ => throw ProfilePresentationPlanError(
+          'profile brightness code invalid: $brightnessCode',
+        ),
       };
       final s = style!.scheme(b);
       final data = widget.nextGen

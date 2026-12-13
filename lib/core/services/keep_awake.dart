@@ -23,23 +23,29 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/space_keepawake.dart' as rust_sk;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'system_sleep_gate.dart';
 
-bool _rustSkInitStarted = false;
-void _rustSkFallbackInit() {
-  if (_rustSkInitStarted) return;
-  _rustSkInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust-only plan failure: native throw or malformed/out-of-range plan.
+/// Fail-loud; dispose cleanup stays plain Dart, never plan-gated.
+final class KeepAwakePlanError extends StateError {
+  KeepAwakePlanError(super.message);
 }
 
-T? _rustSk<T>(T Function() call) {
+T _rustSk<T>(T Function() call) {
   try {
     return call();
-  } catch (_) {
-    _rustSkFallbackInit();
-    return null;
+  } on KeepAwakePlanError {
+    rethrow;
+  } catch (err) {
+    throw KeepAwakePlanError('keep awake plan failed: $err');
   }
+}
+
+int _skCode(int code, String what) {
+  if (code != 0 && code != 1) {
+    throw KeepAwakePlanError('keep awake $what code invalid: $code');
+  }
+  return code;
 }
 
 /// Broadcasts whenever [KeepAwakePolicyStore.write] updates the saved policy.
@@ -72,21 +78,18 @@ class KeepAwakePolicyStore {
     final index = _rustSk(
       () => rust_sk.keepModeIndex(hasRaw: raw != null, raw: raw ?? ''),
     );
-    if (index != null && index >= 0 && index < KeepAwakeMode.values.length) {
-      return KeepAwakeMode.values[index];
+    if (index < 0 || index >= KeepAwakeMode.values.length) {
+      throw KeepAwakePlanError('keep awake mode index invalid: $index');
     }
-    for (final mode in KeepAwakeMode.values) {
-      if (raw == mode.name) return mode;
-    }
-    return KeepAwakeMode.off;
+    return KeepAwakeMode.values[index];
   }
 
   Future<void> write(KeepAwakeMode mode) async {
     final name = _rustSk(() => rust_sk.keepModeName(index: mode.index));
-    await _prefs.setString(
-      preferenceKey,
-      (name != null && name.isNotEmpty) ? name : mode.name,
-    );
+    if (name != mode.name) {
+      throw KeepAwakePlanError('keep awake mode name invalid: $name');
+    }
+    await _prefs.setString(preferenceKey, name);
     keepAwakePolicyChanges.value++;
   }
 }
@@ -106,7 +109,9 @@ Future<bool> isKeepAwakeChannelSupported([
         value: supported ?? false,
       ),
     );
-    return code != null ? code == 1 : (supported ?? false);
+    return _skCode(code, 'supported') == 1;
+  } on KeepAwakePlanError {
+    rethrow;
   } on MissingPluginException {
     return false;
   } on PlatformException {
@@ -209,9 +214,17 @@ class KeepAwakeController {
     final changed = _rustSk(
       () => rust_sk.keepChangeCode(current: _background, next: background),
     );
-    if (changed != null ? changed == 0 : _background == background) return;
+    if (_skCode(changed, 'change') == 0) return;
+    final mode = _store?.read() ?? KeepAwakeMode.off;
+    final should = _shouldAwake(
+      mode,
+      working: _busy,
+      background: background,
+      paused: _paused,
+      confirmed: _confirmed,
+    );
     _background = background;
-    _apply(_store?.read() ?? KeepAwakeMode.off, working: _busy);
+    _commitAwake(should);
   }
 
   /// Begin/end a turn. A turn in flight keeps the computer awake when the
@@ -223,10 +236,19 @@ class KeepAwakeController {
     final changed = _rustSk(
       () => rust_sk.keepChangeCode(current: _busy, next: working),
     );
-    if (changed != null ? changed == 0 : _busy == working) return;
+    if (_skCode(changed, 'change') == 0) return;
+    final mode = _store?.read() ?? KeepAwakeMode.off;
+    final confirmed = _paused ? _confirmed : true;
+    final should = _shouldAwake(
+      mode,
+      working: working,
+      background: _background,
+      paused: _paused,
+      confirmed: confirmed,
+    );
     _busy = working;
-    if (!_paused) _confirmed = true;
-    _apply(_store?.read() ?? KeepAwakeMode.off, working: working);
+    _confirmed = confirmed;
+    _commitAwake(should);
   }
 
   /// Re-read the policy and re-apply it (call after a preference change).
@@ -246,58 +268,90 @@ class KeepAwakeController {
       () =>
           rust_sk.keepSleepGatePlan(currentPaused: _paused, gatePaused: paused),
     );
-    if (plan != null && plan.isNotEmpty) {
-      if (plan.first == 0) return;
-      _paused = paused;
-      if (plan.length > 1 && plan[1] == 0) _confirmed = false;
-    } else {
-      if (paused == _paused) return;
-      _paused = paused;
-      if (paused) _confirmed = false;
+    if (plan.length == 1 && plan.first == 0) return;
+    if (!(plan.length == 2 &&
+        plan.first == 1 &&
+        (plan[1] == 0 || plan[1] == -1))) {
+      throw KeepAwakePlanError('keep awake sleep gate plan invalid: $plan');
     }
-    _apply(_store?.read() ?? KeepAwakeMode.off, working: _busy);
+    final mode = _store?.read() ?? KeepAwakeMode.off;
+    final confirmed = plan[1] == 0 ? false : _confirmed;
+    final should = _shouldAwake(
+      mode,
+      working: _busy,
+      background: _background,
+      paused: paused,
+      confirmed: confirmed,
+    );
+    _paused = paused;
+    _confirmed = confirmed;
+    _commitAwake(should);
   }
 
   void _onReconciled() {
     final code = _rustSk(() => rust_sk.keepReconciledCode(paused: _paused));
-    if (code != null ? code == 0 : _paused) return;
+    if (_skCode(code, 'reconciled') == 0) return;
+    final mode = _store?.read() ?? KeepAwakeMode.off;
+    final should = _shouldAwake(
+      mode,
+      working: _busy,
+      background: _background,
+      paused: _paused,
+      confirmed: true,
+    );
     _confirmed = true;
-    _apply(_store?.read() ?? KeepAwakeMode.off, working: _busy);
+    _commitAwake(should);
   }
 
-  void _apply(KeepAwakeMode mode, {required bool working}) {
+  bool _shouldAwake(
+    KeepAwakeMode mode, {
+    required bool working,
+    required bool background,
+    required bool paused,
+    required bool confirmed,
+  }) {
     final awakeCode = _rustSk(
       () => rust_sk.keepShouldAwakeCode(
         disposed: _disposed,
-        background: _background,
-        paused: _paused,
+        background: background,
+        paused: paused,
         modeIndex: mode.index,
         working: working,
-        confirmed: _confirmed,
+        confirmed: confirmed,
       ),
     );
-    final shouldAwake = awakeCode != null && awakeCode >= 0
-        ? awakeCode == 1
-        : (!_disposed &&
-              !_background &&
-              !_paused &&
-              switch (mode) {
-                KeepAwakeMode.off => false,
-                KeepAwakeMode.whileWorking => working && _confirmed,
-                KeepAwakeMode.always => true,
-              });
+    // mode.index is always 0..2, so a -1 decline is malformed here.
+    return _skCode(awakeCode, 'shouldAwake') == 1;
+  }
+
+  void _commitAwake(bool shouldAwake) {
     if (_awake == shouldAwake) return;
     _awake = shouldAwake;
     _adapter.setAwake(owner: _owner, enabled: shouldAwake);
   }
 
+  void _apply(KeepAwakeMode mode, {required bool working}) {
+    _commitAwake(
+      _shouldAwake(
+        mode,
+        working: working,
+        background: _background,
+        paused: _paused,
+        confirmed: _confirmed,
+      ),
+    );
+  }
+
   /// Clean up: release the wake flag without touching the stored policy.
   void dispose() {
-    final code = _rustSk(() => rust_sk.keepDisposeCode(disposed: _disposed));
-    if (code != null ? code == 0 : _disposed) return;
+    // Plain fence: release must never be plan-gated.
+    if (_disposed) return;
+    _disposed = true;
     _gate.removeListener(_onSleepGate);
     _gate.reconciled.removeListener(_onReconciled);
-    _apply(KeepAwakeMode.off, working: false);
-    _disposed = true;
+    if (_awake) {
+      _awake = false;
+      _adapter.setAwake(owner: _owner, enabled: false);
+    }
   }
 }

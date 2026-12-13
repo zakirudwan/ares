@@ -210,6 +210,14 @@ class _WorkspaceState extends State<ParallelWorkspace> {
         _failed = false;
         _loading = false;
       });
+    } on ProfilePresentationPlanError {
+      if (_current) {
+        setState(() {
+          _failed = true;
+          _loading = false;
+        });
+      }
+      rethrow;
     } catch (_) {
       if (_current) {
         setState(() {

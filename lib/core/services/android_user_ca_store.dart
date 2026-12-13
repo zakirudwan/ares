@@ -8,15 +8,26 @@ import 'package:flutter/services.dart'
     show MethodChannel, MissingPluginException, PlatformException;
 
 import '../../src/rust/api/ca_pdf.dart' as rust_cp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-T? _cp<T>(T Function() f) {
+/// Rust-only plan failure: native throw or code outside 0/1. Fail-loud;
+/// channel/platform failures still degrade plain in [AndroidUserCaStore.load].
+final class AndroidUserCaPlanError extends StateError {
+  AndroidUserCaPlanError(super.message);
+}
+
+int _cp(int Function() f) {
+  final int code;
   try {
-    RustLib.init().catchError((Object _) {});
-    return f();
-  } catch (_) {
-    return null;
+    code = f();
+  } on AndroidUserCaPlanError {
+    rethrow;
+  } catch (e) {
+    throw AndroidUserCaPlanError('android user CA plan failed: $e');
   }
+  if (code != 0 && code != 1) {
+    throw AndroidUserCaPlanError('android user CA code invalid: $code');
+  }
+  return code;
 }
 
 /// Loads user-installed Android CA certificates (`AndroidCAStore` `user:*`
@@ -60,12 +71,11 @@ class AndroidUserCaStore {
     final generation = ++_generation;
     final android = isAndroid?.call() ?? (!kIsWeb && Platform.isAndroid);
     if (!android) {
-      if ((_cp(
-                () => rust_cp.caClearCode(
-                  generationCurrent: generation == _generation,
-                ),
-              ) ??
-              (generation == _generation ? 1 : 0)) ==
+      if (_cp(
+            () => rust_cp.caClearCode(
+              generationCurrent: generation == _generation,
+            ),
+          ) ==
           1) {
         _trustedCertificates = const <Uint8List>[];
       }
@@ -89,12 +99,10 @@ class AndroidUserCaStore {
     }
 
     final validated = sanitizeCertificates(raw);
-    if ((_cp(
-              () => rust_cp.caApplyCode(
-                generationCurrent: generation == _generation,
-              ),
-            ) ??
-            (generation == _generation ? 1 : 0)) ==
+    if (_cp(
+          () =>
+              rust_cp.caApplyCode(generationCurrent: generation == _generation),
+        ) ==
         1) {
       _trustedCertificates = validated;
     }
@@ -110,25 +118,19 @@ class AndroidUserCaStore {
     var totalBytes = 0;
 
     for (final entry in raw) {
-      if ((_cp(() => rust_cp.caCapCode(validatedLen: validated.length)) ??
-              (validated.length >= maxCertificates ? 1 : 0)) ==
-          1) {
+      if (_cp(() => rust_cp.caCapCode(validatedLen: validated.length)) == 1) {
         break;
       }
       if (entry is! Uint8List) continue;
       final candidate = _extractPemCandidate(entry);
       if (candidate == null) continue;
-      if ((_cp(
-                () => rust_cp.caSkipCode(
-                  seen: seenKeys.contains(candidate.key),
-                  totalBytes: totalBytes,
-                  candidateLen: candidate.pemBytes.length,
-                ),
-              ) ??
-              ((seenKeys.contains(candidate.key) ||
-                      totalBytes + candidate.pemBytes.length > maxTotalBytes)
-                  ? 1
-                  : 0)) ==
+      if (_cp(
+            () => rust_cp.caSkipCode(
+              seen: seenKeys.contains(candidate.key),
+              totalBytes: totalBytes,
+              candidateLen: candidate.pemBytes.length,
+            ),
+          ) ==
           1) {
         continue;
       }
@@ -154,21 +156,12 @@ class AndroidUserCaStore {
   static ({Uint8List pemBytes, String key})? _extractPemCandidate(
     Uint8List rawBytes,
   ) {
-    if ((_cp(() => rust_cp.caCandidateRejectCode(len: rawBytes.length)) ??
-            ((rawBytes.isEmpty || rawBytes.length > maxSingleCertificateBytes)
-                ? 1
-                : 0)) ==
-        1) {
+    if (_cp(() => rust_cp.caCandidateRejectCode(len: rawBytes.length)) == 1) {
       return null;
     }
     for (var i = 0; i < rawBytes.length; i++) {
       final b = rawBytes[i];
-      final allowed =
-          (_cp(() => rust_cp.caByteAllowedCode(byte: b)) ??
-              (((b >= 0x20 && b <= 0x7E) || b == 0x0A || b == 0x0D || b == 0x09)
-                  ? 1
-                  : 0)) ==
-          1;
+      final allowed = _cp(() => rust_cp.caByteAllowedCode(byte: b)) == 1;
       if (!allowed) return null;
     }
     final text = String.fromCharCodes(rawBytes).trim();
@@ -179,16 +172,15 @@ class AndroidUserCaStore {
     if (!shapeOk) return null;
     final body = text.substring(_pemBegin.length, text.length - _pemEnd.length);
     // Reject multi-block payloads or embedded PEM headers/footers.
-    if ((_cp(
-              () => rust_cp.caPemShapeRejectCode(
-                startsBegin: true,
-                endsEnd: true,
-                textLen: text.length,
-                bodyHasDashes: body.contains('-----'),
-                compactEmpty: false,
-              ),
-            ) ??
-            (body.contains('-----') ? 1 : 0)) ==
+    if (_cp(
+          () => rust_cp.caPemShapeRejectCode(
+            startsBegin: true,
+            endsEnd: true,
+            textLen: text.length,
+            bodyHasDashes: body.contains('-----'),
+            compactEmpty: false,
+          ),
+        ) ==
         1) {
       return null;
     }
@@ -202,16 +194,15 @@ class AndroidUserCaStore {
       compact.writeCharCode(code);
     }
     final base64Body = compact.toString();
-    if ((_cp(
-              () => rust_cp.caPemShapeRejectCode(
-                startsBegin: true,
-                endsEnd: true,
-                textLen: text.length,
-                bodyHasDashes: false,
-                compactEmpty: base64Body.isEmpty,
-              ),
-            ) ??
-            (base64Body.isEmpty ? 1 : 0)) ==
+    if (_cp(
+          () => rust_cp.caPemShapeRejectCode(
+            startsBegin: true,
+            endsEnd: true,
+            textLen: text.length,
+            bodyHasDashes: false,
+            compactEmpty: base64Body.isEmpty,
+          ),
+        ) ==
         1) {
       return null;
     }
@@ -223,26 +214,19 @@ class AndroidUserCaStore {
       return null;
     }
     // DER-encoded X.509 certificates begin with ASN.1 SEQUENCE (0x30).
-    if ((_cp(
-              () => rust_cp.caDerRejectCode(
-                len: der.length,
-                first: der.isEmpty ? -1 : der[0],
-              ),
-            ) ??
-            ((der.isEmpty ||
-                    der.length > maxSingleCertificateDerBytes ||
-                    der[0] != 0x30)
-                ? 1
-                : 0)) ==
+    if (_cp(
+          () => rust_cp.caDerRejectCode(
+            len: der.length,
+            first: der.isEmpty ? -1 : der[0],
+          ),
+        ) ==
         1) {
       return null;
     }
 
     final canonicalBase64 = base64.encode(der);
     final pemBytes = _formatPem(canonicalBase64);
-    if ((_cp(() => rust_cp.caPemLenRejectCode(len: pemBytes.length)) ??
-            (pemBytes.length > maxSingleCertificateBytes ? 1 : 0)) ==
-        1) {
+    if (_cp(() => rust_cp.caPemLenRejectCode(len: pemBytes.length)) == 1) {
       return null;
     }
     return (pemBytes: pemBytes, key: canonicalBase64);

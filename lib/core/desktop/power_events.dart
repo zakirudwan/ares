@@ -23,26 +23,27 @@ import '../services/system_sleep_gate.dart';
 import 'desktop_os.dart';
 
 import '../../src/rust/api/catalog_power.dart' as rust_cp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustCpInitStarted = false;
-void _rustCpFallbackInit() {
-  if (_rustCpInitStarted) return;
-  _rustCpInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust-only plan failure: native throw or code outside 0/1. Fail-loud;
+/// dispose cleanup stays plain Dart and is never plan-gated.
+final class PowerEventsPlanError extends StateError {
+  PowerEventsPlanError(super.message);
 }
 
-T? _rustCp<T>(T Function() call) {
+bool _powerGate(int Function() call) {
+  final int code;
   try {
-    return call();
-  } catch (_) {
-    _rustCpFallbackInit();
-    return null;
+    code = call();
+  } on PowerEventsPlanError {
+    rethrow;
+  } catch (err) {
+    throw PowerEventsPlanError('power events plan failed: $err');
   }
+  if (code != 0 && code != 1) {
+    throw PowerEventsPlanError('power events code invalid: $code');
+  }
+  return code == 1;
 }
-
-bool _powerGate(int? code, bool original) =>
-    code != null ? code == 1 : original;
 
 class PowerEventsListener with WidgetsBindingObserver {
   PowerEventsListener({
@@ -57,10 +58,7 @@ class PowerEventsListener with WidgetsBindingObserver {
 
   void start() {
     if (!_powerGate(
-      _rustCp(
-        () => rust_cp.powerStartCode(started: _started, disposed: _disposed),
-      ),
-      !_started && !_disposed,
+      () => rust_cp.powerStartCode(started: _started, disposed: _disposed),
     )) {
       return;
     }
@@ -74,13 +72,10 @@ class PowerEventsListener with WidgetsBindingObserver {
 
   Future<Object?> _onCall(MethodCall call) async {
     if (!_powerGate(
-      _rustCp(
-        () => rust_cp.powerCallCode(
-          disposed: _disposed,
-          isPowerEvent: call.method == 'onPowerEvent',
-        ),
+      () => rust_cp.powerCallCode(
+        disposed: _disposed,
+        isPowerEvent: call.method == 'onPowerEvent',
       ),
-      !_disposed && call.method == 'onPowerEvent',
     )) {
       return null;
     }
@@ -90,10 +85,7 @@ class PowerEventsListener with WidgetsBindingObserver {
   }
 
   Future<bool?> _probeLock() async {
-    if (!_powerGate(
-      _rustCp(() => rust_cp.powerProbeCode(disposed: _disposed)),
-      !_disposed,
-    )) {
+    if (!_powerGate(() => rust_cp.powerProbeCode(disposed: _disposed))) {
       return null;
     }
     try {
@@ -109,13 +101,10 @@ class PowerEventsListener with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_powerGate(
-      _rustCp(
-        () => rust_cp.powerActivityCode(
-          disposed: _disposed,
-          isActivityEvent: state == AppLifecycleState.resumed,
-        ),
+      () => rust_cp.powerActivityCode(
+        disposed: _disposed,
+        isActivityEvent: state == AppLifecycleState.resumed,
       ),
-      !_disposed && state == AppLifecycleState.resumed,
     )) {
       _gate.noteUserActivity();
     }
@@ -124,13 +113,10 @@ class PowerEventsListener with WidgetsBindingObserver {
   @override
   void didChangeViewFocus(ViewFocusEvent event) {
     if (_powerGate(
-      _rustCp(
-        () => rust_cp.powerActivityCode(
-          disposed: _disposed,
-          isActivityEvent: event.state == ViewFocusState.focused,
-        ),
+      () => rust_cp.powerActivityCode(
+        disposed: _disposed,
+        isActivityEvent: event.state == ViewFocusState.focused,
       ),
-      !_disposed && event.state == ViewFocusState.focused,
     )) {
       _gate.noteUserActivity();
     }
@@ -138,13 +124,10 @@ class PowerEventsListener with WidgetsBindingObserver {
 
   void _onPointer(PointerEvent event) {
     if (_powerGate(
-      _rustCp(
-        () => rust_cp.powerActivityCode(
-          disposed: _disposed,
-          isActivityEvent: event is PointerDownEvent,
-        ),
+      () => rust_cp.powerActivityCode(
+        disposed: _disposed,
+        isActivityEvent: event is PointerDownEvent,
       ),
-      !_disposed && event is PointerDownEvent,
     )) {
       _gate.noteUserActivity();
     }
@@ -152,13 +135,10 @@ class PowerEventsListener with WidgetsBindingObserver {
 
   bool _onKey(KeyEvent event) {
     if (_powerGate(
-      _rustCp(
-        () => rust_cp.powerActivityCode(
-          disposed: _disposed,
-          isActivityEvent: event is KeyDownEvent,
-        ),
+      () => rust_cp.powerActivityCode(
+        disposed: _disposed,
+        isActivityEvent: event is KeyDownEvent,
       ),
-      !_disposed && event is KeyDownEvent,
     )) {
       _gate.noteUserActivity();
     }
@@ -168,21 +148,12 @@ class PowerEventsListener with WidgetsBindingObserver {
   /// Stops listening and lifts any pause, so sockets never stay paused
   /// without a runner to report the wake.
   void dispose() {
-    final code = _rustCp(
-      () => rust_cp.powerDisposeCode(disposed: _disposed, started: _started),
-    );
-    if (code != null ? code == 0 : _disposed) return;
+    // Plain fence: cleanup must never be plan-gated or strand the pause.
+    if (_disposed) return;
     _disposed = true;
-    if (code != null ? code == 2 : _started) {
+    if (_started) {
       _channel.setMethodCallHandler(null);
-      if (_powerGate(
-        _rustCp(
-          () => rust_cp.powerProbeClearCode(
-            probeIsOurs: _gate.lockProbe == _probeLock,
-          ),
-        ),
-        _gate.lockProbe == _probeLock,
-      )) {
+      if (_gate.lockProbe == _probeLock) {
         _gate.lockProbe = null;
       }
       WidgetsBinding.instance.removeObserver(this);

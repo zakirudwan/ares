@@ -531,6 +531,8 @@ class ProjectsRepository {
       rethrow;
     } on _PrPlanError {
       rethrow;
+    } on ProjectsTreeOverviewPlanError {
+      rethrow;
     } catch (_) {
       // Stale errors have no more authority than stale successes. Only a
       // snapshot accepted after this request began can replace its result;

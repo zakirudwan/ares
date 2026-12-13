@@ -85,6 +85,8 @@ class LocalVoiceRecorder implements VoiceRecorder {
   Future<bool> _restore() async {
     try {
       await _recoverContinuation();
+    } on WindowsVoiceToolsPlanError {
+      rethrow;
     } catch (_) {
       final original = File(await path);
       if (await original.exists() && await original.length() > 0) return true;
@@ -137,6 +139,8 @@ class LocalVoiceRecorder implements VoiceRecorder {
             Directory('${support.path}/voice_drafts'),
           ),
         );
+      } on WindowsVoiceToolsPlanError {
+        rethrow;
       } on StateError {
         // No bundled ffprobe, or it could not read the draft: report no
         // duration, as a platform without the native channel does.

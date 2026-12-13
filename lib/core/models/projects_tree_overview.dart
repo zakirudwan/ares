@@ -33,24 +33,31 @@
 library;
 
 import '../../src/rust/api/overview.dart' as rust_ov;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'project_sessions_tree.dart';
 import 'session.dart';
 
-bool _rustOvInitStarted = false;
-void _rustOvFallbackInit() {
-  if (_rustOvInitStarted) return;
-  _rustOvInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust-only plan failure: native throw or malformed/out-of-range plan.
+/// Fail-loud; only a genuine Rust decline (-1: non-ASCII trim edge or
+/// non-finite/huge number, where Dart stays exact) falls to Dart plain.
+final class ProjectsTreeOverviewPlanError extends StateError {
+  ProjectsTreeOverviewPlanError(super.message);
 }
 
-T? _rustOv<T>(T Function() call) {
+T _rustOv<T>(T Function() call) {
   try {
     return call();
-  } catch (_) {
-    _rustOvFallbackInit();
-    return null;
+  } on ProjectsTreeOverviewPlanError {
+    rethrow;
+  } catch (e) {
+    throw ProjectsTreeOverviewPlanError('overview plan failed: $e');
   }
+}
+
+int _ovCode(int code, String what) {
+  if (code != 0 && code != 1) {
+    throw ProjectsTreeOverviewPlanError('overview $what code invalid: $code');
+  }
+  return code;
 }
 
 /// One project as the overview describes it: structure and counts, no rows.
@@ -155,23 +162,16 @@ class ProjectOverviewNode {
 
   /// Whether this project can be renamed, archived or deleted server-side.
   bool get isUserOwned =>
-      _rustOv(
-            () => rust_ov.overviewUserOwnedCode(
-              isAuto: isAuto,
-              isNoProject: isNoProject,
-            ),
-          ) ==
-          1
-      ? true
-      : (_rustOv(
-                  () => rust_ov.overviewUserOwnedCode(
-                    isAuto: isAuto,
-                    isNoProject: isNoProject,
-                  ),
-                ) ==
-                0
-            ? false
-            : !isAuto && !isNoProject);
+      _ovCode(
+        _rustOv(
+          () => rust_ov.overviewUserOwnedCode(
+            isAuto: isAuto,
+            isNoProject: isNoProject,
+          ),
+        ),
+        'userOwned',
+      ) ==
+      1;
 }
 
 /// The full `projects.tree` payload: every project, the active one, and the
@@ -201,24 +201,37 @@ class ProjectsTreeOverview {
         flat: [for (final p in projects) ...p.sessionIds],
       ),
     );
-    if (plan != null && plan.isNotEmpty && plan.first == '1') {
-      return Map.unmodifiable({
-        for (var i = 1; i + 1 < plan.length; i += 2) plan[i]: plan[i + 1],
-      });
+    // Ragged input is impossible by construction (counts/flat built from
+    // the same projects), so a decline here is a malformed plan.
+    if (plan.isEmpty || plan.first != '1' || plan.length.isEven) {
+      throw ProjectsTreeOverviewPlanError(
+        'overview sessionOwner plan invalid: $plan',
+      );
     }
-    return Map.unmodifiable({
-      for (final project in projects)
-        for (final id in project.sessionIds) id: project.id,
-    });
+    final owners = <String, String>{};
+    for (var i = 1; i + 1 < plan.length; i += 2) {
+      owners[plan[i]] = plan[i + 1];
+    }
+    final expected = <String>{
+      for (final project in projects) ...project.sessionIds,
+    };
+    if (owners.length != expected.length ||
+        !owners.keys.every(expected.contains) ||
+        !owners.values.every(
+          (owner) => projects.any((project) => project.id == owner),
+        )) {
+      throw ProjectsTreeOverviewPlanError(
+        'overview sessionOwner payload invalid',
+      );
+    }
+    return Map.unmodifiable(owners);
   }
-
-  final Set<String> _scoped;
 
   ProjectsTreeOverview({
     this.projects = const [],
     this.activeId,
     this.scopedSessionIds = const [],
-  }) : _scoped = Set.unmodifiable(scopedSessionIds);
+  });
 
   static final empty = ProjectsTreeOverview();
 
@@ -247,11 +260,24 @@ class ProjectsTreeOverview {
         active: rawActiveId ?? '',
       ),
     );
-    final activeId = activeIndex != null
-        ? (activeIndex >= 0 ? rawActiveId : null)
-        : (projects.any((project) => project.id == rawActiveId)
-              ? rawActiveId
-              : null);
+    if (activeIndex < -1 || activeIndex >= projects.length) {
+      throw ProjectsTreeOverviewPlanError(
+        'overview activeIndex invalid: $activeIndex',
+      );
+    }
+    if (activeIndex >= 0 && projects[activeIndex].id != rawActiveId) {
+      throw ProjectsTreeOverviewPlanError(
+        'overview activeIndex payload invalid',
+      );
+    }
+    if (activeIndex == -1 &&
+        rawActiveId != null &&
+        projects.any((project) => project.id == rawActiveId)) {
+      throw ProjectsTreeOverviewPlanError(
+        'overview activeIndex payload invalid',
+      );
+    }
+    final activeId = activeIndex >= 0 ? rawActiveId : null;
 
     return ProjectsTreeOverview(
       projects: List.unmodifiable(projects),
@@ -282,12 +308,25 @@ class ProjectsTreeOverview {
         isNoProject: [for (final p in projects) p.isNoProject],
       ),
     );
-    if (indices != null && !indices.contains(-1)) {
-      return [for (final i in indices) projects[i]];
+    // Ragged input is impossible by construction; -1 is malformed here.
+    var previous = -1;
+    for (final i in indices) {
+      if (i <= previous || i >= projects.length) {
+        throw ProjectsTreeOverviewPlanError(
+          'overview userIndices invalid: $indices',
+        );
+      }
+      previous = i;
     }
-    return projects
-        .where((project) => project.isUserOwned)
-        .toList(growable: false);
+    final result = [for (final i in indices) projects[i]];
+    if (result.length !=
+            projects.where((project) => project.isUserOwned).length ||
+        result.any((project) => !project.isUserOwned)) {
+      throw ProjectsTreeOverviewPlanError(
+        'overview userIndices payload invalid',
+      );
+    }
+    return result;
   }
 
   ProjectOverviewNode? get activeProject {
@@ -307,7 +346,7 @@ class ProjectsTreeOverview {
         session: sessionId,
       ),
     );
-    return code != null ? code == 1 : _scoped.contains(sessionId);
+    return _ovCode(code, 'claims') == 1;
   }
 
   bool get isEmpty => projects.isEmpty;
@@ -325,9 +364,18 @@ List<String> _scopedIds(Object? raw) {
       isString: [for (final e in raw) e is String],
     ),
   );
-  if (plan != null && plan.isNotEmpty && plan.first == '1') {
-    return List.unmodifiable(plan.skip(1));
+  if (plan.isNotEmpty && plan.first == '1') {
+    final ids = plan.skip(1).toList(growable: false);
+    if (ids.any((id) => id.isEmpty || id.trim() != id) ||
+        ids.toSet().length != ids.length) {
+      throw ProjectsTreeOverviewPlanError('overview scoped payload invalid');
+    }
+    return List.unmodifiable(ids);
   }
+  if (!(plan.length == 1 && plan.first == '-1')) {
+    throw ProjectsTreeOverviewPlanError('overview scoped plan invalid: $plan');
+  }
+  // Decline: non-ASCII trim edge, Dart Unicode trim decides plain.
   final seen = <String>{};
   final ids = <String>[];
   for (final entry in raw) {
@@ -358,9 +406,17 @@ String? _trimmedString(Object? value) {
       value: value is String ? value : '',
     ),
   );
-  if (plan != null && plan.isNotEmpty && plan.first != '-1') {
-    return plan.first == '1' ? plan[1] : null;
+  if (plan.length == 2 && plan.first == '1') {
+    if (plan[1].isEmpty || plan[1].trim() != plan[1]) {
+      throw ProjectsTreeOverviewPlanError('overview trimmed payload invalid');
+    }
+    return plan[1];
   }
+  if (plan.length == 1 && plan.first == '0') return null;
+  if (!(plan.length == 1 && plan.first == '-1')) {
+    throw ProjectsTreeOverviewPlanError('overview trimmed plan invalid: $plan');
+  }
+  // Decline: non-ASCII edge, Dart Unicode trim decides plain.
   if (value is! String) return null;
   final trimmed = value.trim();
   return trimmed.isEmpty ? null : trimmed;
@@ -373,9 +429,17 @@ int? _asInt(Object? value) {
       value: value is num ? value.toDouble() : 0,
     ),
   );
-  if (plan != null && plan.isNotEmpty && plan.first != -1) {
-    return plan.first == 1 ? plan[1].toInt() : null;
+  if (plan.length == 2 && plan.first == 1) {
+    if (!plan[1].isFinite || plan[1] != plan[1].truncateToDouble()) {
+      throw ProjectsTreeOverviewPlanError('overview asInt payload invalid');
+    }
+    return plan[1].toInt();
   }
+  if (plan.length == 1 && plan.first == 0) return null;
+  if (!(plan.length == 1 && plan.first == -1)) {
+    throw ProjectsTreeOverviewPlanError('overview asInt plan invalid: $plan');
+  }
+  // Decline: non-finite/huge, Dart conversion decides plain.
   if (value is int) return value;
   if (value is num) return value.toInt();
   return null;
@@ -388,9 +452,7 @@ double? _asDouble(Object? value) {
       value: value is num ? value.toDouble() : 0,
     ),
   );
-  if (plan != null && plan.isNotEmpty) {
-    return plan.first == 1 ? plan[1] : null;
-  }
-  if (value is num) return value.toDouble();
-  return null;
+  if (plan.length == 2 && plan.first == 1) return plan[1];
+  if (plan.length == 1 && plan.first == 0) return null;
+  throw ProjectsTreeOverviewPlanError('overview asDouble plan invalid: $plan');
 }

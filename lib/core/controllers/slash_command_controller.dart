@@ -4,15 +4,29 @@ import 'package:flutter/foundation.dart';
 
 import '../models/slash_command.dart';
 import '../../src/rust/api/slash_voice.dart' as rust_sv;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-T? _sv<T>(T Function() f) {
+/// Rust-only plan failure: native throw or malformed/out-of-range plan.
+/// Fail-loud; only a genuine Rust decline (-1/0 non-ASCII, where Dart
+/// Unicode semantics stay exact) falls through to Dart plain.
+final class SlashCommandPlanError extends StateError {
+  SlashCommandPlanError(super.message);
+}
+
+T _sv<T>(T Function() f) {
   try {
-    RustLib.init().catchError((Object _) {});
     return f();
-  } catch (_) {
-    return null;
+  } on SlashCommandPlanError {
+    rethrow;
+  } catch (err) {
+    throw SlashCommandPlanError('slash command plan failed: $err');
   }
+}
+
+int _svCode(int code, int max, String what) {
+  if (code < 0 || code > max) {
+    throw SlashCommandPlanError('slash $what code invalid: $code');
+  }
+  return code;
 }
 
 /// Returns the command token when [text] is a single leading slash token.
@@ -22,9 +36,12 @@ T? _sv<T>(T Function() f) {
 /// prose or URLs and only shows while the first token is being typed.
 String? slashCommandQuery(String text) {
   final plan = _sv(() => rust_sv.slashQueryPlan(text: text));
-  if (plan != null && plan.first != '-1') {
-    return plan.first == '1' ? plan[1] : null;
+  if (plan.length == 2 && plan.first == '1') return plan[1];
+  if (plan.length == 1 && plan.first == '0') return null;
+  if (!(plan.length == 1 && plan.first == '-1')) {
+    throw SlashCommandPlanError('slash query plan invalid: $plan');
   }
+  // Decline: non-ASCII, Dart Unicode \s decides plain.
   if (!text.startsWith('/')) return null;
   if (text.length > 1 && text.contains(RegExp(r'\s'))) return null;
   return text.substring(1);
@@ -37,9 +54,12 @@ String? slashCommandQuery(String text) {
 /// token decides whether the line is a command. A lone `/` is not one.
 String? slashCommandName(String text) {
   final plan = _sv(() => rust_sv.slashNamePlan(text: text));
-  if (plan != null && plan.first != '-1') {
-    return plan.first == '1' ? plan[1] : null;
+  if (plan.length == 2 && plan.first == '1') return plan[1];
+  if (plan.length == 1 && plan.first == '0') return null;
+  if (!(plan.length == 1 && plan.first == '-1')) {
+    throw SlashCommandPlanError('slash name plan invalid: $plan');
   }
+  // Decline: non-ASCII token, Dart Unicode \s decides plain.
   if (!text.startsWith('/')) return null;
   final token = text.split(RegExp(r'\s')).first;
   final name = token.substring(1);
@@ -48,7 +68,11 @@ String? slashCommandName(String text) {
 
 String _bareName(String name) {
   final plan = _sv(() => rust_sv.slashBarePlan(name: name));
-  if (plan != null && plan.first == '1') return plan[1];
+  if (plan.length == 2 && plan.first == '1') return plan[1];
+  if (!(plan.length == 1 && plan.first == '0')) {
+    throw SlashCommandPlanError('slash bare plan invalid: $plan');
+  }
+  // Decline: non-ASCII, Dart trim/lowercase decides plain.
   return name.trim().replaceFirst(RegExp(r'^/+'), '').toLowerCase();
 }
 
@@ -119,27 +143,31 @@ class SlashCommandController extends ChangeNotifier {
   /// Whether the dropdown should be visible for the current draft. Local
   /// commands keep it usable when the catalogue cannot load.
   bool get isOpen =>
-      (_sv(
-            () => rust_sv.slashOpenCode(
-              open: _open,
-              hasError: _catalogError != null,
-              localEmpty: _local.isEmpty,
-            ),
-          ) ??
-          ((_open && (_catalogError == null || _local.isNotEmpty)) ? 1 : 0)) ==
+      _svCode(
+        _sv(
+          () => rust_sv.slashOpenCode(
+            open: _open,
+            hasError: _catalogError != null,
+            localEmpty: _local.isEmpty,
+          ),
+        ),
+        1,
+        'open',
+      ) ==
       1;
 
   bool get catalogLoaded =>
-      (_sv(
-            () => rust_sv.slashLoadedCode(
-              hasCatalog: _catalog != null,
-              hasError: _catalogError != null,
-              localEmpty: _local.isEmpty,
-            ),
-          ) ??
-          ((_catalog != null || (_catalogError != null && _local.isNotEmpty))
-              ? 1
-              : 0)) ==
+      _svCode(
+        _sv(
+          () => rust_sv.slashLoadedCode(
+            hasCatalog: _catalog != null,
+            hasError: _catalogError != null,
+            localEmpty: _local.isEmpty,
+          ),
+        ),
+        1,
+        'loaded',
+      ) ==
       1;
 
   /// The loaded catalogue (read-only), or null before it loads.
@@ -172,10 +200,24 @@ class SlashCommandController extends ChangeNotifier {
         limit: limit,
       ),
     );
-    if (indices != null && !(indices.length == 1 && indices.first == -1)) {
+    if (!(indices.length == 1 && indices.first == -1)) {
+      final seenIndices = <int>{};
+      for (final i in indices) {
+        if (i < 0 || i >= visible.length || !seenIndices.add(i)) {
+          throw SlashCommandPlanError('slash matches indices invalid');
+        }
+      }
+      if (indices.length > limit) {
+        throw SlashCommandPlanError('slash matches over limit');
+      }
       return List<SlashCommand>.unmodifiable([
         for (final i in indices) visible[i],
       ]);
+    }
+    // Decline: non-ASCII names/query, Dart decides plain. A negative
+    // limit has no Dart take() semantics, so it is malformed here.
+    if (limit < 0) {
+      throw SlashCommandPlanError('slash matches limit invalid: $limit');
     }
     if (query.isEmpty) {
       return List<SlashCommand>.unmodifiable(visible.take(limit));
@@ -203,16 +245,33 @@ class SlashCommandController extends ChangeNotifier {
       close();
       return false;
     }
-    final update =
-        _sv(
-          () => rust_sv.slashUpdateCode(
-            hasQuery: true,
-            open: _open,
-            sameQuery: _query == query,
-            hasCatalog: _catalog != null,
-          ),
-        ) ??
-        ((!_open || _query != query || _catalog == null) ? 2 : 1);
+    final update = _svCode(
+      _sv(
+        () => rust_sv.slashUpdateCode(
+          hasQuery: true,
+          open: _open,
+          sameQuery: _query == query,
+          hasCatalog: _catalog != null,
+        ),
+      ),
+      2,
+      'update',
+    );
+    if (update == 0) {
+      throw SlashCommandPlanError('slash update code invalid for query');
+    }
+    // Validate the post-mutation isOpen plan before mutating state.
+    _svCode(
+      _sv(
+        () => rust_sv.slashOpenCode(
+          open: true,
+          hasError: _catalogError != null,
+          localEmpty: _local.isEmpty,
+        ),
+      ),
+      1,
+      'open',
+    );
     _open = true;
     _query = query;
     if (update == 2) {
@@ -227,24 +286,18 @@ class SlashCommandController extends ChangeNotifier {
   /// until the next explicit invalidation (connection change) and never
   /// retried per keystroke.
   Future<bool> ensureCatalog() {
-    final code =
-        _sv(
-          () => rust_sv.slashEnsureCode(
-            disposed: _disposed,
-            hasCatalog: _catalog != null,
-            hasError: _catalogError != null,
-            hasFlight: _flight != null,
-          ),
-        ) ??
-        (_disposed
-            ? 0
-            : _catalog != null
-            ? 1
-            : _catalogError != null
-            ? 0
-            : _flight != null
-            ? 2
-            : 3);
+    final code = _svCode(
+      _sv(
+        () => rust_sv.slashEnsureCode(
+          disposed: _disposed,
+          hasCatalog: _catalog != null,
+          hasError: _catalogError != null,
+          hasFlight: _flight != null,
+        ),
+      ),
+      3,
+      'ensure',
+    );
     if (code == 0) return Future<bool>.value(false);
     if (code == 1) return Future<bool>.value(true);
     final flight = _flight;
@@ -263,6 +316,8 @@ class SlashCommandController extends ChangeNotifier {
       _catalogError = null;
       _notify();
       return true;
+    } on SlashCommandPlanError {
+      rethrow;
     } catch (error) {
       if (_disposed || generation != _generation) return false;
       _catalogError = error;
@@ -294,12 +349,16 @@ class SlashCommandController extends ChangeNotifier {
     final catalog = _catalog;
     if (_disposed) return;
     final refused = _sv(() => rust_sv.slashRefusedPlan(name: name));
-    _refusals.mark(
-      catalog?.canonicalName(name) ??
-          ((refused != null && refused.first == '1')
-              ? refused[1]
-              : name.replaceFirst(RegExp(r'^/+'), '').toLowerCase()),
-    );
+    final String bare;
+    if (refused.length == 2 && refused.first == '1') {
+      bare = refused[1];
+    } else if (refused.length == 1 && refused.first == '0') {
+      // Decline: non-ASCII, Dart lowercase decides plain.
+      bare = name.replaceFirst(RegExp(r'^/+'), '').toLowerCase();
+    } else {
+      throw SlashCommandPlanError('slash refused plan invalid: $refused');
+    }
+    _refusals.mark(catalog?.canonicalName(name) ?? bare);
   }
 
   bool knowsCommand(String name) =>
