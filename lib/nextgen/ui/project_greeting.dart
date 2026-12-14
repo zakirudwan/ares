@@ -70,7 +70,13 @@ class _NgProjectGreetingState extends State<NgProjectGreeting> {
         setState(() {});
       }
     });
-    unawaited(projects.load());
+    unawaited(
+      projects.load().onError((Object e, StackTrace st) {
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: e, stack: st, library: 'projects'),
+        );
+      }),
+    );
   }
 
   @override

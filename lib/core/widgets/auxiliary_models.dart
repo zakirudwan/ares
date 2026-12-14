@@ -2,32 +2,44 @@ import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import '../services/connection_manager.dart';
 import '../../src/rust/api/auxiliary_models.dart' as rust_axm;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _axmInitStarted = false;
-void _axmFallbackInit() {
-  if (_axmInitStarted) return;
-  _axmInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust plan failed/malformed. Fail-loud, fence at callers.
+final class AuxiliaryPlanError extends StateError {
+  AuxiliaryPlanError(super.message);
 }
 
-T? _axm<T>(T Function() call) {
+T _axmPlanCall<T>(T Function() call) {
   try {
     return call();
+  } on AuxiliaryPlanError {
+    rethrow;
   } catch (_) {
-    _axmFallbackInit();
-    return null;
+    throw AuxiliaryPlanError('auxiliary plan failed');
   }
 }
 
-/// Validated 0/1 plan, or null to decline to the Dart expression.
-List<bool>? _axmPlan(List<int>? plan, int length) {
-  if (plan == null || plan.length != length) return null;
-  if (plan.any((slot) => slot != 0 && slot != 1)) return null;
-  return plan.map((slot) => slot == 1).toList();
+/// Exact 0/1 plan vs the Dart twin, else fail-loud.
+List<bool> _axmPlan(List<int> plan, List<bool> twin) {
+  if (plan.length != twin.length) {
+    throw AuxiliaryPlanError('auxiliary plan length');
+  }
+  for (var i = 0; i < plan.length; i++) {
+    if (plan[i] != (twin[i] ? 1 : 0)) {
+      throw AuxiliaryPlanError('auxiliary plan payload');
+    }
+  }
+  return twin;
 }
 
 /// Dashboard-owned assignments. No local provider credentials or API-server RPCs.
+void _guardedAux(Future<void> future) {
+  future.onError((Object e, StackTrace st) {
+    FlutterError.reportError(
+      FlutterErrorDetails(exception: e, stack: st, library: 'auxiliary'),
+    );
+  });
+}
+
 class AuxiliaryModels extends StatefulWidget {
   final DashboardClient client;
   final bool enabled;
@@ -54,15 +66,20 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
   int _generation = 0;
 
   bool _isCurrent(int generation) {
-    final code = _axm(
+    final twin = mounted && generation == _generation;
+    // Negative generations are a Rust decline (-1); Dart stays exact.
+    if (generation < 0 || _generation < 0) return twin;
+    final code = _axmPlanCall(
       () => rust_axm.axmRequestCode(
         mounted: mounted,
         generation: generation,
         currentGeneration: _generation,
       ),
-    )?.toInt();
-    if (code == 0 || code == 1) return code == 1;
-    return mounted && generation == _generation;
+    ).toInt();
+    if (code != (twin ? 1 : 0)) {
+      throw AuxiliaryPlanError('axmRequestCode payload');
+    }
+    return twin;
   }
 
   int _applyStep(
@@ -71,7 +88,15 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
     bool accepted = false,
     bool confirms = false,
   }) {
-    final code = _axm(
+    final twin = switch (phase) {
+      0 => (_busy || !widget.enabled) ? 0 : 1,
+      1 => !current ? 0 : (!accepted ? 2 : 1),
+      2 => !current ? 0 : (!confirms ? 3 : 4),
+      _ => !current ? 0 : 5,
+    };
+    // Unknown phases decline (-1) in Rust; only 0..3 are real call sites.
+    if (phase < 0 || phase > 3) return twin;
+    final code = _axmPlanCall(
       () => rust_axm.axmApplyStepCode(
         phase: phase,
         busy: _busy,
@@ -80,51 +105,40 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
         accepted: accepted,
         confirms: confirms,
       ),
-    )?.toInt();
-    final valid = switch (phase) {
-      0 => code == 0 || code == 1,
-      1 => code == 0 || code == 1 || code == 2,
-      2 => code == 0 || code == 3 || code == 4,
-      3 => code == 0 || code == 5,
-      _ => false,
-    };
-    if (valid) return code!;
-    return switch (phase) {
-      0 => (_busy || !widget.enabled) ? 0 : 1,
-      1 => !current ? 0 : (!accepted ? 2 : 1),
-      2 => !current ? 0 : (!confirms ? 3 : 4),
-      _ => !current ? 0 : 5,
-    };
+    ).toInt();
+    if (code != twin) throw AuxiliaryPlanError('axmApplyStepCode payload');
+    return twin;
   }
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _guardedAux(_load());
   }
 
   @override
   void didUpdateWidget(covariant AuxiliaryModels oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final code = _axm(
+    final twin =
+        (!identical(oldWidget.client, widget.client) ||
+            oldWidget.authorityToken != widget.authorityToken)
+        ? 2
+        : (oldWidget.refreshToken != widget.refreshToken ? 1 : 0);
+    final code = _axmPlanCall(
       () => rust_axm.axmUpdateCode(
         clientNotIdentical: !identical(oldWidget.client, widget.client),
         authorityNeq: oldWidget.authorityToken != widget.authorityToken,
         refreshNeq: oldWidget.refreshToken != widget.refreshToken,
       ),
-    )?.toInt();
-    final updateCode = (code == 0 || code == 1 || code == 2)
-        ? code!
-        : (!identical(oldWidget.client, widget.client) ||
-              oldWidget.authorityToken != widget.authorityToken)
-        ? 2
-        : (oldWidget.refreshToken != widget.refreshToken ? 1 : 0);
+    ).toInt();
+    if (code != twin) throw AuxiliaryPlanError('axmUpdateCode payload');
+    final updateCode = twin;
     if (updateCode == 2) {
       _tasks = [];
       _models = {};
-      _load();
+      _guardedAux(_load());
     } else if (updateCode == 1) {
-      _load();
+      _guardedAux(_load());
     }
   }
 
@@ -150,32 +164,35 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
       nonempty.add(notEmpty);
       first.add(notEmpty && seen.add(entry));
     }
-    final plan = _axm(
+    final twin = extracted
+        .whereType<String>()
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    final plan = _axmPlanCall(
       () => rust_axm.axmModelIdsPlan(
         present: present,
         nonempty: nonempty,
         firstOccurrence: first,
       ),
-    )?.map((index) => index.toInt()).toList();
-    if (plan != null && plan.length <= extracted.length) {
-      var valid = true;
-      for (var i = 0; i < plan.length; i++) {
-        if (plan[i] < 0 ||
-            plan[i] >= extracted.length ||
-            (i > 0 && plan[i] <= plan[i - 1])) {
-          valid = false;
-          break;
-        }
+    ).map((index) => index.toInt()).toList();
+    final planned = <String>[];
+    for (var i = 0; i < plan.length; i++) {
+      if (plan[i] < 0 ||
+          plan[i] >= extracted.length ||
+          (i > 0 && plan[i] <= plan[i - 1])) {
+        throw AuxiliaryPlanError('axmModelIdsPlan payload');
       }
-      if (valid) {
-        return plan.map((index) => extracted[index] as String).toList();
-      }
+      planned.add(extracted[plan[i]] as String);
     }
-    return extracted
-        .whereType<String>()
-        .where((id) => id.isNotEmpty)
-        .toSet()
-        .toList();
+    if (planned.length != twin.length ||
+        !List.generate(
+          planned.length,
+          (i) => planned[i] == twin[i],
+        ).every((e) => e)) {
+      throw AuxiliaryPlanError('axmModelIdsPlan payload');
+    }
+    return twin;
   }
 
   Future<void> _load() async {
@@ -205,7 +222,16 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
         final apiBlocks = (provider['api_url'] ?? '') != '';
         final baseBlocks =
             provider['base_url'] != null && provider['base_url'] != '';
-        final keep = _axm(
+        final twinKeep =
+            (slug is String &&
+                !slugExcluded &&
+                raw is List &&
+                provider['is_user_defined'] != true &&
+                !apiBlocks &&
+                !baseBlocks)
+            ? 1
+            : 0;
+        final keep = _axmPlanCall(
           () => rust_axm.axmProviderKeepCode(
             slugIsString: slug is String,
             slugExcluded: slugExcluded,
@@ -214,17 +240,11 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
             apiUrlBlocks: apiBlocks,
             baseUrlBlocks: baseBlocks,
           ),
-        )?.toInt();
-        final keepCode = (keep == 0 || keep == 1)
-            ? keep!
-            : (slug is String &&
-                  !slugExcluded &&
-                  raw is List &&
-                  provider['is_user_defined'] != true &&
-                  !apiBlocks &&
-                  !baseBlocks)
-            ? 1
-            : 0;
+        ).toInt();
+        if (keep != twinKeep) {
+          throw AuxiliaryPlanError('axmProviderKeepCode payload');
+        }
+        final keepCode = twinKeep;
         if (keepCode != 1) continue;
         final ids = _modelIds(raw as List);
         if (ids.isNotEmpty) models[slug] = ids;
@@ -239,6 +259,14 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
         _models = models;
         _busy = false;
       });
+    } on AuxiliaryPlanError {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _busy = false;
+          _failed = true;
+        });
+      }
+      rethrow;
     } on Exception {
       if (!_isCurrent(generation)) return;
       setState(() {
@@ -251,6 +279,13 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
   Future<void> _apply(String task, String provider, String model) async {
     if (_applyStep(0) == 0) return;
     widget.onSavingChanged?.call(true);
+    var savingReleased = false;
+    void releaseSaving() {
+      if (savingReleased) return;
+      savingReleased = true;
+      widget.onSavingChanged?.call(false);
+    }
+
     final client = widget.client;
     final generation = ++_generation;
     setState(() {
@@ -295,31 +330,40 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
         _tasks = (tasks as List).whereType<Map<String, dynamic>>().toList();
         _busy = false;
       });
-      widget.onSavingChanged?.call(false);
+      releaseSaving();
+    } on AuxiliaryPlanError {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _busy = false;
+          _failed = true;
+        });
+        releaseSaving();
+      }
+      rethrow;
     } on Exception {
       if (_applyStep(3, current: _isCurrent(generation)) == 0) return;
       setState(() {
         _busy = false;
         _failed = true;
       });
-      widget.onSavingChanged?.call(false);
+      releaseSaving();
+    } finally {
+      releaseSaving();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final plan =
-        _axmPlan(
-          _axm(
-            () => rust_axm.axmBuildPlan(
-              busy: _busy,
-              failed: _failed,
-              enabled: widget.enabled,
-            ),
-          )?.map((slot) => slot.toInt()).toList(),
-          4,
-        ) ??
-        [_busy, _failed, !_busy && widget.enabled, _busy || !widget.enabled];
+    final plan = _axmPlan(
+      _axmPlanCall(
+        () => rust_axm.axmBuildPlan(
+          busy: _busy,
+          failed: _failed,
+          enabled: widget.enabled,
+        ),
+      ).map((slot) => slot.toInt()).toList(),
+      [_busy, _failed, !_busy && widget.enabled, _busy || !widget.enabled],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -332,7 +376,7 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
         if (plan[1]) ...[
           Text(context.l10n.auxiliary_unavailable),
           TextButton(
-            onPressed: plan[2] ? _load : null,
+            onPressed: plan[2] ? () => _guardedAux(_load()) : null,
             child: Text(context.l10n.retry),
           ),
         ],
@@ -397,27 +441,25 @@ class _AuxiliaryTaskState extends State<_AuxiliaryTask> {
     final providerAuto = _provider == 'auto';
     final modelEmpty = _model.isEmpty;
     final custom = baseUrlNonempty || providerCustom || providerLocal;
-    final plan =
-        _axmPlan(
-          _axm(
-            () => rust_axm.axmTaskPlan(
-              baseUrlNonempty: baseUrlNonempty,
-              providerCustom: providerCustom,
-              providerLocal: providerLocal,
-              providerAuto: providerAuto,
-              modelEmpty: modelEmpty,
-              busy: widget.busy,
-            ),
-          )?.map((slot) => slot.toInt()).toList(),
-          5,
-        ) ??
-        [
-          custom,
-          !custom && !providerAuto,
-          !custom && (widget.busy || (!providerAuto && modelEmpty)),
-          !custom && widget.busy,
-          !custom && !modelEmpty,
-        ];
+    final plan = _axmPlan(
+      _axmPlanCall(
+        () => rust_axm.axmTaskPlan(
+          baseUrlNonempty: baseUrlNonempty,
+          providerCustom: providerCustom,
+          providerLocal: providerLocal,
+          providerAuto: providerAuto,
+          modelEmpty: modelEmpty,
+          busy: widget.busy,
+        ),
+      ).map((slot) => slot.toInt()).toList(),
+      [
+        custom,
+        !custom && !providerAuto,
+        !custom && (widget.busy || (!providerAuto && modelEmpty)),
+        !custom && widget.busy,
+        !custom && !modelEmpty,
+      ],
+    );
     final providers = <String>{
       'auto',
       ...widget.models.keys,
@@ -494,10 +536,12 @@ class _AuxiliaryTaskState extends State<_AuxiliaryTask> {
               FilledButton(
                 onPressed: plan[2]
                     ? null
-                    : () => widget.onApply(
-                        widget.task['task'] as String,
-                        _provider,
-                        _model,
+                    : () => _guardedAux(
+                        widget.onApply(
+                          widget.task['task'] as String,
+                          _provider,
+                          _model,
+                        ),
                       ),
                 child: Text(context.l10n.save),
               ),

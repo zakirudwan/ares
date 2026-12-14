@@ -14,35 +14,88 @@ import '../../core/services/projects_root_resolver.dart';
 import '../../core/services/remote_files_client.dart';
 import '../../core/services/ws_client.dart';
 import '../../src/rust/api/projects_readaloud.dart' as rust_pr;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'nextgen_gateway.dart';
 import '../nextgen_l10n.dart';
 
-bool _rustPrInitStarted = false;
-void _rustPrFallbackInit() {
-  if (_rustPrInitStarted) return;
-  _rustPrInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust plan failed/malformed. Fail-loud, fence at callers.
+final class NgProjectsPlanError extends StateError {
+  NgProjectsPlanError(super.message);
 }
 
-T? _rustPr<T>(T Function() call) {
+T _prPlan<T>(T Function() call) {
   try {
     return call();
+  } on NgProjectsPlanError {
+    rethrow;
   } catch (_) {
-    _rustPrFallbackInit();
-    return null;
+    throw NgProjectsPlanError('projects plan failed');
   }
 }
+
+bool _hasUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _isAscii(String s) => s.codeUnits.every((c) => c < 0x80);
 
 List<String> _sortedHeaderKeys(Map<String, String> headers) {
   final keys = headers.keys.toList();
-  final plan = _rustPr(() => rust_pr.projectsHeaderOrderPlan(names: keys));
-  if (plan != null &&
-      plan.length == keys.length &&
-      plan.every((i) => i >= 0 && i < keys.length)) {
-    return [for (final i in plan) keys[i]];
+  final twin = [...keys]..sort();
+  // Non-ASCII names decline ([-1]) in Rust; Dart UTF-16 sort stays exact.
+  // Unpaired surrogates never cross FFI.
+  if (keys.any((k) => !_isAscii(k) || _hasUnpairedSurrogate(k))) return twin;
+  final plan = _prPlan(() => rust_pr.projectsHeaderOrderPlan(names: keys));
+  if (plan.length != keys.length) {
+    throw NgProjectsPlanError('projectsHeaderOrderPlan payload');
   }
-  return keys..sort();
+  final planned = <String>[];
+  for (final i in plan) {
+    if (i < 0 || i >= keys.length) {
+      throw NgProjectsPlanError('projectsHeaderOrderPlan payload');
+    }
+    planned.add(keys[i]);
+  }
+  for (var i = 0; i < twin.length; i++) {
+    if (planned[i] != twin[i]) {
+      throw NgProjectsPlanError('projectsHeaderOrderPlan payload');
+    }
+  }
+  return twin;
+}
+
+int _extrasCode(bool hasToken, int headerCount) {
+  final twin = (hasToken || headerCount > 0) ? 1 : 0;
+  final code = _prPlan(
+    () => rust_pr.projectsScopeExtrasCode(
+      hasDeploymentToken: hasToken,
+      headerCount: headerCount,
+    ),
+  );
+  if (code != twin) {
+    throw NgProjectsPlanError('projectsScopeExtrasCode payload');
+  }
+  return twin;
+}
+
+int _openCode(bool closed) {
+  final twin = closed ? 0 : 1;
+  final code = _prPlan(() => rust_pr.projectsOpenCode(closed: closed));
+  if (code != twin) throw NgProjectsPlanError('projectsOpenCode payload');
+  return twin;
 }
 
 class NgProjects {
@@ -59,16 +112,10 @@ class NgProjects {
           connection.apiKey,
           connection.dashboardPassword,
           connection.clientCertificate?.privateKeyPassword,
-          if ((_rustPr(
-                    () => rust_pr.projectsScopeExtrasCode(
-                      hasDeploymentToken: connection.deploymentToken != null,
-                      headerCount: connection.customHeaders.length,
-                    ),
-                  ) ??
-                  (connection.deploymentToken != null ||
-                          connection.customHeaders.isNotEmpty
-                      ? 1
-                      : 0)) ==
+          if (_extrasCode(
+                connection.deploymentToken != null,
+                connection.customHeaders.length,
+              ) ==
               1) ...[
             connection.deploymentToken,
             {
@@ -82,11 +129,16 @@ class NgProjects {
     repository = ProjectsRepository(
       client: ProjectsGatewayClient(_call),
       preferences: preferences,
-      connectionId:
-          _rustPr(
-            () => rust_pr.projectsConnectionId(cacheScope: '$cacheScope'),
-          ) ??
-          'nextgen_$cacheScope',
+      connectionId: () {
+        final twin = 'nextgen_$cacheScope';
+        final id = _prPlan(
+          () => rust_pr.projectsConnectionId(cacheScope: '$cacheScope'),
+        );
+        if (id != twin) {
+          throw NgProjectsPlanError('projectsConnectionId payload');
+        }
+        return twin;
+      }(),
       folderProvisioner: DashboardFolderProvisioner(
         gateway.dashboard,
         readConfiguredRoot: readConfiguredRoot,
@@ -115,36 +167,29 @@ class NgProjects {
   Future<void> load() =>
       _loading ??= _load().whenComplete(() => _loading = null);
   Future<void> _load() async {
-    final loadCached =
-        _rustPr(
-          () => rust_pr.projectsLoadCachedCode(
-            supportUnknown:
-                repository.current.support == ProjectsSupport.unknown,
-          ),
-        ) ??
-        (repository.current.support == ProjectsSupport.unknown ? 1 : 0);
+    final supportUnknown =
+        repository.current.support == ProjectsSupport.unknown;
+    final loadCached = _prPlan(
+      () => rust_pr.projectsLoadCachedCode(supportUnknown: supportUnknown),
+    );
+    if (loadCached != (supportUnknown ? 1 : 0)) {
+      throw NgProjectsPlanError('projectsLoadCachedCode payload');
+    }
     if (loadCached == 1) {
       await repository.loadCached();
     }
-    final open =
-        _rustPr(() => rust_pr.projectsOpenCode(closed: _closed)) ??
-        (_closed ? 0 : 1);
-    if (open == 1) await repository.refresh();
+    if (_openCode(_closed) == 1) await repository.refresh();
   }
 
   Future<Map<String, dynamic>> _call(
     String method,
     Map<String, dynamic> params,
   ) async {
-    if ((_rustPr(() => rust_pr.projectsOpenCode(closed: _closed)) ??
-            (_closed ? 0 : 1)) ==
-        0) {
+    if (_openCode(_closed) == 0) {
       throw StateError(ngL.ng_release_projects_scope_changed);
     }
     await gateway.connected();
-    if ((_rustPr(() => rust_pr.projectsOpenCode(closed: _closed)) ??
-            (_closed ? 0 : 1)) ==
-        0) {
+    if (_openCode(_closed) == 0) {
       throw StateError(ngL.ng_release_projects_scope_changed);
     }
     try {

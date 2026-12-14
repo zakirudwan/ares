@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/models/slash_command.dart' show SlashCatalogPlanError;
 import '../../core/widgets/slash_command_highlight.dart';
 import '../data/chat_controller.dart';
 import '../data/slash_catalog.dart';
@@ -94,8 +95,15 @@ class _NgSlashCommandInfoState extends State<NgSlashCommandInfo> {
     _scope();
   }
 
-  void _scope() =>
+  void _scope() {
+    try {
       _catalog.scopeTo(widget.chat.gateway, sessionId: widget.chat.runtimeId);
+    } on SlashCatalogPlanError catch (e, st) {
+      FlutterError.reportError(
+        FlutterErrorDetails(exception: e, stack: st, library: 'slash'),
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -114,7 +122,13 @@ class _NgSlashCommandInfoState extends State<NgSlashCommandInfo> {
   /// for the chat's current connection, profile and live session.
   void _onToken() {
     _scope();
-    unawaited(_catalog.ensureLoaded());
+    unawaited(
+      _catalog.ensureLoaded().onError((Object e, StackTrace st) {
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: e, stack: st, library: 'slash'),
+        );
+      }),
+    );
   }
 
   @override

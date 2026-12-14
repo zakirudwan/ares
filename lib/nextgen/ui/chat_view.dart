@@ -3002,6 +3002,11 @@ class _NgChatViewState extends State<NgChatView>
     try {
       _slashCatalog.scopeTo(owner.gateway, sessionId: owner.runtimeId);
       runs = await _slashCatalog.runsOnGateway(command.name);
+    } on SlashCatalogPlanError catch (e, st) {
+      FlutterError.reportError(
+        FlutterErrorDetails(exception: e, stack: st, library: 'slash'),
+      );
+      return true;
     } finally {
       _decidingCommand = false;
     }

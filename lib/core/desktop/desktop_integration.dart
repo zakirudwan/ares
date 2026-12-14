@@ -163,7 +163,11 @@ class DesktopIntegration {
     } on TrayPlanError catch (e) {
       planError = e;
     }
-    hotkey.start();
+    try {
+      hotkey.start();
+    } on HotkeyPlanError catch (e) {
+      planError ??= e;
+    }
     power.start();
     if (planError != null) throw planError;
   }
@@ -298,7 +302,10 @@ class DesktopIntegration {
     if (identical(current, this)) current = null;
     quickEntry.dispose();
     power.dispose();
-    await hotkey.dispose();
-    await tray.dispose();
+    try {
+      await hotkey.dispose();
+    } finally {
+      await tray.dispose();
+    }
   }
 }

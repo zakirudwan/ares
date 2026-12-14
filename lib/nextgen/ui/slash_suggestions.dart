@@ -308,7 +308,14 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
       _completionOwner = owner;
       _argumentCache.clear();
     }
-    widget.catalog.scopeTo(_gateway, sessionId: widget.chat.runtimeId);
+    try {
+      widget.catalog.scopeTo(_gateway, sessionId: widget.chat.runtimeId);
+    } on SlashCatalogPlanError catch (e, st) {
+      // scopeTo validates before mutating; report, keep previous scope.
+      FlutterError.reportError(
+        FlutterErrorDetails(exception: e, stack: st, library: 'slash'),
+      );
+    }
   }
 
   /// Re-reads the draft. Only an edit opens the box; moving the caret
@@ -348,7 +355,15 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     _markedByUser = false;
     if (_server?.text != query.text) _server = null;
     if (query.isArgument) _server = _argumentCache[query.text];
-    if (!query.isArgument) unawaited(widget.catalog.ensureLoaded());
+    if (!query.isArgument) {
+      unawaited(
+        widget.catalog.ensureLoaded().onError((Object e, StackTrace st) {
+          FlutterError.reportError(
+            FlutterErrorDetails(exception: e, stack: st, library: 'slash'),
+          );
+        }),
+      );
+    }
     try {
       _recompute(
         carried:

@@ -15,22 +15,38 @@ import '../services/shortcuts_store.dart';
 import 'desktop_os.dart';
 
 import '../../src/rust/api/hotkey_tray.dart' as rust_ht;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustHtInitStarted = false;
-void _rustHtFallbackInit() {
-  if (_rustHtInitStarted) return;
-  _rustHtInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust hotkey plan failed/malformed. Fail-loud, fence at callers.
+final class HotkeyPlanError extends StateError {
+  HotkeyPlanError(super.message);
 }
 
-T? _rustHt<T>(T Function() call) {
+T _htPlan<T>(T Function() call) {
   try {
     return call();
+  } on HotkeyPlanError {
+    rethrow;
   } catch (_) {
-    _rustHtFallbackInit();
-    return null;
+    throw HotkeyPlanError('hotkey plan failed');
   }
+}
+
+bool _hasUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
 }
 
 enum HotkeyStatus {
@@ -79,9 +95,11 @@ class HotkeyCheck {
 }
 
 bool _isApple(TargetPlatform platform) {
-  final code = _rustHt(() => rust_ht.hotkeyAppleCode(platform: platform.index));
-  if (code != null) return code == 1;
-  return platform == TargetPlatform.macOS || platform == TargetPlatform.iOS;
+  final twin =
+      platform == TargetPlatform.macOS || platform == TargetPlatform.iOS;
+  final code = _htPlan(() => rust_ht.hotkeyAppleCode(platform: platform.index));
+  if (code != (twin ? 1 : 0)) throw HotkeyPlanError('hotkeyAppleCode payload');
+  return twin;
 }
 
 /// Cmd+Shift+Space on macOS, Ctrl+Shift+Space elsewhere (Desktop's default).
@@ -128,13 +146,19 @@ HotkeyCheck checkGlobalHotkey(
   required Map<ShortcutAction, KeyChord> inApp,
 }) {
   final entries = inApp.entries.toList();
-  final plan = _rustHt(
+  final twin = _checkGlobalHotkeyDart(chord, platform: platform, inApp: inApp);
+  final serialized = chord.serialize();
+  if (_hasUnpairedSurrogate(serialized) ||
+      entries.any((e) => _hasUnpairedSurrogate(e.value.keyName))) {
+    return twin;
+  }
+  final plan = _htPlan(
     () => rust_ht.hotkeyCheckPlan(
       platform: platform.index,
       meta: chord.meta,
       ctrl: chord.ctrl,
       alt: chord.alt,
-      serialized: chord.serialize(),
+      serialized: serialized,
       bindingKeys: [for (final e in entries) e.value.keyName],
       bindingMeta: [for (final e in entries) e.value.meta],
       bindingCtrl: [for (final e in entries) e.value.ctrl],
@@ -142,16 +166,20 @@ HotkeyCheck checkGlobalHotkey(
       bindingAlt: [for (final e in entries) e.value.alt],
     ),
   );
-  if (plan != null && plan.first >= 0) {
-    return switch (plan.first) {
-      0 => HotkeyCheck.ok,
-      1 => const HotkeyCheck(HotkeyProblem.noModifier),
-      2 => const HotkeyCheck(HotkeyProblem.superKey),
-      3 => const HotkeyCheck(HotkeyProblem.reserved),
-      _ => HotkeyCheck(HotkeyProblem.inAppShortcut, entries[plan[1]].key),
-    };
+  final twinCode = switch (twin.problem) {
+    null => 0,
+    HotkeyProblem.noModifier => 1,
+    HotkeyProblem.superKey => 2,
+    HotkeyProblem.reserved => 3,
+    HotkeyProblem.inAppShortcut => 4,
+  };
+  final twinIndex = twin.problem == HotkeyProblem.inAppShortcut
+      ? entries.indexWhere((e) => e.key == twin.action)
+      : -1;
+  if (plan.length != 2 || plan[0] != twinCode || plan[1] != twinIndex) {
+    throw HotkeyPlanError('hotkeyCheckPlan payload');
   }
-  return _checkGlobalHotkeyDart(chord, platform: platform, inApp: inApp);
+  return twin;
 }
 
 HotkeyCheck _checkGlobalHotkeyDart(
@@ -237,10 +265,14 @@ class GlobalHotkeyController {
   };
 
   void start() {
-    final startCode = _rustHt(
+    final twin = !_started && !_disposed;
+    final startCode = _htPlan(
       () => rust_ht.desktopStartCode(started: _started, disposed: _disposed),
     );
-    if (startCode != null ? startCode == 0 : (_started || _disposed)) return;
+    if (startCode != (twin ? 1 : 0)) {
+      throw HotkeyPlanError('desktopStartCode payload');
+    }
+    if (!twin) return;
     _started = true;
     _channel.setMethodCallHandler(_onCall);
     desktopOsPrefsChanges.addListener(_refresh);
@@ -263,15 +295,54 @@ class GlobalHotkeyController {
     return answer;
   }
 
-  void _refresh() => unawaited(sync());
+  void _refresh() {
+    unawaited(
+      sync().onError((Object e, StackTrace st) {
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: e, stack: st, library: 'hotkey'),
+        );
+      }),
+    );
+  }
 
   /// Applies the saved preference; calls run in order and the last wins.
-  Future<void> sync() => _queue = _queue.then((_) => _apply());
+  /// A failed apply reports to its caller but never poisons the queue.
+  Future<void> sync() {
+    final run = _queue.then((_) => _apply());
+    _queue = run.catchError((Object _) {});
+    return run;
+  }
 
   Future<void> _apply() async {
+    try {
+      await _applyInner();
+    } on HotkeyPlanError {
+      // Plain fence: never leave a native registration behind on plan
+      // failure, even if _registered was never recorded.
+      _registered = null;
+      try {
+        await _channel.invokeMethod<void>('unregister');
+      } on MissingPluginException {
+        // Nothing was registered natively.
+      } on PlatformException {
+        // Runner releases on window close anyway.
+      }
+      if (_disposed) status.value = HotkeyStatus.off;
+      rethrow;
+    }
+  }
+
+  Future<void> _applyInner() async {
     final wanted = chord;
     final verdict = check(wanted);
-    final applyCode = _rustHt(
+    final twinCode = (_disposed || !_prefs.hotkeyEnabled)
+        ? 0
+        : !verdict.isOk
+        ? 1
+        : _registered == wanted
+        ? 2
+        : 3;
+    final applyCode = _htPlan(
       () => rust_ht.hotkeyApplyCode(
         disposed: _disposed,
         enabled: _prefs.hotkeyEnabled,
@@ -279,19 +350,21 @@ class GlobalHotkeyController {
         registeredSame: _registered == wanted,
       ),
     );
-    if (applyCode == 0 ||
-        (applyCode == null && (_disposed || !_prefs.hotkeyEnabled))) {
+    if (applyCode != twinCode) {
+      throw HotkeyPlanError('hotkeyApplyCode payload');
+    }
+    if (applyCode == 0) {
       await _unregister();
       if (!_disposed) status.value = HotkeyStatus.off;
       return;
     }
     lastCheck = verdict;
-    if (applyCode == 1 || (applyCode == null && !verdict.isOk)) {
+    if (applyCode == 1) {
       await _unregister();
       status.value = HotkeyStatus.invalid;
       return;
     }
-    if (applyCode == 2 || (applyCode == null && _registered == wanted)) {
+    if (applyCode == 2) {
       status.value = HotkeyStatus.registered;
       return;
     }
@@ -317,13 +390,30 @@ class GlobalHotkeyController {
       }
       return;
     }
-    final resultCode = _rustHt(
+    final resultTwinCode = switch (result) {
+      'registered' => 0,
+      'conflict' => 1,
+      'invalid' => 2,
+      _ => 3,
+    };
+    if (result != null && _hasUnpairedSurrogate(result)) {
+      _applyResultCode(resultTwinCode, wanted);
+      return;
+    }
+    final resultCode = _htPlan(
       () => rust_ht.hotkeyResultCode(
         result: result ?? '',
         present: result != null,
       ),
     );
-    switch (resultCode) {
+    if (resultCode != resultTwinCode) {
+      throw HotkeyPlanError('hotkeyResultCode payload');
+    }
+    _applyResultCode(resultCode, wanted);
+  }
+
+  void _applyResultCode(int code, KeyChord wanted) {
+    switch (code) {
       case 0:
         _registered = wanted;
         status.value = HotkeyStatus.registered;
@@ -331,22 +421,9 @@ class GlobalHotkeyController {
         status.value = HotkeyStatus.conflict;
       case 2:
         status.value = HotkeyStatus.invalid;
-      case 3:
+      default:
         status.value = HotkeyStatus.unsupported;
         supported.value = false;
-      default:
-        switch (result) {
-          case 'registered':
-            _registered = wanted;
-            status.value = HotkeyStatus.registered;
-          case 'conflict':
-            status.value = HotkeyStatus.conflict;
-          case 'invalid':
-            status.value = HotkeyStatus.invalid;
-          default:
-            status.value = HotkeyStatus.unsupported;
-            supported.value = false;
-        }
     }
   }
 
@@ -363,31 +440,55 @@ class GlobalHotkeyController {
   }
 
   Future<Object?> _onCall(MethodCall call) async {
-    final callCode = _rustHt(
-      () => rust_ht.hotkeyCallCode(
-        method: call.method,
-        disposed: _disposed,
-        registered: _registered != null,
-      ),
-    );
-    if (callCode != null
-        ? callCode == 1
-        : (call.method == 'onHotKey' && !_disposed && _registered != null)) {
-      _onPressed();
+    final twin = call.method == 'onHotKey' && !_disposed && _registered != null;
+    if (!_hasUnpairedSurrogate(call.method)) {
+      final callCode = _htPlan(
+        () => rust_ht.hotkeyCallCode(
+          method: call.method,
+          disposed: _disposed,
+          registered: _registered != null,
+        ),
+      );
+      if (callCode != (twin ? 1 : 0)) {
+        throw HotkeyPlanError('hotkeyCallCode payload');
+      }
     }
+    if (twin) _onPressed();
     return null;
   }
 
   /// Unregisters the hotkey and stops listening (app exit).
   Future<void> dispose() async {
-    final disposeCode = _rustHt(
-      () => rust_ht.desktopDisposeCode(disposed: _disposed),
-    );
-    if (disposeCode != null ? disposeCode == 0 : _disposed) return;
+    if (_disposed) return;
     _disposed = true;
     desktopOsPrefsChanges.removeListener(_refresh);
     shortcutsStoreChanges.removeListener(_refresh);
     _channel.setMethodCallHandler(null);
-    await (_queue = _queue.then((_) => _apply()));
+    Object? planError;
+    try {
+      final disposeCode = _htPlan(
+        () => rust_ht.desktopDisposeCode(disposed: false),
+      );
+      if (disposeCode != 1) {
+        throw HotkeyPlanError('desktopDisposeCode payload');
+      }
+    } on HotkeyPlanError catch (e) {
+      planError = e;
+    }
+    try {
+      await sync();
+    } on HotkeyPlanError catch (e) {
+      planError ??= e;
+      _registered = null;
+      try {
+        await _channel.invokeMethod<void>('unregister');
+      } on MissingPluginException {
+        // Nothing was registered natively.
+      } on PlatformException {
+        // Runner releases on window close anyway.
+      }
+      status.value = HotkeyStatus.off;
+    }
+    if (planError != null) throw planError;
   }
 }

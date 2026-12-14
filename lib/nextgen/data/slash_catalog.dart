@@ -12,23 +12,36 @@ import 'nextgen_gateway.dart';
 import 'slash_exec.dart';
 
 import '../../src/rust/api/catalog_power.dart' as rust_cp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustCpInitStarted = false;
-void _rustCpFallbackInit() {
-  if (_rustCpInitStarted) return;
-  _rustCpInitStarted = true;
-  RustLib.init().catchError((Object _) {});
-}
-
-T? _rustCp<T>(T Function() call) {
+T _cpPlan<T>(T Function() call) {
   try {
     return call();
+  } on SlashCatalogPlanError {
+    rethrow;
   } catch (_) {
-    _rustCpFallbackInit();
-    return null;
+    throw SlashCatalogPlanError('slash catalogue plan failed');
   }
 }
+
+bool _hasUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _isAscii(String s) => s.codeUnits.every((c) => c < 0x80);
 
 /// A cached, scoped `commands.catalog` reader for one composer.
 ///
@@ -95,32 +108,48 @@ class NgSlashCatalog extends ChangeNotifier {
 
   /// Points this reader at [gateway] and the chat's live [sessionId].
   void scopeTo(NextGenGateway gateway, {String? sessionId}) {
-    final key =
-        _rustCp(
-          () => rust_cp.catalogScopeKey(
-            hasProfile: gateway.profile != null,
-            profile: gateway.profile ?? '',
-            hasSession: sessionId != null,
-            sessionId: sessionId ?? '',
-          ),
-        ) ??
-        '${gateway.profile ?? ''}\u0000${sessionId ?? ''}';
-    final changed = _rustCp(
+    final twinKey = '${gateway.profile ?? ''}\u0000${sessionId ?? ''}';
+    final String key;
+    if (_hasUnpairedSurrogate(gateway.profile ?? '') ||
+        _hasUnpairedSurrogate(sessionId ?? '')) {
+      key = twinKey;
+    } else {
+      key = _cpPlan(
+        () => rust_cp.catalogScopeKey(
+          hasProfile: gateway.profile != null,
+          profile: gateway.profile ?? '',
+          hasSession: sessionId != null,
+          sessionId: sessionId ?? '',
+        ),
+      );
+      if (key != twinKey) {
+        throw SlashCatalogPlanError('catalogScopeKey payload');
+      }
+    }
+    final twinChanged = !(identical(gateway, _gateway) && key == _key);
+    final changed = _cpPlan(
       () => rust_cp.catalogScopeChangedCode(
         identicalGateway: identical(gateway, _gateway),
         keyEqual: key == _key,
       ),
     );
-    if (changed != null
-        ? changed == 0
-        : identical(gateway, _gateway) && key == _key) {
-      return;
+    if (changed != (twinChanged ? 1 : 0)) {
+      throw SlashCatalogPlanError('catalogScopeChangedCode payload');
     }
+    if (!twinChanged) return;
     final before = lookup;
     _gateway = gateway;
     _sessionId = sessionId;
     _key = key;
-    if (!identical(before, lookup)) _notify();
+    if (!identical(before, lookup)) {
+      try {
+        _notify();
+      } on SlashCatalogPlanError catch (e, st) {
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: e, stack: st, library: 'slash'),
+        );
+      }
+    }
   }
 
   /// Whether `slash.exec` is known to be missing on the current connection.
@@ -141,7 +170,33 @@ class NgSlashCatalog extends ChangeNotifier {
   SlashCommandTokenInfo? resolve(String name) {
     final bare = name.toLowerCase();
     final known = lookup?.resolve(name);
-    final code = _rustCp(
+    final SlashCommandTokenInfo? twin;
+    if (kNgLocalSlashCommands.contains(bare)) {
+      twin = known ?? SlashCommandTokenInfo(typed: name, canonical: bare);
+    } else if (kNgScreenSlashCommands[bare] case final description?) {
+      twin =
+          known ??
+          SlashCommandTokenInfo(
+            typed: name,
+            canonical: bare,
+            description: description,
+          );
+    } else if (_execUnsupported) {
+      twin = null;
+    } else if (lookup != null) {
+      twin = known;
+    } else if (!kSlashExecutableCommands.contains(bare)) {
+      twin = null;
+    } else {
+      twin = SlashCommandTokenInfo(
+        typed: name,
+        canonical: bare,
+        detailsPending: true,
+      );
+    }
+    // Non-ASCII names decline (-1) in Rust; Dart lowercase stays exact.
+    if (!_isAscii(name) || _hasUnpairedSurrogate(name)) return twin;
+    final code = _cpPlan(
       () => rust_cp.catalogResolveCode(
         name: name,
         isLocal: kNgLocalSlashCommands.contains(bare),
@@ -152,42 +207,19 @@ class NgSlashCatalog extends ChangeNotifier {
         inFallback: kSlashExecutableCommands.contains(bare),
       ),
     );
-    if (code != null && code >= 0) {
-      return switch (code) {
-        1 => known,
-        2 => SlashCommandTokenInfo(typed: name, canonical: bare),
-        3 => SlashCommandTokenInfo(
-          typed: name,
-          canonical: bare,
-          description: kNgScreenSlashCommands[bare]!,
-        ),
-        4 => SlashCommandTokenInfo(
-          typed: name,
-          canonical: bare,
-          detailsPending: true,
-        ),
-        _ => null,
-      };
+    final twinCode = twin == null
+        ? 0
+        : identical(twin, known)
+        ? 1
+        : twin.description.isNotEmpty
+        ? 3
+        : twin.detailsPending
+        ? 4
+        : 2;
+    if (code != twinCode) {
+      throw SlashCatalogPlanError('catalogResolveCode payload');
     }
-    if (kNgLocalSlashCommands.contains(bare)) {
-      return known ?? SlashCommandTokenInfo(typed: name, canonical: bare);
-    }
-    if (kNgScreenSlashCommands[bare] case final description?) {
-      return known ??
-          SlashCommandTokenInfo(
-            typed: name,
-            canonical: bare,
-            description: description,
-          );
-    }
-    if (_execUnsupported) return null;
-    if (lookup != null) return known;
-    if (!kSlashExecutableCommands.contains(bare)) return null;
-    return SlashCommandTokenInfo(
-      typed: name,
-      canonical: bare,
-      detailsPending: true,
-    );
+    return twin;
   }
 
   /// Whether a sent `/name` runs on the gateway rather than going out as a
@@ -204,21 +236,23 @@ class NgSlashCatalog extends ChangeNotifier {
     } on TimeoutException {
       // Decide with what is known now; the load carries on for next time.
     }
-    final runs = _rustCp(
+    final twin = !_disposed && resolve(name) != null;
+    final runs = _cpPlan(
       () => rust_cp.catalogRunsCode(
         execUnsupported: false,
         disposed: _disposed,
-        resolved: !_disposed && resolve(name) != null,
+        resolved: twin,
       ),
     );
-    if (runs != null) return runs == 1;
-    if (_disposed) return false;
-    return resolve(name) != null;
+    if (runs != (twin ? 1 : 0)) {
+      throw SlashCatalogPlanError('catalogRunsCode payload');
+    }
+    return twin;
   }
 
   /// Loads the catalogue for the current scope unless it is cached, loading,
   /// or failed recently.
-  Future<void> ensureLoaded() {
+  Future<void> ensureLoaded() async {
     final gateway = _gateway;
     // Offline is not a failure: the next typed slash after connecting asks.
     if (gateway == null || _disposed || !gateway.state.isConnected) {
@@ -229,7 +263,12 @@ class NgSlashCatalog extends ChangeNotifier {
     final failedAt = entry.failedAt;
     final failedRecently =
         failedAt != null && DateTime.now().difference(failedAt) < retryAfter;
-    final ensure = _rustCp(
+    final twinCode = flight != null
+        ? 1
+        : ((entry.lookup != null && !entry.stale) || failedRecently)
+        ? 0
+        : 2;
+    final ensure = _cpPlan(
       () => rust_cp.catalogEnsureCode(
         hasGateway: true,
         disposed: _disposed,
@@ -240,15 +279,11 @@ class NgSlashCatalog extends ChangeNotifier {
         failedRecently: failedRecently,
       ),
     );
-    if (ensure != null) {
-      if (ensure == 0) return Future<void>.value();
-      if (ensure == 1) return flight!;
-    } else {
-      if (flight != null) return flight;
-      if ((entry.lookup != null && !entry.stale) || failedRecently) {
-        return Future<void>.value();
-      }
+    if (ensure != twinCode) {
+      throw SlashCatalogPlanError('catalogEnsureCode payload');
     }
+    if (ensure == 0) return Future<void>.value();
+    if (ensure == 1) return flight!;
     final done = Completer<void>();
     entry.flight = done.future;
     unawaited(_load(gateway, entry, _sessionId, done));
@@ -292,7 +327,13 @@ class NgSlashCatalog extends ChangeNotifier {
       } else {
         done.complete();
       }
-      _notify();
+      try {
+        _notify();
+      } on SlashCatalogPlanError catch (e, st) {
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: e, stack: st, library: 'slash'),
+        );
+      }
     }
   }
 
@@ -300,26 +341,10 @@ class NgSlashCatalog extends ChangeNotifier {
   static Map<String, String> _aliasesOf(Object? result) {
     final canon = result is Map ? result['canon'] : null;
     if (canon is! Map) return const {};
-    final plan = _rustCp(
-      () => rust_cp.catalogAliasesPlan(
-        keys: [
-          for (final e in canon.entries) e.key is String ? e.key as String : '',
-        ],
-        values: [
-          for (final e in canon.entries)
-            e.value is String ? e.value as String : '',
-        ],
-      ),
-    );
-    if (plan != null && !(plan.length == 1 && plan.first == '-1')) {
-      return {
-        for (var i = 0; i + 1 < plan.length; i += 2) plan[i]: plan[i + 1],
-      };
-    }
     String bare(Object? v) => v is String
         ? v.trim().replaceFirst(RegExp(r'^/+'), '').toLowerCase()
         : '';
-    return {
+    final twin = <String, String>{
       for (final entry in canon.entries)
         if (bare(entry.key).isNotEmpty &&
             bare(entry.value).isNotEmpty &&
@@ -327,11 +352,40 @@ class NgSlashCatalog extends ChangeNotifier {
             !bare(entry.key).contains(RegExp(r'[\s/]')))
           bare(entry.key): bare(entry.value),
     };
+    final keys = [
+      for (final e in canon.entries) e.key is String ? e.key as String : '',
+    ];
+    final values = [
+      for (final e in canon.entries) e.value is String ? e.value as String : '',
+    ];
+    // Non-ASCII declines (["-1"]) in Rust; Dart Unicode trim stays exact.
+    if (keys.any((k) => !_isAscii(k) || _hasUnpairedSurrogate(k)) ||
+        values.any((v) => !_isAscii(v) || _hasUnpairedSurrogate(v))) {
+      return twin;
+    }
+    final plan = _cpPlan(
+      () => rust_cp.catalogAliasesPlan(keys: keys, values: values),
+    );
+    if (plan.length.isOdd) {
+      throw SlashCatalogPlanError('catalogAliasesPlan payload');
+    }
+    final planned = <String, String>{
+      for (var i = 0; i + 1 < plan.length; i += 2) plan[i]: plan[i + 1],
+    };
+    if (planned.length != twin.length ||
+        planned.entries.any((e) => twin[e.key] != e.value)) {
+      throw SlashCatalogPlanError('catalogAliasesPlan payload');
+    }
+    return twin;
   }
 
   void _notify() {
-    final code = _rustCp(() => rust_cp.catalogNotifyCode(disposed: _disposed));
-    if (code != null ? code == 1 : !_disposed) notifyListeners();
+    final twin = !_disposed;
+    final code = _cpPlan(() => rust_cp.catalogNotifyCode(disposed: _disposed));
+    if (code != (twin ? 1 : 0)) {
+      throw SlashCatalogPlanError('catalogNotifyCode payload');
+    }
+    if (twin) notifyListeners();
   }
 
   @override
