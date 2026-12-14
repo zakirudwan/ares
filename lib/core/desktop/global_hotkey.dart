@@ -368,6 +368,21 @@ class GlobalHotkeyController {
       status.value = HotkeyStatus.registered;
       return;
     }
+    // Prevalidate every result outcome before native side effects.
+    for (final (sample, present, twin) in <(String, bool, int)>[
+      ('registered', true, 0),
+      ('conflict', true, 1),
+      ('invalid', true, 2),
+      ('unsupported', true, 3),
+      ('', false, 3),
+    ]) {
+      if (_htPlan(
+            () => rust_ht.hotkeyResultCode(result: sample, present: present),
+          ) !=
+          twin) {
+        throw HotkeyPlanError('hotkeyResultCode payload');
+      }
+    }
     await _unregister();
     String? result;
     try {

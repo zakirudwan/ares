@@ -22,6 +22,7 @@ import '../../core/widgets/copy_session_id.dart';
 import '../../core/widgets/new_chat_sheet.dart' show ProjectPickerSheet;
 import '../../core/widgets/server_profile_sheet.dart';
 import '../../core/widgets/session_organisation.dart';
+import '../data/nextgen_projects.dart' show NgProjectsPlanError;
 import '../data/seen_chats.dart';
 import '../theme/nextgen_theme.dart';
 import 'nextgen_scope.dart';
@@ -685,7 +686,9 @@ class NgSessionsModel extends ChangeNotifier {
             ? e.message
             : ngL.ng_release_message_search_unavailable;
       }
-      if (e is _SsPlanError || e is SessionSourcesPlanError) {
+      if (e is _SsPlanError ||
+          e is SessionSourcesPlanError ||
+          e is NgProjectsPlanError) {
         planError ??= e;
       }
       if (planError != null) throw planError;
@@ -1437,10 +1440,15 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
       } catch (err) {
         planError = err;
       }
-      if (failPlan & 4 != 0 && mounted && e is! _SsPlanError) {
+      if (failPlan & 4 != 0 &&
+          mounted &&
+          e is! _SsPlanError &&
+          e is! NgProjectsPlanError) {
         ngToast(context, '$e'.replaceFirst('Exception: ', ''));
       }
-      if (e is _SsPlanError || e is SessionSourcesPlanError) {
+      if (e is _SsPlanError ||
+          e is SessionSourcesPlanError ||
+          e is NgProjectsPlanError) {
         planError ??= e;
       }
       if (planError != null) throw planError;

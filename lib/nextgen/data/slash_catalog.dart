@@ -171,8 +171,10 @@ class NgSlashCatalog extends ChangeNotifier {
     final bare = name.toLowerCase();
     final known = lookup?.resolve(name);
     final SlashCommandTokenInfo? twin;
+    final int twinCode;
     if (kNgLocalSlashCommands.contains(bare)) {
       twin = known ?? SlashCommandTokenInfo(typed: name, canonical: bare);
+      twinCode = known != null ? 1 : 2;
     } else if (kNgScreenSlashCommands[bare] case final description?) {
       twin =
           known ??
@@ -181,18 +183,23 @@ class NgSlashCatalog extends ChangeNotifier {
             canonical: bare,
             description: description,
           );
+      twinCode = known != null ? 1 : 3;
     } else if (_execUnsupported) {
       twin = null;
+      twinCode = 0;
     } else if (lookup != null) {
       twin = known;
+      twinCode = known != null ? 1 : 0;
     } else if (!kSlashExecutableCommands.contains(bare)) {
       twin = null;
+      twinCode = 0;
     } else {
       twin = SlashCommandTokenInfo(
         typed: name,
         canonical: bare,
         detailsPending: true,
       );
+      twinCode = 4;
     }
     // Non-ASCII names decline (-1) in Rust; Dart lowercase stays exact.
     if (!_isAscii(name) || _hasUnpairedSurrogate(name)) return twin;
@@ -207,15 +214,6 @@ class NgSlashCatalog extends ChangeNotifier {
         inFallback: kSlashExecutableCommands.contains(bare),
       ),
     );
-    final twinCode = twin == null
-        ? 0
-        : identical(twin, known)
-        ? 1
-        : twin.description.isNotEmpty
-        ? 3
-        : twin.detailsPending
-        ? 4
-        : 2;
     if (code != twinCode) {
       throw SlashCatalogPlanError('catalogResolveCode payload');
     }
@@ -359,7 +357,12 @@ class NgSlashCatalog extends ChangeNotifier {
       for (final e in canon.entries) e.value is String ? e.value as String : '',
     ];
     // Non-ASCII declines (["-1"]) in Rust; Dart Unicode trim stays exact.
-    if (keys.any((k) => !_isAscii(k) || _hasUnpairedSurrogate(k)) ||
+    if (keys.any(
+          (k) =>
+              !_isAscii(k) ||
+              _hasUnpairedSurrogate(k) ||
+              bare(k).contains('\u000b'),
+        ) ||
         values.any((v) => !_isAscii(v) || _hasUnpairedSurrogate(v))) {
       return twin;
     }
@@ -369,12 +372,15 @@ class NgSlashCatalog extends ChangeNotifier {
     if (plan.length.isOdd) {
       throw SlashCatalogPlanError('catalogAliasesPlan payload');
     }
-    final planned = <String, String>{
-      for (var i = 0; i + 1 < plan.length; i += 2) plan[i]: plan[i + 1],
-    };
-    if (planned.length != twin.length ||
-        planned.entries.any((e) => twin[e.key] != e.value)) {
+    final twinEntries = twin.entries.toList();
+    if (plan.length != twinEntries.length * 2) {
       throw SlashCatalogPlanError('catalogAliasesPlan payload');
+    }
+    for (var i = 0; i < twinEntries.length; i++) {
+      if (plan[i * 2] != twinEntries[i].key ||
+          plan[i * 2 + 1] != twinEntries[i].value) {
+        throw SlashCatalogPlanError('catalogAliasesPlan payload');
+      }
     }
     return twin;
   }

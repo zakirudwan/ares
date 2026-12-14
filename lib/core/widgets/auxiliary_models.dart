@@ -183,7 +183,11 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
           (i > 0 && plan[i] <= plan[i - 1])) {
         throw AuxiliaryPlanError('axmModelIdsPlan payload');
       }
-      planned.add(extracted[plan[i]] as String);
+      final entry = extracted[plan[i]];
+      if (entry is! String) {
+        throw AuxiliaryPlanError('axmModelIdsPlan payload');
+      }
+      planned.add(entry);
     }
     if (planned.length != twin.length ||
         !List.generate(
@@ -268,7 +272,7 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
       }
       rethrow;
     } on Exception {
-      if (!_isCurrent(generation)) return;
+      if (!(mounted && generation == _generation)) return;
       setState(() {
         _busy = false;
         _failed = true;
@@ -341,7 +345,7 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
       }
       rethrow;
     } on Exception {
-      if (_applyStep(3, current: _isCurrent(generation)) == 0) return;
+      if (!(mounted && generation == _generation)) return;
       setState(() {
         _busy = false;
         _failed = true;

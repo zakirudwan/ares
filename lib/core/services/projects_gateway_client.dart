@@ -15,6 +15,11 @@ typedef GatewayRpcCall =
       Map<String, dynamic> params,
     );
 
+/// Rust projects plan failed/malformed. Fail-loud, fence at callers.
+final class ProjectsPlanError extends StateError {
+  ProjectsPlanError(super.message);
+}
+
 /// Thrown when the connected Hermes Gateway predates the `projects.*` RPC.
 ///
 /// This is a compatibility signal, not a failure: the caller should fall back
@@ -192,11 +197,10 @@ class ProjectsGatewayClient {
     if (trimmedPath.isEmpty) {
       throw ArgumentError.value(path, 'path', 'A folder path is required');
     }
-    final params = <String, dynamic>{
-      'id': _requireId(id),
-      'path': trimmedPath,
-    };
-    if (label != null && label.trim().isNotEmpty) params['label'] = label.trim();
+    final params = <String, dynamic>{'id': _requireId(id), 'path': trimmedPath};
+    if (label != null && label.trim().isNotEmpty) {
+      params['label'] = label.trim();
+    }
     if (isPrimary) params['is_primary'] = true;
     final result = await _request('projects.add_folder', params);
     return _requireProject('projects.add_folder', result);

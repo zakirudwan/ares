@@ -553,7 +553,14 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         preferences: widget.connManager.prefs,
         connections: widget.connManager.getConnections,
         openOwner: _openQuickEntryOwner,
-      )..start();
+      );
+      try {
+        _desktop!.start();
+      } catch (e, st) {
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: e, stack: st, library: 'desktop'),
+        );
+      }
     }
     _keepAwakePreferenceListener = () {
       _keepAwake?.refreshFromStore();

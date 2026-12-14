@@ -17,10 +17,8 @@ import '../../src/rust/api/projects_readaloud.dart' as rust_pr;
 import 'nextgen_gateway.dart';
 import '../nextgen_l10n.dart';
 
-/// Rust plan failed/malformed. Fail-loud, fence at callers.
-final class NgProjectsPlanError extends StateError {
-  NgProjectsPlanError(super.message);
-}
+/// Alias of the core [ProjectsPlanError] so repository fences catch it.
+typedef NgProjectsPlanError = ProjectsPlanError;
 
 T _prPlan<T>(T Function() call) {
   try {
@@ -79,6 +77,7 @@ List<String> _sortedHeaderKeys(Map<String, String> headers) {
 
 int _extrasCode(bool hasToken, int headerCount) {
   final twin = (hasToken || headerCount > 0) ? 1 : 0;
+  if (headerCount > 2147483647) return twin;
   final code = _prPlan(
     () => rust_pr.projectsScopeExtrasCode(
       hasDeploymentToken: hasToken,

@@ -99,13 +99,29 @@ class DesktopIntegrationCard extends StatelessWidget {
     }
     final chosen = next!;
     if (!context.mounted) return;
-    final check =
-        hotkey?.check(chosen) ??
-        checkGlobalHotkey(
-          chosen,
-          platform: platform,
-          inApp: ShortcutsStore(preferences).allBindings(),
+    final HotkeyCheck check;
+    try {
+      check =
+          hotkey?.check(chosen) ??
+          checkGlobalHotkey(
+            chosen,
+            platform: platform,
+            inApp: ShortcutsStore(preferences).allBindings(),
+          );
+    } on HotkeyPlanError catch (e, st) {
+      FlutterError.reportError(
+        FlutterErrorDetails(exception: e, stack: st, library: 'hotkey'),
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            key: const Key('desktop-hotkey-rejected'),
+            content: Text(l.desktop_hotkey_unsupported),
+          ),
         );
+      }
+      return;
+    }
     if (_dicCode(
           () => rust_dic.dicChangeApplyCode(checkOk: check.isOk).toInt(),
         ) !=

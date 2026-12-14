@@ -407,6 +407,8 @@ class ProjectsRepository {
       return _emitPlain(
         const ProjectsView(support: ProjectsSupport.unsupported),
       );
+    } on ProjectsPlanError {
+      rethrow;
     } catch (error) {
       if (_closed ||
           generation != _refreshGeneration ||
@@ -532,6 +534,8 @@ class ProjectsRepository {
     } on _PrPlanError {
       rethrow;
     } on ProjectsTreeOverviewPlanError {
+      rethrow;
+    } on ProjectsPlanError {
       rethrow;
     } catch (_) {
       // Stale errors have no more authority than stale successes. Only a
@@ -667,6 +671,8 @@ class ProjectsRepository {
               label: created.name,
               isPrimary: true,
             );
+          } on ProjectsPlanError {
+            rethrow;
           } catch (_) {
             // Reported below: the Project exists, the folder did not attach.
           }
@@ -695,10 +701,23 @@ class ProjectsRepository {
               label: created.name,
               isPrimary: true,
             );
+          } on ProjectsPlanError {
+            rethrow;
           } catch (_) {}
         }
       }
     } on _PrPlanError {
+      _emitPlain(
+        _current.copyWith(
+          projects: [
+            for (final project in _current.projects)
+              if (project.id != placeholder.id) project else ?createdOrNull,
+          ],
+        ),
+      );
+      rethrow;
+    } on ProjectsPlanError {
+      // Project may already exist server-side; keep it visible like above.
       _emitPlain(
         _current.copyWith(
           projects: [
@@ -1397,6 +1416,8 @@ class ProjectsRepository {
           created++;
         } on _PrPlanError {
           rethrow;
+        } on ProjectsPlanError {
+          rethrow;
         } catch (error) {
           failures[entry.space.name] = error;
           unlinkedSessions += entry.sessionCount;
@@ -1431,6 +1452,8 @@ class ProjectsRepository {
         try {
           await client.moveSessionWorkspace(sessionKey: sessionId, cwd: folder);
           linkedSessions++;
+        } on ProjectsPlanError {
+          rethrow;
         } catch (error) {
           unlinkedSessions++;
           failures['${entry.space.name}/$sessionId'] = error;
@@ -1555,6 +1578,8 @@ class ProjectsRepository {
         sessions: cached?.sessions ?? const [],
         tree: cached?.tree,
       );
+    } on ProjectsPlanError {
+      rethrow;
     } catch (error) {
       if (!_closed && placementRevision != _sessionPlacementRevision) {
         return projectSessions(id, refresh: true);
@@ -1763,6 +1788,8 @@ class ProjectsRepository {
         isStale: true,
       );
     } on _PrPlanError {
+      rethrow;
+    } on ProjectsPlanError {
       rethrow;
     } catch (_) {
       // A corrupt cache must never block the app; drop it silently.

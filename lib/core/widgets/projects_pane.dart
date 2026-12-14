@@ -15,6 +15,7 @@ import '../models/hermes_project.dart';
 import '../models/projects_tree_overview.dart';
 import '../services/chat_space_store.dart';
 import '../services/project_folder_discovery.dart';
+import '../services/projects_gateway_client.dart' show ProjectsPlanError;
 import '../services/projects_repository.dart';
 import '../services/remote_workspace.dart';
 import 'project_settings_view.dart';
@@ -170,6 +171,8 @@ class _ProjectsPaneState extends State<ProjectsPane>
     } on _PpPlanError {
       rethrow;
     } on ProjectsTreeOverviewPlanError {
+      rethrow;
+    } on ProjectsPlanError {
       rethrow;
     } catch (_) {
       // Counts and previews are progressive enhancement. Keep the list usable.
