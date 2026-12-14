@@ -676,7 +676,7 @@ class ConnectionManager {
           } catch (_) {
             restored = false;
           }
-          if (e is ConnectionPlanError) throw e;
+          if (e is ConnectionPlanError) rethrow;
           throw CredentialStorageException(
             (_cm(() => rust_cm.cmRestoredMessageCode(restored: restored))) == 1
                 ? 'Embedded Tailscale settings could not be saved safely.'
@@ -841,7 +841,7 @@ class ConnectionManager {
                 restored = false;
               }
             }
-            if (e is ConnectionPlanError) throw e;
+            if (e is ConnectionPlanError) rethrow;
             throw CredentialStorageException(
               restored
                   ? 'Connection import could not be saved safely. Previous configuration was preserved.'
@@ -1984,7 +1984,7 @@ class ConnectionManager {
             // Same rule: the original failure is reported, sanitised.
           }
         }
-        if (e is ConnectionPlanError) throw e;
+        if (e is ConnectionPlanError) rethrow;
         if (rollbackPlanError != null) throw rollbackPlanError;
         throw const CredentialStorageException(
           'Connection credentials could not be saved safely.',

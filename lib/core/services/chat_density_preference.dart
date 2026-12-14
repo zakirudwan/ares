@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/presentation_prefs.dart' as rust_prefs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
 /// App-wide chat layout density, stored independently of profiles.
 ///
@@ -22,70 +21,66 @@ enum ChatDensity {
 
   bool get isCompact => this == ChatDensity.compact;
 
-  List<double>? get _rustGeometry {
+  List<double> get _rustGeometry {
+    final List<double> plan;
     try {
-      final plan = rust_prefs.chatDensityGeometry(code: isCompact ? 1 : 0);
-      if (plan.length == 10) return plan;
-    } catch (_) {
-      _noteRustPrefsFailure();
+      plan = rust_prefs.chatDensityGeometry(code: isCompact ? 1 : 0);
+    } catch (e) {
+      throw ChatDensityPlanError('chat density geometry plan failed: $e');
     }
-    return null;
+    if (plan.length != 10 ||
+        plan.any((v) => !v.isFinite) ||
+        (plan[9] != 0 && plan[9] != 1)) {
+      throw ChatDensityPlanError(
+        'chat density geometry plan malformed: ${plan.length}',
+      );
+    }
+    return plan;
   }
 
   /// Alignment and bubble colour already identify the speaker, so the
   /// "You"/"Hermes" header only costs vertical space in compact mode.
-  bool get showsSenderLabel {
-    final plan = _rustGeometry;
-    return plan != null ? plan[9] == 1 : !isCompact;
-  }
+  bool get showsSenderLabel => _rustGeometry[9] == 1;
 
-  EdgeInsets get bubbleMargin {
-    final plan = _rustGeometry;
-    if (plan != null) {
-      return EdgeInsets.symmetric(horizontal: plan[0], vertical: plan[1]);
-    }
-    return isCompact
-        ? const EdgeInsets.symmetric(horizontal: 12, vertical: 2)
-        : const EdgeInsets.symmetric(horizontal: 16, vertical: 4);
-  }
+  EdgeInsets get bubbleMargin => EdgeInsets.symmetric(
+    horizontal: _rustGeometry[0],
+    vertical: _rustGeometry[1],
+  );
 
-  EdgeInsets get bubblePadding {
-    final plan = _rustGeometry;
-    if (plan != null) {
-      return EdgeInsets.symmetric(horizontal: plan[2], vertical: plan[3]);
-    }
-    return isCompact
-        ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
-        : const EdgeInsets.symmetric(horizontal: 16, vertical: 12);
-  }
+  EdgeInsets get bubblePadding => EdgeInsets.symmetric(
+    horizontal: _rustGeometry[2],
+    vertical: _rustGeometry[3],
+  );
 
-  double get bubbleRadius => _rustGeometry?[4] ?? (isCompact ? 14 : 18);
+  double get bubbleRadius => _rustGeometry[4];
 
   /// Horizontal room left free so consecutive bubbles stay visually distinct
   /// instead of spanning the full width.
-  double get maxWidthInset => _rustGeometry?[5] ?? (isCompact ? 48 : 80);
+  double get maxWidthInset => _rustGeometry[5];
 
   /// Gap between the sender label and the message body.
-  double get senderLabelGap => _rustGeometry?[6] ?? (isCompact ? 0 : 6);
+  double get senderLabelGap => _rustGeometry[6];
 
   /// Trailing gap inside the bubble, below the message body.
-  double get bodyBottomGap => _rustGeometry?[7] ?? (isCompact ? 0 : 4);
+  double get bodyBottomGap => _rustGeometry[7];
 
   /// Bottom padding of the message list itself.
-  double get listEndPadding => _rustGeometry?[8] ?? (isCompact ? 0 : 4);
+  double get listEndPadding => _rustGeometry[8];
 
   static ChatDensity fromStorage(String? value) {
+    final int code;
     try {
-      return rust_prefs.chatDensityCode(storage: value) == 1
-          ? ChatDensity.compact
-          : ChatDensity.comfortable;
-    } catch (_) {
-      _noteRustPrefsFailure();
+      code = rust_prefs.chatDensityCode(storage: value);
+    } catch (e) {
+      throw ChatDensityPlanError('chat density code plan failed: $e');
     }
-    return ChatDensity.values.firstWhere(
-      (density) => density.storageValue == value,
-      orElse: () => ChatDensity.comfortable,
-    );
+    return switch (code) {
+      0 => ChatDensity.comfortable,
+      1 => ChatDensity.compact,
+      _ => throw ChatDensityPlanError(
+        'chat density code plan out-of-range: $code',
+      ),
+    };
   }
 }
 
@@ -120,11 +115,7 @@ class ChatDensityStore {
   }
 }
 
-bool _rustPrefsInitStarted = false;
-
-void _noteRustPrefsFailure() {
-  if (!_rustPrefsInitStarted) {
-    _rustPrefsInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only preference plan failure; never masked as a Dart fallback.
+final class ChatDensityPlanError extends StateError {
+  ChatDensityPlanError(super.message);
 }

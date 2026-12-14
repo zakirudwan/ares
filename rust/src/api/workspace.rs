@@ -717,6 +717,302 @@ plan!(
         else { 4 }
     }
 );
+// ---- rw_fleet_: remote_workspace_fleet.dart plans ----
+// Flag/code/count only: ids, names, titles, labels, versions, addresses
+// and session text never cross; Dart computes equality/regex/trim/Uri
+// flags in HEAD order. -1 declines impossible guarded combos, which the
+// Dart wrapper throws as PlanError (fail-loud, no Dart twin fallback).
+plan!(
+    /// 0 ok, 1 fail invalid. Length is Dart UTF-16 units, max inclusive.
+    rw_fleet_text(is_string: bool, len: i64, max: i64, has_control: bool) {
+        if len < 0 || max <= 0 { return -1; }
+        if has_control && !is_string { return -1; }
+        if !is_string && len != 0 { return -1; }
+        i64::from(!is_string || len == 0 || len > max || has_control)
+    }
+);
+plan!(
+    /// 0 ok, 1 fail invalid. Fleet ids cap at 256 like _fleetText default.
+    rw_fleet_id(is_string: bool, len: i64, has_control: bool, pattern_ok: bool) {
+        if len < 0 { return -1; }
+        if (has_control || pattern_ok) && !is_string { return -1; }
+        if !is_string && len != 0 { return -1; }
+        i64::from(!is_string || len == 0 || len > 256 || has_control || !pattern_ok)
+    }
+);
+plan!(
+    /// Phase 0 list gate, 1 row-is-map gate, 2 duplicate-id gate.
+    /// 0 ok, 1 fail invalid. Row parse stays Dart between phases 1 and 2,
+    /// preserving HEAD error order (parse error beats duplicate).
+    rw_fleet_list(phase: i64, flag: bool) {
+        match phase {
+            0 | 1 => i64::from(!flag),
+            2 => i64::from(flag),
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// 0 null address ok, 1 address ok, 2 fail insecure. Text validity
+    /// (invalid) is decided by rw_fleet_text before this gate in Dart.
+    rw_fleet_address(is_null: bool, url_null: bool, starts_https: bool, host_empty: bool, userinfo_empty: bool, authority_at: bool, has_query: bool, has_fragment: bool, has_backslash: bool, has_percent: bool, dot_segment: bool) {
+        if is_null {
+            if url_null || starts_https || host_empty || userinfo_empty || authority_at
+                || has_query || has_fragment || has_backslash || has_percent || dot_segment {
+                return -1;
+            }
+            return 0;
+        }
+        if url_null || !starts_https || host_empty || !userinfo_empty || authority_at
+            || has_query || has_fragment || has_backslash || has_percent || dot_segment {
+            2
+        } else {
+            1
+        }
+    }
+);
+plan!(
+    /// Phase 0 health (0 ok, 1 fail unavailable), phase 1 access state
+    /// (0 ok, 1 fail invalid; state codes 0..4 enumerated, 5 other).
+    rw_fleet_diag(phase: i64, a: bool, b: bool, state_code: i64) {
+        match phase {
+            0 => {
+                if state_code != 5 { return -1; }
+                if b && !a { return -1; }
+                i64::from(!(a && b))
+            }
+            1 => {
+                if !(0..=5).contains(&state_code) { return -1; }
+                if b && !a { return -1; }
+                if state_code < 5 && !(a && b) { return -1; }
+                i64::from(!(a && b) || state_code == 5)
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// Phase 0 diagnostics HTTP: 403 -> 0 host-only, 404 -> 1 no-admin,
+    /// else 2 rethrow. Phase 1 cloud HTTP: 409 -> 0 fail denied, else
+    /// 1 rethrow.
+    rw_fleet_http(phase: i64, status: i64) {
+        match phase {
+            0 => match status { 403 => 0, 404 => 1, _ => 2 },
+            1 => i64::from(status != 409),
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// 0 fail invalid, 1 eligible, 2 not eligible.
+    rw_fleet_update_check(is_map: bool, can_is_bool: bool, upd_is_bool: bool, install_git: bool, can_apply: bool, update_available: bool) {
+        if (can_is_bool || upd_is_bool || install_git) && !is_map { return -1; }
+        if can_apply && !can_is_bool { return -1; }
+        if update_available && !upd_is_bool { return -1; }
+        if !(is_map && can_is_bool && upd_is_bool) { 0 }
+        else if install_git && can_apply && update_available { 1 } else { 2 }
+    }
+);
+plan!(
+    /// 0 ok with action id, 1 ok without id, 2 fail denied.
+    rw_fleet_update_reply(is_map: bool, ok_true: bool, name_match: bool, id_is_string: bool, id_pattern_ok: bool) {
+        if (ok_true || name_match || id_is_string) && !is_map { return -1; }
+        if id_pattern_ok && !id_is_string { return -1; }
+        if !(is_map && ok_true && name_match) { 2 }
+        else if id_is_string && id_pattern_ok { 0 } else { 1 }
+    }
+);
+plan!(
+    /// 0 proceed to outcome, 1 awaiting matching receipt, 2 fail invalid.
+    rw_fleet_outcome_gate(is_map: bool, name_match: bool, receipt_is_map: bool, receipt_match: bool) {
+        if (name_match || receipt_is_map) && !is_map { return -1; }
+        if receipt_match && !receipt_is_map { return -1; }
+        if !(is_map && name_match) { 2 }
+        else if receipt_is_map && receipt_match { 0 } else { 1 }
+    }
+);
+plan!(
+    /// Outcome 0 success, 1 partial, 2 failed, 3 refused, 4 other.
+    /// Label 0 updated+follow-up, 1 updated, 2 partially, 3 failed,
+    /// 4 refused, 5 not confirmed.
+    rw_fleet_outcome_label(outcome_code: i64, followups_nonempty: bool) {
+        if !(0..=4).contains(&outcome_code) { return -1; }
+        if followups_nonempty && outcome_code != 0 { return -1; }
+        match outcome_code {
+            0 => i64::from(!followups_nonempty),
+            1 => 2,
+            2 => 3,
+            3 => 4,
+            _ => 5,
+        }
+    }
+);
+plan!(
+    /// 0 ok, 1 fail invalid (empty/oversize text), 2 fail unavailable
+    /// (status codes 0..4 known, 5 unknown). Text itself stays Dart.
+    rw_fleet_submit(trim_empty: bool, len: i64, status_code: i64) {
+        if len < 0 || !(0..=5).contains(&status_code) { return -1; }
+        if trim_empty || len > 65536 { 1 }
+        else if status_code == 5 { 2 } else { 0 }
+    }
+);
+plan!(
+    /// 0 fail invalid, 1 org choices, 2 fail mismatch, 3 agents.
+    /// Org row parse (invalid) stays Dart before this gate.
+    rw_fleet_cloud(is_map: bool, needs_org: bool, org_present: bool, org_id_given: bool, org_match: bool) {
+        if (needs_org || org_present) && !is_map { return -1; }
+        if org_present && needs_org { return -1; }
+        if org_match && !(org_id_given && org_present) { return -1; }
+        if !is_map { 0 }
+        else if needs_org { 1 }
+        else if org_id_given && !org_match { 2 } else { 3 }
+    }
+);
+plan!(
+    /// Phase 0 offset gate (0 ok, 1 fail invalid, before the request),
+    /// phase 1 envelope (0 ok, 1 fail unavailable).
+    rw_fleet_sessions(phase: i64, a: bool, b: bool, c: bool, d: bool) {
+        match phase {
+            0 => {
+                if b || c || d { return -1; }
+                i64::from(a)
+            }
+            1 => {
+                if (b || c || d) && !a { return -1; }
+                i64::from(!(a && b && c) || d)
+            }
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// 0 use title, 1 use id as title, 2 fail mismatch (profile first).
+    rw_fleet_session_row(profile_mismatch: bool, title_empty: bool) {
+        if profile_mismatch { 2 } else { i64::from(title_empty) }
+    }
+);
+plan!(
+    /// 0 ok, 1 fail invalid. Entry/id parse stays Dart before this gate.
+    rw_fleet_registry(is_map: bool, primary_in: bool, last_in: bool) {
+        if (primary_in || last_in) && !is_map { return -1; }
+        i64::from(!(is_map && primary_in && last_in))
+    }
+);
+plan!(
+    /// Phase 0 reviewed row contained (0 send, 1 fail mismatch),
+    /// phase 1 reply (0 ok, 1 fail invalid), phase 2 readback
+    /// (0 ok, 1 fail mismatch).
+    rw_fleet_primary(phase: i64, a: bool, b: bool) {
+        match phase {
+            0 => {
+                if b { return -1; }
+                i64::from(!a)
+            }
+            1 => {
+                if b && !a { return -1; }
+                i64::from(!(a && b))
+            }
+            2 => i64::from(!(a && b)),
+            _ => -1,
+        }
+    }
+);
+plan!(
+    /// Direction codes 0 null, 1 rtl, 2 ltr, 3 other.
+    /// 0 auto, 1 rtl, 2 ltr, 3 fail invalid.
+    rw_fleet_direction(is_map: bool, exists_is_bool: bool, revision_is_int: bool, values_is_map: bool, dir_code: i64) {
+        if !(0..=3).contains(&dir_code) { return -1; }
+        if (exists_is_bool || revision_is_int || values_is_map) && !is_map { return -1; }
+        if dir_code < 3 && !values_is_map { return -1; }
+        if !(is_map && exists_is_bool && revision_is_int && values_is_map) { 3 }
+        else { dir_code }
+    }
+);
+plan!(
+    /// Phase 0/1 exact match gate (0 ok, 1 fail mismatch): install id,
+    /// direction readback. Phase 2 reviewed update (0 send, 1 mismatch).
+    rw_fleet_gate(phase: i64, a: bool, b: bool) {
+        match phase {
+            0 | 1 => {
+                if b { return -1; }
+                i64::from(!a)
+            }
+            2 => i64::from(!(a && b)),
+            _ => -1,
+        }
+    }
+);
+
+#[cfg(test)]
+mod tests_fleet {
+    use super::*;
+
+    #[test]
+    fn fleet_text_id_address() {
+        assert_eq!(rw_fleet_text(true, 3, 256, false), 0);
+        assert_eq!(rw_fleet_text(true, 0, 256, false), 1);
+        assert_eq!(rw_fleet_text(true, 257, 256, false), 1);
+        assert_eq!(rw_fleet_text(false, 0, 256, false), 1);
+        assert_eq!(rw_fleet_text(true, 3, 256, true), 1);
+        assert_eq!(rw_fleet_text(false, 3, 256, false), -1);
+        assert_eq!(rw_fleet_id(true, 8, false, true), 0);
+        assert_eq!(rw_fleet_id(true, 8, false, false), 1);
+        assert_eq!(rw_fleet_id(true, 257, false, true), 1);
+        assert_eq!(
+            rw_fleet_address(false, false, true, false, true, false, false, false, false, false, false),
+            1
+        );
+        assert_eq!(
+            rw_fleet_address(true, false, false, false, false, false, false, false, false, false, false),
+            0
+        );
+        assert_eq!(
+            rw_fleet_address(false, false, false, false, true, false, false, false, false, false, false),
+            2
+        );
+        assert_eq!(
+            rw_fleet_address(false, false, true, false, true, false, true, false, false, false, false),
+            2
+        );
+    }
+
+    #[test]
+    fn fleet_gates() {
+        assert_eq!(rw_fleet_list(0, true), 0);
+        assert_eq!(rw_fleet_list(2, true), 1);
+        assert_eq!(rw_fleet_diag(0, true, true, 5), 0);
+        assert_eq!(rw_fleet_diag(1, true, true, 1), 0);
+        assert_eq!(rw_fleet_diag(1, true, true, 5), 1);
+        assert_eq!(rw_fleet_http(0, 403), 0);
+        assert_eq!(rw_fleet_http(0, 500), 2);
+        assert_eq!(rw_fleet_http(1, 409), 0);
+        assert_eq!(rw_fleet_update_check(true, true, true, true, true, true), 1);
+        assert_eq!(rw_fleet_update_check(true, true, true, false, true, true), 2);
+        assert_eq!(rw_fleet_update_check(true, false, true, true, false, true), 0);
+        assert_eq!(rw_fleet_update_reply(true, true, true, true, true), 0);
+        assert_eq!(rw_fleet_update_reply(true, true, true, false, false), 1);
+        assert_eq!(rw_fleet_outcome_gate(true, true, false, false), 1);
+        assert_eq!(rw_fleet_outcome_label(0, true), 0);
+        assert_eq!(rw_fleet_outcome_label(0, false), 1);
+        assert_eq!(rw_fleet_outcome_label(4, false), 5);
+        assert_eq!(rw_fleet_submit(false, 10, 0), 0);
+        assert_eq!(rw_fleet_submit(true, 3, 5), 1);
+        assert_eq!(rw_fleet_submit(false, 65537, 5), 1);
+        assert_eq!(rw_fleet_submit(false, 10, 5), 2);
+        assert_eq!(rw_fleet_cloud(true, true, false, false, false), 1);
+        assert_eq!(rw_fleet_cloud(true, false, true, true, false), 2);
+        assert_eq!(rw_fleet_cloud(true, false, false, false, false), 3);
+        assert_eq!(rw_fleet_sessions(0, true, false, false, false), 1);
+        assert_eq!(rw_fleet_sessions(1, true, true, true, false), 0);
+        assert_eq!(rw_fleet_sessions(1, true, true, true, true), 1);
+        assert_eq!(rw_fleet_session_row(true, true), 2);
+        assert_eq!(rw_fleet_registry(true, true, false), 1);
+        assert_eq!(rw_fleet_primary(0, false, false), 1);
+        assert_eq!(rw_fleet_direction(true, true, true, true, 0), 0);
+        assert_eq!(rw_fleet_direction(true, true, true, true, 3), 3);
+        assert_eq!(rw_fleet_gate(2, true, false), 1);
+    }
+}
 
 #[cfg(test)]
 mod tests {

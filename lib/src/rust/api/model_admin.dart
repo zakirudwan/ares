@@ -465,8 +465,9 @@ int ma2MixtureApplyPlan({
   oldReferenceCount: oldReferenceCount,
 );
 
-/// Mixture save: stage 0 entry, 1 after save (decline stage > 1).
-/// Bit0 proceed (not busy, mixture loaded), bit1 notice on mounted.
+/// Mixture save: stage 0 entry inside the run guard (busy is already
+/// true there by construction, so only the loaded mixture gates),
+/// 1 after save (decline stage > 1). Bit0 proceed, bit1 notice.
 int ma2MixtureSavePlan({
   required PlatformInt64 stage,
   required bool busy,

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/presentation_prefs.dart' as rust_prefs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
 /// App-wide, non-secret reading-size choices stored independently of profiles.
 ///
@@ -33,32 +32,37 @@ enum TextSizePreference {
     if (followsSystemExactly) {
       return 'Use Android accessibility text size exactly.';
     }
-    var percent = (multiplier * 100).round();
+    final int percent;
     try {
       final rustMultiplier = rust_prefs.textSizeMultiplier(code: index);
-      final plan = rust_prefs.textSizePercent(
-        multiplier: rustMultiplier >= 0 ? rustMultiplier : multiplier,
-      );
-      if (plan >= 0) percent = plan;
-    } catch (_) {
-      _noteRustPrefsFailure();
+      if (!rustMultiplier.isFinite || rustMultiplier < 0) {
+        throw TextSizePlanError(
+          'text size multiplier plan decline: $rustMultiplier',
+        );
+      }
+      percent = rust_prefs.textSizePercent(multiplier: rustMultiplier);
+    } on TextSizePlanError {
+      rethrow;
+    } catch (e) {
+      throw TextSizePlanError('text size percent plan failed: $e');
+    }
+    if (percent < 0) {
+      throw TextSizePlanError('text size percent plan decline: $percent');
     }
     return '$percent% of the Android text size.';
   }
 
   static TextSizePreference fromStorage(String? value) {
+    final int code;
     try {
-      final code = rust_prefs.textSizeCode(storage: value);
-      if (code >= 0 && code < TextSizePreference.values.length) {
-        return TextSizePreference.values[code];
-      }
-    } catch (_) {
-      _noteRustPrefsFailure();
+      code = rust_prefs.textSizeCode(storage: value);
+    } catch (e) {
+      throw TextSizePlanError('text size code plan failed: $e');
     }
-    return TextSizePreference.values.firstWhere(
-      (preference) => preference.storageValue == value,
-      orElse: () => TextSizePreference.system,
-    );
+    if (code < 0 || code >= TextSizePreference.values.length) {
+      throw TextSizePlanError('text size code plan out-of-range: $code');
+    }
+    return TextSizePreference.values[code];
   }
 
   /// Applies the explicit multiplier on top of the OS scaler. System returns
@@ -117,11 +121,7 @@ class _MultiplierTextScaler extends TextScaler {
   int get hashCode => Object.hash(systemTextScaler, multiplier);
 }
 
-bool _rustPrefsInitStarted = false;
-
-void _noteRustPrefsFailure() {
-  if (!_rustPrefsInitStarted) {
-    _rustPrefsInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only preference plan failure; never masked as a Dart fallback.
+final class TextSizePlanError extends StateError {
+  TextSizePlanError(super.message);
 }

@@ -4,15 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/bool_prefs.dart' as rust_bool_prefs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustBoolPrefsInitStarted = false;
-
-void _noteRustBoolPrefsFailure() {
-  if (!_rustBoolPrefsInitStarted) {
-    _rustBoolPrefsInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only preference plan failure; never masked as a Dart fallback.
+final class BargeInPlanError extends StateError {
+  BargeInPlanError(super.message);
 }
 
 bool _resolveBoolPref(bool? value, bool current) {
@@ -21,10 +16,9 @@ bool _resolveBoolPref(bool? value, bool current) {
       storedCode: value == null ? -1 : (value ? 1 : 0),
       defaultValue: current,
     );
-  } catch (_) {
-    _noteRustBoolPrefsFailure();
+  } catch (e) {
+    throw BargeInPlanError('barge-in resolve plan failed: $e');
   }
-  return value ?? current;
 }
 
 /// Whether speaking during read-aloud playback cuts the playback.
@@ -45,6 +39,8 @@ abstract final class BargeInPreferenceStore {
       final store = await SharedPreferences.getInstance();
       final value = store.getBool(storageKey);
       bargeInEnabled.value = _resolveBoolPref(value, bargeInEnabled.value);
+    } on BargeInPlanError {
+      rethrow; // Plan failure is fail-loud, not a startup read failure.
     } catch (_) {
       // A failed read must never block startup; the default stays in place.
     }

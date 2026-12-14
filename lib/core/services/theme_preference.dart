@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/presentation_prefs.dart' as rust_prefs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../theme/hermes_theme.dart';
 
 /// Device-wide appearance preferences, independent of gateway profiles.
@@ -18,39 +17,35 @@ class ThemePreferenceStore {
   /// Unknown IDs and incorrectly typed backup values are read non-destructively.
   HermesPalette readPalette() {
     final value = _preferences.get(paletteKey);
+    final int code;
     try {
-      final code = rust_prefs.themePaletteCode(
+      code = rust_prefs.themePaletteCode(
         storage: value is String ? value : null,
       );
-      if (code >= 0 && code < HermesPalette.values.length) {
-        return HermesPalette.values[code];
-      }
-    } catch (_) {
-      _noteRustPrefsFailure();
+    } catch (e) {
+      throw ThemePreferencePlanError('theme palette plan failed: $e');
     }
-    return HermesPalette.values.firstWhere(
-      (palette) => palette.name == value,
-      orElse: () => HermesPalette.gold,
-    );
+    if (code < 0 || code >= HermesPalette.values.length) {
+      throw ThemePreferencePlanError('theme palette plan out-of-range: $code');
+    }
+    return HermesPalette.values[code];
   }
 
   ThemeMode readMode() {
+    final value = _preferences.get(modeKey);
+    final int code;
     try {
-      final value = _preferences.get(modeKey);
-      return switch (rust_prefs.themeModeCode(
-        storage: value is String ? value : null,
-      )) {
-        1 => ThemeMode.light,
-        2 => ThemeMode.dark,
-        _ => ThemeMode.system,
-      };
-    } catch (_) {
-      _noteRustPrefsFailure();
+      code = rust_prefs.themeModeCode(storage: value is String ? value : null);
+    } catch (e) {
+      throw ThemePreferencePlanError('theme mode plan failed: $e');
     }
-    return switch (_preferences.get(modeKey)) {
-      'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
+    return switch (code) {
+      0 => ThemeMode.system,
+      1 => ThemeMode.light,
+      2 => ThemeMode.dark,
+      _ => throw ThemePreferencePlanError(
+        'theme mode plan out-of-range: $code',
+      ),
     };
   }
 
@@ -105,11 +100,7 @@ class _ThemeWriteQueue {
   }
 }
 
-bool _rustPrefsInitStarted = false;
-
-void _noteRustPrefsFailure() {
-  if (!_rustPrefsInitStarted) {
-    _rustPrefsInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only preference plan failure; never masked as a Dart fallback.
+final class ThemePreferencePlanError extends StateError {
+  ThemePreferencePlanError(super.message);
 }

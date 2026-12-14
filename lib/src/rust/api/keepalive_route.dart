@@ -8,7 +8,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// AppLifecycleState index to action: 0 foreground (stop),
 /// 1 backgrounded (follow work), -1 decline unknown index.
-/// resumed=0, inactive=1, paused=2, detached=3, hidden=4.
+/// detached=0, resumed=1, inactive=2, hidden=3, paused=4
+/// (dart:ui declaration order; verified against the live enum).
 int keepaliveLifecycleCode({required int stateIndex}) => RustLib.instance.api
     .crateApiKeepaliveRouteKeepaliveLifecycleCode(stateIndex: stateIndex);
 

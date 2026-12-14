@@ -591,3 +591,246 @@ PlatformInt64 rwGuardMap({
   unsupportedStatus: unsupportedStatus,
   isFormatOrType: isFormatOrType,
 );
+
+/// 0 ok, 1 fail invalid. Length is Dart UTF-16 units, max inclusive.
+PlatformInt64 rwFleetText({
+  required bool isString,
+  required PlatformInt64 len,
+  required PlatformInt64 max,
+  required bool hasControl,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetText(
+  isString: isString,
+  len: len,
+  max: max,
+  hasControl: hasControl,
+);
+
+/// 0 ok, 1 fail invalid. Fleet ids cap at 256 like _fleetText default.
+PlatformInt64 rwFleetId({
+  required bool isString,
+  required PlatformInt64 len,
+  required bool hasControl,
+  required bool patternOk,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetId(
+  isString: isString,
+  len: len,
+  hasControl: hasControl,
+  patternOk: patternOk,
+);
+
+/// Phase 0 list gate, 1 row-is-map gate, 2 duplicate-id gate.
+/// 0 ok, 1 fail invalid. Row parse stays Dart between phases 1 and 2,
+/// preserving HEAD error order (parse error beats duplicate).
+PlatformInt64 rwFleetList({required PlatformInt64 phase, required bool flag}) =>
+    RustLib.instance.api.crateApiWorkspaceRwFleetList(phase: phase, flag: flag);
+
+/// 0 null address ok, 1 address ok, 2 fail insecure. Text validity
+/// (invalid) is decided by rw_fleet_text before this gate in Dart.
+PlatformInt64 rwFleetAddress({
+  required bool isNull,
+  required bool urlNull,
+  required bool startsHttps,
+  required bool hostEmpty,
+  required bool userinfoEmpty,
+  required bool authorityAt,
+  required bool hasQuery,
+  required bool hasFragment,
+  required bool hasBackslash,
+  required bool hasPercent,
+  required bool dotSegment,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetAddress(
+  isNull: isNull,
+  urlNull: urlNull,
+  startsHttps: startsHttps,
+  hostEmpty: hostEmpty,
+  userinfoEmpty: userinfoEmpty,
+  authorityAt: authorityAt,
+  hasQuery: hasQuery,
+  hasFragment: hasFragment,
+  hasBackslash: hasBackslash,
+  hasPercent: hasPercent,
+  dotSegment: dotSegment,
+);
+
+/// Phase 0 health (0 ok, 1 fail unavailable), phase 1 access state
+/// (0 ok, 1 fail invalid; state codes 0..4 enumerated, 5 other).
+PlatformInt64 rwFleetDiag({
+  required PlatformInt64 phase,
+  required bool a,
+  required bool b,
+  required PlatformInt64 stateCode,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetDiag(
+  phase: phase,
+  a: a,
+  b: b,
+  stateCode: stateCode,
+);
+
+/// Phase 0 diagnostics HTTP: 403 -> 0 host-only, 404 -> 1 no-admin,
+/// else 2 rethrow. Phase 1 cloud HTTP: 409 -> 0 fail denied, else
+/// 1 rethrow.
+PlatformInt64 rwFleetHttp({
+  required PlatformInt64 phase,
+  required PlatformInt64 status,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetHttp(
+  phase: phase,
+  status: status,
+);
+
+/// 0 fail invalid, 1 eligible, 2 not eligible.
+PlatformInt64 rwFleetUpdateCheck({
+  required bool isMap,
+  required bool canIsBool,
+  required bool updIsBool,
+  required bool installGit,
+  required bool canApply,
+  required bool updateAvailable,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetUpdateCheck(
+  isMap: isMap,
+  canIsBool: canIsBool,
+  updIsBool: updIsBool,
+  installGit: installGit,
+  canApply: canApply,
+  updateAvailable: updateAvailable,
+);
+
+/// 0 ok with action id, 1 ok without id, 2 fail denied.
+PlatformInt64 rwFleetUpdateReply({
+  required bool isMap,
+  required bool okTrue,
+  required bool nameMatch,
+  required bool idIsString,
+  required bool idPatternOk,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetUpdateReply(
+  isMap: isMap,
+  okTrue: okTrue,
+  nameMatch: nameMatch,
+  idIsString: idIsString,
+  idPatternOk: idPatternOk,
+);
+
+/// 0 proceed to outcome, 1 awaiting matching receipt, 2 fail invalid.
+PlatformInt64 rwFleetOutcomeGate({
+  required bool isMap,
+  required bool nameMatch,
+  required bool receiptIsMap,
+  required bool receiptMatch,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetOutcomeGate(
+  isMap: isMap,
+  nameMatch: nameMatch,
+  receiptIsMap: receiptIsMap,
+  receiptMatch: receiptMatch,
+);
+
+/// Outcome 0 success, 1 partial, 2 failed, 3 refused, 4 other.
+/// Label 0 updated+follow-up, 1 updated, 2 partially, 3 failed,
+/// 4 refused, 5 not confirmed.
+PlatformInt64 rwFleetOutcomeLabel({
+  required PlatformInt64 outcomeCode,
+  required bool followupsNonempty,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetOutcomeLabel(
+  outcomeCode: outcomeCode,
+  followupsNonempty: followupsNonempty,
+);
+
+/// 0 ok, 1 fail invalid (empty/oversize text), 2 fail unavailable
+/// (status codes 0..4 known, 5 unknown). Text itself stays Dart.
+PlatformInt64 rwFleetSubmit({
+  required bool trimEmpty,
+  required PlatformInt64 len,
+  required PlatformInt64 statusCode,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetSubmit(
+  trimEmpty: trimEmpty,
+  len: len,
+  statusCode: statusCode,
+);
+
+/// 0 fail invalid, 1 org choices, 2 fail mismatch, 3 agents.
+/// Org row parse (invalid) stays Dart before this gate.
+PlatformInt64 rwFleetCloud({
+  required bool isMap,
+  required bool needsOrg,
+  required bool orgPresent,
+  required bool orgIdGiven,
+  required bool orgMatch,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetCloud(
+  isMap: isMap,
+  needsOrg: needsOrg,
+  orgPresent: orgPresent,
+  orgIdGiven: orgIdGiven,
+  orgMatch: orgMatch,
+);
+
+/// Phase 0 offset gate (0 ok, 1 fail invalid, before the request),
+/// phase 1 envelope (0 ok, 1 fail unavailable).
+PlatformInt64 rwFleetSessions({
+  required PlatformInt64 phase,
+  required bool a,
+  required bool b,
+  required bool c,
+  required bool d,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetSessions(
+  phase: phase,
+  a: a,
+  b: b,
+  c: c,
+  d: d,
+);
+
+/// 0 use title, 1 use id as title, 2 fail mismatch (profile first).
+PlatformInt64 rwFleetSessionRow({
+  required bool profileMismatch,
+  required bool titleEmpty,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetSessionRow(
+  profileMismatch: profileMismatch,
+  titleEmpty: titleEmpty,
+);
+
+/// 0 ok, 1 fail invalid. Entry/id parse stays Dart before this gate.
+PlatformInt64 rwFleetRegistry({
+  required bool isMap,
+  required bool primaryIn,
+  required bool lastIn,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetRegistry(
+  isMap: isMap,
+  primaryIn: primaryIn,
+  lastIn: lastIn,
+);
+
+/// Phase 0 reviewed row contained (0 send, 1 fail mismatch),
+/// phase 1 reply (0 ok, 1 fail invalid), phase 2 readback
+/// (0 ok, 1 fail mismatch).
+PlatformInt64 rwFleetPrimary({
+  required PlatformInt64 phase,
+  required bool a,
+  required bool b,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetPrimary(
+  phase: phase,
+  a: a,
+  b: b,
+);
+
+/// Direction codes 0 null, 1 rtl, 2 ltr, 3 other.
+/// 0 auto, 1 rtl, 2 ltr, 3 fail invalid.
+PlatformInt64 rwFleetDirection({
+  required bool isMap,
+  required bool existsIsBool,
+  required bool revisionIsInt,
+  required bool valuesIsMap,
+  required PlatformInt64 dirCode,
+}) => RustLib.instance.api.crateApiWorkspaceRwFleetDirection(
+  isMap: isMap,
+  existsIsBool: existsIsBool,
+  revisionIsInt: revisionIsInt,
+  valuesIsMap: valuesIsMap,
+  dirCode: dirCode,
+);
+
+/// Phase 0/1 exact match gate (0 ok, 1 fail mismatch): install id,
+/// direction readback. Phase 2 reviewed update (0 send, 1 mismatch).
+PlatformInt64 rwFleetGate({
+  required PlatformInt64 phase,
+  required bool a,
+  required bool b,
+}) =>
+    RustLib.instance.api.crateApiWorkspaceRwFleetGate(phase: phase, a: a, b: b);

@@ -2,15 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/bool_prefs.dart' as rust_bool_prefs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustBoolPrefsInitStarted = false;
-
-void _noteRustBoolPrefsFailure() {
-  if (!_rustBoolPrefsInitStarted) {
-    _rustBoolPrefsInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only preference plan failure; never masked as a Dart fallback.
+final class AutoSpeakPlanError extends StateError {
+  AutoSpeakPlanError(super.message);
 }
 
 /// Whether replies are read aloud automatically after a turn completes.
@@ -38,10 +33,11 @@ abstract final class AutoSpeakRepliesStore {
           storedCode: value == null ? -1 : (value ? 1 : 0),
           defaultValue: autoSpeakRepliesEnabled.value,
         );
-      } catch (_) {
-        _noteRustBoolPrefsFailure();
-        if (value != null) autoSpeakRepliesEnabled.value = value;
+      } catch (e) {
+        throw AutoSpeakPlanError('auto-speak resolve plan failed: $e');
       }
+    } on AutoSpeakPlanError {
+      rethrow; // Plan failure is fail-loud, not a startup read failure.
     } catch (_) {
       // A failed read must never block startup; the default stays in place.
     }
@@ -66,9 +62,6 @@ abstract final class AutoSpeakRepliesStore {
 /// never by its text: two turns can both say "Done.". Bounded, oldest chats
 /// and replies first out.
 abstract final class AutoReadLedger {
-  static const _maxChats = 64;
-  static const _maxPerChat = 64;
-
   /// Chat key → reply keys: chats least recently used first, replies oldest
   /// first.
   static final _chats = <String, Set<String>>{};
@@ -79,39 +72,38 @@ abstract final class AutoReadLedger {
   static bool claim(String chatKey, Iterable<String> replyKeys) {
     final keys = replyKeys.where((key) => key.isNotEmpty).toSet();
     if (keys.isEmpty) return false;
+    final List<int> plan;
+    final int evict;
     try {
-      final plan = rust_bool_prefs.autoReadClaimPlan(
+      plan = rust_bool_prefs.autoReadClaimPlan(
         spoken: (_chats[chatKey] ?? const <String>{}).toList(),
         replyKeys: keys.toList(),
       );
-      final evict = rust_bool_prefs.autoReadChatEvict(
+      evict = rust_bool_prefs.autoReadChatEvict(
         chatsAfterInsert: _chats.length + (_chats.containsKey(chatKey) ? 0 : 1),
       );
-      final spoken = _chats.remove(chatKey) ?? <String>{};
-      _chats[chatKey] = spoken;
-      for (var i = 0; i < evict; i++) {
-        _chats.remove(_chats.keys.first);
-      }
-      spoken.addAll(keys);
-      if (plan[0] == 1) return false;
-      for (var i = 0; i < plan[1]; i++) {
-        spoken.remove(spoken.first);
-      }
-      return true;
-    } catch (_) {
-      _noteRustBoolPrefsFailure();
+    } catch (e) {
+      throw AutoSpeakPlanError('auto-read claim plan failed: $e');
+    }
+    // Validate exact plan before any ledger mutation (fence).
+    if (plan.length != 2 ||
+        plan[0] < 1 ||
+        plan[0] > 2 ||
+        plan[1] < 0 ||
+        evict < 0 ||
+        evict > _chats.length) {
+      throw AutoSpeakPlanError(
+        'auto-read claim plan malformed: $plan evict=$evict',
+      );
     }
     final spoken = _chats.remove(chatKey) ?? <String>{};
     _chats[chatKey] = spoken;
-    while (_chats.length > _maxChats) {
+    for (var i = 0; i < evict; i++) {
       _chats.remove(_chats.keys.first);
     }
-    if (keys.any(spoken.contains)) {
-      spoken.addAll(keys);
-      return false;
-    }
     spoken.addAll(keys);
-    while (spoken.length > _maxPerChat) {
+    if (plan[0] == 1) return false;
+    for (var i = 0; i < plan[1]; i++) {
       spoken.remove(spoken.first);
     }
     return true;

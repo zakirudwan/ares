@@ -6,18 +6,20 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `dart_int`
+// These functions are ignored because they are not marked as `pub`: `dart_double_to_string`, `dart_int`, `dart_to_string`, `dart_trim`, `dart_try_parse_int`
 
 /// Dart `_interactive`.
 bool sessionInteractive({required String kind}) =>
     RustLib.instance.api.crateApiSessionSessionInteractive(kind: kind);
 
-/// Dart `_numericFloor`: max non-negative row id, -1 when Dart returns null,
-/// None = Dart fallback.
+/// Dart `_numericFloor`: max non-negative row id, -1 when Dart returns
+/// null; a floor beyond the i32 bridge type also yields -1 (safe
+/// direction: no response-row proof), so this never declines.
 int? sessionNumericFloor({required String rowsJson}) =>
     RustLib.instance.api.crateApiSessionSessionNumericFloor(rowsJson: rowsJson);
 
-/// Dart `_displayableResponseRow`. None = Dart fallback.
+/// Dart `_displayableResponseRow`. None only for a non-object row, which
+/// the typed Dart caller cannot produce.
 bool? sessionDisplayableResponseRow({required String rowJson}) => RustLib
     .instance
     .api
@@ -32,7 +34,8 @@ bool? sessionResponseRow({required String rowJson, required int floor}) =>
 
 /// Dart `_failure` decision: "" = no failure, "error:TEXT", or
 /// "status:STATUS:MESSAGE-or-empty" (Dart supplies l10n when empty).
-/// None = Dart fallback.
+/// None only for a non-object state, which the typed Dart caller cannot
+/// produce; non-string fields stringify like Dart `?.toString()`.
 String? sessionFailure({required String stateJson}) =>
     RustLib.instance.api.crateApiSessionSessionFailure(stateJson: stateJson);
 
@@ -78,8 +81,9 @@ String sessionBindPlan({
 
 /// Dart `_restore` marker order plan: emitted first, then newest, then key.
 /// Input rows: phase, created_at (epoch ms), key. Output: sorted indexes.
-/// Ties on all three keep input order only when keys differ; exact ties
-/// return None because Dart List.sort is not stable.
+/// Exact ties keep input order (stable sort); Dart List.sort order for
+/// exact ties was unspecified. None only for malformed rows the typed
+/// Dart caller cannot produce.
 String? sessionRestoreOrderPlan({required String rowsJson}) => RustLib
     .instance
     .api
