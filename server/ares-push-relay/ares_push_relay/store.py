@@ -118,7 +118,14 @@ class DeviceStore:
             raw = json.loads(self.path.read_text("utf-8"))
         except (FileNotFoundError, ValueError):
             return {}
-        return raw if isinstance(raw, dict) else {}
+        if not isinstance(raw, dict):
+            return {}
+        # Drop hand-edited or damaged entries so one bad record cannot crash every request.
+        return {
+            k: v
+            for k, v in raw.items()
+            if isinstance(v, dict) and isinstance(v.get("install_id"), str)
+        }
 
     def put(self, device_id: str, body: dict) -> dict:
         entry = validate_registration(device_id, body)
@@ -127,7 +134,12 @@ class DeviceStore:
             devices[device_id] = entry
             if len(devices) > MAX_DEVICES:
                 # Keep the newest registrations; a phone that re-pairs replaces itself.
-                keep = sorted(devices.items(), key=lambda kv: kv[1].get("registered", 0))[-MAX_DEVICES:]
+                keep = sorted(
+                    devices.items(),
+                    key=lambda kv: kv[1].get("registered")
+                    if isinstance(kv[1].get("registered"), (int, float))
+                    else 0,
+                )[-MAX_DEVICES:]
                 devices = dict(keep)
             _write_private(self.path, json.dumps(devices, indent=1).encode())
         return entry

@@ -843,6 +843,7 @@ class HermesSignInVault extends ChangeNotifier {
     String baseUrl, {
     http.Client? client,
     String? expiredAccessToken,
+    Map<String, String> customHeaders = const <String, String>{},
   }) {
     final key = canonicalGatewayKey(baseUrl);
     final inFlight = readOnly ? null : _refreshing[key];
@@ -886,8 +887,9 @@ class HermesSignInVault extends ChangeNotifier {
             .post(
               Uri.parse('$key/auth/native/refresh'),
               headers: {
-                'Content-Type': 'application/json',
+                ...normalizeRemoteHeaders(customHeaders),
                 ...accessHeadersFor(Uri.parse(key)),
+                'Content-Type': 'application/json',
               },
               body: jsonEncode({
                 'refresh_token': currentSession.refreshToken,
