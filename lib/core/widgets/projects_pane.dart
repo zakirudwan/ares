@@ -12,6 +12,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/hermes_project.dart';
+import '../models/project_sessions_tree.dart' show ProjectSessionsTreePlanError;
+import '../models/session.dart' show SessionPlanError;
 import '../models/projects_tree_overview.dart';
 import '../services/chat_space_store.dart';
 import '../services/project_folder_discovery.dart';
@@ -173,6 +175,12 @@ class _ProjectsPaneState extends State<ProjectsPane>
     } on ProjectsTreeOverviewPlanError {
       rethrow;
     } on ProjectsPlanError {
+      rethrow;
+    } on HermesProjectPlanError {
+      rethrow;
+    } on ProjectSessionsTreePlanError {
+      rethrow;
+    } on SessionPlanError {
       rethrow;
     } catch (_) {
       // Counts and previews are progressive enhancement. Keep the list usable.

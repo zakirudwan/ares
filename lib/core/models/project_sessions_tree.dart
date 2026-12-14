@@ -22,16 +22,42 @@
 library;
 
 import '../../src/rust/api/held_tree.dart' as rust_tree;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'session.dart';
 
-bool _rustTreeInitStarted = false;
-
-void _rustTreeFallbackInit() {
-  if (_rustTreeInitStarted) return;
-  _rustTreeInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust plan disagreed with the exact Dart twin or native call failed.
+final class ProjectSessionsTreePlanError extends StateError {
+  ProjectSessionsTreePlanError(super.message);
 }
+
+T _treePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ProjectSessionsTreePlanError {
+    rethrow;
+  } catch (_) {
+    throw ProjectSessionsTreePlanError('tree plan failed');
+  }
+}
+
+bool _treeLoneSurrogate(String value) {
+  final units = value.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final unit = units[i];
+    if (unit >= 0xD800 && unit <= 0xDBFF) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xDC00 ||
+          units[i + 1] > 0xDFFF) {
+        return true;
+      }
+      i++;
+    } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const _treeLimit = 9007199254740992;
 
 /// One branch/worktree lane inside a repo.
 class ProjectLane {
@@ -112,18 +138,24 @@ class ProjectRepo {
               .toList(growable: false)
         : const <ProjectLane>[];
     final reported = _asInt(json['sessionCount']);
-    var sessionCount =
-        reported ??
-        lanes.fold<int>(0, (total, lane) => total + lane.sessions.length);
-    try {
-      final plan = rust_tree.treeSessionCountPlan(
-        hasReported: reported != null,
-        reported: (reported ?? 0).toDouble(),
-        laneCounts: [for (final lane in lanes) lane.sessions.length],
+    final laneSum = lanes.fold<int>(
+      0,
+      (total, lane) => total + lane.sessions.length,
+    );
+    final sessionCount = reported ?? laneSum;
+    if (reported == null || reported.abs() <= _treeLimit) {
+      final plan = _treePlan(
+        () => rust_tree.treeSessionCountPlan(
+          hasReported: reported != null,
+          reported: (reported ?? 0).toDouble(),
+          laneCounts: [for (final lane in lanes) lane.sessions.length],
+        ),
       );
-      if (plan[0] == 1) sessionCount = plan[1].toInt();
-    } catch (_) {
-      _rustTreeFallbackInit();
+      if (plan.length != 2 ||
+          plan[0] != 1 ||
+          plan[1] != sessionCount.toDouble()) {
+        throw ProjectSessionsTreePlanError('session count mismatch');
+      }
     }
     return ProjectRepo(
       id: id,
@@ -203,24 +235,27 @@ class ProjectSessionsTree {
       for (final repo in repos)
         for (final lane in repo.lanes) ...lane.sessions,
     ];
-    try {
-      final indices = rust_tree.treeDedupeIndices(
-        ids: [for (final session in flat) session.id],
-      );
-      return List.unmodifiable([for (final i in indices) flat[i]]);
-    } catch (_) {
-      _rustTreeFallbackInit();
-    }
     final seen = <String>{};
-    final flattened = <Session>[];
-    for (final repo in repos) {
-      for (final lane in repo.lanes) {
-        for (final session in lane.sessions) {
-          if (seen.add(session.id)) flattened.add(session);
-        }
-      }
+    final wantIndices = <int>[];
+    for (var i = 0; i < flat.length; i++) {
+      if (seen.add(flat[i].id)) wantIndices.add(i);
     }
-    return List.unmodifiable(flattened);
+    if (flat.any((session) => _treeLoneSurrogate(session.id))) {
+      return List.unmodifiable([for (final i in wantIndices) flat[i]]);
+    }
+    final indices = _treePlan(
+      () => rust_tree.treeDedupeIndices(
+        ids: [for (final session in flat) session.id],
+      ),
+    );
+    if (indices.length != wantIndices.length ||
+        !List.generate(
+          indices.length,
+          (i) => indices[i] == wantIndices[i],
+        ).every((ok) => ok)) {
+      throw ProjectSessionsTreePlanError('dedupe indices mismatch');
+    }
+    return List.unmodifiable([for (final i in indices) flat[i]]);
   }
 
   /// Whether the project holds no chat at all — the designed empty state.
@@ -245,48 +280,76 @@ List<Session> _sessions(Object? raw) {
 }
 
 String? _trimmedString(Object? value) {
-  try {
-    final plan = rust_tree.treeTrimmedPlan(
-      isString: value is String,
-      text: value is String ? value : '',
-    );
-    if (plan[0] == '1') return plan[1];
-    if (plan[0] == '0') return null;
-  } catch (_) {
-    _rustTreeFallbackInit();
-  }
   if (value is! String) return null;
   final trimmed = value.trim();
-  return trimmed.isEmpty ? null : trimmed;
+  final want = trimmed.isEmpty ? null : trimmed;
+  if (_treeLoneSurrogate(value)) return want;
+  // Non-ASCII whitespace / FEFF hiding behind ASCII whitespace is a
+  // legitimate Unicode-trim decline; Rust only trims ASCII.
+  final asciiTrimmed = value.replaceAll(
+    RegExp(r'^[\t\n\v\f\r ]+|[\t\n\v\f\r ]+$'),
+    '',
+  );
+  if (asciiTrimmed.isNotEmpty &&
+      (asciiTrimmed.runes.first >= 128 || asciiTrimmed.runes.last >= 128)) {
+    return want;
+  }
+  final plan = _treePlan(
+    () => rust_tree.treeTrimmedPlan(isString: true, text: value),
+  );
+  if (plan.length == 1 && plan[0] == '-1') {
+    // Decline only when an edge rune is non-ASCII.
+    final runes = value.runes;
+    final edgeNonAscii =
+        runes.isNotEmpty && (runes.first >= 128 || runes.last >= 128);
+    if (!edgeNonAscii) {
+      throw ProjectSessionsTreePlanError('trim decline w/o trigger');
+    }
+    return want;
+  }
+  if (plan.length == 1 && plan[0] == '0') {
+    if (want != null) {
+      throw ProjectSessionsTreePlanError('trim plan mismatch');
+    }
+    return null;
+  }
+  if (plan.length != 2 || plan[0] != '1' || plan[1] != want) {
+    throw ProjectSessionsTreePlanError('trim plan mismatch');
+  }
+  return want;
 }
 
 int? _asInt(Object? value) {
   if (value is int) return value;
-  try {
-    final plan = rust_tree.treeAsIntPlan(
-      isNum: value is num,
-      value: value is num ? value.toDouble() : 0,
-    );
-    if (plan[0] == 1) return plan[1].toInt();
-    if (plan[0] == 0) return null;
-  } catch (_) {
-    _rustTreeFallbackInit();
+  if (value is! num) return null;
+  final plan = _treePlan(
+    () => rust_tree.treeAsIntPlan(isNum: true, value: value.toDouble()),
+  );
+  if (plan.length == 1 && plan[0] == -1) {
+    if (value.isFinite && value.abs() <= _treeLimit) {
+      throw ProjectSessionsTreePlanError('asInt decline w/o trigger');
+    }
+    return value.toInt();
   }
-  if (value is num) return value.toInt();
-  return null;
+  if (plan.length != 2 || plan[0] != 1 || plan[1] != value.truncateToDouble()) {
+    throw ProjectSessionsTreePlanError('asInt plan mismatch');
+  }
+  return plan[1].toInt();
 }
 
 double? _asDouble(Object? value) {
-  try {
-    final plan = rust_tree.treeAsDoublePlan(
-      isNum: value is num,
-      value: value is num ? value.toDouble() : 0,
-    );
-    if (plan[0] == 1) return plan[1];
-    if (plan[0] == 0) return null;
-  } catch (_) {
-    _rustTreeFallbackInit();
+  if (value is! num) return null;
+  final want = value.toDouble();
+  final plan = _treePlan(
+    () => rust_tree.treeAsDoublePlan(isNum: true, value: want),
+  );
+  final exact =
+      plan.length == 2 &&
+      plan[0] == 1 &&
+      ((plan[1].isNaN && want.isNaN) ||
+          (plan[1] == want && plan[1].isNegative == want.isNegative));
+  if (!exact) {
+    throw ProjectSessionsTreePlanError('asDouble plan mismatch');
   }
-  if (value is num) return value.toDouble();
-  return null;
+  return want;
 }

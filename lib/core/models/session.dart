@@ -1,12 +1,23 @@
 import '../../src/rust/api/insight_session.dart' as rust_is;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../utils/android_prompt_context.dart';
 
-bool _rustIsInitStarted = false;
-void _rustIsFallbackInit() {
-  if (_rustIsInitStarted) return;
-  _rustIsInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust plan disagreed with the exact Dart twin or native call failed.
+final class SessionPlanError extends StateError {
+  SessionPlanError(super.message);
+}
+
+T _sessionPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on SessionPlanError {
+    rethrow;
+  } catch (_) {
+    throw SessionPlanError('session plan failed');
+  }
+}
+
+final class _SessionDecline implements Exception {
+  const _SessionDecline();
 }
 
 /// How recently a session must have been touched to count as live when the
@@ -105,26 +116,27 @@ class Session {
 
   /// Presentation-only suppression of empty untitled cron rows.
   bool get isUntitledCronShell {
-    try {
-      final code = rust_is.untitledCronCode(
+    final want =
+        source == 'cron' &&
+        hasKnownMessageCount &&
+        messageCount == 0 &&
+        !hasContentPreview &&
+        preview.trim().isEmpty &&
+        (title.isEmpty || title == 'Untitled');
+    final code = _sessionPlan(
+      () => rust_is.untitledCronCode(
         sourceIsCron: source == 'cron',
         knownCount: hasKnownMessageCount,
         messageCount: messageCount,
         hasPreview: hasContentPreview,
         previewTrimEmpty: preview.trim().isEmpty,
         titleEmptyOrUntitled: title.isEmpty || title == 'Untitled',
-      );
-      if (code == 0 || code == 1) return code == 1;
-      throw StateError('decline');
-    } catch (_) {
-      _rustIsFallbackInit();
+      ),
+    );
+    if (code != (want ? 1 : 0)) {
+      throw SessionPlanError('untitled cron code mismatch');
     }
-    return source == 'cron' &&
-        hasKnownMessageCount &&
-        messageCount == 0 &&
-        !hasContentPreview &&
-        preview.trim().isEmpty &&
-        (title.isEmpty || title == 'Untitled');
+    return want;
   }
 
   /// Replaces the title without losing the list's richer activity metadata.
@@ -267,8 +279,7 @@ class Session {
     // Type-tolerant readers: one row with a string-typed number must not
     // take down the whole session list with a TypeError mid-map.
     double? rustNumber(int mode, Object? value) {
-      // Dart parses strings itself (double.tryParse for asDouble/amount,
-      // int.tryParse for asInt); only numbers/flags cross to Rust.
+      // Dart parses strings itself; only numbers/flags cross to Rust.
       // An asInt magnitude beyond 2^53 cannot round-trip through a
       // double exactly, so decline to the Dart original for it.
       const limit = 9007199254740992;
@@ -277,70 +288,96 @@ class Session {
         if (mode == 1) {
           final asIntValue = int.tryParse(value);
           if (asIntValue != null && asIntValue.abs() > limit) {
-            throw StateError('decline');
+            throw const _SessionDecline();
           }
           parsed = asIntValue?.toDouble();
         } else {
           parsed = double.tryParse(value);
         }
       } else if (mode == 1 && value is int && value.abs() > limit) {
-        throw StateError('decline');
+        throw const _SessionDecline();
       }
-      final plan = rust_is.sessionNumberPlan(
-        mode: mode,
-        kind: value is num ? 1 : (value is String ? 2 : 0),
-        num: value is num ? value.toDouble() : 0,
-        parsedValue: parsed ?? 0,
-        hasParsed: parsed != null,
+      final plan = _sessionPlan(
+        () => rust_is.sessionNumberPlan(
+          mode: mode,
+          kind: value is num ? 1 : (value is String ? 2 : 0),
+          num: value is num ? value.toDouble() : 0,
+          parsedValue: parsed ?? 0,
+          hasParsed: parsed != null,
+        ),
       );
-      if (plan.isEmpty || plan.first == -1) throw StateError('decline');
-      if (plan.first == 0) {
-        if (plan.length != 1) throw StateError('decline');
+      // Exact twin expectation per mode.
+      final double? want = switch (mode) {
+        0 =>
+          value is num
+              ? value.toDouble()
+              : value is String
+              ? double.tryParse(value) ?? 0
+              : 0,
+        1 =>
+          value is num
+              ? (value.isFinite ? value.truncateToDouble() : null)
+              : value is String
+              ? int.tryParse(value)?.toDouble() ?? 0
+              : 0,
+        _ => () {
+          final number = value is num
+              ? value.toDouble()
+              : double.tryParse('$value');
+          return number != null && number.isFinite && number >= 0
+              ? number
+              : null;
+        }(),
+      };
+      if (plan.length == 1 && plan.first == -1) {
+        // Decline only for inexact asInt (non-finite / beyond 2^53).
+        final inexact =
+            mode == 1 &&
+            ((value is num && (!value.isFinite || value.abs() > limit)) ||
+                (parsed != null && (!parsed.isFinite || parsed.abs() > limit)));
+        if (!inexact) {
+          throw SessionPlanError('number decline w/o trigger');
+        }
+        throw const _SessionDecline();
+      }
+      if (plan.length == 1 && plan.first == 0) {
+        if (mode != 2 || want != null) {
+          throw SessionPlanError('number plan mismatch');
+        }
         return null;
       }
-      if (plan.first != 1 || plan.length != 2) {
-        throw StateError('decline');
-      }
-      return plan[1];
+      final exact =
+          plan.length == 2 &&
+          plan.first == 1 &&
+          want != null &&
+          ((plan[1].isNaN && want.isNaN) ||
+              (plan[1] == want && plan[1].isNegative == want.isNegative));
+      if (!exact) throw SessionPlanError('number plan mismatch');
+      return want;
     }
 
     double asDouble(Object? value, [double fallback = 0]) {
-      try {
-        // Rust plan has no fallback slot; only use it when fallback
-        // cannot trigger (num, or parseable handled by decline).
-        if (fallback == 0) return rustNumber(0, value)!;
-        throw StateError('decline');
-      } catch (_) {
-        _rustIsFallbackInit();
+      if (fallback != 0) {
+        // Rust plan has no fallback slot; plain Dart is primary here.
+        if (value is num) return value.toDouble();
+        if (value is String) return double.tryParse(value) ?? fallback;
+        return fallback;
       }
-      if (value is num) return value.toDouble();
-      if (value is String) return double.tryParse(value) ?? fallback;
-      return fallback;
+      return rustNumber(0, value)!;
     }
 
     int asInt(Object? value, [int fallback = 0]) {
       try {
         if (fallback == 0) return rustNumber(1, value)!.toInt();
-        throw StateError('decline');
-      } catch (_) {
-        _rustIsFallbackInit();
+      } on _SessionDecline {
+        // Inexact asInt: Dart original decides exactly.
       }
       if (value is num && value.isFinite) return value.toInt();
       if (value is String) return int.tryParse(value) ?? fallback;
       return fallback;
     }
 
-    double? amount(Object? value) {
-      try {
-        return rustNumber(2, value);
-      } catch (_) {
-        _rustIsFallbackInit();
-      }
-      final number = value is num
-          ? value.toDouble()
-          : double.tryParse('$value');
-      return number != null && number.isFinite && number >= 0 ? number : null;
-    }
+    double? amount(Object? value) => rustNumber(2, value);
 
     final input = amount(json['input_tokens']),
         output = amount(json['output_tokens']);
@@ -407,20 +444,21 @@ bool _sessionActive(
   double lastActive,
 ) {
   final now = DateTime.now().millisecondsSinceEpoch / 1000.0;
-  try {
-    return rust_is.sessionActiveCode(
-          ignoreIsActive: ignoreIsActive,
-          isActiveIsBool: isActiveJson is bool,
-          isActive: isActiveJson is bool && isActiveJson,
-          endedIsNull: endedAt == null,
-          nowSeconds: now,
-          lastActive: lastActive,
-        ) ==
-        1;
-  } catch (_) {
-    _rustIsFallbackInit();
-  }
-  return !ignoreIsActive && isActiveJson is bool
+  final want = !ignoreIsActive && isActiveJson is bool
       ? isActiveJson
       : (endedAt == null && (now - lastActive) < kSessionActiveWindowSeconds);
+  final code = _sessionPlan(
+    () => rust_is.sessionActiveCode(
+      ignoreIsActive: ignoreIsActive,
+      isActiveIsBool: isActiveJson is bool,
+      isActive: isActiveJson is bool && isActiveJson,
+      endedIsNull: endedAt == null,
+      nowSeconds: now,
+      lastActive: lastActive,
+    ),
+  );
+  if (code != (want ? 1 : 0)) {
+    throw SessionPlanError('active code mismatch');
+  }
+  return want;
 }

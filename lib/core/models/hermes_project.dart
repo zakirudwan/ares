@@ -6,15 +6,38 @@
 library;
 
 import '../../src/rust/api/project_record.dart' as rust_project;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustProjectInitStarted = false;
+/// Rust plan disagreed with the exact Dart twin or native call failed.
+final class HermesProjectPlanError extends StateError {
+  HermesProjectPlanError(super.message);
+}
 
-void _initRustProject() {
-  if (!_rustProjectInitStarted) {
-    _rustProjectInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _hpPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on HermesProjectPlanError {
+    rethrow;
+  } catch (_) {
+    throw HermesProjectPlanError('project plan failed');
   }
+}
+
+bool _hpLoneSurrogate(String value) {
+  final units = value.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final unit = units[i];
+    if (unit >= 0xD800 && unit <= 0xDBFF) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xDC00 ||
+          units[i + 1] > 0xDFFF) {
+        return true;
+      }
+      i++;
+    } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// One workspace folder attached to a [HermesProject].
@@ -109,22 +132,26 @@ class HermesProject {
 
   /// The folder Hermes treats as this project's working directory, when known.
   String? get workingDirectory {
-    try {
-      final index = rust_project.projectWorkingDirIndex(
+    final firstPrimary = folders.indexWhere((folder) => folder.isPrimary);
+    final wantIndex = primaryPath != null
+        ? -2
+        : folders.isEmpty
+        ? -1
+        : firstPrimary >= 0
+        ? firstPrimary
+        : 0;
+    final index = _hpPlan(
+      () => rust_project.projectWorkingDirIndex(
         hasPrimaryPath: primaryPath != null,
         primaryFlags: [for (final folder in folders) folder.isPrimary],
-      );
-      if (index == -2) return primaryPath;
-      if (index == -1) return null;
-      return folders[index].path;
-    } catch (_) {
-      _initRustProject();
+      ),
+    );
+    if (index != wantIndex) {
+      throw HermesProjectPlanError('working dir index mismatch');
     }
-    if (primaryPath != null) return primaryPath;
-    for (final folder in folders) {
-      if (folder.isPrimary) return folder.path;
-    }
-    return folders.isEmpty ? null : folders.first.path;
+    if (index == -2) return primaryPath;
+    if (index == -1) return null;
+    return folders[index].path;
   }
 }
 
@@ -150,20 +177,26 @@ class ProjectsSnapshot {
               .toList(growable: false)
         : const <HermesProject>[];
     final rawActiveId = _trimmedString(json['active_id']);
-    String? activeId;
-    try {
-      final index = rust_project.projectActiveIndex(
-        ids: [for (final project in projects) project.id],
-        activePresent: rawActiveId != null,
-        active: rawActiveId ?? '',
+    final wantIndex = rawActiveId == null
+        ? -1
+        : projects.indexWhere((project) => project.id == rawActiveId);
+    final ids = [for (final project in projects) project.id];
+    final int index;
+    if (ids.any(_hpLoneSurrogate) || _hpLoneSurrogate(rawActiveId ?? '')) {
+      index = wantIndex;
+    } else {
+      index = _hpPlan(
+        () => rust_project.projectActiveIndex(
+          ids: ids,
+          activePresent: rawActiveId != null,
+          active: rawActiveId ?? '',
+        ),
       );
-      activeId = index >= 0 ? rawActiveId : null;
-    } catch (_) {
-      _initRustProject();
-      activeId = projects.any((project) => project.id == rawActiveId)
-          ? rawActiveId
-          : null;
+      if (index != wantIndex) {
+        throw HermesProjectPlanError('active index mismatch');
+      }
     }
+    final activeId = index >= 0 ? rawActiveId : null;
     return ProjectsSnapshot(projects: projects, activeId: activeId);
   }
 
@@ -174,18 +207,24 @@ class ProjectsSnapshot {
   List<HermesProject> get archived => _filter(true);
 
   List<HermesProject> _filter(bool wantArchived) {
-    try {
-      final indices = rust_project.projectFilterIndices(
+    final wantIndices = [
+      for (var i = 0; i < projects.length; i++)
+        if (projects[i].archived == wantArchived) i,
+    ];
+    final indices = _hpPlan(
+      () => rust_project.projectFilterIndices(
         archived: [for (final project in projects) project.archived],
         wantArchived: wantArchived,
-      );
-      return [for (final i in indices) projects[i]];
-    } catch (_) {
-      _initRustProject();
+      ),
+    );
+    if (indices.length != wantIndices.length ||
+        !List.generate(
+          indices.length,
+          (i) => indices[i] == wantIndices[i],
+        ).every((ok) => ok)) {
+      throw HermesProjectPlanError('filter indices mismatch');
     }
-    return projects
-        .where((project) => project.archived == wantArchived)
-        .toList(growable: false);
+    return [for (final i in indices) projects[i]];
   }
 
   HermesProject? get activeProject {
@@ -198,16 +237,62 @@ class ProjectsSnapshot {
   }
 }
 
+const _hpNonAsciiWhitespace = {
+  0x0085,
+  0x00A0,
+  0x1680,
+  0x2000,
+  0x2001,
+  0x2002,
+  0x2003,
+  0x2004,
+  0x2005,
+  0x2006,
+  0x2007,
+  0x2008,
+  0x2009,
+  0x200A,
+  0x2028,
+  0x2029,
+  0x202F,
+  0x205F,
+  0x3000,
+};
+
 String? _trimmedString(Object? value) {
   if (value is! String) return null;
-  try {
-    final plan = rust_project.projectTrimmedPlan(value: value);
-    if (plan.length == 1) return plan.single.isEmpty ? null : plan.single;
-  } catch (_) {
-    _initRustProject();
-  }
   final trimmed = value.trim();
-  return trimmed.isEmpty ? null : trimmed;
+  final want = trimmed.isEmpty ? null : trimmed;
+  // Dart trim also strips FEFF / non-ASCII whitespace hiding behind
+  // ASCII whitespace; Rust only trims ASCII, so those stay Dart plain.
+  final asciiTrimmed = value.replaceAll(
+    RegExp(r'^[\t\n\v\f\r ]+|[\t\n\v\f\r ]+$'),
+    '',
+  );
+  if (_hpLoneSurrogate(value) ||
+      asciiTrimmed.startsWith('\uFEFF') ||
+      asciiTrimmed.endsWith('\uFEFF') ||
+      (asciiTrimmed.isNotEmpty &&
+          (_hpNonAsciiWhitespace.contains(asciiTrimmed.runes.first) ||
+              _hpNonAsciiWhitespace.contains(asciiTrimmed.runes.last)))) {
+    return want;
+  }
+  final plan = _hpPlan(() => rust_project.projectTrimmedPlan(value: value));
+  if (plan.isEmpty) {
+    // Decline only when a non-ASCII White_Space rune is present.
+    if (!value.runes.any(_hpNonAsciiWhitespace.contains)) {
+      throw HermesProjectPlanError('trim decline w/o trigger');
+    }
+    return want;
+  }
+  if (plan.length != 1) {
+    throw HermesProjectPlanError('trim plan mismatch');
+  }
+  final got = plan.single.isEmpty ? null : plan.single;
+  if (got != want) {
+    throw HermesProjectPlanError('trim plan mismatch');
+  }
+  return got;
 }
 
 int? _asInt(Object? value) {

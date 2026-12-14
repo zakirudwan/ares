@@ -1,13 +1,38 @@
 import '../../src/rust/api/clarify.dart' as rust_clarify;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustClarifyInitStarted = false;
+/// Rust plan disagreed with the exact Dart twin or native call failed.
+final class GatewayClarifyPlanError extends StateError {
+  GatewayClarifyPlanError(super.message);
+}
 
-void _noteRustClarifyFailure() {
-  if (!_rustClarifyInitStarted) {
-    _rustClarifyInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _gcPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on GatewayClarifyPlanError {
+    rethrow;
+  } catch (_) {
+    throw GatewayClarifyPlanError('clarify plan failed');
   }
+}
+
+bool _gcNonAscii(String value) => value.codeUnits.any((unit) => unit >= 128);
+
+bool _gcLoneSurrogate(String value) {
+  final units = value.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final unit = units[i];
+    if (unit >= 0xD800 && unit <= 0xDBFF) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xDC00 ||
+          units[i + 1] > 0xDFFF) {
+        return true;
+      }
+      i++;
+    } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// A request-ID keyed clarification prompt emitted by Hermes.
@@ -53,21 +78,32 @@ class GatewayClarifyRequest {
   /// `prompt_id`, legacy `clarify` events carry `request_id` (an `id` fallback
   /// covers session-authority replay payloads).
   static String canonicalRequestId(Map<String, dynamic> data) {
-    try {
-      final plan = rust_clarify.clarifyRequestIdPlan(
-        prompt: data['prompt_id']?.toString() ?? '',
-        request: data['request_id']?.toString() ?? '',
-        id: data['id']?.toString() ?? '',
-      );
-      if (plan != null) return plan;
-    } catch (_) {
-      _noteRustClarifyFailure();
+    final prompt = data['prompt_id']?.toString() ?? '';
+    final request = data['request_id']?.toString() ?? '';
+    final id = data['id']?.toString() ?? '';
+    final want = prompt.trim().isNotEmpty
+        ? prompt.trim()
+        : request.trim().isNotEmpty
+        ? request.trim()
+        : id.trim();
+    if ([prompt, request, id].any(_gcLoneSurrogate)) return want;
+    final plan = _gcPlan(
+      () => rust_clarify.clarifyRequestIdPlan(
+        prompt: prompt,
+        request: request,
+        id: id,
+      ),
+    );
+    if (plan == null) {
+      if (![prompt, request, id].any(_gcNonAscii)) {
+        throw GatewayClarifyPlanError('request id decline w/o trigger');
+      }
+      return want;
     }
-    final promptId = data['prompt_id']?.toString().trim() ?? '';
-    if (promptId.isNotEmpty) return promptId;
-    final requestId = data['request_id']?.toString().trim() ?? '';
-    if (requestId.isNotEmpty) return requestId;
-    return data['id']?.toString().trim() ?? '';
+    if (plan != want) {
+      throw GatewayClarifyPlanError('request id plan mismatch');
+    }
+    return plan;
   }
 
   static List<GatewayClarifyRequest> fromEventDataList(
@@ -122,25 +158,34 @@ class GatewayClarifyRequest {
 
   static List<String> _normalizeChoices(Object? rawChoices) {
     if (rawChoices is! List) return const <String>[];
-    try {
-      final strings = rawChoices.whereType<String>().toList(growable: false);
-      final plan = rust_clarify.clarifyChoicesPlan(choices: strings);
-      if (!(plan.length == 1 && plan.first == -1)) {
-        return [for (final i in plan) strings[i]];
+    final strings = rawChoices.whereType<String>().toList(growable: false);
+    final wantIndices = [
+      for (var i = 0; i < strings.length; i++)
+        if (strings[i].trim().isNotEmpty &&
+            strings[i].length <= 200 &&
+            !strings[i].contains('\n') &&
+            !strings[i].contains('\r'))
+          i,
+    ];
+    final want = [for (final i in wantIndices) strings[i]];
+    if (strings.any(_gcLoneSurrogate)) return want;
+    final plan = _gcPlan(
+      () => rust_clarify.clarifyChoicesPlan(choices: strings),
+    );
+    if (plan.length == 1 && plan.first == -1) {
+      if (!strings.any(_gcNonAscii)) {
+        throw GatewayClarifyPlanError('choices decline w/o trigger');
       }
-    } catch (_) {
-      _noteRustClarifyFailure();
+      return want;
     }
-    return rawChoices
-        .whereType<String>()
-        .where(
-          (choice) =>
-              choice.trim().isNotEmpty &&
-              choice.length <= 200 &&
-              !choice.contains('\n') &&
-              !choice.contains('\r'),
-        )
-        .toList(growable: false);
+    if (plan.length != wantIndices.length ||
+        !List.generate(
+          plan.length,
+          (i) => plan[i] == wantIndices[i],
+        ).every((ok) => ok)) {
+      throw GatewayClarifyPlanError('choices plan mismatch');
+    }
+    return want;
   }
 
   static String _normalizeQuestion(String? rawQuestion) =>
@@ -149,16 +194,26 @@ class GatewayClarifyRequest {
   /// Identity key for queue de-duplication: two prompts are the same prompt
   /// only when both the gateway request id and the per-question id agree.
   String get identityKey {
-    try {
-      final plan = rust_clarify.clarifyIdentityKeyPlan(
+    final want = questionId == null ? requestId : '$requestId::$questionId';
+    if (_gcLoneSurrogate(requestId) || _gcLoneSurrogate(questionId ?? '')) {
+      return want;
+    }
+    final plan = _gcPlan(
+      () => rust_clarify.clarifyIdentityKeyPlan(
         request: requestId,
         question: questionId ?? '',
         hasQuestion: questionId != null,
-      );
-      if (plan != null) return plan;
-    } catch (_) {
-      _noteRustClarifyFailure();
+      ),
+    );
+    if (plan == null) {
+      if (!_gcNonAscii(requestId) && !_gcNonAscii(questionId ?? '')) {
+        throw GatewayClarifyPlanError('identity decline w/o trigger');
+      }
+      return want;
     }
-    return questionId == null ? requestId : '$requestId::$questionId';
+    if (plan != want) {
+      throw GatewayClarifyPlanError('identity plan mismatch');
+    }
+    return plan;
   }
 }

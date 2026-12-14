@@ -1,12 +1,19 @@
 import '../../src/rust/api/insight_session.dart' as rust_is;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/service_strings.dart';
 
-bool _rustIsInitStarted = false;
-void _rustIsFallbackInit() {
-  if (_rustIsInitStarted) return;
-  _rustIsInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust plan disagreed with the exact Dart twin or native call failed.
+final class GatewayInsightPlanError extends StateError {
+  GatewayInsightPlanError(super.message);
+}
+
+T _insightPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on GatewayInsightPlanError {
+    rethrow;
+  } catch (_) {
+    throw GatewayInsightPlanError('insight plan failed');
+  }
 }
 
 enum GatewayReasoningEventMode { append, replace }
@@ -178,22 +185,42 @@ class GatewayNotification {
     final key =
         GatewayNotice.safeLine((data['key'] ?? data['id'])?.toString(), 120) ??
         'latest';
-    int? ttlMs;
-    try {
-      final raw = data['ttl_ms'];
-      final plan = rust_is.notificationTtlPlan(
+    final raw = data['ttl_ms'];
+    final wantTtl = switch (raw) {
+      int value when value > 0 => value,
+      num value when value > 0 => value.toInt(),
+      _ => null,
+    };
+    final plan = _insightPlan(
+      () => rust_is.notificationTtlPlan(
         isNum: raw is num,
         value: raw is num ? raw.toDouble() : 0,
-      );
-      if (plan.first == -1) throw StateError('decline');
-      ttlMs = plan.first == 1 ? plan[1] : null;
-    } catch (_) {
-      _rustIsFallbackInit();
-      ttlMs = switch (data['ttl_ms']) {
-        int value when value > 0 => value,
-        num value when value > 0 => value.toInt(),
-        _ => null,
-      };
+      ),
+    );
+    final int? ttlMs;
+    if (plan.length == 1 && plan.first == -1) {
+      final declineOk =
+          raw is num &&
+          raw > 0 &&
+          (!raw.isFinite ||
+              raw.abs() > 9007199254740992 ||
+              raw.truncateToDouble() > 2147483647);
+      if (!declineOk) {
+        throw GatewayInsightPlanError('ttl decline w/o trigger');
+      }
+      ttlMs = wantTtl;
+    } else if (plan.length == 1 && plan.first == 0) {
+      if (wantTtl != null) {
+        throw GatewayInsightPlanError('ttl plan mismatch');
+      }
+      ttlMs = null;
+    } else if (plan.length == 2 && plan.first == 1) {
+      if (plan[1] != wantTtl) {
+        throw GatewayInsightPlanError('ttl plan mismatch');
+      }
+      ttlMs = plan[1];
+    } else {
+      throw GatewayInsightPlanError('ttl plan mismatch');
     }
     return GatewayNotification(
       key: key,
@@ -243,42 +270,49 @@ class GatewaySubagentActivity {
     this.previewKind,
   });
 
-  int? get _rustFlags {
-    try {
-      final flags = rust_is.subagentFlagsCode(
+  int get _rustFlags {
+    final complete = phase == GatewaySubagentPhase.completed;
+    final want =
+        (complete ? 1 : 0) |
+        (status == 'failed' || status == 'error' ? 2 : 0) |
+        (status == 'interrupted' || status == 'cancelled' ? 4 : 0) |
+        (complete && (status == null || status == 'completed') ? 8 : 0);
+    final flags = _insightPlan(
+      () => rust_is.subagentFlagsCode(
         phase: phase.index,
         hasStatus: status != null,
         statusFailed: status == 'failed' || status == 'error',
         statusInterrupted: status == 'interrupted' || status == 'cancelled',
         statusCompleted: status == 'completed',
-      );
-      if (flags < 0 || flags > 15) throw StateError('decline');
-      return flags;
-    } catch (_) {
-      _rustIsFallbackInit();
-      return null;
+      ),
+    );
+    if (flags != want) {
+      throw GatewayInsightPlanError('subagent flags mismatch');
     }
+    return flags;
   }
 
-  bool get isComplete => _rustFlags != null
-      ? _rustFlags! & 1 != 0
-      : phase == GatewaySubagentPhase.completed;
-  bool get failed => _rustFlags != null
-      ? _rustFlags! & 2 != 0
-      : status == 'failed' || status == 'error';
-  bool get interrupted => _rustFlags != null
-      ? _rustFlags! & 4 != 0
-      : status == 'interrupted' || status == 'cancelled';
-  bool get succeeded => _rustFlags != null
-      ? _rustFlags! & 8 != 0
-      : isComplete && (status == null || status == 'completed');
+  bool get isComplete => _rustFlags & 1 != 0;
+  bool get failed => _rustFlags & 2 != 0;
+  bool get interrupted => _rustFlags & 4 != 0;
+  bool get succeeded => _rustFlags & 8 != 0;
 
   /// Opaque durable identifiers are validated losslessly, never trimmed,
   /// sanitised or truncated. They are not runtime subagent identifiers.
   static String? opaqueId(Object? value) {
-    try {
-      final text = value is String ? value : null;
-      final code = rust_is.opaqueIdCode(
+    final want =
+        value is String &&
+            value.isNotEmpty &&
+            value.length <= 512 &&
+            value.trim() == value &&
+            value != '.' &&
+            value != '..' &&
+            !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value)
+        ? value
+        : null;
+    final text = value is String ? value : null;
+    final code = _insightPlan(
+      () => rust_is.opaqueIdCode(
         isString: text != null,
         empty: text?.isEmpty ?? false,
         trimDiffers: text != null && text.trim() != text,
@@ -286,23 +320,12 @@ class GatewaySubagentActivity {
         hasControl: text != null && RegExp(r'[\x00-\x1f\x7f]').hasMatch(text),
         // Dart length is UTF-16 code units, matching the 512 cap.
         length: text?.length ?? 0,
-      );
-      if (code == 1) return value as String;
-      if (code == 0) return null;
-      throw StateError('decline');
-    } catch (_) {
-      _rustIsFallbackInit();
+      ),
+    );
+    if (code != (want != null ? 1 : 0)) {
+      throw GatewayInsightPlanError('opaque id code mismatch');
     }
-    if (value is! String ||
-        value.isEmpty ||
-        value.length > 512 ||
-        value.trim() != value ||
-        value == '.' ||
-        value == '..' ||
-        RegExp(r'[\x00-\x1f\x7f]').hasMatch(value)) {
-      return null;
-    }
-    return value;
+    return want;
   }
 
   /// Match only runtime identity or explicitly advertised durable aliases.
@@ -350,53 +373,56 @@ class GatewaySubagentActivity {
     String eventType,
     Map<String, dynamic> data,
   ) {
-    List<int>? eventPlan;
-    try {
-      final rawStatus = data['status'];
-      final plan = rust_is.subagentEventPlan(
+    final rawStatus = data['status'];
+    final terminalStatus =
+        rawStatus is String &&
+        const {
+          'completed',
+          'failed',
+          'error',
+          'interrupted',
+          'cancelled',
+        }.contains(rawStatus);
+    final isLive = const {
+      'subagent.thinking',
+      'subagent.text',
+      'subagent.tool',
+    }.contains(eventType);
+    final phaseCode = switch (eventType) {
+      'subagent.spawn_requested' => 0,
+      'subagent.thinking' => 2,
+      'subagent.tool' => 3,
+      'subagent.complete' => 4,
+      _ => 1,
+    };
+    final plan = _insightPlan(
+      () => rust_is.subagentEventPlan(
         isSubagentPrefix: eventType.startsWith('subagent.'),
         isCompleteEvent: eventType == 'subagent.complete',
-        // Status counts only when it is a String.
-        terminalStatus:
-            rawStatus is String &&
-            const {
-              'completed',
-              'failed',
-              'error',
-              'interrupted',
-              'cancelled',
-            }.contains(rawStatus),
-        isLiveEvent: const {
-          'subagent.thinking',
-          'subagent.text',
-          'subagent.tool',
-        }.contains(eventType),
-        eventPhaseCode: switch (eventType) {
-          'subagent.spawn_requested' => 0,
-          'subagent.thinking' => 2,
-          'subagent.tool' => 3,
-          'subagent.complete' => 4,
-          _ => 1,
-        },
-      );
-      // Validate the whole plan before acting on it.
-      if (plan.length == 1 && plan.first == -1) {
-        if (!eventType.startsWith('subagent.')) return null;
-        throw StateError('decline');
+        terminalStatus: terminalStatus,
+        isLiveEvent: isLive,
+        eventPhaseCode: phaseCode,
+      ),
+    );
+    if (!eventType.startsWith('subagent.')) {
+      if (!(plan.length == 1 && plan.first == -1)) {
+        throw GatewayInsightPlanError('subagent event plan mismatch');
       }
-      if (plan.length != 3 ||
-          (plan[0] != 0 && plan[0] != 1) ||
-          plan[1] < 0 ||
-          plan[1] > 4 ||
-          (plan[2] != 0 && plan[2] != 1)) {
-        throw StateError('decline');
-      }
-      eventPlan = plan;
-    } catch (_) {
-      _rustIsFallbackInit();
-      eventPlan = null;
+      return null;
     }
-    if (eventPlan == null && !eventType.startsWith('subagent.')) return null;
+    final terminalWant = eventType == 'subagent.complete' || terminalStatus;
+    final wantPlan = [
+      terminalWant ? 1 : 0,
+      terminalWant ? 4 : phaseCode,
+      isLive ? 1 : 0,
+    ];
+    if (plan.length != 3 ||
+        plan[0] != wantPlan[0] ||
+        plan[1] != wantPlan[1] ||
+        plan[2] != wantPlan[2]) {
+      throw GatewayInsightPlanError('subagent event plan mismatch');
+    }
+    final eventPlan = plan;
     final childId = opaqueId(data['child_session_id']);
     final delegationId = opaqueId(data['delegation_id']);
     final id =
@@ -405,16 +431,7 @@ class GatewaySubagentActivity {
         '${delegationId ?? 'task'}-${data['task_index'] ?? 0}';
     final goal = GatewayNotice.safeLine(data['goal']?.toString(), 500) ?? '';
     final status = data['status'] is String ? data['status'] as String : null;
-    final terminal = eventPlan != null
-        ? eventPlan[0] == 1
-        : eventType == 'subagent.complete' ||
-              const {
-                'completed',
-                'failed',
-                'error',
-                'interrupted',
-                'cancelled',
-              }.contains(status);
+    final terminal = eventPlan[0] == 1;
     final detail = GatewayNotice.safeLine(
       (data['summary'] ??
               data['text'] ??
@@ -430,14 +447,7 @@ class GatewaySubagentActivity {
       delegationId: delegationId,
       parentId: opaqueId(data['parent_id']),
       status: terminal ? status ?? 'completed' : status,
-      livePreview:
-          (eventPlan != null
-              ? eventPlan[2] == 1
-              : const {
-                  'subagent.thinking',
-                  'subagent.text',
-                  'subagent.tool',
-                }.contains(eventType))
+      livePreview: eventPlan[2] == 1
           ? GatewayNotice.safeLine(
               (data['text'] ?? data['tool_preview'])?.toString(),
               4000,
@@ -448,17 +458,7 @@ class GatewaySubagentActivity {
       detail: detail,
       taskIndex: (data['task_index'] as num?)?.toInt(),
       taskCount: (data['task_count'] as num?)?.toInt(),
-      phase: eventPlan != null
-          ? GatewaySubagentPhase.values[eventPlan[1]]
-          : terminal
-          ? GatewaySubagentPhase.completed
-          : switch (eventType) {
-              'subagent.spawn_requested' => GatewaySubagentPhase.requested,
-              'subagent.thinking' => GatewaySubagentPhase.thinking,
-              'subagent.tool' => GatewaySubagentPhase.tool,
-              'subagent.complete' => GatewaySubagentPhase.completed,
-              _ => GatewaySubagentPhase.running,
-            },
+      phase: GatewaySubagentPhase.values[eventPlan[1]],
     );
   }
 }

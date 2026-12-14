@@ -1,14 +1,39 @@
 import '../../src/rust/api/legacy_lcm.dart' as rust_lcm;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustLcmInitStarted = false;
+/// Rust plan disagreed with the exact Dart twin or native call failed.
+final class LegacyLcmPlanError extends StateError {
+  LegacyLcmPlanError(super.message);
+}
 
-void _noteRustLcmFailure() {
-  if (!_rustLcmInitStarted) {
-    _rustLcmInitStarted = true;
-    RustLib.init().catchError((_) {});
+bool _lcmLoneSurrogate(String value) {
+  final units = value.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final unit = units[i];
+    if (unit >= 0xD800 && unit <= 0xDBFF) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xDC00 ||
+          units[i + 1] > 0xDFFF) {
+        return true;
+      }
+      i++;
+    } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
+      return true;
+    }
+  }
+  return false;
+}
+
+T _lcmPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on LegacyLcmPlanError {
+    rethrow;
+  } catch (_) {
+    throw LegacyLcmPlanError('legacy lcm plan failed');
   }
 }
+
+bool _lcmNonAscii(String body) => body.codeUnits.any((unit) => unit >= 128);
 
 /// Compatibility recognition for unannotated LCM context-assembly rows.
 /// This is a display heuristic, not proof of authorship. Match the complete
@@ -44,13 +69,31 @@ abstract final class LegacyLcmSummary {
   /// non-summary content (a merged assistant tail), returns (envelope, tail).
   /// Returns null for pure envelopes (use [matches]) or non-summary bodies.
   static (String, String)? splitEnvelope(String body) {
-    try {
-      final plan = rust_lcm.legacyLcmSplitPlan(body: body);
-      if (plan.length == 2) return (plan[0], plan[1]);
-      if (plan.isEmpty) return null;
-    } catch (_) {
-      _noteRustLcmFailure();
+    final want = _splitDart(body);
+    if (_lcmLoneSurrogate(body)) return want;
+    final plan = _lcmPlan(() => rust_lcm.legacyLcmSplitPlan(body: body));
+    if (plan.length == 1 && plan.first.isEmpty) {
+      if (!_lcmNonAscii(body)) {
+        throw LegacyLcmPlanError('split decline without trigger');
+      }
+      return want;
     }
+    if (plan.isEmpty) {
+      if (want != null) {
+        throw LegacyLcmPlanError('split plan mismatch');
+      }
+      return null;
+    }
+    if (plan.length != 2 ||
+        want == null ||
+        plan[0] != want.$1 ||
+        plan[1] != want.$2) {
+      throw LegacyLcmPlanError('split plan mismatch');
+    }
+    return want;
+  }
+
+  static (String, String)? _splitDart(String body) {
     if (!body.startsWith('[Recent Summary (') &&
         !body.startsWith('[Session Arc Summary (') &&
         !body.startsWith('[Durable Summary (') &&
@@ -59,7 +102,7 @@ abstract final class LegacyLcmSummary {
         !body.startsWith('$_objective\r\n')) {
       return null;
     }
-    if (matches(body)) return null; // pure envelope, no split needed
+    if (_matchesDart(body)) return null; // pure envelope, no split needed
     final normalized = body.replaceAll('\r\n', '\n');
     final lines = normalized.split('\n');
     var index = 0;
@@ -98,12 +141,22 @@ abstract final class LegacyLcmSummary {
   }
 
   static bool matches(String body) {
-    try {
-      final code = rust_lcm.legacyLcmMatchesCode(body: body);
-      if (code >= 0) return code == 1;
-    } catch (_) {
-      _noteRustLcmFailure();
+    final want = _matchesDart(body);
+    if (_lcmLoneSurrogate(body)) return want;
+    final code = _lcmPlan(() => rust_lcm.legacyLcmMatchesCode(body: body));
+    if (code == -1) {
+      if (!_lcmNonAscii(body)) {
+        throw LegacyLcmPlanError('matches decline without trigger');
+      }
+      return want;
     }
+    if (code != (want ? 1 : 0)) {
+      throw LegacyLcmPlanError('matches code mismatch');
+    }
+    return want;
+  }
+
+  static bool _matchesDart(String body) {
     // Avoid splitting ordinary large messages. Line-ending normalisation is
     // local to recognition; BackgroundReport retains the exact original body.
     if (!body.startsWith('[Recent Summary (') &&

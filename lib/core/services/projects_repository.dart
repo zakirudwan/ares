@@ -409,6 +409,12 @@ class ProjectsRepository {
       );
     } on ProjectsPlanError {
       rethrow;
+    } on HermesProjectPlanError {
+      rethrow;
+    } on ProjectSessionsTreePlanError {
+      rethrow;
+    } on SessionPlanError {
+      rethrow;
     } catch (error) {
       if (_closed ||
           generation != _refreshGeneration ||
@@ -536,6 +542,12 @@ class ProjectsRepository {
     } on ProjectsTreeOverviewPlanError {
       rethrow;
     } on ProjectsPlanError {
+      rethrow;
+    } on HermesProjectPlanError {
+      rethrow;
+    } on ProjectSessionsTreePlanError {
+      rethrow;
+    } on SessionPlanError {
       rethrow;
     } catch (_) {
       // Stale errors have no more authority than stale successes. Only a
@@ -673,6 +685,12 @@ class ProjectsRepository {
             );
           } on ProjectsPlanError {
             rethrow;
+          } on HermesProjectPlanError {
+            rethrow;
+          } on ProjectSessionsTreePlanError {
+            rethrow;
+          } on SessionPlanError {
+            rethrow;
           } catch (_) {
             // Reported below: the Project exists, the folder did not attach.
           }
@@ -703,6 +721,12 @@ class ProjectsRepository {
             );
           } on ProjectsPlanError {
             rethrow;
+          } on HermesProjectPlanError {
+            rethrow;
+          } on ProjectSessionsTreePlanError {
+            rethrow;
+          } on SessionPlanError {
+            rethrow;
           } catch (_) {}
         }
       }
@@ -718,6 +742,37 @@ class ProjectsRepository {
       rethrow;
     } on ProjectsPlanError {
       // Project may already exist server-side; keep it visible like above.
+      _emitPlain(
+        _current.copyWith(
+          projects: [
+            for (final project in _current.projects)
+              if (project.id != placeholder.id) project else ?createdOrNull,
+          ],
+        ),
+      );
+      rethrow;
+    } on HermesProjectPlanError {
+      // Project may already exist server-side; keep it visible like above.
+      _emitPlain(
+        _current.copyWith(
+          projects: [
+            for (final project in _current.projects)
+              if (project.id != placeholder.id) project else ?createdOrNull,
+          ],
+        ),
+      );
+      rethrow;
+    } on ProjectSessionsTreePlanError {
+      _emitPlain(
+        _current.copyWith(
+          projects: [
+            for (final project in _current.projects)
+              if (project.id != placeholder.id) project else ?createdOrNull,
+          ],
+        ),
+      );
+      rethrow;
+    } on SessionPlanError {
       _emitPlain(
         _current.copyWith(
           projects: [
@@ -1418,6 +1473,12 @@ class ProjectsRepository {
           rethrow;
         } on ProjectsPlanError {
           rethrow;
+        } on HermesProjectPlanError {
+          rethrow;
+        } on ProjectSessionsTreePlanError {
+          rethrow;
+        } on SessionPlanError {
+          rethrow;
         } catch (error) {
           failures[entry.space.name] = error;
           unlinkedSessions += entry.sessionCount;
@@ -1453,6 +1514,12 @@ class ProjectsRepository {
           await client.moveSessionWorkspace(sessionKey: sessionId, cwd: folder);
           linkedSessions++;
         } on ProjectsPlanError {
+          rethrow;
+        } on HermesProjectPlanError {
+          rethrow;
+        } on ProjectSessionsTreePlanError {
+          rethrow;
+        } on SessionPlanError {
           rethrow;
         } catch (error) {
           unlinkedSessions++;
@@ -1579,6 +1646,12 @@ class ProjectsRepository {
         tree: cached?.tree,
       );
     } on ProjectsPlanError {
+      rethrow;
+    } on HermesProjectPlanError {
+      rethrow;
+    } on ProjectSessionsTreePlanError {
+      rethrow;
+    } on SessionPlanError {
       rethrow;
     } catch (error) {
       if (!_closed && placementRevision != _sessionPlacementRevision) {
@@ -1790,6 +1863,12 @@ class ProjectsRepository {
     } on _PrPlanError {
       rethrow;
     } on ProjectsPlanError {
+      rethrow;
+    } on HermesProjectPlanError {
+      rethrow;
+    } on ProjectSessionsTreePlanError {
+      rethrow;
+    } on SessionPlanError {
       rethrow;
     } catch (_) {
       // A corrupt cache must never block the app; drop it silently.

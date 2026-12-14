@@ -5,24 +5,48 @@ library;
 import 'dart:convert';
 
 import '../../src/rust/api/changed_files.dart' as rust_changed;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustChangedInitStarted = false;
+/// Rust plan disagreed with the exact Dart twin or native call failed.
+final class TurnChangedFilesPlanError extends StateError {
+  TurnChangedFilesPlanError(super.message);
+}
 
-void _noteRustChangedFailure() {
-  if (!_rustChangedInitStarted) {
-    _rustChangedInitStarted = true;
-    RustLib.init().catchError((_) {});
+bool _tcfLoneSurrogate(String value) {
+  final units = value.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final unit = units[i];
+    if (unit >= 0xD800 && unit <= 0xDBFF) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xDC00 ||
+          units[i + 1] > 0xDFFF) {
+        return true;
+      }
+      i++;
+    } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
+      return true;
+    }
+  }
+  return false;
+}
+
+T _tcfPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on TurnChangedFilesPlanError {
+    rethrow;
+  } catch (_) {
+    throw TurnChangedFilesPlanError('changed files plan failed');
   }
 }
 
 bool _isEditTool(String name) {
-  try {
-    return rust_changed.changedFileEditToolCode(name: name) == 1;
-  } catch (_) {
-    _noteRustChangedFailure();
-    return turnFileEditTools.contains(name);
+  if (_tcfLoneSurrogate(name)) return turnFileEditTools.contains(name);
+  final code = _tcfPlan(() => rust_changed.changedFileEditToolCode(name: name));
+  final want = turnFileEditTools.contains(name) ? 1 : 0;
+  if (code != want) {
+    throw TurnChangedFilesPlanError('edit tool code mismatch');
   }
+  return code == 1;
 }
 
 const turnFileEditTools = {'edit_file', 'patch', 'write_file'};
@@ -180,12 +204,6 @@ String? _editPath(Map<String, Object?> args, Map<String, Object?> result) {
 }
 
 (int, int) _diffStats(String diff) {
-  try {
-    final plan = rust_changed.changedFileDiffStats(diff: diff);
-    if (plan.length == 2) return (plan[0], plan[1]);
-  } catch (_) {
-    _noteRustChangedFailure();
-  }
   var added = 0;
   var removed = 0;
   for (final line in diff.split('\n')) {
@@ -195,17 +213,29 @@ String? _editPath(Map<String, Object?> args, Map<String, Object?> result) {
       removed += 1;
     }
   }
+  if (_tcfLoneSurrogate(diff)) return (added, removed);
+  final plan = _tcfPlan(() => rust_changed.changedFileDiffStats(diff: diff));
+  if (plan.length != 2 || plan[0] != added || plan[1] != removed) {
+    throw TurnChangedFilesPlanError('diff stats plan mismatch');
+  }
   return (added, removed);
 }
 
 String _basename(String path) {
-  try {
-    final plan = rust_changed.changedFileBasenamePlan(path: path);
-    if (plan != null) return plan;
-  } catch (_) {
-    _noteRustChangedFailure();
-  }
   final normalized = path.replaceAll(r'\', '/').trim();
   final parts = normalized.split('/').where((part) => part.isNotEmpty);
-  return parts.isEmpty ? normalized : parts.last;
+  final want = parts.isEmpty ? normalized : parts.last;
+  if (_tcfLoneSurrogate(path)) return want;
+  final plan = _tcfPlan(() => rust_changed.changedFileBasenamePlan(path: path));
+  if (plan == null) {
+    // Decline is only legitimate for non-ASCII paths (Unicode trim).
+    if (path.codeUnits.every((unit) => unit < 128)) {
+      throw TurnChangedFilesPlanError('basename decline without trigger');
+    }
+    return want;
+  }
+  if (plan != want) {
+    throw TurnChangedFilesPlanError('basename plan mismatch');
+  }
+  return plan;
 }

@@ -5,16 +5,41 @@ import '../utils/generated_media.dart';
 import '../utils/media_tags.dart';
 import '../l10n/service_strings.dart';
 import '../../src/rust/api/gateway_activity.dart' as rust_gateway_activity;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustGatewayActivityInitStarted = false;
+/// Rust plan disagreed with the exact Dart twin or native call failed.
+final class GatewayActivityPlanError extends StateError {
+  GatewayActivityPlanError(super.message);
+}
 
-void _initRustGatewayActivity() {
-  if (!_rustGatewayActivityInitStarted) {
-    _rustGatewayActivityInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _gaPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on GatewayActivityPlanError {
+    rethrow;
+  } catch (_) {
+    throw GatewayActivityPlanError('gateway activity plan failed');
   }
 }
+
+bool _gaLoneSurrogate(String value) {
+  final units = value.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final unit = units[i];
+    if (unit >= 0xD800 && unit <= 0xDBFF) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xDC00 ||
+          units[i + 1] > 0xDFFF) {
+        return true;
+      }
+      i++;
+    } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _gaNonAscii(String value) => value.codeUnits.any((unit) => unit >= 128);
 
 enum GatewayToolActivityPhase {
   running,
@@ -34,28 +59,49 @@ int toolActivityUpdateIndex(
   GatewayToolActivity update,
   String eventType,
 ) {
-  // Large activity lists correlate in Rust; any native failure or a
-  // non-ASCII name (-2) falls back to the Dart original below.
-  if (activities.length >= 16 &&
-      update.toolId != null &&
-      update.toolId!.isNotEmpty) {
-    try {
-      final index = rust_gateway_activity.toolActivityUpdateIndex(
-        toolIds: [for (final a in activities) a.toolId ?? ''],
-        hasToolId: [for (final a in activities) a.toolId != null],
-        names: [for (final a in activities) a.name],
-        isTerminal: [for (final a in activities) a.isTerminal],
-        updateToolId: update.toolId!,
-        updateName: update.name,
-        updateIsRunning: update.phase == GatewayToolActivityPhase.running,
-        eventType: eventType,
-      );
-      if (index != -2) return index;
-    } catch (_) {
-      _initRustGatewayActivity();
-    }
+  if (update.toolId == null || update.toolId!.isEmpty) {
+    return _toolActivityUpdateIndexDart(activities, update, eventType);
   }
-  return _toolActivityUpdateIndexDart(activities, update, eventType);
+  final want = _toolActivityUpdateIndexDart(activities, update, eventType);
+  if (_gaLoneSurrogate(update.toolId!) ||
+      _gaLoneSurrogate(update.name) ||
+      _gaLoneSurrogate(eventType) ||
+      activities.any(
+        (a) => _gaLoneSurrogate(a.toolId ?? '') || _gaLoneSurrogate(a.name),
+      )) {
+    return want;
+  }
+  final index = _gaPlan(
+    () => rust_gateway_activity.toolActivityUpdateIndex(
+      toolIds: [for (final a in activities) a.toolId ?? ''],
+      hasToolId: [for (final a in activities) a.toolId != null],
+      names: [for (final a in activities) a.name],
+      isTerminal: [for (final a in activities) a.isTerminal],
+      updateToolId: update.toolId!,
+      updateName: update.name,
+      updateIsRunning: update.phase == GatewayToolActivityPhase.running,
+      eventType: eventType,
+    ),
+  );
+  if (index == -2) {
+    // Decline is only legitimate on the candidate path with a
+    // non-ASCII name (Unicode toLowerCase stays in Dart).
+    final known = activities.any((a) => a.toolId == update.toolId);
+    final candidatePath =
+        !known &&
+        eventType != 'tool.start' &&
+        update.phase != GatewayToolActivityPhase.running;
+    final nonAscii =
+        _gaNonAscii(update.name) || activities.any((a) => _gaNonAscii(a.name));
+    if (!candidatePath || !nonAscii) {
+      throw GatewayActivityPlanError('update index decline w/o trigger');
+    }
+    return want;
+  }
+  if (index != want) {
+    throw GatewayActivityPlanError('update index plan mismatch');
+  }
+  return index;
 }
 
 int _toolActivityUpdateIndexDart(
@@ -88,20 +134,39 @@ GatewayToolActivity? latestKnownToolActivity(
   final list = activities is List<GatewayToolActivity>
       ? activities
       : activities.toList();
-  if (list.length >= 16) {
-    try {
-      final index = rust_gateway_activity.latestKnownToolActivityIndex(
-        timesMs: Int64List.fromList([
-          for (final a in list) a.lastActivityAt?.millisecondsSinceEpoch ?? 0,
-        ]),
-        hasTime: [for (final a in list) a.lastActivityAt != null],
-      );
-      return index < 0 ? null : list[index];
-    } catch (_) {
-      _initRustGatewayActivity();
+  final want = _latestKnownToolActivityDart(list);
+  var wantIndex = -1;
+  for (var i = 0; i < list.length; i++) {
+    final at = list[i].lastActivityAt;
+    if (at != null &&
+        (wantIndex < 0 || !at.isBefore(list[wantIndex].lastActivityAt!))) {
+      wantIndex = i;
     }
   }
-  return _latestKnownToolActivityDart(list);
+  // Rust only receives milliseconds; a sub-ms tie at the maximum ms
+  // is ambiguous across the boundary, so Dart decides plainly.
+  if (wantIndex >= 0) {
+    final maxMs = list[wantIndex].lastActivityAt!.millisecondsSinceEpoch;
+    final ambiguous = list.any(
+      (a) =>
+          a.lastActivityAt != null &&
+          a.lastActivityAt!.millisecondsSinceEpoch == maxMs &&
+          a.lastActivityAt!.microsecondsSinceEpoch % 1000 != 0,
+    );
+    if (ambiguous) return want;
+  }
+  final index = _gaPlan(
+    () => rust_gateway_activity.latestKnownToolActivityIndex(
+      timesMs: Int64List.fromList([
+        for (final a in list) a.lastActivityAt?.millisecondsSinceEpoch ?? 0,
+      ]),
+      hasTime: [for (final a in list) a.lastActivityAt != null],
+    ),
+  );
+  if (index != wantIndex) {
+    throw GatewayActivityPlanError('latest activity plan mismatch');
+  }
+  return want;
 }
 
 GatewayToolActivity? _latestKnownToolActivityDart(
