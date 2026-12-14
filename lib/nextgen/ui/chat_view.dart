@@ -51,6 +51,8 @@ import '../../core/composer/os_intake.dart';
 import '../../core/services/ws_client.dart' show JsonRpcError;
 import '../../core/composer/context_status.dart';
 import '../../core/composer/reference_completion.dart';
+import 'markdown_runs.dart';
+export 'markdown_runs.dart' show ngSplitCodeFences, ngCodeFenceParts;
 import '../../core/composer/failure_recovery.dart';
 import '../../core/widgets/composer_context_status.dart';
 import '../../core/widgets/composer_drop_surface.dart';
@@ -5262,87 +5264,6 @@ class _UserBubble extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Splits Markdown into (text, isCode) runs on fenced code blocks, keeping
-/// each fence verbatim. An unclosed fence runs to the end, as Markdown does.
-@visibleForTesting
-List<(String, bool)> ngSplitCodeFences(String text) {
-  final out = <(String, bool)>[];
-  final buffer = StringBuffer();
-  String? fence;
-  void flush(bool code) {
-    if (buffer.isEmpty) return;
-    out.add((buffer.toString(), code));
-    buffer.clear();
-  }
-
-  final lines = text.split('\n');
-  for (var i = 0; i < lines.length; i++) {
-    final line = lines[i];
-    final eol = i == lines.length - 1 ? '' : '\n';
-    final marker = RegExp(r'^\s{0,3}(`{3,}|~{3,})').firstMatch(line)?.group(1);
-    if (fence == null && marker != null) {
-      flush(false);
-      fence = marker;
-      buffer.write('$line$eol');
-    } else if (fence != null &&
-        marker != null &&
-        marker[0] == fence[0] &&
-        marker.length >= fence.length &&
-        line.trim() == marker) {
-      buffer.write('$line$eol');
-      flush(true);
-      fence = null;
-    } else {
-      buffer.write('$line$eol');
-    }
-  }
-  flush(fence != null);
-  return out;
-}
-
-/// Extracts the selectable source and optional language from one run produced
-/// by [ngSplitCodeFences]. Open fences are supported too, so a reply keeps its
-/// copy control while Hermes is still streaming the code.
-@visibleForTesting
-({String code, String? language}) ngCodeFenceParts(String block) {
-  final firstBreak = block.indexOf('\n');
-  if (firstBreak < 0) return (code: '', language: null);
-  final firstLine = block
-      .substring(0, firstBreak)
-      .replaceFirst(RegExp(r'\r$'), '');
-  final opening = RegExp(r'^\s{0,3}(`{3,}|~{3,})(.*)$').firstMatch(firstLine);
-  if (opening == null) return (code: block, language: null);
-  final fence = opening.group(1)!;
-  final info = opening.group(2)!.trim();
-  final language = info.isEmpty ? null : info.split(RegExp(r'\s+')).first;
-  final contentStart = firstBreak + 1;
-
-  // A closing fence is the final non-empty line of a split code run. Keep the
-  // line break before it in the copied source, matching Classic's renderer.
-  var lastLineEnd = block.length;
-  if (block.endsWith('\n')) lastLineEnd--;
-  if (lastLineEnd > contentStart && block[lastLineEnd - 1] == '\r') {
-    lastLineEnd--;
-  }
-  if (lastLineEnd >= contentStart) {
-    final lastLineStart = block.lastIndexOf('\n', lastLineEnd - 1) + 1;
-    final lastLine = block.substring(lastLineStart, lastLineEnd);
-    final closing = RegExp(
-      r'^\s{0,3}(`{3,}|~{3,})',
-    ).firstMatch(lastLine)?.group(1);
-    if (closing != null &&
-        closing[0] == fence[0] &&
-        closing.length >= fence.length &&
-        lastLine.trim() == closing) {
-      return (
-        code: block.substring(contentStart, lastLineStart),
-        language: language,
-      );
-    }
-  }
-  return (code: block.substring(contentStart), language: language);
 }
 
 /// Characters of a prompt or system body shown inline; long-press copy
