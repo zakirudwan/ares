@@ -1098,7 +1098,8 @@ Future<T> _guard<T>(void Function() check, Future<T> Function() run) async {
         error is WorkspaceGitPlanError ||
         error is ConnectionPlanError ||
         error is PortableProfileBundlePlanError ||
-        error is HostOperationsPlanError) {
+        error is HostOperationsPlanError ||
+        error is ForkLineagePlanError) {
       rethrow;
     }
     check(); // Never surface an old owner's error on the replacement route.

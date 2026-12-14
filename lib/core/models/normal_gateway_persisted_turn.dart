@@ -1,14 +1,10 @@
 import '../utils/chat_conversation_projection.dart';
 import '../../src/rust/api/persisted_cron.dart' as rust_persisted;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPersistedInitStarted = false;
-
-void _noteRustPersistedFailure() {
-  if (!_rustPersistedInitStarted) {
-    _rustPersistedInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class PersistedTurnPlanError extends StateError {
+  PersistedTurnPlanError(super.message);
 }
 
 String _encodePersistedId(Object? value) => value is int ? 'i$value' : 'x';
@@ -32,40 +28,45 @@ class NormalGatewayPersistedTurn {
   final int finalAssistantRowId;
 
   static NormalGatewayPersistedTurn? fromWire(Object? value) {
-    if (value is Map) {
-      try {
-        final rawIds = value['row_ids'];
-        final rawUsers = value['user_row_ids'];
-        final rawSubmission = value['submission_id'];
-        final code = rust_persisted.persistedTurnWireCode(
-          complete: value['complete'] == true,
-          idsIsList: rawIds is List,
-          ids: rawIds is List
-              ? [for (final id in rawIds) _encodePersistedId(id)]
-              : const [],
-          user: _encodePersistedId(value['user_row_id']),
-          assistant: _encodePersistedId(value['final_assistant_row_id']),
-          hasUsers: rawUsers != null,
-          usersIsList: rawUsers is List,
-          users: rawUsers is List
-              ? [for (final id in rawUsers) _encodePersistedId(id)]
-              : const [],
-          hasSubmission: rawSubmission != null,
-          submissionIsString: rawSubmission is String,
-          submission: rawSubmission is String ? rawSubmission : '',
-        );
-        if (code == 0) return null;
-        if (code == 1) {
-          return NormalGatewayPersistedTurn._(
-            rowIds: (rawIds as List).cast<int>(),
-            userRowId: value['user_row_id'] as int,
-            finalAssistantRowId: value['final_assistant_row_id'] as int,
-          );
-        }
-      } catch (_) {
-        _noteRustPersistedFailure();
-      }
+    final want = _fromWireDart(value);
+    if (value is! Map) return want;
+    final rawSubmission = value['submission_id'];
+    // Non-ASCII submission decline: Dart trim/control checks stay exact.
+    if (rawSubmission is String &&
+        rawSubmission.codeUnits.any((c) => c > 0x7f)) {
+      return want;
     }
+    final rawIds = value['row_ids'];
+    final rawUsers = value['user_row_ids'];
+    final int code;
+    try {
+      code = rust_persisted.persistedTurnWireCode(
+        complete: value['complete'] == true,
+        idsIsList: rawIds is List,
+        ids: rawIds is List
+            ? [for (final id in rawIds) _encodePersistedId(id)]
+            : const [],
+        user: _encodePersistedId(value['user_row_id']),
+        assistant: _encodePersistedId(value['final_assistant_row_id']),
+        hasUsers: rawUsers != null,
+        usersIsList: rawUsers is List,
+        users: rawUsers is List
+            ? [for (final id in rawUsers) _encodePersistedId(id)]
+            : const [],
+        hasSubmission: rawSubmission != null,
+        submissionIsString: rawSubmission is String,
+        submission: rawSubmission is String ? rawSubmission : '',
+      );
+    } catch (_) {
+      throw PersistedTurnPlanError('persisted turn plan failed');
+    }
+    if (code != (want != null ? 1 : 0)) {
+      throw PersistedTurnPlanError('persisted turn plan mismatch: $code');
+    }
+    return want;
+  }
+
+  static NormalGatewayPersistedTurn? _fromWireDart(Object? value) {
     if (value is! Map || value['complete'] != true) return null;
     final ids = value['row_ids'];
     final user = value['user_row_id'];

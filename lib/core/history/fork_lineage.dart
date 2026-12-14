@@ -6,15 +6,11 @@
 library;
 
 import '../../src/rust/api/fork_lineage.dart' as rust_fork_lineage;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustForkLineageInitStarted = false;
-
-void _noteRustForkLineageFailure() {
-  if (!_rustForkLineageInitStarted) {
-    _rustForkLineageInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ForkLineagePlanError extends StateError {
+  ForkLineagePlanError(super.message);
 }
 
 class ForkMark {
@@ -111,8 +107,36 @@ List<ForkMark> collapseCompressionLineages(List<ForkMark> sessions) {
 /// Flat list with real forks nested under their parent. Compression rows and
 /// `/new` resets stay at the top level.
 List<ForkEntry> flattenForks(List<ForkMark> input) {
+  final want = _flattenForksDart(input);
+  // Declines: non-ASCII fields (Dart Unicode trim), non-finite recency,
+  // duplicate ids after collapse, and any exact recency tie among
+  // collapsed rows (Dart List.sort is not stable; superset of the
+  // sibling/root ties Rust declines).
+  final collapsed = collapseCompressionLineages(input);
+  final seenIds = <String>{};
+  final seenRecency = <double>{};
+  var declines = false;
+  for (final s in input) {
+    for (final field in [
+      s.id,
+      s.parentSessionId ?? '',
+      s.branchedFrom ?? '',
+      s.resetFrom ?? '',
+      s.lineageRootId ?? '',
+      s.profile ?? '',
+    ]) {
+      if (field.codeUnits.any((c) => c > 0x7f)) declines = true;
+    }
+    if (!_recency(s).isFinite) declines = true;
+  }
+  for (final s in collapsed) {
+    if (!seenIds.add(s.id)) declines = true;
+    if (!seenRecency.add(_recency(s))) declines = true;
+  }
+  if (declines) return want;
+  final List<int> plan;
   try {
-    final plan = rust_fork_lineage.forkFlattenPlan(
+    plan = rust_fork_lineage.forkFlattenPlan(
       fields: [
         for (final s in input) ...[
           s.id,
@@ -125,19 +149,28 @@ List<ForkEntry> flattenForks(List<ForkMark> input) {
       ],
       recency: [for (final s in input) _recency(s)],
     );
-    if (plan.length % 3 == 0) {
-      return [
-        for (var i = 0; i < plan.length; i += 3)
-          ForkEntry(
-            input[plan[i]],
-            depth: plan[i + 1],
-            parentId: plan[i + 2] < 0 ? null : input[plan[i + 2]].id,
-          ),
-      ];
-    }
   } catch (_) {
-    _noteRustForkLineageFailure();
+    throw ForkLineagePlanError('fork flatten plan failed');
   }
+  if (plan.length != want.length * 3) {
+    throw ForkLineagePlanError('fork flatten plan malformed');
+  }
+  for (var i = 0; i < want.length; i++) {
+    final entry = want[i];
+    final index = input.indexOf(entry.session);
+    final parentIndex = entry.parentId == null
+        ? -1
+        : input.indexOf(collapsed.firstWhere((s) => s.id == entry.parentId));
+    if (plan[i * 3] != index ||
+        plan[i * 3 + 1] != entry.depth ||
+        plan[i * 3 + 2] != parentIndex) {
+      throw ForkLineagePlanError('fork flatten plan mismatch');
+    }
+  }
+  return want;
+}
+
+List<ForkEntry> _flattenForksDart(List<ForkMark> input) {
   final sessions = collapseCompressionLineages(input);
   if (sessions.length < 2) {
     return [for (final session in sessions) ForkEntry(session)];

@@ -59,7 +59,9 @@ int _adrfPlan(Object Function() call, int max) {
   } on AttachmentDraftServicePlanError {
     rethrow;
   } catch (e) {
-    throw AttachmentDraftServicePlanError('attachment_draft plan native failure: $e');
+    throw AttachmentDraftServicePlanError(
+      'attachment_draft plan native failure: $e',
+    );
   }
   if (code < 0 || code > max) {
     throw AttachmentDraftServicePlanError(
@@ -201,17 +203,19 @@ class AttachmentDraftService {
   }) async {
     final source = File(sourcePath);
     final stat = await source.stat();
-    final statPlan = _adrfPlan(
-      () => rust_adrf.adrfPrepareImageStat(
-        isFile: stat.type == FileSystemEntityType.file,
-        size: stat.size,
-      ),
-      2,
-    );
-    if (statPlan == 0) {
+    // Missing/unreadable stat reports size -1, which the Rust plan
+    // declines; Dart decides that documented decline plainly.
+    if (stat.type != FileSystemEntityType.file || stat.size <= 0) {
       throw const AttachmentDraftException(
         'The selected image is empty or unreadable.',
       );
+    }
+    final statPlan = _adrfPlan(
+      () => rust_adrf.adrfPrepareImageStat(isFile: true, size: stat.size),
+      2,
+    );
+    if (statPlan == 0) {
+      throw AttachmentDraftServicePlanError('prepare image stat plan mismatch');
     }
     if (statPlan == 1) {
       throw const AttachmentDraftException(
@@ -334,18 +338,23 @@ class AttachmentDraftService {
     }
     final source = File(sourcePath);
     final stat = await source.stat();
+    // Missing/unreadable stat reports size -1, which the Rust plan
+    // declines; Dart decides that documented decline plainly.
+    if (stat.type != FileSystemEntityType.file || stat.size <= 0) {
+      throw const AttachmentDraftException(
+        'The selected file is empty or unreadable.',
+      );
+    }
     final statPlan = _adrfPlan(
       () => rust_adrf.adrfGenericStat(
-        isFile: stat.type == FileSystemEntityType.file,
+        isFile: true,
         size: stat.size,
         maxFile: maxFileBytes,
       ),
       2,
     );
     if (statPlan == 0) {
-      throw const AttachmentDraftException(
-        'The selected file is empty or unreadable.',
-      );
+      throw AttachmentDraftServicePlanError('generic stat plan mismatch');
     }
     if (statPlan == 1) {
       throw AttachmentDraftException(
@@ -753,10 +762,14 @@ class AttachmentDraftService {
       1 => AttachmentImageFormat.png,
       2 => AttachmentImageFormat.webp,
       -1 => null,
-      _ => throw AttachmentDraftServicePlanError('image format plan mismatch: $code'),
+      _ => throw AttachmentDraftServicePlanError(
+        'image format plan mismatch: $code',
+      ),
     };
     if (got != want) {
-      throw AttachmentDraftServicePlanError('image format plan mismatch: $code');
+      throw AttachmentDraftServicePlanError(
+        'image format plan mismatch: $code',
+      );
     }
     return want;
   }

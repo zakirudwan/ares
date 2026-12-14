@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import '../../src/rust/api/transcript.dart' as rust_transcript;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
 import '../models/background_report.dart';
 import '../models/chat_timeline.dart';
@@ -16,16 +15,10 @@ import 'media_tags.dart';
 import 'message_content.dart';
 import 'chat_conversation_projection.dart';
 
-bool _rustTranscriptInitStarted = false;
-void _noteRustTranscriptFailure() {
-  if (!_rustTranscriptInitStarted) {
-    _rustTranscriptInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
-final class _CdiPlanError extends StateError {
-  _CdiPlanError(super.message);
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ChatDisplayItemsPlanError extends StateError {
+  ChatDisplayItemsPlanError(super.message);
 }
 
 /// Rust-only plan code validated to 0..max before any side effect;
@@ -35,13 +28,15 @@ int _cdiPlan(Object Function() call, int max) {
   try {
     final v = call();
     code = v is int ? v : (v as dynamic).toInt() as int;
-  } on _CdiPlanError {
+  } on ChatDisplayItemsPlanError {
     rethrow;
   } catch (e) {
-    throw _CdiPlanError('chat_display plan native failure: $e');
+    throw ChatDisplayItemsPlanError(
+      'chat_display plan native failure: native failure',
+    );
   }
   if (code < 0 || code > max) {
-    throw _CdiPlanError(
+    throw ChatDisplayItemsPlanError(
       'chat_display plan decline/out-of-range: $code (max $max)',
     );
   }
@@ -54,13 +49,15 @@ List<bool> _cdiKeepPlan(List<bool> Function() call, int expectedLength) {
   final List<bool> v;
   try {
     v = call();
-  } on _CdiPlanError {
+  } on ChatDisplayItemsPlanError {
     rethrow;
   } catch (e) {
-    throw _CdiPlanError('chat_display keep plan native failure: $e');
+    throw ChatDisplayItemsPlanError(
+      'chat_display keep plan native failure: native failure',
+    );
   }
   if (v.length != expectedLength) {
-    throw _CdiPlanError(
+    throw ChatDisplayItemsPlanError(
       'chat_display keep plan length mismatch: ${v.length} != $expectedLength',
     );
   }
@@ -326,14 +323,17 @@ List<dynamic> buildChatDisplayItems({
           1,
         ) ==
         1) {
-      bool replace;
+      final wantReplace = storedResultsById[id]?.isFailure != true;
+      final bool replace;
       try {
         replace = rust_transcript.transcriptStoredResultReplace(
           storedIsFailure: storedResultsById[id]?.isFailure,
         );
       } catch (_) {
-        _noteRustTranscriptFailure();
-        replace = storedResultsById[id]?.isFailure != true;
+        throw ChatDisplayItemsPlanError('stored result replace plan failed');
+      }
+      if (replace != wantReplace) {
+        throw ChatDisplayItemsPlanError('stored result replace plan mismatch');
       }
       if (replace) storedResultsById[id] = result;
     }
@@ -763,16 +763,19 @@ List<dynamic> buildChatDisplayItems({
   // An active receipt projection is authoritative even after eviction. Only
   // legacy snapshots without receipt ownership get an unmatched trailing card;
   // otherwise this queue could resurrect tools removed by the live budget.
-  bool trailing;
+  final wantTrailing =
+      toolQueue.isNotEmpty && (timeline == null || timeline.scopes.isEmpty);
+  final bool trailing;
   try {
     trailing = rust_transcript.transcriptTrailingCard(
       queueNonempty: toolQueue.isNotEmpty,
       timelineScopesEmpty: timeline == null || timeline.scopes.isEmpty,
     );
   } catch (_) {
-    _noteRustTranscriptFailure();
-    trailing =
-        toolQueue.isNotEmpty && (timeline == null || timeline.scopes.isEmpty);
+    throw ChatDisplayItemsPlanError('trailing card plan failed');
+  }
+  if (trailing != wantTrailing) {
+    throw ChatDisplayItemsPlanError('trailing card plan mismatch');
   }
   if (trailing) {
     currentGroupId = toolQueue.first.identity;

@@ -5,16 +5,17 @@
 library;
 
 import '../../src/rust/api/voice_stop.dart' as rust_voice;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustVoiceInitStarted = false;
-
-void _noteRustVoiceFailure() {
-  if (!_rustVoiceInitStarted) {
-    _rustVoiceInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class VoiceStopWordPlanError extends StateError {
+  VoiceStopWordPlanError(super.message);
 }
+
+/// Decline: non-ASCII other than the curly quotes Dart strips, so Dart
+/// Unicode lowercase/trim stays authoritative.
+bool _voiceDeclines(String text) =>
+    text.codeUnits.any((c) => c > 0x7f && c != 0x201c && c != 0x201d);
 
 /// Canonical phrases that count as a stop instruction.
 const _stopPhrases = <String>{
@@ -98,12 +99,21 @@ const _trailingFillers = <String>[
 /// Normalize an utterance for matching: lowercase, trim, strip trailing
 /// punctuation and surrounding quotes, squash whitespace.
 String normalizeUtterance(String text) {
+  final want = _normalizeUtteranceDart(text);
+  if (_voiceDeclines(text)) return want;
+  final List<String> plan;
   try {
-    final plan = rust_voice.voiceNormalizeUtterance(text: text);
-    if (plan.length == 1) return plan.first;
+    plan = rust_voice.voiceNormalizeUtterance(text: text);
   } catch (_) {
-    _noteRustVoiceFailure();
+    throw VoiceStopWordPlanError('voice normalize plan failed');
   }
+  if (plan.length != 1 || plan.first != want) {
+    throw VoiceStopWordPlanError('voice normalize plan mismatch');
+  }
+  return want;
+}
+
+String _normalizeUtteranceDart(String text) {
   var s = text.toLowerCase().trim();
   s = s.replaceAll(RegExp(r'[.!?,;:]+$'), '').trim();
   s = s.replaceAll(RegExp(r'["“”]'), '');
@@ -115,13 +125,22 @@ String normalizeUtterance(String text) {
 /// True iff [text] is a single stop instruction (optionally with grammar
 /// around it), never a sentence that happens to contain the word.
 bool isStopWordTurn(String text) {
+  final want = _isStopWordTurnDart(text);
+  if (_voiceDeclines(text)) return want;
+  final int plan;
   try {
-    final plan = rust_voice.voiceIsStopWordTurn(text: text);
-    if (plan >= 0) return plan == 1;
+    plan = rust_voice.voiceIsStopWordTurn(text: text);
   } catch (_) {
-    _noteRustVoiceFailure();
+    throw VoiceStopWordPlanError('voice stop plan failed');
   }
-  final utterance = normalizeUtterance(text);
+  if (plan != (want ? 1 : 0)) {
+    throw VoiceStopWordPlanError('voice stop plan mismatch: $plan');
+  }
+  return want;
+}
+
+bool _isStopWordTurnDart(String text) {
+  final utterance = _normalizeUtteranceDart(text);
   if (utterance.isEmpty) return false;
 
   for (final phrase in _stopPhrases) {

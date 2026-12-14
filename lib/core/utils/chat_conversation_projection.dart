@@ -1,18 +1,14 @@
 import '../../src/rust/api/receipt.dart' as rust_receipt;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/background_report.dart';
 import '../models/chat_timeline.dart';
 import 'android_prompt_context.dart';
 import 'generated_media.dart';
 import 'message_content.dart';
 
-bool _rustReceiptInitStarted = false;
-
-void _noteRustReceiptFailure() {
-  if (!_rustReceiptInitStarted) {
-    _rustReceiptInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ChatConversationProjectionPlanError extends StateError {
+  ChatConversationProjectionPlanError(super.message);
 }
 
 int _boolCode(Object? value) => value == true ? 1 : (value == false ? 0 : -1);
@@ -23,6 +19,15 @@ int _receiptCode(
   bool received = false,
 }) {
   final finish = data['finish_reason'];
+  // Non-ASCII decline: Dart Unicode trim/lowercase stays authoritative.
+  final errorText = data['error']?.toString() ?? '';
+  final statusText = data['status']?.toString() ?? '';
+  final finishText = finish is String ? finish : '';
+  if (errorText.codeUnits.any((c) => c > 0x7f) ||
+      statusText.codeUnits.any((c) => c > 0x7f) ||
+      finishText.codeUnits.any((c) => c > 0x7f)) {
+    return -1;
+  }
   try {
     final args = (
       partial: data['partial'] == true,
@@ -69,17 +74,20 @@ int _receiptCode(
             finish: args.finish,
           );
   } catch (_) {
-    _noteRustReceiptFailure();
-    return -1;
+    throw ChatConversationProjectionPlanError('receipt plan failed');
   }
 }
 
 /// A response receipt is different from lifecycle settlement or an idle socket.
 /// Missing status is valid on stock message.complete; explicit uncertainty is not.
 bool isSuccessfulResponseReceipt(Map<String, dynamic> data) {
+  final want = _isSuccessfulResponseReceiptDart(data);
   final code = _receiptCode(data);
-  if (code >= 0) return code == 1;
-  return _isSuccessfulResponseReceiptDart(data);
+  if (code == -1) return want; // documented non-ASCII decline
+  if (code != (want ? 1 : 0)) {
+    throw ChatConversationProjectionPlanError('receipt plan mismatch: $code');
+  }
+  return want;
 }
 
 bool _isSuccessfulResponseReceiptDart(Map<String, dynamic> data) {
@@ -110,8 +118,18 @@ bool _isSuccessfulResponseReceiptDart(Map<String, dynamic> data) {
 /// Received scopes require their own selected response marker instead of
 /// borrowing completion from either lifecycle or the canonical source.
 bool _hasFinalResponseEvidence(Map<String, dynamic> row, bool received) {
+  final want = _hasFinalResponseEvidenceDart(row, received);
   final code = _receiptCode(row, evidence: true, received: received);
-  if (code >= 0) return code == 1;
+  if (code == -1) return want; // documented non-ASCII decline
+  if (code != (want ? 1 : 0)) {
+    throw ChatConversationProjectionPlanError(
+      'final evidence plan mismatch: $code',
+    );
+  }
+  return want;
+}
+
+bool _hasFinalResponseEvidenceDart(Map<String, dynamic> row, bool received) {
   if (!_isSuccessfulResponseReceiptDart(row)) return false;
   if (row['_chat_response_complete'] == true) return true;
   if (received) return false;

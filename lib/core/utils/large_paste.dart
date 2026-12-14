@@ -1,15 +1,11 @@
 import 'package:flutter/services.dart';
 
 import '../../src/rust/api/tap_paste.dart' as rust_paste;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPasteInitStarted = false;
-
-void _noteRustPasteFailure() {
-  if (!_rustPasteInitStarted) {
-    _rustPasteInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class LargePastePlanError extends StateError {
+  LargePastePlanError(super.message);
 }
 
 /// Match the Desktop composer's strict UTF-16 character threshold.
@@ -29,14 +25,16 @@ class LargePasteEdit {
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
+    final want = _dartDetect(oldValue, newValue);
+    final selection = oldValue.selection;
+    // Decline: malformed selection range (-2) keeps Dart behavior exact.
+    if (selection.start < 0 || selection.start > selection.end) return want;
+    final sane = selection.end <= oldValue.text.length;
+    final prefix = sane ? oldValue.text.substring(0, selection.start) : '';
+    final suffix = sane ? oldValue.text.substring(selection.end) : '';
+    final int length;
     try {
-      final selection = oldValue.selection;
-      final sane =
-          selection.start >= 0 && selection.start <= selection.end &&
-          selection.end <= oldValue.text.length;
-      final prefix = sane ? oldValue.text.substring(0, selection.start) : '';
-      final suffix = sane ? oldValue.text.substring(selection.end) : '';
-      final length = rust_paste.largePastePlan(
+      length = rust_paste.largePastePlan(
         oldComposingCollapsed: oldValue.composing.isCollapsed,
         newComposingCollapsed: newValue.composing.isCollapsed,
         selectionValid: selection.isValid,
@@ -49,21 +47,13 @@ class LargePasteEdit {
         newSelectionCollapsed: newValue.selection.isCollapsed,
         newExtentOffset: newValue.selection.extentOffset,
       );
-      if (length >= 0) {
-        return LargePasteEdit._(
-          newValue.text.substring(prefix.length, prefix.length + length),
-          newValue,
-          TextEditingValue(
-            text: '$prefix$suffix',
-            selection: TextSelection.collapsed(offset: prefix.length),
-          ),
-        );
-      }
-      if (length == -1) return null;
     } catch (_) {
-      _noteRustPasteFailure();
+      throw LargePastePlanError('large paste plan failed');
     }
-    return _dartDetect(oldValue, newValue);
+    if (length != (want?.text.length ?? -1)) {
+      throw LargePastePlanError('large paste plan mismatch: $length');
+    }
+    return want;
   }
 
   static LargePasteEdit? _dartDetect(

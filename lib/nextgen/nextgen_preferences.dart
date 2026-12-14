@@ -13,15 +13,11 @@ import '../core/theme/hermes_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../src/rust/api/nextgen_preferences.dart' as rust_nextgen_preferences;
-import '../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustNextgenPrefsInitStarted = false;
-
-void _noteRustNextgenPrefsFailure() {
-  if (!_rustNextgenPrefsInitStarted) {
-    _rustNextgenPrefsInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class NextGenPreferencesPlanError extends StateError {
+  NextGenPreferencesPlanError(super.message);
 }
 
 /// A chat a notification tap asked NextGen to open, carrying its immutable
@@ -295,19 +291,28 @@ abstract final class NextGenPreferences {
 
   static Future<void> pushRecentModel(SharedPreferences prefs, String key) {
     final recent = recentModels(prefs);
-    List<String>? next;
+    final want = [key, ...recent.where((k) => k != key)].take(6).toList();
+    final List<dynamic> plan;
     try {
-      final plan = rust_nextgen_preferences.ngpRecentPushPlan(
+      plan = rust_nextgen_preferences.ngpRecentPushPlan(
         sameAsKey: [for (final k in recent) k == key],
       );
-      if (plan.every((i) => i.toInt() >= 0 && i.toInt() < recent.length) && plan.length <= 5) {
-        next = [key, for (final i in plan) recent[i.toInt()]];
-      }
     } catch (_) {
-      _noteRustNextgenPrefsFailure();
+      throw NextGenPreferencesPlanError('recent push plan failed');
     }
-    next ??= [key, ...recent.where((k) => k != key)].take(6).toList();
-    return prefs.setStringList(recentModelsKey, next);
+    final got = <String>[key];
+    for (final i in plan) {
+      final index = i.toInt();
+      if (index < 0 || index >= recent.length) {
+        throw NextGenPreferencesPlanError('recent push plan malformed');
+      }
+      got.add(recent[index]);
+    }
+    if (got.length != want.length ||
+        !List.generate(got.length, (i) => got[i] == want[i]).every((e) => e)) {
+      throw NextGenPreferencesPlanError('recent push plan mismatch');
+    }
+    return prefs.setStringList(recentModelsKey, want);
   }
 
   static const reopenKey = 'nextgen_reopen_last_chat';

@@ -1,31 +1,33 @@
 import 'package:flutter/material.dart';
 
 import '../../src/rust/api/render_provider.dart' as rust_render;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../theme/nextgen_theme.dart';
 
-bool _rustLogoInitStarted = false;
-
-void _noteRustLogoFailure() {
-  if (!_rustLogoInitStarted) {
-    _rustLogoInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ProviderLogoPlanError extends StateError {
+  ProviderLogoPlanError(super.message);
 }
 
 /// Resolves catalog aliases to the bundled brand used by the wheel picker.
 /// Provider IDs stay untouched; this is presentation only.
 String providerLogoKey(String provider, [String? model]) {
-  try {
-    final key = rust_render.providerLogoKey(
-      provider: provider,
-      model: model ?? '',
-    );
-    if (key.isNotEmpty) return key;
-  } catch (_) {
-    _noteRustLogoFailure();
+  final want = _providerLogoKeyOriginal(provider, model);
+  // Non-ASCII decline: Dart Unicode lowercase stays authoritative.
+  if (provider.codeUnits.any((c) => c > 0x7f) ||
+      (model ?? '').codeUnits.any((c) => c > 0x7f)) {
+    return want;
   }
-  return _providerLogoKeyOriginal(provider, model);
+  final String key;
+  try {
+    key = rust_render.providerLogoKey(provider: provider, model: model ?? '');
+  } catch (_) {
+    throw ProviderLogoPlanError('provider logo key plan failed');
+  }
+  if (key != want) {
+    throw ProviderLogoPlanError('provider logo key plan mismatch');
+  }
+  return want;
 }
 
 String _providerLogoKeyOriginal(String provider, [String? model]) {
@@ -98,14 +100,17 @@ class NgProviderLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final key = providerLogoKey(provider, model);
-    String asset;
+    final wantAsset = key == 'hermes'
+        ? 'assets/icon/ares_mark_white.png'
+        : 'assets/providers/$key.png';
+    final String asset;
     try {
       asset = rust_render.providerLogoAsset(key: key);
     } catch (_) {
-      _noteRustLogoFailure();
-      asset = key == 'hermes'
-          ? 'assets/icon/ares_mark_white.png'
-          : 'assets/providers/$key.png';
+      throw ProviderLogoPlanError('provider logo asset plan failed');
+    }
+    if (asset != wantAsset) {
+      throw ProviderLogoPlanError('provider logo asset plan mismatch');
     }
     Widget image = Image.asset(
       asset,
@@ -119,13 +124,19 @@ class NgProviderLogo extends StatelessWidget {
         color: NgColors.of(context).text3,
       ),
     );
-    bool monochrome;
+    final wantMonochrome = _monochromeLogos.contains(key);
+    final int monoCode;
     try {
-      monochrome = rust_render.providerLogoMonochromeCode(key: key) == 1;
+      monoCode = rust_render.providerLogoMonochromeCode(key: key);
     } catch (_) {
-      _noteRustLogoFailure();
-      monochrome = _monochromeLogos.contains(key);
+      throw ProviderLogoPlanError('provider logo monochrome plan failed');
     }
+    if (monoCode != (wantMonochrome ? 1 : 0)) {
+      throw ProviderLogoPlanError(
+        'provider logo monochrome plan mismatch: $monoCode',
+      );
+    }
+    final monochrome = wantMonochrome;
     if (monochrome) {
       image = ColorFiltered(
         colorFilter: ColorFilter.mode(

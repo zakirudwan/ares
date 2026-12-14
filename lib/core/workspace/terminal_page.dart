@@ -239,6 +239,8 @@ class _TerminalPageState extends State<TerminalPage> {
       await task();
     } on _TpPlanError {
       rethrow;
+    } on TerminalChatLinkPlanError {
+      rethrow;
     } catch (e) {
       show(
         (context) => switch (e) {

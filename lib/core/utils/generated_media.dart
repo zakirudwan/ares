@@ -1,16 +1,12 @@
 import 'dart:convert';
 
 import '../../src/rust/api/generated_media.dart' as rust_media;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'media_tags.dart';
 
-bool _rustMediaInitStarted = false;
-
-void _noteRustMediaFailure() {
-  if (!_rustMediaInitStarted) {
-    _rustMediaInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class GeneratedMediaPlanError extends StateError {
+  GeneratedMediaPlanError(super.message);
 }
 
 /// Only the audited image_generate producer contract is recognised here. This
@@ -54,22 +50,29 @@ GeneratedMediaResult generatedMediaFromToolResult(
   if (toolName != 'image_generate') return _emptyResult;
   final payload = _decodeJson(result);
   if (payload is! Map) return _emptyResult;
+  final wantCode = payload['success'] == false || payload['error'] != null
+      ? 2
+      : payload['success'] == true
+      ? 1
+      : 0;
+  final int code;
   try {
-    final code = rust_media.generatedMediaPayloadCode(
+    code = rust_media.generatedMediaPayloadCode(
       successCode: payload['success'] == true
           ? 1
           : (payload['success'] == false ? 0 : -1),
       errorPresent: payload['error'] != null,
     );
-    if (code == 2) return _failedResult;
-    if (code == 0) return _emptyResult;
   } catch (_) {
-    _noteRustMediaFailure();
-    if (payload['success'] == false || payload['error'] != null) {
-      return _failedResult;
-    }
-    if (payload['success'] != true) return _emptyResult;
+    throw GeneratedMediaPlanError('generated media payload plan failed');
   }
+  if (code != wantCode) {
+    throw GeneratedMediaPlanError(
+      'generated media payload plan mismatch: $code',
+    );
+  }
+  if (code == 2) return _failedResult;
+  if (code == 0) return _emptyResult;
 
   for (final key in const ['host_image', 'image']) {
     final path = payload[key];
@@ -104,21 +107,35 @@ Object? _decodeJson(Object? value) {
 }
 
 bool _isDeliveredImageReference(String path) {
+  final want = _isDeliveredImageReferenceDart(path);
+  final uri = Uri.tryParse(path);
+  final scheme = uri?.scheme ?? '';
+  final extension = MediaTagRef(path: path).extension;
+  // Non-ASCII decline: Dart trim/Uri semantics stay authoritative.
+  if (path.codeUnits.any((c) => c > 0x7f) ||
+      scheme.codeUnits.any((c) => c > 0x7f) ||
+      extension.codeUnits.any((c) => c > 0x7f)) {
+    return want;
+  }
+  final int code;
   try {
-    final uri = Uri.tryParse(path);
-    final code = rust_media.generatedMediaReferenceCode(
+    code = rust_media.generatedMediaReferenceCode(
       path: path,
-      scheme: uri?.scheme ?? '',
+      scheme: scheme,
       hasAuthority: uri?.hasAuthority ?? false,
       hostEmpty: (uri?.host ?? '').isEmpty,
       userInfoEmpty: (uri?.userInfo ?? '').isEmpty,
-      extension_: MediaTagRef(path: path).extension,
+      extension_: extension,
     );
-    if (code >= 0) return code == 1;
   } catch (_) {
-    _noteRustMediaFailure();
+    throw GeneratedMediaPlanError('generated media reference plan failed');
   }
-  return _isDeliveredImageReferenceDart(path);
+  if (code != (want ? 1 : 0)) {
+    throw GeneratedMediaPlanError(
+      'generated media reference plan mismatch: $code',
+    );
+  }
+  return want;
 }
 
 bool _isDeliveredImageReferenceDart(String path) {

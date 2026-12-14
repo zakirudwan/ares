@@ -48,36 +48,23 @@ import 'phone_tool_requests.dart';
 import '../../src/rust/api/session.dart' as rust_session;
 import '../../src/rust/api/chat_controller.dart' as rust_cc;
 import '../../src/rust/api/ws.dart' as rust_ws;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
-
-bool _rustChatInitStarted = false;
-
-/// Session-cluster inline sites (safe name/cap/notice) still fall back
-/// to Dart; only their native-init retry lives here. CC decisions
-/// below are Rust-only and never call this.
-void _noteRustChatFailure() {
-  if (!_rustChatInitStarted) {
-    _rustChatInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
 
 /// Rust-only plan failure: native throw, decline (-1), or out-of-range
 /// code. Fail-loud; callers fence cleanup and rethrow, never swallow
 /// into a toast/state. Decisions live in Rust
 /// (`rust/src/api/chat_controller.rs`); no Dart fallback remains.
-class _CcPlanError extends StateError {
-  _CcPlanError(super.message);
+class ChatControllerPlanError extends StateError {
+  ChatControllerPlanError(super.message);
 }
 
 bool _ccBool(bool Function() call) {
   try {
     return call();
-  } on _CcPlanError {
+  } on ChatControllerPlanError {
     rethrow;
   } catch (e) {
-    throw _CcPlanError('cc bool plan failed: $e');
+    throw ChatControllerPlanError('cc bool plan failed: native failure');
   }
 }
 
@@ -85,13 +72,13 @@ int _ccCode(int Function() call, int max) {
   final int value;
   try {
     value = call();
-  } on _CcPlanError {
+  } on ChatControllerPlanError {
     rethrow;
   } catch (e) {
-    throw _CcPlanError('cc code plan failed: $e');
+    throw ChatControllerPlanError('cc code plan failed: native failure');
   }
   if (value < 0 || value > max) {
-    throw _CcPlanError('cc code out of range: $value (max $max)');
+    throw ChatControllerPlanError('cc code out of range: $value (max $max)');
   }
   return value;
 }
@@ -101,29 +88,29 @@ int _ccCount(int Function() call) {
   final int value;
   try {
     value = call();
-  } on _CcPlanError {
+  } on ChatControllerPlanError {
     rethrow;
   } catch (e) {
-    throw _CcPlanError('cc count plan failed: $e');
+    throw ChatControllerPlanError('cc count plan failed: native failure');
   }
-  if (value < 0) throw _CcPlanError('cc count negative: $value');
+  if (value < 0) throw ChatControllerPlanError('cc count negative: $value');
   return value;
 }
 
 /// Rust plan code validated to 0..max before any side effect; decline
-/// (-1), out-of-range, or a native failure throws [_CcPlanError].
+/// (-1), out-of-range, or a native failure throws [ChatControllerPlanError].
 int _cc2Plan(Object Function() call, int max) {
   final int code;
   try {
     final v = call();
     code = v is int ? v : (v as dynamic).toInt() as int;
-  } on _CcPlanError {
+  } on ChatControllerPlanError {
     rethrow;
   } catch (e) {
-    throw _CcPlanError('cc2 plan failed: $e');
+    throw ChatControllerPlanError('cc2 plan failed: native failure');
   }
   if (code < 0 || code > max) {
-    throw _CcPlanError('cc2 plan out of range: $code (max $max)');
+    throw ChatControllerPlanError('cc2 plan out of range: $code (max $max)');
   }
   return code;
 }
@@ -201,7 +188,9 @@ String ngSafeUploadName(String name) {
   try {
     units = rust_session.chatSafeUploadNameUnits(name: name.codeUnits);
   } catch (e) {
-    throw _CcPlanError('upload name plan native failure: $e');
+    throw ChatControllerPlanError(
+      'upload name plan native failure: native failure',
+    );
   }
   // Exactness oracle over UTF-16 units (validator only, never a
   // fallback answer): a wrong-but-in-invariant name cannot pass.
@@ -228,7 +217,7 @@ String ngSafeUploadName(String name) {
         units.length,
         (i) => units[i] == want[i],
       ).every((e) => e)) {
-    throw _CcPlanError('upload name plan malformed');
+    throw ChatControllerPlanError('upload name plan malformed');
   }
   return String.fromCharCodes(units);
 }
@@ -261,15 +250,44 @@ const ngStoredToolChars = 16000;
 
 String? ngCapStored(String? text) {
   if (text == null) return null;
-  try {
-    final capped = rust_session.chatCapStored(text: text);
-    if (capped != null) return capped;
-  } catch (_) {
-    _noteRustChatFailure();
-  }
-  return text.length <= ngStoredToolChars
+  final want = text.length <= ngStoredToolChars
       ? text
       : '${text.substring(0, ngStoredToolChars)}…';
+  // Declines: unpaired surrogates cannot cross FFI, and a surrogate
+  // pair split exactly at the cap keeps Dart substring semantics.
+  var unpaired = false;
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= text.length ||
+          text.codeUnitAt(i + 1) < 0xdc00 ||
+          text.codeUnitAt(i + 1) > 0xdfff) {
+        unpaired = true;
+        break;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      unpaired = true;
+      break;
+    }
+  }
+  final splitPair =
+      text.length > ngStoredToolChars &&
+      text.codeUnitAt(ngStoredToolChars - 1) >= 0xd800 &&
+      text.codeUnitAt(ngStoredToolChars - 1) <= 0xdbff &&
+      text.codeUnitAt(ngStoredToolChars) >= 0xdc00 &&
+      text.codeUnitAt(ngStoredToolChars) <= 0xdfff;
+  if (unpaired || splitPair) return want;
+  final String? capped;
+  try {
+    capped = rust_session.chatCapStored(text: text);
+  } catch (_) {
+    throw ChatControllerPlanError('cap stored plan failed');
+  }
+  if (capped != want) {
+    throw ChatControllerPlanError('cap stored plan mismatch');
+  }
+  return want;
 }
 
 /// Bounds JSON serialization: compact-encode first, and only pretty-print
@@ -499,13 +517,42 @@ NgSystemItem? ngSystemItemFor(String key, Map<String, dynamic> row) {
 
 /// Short notices stay a centred line; long or multi-line ones collapse.
 bool ngNoticeIsLong(String text) {
-  try {
-    final long = rust_session.chatNoticeIsLong(text: text);
-    if (long != null) return long;
-  } catch (_) {
-    _noteRustChatFailure();
+  final want = text.length > 160 || text.trim().contains('\n');
+  // Decline: short text with a non-ASCII edge keeps Dart Unicode trim;
+  // unpaired surrogates cannot cross FFI at any length.
+  var unpaired = false;
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= text.length ||
+          text.codeUnitAt(i + 1) < 0xdc00 ||
+          text.codeUnitAt(i + 1) > 0xdfff) {
+        unpaired = true;
+        break;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      unpaired = true;
+      break;
+    }
   }
-  return text.length > 160 || text.trim().contains('\n');
+  if (unpaired) return want;
+  // Dart trim removes Unicode whitespace (NBSP etc.) and VT anywhere at
+  // the edges; Rust trim_matches(is_ascii_whitespace) stops at them, so
+  // any non-ASCII or VT in a short text declines.
+  if (text.length <= 160 && text.codeUnits.any((c) => c > 0x7f || c == 0x0b)) {
+    return want;
+  }
+  final bool? long;
+  try {
+    long = rust_session.chatNoticeIsLong(text: text);
+  } catch (_) {
+    throw ChatControllerPlanError('notice long plan failed');
+  }
+  if (long != want) {
+    throw ChatControllerPlanError('notice long plan mismatch');
+  }
+  return want;
 }
 
 /// What [NgChatController.runDedicated] did: the card it answered under,
@@ -1237,7 +1284,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         await loadOlder();
         loadingHistory = true;
       }
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } on BackgroundReportPlanError {
       rethrow;
@@ -1256,7 +1303,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       model ??= info['model']?.toString();
       provider ??= info['provider']?.toString();
       _changed();
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (_) {
       // The model chip shows "Default" until a session reports one.
@@ -1342,7 +1389,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         _onServerRequest(pending);
       }
       _changed();
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (e) {
       if (_cc2Plan(
@@ -1375,7 +1422,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
                 ) &
                 1 !=
             0;
-      } on _CcPlanError catch (e) {
+      } on ChatControllerPlanError catch (e) {
         planError = e;
         complete = !attaching.isCompleted;
       }
@@ -1688,7 +1735,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         _rowIds.insertAll(0, fresh.map((r) => r['id']?.toString()));
         items.insertAll(0, freshItems);
       }
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } on BackgroundReportPlanError {
       rethrow;
@@ -1776,7 +1823,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           return;
         }
       }
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (_) {
       // The next turn end or resync tries again; the shift covers the gap.
@@ -1788,7 +1835,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   /// History page classification as one batch plan in Rust
   /// (`cc_history_row_plan`): the pre-pass computes guarded flags only
   /// where the original reaches them and consumes no keys, so a decline
-  /// is unreachable; native failure/invalid plan throws [_CcPlanError].
+  /// is unreachable; native failure/invalid plan throws [ChatControllerPlanError].
   List<NgItem> _itemsFrom(List<Map<String, dynamic>> messages) {
     if (messages.isEmpty) return <NgItem>[];
     final roles = <int>[];
@@ -1864,10 +1911,12 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           )
           .map((e) => e.toInt())
           .toList();
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (e) {
-      throw _CcPlanError('cc history row plan failed: $e');
+      throw ChatControllerPlanError(
+        'cc history row plan failed: native failure',
+      );
     }
     var valid = plan.length == messages.length;
     if (valid) {
@@ -1886,7 +1935,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         }
       }
     }
-    if (!valid) throw _CcPlanError('cc history row plan invalid');
+    if (!valid) throw ChatControllerPlanError('cc history row plan invalid');
     final items = <NgItem>[];
     NgAssistantItem? reply;
     final toolsById = <String, NgTool>{};
@@ -2355,7 +2404,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             known: known,
             listsPrompts: false,
           );
-        } on _CcPlanError {
+        } on ChatControllerPlanError {
           rethrow;
         } catch (_) {
           missed = null; // replay unavailable, or the link went again
@@ -2372,7 +2421,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           });
           missed = ngParseReplay(reply, rt, from, _seqEpoch);
           gateway.reconcileOpenRequests(reply['open_requests'], known: known);
-        } on _CcPlanError {
+        } on ChatControllerPlanError {
           rethrow;
         } catch (_) {
           missed = null; // older gateway, or the link went again
@@ -2401,7 +2450,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       }
       _legacyDropSettledTurn = false;
       _changed();
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       // Fence: never leave _held set, or every later event queues
       // forever and resync refuses. Held events are dropped; the
       // next resync re-reads the transcript.
@@ -2471,7 +2520,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         rows = await _fetchRows(id, limit: limit);
       }
       if (_disposed) return;
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (_) {
       // Nothing was admitted. Live events still come, and whatever this
@@ -3058,7 +3107,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       }
     } on JsonRpcError catch (e) {
       if (e.code == -32601) _controlUnsupported = true;
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (_) {
       // Best effort: the strip stays as it was.
@@ -3096,7 +3145,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             .reduce((a, b) => a.isBefore(b) ? a : b);
       }
       _changed();
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (_) {
       // Best effort: older gateways have no list; events still arrive.
@@ -3112,7 +3161,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         'session_id': id,
         'subagent_id': agent.id,
       });
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (e) {
       error = ngL.ng_couldn_t_stop(_clean(e));
@@ -3159,7 +3208,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         }
       }
       return true;
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (e) {
       controlError = _clean(e);
@@ -3197,7 +3246,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         if (c < 0) throw StateError('decline');
         return c;
       }, 7);
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       running = false;
       _replyGap = false;
       todosLive = false;
@@ -3236,7 +3285,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         ),
         14,
       );
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       if (failed && queued.isNotEmpty) {
         localQueuePaused = true;
       } else if (!_disposed) {
@@ -3479,13 +3528,13 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           )) {
             _createUncertain = true;
           }
-        } on _CcPlanError {
+        } on ChatControllerPlanError {
           // Conservative: a plan throw must not allow a duplicate create.
           _createUncertain = true;
           rethrow;
         }
         rethrow;
-      } on _CcPlanError {
+      } on ChatControllerPlanError {
         rethrow;
       } catch (_) {
         _createUncertain = true; // A timeout/disconnect may have created it.
@@ -3626,7 +3675,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         ..status = AttachmentDraftStatus.attached
         ..refText = ref;
       return ref;
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       draft.status = AttachmentDraftStatus.failed;
       rethrow;
     } catch (e) {
@@ -3661,7 +3710,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     String home;
     try {
       home = (jsonDecode(listing.body) as Map)['path']?.toString() ?? '';
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (_) {
       // Not JSON: a gateway from before the managed files.
@@ -3693,7 +3742,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           'files',
           body: {'path': folder, 'recursive': true},
         );
-      } on _CcPlanError {
+      } on ChatControllerPlanError {
         rethrow;
       } catch (_) {
         // Best effort: a leftover is only a file in the uploads folder.
@@ -3716,7 +3765,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           _changed();
         },
       );
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (_) {
       await removeFolder();
@@ -3730,7 +3779,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       var detail = 'HTTP ${res.statusCode}';
       try {
         detail = (jsonDecode(res.body) as Map)['detail']?.toString() ?? detail;
-      } on _CcPlanError {
+      } on ChatControllerPlanError {
         rethrow;
       } catch (_) {}
       throw StateError('${ngL.ng_couldn_t_upload(draft.name)} $detail');
@@ -3739,7 +3788,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     try {
       final path = (jsonDecode(res.body) as Map)['path']?.toString();
       if (path != null && path.isNotEmpty) staged = path;
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (_) {}
     var usedInPlace = false;
@@ -3782,7 +3831,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           'session_id': runtimeId,
           'path': path,
         });
-      } on _CcPlanError {
+      } on ChatControllerPlanError {
         rethrow;
       } catch (_) {
         return; // the socket is likely gone, and the queue with it
@@ -3986,7 +4035,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         unawaited(attachmentService.removeAll(item!.attachments));
       }
       return true;
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       // Fence: plan errors (own + prepared-image) after submit the server may have acked (receiptMask);
       // never reset running or mark failure then. Before submit,
       // clear the optimistic running state. Either way fail loud.
@@ -4024,7 +4073,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           if (code < 0) throw StateError('decline');
           return code;
         }, 15);
-      } on _CcPlanError {
+      } on ChatControllerPlanError {
         item?.pending = false;
         if (!mayHaveSubmitted) {
           running = false;
@@ -4098,7 +4147,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       )) {
         item.failure = ngL.ng_steer_rejected;
       }
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       item.pending = false;
       _changed();
       rethrow;
@@ -4214,7 +4263,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         'session_id': id,
         if (canonical) 'execution_generation': generation,
       });
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (e) {
       error = ngL.ng_couldn_t_stop(_controlFailure(e));
@@ -4287,7 +4336,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     final String runtime;
     try {
       runtime = await _ensureCommandSession();
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       card.running = false;
       _changedNow();
       rethrow;
@@ -4375,7 +4424,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     final String runtime;
     try {
       runtime = await _ensureCommandSession();
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       card.running = false;
       _changedNow();
       rethrow;
@@ -4408,7 +4457,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     if (code == 1) return null;
     try {
       return await _ensureCommandSession();
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (_) {
       return null;
@@ -4513,7 +4562,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           );
         }
         return _commandFailed(card, NgCommandResult.failed, _rpcFailure(d));
-      } on _CcPlanError {
+      } on ChatControllerPlanError {
         rethrow;
       } catch (d) {
         return _commandFailed(
@@ -4522,7 +4571,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           ngL.ng_slash_command_failed(_clean(d)),
         );
       }
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (e) {
       return _commandFailed(
@@ -4652,7 +4701,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       _setRows(rows, limit);
       items.addAll(tail);
       _changedNow();
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } on BackgroundReportPlanError {
       rethrow;
@@ -4746,7 +4795,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     final String runtime;
     try {
       runtime = await _ensureCommandSession();
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (_) {
       return NgRetryResult.notFound;
@@ -4809,7 +4858,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     final String runtime;
     try {
       runtime = await _ensureCommandSession();
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (_) {
       return null;
@@ -4885,7 +4934,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           if (gateway.sessionAuthority)
             'execution_generation': ?_executionGeneration,
         });
-      } on _CcPlanError {
+      } on ChatControllerPlanError {
         rethrow;
       } catch (_) {
         // The submit path still gates on the gateway's own busy state.
@@ -5275,7 +5324,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         );
       }
       return NgModelSwitchFailed(_clean(e));
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (e) {
       return NgModelSwitchFailed(_clean(e), clearConfirmation: false);
@@ -5392,7 +5441,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           _clean(e),
           clearConfirmation: settledByOwner,
         );
-      } on _CcPlanError {
+      } on ChatControllerPlanError {
         rethrow;
       } catch (e) {
         return NgModelSwitchFailed(_clean(e), clearConfirmation: false);
@@ -5435,7 +5484,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         'key': 'reasoning',
         'value': effort,
       });
-    } on _CcPlanError {
+    } on ChatControllerPlanError {
       rethrow;
     } catch (_) {
       reasoningEffort = previous;
@@ -5473,7 +5522,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         ),
         15,
       );
-    } on _CcPlanError catch (e) {
+    } on ChatControllerPlanError catch (e) {
       planError = e;
     }
     try {

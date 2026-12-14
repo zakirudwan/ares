@@ -431,6 +431,9 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
       // Fail-loud, but never strand the session/subscriptions.
       if (_currentPlain(session, generation)) _fail(session);
       rethrow;
+    } on AttachmentTypesPlanError {
+      if (_currentPlain(session, generation)) _fail(session);
+      rethrow;
     } catch (_) {
       if (_currentPlain(session, generation)) _fail(session);
     }

@@ -3,46 +3,47 @@
 library;
 
 import '../../src/rust/api/attachment.dart' as rust_attachment;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustAttachmentInitStarted = false;
-
-void _noteRustAttachmentFailure() {
-  if (!_rustAttachmentInitStarted) {
-    _rustAttachmentInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class AttachmentTypesPlanError extends StateError {
+  AttachmentTypesPlanError(super.message);
 }
 
-int? _rustKind(String extension) {
+int _kindCode(String extension) {
+  final want = _dartAttachmentIsImage(extension)
+      ? 1
+      : _dartAttachmentIsImageAsset(extension)
+      ? 2
+      : _dartAttachmentIsAudio(extension)
+      ? 3
+      : _dartAttachmentIsVideo(extension)
+      ? 4
+      : 0;
+  // Non-ASCII decline: Dart Unicode toLowerCase stays authoritative.
+  if (extension.codeUnits.any((c) => c > 0x7f)) return want;
+  final int code;
   try {
-    final code = rust_attachment.attachmentKindCode(extension_: extension);
-    return code < 0 ? null : code;
+    code = rust_attachment.attachmentKindCode(extension_: extension);
   } catch (_) {
-    _noteRustAttachmentFailure();
-    return null;
+    throw AttachmentTypesPlanError('attachment kind plan failed');
   }
+  if (code != want) {
+    throw AttachmentTypesPlanError('attachment kind plan mismatch: $code');
+  }
+  return want;
 }
 
-bool attachmentIsImage(String extension) {
-  final code = _rustKind(extension);
-  return code == null ? _dartAttachmentIsImage(extension) : code == 1;
-}
+bool attachmentIsImage(String extension) => _kindCode(extension) == 1;
 
 bool attachmentIsImageAsset(String extension) {
-  final code = _rustKind(extension);
-  return code == null ? _dartAttachmentIsImageAsset(extension) : code == 1 || code == 2;
+  final code = _kindCode(extension);
+  return code == 1 || code == 2;
 }
 
-bool attachmentIsAudio(String extension) {
-  final code = _rustKind(extension);
-  return code == null ? _dartAttachmentIsAudio(extension) : code == 3;
-}
+bool attachmentIsAudio(String extension) => _kindCode(extension) == 3;
 
-bool attachmentIsVideo(String extension) {
-  final code = _rustKind(extension);
-  return code == null ? _dartAttachmentIsVideo(extension) : code == 4;
-}
+bool attachmentIsVideo(String extension) => _kindCode(extension) == 4;
 
 bool _dartAttachmentIsImage(String extension) => const {
   'png',

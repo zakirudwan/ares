@@ -9,6 +9,7 @@ import '../render/video_playback_memory.dart';
 import '../services/attachment_video_file_ownership.dart'
     show VideoOwnerPlanError;
 import '../services/attachment_video_service.dart';
+import '../utils/attachment_types.dart' show AttachmentTypesPlanError;
 
 import '../../src/rust/api/attachment_video_preview.dart' as rust_avp;
 
@@ -294,6 +295,13 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       }
       rethrow;
     } on VideoOwnerPlanError {
+      if (_currentPlain(session, generation)) {
+        _fail(session, generation);
+      } else {
+        await _closeQuietly(session);
+      }
+      rethrow;
+    } on AttachmentTypesPlanError {
       if (_currentPlain(session, generation)) {
         _fail(session, generation);
       } else {

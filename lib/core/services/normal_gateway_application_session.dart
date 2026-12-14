@@ -678,6 +678,15 @@ class NormalGatewayApplicationSession {
       // fail-loud; never silently lose the event.
       _aliases[localSessionId]?.requestRecovery();
       rethrow;
+    } on ChatConversationProjectionPlanError {
+      _aliases[localSessionId]?.requestRecovery();
+      rethrow;
+    } on PersistedTurnPlanError {
+      _aliases[localSessionId]?.requestRecovery();
+      rethrow;
+    } on GeneratedMediaPlanError {
+      _aliases[localSessionId]?.requestRecovery();
+      rethrow;
     }
   }
 
@@ -2771,6 +2780,15 @@ class NormalGatewayChatOwner {
     } on _NgPlanError {
       requestRecovery();
       rethrow;
+    } on ChatConversationProjectionPlanError {
+      requestRecovery();
+      rethrow;
+    } on PersistedTurnPlanError {
+      requestRecovery();
+      rethrow;
+    } on GeneratedMediaPlanError {
+      requestRecovery();
+      rethrow;
     }
   }
 
@@ -3891,6 +3909,12 @@ class NormalGatewayChatOwner {
       // Plan failure: finally cleanup runs plain, recovery/retry are
       // suppressed (no spin on a broken plan), then rethrow.
       recoverPlanError = e;
+    } on ChatConversationProjectionPlanError catch (e) {
+      recoverPlanError = e;
+    } on PersistedTurnPlanError catch (e) {
+      recoverPlanError = e;
+    } on GeneratedMediaPlanError catch (e) {
+      recoverPlanError = e;
     } catch (_) {
       // A failed resume/history read is unknown, never an empty completion.
     } finally {
@@ -4289,6 +4313,36 @@ class NormalGatewayChatOwner {
         phase = NormalGatewayTurnPhase.reconciling;
         _notify();
       }
+    } on ChatConversationProjectionPlanError catch (e) {
+      settlePlanError = e;
+      if (!_session._closed &&
+          _redirect == null &&
+          owned == _generation &&
+          phase.index >= 1 &&
+          phase.index <= 4) {
+        phase = NormalGatewayTurnPhase.reconciling;
+        _notify();
+      }
+    } on PersistedTurnPlanError catch (e) {
+      settlePlanError = e;
+      if (!_session._closed &&
+          _redirect == null &&
+          owned == _generation &&
+          phase.index >= 1 &&
+          phase.index <= 4) {
+        phase = NormalGatewayTurnPhase.reconciling;
+        _notify();
+      }
+    } on GeneratedMediaPlanError catch (e) {
+      settlePlanError = e;
+      if (!_session._closed &&
+          _redirect == null &&
+          owned == _generation &&
+          phase.index >= 1 &&
+          phase.index <= 4) {
+        phase = NormalGatewayTurnPhase.reconciling;
+        _notify();
+      }
     } catch (_) {
       // Settle exit mask stage 0 (Rust `ng_settle_exit_mask`).
       // Plain current persis Rust: catch must not plan-throw.
@@ -4598,6 +4652,12 @@ class NormalGatewayChatOwner {
       _notify();
     } on _NgPlanError {
       // Fail-loud: a plan failure is not a best-effort refresh miss.
+      rethrow;
+    } on ChatConversationProjectionPlanError {
+      rethrow;
+    } on PersistedTurnPlanError {
+      rethrow;
+    } on GeneratedMediaPlanError {
       rethrow;
     } catch (_) {
       // Best-effort refresh (unawaited): keep the received final

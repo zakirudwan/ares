@@ -358,6 +358,12 @@ Future<void> _pickNgModelChoice(
     }
   } on _MwPlanError {
     rethrow;
+  } on NextGenPreferencesPlanError {
+    rethrow;
+  } on ChatControllerPlanError {
+    rethrow;
+  } on ProviderLogoPlanError {
+    rethrow;
   } catch (e) {
     if (context.mounted) ngToast(context, ngL.ng_couldn_t_switch_model(e));
   }

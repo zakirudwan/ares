@@ -16,15 +16,11 @@ import '../utils/cron_schedule.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 import '../../src/rust/api/persisted_cron.dart' as rust_cron;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustCronInitStarted = false;
-
-void _noteRustCronFailure() {
-  if (!_rustCronInitStarted) {
-    _rustCronInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class CronScheduleLabelsPlanError extends StateError {
+  CronScheduleLabelsPlanError(super.message);
 }
 
 /// Why the schedule could not be read, in terms the user can act on.
@@ -47,27 +43,33 @@ enum CronScheduleFailure {
 /// text. An unsupported route and an empty schedule must never look alike, so
 /// this distinction has to be reliable rather than best-effort string matching.
 CronScheduleFailure classifyCronScheduleFailure(Object error) {
+  final want = _classifyCronScheduleFailureDart(error);
+  final (kind, status) = switch (error) {
+    DashboardHttpException(:final statusCode) => (0, statusCode),
+    DashboardAuthUnavailableException(:final statusCode) => (1, statusCode),
+    TimeoutException() ||
+    SocketException() ||
+    HandshakeException() ||
+    http.ClientException() => (2, null),
+    _ => (3, null),
+  };
+  final int code;
   try {
-    final (kind, status) = switch (error) {
-      DashboardHttpException(:final statusCode) => (0, statusCode),
-      DashboardAuthUnavailableException(:final statusCode) => (1, statusCode),
-      TimeoutException() ||
-      SocketException() ||
-      HandshakeException() ||
-      http.ClientException() => (2, null),
-      _ => (3, null),
-    };
-    final code = rust_cron.cronFailureCode(
+    code = rust_cron.cronFailureCode(
       kind: kind,
       hasStatus: status != null,
       status: status ?? 0,
     );
-    if (code >= 0 && code < CronScheduleFailure.values.length) {
-      return CronScheduleFailure.values[code];
-    }
   } catch (_) {
-    _noteRustCronFailure();
+    throw CronScheduleLabelsPlanError('cron failure plan failed');
   }
+  if (code != want.index) {
+    throw CronScheduleLabelsPlanError('cron failure plan mismatch: $code');
+  }
+  return want;
+}
+
+CronScheduleFailure _classifyCronScheduleFailureDart(Object error) {
   if (error is DashboardHttpException) {
     return switch (error.statusCode) {
       404 || 410 || 501 => CronScheduleFailure.needsDashboard,

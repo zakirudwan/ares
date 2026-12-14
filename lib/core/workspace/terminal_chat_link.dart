@@ -3,15 +3,11 @@ import 'package:flutter/widgets.dart';
 import '../models/connection.dart';
 import '../services/remote_workspace.dart';
 import '../../src/rust/api/cert_terminal.dart' as rust_terminal;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustTerminalInitStarted = false;
-
-void _noteRustTerminalFailure() {
-  if (!_rustTerminalInitStarted) {
-    _rustTerminalInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class TerminalChatLinkPlanError extends StateError {
+  TerminalChatLinkPlanError(super.message);
 }
 
 /// Scoped to one mounted chat in one parallel workspace. No draft queue,
@@ -86,15 +82,43 @@ mixin TerminalComposerAttachment<T extends StatefulWidget> on State<T> {
     _attachment = link.attachment = TerminalChatAttachment(owner, (text) {
       if (!current() || text.isEmpty) return;
       final previous = terminalComposer.text;
-      String draft;
+      final want = previous.isEmpty ? text : '$previous\n$text';
+      // Unpaired surrogates cannot cross FFI; Dart append stays exact.
+      bool unpaired(String s) {
+        for (var i = 0; i < s.length; i++) {
+          final c = s.codeUnitAt(i);
+          if (c >= 0xd800 && c <= 0xdbff) {
+            if (i + 1 >= s.length ||
+                s.codeUnitAt(i + 1) < 0xdc00 ||
+                s.codeUnitAt(i + 1) > 0xdfff) {
+              return true;
+            }
+            i++;
+          } else if (c >= 0xdc00 && c <= 0xdfff) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      if (unpaired(previous) || unpaired(text)) {
+        terminalComposer.value = TextEditingValue(
+          text: want,
+          selection: TextSelection.collapsed(offset: want.length),
+        );
+        return;
+      }
+      final String draft;
       try {
         draft = rust_terminal.terminalDraftAppendPlan(
           previous: previous,
           text: text,
         );
       } catch (_) {
-        _noteRustTerminalFailure();
-        draft = previous.isEmpty ? text : '$previous\n$text';
+        throw TerminalChatLinkPlanError('terminal draft plan failed');
+      }
+      if (draft != want) {
+        throw TerminalChatLinkPlanError('terminal draft plan mismatch');
       }
       terminalComposer.value = TextEditingValue(
         text: draft,
