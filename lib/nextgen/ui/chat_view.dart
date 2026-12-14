@@ -1744,6 +1744,10 @@ class _NgChatViewState extends State<NgChatView>
 
   Future<void> _receiveSharedFiles(AndroidSharePayload payload) async {
     final owner = chat;
+    // Pre-validate every plan before any state change (fence).
+    for (final file in payload.files) {
+      file.isImage;
+    }
     setState(() => _preparing = true);
     final errors = <String>[];
     try {
@@ -2797,6 +2801,8 @@ class _NgChatViewState extends State<NgChatView>
     final AttachmentDraft draft;
     try {
       draft = await prepare();
+    } on AndroidSharePlanError {
+      rethrow;
     } on AttachmentDraftException catch (error) {
       return error.message;
     } catch (error) {

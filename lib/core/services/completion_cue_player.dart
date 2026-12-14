@@ -5,17 +5,27 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../src/rust/api/oauth_cue.dart' as rust_oauth_cue;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../utils/platform_capabilities.dart';
 import 'completion_tones.dart';
 import 'notification_prefs.dart';
 
-bool _rustCueInitStarted = false;
+/// Rust plan failed/malformed: fail loud. Decline -1 (unknown lifecycle
+/// index) stays Dart plain in appInFront.
+final class CompletionCuePlanError extends StateError {
+  CompletionCuePlanError(super.message);
+}
 
-void _rustCueFallbackInit() {
-  if (_rustCueInitStarted) return;
-  _rustCueInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+int _cueCode(int Function() call, int min, int max) {
+  final int code;
+  try {
+    code = call();
+  } catch (e) {
+    throw CompletionCuePlanError('cue plan failed: $e');
+  }
+  if (code < min || code > max) {
+    throw CompletionCuePlanError('cue code malformed');
+  }
+  return code;
 }
 
 /// Where a cue is played. Tests record instead.
@@ -108,40 +118,47 @@ class CompletionCuePlayer {
   /// a phone. The same rule decides that no completion notification posts.
   static bool get appInFront {
     final state = WidgetsBinding.instance.lifecycleState;
-    try {
-      final code = rust_oauth_cue.cueInFrontCode(
-        stateIndex: state?.index ?? -1,
-        isWindows: isWindowsPlatform,
+    {
+      final code = _cueCode(
+        () => rust_oauth_cue.cueInFrontCode(
+          stateIndex: state?.index ?? -1,
+          isWindows: isWindowsPlatform,
+        ),
+        -1,
+        1,
       );
-      if (code >= 0) return code == 1;
-    } catch (_) {
-      _rustCueFallbackInit();
+      final want =
+          state == null ||
+              state == AppLifecycleState.resumed ||
+              (state == AppLifecycleState.inactive && !isWindowsPlatform)
+          ? 1
+          : 0;
+      if (code != want) throw CompletionCuePlanError('inFront malformed');
+      return code == 1;
     }
-    return state == null ||
-        state == AppLifecycleState.resumed ||
-        (state == AppLifecycleState.inactive && !isWindowsPlatform);
   }
 
   /// The tone the current choice plays in the app, or null for none.
   static CompletionTone? get tone {
     final prefs = notificationPrefs.value;
-    try {
-      final index = rust_oauth_cue.cueToneIndex(
+    final index = _cueCode(
+      () => rust_oauth_cue.cueToneIndex(
         muteAppSounds: prefs.muteAppSounds,
         soundIndex: prefs.completionSound.index,
-      );
-      if (index >= 0) return CompletionTone.values[index];
-      if (index == -1) return null;
-    } catch (_) {
-      _rustCueFallbackInit();
-    }
-    if (prefs.muteAppSounds) return null;
-    return switch (prefs.completionSound) {
-      WindowsCompletionSound.silent => null,
-      WindowsCompletionSound.system => CompletionTone.chime,
-      WindowsCompletionSound.mail => CompletionTone.mail,
-      WindowsCompletionSound.reminder => CompletionTone.reminder,
-    };
+      ),
+      -1,
+      CompletionTone.values.length - 1,
+    );
+    final want = prefs.muteAppSounds
+        ? -1
+        : switch (prefs.completionSound) {
+            WindowsCompletionSound.silent => -1,
+            WindowsCompletionSound.system => CompletionTone.chime.index,
+            WindowsCompletionSound.mail => CompletionTone.mail.index,
+            WindowsCompletionSound.reminder => CompletionTone.reminder.index,
+          };
+    if (index != want) throw CompletionCuePlanError('tone malformed');
+    return index == -1 ? null : CompletionTone.values[index];
   }
 
   /// A live reply finished successfully in the chat named by [key] (its
@@ -151,20 +168,20 @@ class CompletionCuePlayer {
     if (tone == null || !appInFront) return;
     if (ownership?.call(key) == false) return;
     final now = _clock.elapsed;
-    try {
-      final code = rust_oauth_cue.cueDedupeCode(
+    final code = _cueCode(
+      () => rust_oauth_cue.cueDedupeCode(
         nowMs: now.inMicroseconds / 1000,
         lastMs: _recent[key] == null
             ? null
             : _recent[key]!.inMicroseconds / 1000,
-      );
-      if (code == 0) return;
-      if (code < 0) throw StateError('cue dedupe declined');
-    } catch (_) {
-      _rustCueFallbackInit();
-      _recent.removeWhere((_, at) => now - at > dedupeWindow);
-      if (_recent.containsKey(key)) return;
-    }
+      ),
+      0,
+      1,
+    );
+    final last = _recent[key];
+    final want = last == null || now - last > dedupeWindow ? 1 : 0;
+    if (code != want) throw CompletionCuePlanError('dedupe malformed');
+    if (code == 0) return;
     _recent[key] = now;
     final wav = _bytes[tone] ??= completionToneWav(tone);
     unawaited(

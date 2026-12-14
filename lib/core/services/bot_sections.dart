@@ -4,15 +4,19 @@ import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/bot_sections.dart' as rust_bot_sections;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'remote_workspace.dart';
 
-bool _rustBotSectionsInitStarted = false;
+/// Rust plan failed or returned a malformed payload: fail loud, no twin.
+/// Decline (-1 non-ASCII trim) stays Dart plain below.
+final class BotSectionsPlanError extends StateError {
+  BotSectionsPlanError(super.message);
+}
 
-void _noteRustBotSectionsFailure() {
-  if (!_rustBotSectionsInitStarted) {
-    _rustBotSectionsInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _bsPlan<T>(T Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw BotSectionsPlanError('bot sections plan failed: $e');
   }
 }
 
@@ -58,19 +62,38 @@ class BotSectionBlock {
 /// first of a repeated id wins.
 List<BotSection> normalizeBotSections(Object? value) {
   if (value is! List) return const [];
-  try {
-    final plan = rust_bot_sections.botSectionsNormalizePlan(
-      ids: [
-        for (final entry in value)
-          entry is Map ? (entry['id']?.toString() ?? '') : '',
-      ],
-      names: [
-        for (final entry in value)
-          entry is Map ? (entry['name']?.toString() ?? '') : '',
-      ],
-      isMap: [for (final entry in value) entry is Map],
+  {
+    final plan = _bsPlan(
+      () => rust_bot_sections.botSectionsNormalizePlan(
+        ids: [
+          for (final entry in value)
+            entry is Map ? (entry['id']?.toString() ?? '') : '',
+        ],
+        names: [
+          for (final entry in value)
+            entry is Map ? (entry['name']?.toString() ?? '') : '',
+        ],
+        isMap: [for (final entry in value) entry is Map],
+      ),
     );
     if (!(plan.length == 1 && plan.first == -1)) {
+      // Exact vs Dart twin: same kept indices, no omission/invention.
+      final want = <int>[];
+      final seenWant = <String>{};
+      for (var i = 0; i < value.length; i++) {
+        final entry = value[i];
+        if (entry is! Map) continue;
+        final id = (entry['id']?.toString() ?? '').trim();
+        if (id.isEmpty || !seenWant.add(id)) continue;
+        if ((entry['name']?.toString() ?? '').trim().isEmpty) continue;
+        want.add(i);
+      }
+      if (plan.length != want.length ||
+          [
+            for (var i = 0; i < plan.length; i++) plan[i] == want[i],
+          ].contains(false)) {
+        throw BotSectionsPlanError('normalize plan malformed');
+      }
       return [
         for (final index in plan)
           BotSection(
@@ -79,8 +102,6 @@ List<BotSection> normalizeBotSections(Object? value) {
           ),
       ];
     }
-  } catch (_) {
-    _noteRustBotSectionsFailure();
   }
   final seen = <String>{};
   return [
@@ -105,17 +126,29 @@ String newBotSectionId([Random? random]) {
 /// Desktop's `sortRosterBots`: pinned bots first, then the newest activity
 /// (creation or last message). Stable for ties.
 List<BotRosterProfile> sortBotRoster(List<BotRosterProfile> roster) {
-  try {
-    final plan = rust_bot_sections.botRosterSortPlan(
-      pinned: [for (final bot in roster) bot.pinned],
-      activity: [for (final bot in roster) bot.activity],
+  {
+    final plan = _bsPlan(
+      () => rust_bot_sections.botRosterSortPlan(
+        pinned: [for (final bot in roster) bot.pinned],
+        activity: [for (final bot in roster) bot.activity],
+      ),
     );
-    if (plan.length == roster.length &&
-        !(plan.length == 1 && plan.first == -1)) {
+    if (!(plan.length == 1 && plan.first == -1)) {
+      final want = roster.indexed.toList()
+        ..sort((a, b) {
+          final pinned = (b.$2.pinned ? 1 : 0) - (a.$2.pinned ? 1 : 0);
+          if (pinned != 0) return pinned;
+          final activity = b.$2.activity.compareTo(a.$2.activity);
+          return activity != 0 ? activity : a.$1.compareTo(b.$1);
+        });
+      if (plan.length != want.length ||
+          [
+            for (var i = 0; i < plan.length; i++) plan[i] == want[i].$1,
+          ].contains(false)) {
+        throw BotSectionsPlanError('sort plan malformed');
+      }
       return [for (final index in plan) roster[index]];
     }
-  } catch (_) {
-    _noteRustBotSectionsFailure();
   }
   final indexed = roster.indexed.toList()
     ..sort((a, b) {
@@ -134,36 +167,38 @@ List<BotSectionBlock> groupBotsBySection(
   List<BotRosterProfile> rows,
   List<BotSection> sections,
 ) {
-  try {
-    final plan = rust_bot_sections.botSectionsGroupPlan(
+  final plan = _bsPlan(
+    () => rust_bot_sections.botSectionsGroupPlan(
       rowSectionIds: [for (final row in rows) row.sectionId ?? ''],
       rowHasSection: [for (final row in rows) row.sectionId != null],
       sectionIds: [for (final s in sections) s.id],
-    );
-    if (plan.length == rows.length && !(plan.length == 1 && plan.first == -1)) {
-      final buckets = [for (final _ in sections) <BotRosterProfile>[]];
-      final looseRows = <BotRosterProfile>[];
-      for (var i = 0; i < rows.length; i++) {
-        (plan[i] < sections.length ? buckets[plan[i]] : looseRows).add(rows[i]);
-      }
-      return [
-        for (var i = 0; i < sections.length; i++)
-          BotSectionBlock(sections[i].id, sections[i].name, buckets[i]),
-        BotSectionBlock(null, '', looseRows),
-      ];
-    }
-  } catch (_) {
-    _noteRustBotSectionsFailure();
+    ),
+  );
+  if (plan.length != rows.length) {
+    throw BotSectionsPlanError('group plan malformed');
   }
-  final byId = {for (final s in sections) s.id: <BotRosterProfile>[]};
-  final loose = <BotRosterProfile>[];
-  for (final row in rows) {
-    final id = row.sectionId;
-    (id != null && byId.containsKey(id) ? byId[id]! : loose).add(row);
+  for (var i = 0; i < rows.length; i++) {
+    final id = rows[i].sectionId;
+    var want = sections.length;
+    if (id != null) {
+      for (var s = 0; s < sections.length; s++) {
+        if (sections[s].id == id) {
+          want = s;
+          break;
+        }
+      }
+    }
+    if (plan[i] != want) throw BotSectionsPlanError('group plan malformed');
+  }
+  final buckets = [for (final _ in sections) <BotRosterProfile>[]];
+  final looseRows = <BotRosterProfile>[];
+  for (var i = 0; i < rows.length; i++) {
+    (plan[i] < sections.length ? buckets[plan[i]] : looseRows).add(rows[i]);
   }
   return [
-    for (final s in sections) BotSectionBlock(s.id, s.name, byId[s.id]!),
-    BotSectionBlock(null, '', loose),
+    for (var i = 0; i < sections.length; i++)
+      BotSectionBlock(sections[i].id, sections[i].name, buckets[i]),
+    BotSectionBlock(null, '', looseRows),
   ];
 }
 
@@ -176,42 +211,49 @@ List<BotSection> adoptBotSections(
   List<BotRosterProfile> roster,
   Set<String> pendingDeletes,
 ) {
-  try {
-    final plan = rust_bot_sections.botSectionsAdoptPlan(
-      localIds: [for (final s in local) s.id],
-      localNames: [for (final s in local) s.name],
-      rosterIds: [for (final bot in roster) bot.sectionId ?? ''],
-      rosterHasId: [for (final bot in roster) bot.sectionId != null],
-      rosterNames: [for (final bot in roster) bot.sectionName ?? ''],
-      rosterHasName: [for (final bot in roster) bot.sectionName != null],
-      pendingDeletes: pendingDeletes.toList(),
+  {
+    final plan = _bsPlan(
+      () => rust_bot_sections.botSectionsAdoptPlan(
+        localIds: [for (final s in local) s.id],
+        localNames: [for (final s in local) s.name],
+        rosterIds: [for (final bot in roster) bot.sectionId ?? ''],
+        rosterHasId: [for (final bot in roster) bot.sectionId != null],
+        rosterNames: [for (final bot in roster) bot.sectionName ?? ''],
+        rosterHasName: [for (final bot in roster) bot.sectionName != null],
+        pendingDeletes: pendingDeletes.toList(),
+      ),
     );
-    if (plan != null && plan.length.isEven) {
-      return [
-        for (var i = 0; i < plan.length; i += 2)
-          BotSection(plan[i], plan[i + 1]),
-      ];
+    if (plan == null || plan.length.isOdd) {
+      throw BotSectionsPlanError('adopt plan malformed');
     }
-  } catch (_) {
-    _noteRustBotSectionsFailure();
-  }
-  final names = <String, Set<String>>{};
-  for (final bot in roster) {
-    final id = bot.sectionId;
-    final name = bot.sectionName;
-    if (id != null && name != null) {
-      names.putIfAbsent(id, () => <String>{}).add(name);
+    // Exact vs Dart twin: no invented/pending-deleted/wrong-name sections.
+    final names = <String, Set<String>>{};
+    for (final bot in roster) {
+      final id = bot.sectionId;
+      final name = bot.sectionName;
+      if (id != null && name != null) {
+        names.putIfAbsent(id, () => <String>{}).add(name);
+      }
     }
+    String? agreed(String id) =>
+        names[id]?.length == 1 ? names[id]!.single : null;
+    final known = {for (final s in local) s.id};
+    final want = [
+      for (final s in local) BotSection(s.id, agreed(s.id) ?? s.name),
+      for (final MapEntry(:key, :value) in names.entries)
+        if (!known.contains(key) && !pendingDeletes.contains(key))
+          BotSection(key, value.first),
+    ];
+    if (plan.length != want.length * 2) {
+      throw BotSectionsPlanError('adopt plan malformed');
+    }
+    for (var i = 0; i < want.length; i++) {
+      if (plan[i * 2] != want[i].id || plan[i * 2 + 1] != want[i].name) {
+        throw BotSectionsPlanError('adopt plan malformed');
+      }
+    }
+    return want;
   }
-  String? agreed(String id) =>
-      names[id]?.length == 1 ? names[id]!.single : null;
-  final known = {for (final s in local) s.id};
-  return [
-    for (final s in local) BotSection(s.id, agreed(s.id) ?? s.name),
-    for (final MapEntry(:key, :value) in names.entries)
-      if (!known.contains(key) && !pendingDeletes.contains(key))
-        BotSection(key, value.first),
-  ];
 }
 
 /// This device's section list for one connection and gateway profile. Only
@@ -227,6 +269,8 @@ class BotSectionStore {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(scope);
       return raw == null ? const [] : normalizeBotSections(jsonDecode(raw));
+    } on BotSectionsPlanError {
+      rethrow;
     } catch (_) {
       return const [];
     }

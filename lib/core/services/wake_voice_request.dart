@@ -1,15 +1,18 @@
 import 'package:flutter/foundation.dart';
 
 import '../../src/rust/api/wake_voice.dart' as rust_wake;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
 
-bool _rustWakeInitStarted = false;
+/// Rust plan failed/malformed: fail loud. Decline (non-ASCII) Dart plain.
+final class WakeVoicePlanError extends StateError {
+  WakeVoicePlanError(super.message);
+}
 
-void _noteRustWakeFailure() {
-  if (!_rustWakeInitStarted) {
-    _rustWakeInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _wakePlan<T>(T Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw WakeVoicePlanError('wake plan failed: $e');
   }
 }
 
@@ -17,11 +20,17 @@ void _noteRustWakeFailure() {
 /// (Hermes Desktop's `normalizeProfileKey`). Only for comparing the profile a
 /// wake phrase belongs to with the profile a chat is scoped to.
 String wakeProfileKey(String? name) {
-  try {
-    final plan = rust_wake.wakeProfileKeyPlan(name: name ?? '');
-    if (plan != null) return plan;
-  } catch (_) {
-    _noteRustWakeFailure();
+  {
+    final plan = _wakePlan(
+      () => rust_wake.wakeProfileKeyPlan(name: name ?? ''),
+    );
+    if (plan != null) {
+      final value = (name ?? '').trim();
+      if (plan != (value.isEmpty ? 'default' : value)) {
+        throw WakeVoicePlanError('profile key plan malformed');
+      }
+      return plan;
+    }
   }
   final value = (name ?? '').trim();
   return value.isEmpty ? 'default' : value;
@@ -36,34 +45,58 @@ SavedConnection? wakeConnectionForProfile(
   required String profile,
 }) {
   final candidates = connections.toList();
-  try {
-    final index = rust_wake.wakeConnectionIndexPlan(
-      rows: [
-        for (final c in candidates) ...[
-          c.id,
-          c.gatewayProfile ?? '',
-          c.host,
-          '${c.port}',
-          c.useHttps ? '1' : '0',
-          '${c.dashboardPort}',
-          c.dashboardPrefix ?? '',
-          c.desktopGatewayUrl ?? '',
-          '',
+  {
+    final index = _wakePlan(
+      () => rust_wake.wakeConnectionIndexPlan(
+        rows: [
+          for (final c in candidates) ...[
+            c.id,
+            c.gatewayProfile ?? '',
+            c.host,
+            '${c.port}',
+            c.useHttps ? '1' : '0',
+            '${c.dashboardPort}',
+            c.dashboardPrefix ?? '',
+            c.desktopGatewayUrl ?? '',
+            '',
+          ],
         ],
-      ],
-      fromId: from.id,
-      fromHost: from.host,
-      fromPort: from.port,
-      fromHttps: from.useHttps,
-      fromDashboardPort: '${from.dashboardPort}',
-      fromDashboardPrefix: from.dashboardPrefix ?? '',
-      fromDesktopGatewayUrl: from.desktopGatewayUrl ?? '',
-      profile: profile,
+        fromId: from.id,
+        fromHost: from.host,
+        fromPort: from.port,
+        fromHttps: from.useHttps,
+        fromDashboardPort: '${from.dashboardPort}',
+        fromDashboardPrefix: from.dashboardPrefix ?? '',
+        fromDesktopGatewayUrl: from.desktopGatewayUrl ?? '',
+        profile: profile,
+      ),
     );
-    if (index >= 0) return candidates[index];
-    if (index == -1) return null;
-  } catch (_) {
-    _noteRustWakeFailure();
+    if (index != -2) {
+      // Exact vs Dart twin first-match index.
+      final wanted = wakeProfileKey(profile);
+      var want = -1;
+      for (var i = 0; i < candidates.length; i++) {
+        final c = candidates[i];
+        if (c.id == from.id) continue;
+        if (wakeProfileKey(c.gatewayProfile) != wanted) continue;
+        if (c.host.trim().toLowerCase() != from.host.trim().toLowerCase()) {
+          continue;
+        }
+        if (c.port != from.port ||
+            c.useHttps != from.useHttps ||
+            c.dashboardPort != from.dashboardPort ||
+            (c.dashboardPrefix ?? '') != (from.dashboardPrefix ?? '') ||
+            (c.desktopGatewayUrl ?? '') != (from.desktopGatewayUrl ?? '')) {
+          continue;
+        }
+        want = i;
+        break;
+      }
+      if (index != want) {
+        throw WakeVoicePlanError('connection index malformed');
+      }
+      return index == -1 ? null : candidates[index];
+    }
   }
   final wanted = wakeProfileKey(profile);
   for (final candidate in candidates) {
@@ -133,19 +166,30 @@ class WakeVoiceRequest {
     required String? profile,
   }) {
     final pending = _current();
-    try {
-      final code = rust_wake.wakePendingCode(
-        hasPending: pending != null,
-        pendingConnectionId: pending?.connectionId ?? '',
-        pendingProfileKey: pending?.profileKey ?? '',
-        pendingFreshSession: pending?.freshSession ?? false,
-        connectionId: connectionId,
-        profile: profile ?? '',
+    {
+      final code = _wakePlan(
+        () => rust_wake.wakePendingCode(
+          hasPending: pending != null,
+          pendingConnectionId: pending?.connectionId ?? '',
+          pendingProfileKey: pending?.profileKey ?? '',
+          pendingFreshSession: pending?.freshSession ?? false,
+          connectionId: connectionId,
+          profile: profile ?? '',
+        ),
       );
-      if (code == 0) return null;
-      if (code > 0) return (freshSession: code == 2);
-    } catch (_) {
-      _noteRustWakeFailure();
+      if (code != -1) {
+        final want =
+            pending == null ||
+                pending.connectionId != connectionId ||
+                pending.profileKey != wakeProfileKey(profile)
+            ? 0
+            : pending.freshSession
+            ? 2
+            : 1;
+        if (code != want) throw WakeVoicePlanError('pending code malformed');
+        if (code == 0) return null;
+        return (freshSession: code == 2);
+      }
     }
     if (pending == null ||
         pending.connectionId != connectionId ||

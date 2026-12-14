@@ -21,14 +21,25 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../../src/rust/api/capability_operational.dart' as rust_cap;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'ws_client.dart';
 
-bool _rustCapInitStarted = false;
-void _rustCapFallbackInit() {
-  if (_rustCapInitStarted) return;
-  _rustCapInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust plan failed/malformed: fail loud. Decline -1 (non-ASCII message)
+/// stays Dart plain in recordFailure.
+final class CapabilityRegistryPlanError extends StateError {
+  CapabilityRegistryPlanError(super.message);
+}
+
+int _capCode(int Function() call, int min, int max) {
+  final int code;
+  try {
+    code = call();
+  } catch (e) {
+    throw CapabilityRegistryPlanError('capability plan failed: $e');
+  }
+  if (code < min || code > max) {
+    throw CapabilityRegistryPlanError('capability code malformed');
+  }
+  return code;
 }
 
 /// What the registry currently knows about one gateway method.
@@ -118,18 +129,24 @@ class CapabilityRegistry extends ChangeNotifier {
   /// The current verdict for a fully qualified method such as `projects.list`.
   CapabilitySupport supportFor(String method) {
     final probed = _probed[method];
-    try {
-      return CapabilitySupport.values[rust_cap.capSupportCode(
+    final advertised = advertises(_familyOf(method));
+    final code = _capCode(
+      () => rust_cap.capSupportCode(
         probed: probed?.index ?? -1,
-        advertised: advertises(_familyOf(method)),
-      )];
-    } catch (_) {
-      _rustCapFallbackInit();
+        advertised: advertised,
+      ),
+      0,
+      2,
+    );
+    final want =
+        probed?.index ??
+        (advertised
+            ? CapabilitySupport.supported.index
+            : CapabilitySupport.unknown.index);
+    if (code != want) {
+      throw CapabilityRegistryPlanError('support code malformed');
     }
-    if (probed != null) return probed;
-    return advertises(_familyOf(method))
-        ? CapabilitySupport.supported
-        : CapabilitySupport.unknown;
+    return CapabilitySupport.values[code];
   }
 
   /// True only when the method is known to work. Unknown is not a yes.
@@ -154,20 +171,30 @@ class CapabilityRegistry extends ChangeNotifier {
   /// reconnect can still discover support.
   void recordFailure(String method, Object error) {
     if (error is! JsonRpcError) return;
-    try {
-      final code = rust_cap.capFailureCode(
-        hasCode: error.code != null,
-        code: (error.code ?? 0).toDouble(),
-        hasReason: error.reason != null,
-        reason: error.reason ?? '',
-        message: error.message,
+    {
+      final code = _capCode(
+        () => rust_cap.capFailureCode(
+          hasCode: error.code != null,
+          code: (error.code ?? 0).toDouble(),
+          hasReason: error.reason != null,
+          reason: error.reason ?? '',
+          message: error.message,
+        ),
+        -1,
+        2,
       );
       if (code >= 0) {
+        final want = _isUnknownMethod(error)
+            ? 2
+            : _isTransportFailure(error)
+            ? 0
+            : 1;
+        if (code != want) {
+          throw CapabilityRegistryPlanError('failure code malformed');
+        }
         if (code > 0) _record(method, CapabilitySupport.values[code]);
         return;
       }
-    } catch (_) {
-      _rustCapFallbackInit();
     }
     if (_isUnknownMethod(error)) {
       _record(method, CapabilitySupport.unsupported);
@@ -187,31 +214,35 @@ class CapabilityRegistry extends ChangeNotifier {
   }
 
   void _record(String method, CapabilitySupport support) {
-    try {
-      if (rust_cap.capRecordChangedCode(
-            current: _probed[method]?.index ?? -1,
-            next: support.index,
-          ) ==
-          0) {
-        return;
-      }
-    } catch (_) {
-      _rustCapFallbackInit();
-      if (_probed[method] == support) return;
+    final changed = _capCode(
+      () => rust_cap.capRecordChangedCode(
+        current: _probed[method]?.index ?? -1,
+        next: support.index,
+      ),
+      0,
+      1,
+    );
+    if (changed != (_probed[method] == support ? 0 : 1)) {
+      throw CapabilityRegistryPlanError('record code malformed');
     }
+    if (changed == 0) return;
     _probed[method] = support;
     notifyListeners();
   }
 
   static String _familyOf(String method) {
+    final String family;
     try {
-      return rust_cap.capFamily(method: method);
-    } catch (_) {
-      _rustCapFallbackInit();
+      family = rust_cap.capFamily(method: method);
+    } catch (e) {
+      throw CapabilityRegistryPlanError('capability plan failed: $e');
     }
     final separator = method.indexOf('.');
     final prefix = separator < 0 ? method : method.substring(0, separator);
-    return _familyAliases[prefix] ?? prefix;
+    if (family != (_familyAliases[prefix] ?? prefix)) {
+      throw CapabilityRegistryPlanError('family plan malformed');
+    }
+    return family;
   }
 
   static bool _isUnknownMethod(JsonRpcError error) {

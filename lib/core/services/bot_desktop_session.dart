@@ -5,14 +5,23 @@ import 'package:flutter/foundation.dart';
 import 'bot_display_rfb.dart';
 import 'remote_workspace.dart';
 import '../../src/rust/api/barge_desktop_background.dart' as rust_barge;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustBargeDesktopInitStarted = false;
+/// Rust plan failed/malformed: fail loud before connect/lease/force-release.
+final class BotDesktopPlanError extends StateError {
+  BotDesktopPlanError(super.message);
+}
 
-void _rustBargeDesktopFallbackInit() {
-  if (_rustBargeDesktopInitStarted) return;
-  _rustBargeDesktopInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+int _desktopCode(int Function() call, int min, int max) {
+  final int code;
+  try {
+    code = call();
+  } catch (e) {
+    throw BotDesktopPlanError('desktop plan failed: $e');
+  }
+  if (code < min || code > max) {
+    throw BotDesktopPlanError('desktop code malformed');
+  }
+  return code;
 }
 
 /// Opens the byte pipe for one `display.observe` ticket. Tests pass a fake.
@@ -78,17 +87,17 @@ class BotDesktopSession extends ChangeNotifier {
     String? reason,
   }) async {
     final observe = await target.displayObserve(profile);
-    int observeCode;
-    try {
-      observeCode = rust_barge.desktopObserveCode(
+    final observeCode = _desktopCode(
+      () => rust_barge.desktopObserveCode(
         viewerEmpty: observe.viewerId.isEmpty,
         ticketEmpty: observe.ticket.isEmpty,
-      );
-    } catch (_) {
-      _rustBargeDesktopFallbackInit();
-      observeCode = (observe.viewerId.isEmpty || observe.ticket.isEmpty)
-          ? 0
-          : 1;
+      ),
+      0,
+      1,
+    );
+    if (observeCode !=
+        (observe.viewerId.isEmpty || observe.ticket.isEmpty ? 0 : 1)) {
+      throw BotDesktopPlanError('observe code malformed');
     }
     if (observeCode == 0) {
       throw const WorkspaceException(WorkspaceFailure.invalid);
@@ -120,20 +129,23 @@ class BotDesktopSession extends ChangeNotifier {
   }
 
   void _onViewerClosed(String? error) {
-    unawaited(
-      close(
-        because: () {
-          int code;
-          try {
-            code = rust_barge.desktopCloseCode(closeCode: rfb.closeCode ?? 0);
-          } catch (_) {
-            _rustBargeDesktopFallbackInit();
-            code = rfb.closeCode == 4000 ? 2 : 3;
-          }
-          return BotDesktopClose.values[code];
-        }(),
-      ),
-    );
+    final int code;
+    try {
+      code = _desktopCode(
+        () => rust_barge.desktopCloseCode(closeCode: rfb.closeCode ?? 0),
+        2,
+        3,
+      );
+    } catch (_) {
+      // Cleanup first: a malformed plan must never strand the lease.
+      unawaited(close(because: BotDesktopClose.viewerLost));
+      rethrow;
+    }
+    if (code != (rfb.closeCode == 4000 ? 2 : 3)) {
+      unawaited(close(because: BotDesktopClose.viewerLost));
+      throw BotDesktopPlanError('close code malformed');
+    }
+    unawaited(close(because: BotDesktopClose.values[code]));
   }
 
   /// Hands control back and closes the viewer. Safe to call more than once;
@@ -148,9 +160,12 @@ class BotDesktopSession extends ChangeNotifier {
     // called from dispose, where a listener must not rebuild.
     await null;
     notifyListeners();
-    await rfb.close();
-    await released;
-    notifyListeners();
+    try {
+      await rfb.close();
+      await released;
+    } finally {
+      notifyListeners();
+    }
   }
 
   Future<void> _release() async {
@@ -166,24 +181,28 @@ class BotDesktopSession extends ChangeNotifier {
       _lease = status.lease;
       // Force only a lease that is still this viewer's own, never the lease
       // of whoever took the screen since.
-      int forceCode;
-      try {
-        forceCode = rust_barge.desktopForceReleaseCode(
+      final forceCode = _desktopCode(
+        () => rust_barge.desktopForceReleaseCode(
           isAgent: status.lease.isAgent,
           hashMatches:
               status.lease.viewerHash == botDisplayViewerHash(viewerId),
-        );
-      } catch (_) {
-        _rustBargeDesktopFallbackInit();
-        forceCode =
-            (!status.lease.isAgent &&
-                status.lease.viewerHash == botDisplayViewerHash(viewerId))
-            ? 1
-            : 0;
+        ),
+        0,
+        1,
+      );
+      final wantForce =
+          !status.lease.isAgent &&
+              status.lease.viewerHash == botDisplayViewerHash(viewerId)
+          ? 1
+          : 0;
+      if (forceCode != wantForce) {
+        throw BotDesktopPlanError('force code malformed');
       }
       if (forceCode == 1) {
         _lease = await target.displayLeaseRelease(profile, force: true);
       }
+    } on BotDesktopPlanError {
+      rethrow;
     } catch (_) {}
   }
 }

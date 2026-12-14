@@ -1594,7 +1594,7 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
       await _endSession(BotDesktopClose.handedBack);
     } catch (e) {
       await session?.close();
-      if (e is _BsPlanError) rethrow;
+      if (e is _BsPlanError || e is BotDesktopPlanError) rethrow;
       if (_ownsScreen(target, profile)) {
         _toast(l10n.ng_bots_take_over_failed('$e'));
         unawaited(_loadScreen(target));

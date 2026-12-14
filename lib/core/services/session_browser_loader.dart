@@ -1,15 +1,19 @@
 import 'dart:async';
 
 import '../../src/rust/api/push_root_scan.dart' as rust_scan;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'connection_manager.dart';
 
-bool _rustScanInitStarted = false;
+/// Rust plan failed/malformed: fail loud before any flight/page mutation.
+final class SessionBrowserPlanError extends StateError {
+  SessionBrowserPlanError(super.message);
+}
 
-void _rustScanFallbackInit() {
-  if (_rustScanInitStarted) return;
-  _rustScanInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+T _scanPlan<T>(T Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw SessionBrowserPlanError('session scan plan failed: $e');
+  }
 }
 
 typedef SessionScanProgress = void Function(List<Session> sessions);
@@ -31,23 +35,26 @@ class SharedSessionScan {
     void Function(int revision)? onRevision,
   }) async {
     var flight = _current;
-    int? flightCode;
-    try {
-      flightCode = rust_scan.scanFlightCode(
+    final flightCode = _scanPlan(
+      () => rust_scan.scanFlightCode(
         closed: isClosed,
         hasCurrent: flight != null,
         flightRevision: (flight?.revision ?? 0).toDouble(),
         revision: _revision.toDouble(),
-      );
-    } catch (_) {
-      _rustScanFallbackInit();
+      ),
+    );
+    final wantFlight = isClosed
+        ? -1
+        : (flight == null || flight.revision != _revision)
+        ? 1
+        : 0;
+    if (flightCode != wantFlight) {
+      throw SessionBrowserPlanError('flight code malformed');
     }
-    if (flightCode != null ? flightCode == -1 : isClosed) {
+    if (flightCode == -1) {
       throw StateError('Session browser is closed');
     }
-    if (flightCode != null
-        ? flightCode == 1
-        : flight == null || flight.revision != _revision) {
+    if (flightCode == 1) {
       flight = _SessionScanFlight(++_revision);
       final started = flight;
       _current = started;
@@ -86,17 +93,17 @@ class SharedSessionScan {
   void invalidate() => _revision++;
 
   bool isCurrent(int revision) {
-    try {
-      return rust_scan.scanIsCurrentCode(
-            closed: isClosed,
-            revision: revision.toDouble(),
-            currentRevision: _revision.toDouble(),
-          ) ==
-          1;
-    } catch (_) {
-      _rustScanFallbackInit();
-      return !isClosed && revision == _revision;
+    final code = _scanPlan(
+      () => rust_scan.scanIsCurrentCode(
+        closed: isClosed,
+        revision: revision.toDouble(),
+        currentRevision: _revision.toDouble(),
+      ),
+    );
+    if (code != (!isClosed && revision == _revision ? 1 : 0)) {
+      throw SessionBrowserPlanError('isCurrent code malformed');
     }
+    return code == 1;
   }
 
   void close() {
@@ -159,42 +166,44 @@ class SessionBrowserLoader {
       final page = await read(limit: pageSize, offset: offset);
       if (_closed) throw StateError('Session browser is closed');
       var newRows = 0;
+      final pageIds = <String>{};
       for (final session in page.sessions) {
-        if (!all.containsKey(session.id)) newRows++;
-        all[session.id] = session;
+        if (!all.containsKey(session.id) && pageIds.add(session.id)) {
+          newRows++;
+        }
       }
-      publish(List.unmodifiable(all.values));
       final pinsOnPage = page.sessions
           .where((session) => session.pinned)
           .length;
-      List<int>? pagePlan;
-      try {
-        pagePlan = rust_scan.scanPagePlan(
+      final pagePlan = _scanPlan(
+        () => rust_scan.scanPagePlan(
           newRows: newRows,
           pinsOnPage: pinsOnPage,
           pinBound: pinBound,
           zeroNewPages: zeroNewPages,
           pageSize: pageSize,
-        );
-      } catch (_) {
-        _rustScanFallbackInit();
+        ),
+      );
+      // Exact payload vs the Dart twin, validated before mutating bounds.
+      // Stock appends pins beyond limit and can report has_more=false when
+      // pins occupy the base window. Repeated all-pin windows are not EOF.
+      final wantPinBound = pinsOnPage > pinBound ? pinsOnPage : pinBound;
+      final wantZero = newRows != 0 ? 0 : zeroNewPages + 1;
+      final required = wantPinBound == 0 ? 1 : wantPinBound ~/ pageSize + 1;
+      final wantBreak = newRows == 0 && wantZero >= required ? 1 : 0;
+      if (pagePlan.length != 3 ||
+          pagePlan[0] != wantBreak ||
+          pagePlan[1] != wantPinBound ||
+          pagePlan[2] != wantZero) {
+        throw SessionBrowserPlanError('page plan malformed');
       }
-      if (pagePlan != null) {
-        pinBound = pagePlan[1];
-        zeroNewPages = pagePlan[2];
-        if (pagePlan[0] == 1) break;
-      } else {
-        if (pinsOnPage > pinBound) pinBound = pinsOnPage;
-        // Stock appends pins beyond limit and can report has_more=false when
-        // pins occupy the base window. Repeated all-pin windows are not EOF.
-        if (newRows == 0) {
-          zeroNewPages++;
-          final required = pinBound == 0 ? 1 : pinBound ~/ pageSize + 1;
-          if (zeroNewPages >= required) break;
-        } else {
-          zeroNewPages = 0;
-        }
+      pinBound = pagePlan[1];
+      zeroNewPages = pagePlan[2];
+      for (final session in page.sessions) {
+        all[session.id] = session;
       }
+      publish(List.unmodifiable(all.values));
+      if (pagePlan[0] == 1) break;
       offset += pageSize;
     }
     if (_closed) throw StateError('Session browser is closed');

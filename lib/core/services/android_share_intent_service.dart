@@ -2,25 +2,31 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../src/rust/api/android_share.dart' as rust_android_share;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustAndroidShareInitStarted = false;
+/// Rust plan failed/malformed: fail loud. Decline (Unicode trim/lowercase)
+/// stays Dart plain below.
+final class AndroidSharePlanError extends StateError {
+  AndroidSharePlanError(super.message);
+}
 
-void _noteRustAndroidShareFailure() {
-  if (!_rustAndroidShareInitStarted) {
-    _rustAndroidShareInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _sharePlan<T>(T Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw AndroidSharePlanError('share plan failed: $e');
   }
 }
 
 String? _rustShareText(String raw) {
-  try {
-    final plan = rust_android_share.shareTextPlan(raw: raw);
-    if (plan.length == 1 && plan.first != '-1') {
+  {
+    final plan = _sharePlan(() => rust_android_share.shareTextPlan(raw: raw));
+    if (plan.length != 1) throw AndroidSharePlanError('text plan malformed');
+    if (plan.first != '-1') {
+      if (plan.first != raw.trim()) {
+        throw AndroidSharePlanError('text plan malformed');
+      }
       return plan.first.isEmpty ? null : plan.first;
     }
-  } catch (_) {
-    _noteRustAndroidShareFailure();
   }
   final text = raw.trim();
   return text.isEmpty ? null : text;
@@ -41,15 +47,32 @@ class AndroidSharedFile {
 
   factory AndroidSharedFile.fromMap(Map<Object?, Object?> map) {
     final byteLength = (map['byteLength'] as num?)?.toInt() ?? 0;
-    try {
-      final plan = rust_android_share.shareFilePlan(
-        path: map['path'] as String? ?? '',
-        name: map['name'] as String? ?? '',
-        mediaType: map['mediaType'] as String? ?? '',
-        hasMediaType: map['mediaType'] is String,
-        byteLength: byteLength.toDouble(),
+    {
+      final plan = _sharePlan(
+        () => rust_android_share.shareFilePlan(
+          path: map['path'] as String? ?? '',
+          name: map['name'] as String? ?? '',
+          mediaType: map['mediaType'] as String? ?? '',
+          hasMediaType: map['mediaType'] is String,
+          byteLength: byteLength.toDouble(),
+        ),
       );
+      if (plan.length == 1 && plan.first != '-1') {
+        throw AndroidSharePlanError('file plan malformed');
+      }
       if (plan.length == 3) {
+        final wantPath = (map['path'] as String? ?? '').trim();
+        final wantName = (map['name'] as String? ?? '').trim();
+        final wantMedia =
+            (map['mediaType'] as String? ?? 'application/octet-stream').trim();
+        if (plan[0] != wantPath ||
+            plan[1] != wantName ||
+            plan[2] != wantMedia ||
+            wantPath.isEmpty ||
+            wantName.isEmpty ||
+            byteLength <= 0) {
+          throw AndroidSharePlanError('file plan malformed');
+        }
         return AndroidSharedFile(
           path: plan[0],
           name: plan[1],
@@ -57,21 +80,27 @@ class AndroidSharedFile {
           byteLength: byteLength,
         );
       }
+      if (plan.isNotEmpty && plan.length != 1) {
+        throw AndroidSharePlanError('file plan malformed');
+      }
       if (plan.isEmpty) {
+        final wantPath = (map['path'] as String? ?? '').trim();
+        final wantName = (map['name'] as String? ?? '').trim();
+        if (wantPath.isNotEmpty && wantName.isNotEmpty && byteLength > 0) {
+          throw AndroidSharePlanError('file plan malformed');
+        }
         // Dropped by the caller's validity filter either way; keep
         // the trimmed fields so direct callers see the same shape.
         return AndroidSharedFile(
           path: (map['path'] as String? ?? '').trim(),
           name: (map['name'] as String? ?? '').trim(),
-          mediaType:
-              (map['mediaType'] as String? ?? 'application/octet-stream')
-                  .trim(),
+          mediaType: (map['mediaType'] as String? ?? 'application/octet-stream')
+              .trim(),
           byteLength: byteLength,
         );
       }
-    } catch (_) {
-      _noteRustAndroidShareFailure();
     }
+    // Decline only: Unicode trim stays Dart plain.
     return AndroidSharedFile(
       path: (map['path'] as String? ?? '').trim(),
       name: (map['name'] as String? ?? '').trim(),
@@ -82,11 +111,17 @@ class AndroidSharedFile {
   }
 
   bool get isImage {
-    try {
-      final code = rust_android_share.shareIsImageCode(mediaType: mediaType);
-      if (code >= 0) return code == 1;
-    } catch (_) {
-      _noteRustAndroidShareFailure();
+    {
+      final code = _sharePlan(
+        () => rust_android_share.shareIsImageCode(mediaType: mediaType),
+      );
+      if (code == 0 || code == 1) {
+        if ((code == 1) != mediaType.toLowerCase().startsWith('image/')) {
+          throw AndroidSharePlanError('image code malformed');
+        }
+        return code == 1;
+      }
+      if (code != -1) throw AndroidSharePlanError('image code malformed');
     }
     return mediaType.toLowerCase().startsWith('image/');
   }
@@ -126,10 +161,7 @@ class AndroidSharePayload {
               )
               .toList(growable: false)
         : const <AndroidSharedFile>[];
-    return AndroidSharePayload(
-      text: textValue,
-      files: files,
-    );
+    return AndroidSharePayload(text: textValue, files: files);
   }
 }
 
@@ -149,6 +181,10 @@ class AndroidShareIntentService {
     _channel.setMethodCallHandler(_handleMethodCall);
     try {
       _publish(await _channel.invokeMethod<Object?>('getInitialShare'));
+    } on AndroidSharePlanError {
+      _initialized = false;
+      _channel.setMethodCallHandler(null);
+      rethrow;
     } on MissingPluginException {
       // Non-Android hosts have no share-intent bridge.
     } on PlatformException {
@@ -164,17 +200,15 @@ class AndroidShareIntentService {
   }
 
   Future<void> _handleMethodCall(MethodCall call) async {
-    int? methodCode;
-    try {
-      methodCode = rust_android_share.shareMethodCode(method: call.method);
-    } catch (_) {
-      _noteRustAndroidShareFailure();
+    final methodCode = _sharePlan(
+      () => rust_android_share.shareMethodCode(method: call.method),
+    );
+    final wantMethod =
+        (call.method == 'sharePayload' || call.method == 'shareText') ? 1 : 0;
+    if (methodCode != wantMethod) {
+      throw AndroidSharePlanError('method code malformed');
     }
-    if (methodCode == 1 ||
-        (methodCode == null &&
-            (call.method == 'sharePayload' || call.method == 'shareText'))) {
-      _publish(call.arguments);
-    }
+    if (methodCode == 1) _publish(call.arguments);
   }
 
   void _publish(Object? raw) {

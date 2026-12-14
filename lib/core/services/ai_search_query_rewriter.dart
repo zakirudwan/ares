@@ -4,16 +4,20 @@ import 'package:http/http.dart' as http;
 
 import '../l10n/service_strings.dart';
 import '../../src/rust/api/ai_search_rewrite.dart' as rust_ai_search;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/client_certificate.dart';
 import 'tls_client_factory.dart';
 
-bool _rustAiSearchInitStarted = false;
+/// Rust plan failed/malformed: fail loud, never masked as a rewrite error.
+/// Decline (Unicode trim / non-string JSON) stays Dart plain below.
+final class AiSearchPlanError extends StateError {
+  AiSearchPlanError(super.message);
+}
 
-void _noteRustAiSearchFailure() {
-  if (!_rustAiSearchInitStarted) {
-    _rustAiSearchInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _aiPlan<T>(T Function() call) {
+  try {
+    return call();
+  } catch (e) {
+    throw AiSearchPlanError('ai search plan failed: $e');
   }
 }
 
@@ -79,29 +83,26 @@ class AiSearchQueryRewriter {
       return original;
     }
 
-    int? statusCode;
-    try {
-      statusCode = rust_ai_search.aiSearchStatusCode(
-        status: response.statusCode,
-      );
-    } catch (_) {
-      _noteRustAiSearchFailure();
+    final statusCode = _aiPlan(
+      () => rust_ai_search.aiSearchStatusCode(status: response.statusCode),
+    );
+    final wantStatus = switch (response.statusCode) {
+      200 => 0,
+      401 || 403 => 1,
+      404 || 429 => 2,
+      >= 500 => 2,
+      _ => 3,
+    };
+    if (statusCode != wantStatus) {
+      throw AiSearchPlanError('status code malformed');
     }
-    if (statusCode == 1 ||
-        (statusCode == null &&
-            (response.statusCode == 401 || response.statusCode == 403))) {
+    if (statusCode == 1) {
       throw AiSearchRewriteException(
         serviceStrings.rel_svc_backup_ai_search_api_key_rejected,
       );
     }
-    if (statusCode == 2 ||
-        (statusCode == null &&
-            (response.statusCode == 404 ||
-                response.statusCode == 429 ||
-                response.statusCode >= 500))) {
-      return original;
-    }
-    if (statusCode == 3 || (statusCode == null && response.statusCode != 200)) {
+    if (statusCode == 2) return original;
+    if (statusCode == 3) {
       throw AiSearchRewriteException(
         _errorMessage(response.body) ??
             serviceStrings.rel_svc_backup_ai_search_http_failed(
@@ -111,13 +112,38 @@ class AiSearchQueryRewriter {
     }
 
     try {
-      List<String>? plan;
-      try {
-        plan = rust_ai_search.aiSearchRewrittenQueryPlan(body: response.body);
-      } catch (_) {
-        _noteRustAiSearchFailure();
+      final plan = _aiPlan(
+        () => rust_ai_search.aiSearchRewrittenQueryPlan(body: response.body),
+      );
+      if (plan.isEmpty ||
+          !const {'malformed', 'empty', 'decline', 'ok'}.contains(plan.first) ||
+          (plan.first == 'ok' && plan.length != 2) ||
+          (plan.first != 'ok' && plan.length != 1)) {
+        throw AiSearchPlanError('rewritten plan malformed');
       }
-      if (plan != null && plan.isNotEmpty && plan.first != 'decline') {
+      // Exact classification vs Dart twin before acting on the plan.
+      final wantClass = () {
+        Object? decoded;
+        try {
+          decoded = jsonDecode(response.body);
+        } catch (_) {
+          return 'malformed';
+        }
+        if (decoded is! Map) return 'malformed';
+        final query = decoded['query'];
+        if (query == null) return 'empty';
+        if (query is! String) return 'decline';
+        final trimDeclines = query.runes.any(
+          (r) =>
+              r > 127 && (String.fromCharCode(r).trim().isEmpty || r == 0xfeff),
+        );
+        if (trimDeclines) return 'decline';
+        return query.trim().isEmpty ? 'empty' : 'ok';
+      }();
+      if (plan.first != wantClass) {
+        throw AiSearchPlanError('rewritten plan malformed');
+      }
+      if (plan.first != 'decline') {
         if (plan.first == 'malformed') {
           throw const FormatException('response is not an object');
         }
@@ -125,6 +151,14 @@ class AiSearchQueryRewriter {
           throw AiSearchRewriteException(
             serviceStrings.rel_svc_backup_ai_search_no_usable_query,
           );
+        }
+        // Exact: ok payload must equal the Dart-parsed trimmed query.
+        final decoded = jsonDecode(response.body);
+        final want = decoded is Map<String, dynamic>
+            ? decoded['query']?.toString().trim() ?? ''
+            : '';
+        if (want.isEmpty || plan[1] != want) {
+          throw AiSearchPlanError('rewritten plan malformed');
         }
         return plan[1];
       }
@@ -139,6 +173,8 @@ class AiSearchQueryRewriter {
         );
       }
       return rewritten;
+    } on AiSearchPlanError {
+      rethrow;
     } on AiSearchRewriteException {
       rethrow;
     } catch (_) {
@@ -149,12 +185,37 @@ class AiSearchQueryRewriter {
   }
 
   static String? _errorMessage(String body) {
-    try {
-      final plan = rust_ai_search.aiSearchErrorMessagePlan(body: body);
-      if (plan.isEmpty) return null;
-      if (plan.first.isNotEmpty) return plan.first;
-    } catch (_) {
-      _noteRustAiSearchFailure();
+    {
+      final plan = _aiPlan(
+        () => rust_ai_search.aiSearchErrorMessagePlan(body: body),
+      );
+      if (plan.length > 1) throw AiSearchPlanError('error plan malformed');
+      if (plan.isEmpty) {
+        // Exact: empty only when Dart twin also finds no message, unless
+        // the message is a non-string/trim-decline (plan would be ['']).
+        try {
+          final decoded = jsonDecode(body);
+          if (decoded is Map && decoded['error'] is Map) {
+            final m = (decoded['error'] as Map)['message'];
+            if (m != null && !(m is String && m.trim().isEmpty)) {
+              throw AiSearchPlanError('error plan malformed');
+            }
+          }
+        } on AiSearchPlanError {
+          rethrow;
+        } catch (_) {}
+        return null;
+      }
+      if (plan.first.isNotEmpty) {
+        final decoded = jsonDecode(body);
+        final want = decoded is Map && decoded['error'] is Map
+            ? (decoded['error'] as Map)['message']?.toString().trim()
+            : null;
+        if (plan.first != want) {
+          throw AiSearchPlanError('error plan malformed');
+        }
+        return plan.first;
+      }
     }
     try {
       final decoded = jsonDecode(body);
@@ -169,14 +230,22 @@ class AiSearchQueryRewriter {
   }
 
   static String _joinBaseUrl(String baseUrl, String prefix) {
-    try {
-      final joined = rust_ai_search.aiSearchJoinBaseUrl(
-        baseUrl: baseUrl,
-        prefix: prefix,
+    {
+      final joined = _aiPlan(
+        () => rust_ai_search.aiSearchJoinBaseUrl(
+          baseUrl: baseUrl,
+          prefix: prefix,
+        ),
       );
-      if (joined != null) return joined;
-    } catch (_) {
-      _noteRustAiSearchFailure();
+      if (joined != null) {
+        final base = baseUrl.endsWith('/')
+            ? baseUrl.substring(0, baseUrl.length - 1)
+            : baseUrl;
+        final clean = prefix.trim().replaceAll(RegExp(r'^/+|/+$'), '');
+        final want = clean.isEmpty ? base : '$base/$clean';
+        if (joined != want) throw AiSearchPlanError('join plan malformed');
+        return joined;
+      }
     }
     final base = baseUrl.endsWith('/')
         ? baseUrl.substring(0, baseUrl.length - 1)

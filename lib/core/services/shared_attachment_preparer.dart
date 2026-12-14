@@ -21,6 +21,9 @@ Future<List<AttachmentDraft>> prepareAndroidSharedFiles(
 }) async {
   final draftService = service ?? AttachmentDraftService();
   final drafts = <AttachmentDraft>[];
+  for (final file in files) {
+    file.isImage;
+  }
   try {
     for (final file in files) {
       final draft =

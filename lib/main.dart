@@ -213,7 +213,13 @@ class _StartupAppState extends State<StartupApp> {
           startupError = error;
         }
       }(),
-      _shareIntents.initialize(),
+      () async {
+        try {
+          await _shareIntents.initialize();
+        } on AndroidSharePlanError catch (error) {
+          startupError ??= error;
+        }
+      }(),
       _launchIntents.initialize(),
       () async {
         try {
