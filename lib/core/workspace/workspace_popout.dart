@@ -163,7 +163,8 @@ Future<void> openWorkspacePopout(
     final proof = popoutOwnerProof(nonce, connection);
     bool current() => owner.current() && matchesPopoutOwner(target, connection);
     if (!current()) throw StateError('Owner changed');
-    if (!_openTargets.add(target.key)) {
+    final targetKey = target.key;
+    if (!_openTargets.add(targetKey)) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(
           content: Text(
@@ -175,11 +176,14 @@ Future<void> openWorkspacePopout(
     }
     await _openNative(
       target,
+      targetKey,
       nonce,
       proof,
       current,
       () => popoutOwnerProof(nonce, connection) == proof,
     );
+  } on PopoutPlanError {
+    rethrow;
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -195,6 +199,7 @@ Future<void> openWorkspacePopout(
 
 Future<void> _openNative(
   PopoutTarget target,
+  String targetKey,
   String nonce,
   String proof,
   bool Function() current,
@@ -245,7 +250,7 @@ Future<void> _openNative(
     stopForwarding = null;
     cue?.close();
     cue = null;
-    _openTargets.remove(target.key);
+    _openTargets.remove(targetKey);
     ConnectionMutationBarrier.removeListener(check);
     HermesSignInVault.instance.removeListener(checkCredentials);
   }

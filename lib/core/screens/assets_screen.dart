@@ -298,6 +298,9 @@ class _AssetsScreenState extends State<AssetsScreen> {
           // retry instead of dropping the session until the next reset.
           if (_ownsPlain(generation)) _failed[cursor.key] = cursor;
           rethrow;
+        } on ChatAssetPlanError {
+          if (_ownsPlain(generation)) _failed[cursor.key] = cursor;
+          rethrow;
         } catch (_) {
           if (!_ownsPlain(generation)) return;
           _failed[cursor.key] = cursor;
@@ -305,6 +308,8 @@ class _AssetsScreenState extends State<AssetsScreen> {
         setState(() {});
       }
     } on _AstPlanError {
+      rethrow;
+    } on ChatAssetPlanError {
       rethrow;
     } catch (_) {
       if (_ownsPlain(generation)) setState(() => _listFailed = true);

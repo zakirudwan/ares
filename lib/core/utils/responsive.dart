@@ -3,17 +3,22 @@
 import 'package:flutter/material.dart';
 
 import '../../src/rust/api/layout_time.dart' as rust_layout;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustLayoutInitStarted = false;
-
-void _noteRustLayoutFailure() {
-  if (!_rustLayoutInitStarted) {
-    _rustLayoutInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class LayoutPlanError extends StateError {
+  LayoutPlanError(super.message);
 }
 
+T _layoutPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on LayoutPlanError {
+    rethrow;
+  } catch (err) {
+    throw LayoutPlanError('plan failed: $err');
+  }
+}
 
 class Responsive {
   /// 600dp breakpoint — the Material Design standard for phone/tablet.
@@ -22,25 +27,25 @@ class Responsive {
   /// Whether the current screen is wide enough for tablet layout.
   static bool isTablet(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
-    try {
-      return rust_layout.layoutIsTablet(width: width);
-    } catch (_) {
-      _noteRustLayoutFailure();
-      return width >= tabletBreakpoint;
+    final plan = _layoutPlan(() => rust_layout.layoutIsTablet(width: width));
+    if (plan != (width >= tabletBreakpoint)) {
+      throw LayoutPlanError('isTablet plan mismatch');
     }
+    return plan;
   }
 
   /// Returns appropriate cross-axis count for grid layouts.
   static int gridColumns(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
-    try {
-      return rust_layout.layoutGridColumns(width: width);
-    } catch (_) {
-      _noteRustLayoutFailure();
-    }
-    if (width >= 1200) return 4;
-    if (width >= 900) return 3;
-    if (width >= 600) return 2;
-    return 1;
+    final want = width >= 1200
+        ? 4
+        : width >= 900
+        ? 3
+        : width >= 600
+        ? 2
+        : 1;
+    final plan = _layoutPlan(() => rust_layout.layoutGridColumns(width: width));
+    if (plan != want) throw LayoutPlanError('gridColumns mismatch: $plan');
+    return plan;
   }
 }

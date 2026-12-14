@@ -105,6 +105,9 @@ class ProviderOAuthFlowStore {
         session: session,
         expiresAt: expiresAt,
       );
+    } on OAuthUrlPlanError {
+      // Plan failure must not delete the pending flow as if corrupt.
+      rethrow;
     } catch (_) {
       // Corrupt or stale restoration metadata must never block normal launch.
       unawaited(preferences.remove(key));

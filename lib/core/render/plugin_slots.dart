@@ -1,10 +1,24 @@
 import 'package:flutter/foundation.dart';
-
 import '../../src/rust/api/link_plugin.dart' as rust_plugin;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'artifact_library.dart';
 import 'rich_blocks.dart';
 import 'rich_transcript.dart';
+
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class PluginSlotsPlanError extends StateError {
+  PluginSlotsPlanError(super.message);
+}
+
+T _pluginPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on PluginSlotsPlanError {
+    rethrow;
+  } catch (err) {
+    throw PluginSlotsPlanError('plan failed: $err');
+  }
+}
 
 /// A contribution compiled into the client. Chat text and downloaded packages
 /// cannot add one of these. The only slot Ares draws is a reply card for a
@@ -28,30 +42,25 @@ const reviewedPlugins = <PluginDescriptor>[
   PluginDescriptor(id: 'notes', title: 'Notes', directive: 'notes'),
 ];
 
-bool _rustPluginInitStarted = false;
-
-void _noteRustPluginFailure() {
-  if (!_rustPluginInitStarted) {
-    _rustPluginInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 PluginDescriptor? reviewedPlugin(String id) {
-  try {
-    final index = rust_plugin.pluginIndex(
+  final index = _pluginPlan(
+    () => rust_plugin.pluginIndex(
       ids: [for (final plugin in reviewedPlugins) plugin.id],
       id: id,
-    );
-    if (index >= 0) return reviewedPlugins[index];
-    if (index == -1) return null;
-  } catch (_) {
-    _noteRustPluginFailure();
+    ),
+  );
+  final want = reviewedPlugins.indexWhere((plugin) => plugin.id == id);
+  // Decline sah: non-ASCII id keeps the plain Dart scan.
+  if (index < -1) {
+    if (id.codeUnits.every((unit) => unit <= 127)) {
+      throw PluginSlotsPlanError('plugin index declined plain input');
+    }
+    return want < 0 ? null : reviewedPlugins[want];
   }
-  for (final plugin in reviewedPlugins) {
-    if (plugin.id == id) return plugin;
+  if (index != want) {
+    throw PluginSlotsPlanError('plugin index mismatch: $index');
   }
-  return null;
+  return index < 0 ? null : reviewedPlugins[index];
 }
 
 /// Grants per connection ([scope] is a render connection key). A grant on
@@ -74,25 +83,29 @@ class PluginGrants extends ChangeNotifier {
   }
 
   bool showsDirective(String scope, String name) {
-    try {
-      final index = rust_plugin.pluginShowsIndex(
+    final index = _pluginPlan(
+      () => rust_plugin.pluginShowsIndex(
         directives: [for (final plugin in reviewedPlugins) plugin.directive],
         granted: [
           for (final plugin in reviewedPlugins) granted(scope, plugin.id),
         ],
         name: name,
-      );
-      if (index >= 0) return true;
-      if (index == -1) return false;
-    } catch (_) {
-      _noteRustPluginFailure();
-    }
-    for (final plugin in reviewedPlugins) {
-      if (plugin.directive == name && granted(scope, plugin.id)) {
-        return true;
+      ),
+    );
+    final want = reviewedPlugins.indexWhere(
+      (plugin) => plugin.directive == name && granted(scope, plugin.id),
+    );
+    if (index < -1) {
+      // Decline sah only for a non-ASCII name.
+      if (name.codeUnits.every((unit) => unit <= 127)) {
+        throw PluginSlotsPlanError('shows index declined plain input');
       }
+      return want >= 0;
     }
-    return false;
+    if (index != want) {
+      throw PluginSlotsPlanError('shows index mismatch: $index');
+    }
+    return index >= 0;
   }
 
   void reset() {

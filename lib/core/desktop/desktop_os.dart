@@ -12,36 +12,44 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/desktop_os.dart' as rust_desktop;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustDesktopInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class DesktopOsPlanError extends StateError {
+  DesktopOsPlanError(super.message);
+}
 
-void _noteRustDesktopFailure() {
-  if (!_rustDesktopInitStarted) {
-    _rustDesktopInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _osPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on DesktopOsPlanError {
+    rethrow;
+  } catch (err) {
+    throw DesktopOsPlanError('plan failed: $err');
   }
 }
 
 /// True on the desktop runners (Windows, macOS, Linux). Android and iOS use
 /// the narrow-device alternatives (command palette takeover, share sheet).
 bool get isDesktopOs {
-  try {
-    final code = rust_desktop.isDesktopOsCode(
-      isWeb: kIsWeb,
-      platformIndex: defaultTargetPlatform.index,
-    );
-    if (code >= 0) return code == 1;
-  } catch (_) {
-    _noteRustDesktopFailure();
-  }
-  return !kIsWeb &&
+  final want =
+      !kIsWeb &&
       switch (defaultTargetPlatform) {
         TargetPlatform.linux ||
         TargetPlatform.macOS ||
         TargetPlatform.windows => true,
         _ => false,
       };
+  final code = _osPlan(
+    () => rust_desktop.isDesktopOsCode(
+      isWeb: kIsWeb,
+      platformIndex: defaultTargetPlatform.index,
+    ),
+  );
+  if (code != (want ? 1 : 0)) {
+    throw DesktopOsPlanError('desktop_os code mismatch: $code');
+  }
+  return code == 1;
 }
 
 /// Runner channels. Each is implemented by the primary window only.
@@ -84,16 +92,17 @@ class DesktopOsPrefs {
   /// tray icon is on, so the window can always be brought back.
   bool get closeToTray {
     final setting = _prefs.getBool(closeToTrayKey) ?? false;
-    try {
-      return rust_desktop.closeToTrayCode(
-            trayEnabled: trayEnabled,
-            closeSetting: setting,
-          ) ==
-          1;
-    } catch (_) {
-      _noteRustDesktopFailure();
-      return trayEnabled && setting;
+    final want = trayEnabled && setting;
+    final code = _osPlan(
+      () => rust_desktop.closeToTrayCode(
+        trayEnabled: trayEnabled,
+        closeSetting: setting,
+      ),
+    );
+    if (code != (want ? 1 : 0)) {
+      throw DesktopOsPlanError('close_to_tray code mismatch: $code');
     }
+    return code == 1;
   }
 
   bool get closeToTraySetting => _prefs.getBool(closeToTrayKey) ?? false;

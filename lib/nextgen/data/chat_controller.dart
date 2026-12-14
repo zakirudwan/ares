@@ -4767,6 +4767,9 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     if (target == null) return NgRetryResult.notFound;
     final index = items.indexOf(last);
     if (index < 0) return NgRetryResult.nothing;
+    // Plan params before mutating items: a plan failure must not strand
+    // the transcript with the replaced turn already removed.
+    final promptParams = regenerateSubmitParams(target.rowId);
     // As Desktop's applyReloadOptimistic: the replaced turn leaves the view.
     final replaced = items.sublist(index);
     items.removeRange(index, items.length);
@@ -4774,7 +4777,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       text,
       display: last.sentText == null ? null : last.text,
       // runRewindSubmit's params for the resolved row (Desktop's runReload).
-      promptParams: regenerateSubmitParams(target.rowId),
+      promptParams: promptParams,
     );
     if (!sent && !_disposed) {
       // Desktop's rollback: the transcript as it was, and why.

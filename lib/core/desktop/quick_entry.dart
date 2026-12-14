@@ -17,6 +17,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../services/hermes_deeplink.dart' show HermesLinkOwner;
+import 'desktop_integration.dart' show DesktopIntegrationPlanError;
 import '../../src/rust/api/radio_quick.dart' as rust_rq;
 
 /// Rust-only fail-loud: native failure/decline is a contract breach.
@@ -559,6 +560,10 @@ class QuickEntryLauncher {
               handedBack = true;
               _onPrefill(prefill.withOwner(owner));
             } on QuickEntryPlanError {
+              if (!ready.isCompleted) ready.complete(false);
+              close();
+              rethrow;
+            } on DesktopIntegrationPlanError {
               if (!ready.isCompleted) ready.complete(false);
               close();
               rethrow;

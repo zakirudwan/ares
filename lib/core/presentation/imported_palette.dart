@@ -5,14 +5,34 @@ import '../../nextgen/nextgen_preferences.dart';
 import '../../nextgen/theme/nextgen_theme.dart';
 import 'imported_theme.dart';
 import '../../src/rust/api/color_contrast.dart' as rust_contrast;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPaletteInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only the translucent/non-finite decline.
+final class ImportedPalettePlanError extends StateError {
+  ImportedPalettePlanError(super.message);
+}
 
-void _rustPaletteFallbackInit() {
-  if (_rustPaletteInitStarted) return;
-  _rustPaletteInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+int _paletteStep(int Function() call, Iterable<Color> inputs) {
+  final int step;
+  try {
+    step = call();
+  } catch (err) {
+    throw ImportedPalettePlanError('palette plan failed: $err');
+  }
+  if (step < 0) {
+    // Decline sah only when a channel is non-finite.
+    final finite = inputs.every(
+      (c) => c.r.isFinite && c.g.isFinite && c.b.isFinite,
+    );
+    if (finite) {
+      throw ImportedPalettePlanError('palette step declined finite input');
+    }
+    return -1;
+  }
+  if (step > 33) {
+    throw ImportedPalettePlanError('palette step out of range: $step');
+  }
+  return step;
 }
 
 List<double> _rgb(Color color) => [color.r, color.g, color.b];
@@ -22,8 +42,8 @@ List<double> _flat(List<Color> colors) => [
 ];
 
 /// Applies a Rust 32-step search result: 0 keep, 1..32 lerp step,
-/// 33 target. Null declines to the Dart original (translucent colour
-/// or native library unavailable).
+/// 33 target. Null only on the documented non-finite decline; the
+/// translucent path never reaches Rust.
 Color? _applyStep(int? step, Color ink, Color target) {
   if (step == null || step < 0) return null;
   if (step == 0) return ink;
@@ -104,16 +124,14 @@ ThemeData _build(ImportedTheme imported, {required bool nextGen}) {
 Color _legible(Color ink, List<Color> surfaces) {
   if (_opaque(ink) && surfaces.every(_opaque)) {
     final target = foregroundFor(surfaces.first);
-    int? step;
-    try {
-      step = rust_contrast.legibleStep(
+    final step = _paletteStep(
+      () => rust_contrast.legibleStep(
         ink: _rgb(ink),
         surfacesFlat: _flat(surfaces),
         target: _rgb(target),
-      );
-    } catch (_) {
-      _rustPaletteFallbackInit();
-    }
+      ),
+      [ink, target, ...surfaces],
+    );
     final applied = _applyStep(step, ink, target);
     if (applied != null) return applied;
   }
@@ -151,17 +169,15 @@ const _statusWash = 0.16;
 Color _readableStatus(Color ink, List<Color> plain, List<Color> tinted) {
   if (_opaque(ink) && plain.every(_opaque) && tinted.every(_opaque)) {
     final target = foregroundFor(plain.first);
-    int? step;
-    try {
-      step = rust_contrast.statusStep(
+    final step = _paletteStep(
+      () => rust_contrast.statusStep(
         ink: _rgb(ink),
         plainFlat: _flat(plain),
         tintedFlat: _flat(tinted),
         target: _rgb(target),
-      );
-    } catch (_) {
-      _rustPaletteFallbackInit();
-    }
+      ),
+      [ink, target, ...plain, ...tinted],
+    );
     final applied = _applyStep(step, ink, target);
     if (applied != null) return applied;
   }
@@ -185,16 +201,14 @@ Color _readableStatus(Color ink, List<Color> plain, List<Color> tinted) {
 Color _hostable(Color surface, Color background) {
   final target = foregroundFor(background);
   if (_opaque(surface) && _opaque(background)) {
-    int? step;
-    try {
-      step = rust_contrast.hostableStep(
+    final step = _paletteStep(
+      () => rust_contrast.hostableStep(
         surface: _rgb(surface),
         background: _rgb(background),
         target: _rgb(target),
-      );
-    } catch (_) {
-      _rustPaletteFallbackInit();
-    }
+      ),
+      [surface, background, target],
+    );
     final applied = _applyStep(step, surface, background);
     if (applied != null) return applied;
   }
@@ -229,17 +243,15 @@ final class _ReadableImport {
     Color readableAccent(Color start, Color error) {
       if (_opaque(start) && _opaque(error) && plain.every(_opaque)) {
         final target = foregroundFor(background);
-        int? step;
-        try {
-          step = rust_contrast.accentStep(
+        final step = _paletteStep(
+          () => rust_contrast.accentStep(
             start: _rgb(start),
             error: _rgb(error),
             plainFlat: _flat(plain),
             target: _rgb(target),
-          );
-        } catch (_) {
-          _rustPaletteFallbackInit();
-        }
+          ),
+          [start, error, target, ...plain],
+        );
         final applied = _applyStep(step, start, target);
         if (applied != null) return applied;
       }

@@ -5,14 +5,20 @@
 library;
 
 import '../../src/rust/api/regenerate.dart' as rust_regenerate;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustRegenerateInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class RegeneratePlanError extends StateError {
+  RegeneratePlanError(super.message);
+}
 
-void _noteRustRegenerateFailure() {
-  if (!_rustRegenerateInitStarted) {
-    _rustRegenerateInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _regenPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on RegeneratePlanError {
+    rethrow;
+  } catch (err) {
+    throw RegeneratePlanError('plan failed: $err');
   }
 }
 
@@ -30,28 +36,28 @@ typedef GatewayRpc =
 /// The builder for a truncating action that is not a retry; Ares's only
 /// truncating action today is retry/regenerate ([regenerateSubmitParams]).
 Map<String, Object> truncateSubmitParams({int? ordinal, int? rowId}) {
-  try {
-    final plan = rust_regenerate.regenerateTruncatePlan(
+  final hasOrdinal = ordinal != null && ordinal >= 0;
+  final want = (!hasOrdinal && rowId == null)
+      ? 0
+      : 1 |
+            (hasOrdinal ? 2 : 0) |
+            (rowId != null ? 4 : 0) |
+            (ordinal == 0 ? 8 : 0);
+  final plan = _regenPlan(
+    () => rust_regenerate.regenerateTruncatePlan(
       ordinal: ordinal ?? -1,
       hasRowId: rowId != null,
-    );
-    if (plan == 0) return const {};
-    return {
-      if (plan & 1 != 0) 'confirm_truncate': true,
-      if (plan & 2 != 0) 'truncate_before_user_ordinal': ordinal!,
-      if (plan & 4 != 0) 'truncate_before_row_id': rowId!,
-      if (plan & 8 != 0) 'confirm_empty_truncate': true,
-    };
-  } catch (_) {
-    _noteRustRegenerateFailure();
+    ),
+  );
+  if (plan != want) {
+    throw RegeneratePlanError('truncate plan mismatch: $plan');
   }
-  final hasOrdinal = ordinal != null && ordinal >= 0;
-  if (!hasOrdinal && rowId == null) return const {};
+  if (plan == 0) return const {};
   return {
-    'confirm_truncate': true,
-    if (hasOrdinal) 'truncate_before_user_ordinal': ordinal,
-    'truncate_before_row_id': ?rowId,
-    if (ordinal == 0) 'confirm_empty_truncate': true,
+    if (plan & 1 != 0) 'confirm_truncate': true,
+    if (plan & 2 != 0) 'truncate_before_user_ordinal': ordinal!,
+    if (plan & 4 != 0) 'truncate_before_row_id': rowId!,
+    if (plan & 8 != 0) 'confirm_empty_truncate': true,
   };
 }
 
@@ -98,32 +104,37 @@ Future<RegenerateTarget?> resolveRegenerateTarget({
   }
   final messages = reply['messages'];
   if (messages is! List) return null;
-  Map<dynamic, dynamic>? newest;
-  var ordinal = -1;
-  try {
-    final flags = [
-      for (final row in messages)
-        (row is Map && row['role'] == 'user' ? 1 : 0) |
-            (row is Map && row['display_kind'] != null ? 2 : 0) |
-            (row is Map && row['row_id'] is int ? 4 : 0),
-    ];
-    final picked = rust_regenerate.regenerateNewestUserRow(flags: flags);
-    if (picked.isEmpty) return null;
-    newest = messages[picked[0]] as Map<dynamic, dynamic>;
-    ordinal = picked[1];
-  } catch (_) {
-    _noteRustRegenerateFailure();
-    newest = null;
-    ordinal = -1;
-    for (final row in messages) {
-      if (row is! Map || row['role'] != 'user') continue;
-      if (row['display_kind'] != null) continue;
-      if (row['row_id'] is! int) continue;
-      newest = row;
-      ordinal++;
+  final flags = [
+    for (final row in messages)
+      (row is Map && row['role'] == 'user' ? 1 : 0) |
+          (row is Map && row['display_kind'] != null ? 2 : 0) |
+          (row is Map && row['row_id'] is int ? 4 : 0),
+  ];
+  final picked = _regenPlan(
+    () => rust_regenerate.regenerateNewestUserRow(flags: flags),
+  );
+  // Exact oracle: newest qualifying row and its ordinal among qualifiers.
+  var wantIndex = -1;
+  var wantOrdinal = -1;
+  for (var i = 0; i < flags.length; i++) {
+    if (flags[i] == 5) {
+      wantIndex = i;
+      wantOrdinal++;
     }
-    if (newest == null) return null;
   }
+  if (wantIndex < 0) {
+    if (picked.isNotEmpty) {
+      throw RegeneratePlanError('newest row plan mismatch: $picked');
+    }
+    return null;
+  }
+  if (picked.length != 2 ||
+      picked[0] != wantIndex ||
+      picked[1] != wantOrdinal) {
+    throw RegeneratePlanError('newest row plan mismatch: $picked');
+  }
+  final newest = messages[picked[0]] as Map<dynamic, dynamic>;
+  final ordinal = picked[1];
   final body = (newest['text'] ?? newest['content'])?.toString().trim() ?? '';
   if (body != wanted) return null;
   return (rowId: newest['row_id'] as int, ordinal: ordinal);

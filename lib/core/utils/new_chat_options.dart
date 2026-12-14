@@ -27,18 +27,24 @@ library;
 import 'package:hermes_android/core/l10n/l10n.dart';
 
 import '../../src/rust/api/new_chat.dart' as rust_new_chat;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
 import '../models/hermes_project.dart';
 import '../models/session.dart';
 import '../services/projects_repository.dart';
 
-bool _rustNewChatInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only the documented non-ASCII draft decline.
+final class NewChatPlanError extends StateError {
+  NewChatPlanError(super.message);
+}
 
-void _noteRustNewChatFailure() {
-  if (!_rustNewChatInitStarted) {
-    _rustNewChatInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _newChatPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on NewChatPlanError {
+    rethrow;
+  } catch (err) {
+    throw NewChatPlanError('new chat plan failed: $err');
   }
 }
 
@@ -106,49 +112,27 @@ List<NewChatOption> buildNewChatOptions({
   bool isStale = false,
   required AppLocalizations l10n,
 }) {
-  String? projectChatBlocker;
-  var planned = false;
-  try {
-    final plan = rust_new_chat.newChatBlockerPlan(
+  final usable = projects.where((project) => !project.archived).toList();
+  final want = switch (support) {
+    ProjectsSupport.unknown => 0,
+    ProjectsSupport.unsupported => 1,
+    ProjectsSupport.native => usable.isEmpty ? 2 : -1,
+  };
+  final plan = _newChatPlan(
+    () => rust_new_chat.newChatBlockerPlan(
       supportCode: support.index,
       archived: [for (final project in projects) project.archived],
-    );
-    if (plan >= -1) {
-      planned = true;
-      projectChatBlocker = switch (plan) {
-        0 => l10n.still_loading_your_projects,
-        1 => l10n.this_gateway_does_not_host_projects_yet_update_the_gateway,
-        2 => l10n.create_a_project_first_then_chats_can_live_inside_it,
-        _ => null,
-      };
-    }
-  } catch (_) {
-    _noteRustNewChatFailure();
+    ),
+  );
+  if (plan != want) {
+    throw NewChatPlanError('blocker plan mismatch: $plan');
   }
-  if (planned) {
-    return [
-      NewChatOption(
-        mode: NewChatMode.projectChat,
-        enabled: projectChatBlocker == null,
-        disabledReason: projectChatBlocker,
-      ),
-      const NewChatOption(mode: NewChatMode.quickChat, enabled: true),
-    ];
-  }
-  final usable = projects.where((project) => !project.archived).toList();
-
-  switch (support) {
-    case ProjectsSupport.unknown:
-      projectChatBlocker = l10n.still_loading_your_projects;
-    case ProjectsSupport.unsupported:
-      projectChatBlocker =
-          l10n.this_gateway_does_not_host_projects_yet_update_the_gateway;
-    case ProjectsSupport.native:
-      projectChatBlocker = usable.isEmpty
-          ? l10n.create_a_project_first_then_chats_can_live_inside_it
-          : null;
-  }
-
+  final projectChatBlocker = switch (plan) {
+    0 => l10n.still_loading_your_projects,
+    1 => l10n.this_gateway_does_not_host_projects_yet_update_the_gateway,
+    2 => l10n.create_a_project_first_then_chats_can_live_inside_it,
+    _ => null,
+  };
   return [
     NewChatOption(
       mode: NewChatMode.projectChat,
@@ -218,19 +202,51 @@ NewChatDraft buildNewChatDraft({
   HermesProject? project,
   String? model,
 }) {
-  List<String>? draftPlan;
-  try {
-    final plan = rust_new_chat.newChatDraftPlan(
+  final plan = _newChatPlan(
+    () => rust_new_chat.newChatDraftPlan(
       modeCode: mode.index,
       sessionId: sessionId,
       hasProject: project != null,
       projectName: project?.name ?? '',
-    );
-    if (plan.length == 4) draftPlan = plan;
-  } catch (_) {
-    _noteRustNewChatFailure();
+    ),
+  );
+  // Decline sah: non-ASCII id/name keeps Dart Unicode trim below.
+  final declined =
+      sessionId.codeUnits.any((unit) => unit > 127) ||
+      (project != null && project.name.codeUnits.any((unit) => unit > 127));
+  if (plan.isEmpty && !declined) {
+    throw NewChatPlanError('draft plan declined plain input');
   }
-  if (draftPlan != null && draftPlan[0] == '0') {
+  if (plan.isNotEmpty) {
+    final isQuickMode = mode == NewChatMode.quickChat;
+    final trimmedId = sessionId.trim();
+    final trimmedName = project?.name.trim() ?? '';
+    final want = trimmedId.isEmpty
+        ? ['1', '', '0', '']
+        : (!isQuickMode && project == null)
+        ? ['2', trimmedId, '0', '']
+        : [
+            '0',
+            trimmedId,
+            isQuickMode ? '0' : (trimmedName.isEmpty ? '1' : '2'),
+            (isQuickMode || trimmedName.isEmpty) ? '' : trimmedName,
+          ];
+    if (plan.length != 4 ||
+        plan[0] != want[0] ||
+        plan[1] != want[1] ||
+        plan[2] != want[2] ||
+        plan[3] != want[3]) {
+      throw NewChatPlanError('draft plan mismatch: $plan');
+    }
+    if (plan[0] == '1') {
+      throw ArgumentError.value(sessionId, 'sessionId', 'must not be blank');
+    }
+    if (plan[0] == '2') {
+      throw ArgumentError.notNull('project');
+    }
+  }
+  final draftPlan = plan.isEmpty ? null : plan;
+  if (draftPlan != null) {
     final isQuick = mode == NewChatMode.quickChat;
     final projectName = draftPlan[3];
     return NewChatDraft(
@@ -239,7 +255,8 @@ NewChatDraft buildNewChatDraft({
         title: switch (draftPlan[2]) {
           '0' => l10n.quick_chat,
           '2' => l10n.new_chat_3(projectName),
-          _ => l10n.new_chat_2,
+          '1' => l10n.new_chat_2,
+          _ => throw NewChatPlanError('draft title mismatch'),
         },
         model: model ?? kDefaultChatModel,
         source: 'mobile',

@@ -81,6 +81,13 @@ void runWorkspacePopoutChild(List<String> args) {
             // The parent reads presence lines only after ready.
             cue?.report(stdout.writeln);
           });
+        } on PopoutPlanError catch (e, st) {
+          FlutterError.reportError(
+            FlutterErrorDetails(exception: e, stack: st, library: 'popout'),
+          );
+          stdout.writeln(workspacePopoutFailed);
+          await stdout.flush();
+          exit(1);
         } catch (_) {
           stdout.writeln(workspacePopoutFailed);
           await stdout.flush();

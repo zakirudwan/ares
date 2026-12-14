@@ -147,6 +147,8 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       };
     } on _PosPlanError {
       rethrow;
+    } on OAuthUrlPlanError {
+      rethrow;
     } catch (_) {
       _unavailable = _OAuthNotice.transportInitFailed;
     }
@@ -306,9 +308,12 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       if (cancelOnRetire) {
         await _cancelHost(client!, session!.id);
       }
-      await starting;
-      if (closeClient) {
-        client!.close();
+      try {
+        await starting;
+      } finally {
+        if (closeClient) {
+          client!.close();
+        }
       }
     }());
   }
@@ -318,6 +323,19 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     try {
       _disposeInner();
     } on _PosPlanError {
+      // Plain cleanup fence: a plan failure must not strand timers, the
+      // owned client, or the mounted-flow key.
+      _generation++;
+      _pollTimer?.cancel();
+      _expiryTimer?.cancel();
+      final key = _flowKey;
+      if (key != null) ProviderOAuthScreen._mountedFlowKeys.remove(key);
+      if (widget.dashboardClient == null) _client?.close();
+      _session = null;
+      _starting = null;
+      _client = null;
+      rethrow;
+    } on OAuthUrlPlanError {
       // Plain cleanup fence: a plan failure must not strand timers, the
       // owned client, or the mounted-flow key.
       _generation++;
@@ -391,6 +409,8 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         }
       } on _PosPlanError {
         rethrow;
+      } on OAuthUrlPlanError {
+        rethrow;
       } catch (_) {
         // Keep the existing client. A later catalog read can still see a
         // credential the host already stored.
@@ -456,6 +476,11 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       });
       _restorePendingFlow(generation);
     } on _PosPlanError {
+      if (mounted && generation == _generation) {
+        setState(() => _loading = false);
+      }
+      rethrow;
+    } on OAuthUrlPlanError {
       if (mounted && generation == _generation) {
         setState(() => _loading = false);
       }
@@ -699,6 +724,14 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         setState(() => _busy = false);
       }
       rethrow;
+    } on OAuthUrlPlanError {
+      // Only cancel a host session that was never adopted locally; an
+      // adopted session stays live in UI/store/expiry.
+      if (!adopted && sessionId != null) await _cancelHost(client, sessionId);
+      if (mounted && generation == _generation) {
+        setState(() => _busy = false);
+      }
+      rethrow;
     } catch (_) {
       if (sessionId != null) await _cancelHost(client, sessionId);
       if (!(mounted && generation == _generation)) return;
@@ -776,6 +809,8 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       }
     } on _PosPlanError {
       rethrow;
+    } on OAuthUrlPlanError {
+      rethrow;
     } catch (_) {
       if ((mounted && generation == _generation) &&
           identical(_session, session)) {
@@ -841,6 +876,8 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       }
     } on _PosPlanError {
       rethrow;
+    } on OAuthUrlPlanError {
+      rethrow;
     } catch (_) {
       return false;
     }
@@ -902,6 +939,11 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       // but do invalidate model discovery through the account that signed in.
       widget.onProviderChanged?.call();
     } on _PosPlanError {
+      if (mounted && generation == _generation) {
+        setState(() => _busy = false);
+      }
+      rethrow;
+    } on OAuthUrlPlanError {
       if (mounted && generation == _generation) {
         setState(() => _busy = false);
       }

@@ -6,21 +6,31 @@ import 'presentation_scope.dart';
 import 'radio.dart';
 import 'transcript_reading.dart';
 import '../../src/rust/api/chrome_preparer.dart' as rust_cp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int? _chromePlan(bool host, bool pet, bool radio, bool compact, bool unread) {
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud.
+final class PresentationChromePlanError extends StateError {
+  PresentationChromePlanError(super.message);
+}
+
+int _chromePlan(bool host, bool pet, bool radio, bool compact, bool unread) {
+  final want =
+      ((radio && !compact) ? 1 : 0) | (pet ? 2 : 0) | (pet && unread ? 4 : 0);
+  final int plan;
   try {
-    RustLib.init().catchError((Object _) {});
-    return rust_cp.chromePlan(
+    plan = rust_cp.chromePlan(
       hasHost: host,
       pet: pet,
       radio: radio,
       compact: compact,
       unread: unread,
     );
-  } catch (_) {
-    return null;
+  } catch (err) {
+    throw PresentationChromePlanError('chrome plan failed: $err');
   }
+  if (!host ? plan != 0 : plan != want) {
+    throw PresentationChromePlanError('chrome plan mismatch: $plan');
+  }
+  return plan;
 }
 
 /// Status-bar companion and radio. Both stay absent until the reader opts in,
@@ -51,10 +61,13 @@ class PresentationChrome extends StatelessWidget {
       listenable: Listenable.merge([host.pet, host.radio, host.reading]),
       builder: (context, _) {
         final pet = host.pet.enabled;
-        final radio = host.radio.enabled && !compact;
-        final plan =
-            _chromePlan(true, pet, host.radio.enabled, compact, unread) ??
-            ((radio ? 1 : 0) | (pet ? 2 : 0) | (pet && unread ? 4 : 0));
+        final plan = _chromePlan(
+          true,
+          pet,
+          host.radio.enabled,
+          compact,
+          unread,
+        );
         if (plan == 0) return const SizedBox.shrink();
         return Row(
           mainAxisSize: MainAxisSize.min,
@@ -83,19 +96,20 @@ Listenable presentationToolsListenable(BuildContext context) =>
 /// The radio, when a narrow pane's tools menu should offer it.
 AresRadio? compactRadioTool(BuildContext context) {
   final radio = PresentationScope.maybeOf(context)?.radio;
-  int? code;
+  final want = (radio != null && radio.enabled) ? 1 : 0;
+  final int code;
   try {
-    RustLib.init().catchError((Object _) {});
     code = rust_cp.chromeCompactRadioCode(
       hasRadio: radio != null,
       enabled: radio?.enabled ?? false,
     );
-  } catch (_) {
-    code = null;
+  } catch (err) {
+    throw PresentationChromePlanError('compact radio plan failed: $err');
   }
-  return (code ?? ((radio != null && radio.enabled) ? 1 : 0)) == 1
-      ? radio
-      : null;
+  if (code != want) {
+    throw PresentationChromePlanError('compact radio mismatch: $code');
+  }
+  return code == 1 ? radio : null;
 }
 
 /// Menu value of [radioToolItem].

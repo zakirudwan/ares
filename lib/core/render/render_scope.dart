@@ -1,30 +1,41 @@
 import 'package:flutter/widgets.dart';
-
 import '../../src/rust/api/scope_keys.dart' as rust_scope;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
 
-bool _rustScopeInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class RenderScopePlanError extends StateError {
+  RenderScopePlanError(super.message);
+}
 
-void _noteRustScopeFailure() {
-  if (!_rustScopeInitStarted) {
-    _rustScopeInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _scopePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on RenderScopePlanError {
+    rethrow;
+  } catch (err) {
+    throw RenderScopePlanError('plan failed: $err');
   }
 }
 
 /// The saved connection and gateway profile a render surface belongs to.
 String renderConnectionKey(SavedConnection connection) {
-  try {
-    final plan = rust_scope.renderConnectionKeyPlan(
+  final want = '${connection.id}\u0000${connection.gatewayProfile ?? ''}';
+  final plan = _scopePlan(
+    () => rust_scope.renderConnectionKeyPlan(
       id: connection.id,
       profile: connection.gatewayProfile ?? '',
-    );
-    if (plan != null) return plan;
-  } catch (_) {
-    _noteRustScopeFailure();
+    ),
+  );
+  // Decline sah: non-ASCII keeps the plain Dart concat.
+  if (plan == null) {
+    if (want.codeUnits.every((unit) => unit <= 127)) {
+      throw RenderScopePlanError('connection key declined plain input');
+    }
+    return want;
   }
-  return '${connection.id}\u0000${connection.gatewayProfile ?? ''}';
+  if (plan != want) throw RenderScopePlanError('connection key mismatch');
+  return plan;
 }
 
 /// Names the chat that rich transcript pieces render for. Per-chat render
@@ -47,16 +58,19 @@ class RenderScope extends InheritedWidget {
 
   /// Connection, profile and chat together.
   String get chatKey {
-    try {
-      final plan = rust_scope.renderChatKeyPlan(
-        connection: connection,
-        chat: chat,
-      );
-      if (plan != null) return plan;
-    } catch (_) {
-      _noteRustScopeFailure();
+    final want = '$connection\u0000$chat';
+    final plan = _scopePlan(
+      () => rust_scope.renderChatKeyPlan(connection: connection, chat: chat),
+    );
+    // Decline sah: non-ASCII keeps the plain Dart concat.
+    if (plan == null) {
+      if (want.codeUnits.every((unit) => unit <= 127)) {
+        throw RenderScopePlanError('chat key declined plain input');
+      }
+      return want;
     }
-    return '$connection\u0000$chat';
+    if (plan != want) throw RenderScopePlanError('chat key mismatch');
+    return plan;
   }
 
   static RenderScope? maybeOf(BuildContext context) =>

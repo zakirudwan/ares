@@ -562,6 +562,11 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       );
       try {
         _desktop!.start();
+      } on DesktopIntegrationPlanError catch (e, st) {
+        _desktop = null;
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: e, stack: st, library: 'desktop'),
+        );
       } catch (e, st) {
         FlutterError.reportError(
           FlutterErrorDetails(exception: e, stack: st, library: 'desktop'),

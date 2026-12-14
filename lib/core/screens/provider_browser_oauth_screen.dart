@@ -351,6 +351,8 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       }
     } on _PobPlanError {
       rethrow;
+    } on OAuthUrlPlanError {
+      rethrow;
     } catch (_) {
       // A Custom Tab return can drop this status read while the host finishes
       // the callback and rotates its loopback endpoint. Keep the same session
@@ -422,6 +424,9 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       } on _PobPlanError {
         if (_plainCurrent(generation)) setState(() => _busy = false);
         rethrow;
+      } on OAuthUrlPlanError {
+        if (_plainCurrent(generation)) setState(() => _busy = false);
+        rethrow;
       } catch (_) {
         if (!_plainCurrent(generation)) return;
         setState(() {
@@ -430,6 +435,9 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         });
       }
     } on _PobPlanError {
+      if (_plainCurrent(generation)) setState(() => _busy = false);
+      rethrow;
+    } on OAuthUrlPlanError {
       if (_plainCurrent(generation)) setState(() => _busy = false);
       rethrow;
     } catch (_) {
@@ -530,6 +538,10 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       planFailed = true;
       if (_plainCurrent(generation)) setState(() => _busy = false);
       rethrow;
+    } on OAuthUrlPlanError {
+      planFailed = true;
+      if (_plainCurrent(generation)) setState(() => _busy = false);
+      rethrow;
     } catch (_) {
       // Returning from a Custom Tab can race the embedded runtime's loopback resume.
       // Keep the server session: its callback may already have completed. The next
@@ -625,6 +637,8 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
           return;
         }
       } on _PobPlanError {
+        rethrow;
+      } on OAuthUrlPlanError {
         rethrow;
       } catch (_) {
         // The bounded poll below retains the existing retry/failure behavior.

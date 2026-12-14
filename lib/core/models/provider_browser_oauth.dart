@@ -4,10 +4,6 @@ library;
 import 'provider_oauth.dart';
 import '../../src/rust/api/oauth_url.dart' as rust_oauth;
 
-final class OAuthUrlPlanError extends StateError {
-  OAuthUrlPlanError(super.message);
-}
-
 class OAuthBrowserSession {
   final String id;
   final Uri authorizationUrl;

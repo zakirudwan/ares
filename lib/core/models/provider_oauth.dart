@@ -2,15 +2,24 @@
 library;
 
 import '../../src/rust/api/oauth_url.dart' as rust_oauth;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustOauthInitStarted = false;
+/// Rust-only plan failure: native throw, decline, or malformed plan.
+/// Fail-loud; no Dart fallback (declines are unreachable from Dart guards).
+final class OAuthUrlPlanError extends StateError {
+  OAuthUrlPlanError(super.message);
+}
 
-void _noteRustOauthFailure() {
-  if (!_rustOauthInitStarted) {
-    _rustOauthInitStarted = true;
-    RustLib.init().catchError((_) {});
+int _oauthCode(int Function() call, bool want) {
+  final int code;
+  try {
+    code = call();
+  } catch (err) {
+    throw OAuthUrlPlanError('oauth_url plan failed: $err');
   }
+  if (code != (want ? 1 : 0)) {
+    throw OAuthUrlPlanError('oauth_url plan mismatch: $code');
+  }
+  return code;
 }
 
 enum OAuthProviderDisabledReason { hostCliRequired }
@@ -34,17 +43,17 @@ class OAuthProvider {
   });
 
   static bool validId(String value) {
-    try {
-      final code = rust_oauth.oauthValidIdCode(
-        length: value.length,
-        allTokenChars:
-            value.length <= 128 && !value.contains(RegExp(r'[^a-zA-Z0-9_-]')),
-      );
-      if (code >= 0) return code == 1;
-    } catch (_) {
-      _noteRustOauthFailure();
-    }
-    return RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(value);
+    final want = RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(value);
+    return _oauthCode(
+          () => rust_oauth.oauthValidIdCode(
+            length: value.length,
+            allTokenChars:
+                value.length <= 128 &&
+                !value.contains(RegExp(r'[^a-zA-Z0-9_-]')),
+          ),
+          want,
+        ) ==
+        1;
   }
 
   factory OAuthProvider.fromJson(Map<String, dynamic> json) {
@@ -78,27 +87,40 @@ class OAuthProvider {
 }
 
 bool _oauthCliCommandOk(String value) {
-  try {
-    final code = rust_oauth.oauthCliCommandCode(
-      length: value.length,
-      hasControl:
-          value.isNotEmpty &&
-          value.length <= 512 &&
-          value.contains(RegExp(r'[\x00-\x1f\x7f]')),
-    );
-    if (code >= 0) return code == 1;
-  } catch (_) {
-    _noteRustOauthFailure();
-  }
-  return value.isNotEmpty &&
+  final want =
+      value.isNotEmpty &&
       value.length <= 512 &&
       !value.contains(RegExp(r'[\x00-\x1f\x7f]'));
+  return _oauthCode(
+        () => rust_oauth.oauthCliCommandCode(
+          length: value.length,
+          hasControl:
+              value.isNotEmpty &&
+              value.length <= 512 &&
+              value.contains(RegExp(r'[\x00-\x1f\x7f]')),
+        ),
+        want,
+      ) ==
+      1;
 }
 
 Uri? safeProviderOAuthUrl(String value) {
-  try {
-    final uri = Uri.tryParse(value);
-    final code = rust_oauth.oauthUrlCode(
+  // No whitespace/control-character normalization or non-HTTPS schemes.
+  final uri = Uri.tryParse(value);
+  final loopback =
+      uri != null &&
+      const {'localhost', '127.0.0.1', '::1'}.contains(uri.host.toLowerCase());
+  final want =
+      !value.contains(RegExp(r'[\s\x00-\x1f\x7f\\]')) &&
+      uri != null &&
+      uri.scheme == 'https' &&
+      uri.hasAuthority &&
+      uri.host.isNotEmpty &&
+      uri.userInfo.isEmpty &&
+      !(uri.hasPort && uri.port != 443 && !loopback) &&
+      !uri.hasFragment;
+  final code = _oauthCode(
+    () => rust_oauth.oauthUrlCode(
       allowHttpLoopback: false,
       // This variant has no length limit in Dart; the browser one does.
       valueLen: -1,
@@ -107,39 +129,16 @@ Uri? safeProviderOAuthUrl(String value) {
       schemeIsHttp: uri?.scheme == 'http',
       schemeIsHttps: uri?.scheme == 'https',
       hostEmpty: uri?.host.isEmpty ?? true,
-      hostIsLoopback: const {
-        'localhost',
-        '127.0.0.1',
-        '::1',
-      }.contains(uri?.host.toLowerCase()),
+      hostIsLoopback: loopback,
       hasAuthority: uri?.hasAuthority ?? false,
       userInfoEmpty: uri?.userInfo.isEmpty ?? false,
       hasFragment: uri?.hasFragment ?? false,
       hasPort: uri?.hasPort ?? false,
       port: uri?.port ?? 0,
-    );
-    if (code >= 0) return code == 1 ? uri : null;
-  } catch (_) {
-    _noteRustOauthFailure();
-  }
-  // No whitespace/control-character normalization or non-HTTPS schemes.
-  if (value.contains(RegExp(r'[\s\x00-\x1f\x7f\\]'))) return null;
-  final uri = Uri.tryParse(value);
-  if (uri == null) return null;
-  final loopback = const {
-    'localhost',
-    '127.0.0.1',
-    '::1',
-  }.contains(uri.host.toLowerCase());
-  if (uri.scheme != 'https' ||
-      !uri.hasAuthority ||
-      uri.host.isEmpty ||
-      uri.userInfo.isNotEmpty ||
-      (uri.hasPort && uri.port != 443 && !loopback) ||
-      uri.hasFragment) {
-    return null;
-  }
-  return uri;
+    ),
+    want,
+  );
+  return code == 1 ? uri : null;
 }
 
 class OAuthDeviceSession {
@@ -189,17 +188,16 @@ class OAuthDeviceSession {
   }
 
   static bool validSessionId(String id) {
-    try {
-      final code = rust_oauth.oauthValidSessionIdCode(
-        length: id.length,
-        allTokenChars:
-            id.length <= 256 && !id.contains(RegExp(r'[^a-zA-Z0-9_-]')),
-      );
-      if (code >= 0) return code == 1;
-    } catch (_) {
-      _noteRustOauthFailure();
-    }
-    return RegExp(r'^[a-zA-Z0-9_-]{1,256}$').hasMatch(id);
+    final want = RegExp(r'^[a-zA-Z0-9_-]{1,256}$').hasMatch(id);
+    return _oauthCode(
+          () => rust_oauth.oauthValidSessionIdCode(
+            length: id.length,
+            allTokenChars:
+                id.length <= 256 && !id.contains(RegExp(r'[^a-zA-Z0-9_-]')),
+          ),
+          want,
+        ) ==
+        1;
   }
 }
 

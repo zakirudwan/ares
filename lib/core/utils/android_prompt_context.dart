@@ -1,12 +1,18 @@
 import '../../src/rust/api/android_prompt.dart' as rust_prompt;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPromptInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class AndroidPromptPlanError extends StateError {
+  AndroidPromptPlanError(super.message);
+}
 
-void _noteRustPromptFailure() {
-  if (!_rustPromptInitStarted) {
-    _rustPromptInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _promptPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on AndroidPromptPlanError {
+    rethrow;
+  } catch (err) {
+    throw AndroidPromptPlanError('plan failed: $err');
   }
 }
 
@@ -51,15 +57,19 @@ class AndroidPromptContext {
     String text, {
     Iterable<String> stopPhrases = const [],
   }) {
-    try {
-      final code = rust_prompt.androidPromptAppendCode(
-        text: text,
-        stopPhrases: stopPhrases.toList(),
-      );
-      if (code == 1) return '$text$suffix';
-      if (code == 0) return text;
-    } catch (_) {
-      _noteRustPromptFailure();
+    final phrases = stopPhrases.toList();
+    final code = _promptPlan(
+      () =>
+          rust_prompt.androidPromptAppendCode(text: text, stopPhrases: phrases),
+    );
+    if (code == 1) return '$text$suffix';
+    if (code == 0) return text;
+    if (code != -1) {
+      throw AndroidPromptPlanError('append code mismatch: $code');
+    }
+    // Decline sah: non-ASCII text/phrase keeps plain Dart semantics.
+    if ('$text${phrases.join()}'.codeUnits.every((unit) => unit <= 127)) {
+      throw AndroidPromptPlanError('append declined plain input');
     }
     final trimmed = text.trim();
     final control = trimmed.toLowerCase().replaceAll(_controlPunctuation, '');
@@ -78,21 +88,21 @@ class AndroidPromptContext {
 
   /// Remove one complete known suffix, preserving the user's exact text.
   static String userText(String text) {
-    try {
-      final code = rust_prompt.androidPromptStripCode(
-        text: text,
-        suffix: suffix,
-      );
-      if (code == 1) {
-        return text.substring(0, text.length - suffix.length);
+    final code = _promptPlan(
+      () => rust_prompt.androidPromptStripCode(text: text, suffix: suffix),
+    );
+    final want = !text.trimLeft().startsWith('/') && text.endsWith(suffix)
+        ? 1
+        : 0;
+    if (code == -1) {
+      // Decline sah: non-ASCII text keeps plain Dart semantics.
+      if (text.codeUnits.every((unit) => unit <= 127)) {
+        throw AndroidPromptPlanError('strip declined plain input');
       }
-      if (code == 0) return text;
-    } catch (_) {
-      _noteRustPromptFailure();
+    } else if (code != want) {
+      throw AndroidPromptPlanError('strip code mismatch: $code');
     }
-    return !text.trimLeft().startsWith('/') && text.endsWith(suffix)
-        ? text.substring(0, text.length - suffix.length)
-        : text;
+    return want == 1 ? text.substring(0, text.length - suffix.length) : text;
   }
 
   /// Decode text parts only; retain image/file parts and the original payload.

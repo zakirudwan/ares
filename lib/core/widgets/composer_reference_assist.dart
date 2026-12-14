@@ -178,6 +178,10 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
       _generation++;
       _debounce?.cancel();
       rethrow;
+    } on EmojiPlanError {
+      _generation++;
+      _debounce?.cancel();
+      rethrow;
     }
   }
 

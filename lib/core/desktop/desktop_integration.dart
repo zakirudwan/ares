@@ -12,7 +12,6 @@ import 'package:hermes_android/nextgen/nextgen_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/capture_integration.dart' as rust_ci;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
 import '../services/hermes_deeplink.dart';
 import '../services/locale_preference.dart';
@@ -27,8 +26,22 @@ import 'power_events.dart';
 import 'quick_entry.dart';
 import 'tray_controller.dart';
 
-void _ensureRustCi() {
-  RustLib.init().catchError((Object _) {});
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud.
+final class DesktopIntegrationPlanError extends StateError {
+  DesktopIntegrationPlanError(super.message);
+}
+
+int _ciCode(int Function() call, int want) {
+  final int code;
+  try {
+    code = call();
+  } catch (err) {
+    throw DesktopIntegrationPlanError('integration plan failed: $err');
+  }
+  if (code != want) {
+    throw DesktopIntegrationPlanError('integration code mismatch: $code');
+  }
+  return code;
 }
 
 class DesktopIntegration {
@@ -137,22 +150,20 @@ class DesktopIntegration {
 
   static bool _foregroundNeeded(TargetPlatform? platform) {
     final effective = platform ?? defaultTargetPlatform;
-    try {
-      _ensureRustCi();
-      return rust_ci.integrationForegroundCode(platform: effective.index) == 1;
-    } catch (_) {
-      return effective == TargetPlatform.windows;
-    }
+    final want = effective == TargetPlatform.windows;
+    return _ciCode(
+          () => rust_ci.integrationForegroundCode(platform: effective.index),
+          want ? 1 : 0,
+        ) ==
+        1;
   }
 
-  bool get _live {
-    try {
-      _ensureRustCi();
-      return rust_ci.integrationLiveCode(disposed: _disposed) == 1;
-    } catch (_) {
-      return !_disposed;
-    }
-  }
+  bool get _live =>
+      _ciCode(
+        () => rust_ci.integrationLiveCode(disposed: _disposed),
+        _disposed ? 0 : 1,
+      ) ==
+      1;
 
   void start() {
     if (!_live) return;
@@ -177,14 +188,13 @@ class DesktopIntegration {
     final chosen = LocalePreference.read(prefs.preferences);
     final chosenSupported =
         chosen != null && AppLocalizations.delegate.isSupported(chosen);
-    var source = custom != null ? 0 : (chosenSupported ? 1 : 2);
-    try {
-      _ensureRustCi();
-      source = rust_ci.integrationStringsCode(
+    final source = _ciCode(
+      () => rust_ci.integrationStringsCode(
         hasCustom: custom != null,
         chosenSupported: chosenSupported,
-      );
-    } catch (_) {}
+      ),
+      custom != null ? 0 : (chosenSupported ? 1 : 2),
+    );
     if (source == 0) return custom!();
     if (source == 1) return lookupAppLocalizations(chosen!);
     return notificationStrings();
@@ -226,20 +236,19 @@ class DesktopIntegration {
           : null;
       ownerFound = target != null;
     }
-    var route = _disposed
-        ? 0
-        : owner == null
-        ? 1
-        : (connections != null && !ownerFound ? 3 : 2);
-    try {
-      _ensureRustCi();
-      route = rust_ci.integrationPrefillCode(
+    final route = _ciCode(
+      () => rust_ci.integrationPrefillCode(
         disposed: _disposed,
         hasOwner: owner != null,
         hasConnections: connections != null,
         ownerFound: ownerFound,
-      );
-    } catch (_) {}
+      ),
+      _disposed
+          ? 0
+          : owner == null
+          ? 1
+          : (connections != null && !ownerFound ? 3 : 2),
+    );
     if (route == 0) return;
     unawaited(_shell.showWindow());
     final links = _deepLinks ?? HermesDeepLinkService.shared;
@@ -257,14 +266,13 @@ class DesktopIntegration {
 
   @visibleForTesting
   void handleTrayAction(TrayAction action) {
-    var code = _disposed ? -1 : action.index;
-    try {
-      _ensureRustCi();
-      code = rust_ci.integrationTrayCode(
+    final code = _ciCode(
+      () => rust_ci.integrationTrayCode(
         disposed: _disposed,
         action: action.index,
-      );
-    } catch (_) {}
+      ),
+      _disposed ? -1 : action.index,
+    );
     if (code < 0) return;
     switch (TrayAction.values[code]) {
       case TrayAction.open:
@@ -292,20 +300,28 @@ class DesktopIntegration {
   }
 
   Future<void> dispose() async {
-    var shouldDispose = !_disposed;
+    // Cleanup is plain Dart and never plan-gated; a plan failure is
+    // reported only after teardown completes.
+    Object? planError;
     try {
-      _ensureRustCi();
-      shouldDispose = rust_ci.integrationDisposeCode(disposed: _disposed) == 1;
-    } catch (_) {}
-    if (!shouldDispose) return;
-    _disposed = true;
-    if (identical(current, this)) current = null;
-    quickEntry.dispose();
-    power.dispose();
-    try {
-      await hotkey.dispose();
-    } finally {
-      await tray.dispose();
+      _ciCode(
+        () => rust_ci.integrationDisposeCode(disposed: _disposed),
+        _disposed ? 0 : 1,
+      );
+    } on DesktopIntegrationPlanError catch (e) {
+      planError = e;
     }
+    if (!_disposed) {
+      _disposed = true;
+      if (identical(current, this)) current = null;
+      quickEntry.dispose();
+      power.dispose();
+      try {
+        await hotkey.dispose();
+      } finally {
+        await tray.dispose();
+      }
+    }
+    if (planError != null) throw planError;
   }
 }

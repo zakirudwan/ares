@@ -2,35 +2,41 @@
 library;
 
 import '../../src/rust/api/provider_usage.dart' as rust_usage;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustUsageInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ProviderUsagePlanError extends StateError {
+  ProviderUsagePlanError(super.message);
+}
 
-void _noteRustUsageFailure() {
-  if (!_rustUsageInitStarted) {
-    _rustUsageInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _usagePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ProviderUsagePlanError {
+    rethrow;
+  } catch (err) {
+    throw ProviderUsagePlanError('plan failed: $err');
   }
 }
 
 /// OpenAI API billing and Codex subscriptions are distinct provider identities.
 String? subscriptionUsageProvider(String providerId) {
-  try {
-    return switch (rust_usage.subscriptionUsageProviderCode(
-      providerId: providerId,
-    )) {
-      1 => 'openai-codex',
-      2 => 'anthropic',
-      _ => null,
-    };
-  } catch (_) {
-    _noteRustUsageFailure();
-    return switch (providerId) {
-      'openai' || 'openai-codex' => 'openai-codex',
-      'anthropic' => 'anthropic',
-      _ => null,
-    };
+  final want = switch (providerId) {
+    'openai' || 'openai-codex' => 1,
+    'anthropic' => 2,
+    _ => 0,
+  };
+  final code = _usagePlan(
+    () => rust_usage.subscriptionUsageProviderCode(providerId: providerId),
+  );
+  if (code != want) {
+    throw ProviderUsagePlanError('usage provider code mismatch: $code');
   }
+  return switch (code) {
+    1 => 'openai-codex',
+    2 => 'anthropic',
+    _ => null,
+  };
 }
 
 class ProviderUsageWindow {
@@ -49,13 +55,20 @@ class ProviderUsageWindow {
   double? get remainingPercent {
     final used = usedPercent;
     if (used == null) return null;
-    try {
-      return rust_usage.providerUsageRemainingPlan(usedPercent: used) ??
-          100 - used;
-    } catch (_) {
-      _noteRustUsageFailure();
+    final plan = _usagePlan(
+      () => rust_usage.providerUsageRemainingPlan(usedPercent: used),
+    );
+    // Decline sah: non-finite usedPercent keeps plain Dart arithmetic.
+    if (plan == null) {
+      if (used.isFinite) {
+        throw ProviderUsagePlanError('remaining plan declined finite input');
+      }
       return 100 - used;
     }
+    if (plan != 100 - used) {
+      throw ProviderUsagePlanError('remaining plan mismatch');
+    }
+    return plan;
   }
 
   static ProviderUsageWindow? parse(dynamic value) {
@@ -185,11 +198,12 @@ List<ProviderUsageWindow> _windows(dynamic value) => value is List
     : const [];
 
 double _percentPlan(double percent) {
-  try {
-    return rust_usage.providerUsagePercentPlan(percent: percent) ??
-        percent.clamp(0, 100);
-  } catch (_) {
-    _noteRustUsageFailure();
-    return percent.clamp(0, 100);
+  // Sole caller guards finite, so a decline here is malformed.
+  final plan = _usagePlan(
+    () => rust_usage.providerUsagePercentPlan(percent: percent),
+  );
+  if (plan == null || plan != percent.clamp(0, 100)) {
+    throw ProviderUsagePlanError('percent plan mismatch');
   }
+  return plan;
 }

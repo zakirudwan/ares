@@ -123,6 +123,15 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
         unawaited(_command(session, () => session.setPlaybackAllowed(false)));
       }
       rethrow;
+    } on VideoPlaybackPlanError {
+      // Plain revoke: covered route must not keep playback permitted
+      // just because the route plan failed.
+      if (routeValue == false) _routeCurrent = false;
+      final session = _session;
+      if (session != null && routeValue == false) {
+        unawaited(_command(session, () => session.setPlaybackAllowed(false)));
+      }
+      rethrow;
     }
     _syncPlaybackPermission(routeCurrent: routeCurrent);
   }
@@ -146,6 +155,9 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       try {
         _retire();
       } on _AvpPlanError {
+        _start(allowed: allowed);
+        rethrow;
+      } on VideoPlaybackPlanError {
         _start(allowed: allowed);
         rethrow;
       }
@@ -177,6 +189,16 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
             ),
           );
     } on _AvpPlanError {
+      // Plain revoke: a plan failure must not leave playback permitted
+      // while backgrounded or covered. Record only the restrictive
+      // direction so a later restart cannot re-permit from stale state.
+      if (!nextForeground) _foreground = false;
+      if (!nextRoute) _routeCurrent = false;
+      if (session != null && (!nextForeground || !nextRoute)) {
+        unawaited(_command(session, () => session.setPlaybackAllowed(false)));
+      }
+      rethrow;
+    } on VideoPlaybackPlanError {
       // Plain revoke: a plan failure must not leave playback permitted
       // while backgrounded or covered. Record only the restrictive
       // direction so a later restart cannot re-permit from stale state.
@@ -256,6 +278,13 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       setState(() => _loading = false);
       _videoChanged();
     } on _AvpPlanError {
+      if (_currentPlain(session, generation)) {
+        _fail(session, generation);
+      } else {
+        await _closeQuietly(session);
+      }
+      rethrow;
+    } on VideoPlaybackPlanError {
       if (_currentPlain(session, generation)) {
         _fail(session, generation);
       } else {
@@ -393,6 +422,9 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
     } on _AvpPlanError {
       _fail(session, _generation);
       rethrow;
+    } on VideoPlaybackPlanError {
+      _fail(session, _generation);
+      rethrow;
     }
     setState(() {});
   }
@@ -405,6 +437,9 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
     try {
       await action();
     } on _AvpPlanError {
+      if (_currentPlain(session, generation)) _fail(session, generation);
+      rethrow;
+    } on VideoPlaybackPlanError {
       if (_currentPlain(session, generation)) _fail(session, generation);
       rethrow;
     } catch (_) {
@@ -447,10 +482,12 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   }
 
   void _retire() {
-    _AvpPlanError? planError;
+    Object? planError;
     try {
       _rememberPlayback(_session?.controller);
     } on _AvpPlanError catch (e) {
+      planError = e;
+    } on VideoPlaybackPlanError catch (e) {
       planError = e;
     }
     _generation++;

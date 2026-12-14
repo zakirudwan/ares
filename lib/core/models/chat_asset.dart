@@ -1,13 +1,26 @@
 import 'dart:convert';
-
 import '../../src/rust/api/asset_projection.dart' as rust_asset;
-import '../../src/rust/frb_generated.dart' show RustLib;
-
 import '../utils/attachment_types.dart';
 import '../utils/delivered_files.dart';
 import '../utils/generated_media.dart';
 import '../utils/media_tags.dart';
 import 'session.dart';
+
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only the documented NaN/non-ASCII declines.
+final class ChatAssetPlanError extends StateError {
+  ChatAssetPlanError(super.message);
+}
+
+T _assetPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ChatAssetPlanError {
+    rethrow;
+  } catch (err) {
+    throw ChatAssetPlanError('asset plan failed: $err');
+  }
+}
 
 enum ChatAssetKind { image, audio, video, document }
 
@@ -36,30 +49,50 @@ class ChatAsset {
         'Cannot merge assets with different session/path IDs',
       );
     }
-    ChatAsset newest;
-    ChatAsset older;
-    String? suggestedFilename;
-    try {
-      final plan = rust_asset.chatAssetMergePlan(
+    final plan = _assetPlan(
+      () => rust_asset.chatAssetMergePlan(
         thisTimestamp: timestamp,
         otherTimestamp: other.timestamp,
         thisHasSuggested: ref.suggestedFilename != null,
         otherHasSuggested: other.ref.suggestedFilename != null,
-      );
-      if (plan.length != 3) throw StateError('declined');
+      ),
+    );
+    ChatAsset newest;
+    ChatAsset older;
+    String? suggestedFilename;
+    if (plan.length == 1 && plan.single == -1) {
+      // Decline sah: a NaN timestamp keeps plain Dart semantics.
+      if (!timestamp.isNaN && !other.timestamp.isNaN) {
+        throw ChatAssetPlanError('merge plan declined finite input');
+      }
+      newest = other.timestamp > timestamp ? other : this;
+      older = identical(newest, this) ? other : this;
+      suggestedFilename =
+          newest.ref.suggestedFilename ?? older.ref.suggestedFilename;
+      if (suggestedFilename == newest.ref.suggestedFilename) return newest;
+    } else {
+      final wantNewestOther = other.timestamp > timestamp;
+      final wantNewest = wantNewestOther ? other : this;
+      final wantOlder = identical(wantNewest, this) ? other : this;
+      final wantSuggested =
+          wantNewest.ref.suggestedFilename ?? wantOlder.ref.suggestedFilename;
+      final want = [
+        wantNewestOther ? 1 : 0,
+        wantSuggested == wantNewest.ref.suggestedFilename ? 1 : 0,
+        wantSuggested == wantNewest.ref.suggestedFilename ? 0 : 1,
+      ];
+      if (plan.length != 3 ||
+          plan[0] != want[0] ||
+          plan[1] != want[1] ||
+          plan[2] != want[2]) {
+        throw ChatAssetPlanError('merge plan mismatch: $plan');
+      }
       newest = plan[0] == 1 ? other : this;
       older = identical(newest, this) ? other : this;
       suggestedFilename = plan[1] == 1
           ? newest.ref.suggestedFilename
           : older.ref.suggestedFilename;
       if (plan[2] == 0) return newest;
-    } catch (_) {
-      RustLib.init().catchError((_) {});
-      newest = other.timestamp > timestamp ? other : this;
-      older = identical(newest, this) ? other : this;
-      suggestedFilename =
-          newest.ref.suggestedFilename ?? older.ref.suggestedFilename;
-      if (suggestedFilename == newest.ref.suggestedFilename) return newest;
     }
     return ChatAsset(
       session: newest.session,
@@ -130,18 +163,40 @@ List<ChatAsset> chatAssetsFromMessages(
     }
   }
   final values = assets.values.toList();
-  try {
-    final plan = rust_asset.chatAssetOrderPlan(
+  final plan = _assetPlan(
+    () => rust_asset.chatAssetOrderPlan(
       ids: [for (final asset in values) asset.id],
       timestamps: [for (final asset in values) asset.timestamp],
-    );
-    if (plan.length != values.length) throw StateError('declined');
-    return [for (final index in plan) values[index]];
-  } catch (_) {
-    RustLib.init().catchError((_) {});
-    return values..sort((left, right) {
-      final byTime = right.timestamp.compareTo(left.timestamp);
-      return byTime == 0 ? left.id.compareTo(right.id) : byTime;
-    });
+    ),
+  );
+  int compare(ChatAsset left, ChatAsset right) {
+    // Rust partial_cmp treats -0.0 == 0.0; Dart compareTo does not.
+    final leftTime = left.timestamp == 0 ? 0.0 : left.timestamp;
+    final rightTime = right.timestamp == 0 ? 0.0 : right.timestamp;
+    final byTime = rightTime.compareTo(leftTime);
+    return byTime == 0 ? left.id.compareTo(right.id) : byTime;
   }
+
+  if (plan.length == 1 && plan.single == -1) {
+    // Decline sah: non-ASCII id or NaN timestamp keeps plain Dart sort.
+    final declined = values.any(
+      (asset) =>
+          asset.timestamp.isNaN || asset.id.codeUnits.any((unit) => unit > 127),
+    );
+    if (!declined) {
+      throw ChatAssetPlanError('order plan declined plain input');
+    }
+    return values..sort(compare);
+  }
+  final want = [for (var i = 0; i < values.length; i++) i]
+    ..sort((a, b) => compare(values[a], values[b]));
+  if (plan.length != want.length) {
+    throw ChatAssetPlanError('order plan length mismatch');
+  }
+  for (var i = 0; i < want.length; i++) {
+    if (plan[i] != want[i]) {
+      throw ChatAssetPlanError('order plan mismatch');
+    }
+  }
+  return [for (final index in plan) values[index]];
 }

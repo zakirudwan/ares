@@ -1,14 +1,20 @@
 import 'dart:convert';
 
 import '../../src/rust/api/popout.dart' as rust_popout;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPopoutInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class PopoutPlanError extends StateError {
+  PopoutPlanError(super.message);
+}
 
-void _noteRustPopoutFailure() {
-  if (!_rustPopoutInitStarted) {
-    _rustPopoutInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _popoutPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on PopoutPlanError {
+    rethrow;
+  } catch (err) {
+    throw PopoutPlanError('plan failed: $err');
   }
 }
 
@@ -40,13 +46,14 @@ class PopoutTarget {
   // Fail closed on unsupported IDs instead of interpreting paths, URLs,
   // switches, free text or an empty string as a stored session.
   static bool _id(String value) {
-    try {
-      return rust_popout.popoutIdCode(value: value) == 1;
-    } catch (_) {
-      _noteRustPopoutFailure();
-    }
-    return value.length <= 200 &&
+    final want =
+        value.length <= 200 &&
         RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_.-]*$').stringMatch(value) == value;
+    final code = _popoutPlan(() => rust_popout.popoutIdCode(value: value));
+    if (code != (want ? 1 : 0)) {
+      throw PopoutPlanError('popout id code mismatch: $code');
+    }
+    return code == 1;
   }
 
   Map<String, Object> toJson() => {
@@ -74,32 +81,30 @@ class PopoutTarget {
   }
 
   String get key {
-    try {
-      final plan = rust_popout.popoutTargetKey(
+    final want = jsonEncode(toJson());
+    final plan = _popoutPlan(
+      () => rust_popout.popoutTargetKey(
         connectionId: connectionId,
         sessionId: sessionId,
         profile: profile,
         nextGen: nextGen,
-      );
-      if (plan != null) return plan;
-    } catch (_) {
-      _noteRustPopoutFailure();
-    }
-    return jsonEncode(toJson());
+      ),
+    );
+    if (plan != want) throw PopoutPlanError('popout key mismatch');
+    return plan!;
   }
 
   /// The chat as its completion cue names it in either window.
   String get cueKey {
-    try {
-      final plan = rust_popout.popoutCueKey(
+    final want = '$connectionId|$sessionId';
+    final plan = _popoutPlan(
+      () => rust_popout.popoutCueKey(
         connectionId: connectionId,
         sessionId: sessionId,
-      );
-      if (plan != null) return plan;
-    } catch (_) {
-      _noteRustPopoutFailure();
-    }
-    return '$connectionId|$sessionId';
+      ),
+    );
+    if (plan != want) throw PopoutPlanError('popout cue key mismatch');
+    return plan!;
   }
 }
 
@@ -173,6 +178,8 @@ Future<void> watchPopoutPipe(
         }
       }
     }
+  } on PopoutPlanError {
+    rethrow;
   } catch (_) {
     // A malformed frame or a broken pipe has no authority.
   } finally {

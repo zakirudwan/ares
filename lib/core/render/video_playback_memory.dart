@@ -9,7 +9,22 @@
 library;
 
 import '../../src/rust/api/video_playback.dart' as rust_video;
-import '../../src/rust/frb_generated.dart' show RustLib;
+
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class VideoPlaybackPlanError extends StateError {
+  VideoPlaybackPlanError(super.message);
+}
+
+T _videoPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on VideoPlaybackPlanError {
+    rethrow;
+  } catch (err) {
+    throw VideoPlaybackPlanError('plan failed: $err');
+  }
+}
 
 class VideoPlayback {
   const VideoPlayback({required this.position, required this.speed});
@@ -22,12 +37,11 @@ class VideoPlayback {
 const videoPlaybackSpeeds = <double>[0.5, 1, 1.25, 1.5, 2];
 
 bool isVideoPlaybackSpeed(double speed) {
-  try {
-    return rust_video.videoSpeedOk(speed: speed);
-  } catch (_) {
-    _noteRustVideoFailure();
+  final plan = _videoPlan(() => rust_video.videoSpeedOk(speed: speed));
+  if (plan != (speed.isFinite && speed >= 0.25 && speed <= 4)) {
+    throw VideoPlaybackPlanError('speed ok mismatch');
   }
-  return speed.isFinite && speed >= 0.25 && speed <= 4;
+  return plan;
 }
 
 class VideoPlaybackMemory {
@@ -49,17 +63,19 @@ class VideoPlaybackMemory {
   static double startSpeed(String chat, String source) {
     final sourceSpeed = _chats[chat]?[source]?.speed;
     final chatSpeed = _chatSpeeds[chat];
-    try {
-      return rust_video.videoStartSpeed(
+    final plan = _videoPlan(
+      () => rust_video.videoStartSpeed(
         hasSource: sourceSpeed != null,
         sourceSpeed: sourceSpeed ?? 0,
         hasChat: chatSpeed != null,
         chatSpeed: chatSpeed ?? 0,
-      );
-    } catch (_) {
-      _noteRustVideoFailure();
+      ),
+    );
+    final want = sourceSpeed ?? chatSpeed ?? 1;
+    if (plan != want && !(plan.isNaN && want.isNaN)) {
+      throw VideoPlaybackPlanError('start speed mismatch');
     }
-    return sourceSpeed ?? chatSpeed ?? 1;
+    return plan;
   }
 
   static void remember(
@@ -78,29 +94,29 @@ class VideoPlaybackMemory {
       position: position.isNegative ? Duration.zero : position,
       speed: speed,
     );
-    try {
-      final counts = rust_video.videoEvictCounts(
+    final counts = _videoPlan(
+      () => rust_video.videoEvictCounts(
         sources: sources.length,
         chats: _chats.length,
-      );
-      for (var i = 0; i < counts[0]; i++) {
-        sources.remove(sources.keys.first);
-      }
-      for (var i = 0; i < counts[1]; i++) {
-        final oldest = _chats.keys.first;
-        _chats.remove(oldest);
-        _chatSpeeds.remove(oldest);
-      }
-    } catch (_) {
-      _noteRustVideoFailure();
-      while (sources.length > maxSourcesPerChat) {
-        sources.remove(sources.keys.first);
-      }
-      while (_chats.length > maxChats) {
-        final oldest = _chats.keys.first;
-        _chats.remove(oldest);
-        _chatSpeeds.remove(oldest);
-      }
+      ),
+    );
+    // Validate exact before any eviction mutates the maps.
+    final wantSources = sources.length > maxSourcesPerChat
+        ? sources.length - maxSourcesPerChat
+        : 0;
+    final wantChats = _chats.length > maxChats ? _chats.length - maxChats : 0;
+    if (counts.length != 2 ||
+        counts[0] != wantSources ||
+        counts[1] != wantChats) {
+      throw VideoPlaybackPlanError('evict counts mismatch: $counts');
+    }
+    for (var i = 0; i < counts[0]; i++) {
+      sources.remove(sources.keys.first);
+    }
+    for (var i = 0; i < counts[1]; i++) {
+      final oldest = _chats.keys.first;
+      _chats.remove(oldest);
+      _chatSpeeds.remove(oldest);
     }
   }
 
@@ -114,14 +130,5 @@ class VideoPlaybackMemory {
   static void reset() {
     _chats.clear();
     _chatSpeeds.clear();
-  }
-}
-
-bool _rustVideoInitStarted = false;
-
-void _noteRustVideoFailure() {
-  if (!_rustVideoInitStarted) {
-    _rustVideoInitStarted = true;
-    RustLib.init().catchError((_) {});
   }
 }

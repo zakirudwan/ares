@@ -157,6 +157,14 @@ class _ProviderUsageScreenState extends State<ProviderUsageScreen> {
         );
         _quotaLoading = false;
       });
+    } on ProviderUsagePlanError {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _quotaFailed = true;
+          _quotaLoading = false;
+        });
+      }
+      rethrow;
     } catch (_) {
       if (!mounted || generation != _generation) return;
       setState(() {

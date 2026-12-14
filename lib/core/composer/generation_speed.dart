@@ -1,12 +1,18 @@
 import '../../src/rust/api/tap_paste.dart' as rust_speed;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustSpeedInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class GenerationSpeedPlanError extends StateError {
+  GenerationSpeedPlanError(super.message);
+}
 
-void _noteRustSpeedFailure() {
-  if (!_rustSpeedInitStarted) {
-    _rustSpeedInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _speedPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on GenerationSpeedPlanError {
+    rethrow;
+  } catch (err) {
+    throw GenerationSpeedPlanError('plan failed: $err');
   }
 }
 
@@ -195,16 +201,16 @@ class GenerationSpeedTracker {
 }
 
 String speedBand(double? rate) {
-  try {
-    return switch (rust_speed.speedBandCode(rate: rate)) {
-      0 => 'Not reported',
-      1 => 'Very slow',
-      2 => 'Slow',
-      3 => 'Fast',
-      _ => 'Very fast',
-    };
-  } catch (_) {
-    _noteRustSpeedFailure();
+  final code = _speedPlan(() => rust_speed.speedBandCode(rate: rate));
+  final want = switch (_dartSpeedBand(rate)) {
+    'Not reported' => 0,
+    'Very slow' => 1,
+    'Slow' => 2,
+    'Fast' => 3,
+    _ => 4,
+  };
+  if (code != want) {
+    throw GenerationSpeedPlanError('speed band mismatch: $code');
   }
   return _dartSpeedBand(rate);
 }
@@ -220,21 +226,25 @@ String _dartSpeedBand(double? rate) => rate == null
     : 'Very fast';
 
 String generationRateLabel(double? rate) {
-  try {
-    final code = rust_speed.generationRateFormatCode(
-      rate: rate,
-    );
-    if (code >= 0) {
-      return switch (code) {
-        0 => '— tok/s',
-        1 => '${rate!.toStringAsExponential(1)} tok/s',
-        _ => '${rate!.toStringAsFixed(1)} tok/s',
-      };
+  final code = _speedPlan(
+    () => rust_speed.generationRateFormatCode(rate: rate),
+  );
+  // Decline sah: a non-finite rate keeps plain Dart formatting.
+  if (code == -1) {
+    if (rate == null || rate.isFinite) {
+      throw GenerationSpeedPlanError('rate format declined finite input');
     }
-  } catch (_) {
-    _noteRustSpeedFailure();
+    return _dartGenerationRateLabel(rate);
   }
-  return _dartGenerationRateLabel(rate);
+  final want = rate == null ? 0 : (rate >= 10000 ? 1 : 2);
+  if (code != want) {
+    throw GenerationSpeedPlanError('rate format mismatch: $code');
+  }
+  return switch (code) {
+    0 => '— tok/s',
+    1 => '${rate!.toStringAsExponential(1)} tok/s',
+    _ => '${rate!.toStringAsFixed(1)} tok/s',
+  };
 }
 
 String _dartGenerationRateLabel(double? rate) => rate == null
