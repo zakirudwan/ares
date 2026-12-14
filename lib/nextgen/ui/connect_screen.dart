@@ -231,6 +231,16 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       setState(() => _addressError = ngL.ng_enter_both_the_client_id_and);
       return;
     }
+    final ParsedRemoteHeaders parsedHeaders;
+    try {
+      parsedHeaders = parseRemoteHeadersBlock(_customHeaders.text);
+    } on GatewayHeadersPlanError {
+      setState(() {
+        _addressError = ngL.ng_custom_headers_help;
+        _showCustomHeaders = true;
+      });
+      return;
+    }
     if (accessCode == 1) {
       await HermesSignInVault.instance.setAccessToken(
         url.host,
@@ -239,7 +249,6 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       _clientId.clear();
       _clientSecret.clear();
     }
-    final parsedHeaders = parseRemoteHeadersBlock(_customHeaders.text);
     if (_csBool(
       () =>
           rust_cs.csHeadersBlocked(problemCount: parsedHeaders.problems.length),
@@ -256,11 +265,17 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       _probe = null;
       _clearPendingProfileChoice();
     });
-    final result = await GatewayProbe().probe(
-      url,
-      certificate: _certificate.config,
-      customHeaders: parsedHeaders.headers,
-    );
+    final ProbeResult result;
+    try {
+      result = await GatewayProbe().probe(
+        url,
+        certificate: _certificate.config,
+        customHeaders: parsedHeaders.headers,
+      );
+    } on GatewayHeadersPlanError {
+      if (mounted) setState(() => _testing = false);
+      rethrow;
+    }
     if (!mounted) return;
     final profiles = _status?.profiles ?? const [];
     final int probeMask;
@@ -348,10 +363,41 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
   Map<String, String> get _customHeadersMap =>
       parseRemoteHeadersBlock(_customHeaders.text).headers;
 
+  bool get _customHeadersPresent {
+    try {
+      return _customHeadersMap.isNotEmpty;
+    } on GatewayHeadersPlanError {
+      return false;
+    }
+  }
+
+  Map<String, String>? _headersOrError() {
+    try {
+      return _customHeadersMap;
+    } on GatewayHeadersPlanError {
+      setState(() {
+        _signInError = ngL.ng_custom_headers_help;
+        _showCustomHeaders = true;
+      });
+      return null;
+    }
+  }
+
   Future<void> _save(String method) async {
     final url = _url!;
+    // Validate headers before the certificate commit side effect.
+    final Map<String, String> customHeaders;
+    try {
+      customHeaders = _customHeadersMap;
+    } on GatewayHeadersPlanError {
+      setState(() {
+        _addressError = ngL.ng_custom_headers_help;
+        _signInError = ngL.ng_custom_headers_help;
+        _showCustomHeaders = true;
+      });
+      return;
+    }
     final certificate = await _certificate.commit();
-    final customHeaders = _customHeadersMap;
     final token = _deploymentToken.text.trim();
     final fleetCode = _csCode(
       () => rust_cs.csFleetCode(
@@ -486,6 +532,8 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       widget.onConnected(result);
     } on _CsPlanError {
       rethrow;
+    } on GatewayHeadersPlanError {
+      rethrow;
     } catch (e) {
       if (mounted) {
         setState(() => _signInError = ngL.ng_couldn_t_save_the_sign_in(e));
@@ -540,17 +588,25 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       setState(() => _signInError = ngL.ng_enter_your_username_and_password);
       return;
     }
+    final headers = _headersOrError();
+    if (headers == null) return;
     setState(() {
       _signingIn = true;
       _signInError = null;
     });
-    final result = await HermesSignIn().passwordSignIn(
-      _url!,
-      username: user,
-      password: pass,
-      certificate: _certificate.config,
-      customHeaders: _customHeadersMap,
-    );
+    final SignInResult result;
+    try {
+      result = await HermesSignIn().passwordSignIn(
+        _url!,
+        username: user,
+        password: pass,
+        certificate: _certificate.config,
+        customHeaders: headers,
+      );
+    } on GatewayHeadersPlanError {
+      if (mounted) setState(() => _signingIn = false);
+      rethrow;
+    }
     if (!mounted) return;
     await _handle(result, 'password');
   }
@@ -561,33 +617,54 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       setState(() => _signInError = ngL.ng_enter_a_deployment_token);
       return;
     }
+    final headers = _headersOrError();
+    if (headers == null) return;
     setState(() {
       _signingIn = true;
       _signInError = null;
     });
-    final result = await HermesSignIn().tokenSignIn(
-      _url!,
-      token: token,
-      certificate: _certificate.config,
-      customHeaders: _customHeadersMap,
-    );
+    final SignInResult result;
+    try {
+      result = await HermesSignIn().tokenSignIn(
+        _url!,
+        token: token,
+        certificate: _certificate.config,
+        customHeaders: headers,
+      );
+    } on GatewayHeadersPlanError {
+      if (mounted) setState(() => _signingIn = false);
+      rethrow;
+    }
     if (!mounted) return;
     await _handle(result, 'token');
   }
 
   Future<void> _browserSignIn() async {
+    final headers = _headersOrError();
+    if (headers == null) return;
     setState(() {
       _signingIn = true;
       _waitingForBrowser = true;
       _signInError = null;
     });
-    final result = await HermesSignIn().browserSignIn(
-      _url!,
-      certificate: _certificate.config,
-      customHeaders: _customHeadersMap,
-      openBrowser: (uri) =>
-          launchUrl(uri, mode: LaunchMode.externalApplication),
-    );
+    final SignInResult result;
+    try {
+      result = await HermesSignIn().browserSignIn(
+        _url!,
+        certificate: _certificate.config,
+        customHeaders: headers,
+        openBrowser: (uri) =>
+            launchUrl(uri, mode: LaunchMode.externalApplication),
+      );
+    } on GatewayHeadersPlanError {
+      if (mounted) {
+        setState(() {
+          _signingIn = false;
+          _waitingForBrowser = false;
+        });
+      }
+      rethrow;
+    }
     if (!mounted) return;
     await _handle(result, 'browser');
   }
@@ -606,6 +683,14 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           }
           rethrow;
         } on SessionSourcesPlanError {
+          if (mounted) {
+            setState(() {
+              _signingIn = false;
+              _waitingForBrowser = false;
+            });
+          }
+          rethrow;
+        } on GatewayHeadersPlanError {
           if (mounted) {
             setState(() {
               _signingIn = false;
@@ -891,9 +976,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
             NgPill(
               ngL.ng_custom_headers,
               icon: Icons.http_outlined,
-              tone: _customHeadersMap.isNotEmpty
-                  ? NgTone.success
-                  : NgTone.neutral,
+              tone: _customHeadersPresent ? NgTone.success : NgTone.neutral,
               onTap: () =>
                   setState(() => _showCustomHeaders = !_showCustomHeaders),
             ),
@@ -1066,7 +1149,13 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
   }
 
   Widget _customHeadersCard(NgColors c) {
-    final parsed = parseRemoteHeadersBlock(_customHeaders.text);
+    ParsedRemoteHeaders parsed;
+    try {
+      parsed = parseRemoteHeadersBlock(_customHeaders.text);
+    } on GatewayHeadersPlanError {
+      // Build fence: show the field without problem text.
+      parsed = const ParsedRemoteHeaders(headers: {}, problems: []);
+    }
     return NgCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

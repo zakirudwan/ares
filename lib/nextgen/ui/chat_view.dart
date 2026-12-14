@@ -4,7 +4,8 @@
 import 'dart:async';
 import 'dart:io';
 import '../../core/workspace/terminal_chat_link.dart';
-import '../../core/services/hermes_deeplink.dart' show appendComposerPrefill;
+import '../../core/services/hermes_deeplink.dart'
+    show HermesDeepLinkPlanError, appendComposerPrefill;
 import '../../core/services/connection_manager.dart';
 import '../../core/services/voice_locale.dart';
 import '../../core/services/remote_workspace.dart' show RemoteWorkspaceOwner;
@@ -383,7 +384,12 @@ class _NgChatViewState extends State<NgChatView>
     }
     final current = _input.text;
     final base = current.trim().isNotEmpty ? current : (draft ?? '');
-    final text = appendComposerPrefill(base, prefill);
+    final String text;
+    try {
+      text = appendComposerPrefill(base, prefill);
+    } on HermesDeepLinkPlanError {
+      return;
+    }
     if (text == current) return;
     _input.value = TextEditingValue(
       text: text,
@@ -4037,12 +4043,23 @@ class _NgChatViewState extends State<NgChatView>
         ? surface
         : null;
     final now = DateTime.now().millisecondsSinceEpoch;
+    PresentedRecovery recovery;
+    try {
+      recovery = presentRecovery(aligned, nowMs: now);
+    } on FailureRecoveryPlanError {
+      // Build fence: plain retry-only card, never crash build.
+      recovery = const PresentedRecovery(
+        primary: RecoveryAction.retry,
+        secondary: null,
+        omittedExternal: false,
+      );
+    }
     return Padding(
       key: ValueKey(c.dangerSoft),
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
       child: FailureRecoveryCard(
         message: message,
-        recovery: presentRecovery(aligned, nowMs: now),
+        recovery: recovery,
         diagnosticsText: formatErrorDiagnostics(
           errorText: message,
           surface: aligned,

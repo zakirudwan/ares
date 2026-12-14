@@ -276,7 +276,14 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
   }
 
   void _schedule() {
-    final delay = scheduledRetryDelayMs(widget.resetsAt, _now);
+    final int? delay;
+    try {
+      delay = scheduledRetryDelayMs(widget.resetsAt, _now);
+    } on FailureRecoveryPlanError {
+      _retry?.cancel();
+      if (mounted) setState(() => _firesAt = null);
+      return;
+    }
     if (_frcCode(() => rust_frc.frcScheduleCode(hasDelay: delay != null), 1) ==
         0) {
       widget.onRetry?.call();

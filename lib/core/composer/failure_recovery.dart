@@ -5,14 +5,34 @@
 library;
 
 import '../../src/rust/api/failure_rewind.dart' as rust_failure;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustFailureInitStarted = false;
+/// Rust failure plan failed or was malformed.
+final class FailureRecoveryPlanError extends StateError {
+  FailureRecoveryPlanError(super.message);
+}
 
-void _rustFailureFallbackInit() {
-  if (_rustFailureInitStarted) return;
-  _rustFailureInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+T _frPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on FailureRecoveryPlanError {
+    rethrow;
+  } catch (_) {
+    throw FailureRecoveryPlanError('failure recovery plan failed');
+  }
+}
+
+int? _frEpochPlan(List<double> plan, {required bool expectValue}) {
+  if (plan.isEmpty) {
+    if (expectValue) {
+      throw FailureRecoveryPlanError('epoch plan missing value');
+    }
+    return null;
+  }
+  final v = plan.length == 1 ? plan.first : double.nan;
+  if (!expectValue || !v.isFinite || v < 0 || v != v.roundToDouble()) {
+    throw FailureRecoveryPlanError('epoch plan mismatch');
+  }
+  return v.toInt();
 }
 
 const kMaxTimerDelayMs = 2147483647;
@@ -193,16 +213,18 @@ String? _message(Object? message) =>
     message is String && message.trim().isNotEmpty ? message.trim() : null;
 
 int? _epoch(Object? raw) {
-  try {
-    final plan = rust_failure.failureEpochPlan(
+  final expect = raw is num && raw.isFinite && raw > 0;
+  final plan = _frPlan(
+    () => rust_failure.failureEpochPlan(
       hasNum: raw is num,
       value: raw is num ? raw.toDouble() : 0,
-    );
-    return plan.isEmpty ? null : plan.first.toInt();
-  } catch (_) {
-    _rustFailureFallbackInit();
-    return raw is num && raw.isFinite && raw > 0 ? raw.round() : null;
+    ),
+  );
+  final value = _frEpochPlan(plan, expectValue: expect);
+  if (expect && value != raw.round()) {
+    throw FailureRecoveryPlanError('epoch plan mismatch');
   }
+  return value;
 }
 
 UsageLimitInfo? _usageLimit(Object? raw) {
@@ -248,24 +270,31 @@ String? providerSettingsUrl(String? provider) {
 }
 
 int? scheduledRetryDelayMs(int? resetsAtSeconds, int nowMs) {
-  try {
-    final plan = rust_failure.scheduledRetryDelayPlan(
+  final plan = _frPlan(
+    () => rust_failure.scheduledRetryDelayPlan(
       hasResets: resetsAtSeconds != null,
       resetsAt: (resetsAtSeconds ?? 0).toDouble(),
       nowMs: nowMs.toDouble(),
-    );
-    return plan.isEmpty ? null : plan.first.toInt();
-  } catch (_) {
-    _rustFailureFallbackInit();
-    return _scheduledRetryDelayMsDart(resetsAtSeconds, nowMs);
+    ),
+  );
+  final expected = resetsAtSeconds == null
+      ? null
+      : resetsAtSeconds * 1000 - nowMs;
+  final expectedDelay =
+      expected != null && expected > 0 && expected <= kMaxTimerDelayMs
+      ? expected
+      : null;
+  if (plan.isEmpty) {
+    if (expectedDelay != null) {
+      throw FailureRecoveryPlanError('retry delay plan mismatch');
+    }
+    return null;
   }
-}
-
-int? _scheduledRetryDelayMsDart(int? resetsAtSeconds, int nowMs) {
-  if (resetsAtSeconds == null) return null;
-  final delay = resetsAtSeconds * 1000 - nowMs;
-  if (delay <= 0 || delay > kMaxTimerDelayMs) return null;
-  return delay;
+  final v = plan.length == 1 ? plan.first : double.nan;
+  if (!v.isFinite || v != expectedDelay?.toDouble()) {
+    throw FailureRecoveryPlanError('retry delay plan mismatch');
+  }
+  return v.toInt();
 }
 
 String formatResetClock(int resetsAtSeconds) {
@@ -281,14 +310,12 @@ String formatResetClock(int resetsAtSeconds) {
 bool showsDiagnostics(FailureSurface? surface) =>
     surface?.code != 'usage_window';
 
-bool _known(String code) => kKnownFailureCodes.contains(code);
-
 FailureActions actionsFor(FailureSurface? surface, {required int nowMs}) {
-  try {
-    // Indices into kFailureLayers / kKnownFailureCodes order (see the
-    // index-contract comments on those sets); -1 when unknown. Only
-    // flags/indices/numbers cross to Rust, never the text itself.
-    final plan = rust_failure.failureActionsPlan(
+  // Indices into kFailureLayers / kKnownFailureCodes order (see the
+  // index-contract comments on those sets); -1 when unknown. Only
+  // flags/indices/numbers cross to Rust, never the text itself.
+  final plan = _frPlan(
+    () => rust_failure.failureActionsPlan(
       hasSurface: surface != null,
       layerIndex: surface == null
           ? -1
@@ -310,162 +337,24 @@ FailureActions actionsFor(FailureSurface? surface, {required int nowMs}) {
           : 2,
       creditsIsUseCredits: surface?.usageLimit?.credits == 'use_credits',
       nowMs: nowMs.toDouble(),
-    );
-    // Validate the whole plan before acting on it; a decline or an
-    // out-of-range action index falls back to the Dart original.
-    if (plan.length != 2 ||
-        plan.any(
-          (index) => index < -1 || index >= RecoveryAction.values.length,
-        )) {
-      throw StateError('decline');
-    }
-    RecoveryAction? action(int index) =>
-        index < 0 ? null : RecoveryAction.values[index];
-    return FailureActions(action(plan[0]), action(plan[1]));
-  } catch (_) {
-    _rustFailureFallbackInit();
-    return _actionsForDart(surface, nowMs: nowMs);
-  }
-}
-
-FailureActions _actionsForDart(FailureSurface? surface, {required int nowMs}) {
-  if (surface == null) return const FailureActions(RecoveryAction.retry);
-  if (surface.layer == 'auth') {
-    return FailureActions(
-      surface.authKind == 'oauth' && surface.provider != null
-          ? RecoveryAction.signInAgain
-          : RecoveryAction.updateApiKey,
-      RecoveryAction.retry,
-    );
-  }
-  final endpoint = _endpoint(surface);
-  if (endpoint != null) return endpoint;
-  if (surface.code == 'usage_window') return _usageWindow(surface, nowMs);
-  if (surface.code == 'provider_policy_blocked' &&
-      providerSettingsUrl(surface.provider) == null) {
-    return const FailureActions(RecoveryAction.chooseModel);
-  }
-  final byCode = _byCode[surface.code];
-  if (_known(surface.code) && byCode != null) return byCode;
-  if (surface.code.startsWith('free_tier_')) {
-    return surface.retryable
-        ? const FailureActions(
-            RecoveryAction.signInFreeTier,
-            RecoveryAction.retry,
-          )
-        : const FailureActions(RecoveryAction.signInFreeTier);
-  }
-  if ((surface.code == 'rate_limit' || surface.code == 'upstream_rate_limit') &&
-      scheduledRetryDelayMs(surface.resetsAt, nowMs) != null) {
-    return const FailureActions(
-      RecoveryAction.retryAtReset,
-      RecoveryAction.retry,
-    );
-  }
-  if (surface.retryable) return const FailureActions(RecoveryAction.retry);
-  const switchLayers = {'auth', 'billing', 'endpoint', 'provider'};
-  return FailureActions(
-    switchLayers.contains(surface.layer) ? RecoveryAction.switchProvider : null,
+    ),
   );
+  if (plan.length != 2 ||
+      plan.any(
+        (index) => index < -1 || index >= RecoveryAction.values.length,
+      ) ||
+      (plan[0] >= 0 && plan[0] == plan[1]) ||
+      (plan[0] < 0 && plan[1] >= 0) ||
+      (surface == null &&
+          (plan[0] != RecoveryAction.retry.index || plan[1] != -1)) ||
+      (surface?.code == 'SESSION_OWNER_UNCONFIRMED' &&
+          (plan[0] != -1 || plan[1] != -1))) {
+    throw FailureRecoveryPlanError('failure actions plan mismatch');
+  }
+  RecoveryAction? action(int index) =>
+      index < 0 ? null : RecoveryAction.values[index];
+  return FailureActions(action(plan[0]), action(plan[1]));
 }
-
-FailureActions? _endpoint(FailureSurface surface) {
-  if (surface.code == 'local_runtime_unavailable') {
-    return surface.retryable
-        ? const FailureActions(
-            RecoveryAction.retry,
-            RecoveryAction.switchProvider,
-          )
-        : const FailureActions(RecoveryAction.switchProvider);
-  }
-  final endpointCopy =
-      surface.layer == 'endpoint' &&
-      (surface.code == 'timeout' || surface.code == 'ssl_cert_verification');
-  if (!endpointCopy) return null;
-  return surface.code == 'timeout'
-      ? const FailureActions(
-          RecoveryAction.retry,
-          RecoveryAction.openSetupGuideLocal,
-        )
-      : const FailureActions(RecoveryAction.openSetupGuideLocal);
-}
-
-FailureActions _usageWindow(FailureSurface surface, int nowMs) {
-  final limit = surface.usageLimit;
-  final credits = limit?.credits == 'use_credits'
-      ? RecoveryAction.useCredits
-      : RecoveryAction.openBilling;
-  if (limit != null && limit.suggestions.isNotEmpty) {
-    return FailureActions(RecoveryAction.switchToModel, credits);
-  }
-  if (limit == null) {
-    return FailureActions(credits, RecoveryAction.chooseModel);
-  }
-  if (surface.resetsAt == null) return FailureActions(credits);
-  if (surface.resetsAt! * 1000 <= nowMs) {
-    return FailureActions(credits, RecoveryAction.retry);
-  }
-  return scheduledRetryDelayMs(surface.resetsAt, nowMs) == null
-      ? FailureActions(credits)
-      : FailureActions(credits, RecoveryAction.retryAtReset);
-}
-
-const _byCode = <String, FailureActions>{
-  'billing': FailureActions(
-    RecoveryAction.openBilling,
-    RecoveryAction.switchProvider,
-  ),
-  'content_policy_blocked': FailureActions(RecoveryAction.editMessage),
-  'context_overflow': FailureActions(
-    RecoveryAction.compress,
-    RecoveryAction.startNewSession,
-  ),
-  'disk_full': FailureActions(
-    RecoveryAction.openHermesFolder,
-    RecoveryAction.retry,
-  ),
-  'free_tier_at_capacity': FailureActions(
-    RecoveryAction.signInFreeTier,
-    RecoveryAction.retry,
-  ),
-  'format_error': FailureActions(
-    RecoveryAction.switchProvider,
-    RecoveryAction.startNewSession,
-  ),
-  'free_tier_outage': FailureActions(RecoveryAction.retry),
-  'model_not_found': FailureActions(RecoveryAction.chooseModel),
-  'payload_too_large': FailureActions(
-    RecoveryAction.compress,
-    RecoveryAction.startNewSession,
-  ),
-  'provider_policy_blocked': FailureActions(
-    RecoveryAction.openProviderSettings,
-    RecoveryAction.chooseModel,
-  ),
-  'SESSION_NOT_OWNED': FailureActions(RecoveryAction.startNewSession),
-  'ssl_cert_verification': FailureActions(RecoveryAction.openSetupGuideTls),
-  'truncated': FailureActions(RecoveryAction.continueReply),
-  'upstream_blocked': FailureActions(RecoveryAction.switchProvider),
-  'agent_init_failed': FailureActions(
-    RecoveryAction.retry,
-    RecoveryAction.openModelSettings,
-  ),
-  'SESSION_OWNER_BUSY': FailureActions(RecoveryAction.retry),
-  'SESSION_OWNER_UNCONFIRMED': FailureActions(null),
-  'cron_session_read_only': FailureActions(RecoveryAction.startNewSession),
-  'session_read_only': FailureActions(RecoveryAction.startNewSession),
-  'workspace_unavailable': FailureActions(
-    RecoveryAction.retry,
-    RecoveryAction.startNewSession,
-  ),
-  'launch_credentials_unavailable': FailureActions(
-    RecoveryAction.startNewSession,
-  ),
-  'loop_error': FailureActions(
-    RecoveryAction.retry,
-    RecoveryAction.startNewSession,
-  ),
-};
 
 class RecoveryHost {
   const RecoveryHost({

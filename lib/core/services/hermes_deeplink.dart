@@ -18,7 +18,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show ValueNotifier, immutable;
 import 'package:flutter/services.dart';
 import '../../src/rust/api/deeplink.dart' as rust_deeplink;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/provider_browser_oauth.dart';
 
 /// Allowlisted deep-link routes.
@@ -141,9 +140,6 @@ class HermesDeepLink {
   );
 }
 
-/// A route component: `/`, `[a-z0-9-]`, bounded length — no query, no `..`.
-final RegExp _routeComponentRe = RegExp(r'^[a-z0-9][a-z0-9-]{0,63}$');
-
 /// A session/chat/object id: conservative charset, bounded length.
 final RegExp _idRe = RegExp(r'^[A-Za-z0-9._-]{1,128}$');
 
@@ -160,7 +156,9 @@ bool _isValidInstallId(String? value) {
   return _installIdRe.hasMatch(value);
 }
 
-/// Settings tabs this build understands. Any other tab is rejected.
+/// Route params this build understands and allows through after validation.
+const _knownOpenParams = {'prefill', 'session', 'archived', 'pinned'};
+
 const _knownSettingsTabs = {
   'general',
   'language',
@@ -184,212 +182,133 @@ const _knownSettingsTabs = {
   'connection',
 };
 
-/// Route params this build understands and allows through after validation.
-const _knownOpenParams = {'prefill', 'session', 'archived', 'pinned'};
+final RegExp _routeSegmentRe = RegExp(r'^[a-z0-9][a-z0-9-]{0,63}$');
+final RegExp _controlRe = RegExp(
+  r'[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]',
+);
 
-/// Validates a path segment, returning it unchanged or null.
-String? _safeRouteSegment(String segment) {
-  if (!_routeComponentRe.hasMatch(segment)) return null;
-  return segment;
+/// Rust deeplink plan failed or returned a malformed shape.
+/// Ingress must ignore the link, never act on it.
+final class HermesDeepLinkPlanError extends StateError {
+  HermesDeepLinkPlanError(super.message);
 }
-
-/// Validates a `/`-joined path. Returns null when any segment is invalid or
-/// the path would escape the app (`..`, backslash, colon).
-String? _safePath(String path) {
-  if (path.isEmpty || path.length > 256) return null;
-  if (path.startsWith('/') && !path.contains('//')) {
-    final segments = path.split('/').where((s) => s.isNotEmpty);
-    final parts = <String>[];
-    for (final segment in segments) {
-      final safe = _safeRouteSegment(segment);
-      if (safe == null) return null;
-      parts.add(safe);
-    }
-    if (parts.isEmpty) return null;
-    final joined = parts.join('/');
-    if (joined.contains('..')) return null;
-    return '/$joined';
-  }
-  return null;
-}
-
-/// Sanitizes a prefill string: strips control characters except newline and
-/// tab, and bounds the length. Returns null when nothing usable survives.
-String? _sanitizePrefill(String? text) {
-  if (text == null) return null;
-  final stripped = text
-      .replaceAll(RegExp(r'[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]'), '')
-      .trim();
-  if (stripped.isEmpty) return null;
-  return stripped.length > 4000 ? stripped.substring(0, 4000) : stripped;
-}
-
-bool _rustDeepLinkInitStarted = false;
 
 /// Parses and validates a `hermes://` URL. Returns `HermesDeepLink.ignore()`
 /// for anything that does not match a recognized route — it must never be
 /// acted on.
 ///
 /// The Rust port (`rust/src/api/deeplink.rs`, same allowlists and rejection
-/// rules) answers when the native library is loaded; any failure falls back
-/// to the Dart original below.
+/// rules) is authoritative; native failure or a malformed plan throws
+/// [HermesDeepLinkPlanError] and ingress ignores the link.
 HermesDeepLink? parseHermesDeepLink(String? raw) {
+  final String encoded;
   try {
-    final decoded = jsonDecode(rust_deeplink.parseHermesDeepLink(raw: raw));
-    if (decoded is Map) {
-      final params = <String, String>{
-        if (decoded['params'] is Map)
-          for (final entry in (decoded['params'] as Map).entries)
-            entry.key.toString(): entry.value.toString(),
-      };
-      switch (decoded['kind']) {
-        case 'launch':
-          return const HermesDeepLink.launch();
-        case 'open':
-          return HermesDeepLink.open(
-            decoded['path'] as String,
-            prefill: decoded['prefill'] as String?,
-            params: params,
-          );
-        case 'settings':
-          return HermesDeepLink._(
-            kind: HermesDeepLinkKind.settings,
-            path: decoded['path'] as String,
-          );
-        case 'session':
-          return HermesDeepLink.session(
-            decoded['sessionId'] as String,
-            prefill: decoded['prefill'] as String?,
-          );
-        case 'install':
-          return HermesDeepLink.install(
-            target: decoded['installTarget'] as String,
-            identifier: decoded['installId'] as String,
-          );
-        case 'ignore':
-          return const HermesDeepLink.ignore();
-      }
-    }
+    encoded = rust_deeplink.parseHermesDeepLink(raw: raw);
   } catch (_) {
-    if (!_rustDeepLinkInitStarted) {
-      _rustDeepLinkInitStarted = true;
-      RustLib.init().catchError((_) {});
+    throw HermesDeepLinkPlanError('deeplink plan failed');
+  }
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(encoded);
+  } catch (_) {
+    throw HermesDeepLinkPlanError('deeplink plan malformed');
+  }
+  if (decoded is! Map) {
+    throw HermesDeepLinkPlanError('deeplink plan malformed');
+  }
+  final map = decoded;
+  String reqString(String key) {
+    final v = map[key];
+    if (v is! String || v.isEmpty) {
+      throw HermesDeepLinkPlanError('deeplink plan malformed');
     }
+    return v;
   }
-  return _parseHermesDeepLinkDart(raw);
-}
 
-HermesDeepLink? _parseHermesDeepLinkDart(String? raw) {
-  if (raw == null || raw.trim().isEmpty) return const HermesDeepLink.ignore();
-  final text = raw.trim();
-
-  // Parse scheme — never trust a host-absolute URL with an unexpected scheme.
-  final schemeMatch = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*)://').firstMatch(text);
-  if (schemeMatch == null) return const HermesDeepLink.ignore();
-  if (schemeMatch.group(1)!.toLowerCase() != 'hermes') {
-    return const HermesDeepLink.ignore();
+  String? optPrefill() {
+    final v = map['prefill'];
+    if (v == null) return null;
+    if (v is! String ||
+        v.length > 4000 ||
+        _controlRe.hasMatch(v) ||
+        v.trim().isEmpty ||
+        v != v.trimLeft() ||
+        (v != v.trimRight() && v.length != 4000)) {
+      throw HermesDeepLinkPlanError('deeplink plan malformed');
+    }
+    return v;
   }
-  final afterScheme = text.substring(schemeMatch.end);
 
-  // host part (up to the first '/'), lower-cased
-  final slashIndex = afterScheme.indexOf('/');
-  final hostPart =
-      (slashIndex < 0 ? afterScheme : afterScheme.substring(0, slashIndex))
-          .split('?')
-          .first
-          .toLowerCase();
-  final rawPath = (slashIndex < 0 ? '' : afterScheme.substring(slashIndex + 1))
-      .split('?')
-      .first;
-  // Normalize so the path validator can always work with a leading slash.
-  final normalizedPath = rawPath.startsWith('/') ? rawPath : '/$rawPath';
-  final query = afterScheme.contains('?')
-      ? afterScheme.substring(afterScheme.indexOf('?') + 1)
-      : '';
-
-  Map<String, String>? queryParams() {
-    final params = <String, String>{};
-    if (query.isEmpty) return params;
-    try {
-      for (final pair in query.split('&')) {
-        if (pair.isEmpty) continue;
-        final eq = pair.indexOf('=');
-        final key = eq < 0 ? pair : pair.substring(0, eq);
-        final value = eq < 0 ? '' : pair.substring(eq + 1);
-        if (key.isEmpty) continue;
-        params[Uri.decodeQueryComponent(key)] = Uri.decodeQueryComponent(value);
+  switch (map['kind']) {
+    case 'launch':
+      return const HermesDeepLink.launch();
+    case 'open':
+      final path = reqString('path');
+      final segments = path.split('/').where((s) => s.isNotEmpty);
+      if (!path.startsWith('/') ||
+          path.length > 256 ||
+          path.contains('//') ||
+          segments.isEmpty ||
+          segments.any((s) => !_routeSegmentRe.hasMatch(s))) {
+        throw HermesDeepLinkPlanError('deeplink plan malformed');
       }
-      return params;
-    } on FormatException {
-      return null;
-    } on ArgumentError {
-      return null;
-    }
-  }
-
-  // hermes://launch — focus/open only; never prefill, never navigate.
-  // Matches Desktop's handleLaunchDeepLink: any path or query tail is ignored.
-  if (hostPart == 'launch') {
-    return const HermesDeepLink.launch();
-  }
-
-  if (hostPart == 'open') {
-    final params = queryParams();
-    if (params == null) return const HermesDeepLink.ignore();
-    final prefill = _sanitizePrefill(params['prefill']);
-    final session = params['session'];
-    if (session != null && !_idRe.hasMatch(session)) {
-      return const HermesDeepLink.ignore();
-    }
-    // path is either an explicit rawRoute or an implicit session-scoped one.
-    final path = _safePath(normalizedPath);
-    if (path == null) return const HermesDeepLink.ignore();
-    final allowlisted = <String, String>{};
-    for (final entry in params.entries) {
-      if (_knownOpenParams.contains(entry.key)) {
-        allowlisted[entry.key] = entry.value;
+      final rawParams = map['params'];
+      if (rawParams is! Map) {
+        throw HermesDeepLinkPlanError('deeplink plan malformed');
       }
-    }
-    return HermesDeepLink.open(path, prefill: prefill, params: allowlisted);
-  }
-
-  if (hostPart == 'settings' || hostPart == 'settings/') {
-    final params = queryParams();
-    if (params == null) return const HermesDeepLink.ignore();
-    final tab = rawPath.isNotEmpty ? rawPath : params['tab'];
-    if (tab == null || tab.isEmpty) return const HermesDeepLink.ignore();
-    if (!_knownSettingsTabs.contains(tab)) return const HermesDeepLink.ignore();
-    return HermesDeepLink.settings(tab);
-  }
-
-  if (hostPart == 'session' || hostPart == 'chat') {
-    final segments = rawPath.split('/').where((s) => s.isNotEmpty);
-    final id = segments.join('/');
-    if (!_idRe.hasMatch(id)) return const HermesDeepLink.ignore();
-    final params = queryParams();
-    if (params == null) return const HermesDeepLink.ignore();
-    final prefill = _sanitizePrefill(params['prefill']);
-    return HermesDeepLink.session(id, prefill: prefill);
-  }
-
-  if (hostPart == 'skill' || hostPart == 'plugin' || hostPart == 'mcp') {
-    final segments = rawPath.split('/').where((s) => s.isNotEmpty).toList();
-    if (segments.length != 1 || segments.single != 'install') {
+      final params = <String, String>{};
+      for (final entry in rawParams.entries) {
+        if (entry.key is! String ||
+            entry.value is! String ||
+            !_knownOpenParams.contains(entry.key)) {
+          throw HermesDeepLinkPlanError('deeplink plan malformed');
+        }
+        params[entry.key as String] = entry.value as String;
+      }
+      final sessionParam = params['session'];
+      if (sessionParam != null && !_idRe.hasMatch(sessionParam)) {
+        throw HermesDeepLinkPlanError('deeplink plan malformed');
+      }
+      // Cross-field exact: sanitized raw params.prefill must equal
+      // the plan prefill (raw params may carry control/long text).
+      final prefill = optPrefill();
+      final rawPrefill = params['prefill'];
+      final stripped = rawPrefill?.replaceAll(_controlRe, '').trim();
+      final sanitized = stripped == null || stripped.isEmpty
+          ? null
+          : stripped.length > 4000
+          ? stripped.substring(0, 4000)
+          : stripped;
+      if (sanitized != prefill) {
+        throw HermesDeepLinkPlanError('deeplink plan malformed');
+      }
+      return HermesDeepLink.open(path, prefill: prefill, params: params);
+    case 'settings':
+      final path = reqString('path');
+      if (!path.startsWith('/settings/') ||
+          !_knownSettingsTabs.contains(path.substring('/settings/'.length))) {
+        throw HermesDeepLinkPlanError('deeplink plan malformed');
+      }
+      return HermesDeepLink._(kind: HermesDeepLinkKind.settings, path: path);
+    case 'session':
+      final id = reqString('sessionId');
+      if (!_idRe.hasMatch(id)) {
+        throw HermesDeepLinkPlanError('deeplink plan malformed');
+      }
+      return HermesDeepLink.session(id, prefill: optPrefill());
+    case 'install':
+      final target = reqString('installTarget');
+      final id = reqString('installId');
+      if (!const {'skill', 'plugin', 'mcp'}.contains(target) ||
+          !_isValidInstallId(id)) {
+        throw HermesDeepLinkPlanError('deeplink plan malformed');
+      }
+      return HermesDeepLink.install(target: target, identifier: id);
+    case 'ignore':
       return const HermesDeepLink.ignore();
-    }
-    final params = queryParams();
-    if (params == null) return const HermesDeepLink.ignore();
-    final id = switch (hostPart) {
-      'skill' => params['identifier'],
-      'plugin' => params['catalog'] ?? params['repo'] ?? params['identifier'],
-      'mcp' => params['name'],
-      _ => null,
-    };
-    if (!_isValidInstallId(id)) return const HermesDeepLink.ignore();
-    return HermesDeepLink.install(target: hostPart, identifier: id!);
+    default:
+      throw HermesDeepLinkPlanError('deeplink plan malformed');
   }
-
-  return const HermesDeepLink.ignore();
 }
 
 /// Formats a parsed link for a human-readable diagnostics line — never a log
@@ -418,22 +337,25 @@ String describeHermesDeepLink(HermesDeepLink link) {
 /// never replaces what the user typed, and the same prefill is not added
 /// twice when the link is opened again.
 String appendComposerPrefill(String draft, String prefill) {
+  final String result;
   try {
-    return rust_deeplink.appendComposerPrefill(draft: draft, prefill: prefill);
+    result = rust_deeplink.appendComposerPrefill(
+      draft: draft,
+      prefill: prefill,
+    );
   } catch (_) {
-    if (!_rustDeepLinkInitStarted) {
-      _rustDeepLinkInitStarted = true;
-      RustLib.init().catchError((_) {});
-    }
+    throw HermesDeepLinkPlanError('deeplink prefill plan failed');
   }
-  return _appendComposerPrefillDart(draft, prefill);
-}
-
-String _appendComposerPrefillDart(String draft, String prefill) {
-  if (draft.trim().isEmpty) return prefill;
   final addition = prefill.trim();
-  if (addition.isEmpty || draft.trimRight().endsWith(addition)) return draft;
-  return '${draft.trimRight()}\n\n$prefill';
+  final expected = draft.trim().isEmpty
+      ? prefill
+      : addition.isEmpty || draft.trimRight().endsWith(addition)
+      ? draft
+      : '${draft.trimRight()}\n\n$prefill';
+  if (result != expected) {
+    throw HermesDeepLinkPlanError('deeplink prefill plan mismatch');
+  }
+  return result;
 }
 
 /// Primary-window `hermes://` deep-link bridge.
@@ -507,7 +429,13 @@ class HermesDeepLinkService {
       pendingOAuthReturn.value = raw;
       return true;
     }
-    final parsed = parseHermesDeepLink(raw);
+    final HermesDeepLink? parsed;
+    try {
+      parsed = parseHermesDeepLink(raw);
+    } on HermesDeepLinkPlanError {
+      _lastDiagnostic = 'ignored';
+      return false;
+    }
     if (parsed == null || parsed.isIgnored) {
       _lastDiagnostic = 'ignored';
       return false;

@@ -2858,9 +2858,13 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         if (noticeCode == 1) _addNotice(message!);
       case 'error':
         error = s('message') ?? ngL.ng_the_turn_failed;
-        turnFailure = FailureSurface.parse(
-          p['surface'] ?? p['error_surface'] ?? p,
-        );
+        try {
+          turnFailure = FailureSurface.parse(
+            p['surface'] ?? p['error_surface'] ?? p,
+          );
+        } on FailureRecoveryPlanError {
+          turnFailure = null;
+        }
         _finishTurn(failed: true);
       case 'message.complete' || 'turn.end':
         final live = running;

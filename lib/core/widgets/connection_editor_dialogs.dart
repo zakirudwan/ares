@@ -1215,7 +1215,16 @@ class _LegacyConnectionEditorDialogState
       return;
     }
 
-    final parsedHeaders = parseRemoteHeadersBlock(_customHeaders.text);
+    final ParsedRemoteHeaders parsedHeaders;
+    try {
+      parsedHeaders = parseRemoteHeadersBlock(_customHeaders.text);
+    } on GatewayHeadersPlanError {
+      setState(() {
+        _error = context.l10n.custom_headers_helper;
+        _showDashboard = true;
+      });
+      return;
+    }
     if (_ceBool(
       () =>
           rust_ce.ceHeadersProblem(problemCount: parsedHeaders.problems.length),
@@ -1407,6 +1416,9 @@ class _LegacyConnectionEditorDialogState
         _validating = false;
       });
     } on _CePlanError {
+      if (mounted) setState(() => _validating = false);
+      rethrow;
+    } on GatewayHeadersPlanError {
       if (mounted) setState(() => _validating = false);
       rethrow;
     } catch (_) {

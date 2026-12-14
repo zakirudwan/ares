@@ -161,6 +161,8 @@ class ConfigBackup {
       );
     } on ConfigBackupException {
       rethrow;
+    } on GatewayHeadersPlanError {
+      rethrow;
     } catch (_) {
       throw ConfigBackupException(
         serviceStrings.rel_svc_backup_damaged_unreadable,

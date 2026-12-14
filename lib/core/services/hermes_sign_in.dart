@@ -1045,6 +1045,8 @@ class GatewayProbe {
       );
     } on _HsPlanError {
       rethrow;
+    } on GatewayHeadersPlanError {
+      rethrow;
     } catch (e) {
       return ProbeUnreachable(url, _describe(e));
     } finally {
@@ -1323,6 +1325,8 @@ class HermesSignIn {
       );
     } on _HsPlanError {
       rethrow;
+    } on GatewayHeadersPlanError {
+      rethrow;
     } catch (e) {
       return SignInFailed(_describe(e));
     }
@@ -1375,6 +1379,8 @@ class HermesSignIn {
         serviceStrings.ng_rel_svc_backup_gateway_answer_timed_out,
       );
     } on _HsPlanError {
+      rethrow;
+    } on GatewayHeadersPlanError {
       rethrow;
     } catch (e) {
       return SignInFailed(_describe(e));
@@ -1507,6 +1513,8 @@ class HermesSignIn {
         await subscription.cancel();
       }
     } on _HsPlanError {
+      rethrow;
+    } on GatewayHeadersPlanError {
       rethrow;
     } catch (e) {
       return SignInFailed(_describe(e));

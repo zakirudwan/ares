@@ -260,6 +260,8 @@ class _ConnectionCredentials {
             : null,
         customHeaders: headers,
       );
+    } on GatewayHeadersPlanError {
+      rethrow;
     } catch (_) {
       throw const CredentialStorageException(
         'Stored connection credentials could not be read safely.',
