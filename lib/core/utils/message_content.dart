@@ -1,36 +1,53 @@
 import '../../src/rust/api/message_content.dart' as rust_message;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustMessageInitStarted = false;
+class MessageContentPlanError implements Exception {
+  MessageContentPlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'MessageContentPlanError: $message';
+}
+
+/// Unpaired surrogates cannot cross FFI as a Rust String; decline.
+bool _hasUnpairedSurrogate(String text) {
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= text.length) return true;
+      final next = text.codeUnitAt(i + 1);
+      if (next < 0xdc00 || next > 0xdfff) return true;
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /// Long text goes to the Rust port (`rust/src/api/message_content.rs`,
 /// same passes in the same order); short text stays Dart because the FFI
-/// copy is not worth it, and any native-library failure falls back to
-/// the Dart originals below.
-String? _rustNormalise(String text) {
-  if (text.length < 4096) return null;
+/// copy is not worth it. Exact-oracle: mismatch/native failure throws.
+String _rustNormalise(String text, String want) {
+  if (text.length < 4096 || _hasUnpairedSurrogate(text)) return want;
+  final String rust;
   try {
-    return rust_message.normaliseDisplayText(text: text);
+    rust = rust_message.normaliseDisplayText(text: text);
   } catch (_) {
-    if (!_rustMessageInitStarted) {
-      _rustMessageInitStarted = true;
-      RustLib.init().catchError((_) {});
-    }
-    return null;
+    throw MessageContentPlanError('normalise plan failed');
   }
+  if (rust != want) throw MessageContentPlanError('normalise plan mismatch');
+  return want;
 }
 
-String? _rustStrip(String text) {
-  if (text.length < 4096) return null;
+String _rustStrip(String text, String want) {
+  if (text.length < 4096 || _hasUnpairedSurrogate(text)) return want;
+  final String rust;
   try {
-    return rust_message.stripToolResultText(text: text);
+    rust = rust_message.stripToolResultText(text: text);
   } catch (_) {
-    if (!_rustMessageInitStarted) {
-      _rustMessageInitStarted = true;
-      RustLib.init().catchError((_) {});
-    }
-    return null;
+    throw MessageContentPlanError('strip plan failed');
   }
+  if (rust != want) throw MessageContentPlanError('strip plan mismatch');
+  return want;
 }
 
 /// Convert Hermes/OpenAI message content into displayable text.
@@ -61,7 +78,7 @@ String messageContentToText(dynamic content) {
 /// content. Markdown needs real newline characters to render paragraphs, lists,
 /// and headings correctly.
 String normaliseDisplayText(String text) =>
-    _rustNormalise(text) ?? _normaliseDisplayTextDart(text);
+    _rustNormalise(text, _normaliseDisplayTextDart(text));
 
 String _normaliseDisplayTextDart(String text) {
   if (!text.contains(r'\n') && !text.contains(r'\r')) return text;
@@ -99,7 +116,7 @@ bool looksLikeToolResultText(String text) {
 /// If the whole message is tool output, this returns an empty string so the chat
 /// screen can suppress the bubble and show only the compact tool progress card.
 String stripToolResultText(String text) =>
-    _rustStrip(text) ?? _stripToolResultTextDart(text);
+    _rustStrip(text, _stripToolResultTextDart(text));
 
 String _stripToolResultTextDart(String text) {
   final normalised = _normaliseDisplayTextDart(text);

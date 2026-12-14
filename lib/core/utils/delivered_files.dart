@@ -2,7 +2,6 @@ import 'package:markdown/markdown.dart' as md;
 
 import 'media_tags.dart';
 import '../../src/rust/api/delivered.dart' as rust_delivered;
-import '../../src/rust/frb_generated.dart';
 
 /// A Markdown file destination, never an arbitrary path found in prose.
 ///
@@ -77,37 +76,69 @@ final _markdownRefCache = <String, List<MediaTagRef>>{};
 bool _mayHoldFileLink(String text) =>
     text.contains('](') || text.contains(']:') || text.contains('<');
 
-
-bool _rustDeliveredInitStarted = false;
-
-void _rustDeliveredFallbackInit() {
-  if (!_rustDeliveredInitStarted) {
-    _rustDeliveredInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+class DeliveredFilesPlanError implements Exception {
+  DeliveredFilesPlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'DeliveredFilesPlanError: $message';
 }
 
 /// Index-copy bounding runs in the Rust port
-/// (`rust/src/api/delivered.rs`, same rules); a null reply or any
-/// native-library failure falls back to the Dart original.
-String _boundIndexLines(String text) {
-  try {
-    return rust_delivered.boundIndexLines(text: text) ??
-        _boundIndexLinesDart(text);
-  } catch (_) {
-    _rustDeliveredFallbackInit();
+/// (`rust/src/api/delivered.rs`, same rules), exact-oracle. A null
+/// reply is the documented decline (slice would split a surrogate
+/// pair / lone line terminators); anything else throws.
+bool _hasUnpairedSurrogate(String text) {
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= text.length) return true;
+      final next = text.codeUnitAt(i + 1);
+      if (next < 0xdc00 || next > 0xdfff) return true;
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
   }
-  return _boundIndexLinesDart(text);
+  return false;
+}
+
+String _boundIndexLines(String text) {
+  final want = _boundIndexLinesDart(text);
+  if (_hasUnpairedSurrogate(text)) return want;
+  final String? rust;
+  try {
+    rust = rust_delivered.boundIndexLines(text: text);
+  } catch (_) {
+    throw DeliveredFilesPlanError('bound plan failed');
+  }
+  if (rust == null) {
+    throw DeliveredFilesPlanError('bound plan unexpected decline');
+  }
+  if (rust != want) throw DeliveredFilesPlanError('bound plan mismatch');
+  return want;
 }
 
 String _protectLazyQuoteLinks(String text) {
-  try {
-    return rust_delivered.protectLazyQuoteLinks(text: text) ??
-        _protectLazyQuoteLinksDart(text);
-  } catch (_) {
-    _rustDeliveredFallbackInit();
+  final want = _protectLazyQuoteLinksDart(text);
+  if (_hasUnpairedSurrogate(text)) return want;
+  // Decline: lone CR / U+2028 / U+2029 after CRLF normalisation.
+  final normalized = text.replaceAll('\r\n', '\n');
+  if (normalized.contains('\r') ||
+      normalized.contains('\u2028') ||
+      normalized.contains('\u2029')) {
+    return want;
   }
-  return _protectLazyQuoteLinksDart(text);
+  final String? rust;
+  try {
+    rust = rust_delivered.protectLazyQuoteLinks(text: text);
+  } catch (_) {
+    throw DeliveredFilesPlanError('protect plan failed');
+  }
+  if (rust == null) {
+    throw DeliveredFilesPlanError('protect plan unexpected decline');
+  }
+  if (rust != want) throw DeliveredFilesPlanError('protect plan mismatch');
+  return want;
 }
 
 /// Bound expensive, irrelevant parser work in the indexer's private copy.
@@ -176,6 +207,8 @@ List<MediaTagRef> _parseMarkdownFileRefs(String text) {
     md.Document(
       extensionSet: md.ExtensionSet.gitHubFlavored,
     ).parse(_protectLazyQuoteLinks(_boundIndexLines(text))).forEach(collect);
+  } on DeliveredFilesPlanError {
+    rethrow;
   } on StackOverflowError {
     return const []; // Pathological nesting: index nothing rather than crash.
   }

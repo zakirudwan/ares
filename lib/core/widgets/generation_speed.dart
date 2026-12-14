@@ -3,21 +3,12 @@ import '../composer/generation_speed.dart';
 import '../theme/hermes_theme.dart';
 
 import '../../src/rust/api/fallback_speed.dart' as rust_fs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustFsInitStarted = false;
-void _rustFsFallbackInit() {
-  if (_rustFsInitStarted) return;
-  _rustFsInitStarted = true;
-  RustLib.init().catchError((Object _) {});
-}
-
-T? _rustFs<T>(T Function() call) {
+T _rustFs<T>(T Function() call) {
   try {
     return call();
   } catch (_) {
-    _rustFsFallbackInit();
-    return null;
+    throw GenerationSpeedPlanError('speed plan failed');
   }
 }
 
@@ -28,12 +19,15 @@ class GenerationSpeedScope extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<GenerationSpeedScope>()?.speed;
   @override
   bool updateShouldNotify(GenerationSpeedScope oldWidget) {
+    final want = !identical(speed, oldWidget.speed);
     final code = _rustFs(
       () =>
           rust_fs.speedNotifyCode(identical: identical(speed, oldWidget.speed)),
     );
-    if (code != null) return code == 1;
-    return !identical(speed, oldWidget.speed);
+    if (code != (want ? 1 : 0)) {
+      throw GenerationSpeedPlanError('speed notify plan mismatch');
+    }
+    return want;
   }
 }
 
@@ -54,13 +48,17 @@ class GenerationSpeedLabel extends StatelessWidget {
         latestRatePresent: speed?.latest?.rate != null,
       ),
     );
-    final labelKind = labelPlan != null
-        ? labelPlan[0]
-        : rate == null
+    final wantKind = rate == null
         ? 0
         : current != null
         ? 1
         : 2;
+    if (labelPlan.length != 2 ||
+        labelPlan[0] != wantKind ||
+        labelPlan[1] != wantKind) {
+      throw GenerationSpeedPlanError('speed label plan mismatch');
+    }
+    final labelKind = wantKind;
     final band = speedBand(rate);
     final color = rate == null
         ? Theme.of(context).colorScheme.onSurfaceVariant
@@ -94,6 +92,24 @@ class GenerationSpeedLabel extends StatelessWidget {
   }
 }
 
+int _speedBreakdownCode(GenerationSpeed? speed) {
+  final want = speed == null
+      ? 0
+      : speed.live?.sample != null
+      ? 1
+      : 2;
+  final code = _rustFs(
+    () => rust_fs.speedBreakdownCode(
+      hasSpeed: speed != null,
+      hasLiveSample: speed?.live?.sample != null,
+    ),
+  );
+  if (code != want) {
+    throw GenerationSpeedPlanError('speed breakdown plan mismatch');
+  }
+  return want;
+}
+
 class GenerationSpeedBreakdown extends StatelessWidget {
   const GenerationSpeedBreakdown({super.key, this.speed});
   final GenerationSpeed? speed;
@@ -118,18 +134,7 @@ class GenerationSpeedBreakdown extends StatelessWidget {
       ),
       if (speed != null)
         Text(
-          (_rustFs(
-                        () => rust_fs.speedBreakdownCode(
-                          hasSpeed: speed != null,
-                          hasLiveSample: speed?.live?.sample != null,
-                        ),
-                      ) ??
-                      (speed == null
-                          ? 0
-                          : speed?.live?.sample != null
-                          ? 1
-                          : 2)) !=
-                  1
+          _speedBreakdownCode(speed) != 1
               ? 'Last completed response; not live. API time includes prompt processing and network, excludes time between calls.'
               : 'Current: actual native counters / local server elapsed time including prompt processing. Averages use completed API responses including network, not progress. Other providers may not supply live counters.',
           style: Theme.of(context).textTheme.bodySmall,

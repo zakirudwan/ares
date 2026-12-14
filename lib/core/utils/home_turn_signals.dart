@@ -24,7 +24,6 @@
 library;
 
 import '../../src/rust/api/home_signals.dart' as rust_signals;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
 import '../models/connection.dart';
 import '../models/gateway_turn_contract.dart';
@@ -37,7 +36,12 @@ import '../services/gateway_turn_journal.dart';
 /// presenting it as live.
 const Duration kHomeRunningStaleAfter = Duration(minutes: 15);
 
-bool _rustSignalsInitStarted = false;
+class HomeTurnSignalsPlanError implements Exception {
+  HomeTurnSignalsPlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'HomeTurnSignalsPlanError: $message';
+}
 
 /// The two inputs Home's digest needs beyond the session list.
 class HomeTurnSignals {
@@ -70,8 +74,41 @@ HomeTurnSignals buildHomeTurnSignals({
   AppLocalizations? strings,
 }) {
   final l = strings ?? serviceStrings;
+  final want = _buildHomeTurnSignalsDart(
+    snapshot: snapshot,
+    now: now,
+    connectionId: connectionId,
+    endpointDigest: endpointDigest,
+    runningStaleAfter: runningStaleAfter,
+    l: l,
+  );
+  // Declines: reason strings collide (code encoding ambiguous),
+  // timestamps beyond exact f64, unpaired-surrogate ids.
+  final reasons = {
+    l.turn_recovery_failed,
+    l.waiting_for_your_input,
+    l.the_last_turn_failed,
+  };
+  const exactLimit = 9007199254740992;
+  bool badId(String s) => s.codeUnits.any((c) => c >= 0xd800 && c <= 0xdfff);
+  if (reasons.length != 3 ||
+      now.millisecondsSinceEpoch.abs() > exactLimit ||
+      runningStaleAfter.inMilliseconds.abs() > exactLimit ||
+      snapshot.bindings.any(
+        (b) => badId(b.bindingIdentity) || badId(b.localSessionId),
+      ) ||
+      snapshot.entries.any(
+        (e) =>
+            badId(e.bindingIdentity) ||
+            e.updatedAtEpochMs.abs() > exactLimit ||
+            (now.millisecondsSinceEpoch - e.updatedAtEpochMs).abs() >
+                exactLimit,
+      )) {
+    return want;
+  }
+  final List<String> plan;
   try {
-    final plan = rust_signals.homeTurnSignalsPlan(
+    plan = rust_signals.homeTurnSignalsPlan(
       bindingIdentities: [
         for (final binding in snapshot.bindings) binding.bindingIdentity,
       ],
@@ -99,34 +136,41 @@ HomeTurnSignals buildHomeTurnSignals({
       nowMs: now.millisecondsSinceEpoch.toDouble(),
       staleMs: runningStaleAfter.inMilliseconds.toDouble(),
     );
-    if (plan.isNotEmpty && plan.first.startsWith('A')) {
-      final attentionCount = int.parse(plan.first.substring(1));
-      final runningIndex = 1 + attentionCount * 2;
-      if (plan.length > runningIndex && plan[runningIndex].startsWith('R')) {
-        final runningCount = int.parse(plan[runningIndex].substring(1));
-        if (plan.length == runningIndex + 1 + runningCount) {
-          return HomeTurnSignals(
-            attention: Map.unmodifiable({
-              for (var i = 0; i < attentionCount; i++)
-                plan[1 + i * 2]: switch (plan[2 + i * 2]) {
-                  '0' => l.turn_recovery_failed,
-                  '1' => l.waiting_for_your_input,
-                  _ => l.the_last_turn_failed,
-                },
-            }),
-            running: Set.unmodifiable({
-              for (var i = 0; i < runningCount; i++) plan[runningIndex + 1 + i],
-            }),
-          );
-        }
-      }
-    }
   } catch (_) {
-    if (!_rustSignalsInitStarted) {
-      _rustSignalsInitStarted = true;
-      RustLib.init().catchError((_) {});
+    throw HomeTurnSignalsPlanError('signals plan failed');
+  }
+  final wantPlan = <String>[
+    'A${want.attention.length}',
+    for (final entry in want.attention.entries) ...[
+      entry.key,
+      entry.value == l.turn_recovery_failed
+          ? '0'
+          : entry.value == l.waiting_for_your_input
+          ? '1'
+          : '2',
+    ],
+    'R${want.running.length}',
+    ...want.running,
+  ];
+  if (plan.length != wantPlan.length) {
+    throw HomeTurnSignalsPlanError('signals plan mismatch');
+  }
+  for (var i = 0; i < plan.length; i++) {
+    if (plan[i] != wantPlan[i]) {
+      throw HomeTurnSignalsPlanError('signals plan mismatch');
     }
   }
+  return want;
+}
+
+HomeTurnSignals _buildHomeTurnSignalsDart({
+  required GatewayTurnJournalSnapshot snapshot,
+  required DateTime now,
+  required String? connectionId,
+  required String? endpointDigest,
+  required Duration runningStaleAfter,
+  required AppLocalizations l,
+}) {
   final sessionForBinding = <String, String>{};
   for (final binding in snapshot.bindings) {
     if (connectionId != null && binding.connectionId != connectionId) continue;
@@ -211,6 +255,8 @@ Future<HomeTurnSignals> readHomeTurnSignals({
       runningStaleAfter: runningStaleAfter,
       strings: strings,
     );
+  } on HomeTurnSignalsPlanError {
+    rethrow;
   } catch (_) {
     return HomeTurnSignals.empty;
   }

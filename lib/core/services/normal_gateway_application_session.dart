@@ -15,6 +15,8 @@ import '../utils/chat_conversation_projection.dart';
 import '../utils/android_prompt_context.dart';
 import '../utils/generated_media.dart';
 import '../utils/message_content.dart';
+import '../utils/delivered_files.dart' show DeliveredFilesPlanError;
+import '../utils/media_tags.dart' show MediaTagsPlanError;
 import 'connection_manager.dart';
 import 'composer_draft_store.dart';
 import 'chat_history_window.dart';
@@ -685,6 +687,15 @@ class NormalGatewayApplicationSession {
       _aliases[localSessionId]?.requestRecovery();
       rethrow;
     } on GeneratedMediaPlanError {
+      _aliases[localSessionId]?.requestRecovery();
+      rethrow;
+    } on MessageContentPlanError {
+      _aliases[localSessionId]?.requestRecovery();
+      rethrow;
+    } on DeliveredFilesPlanError {
+      _aliases[localSessionId]?.requestRecovery();
+      rethrow;
+    } on MediaTagsPlanError {
       _aliases[localSessionId]?.requestRecovery();
       rethrow;
     }
@@ -2789,6 +2800,15 @@ class NormalGatewayChatOwner {
     } on GeneratedMediaPlanError {
       requestRecovery();
       rethrow;
+    } on MessageContentPlanError {
+      requestRecovery();
+      rethrow;
+    } on DeliveredFilesPlanError {
+      requestRecovery();
+      rethrow;
+    } on MediaTagsPlanError {
+      requestRecovery();
+      rethrow;
     }
   }
 
@@ -3915,6 +3935,12 @@ class NormalGatewayChatOwner {
       recoverPlanError = e;
     } on GeneratedMediaPlanError catch (e) {
       recoverPlanError = e;
+    } on MessageContentPlanError catch (e) {
+      recoverPlanError = e;
+    } on DeliveredFilesPlanError catch (e) {
+      recoverPlanError = e;
+    } on MediaTagsPlanError catch (e) {
+      recoverPlanError = e;
     } catch (_) {
       // A failed resume/history read is unknown, never an empty completion.
     } finally {
@@ -4043,11 +4069,6 @@ class NormalGatewayChatOwner {
     if (settleEntryMask == 0) return;
     final settledTurnId = turnId;
     String? publicFinal = _voicePublicFinal;
-    if (settleEntryMask & 2 != 0) {
-      publicFinal = stripToolResultText(
-        publicDeliveryText(settleAssistant!),
-      ).trim();
-    }
     final settledWireEmitted = wireEmitted;
     final settledSessionId = storedSessionId ?? localSessionId;
     final settledTitle = title;
@@ -4058,6 +4079,11 @@ class NormalGatewayChatOwner {
     _retryTimer = null;
     final marker = _marker;
     try {
+      if (settleEntryMask & 2 != 0) {
+        publicFinal = stripToolResultText(
+          publicDeliveryText(settleAssistant!),
+        ).trim();
+      }
       if (settleEntryMask & 4 != 0) {
         _persistedTurns.remove(settledTurnId);
         // The owned failure already disproves these responses. Do not wait for
@@ -4334,6 +4360,36 @@ class NormalGatewayChatOwner {
         _notify();
       }
     } on GeneratedMediaPlanError catch (e) {
+      settlePlanError = e;
+      if (!_session._closed &&
+          _redirect == null &&
+          owned == _generation &&
+          phase.index >= 1 &&
+          phase.index <= 4) {
+        phase = NormalGatewayTurnPhase.reconciling;
+        _notify();
+      }
+    } on MessageContentPlanError catch (e) {
+      settlePlanError = e;
+      if (!_session._closed &&
+          _redirect == null &&
+          owned == _generation &&
+          phase.index >= 1 &&
+          phase.index <= 4) {
+        phase = NormalGatewayTurnPhase.reconciling;
+        _notify();
+      }
+    } on DeliveredFilesPlanError catch (e) {
+      settlePlanError = e;
+      if (!_session._closed &&
+          _redirect == null &&
+          owned == _generation &&
+          phase.index >= 1 &&
+          phase.index <= 4) {
+        phase = NormalGatewayTurnPhase.reconciling;
+        _notify();
+      }
+    } on MediaTagsPlanError catch (e) {
       settlePlanError = e;
       if (!_session._closed &&
           _redirect == null &&
@@ -4658,6 +4714,12 @@ class NormalGatewayChatOwner {
     } on PersistedTurnPlanError {
       rethrow;
     } on GeneratedMediaPlanError {
+      rethrow;
+    } on MessageContentPlanError {
+      rethrow;
+    } on DeliveredFilesPlanError {
+      rethrow;
+    } on MediaTagsPlanError {
       rethrow;
     } catch (_) {
       // Best-effort refresh (unawaited): keep the received final

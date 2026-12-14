@@ -20,9 +20,13 @@ import '../models/session.dart';
 import '../theme/hermes_theme.dart';
 
 import '../../src/rust/api/home_digest.dart' as rust_home_digest;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustHomeDigestInitStarted = false;
+class HomeDigestPlanError implements Exception {
+  HomeDigestPlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'HomeDigestPlanError: $message';
+}
 
 /// A Home section, declared in descending attention rank.
 enum HomeSectionKind {
@@ -172,12 +176,54 @@ HomeDigest buildHomeDigest({
   final completedFloor = nowSeconds - completedWindow.inMilliseconds / 1000.0;
 
   final sessionList = sessions.toList();
-  // Large lists rank in one Rust batch call; Dart rebuilds the items and
-  // labels. An empty plan (tie/non-finite) or native failure falls back
-  // to the Dart original below.
-  if (sessionList.length >= 32) {
-    try {
-      final plan = rust_home_digest.homeDigestPlan(
+  final want = _buildHomeDigestDart(
+    sessionList: sessionList,
+    nowSeconds: nowSeconds,
+    continueFloor: continueFloor,
+    completedFloor: completedFloor,
+    attention: attention,
+    running: running,
+    archived: archived,
+    projectNames: projectNames,
+    sectionLimit: sectionLimit,
+  );
+  if (sessionList.length < 32 || sectionLimit > 2147483647) return want;
+  // Declines: non-finite activity (Rust empty plan) or exact activity
+  // tie inside a bucket (Dart sort order unspecified there).
+  double activityOf(Session s) =>
+      s.endedAt ?? (s.lastActive > 0 ? s.lastActive : s.startedAt);
+  for (final s in sessionList) {
+    if (s.archived || s.isUntitledCronShell) continue;
+    if (!activityOf(s).isFinite) return want;
+  }
+  final bucketActivities = <HomeSectionKind, List<double>>{
+    for (final kind in HomeSectionKind.values) kind: <double>[],
+  };
+  for (final s in sessionList) {
+    if (s.archived || s.isUntitledCronShell) continue;
+    final activityAt = activityOf(s);
+    if (attention.containsKey(s.id)) {
+      bucketActivities[HomeSectionKind.needsYou]!.add(activityAt);
+    } else if (running.contains(s.id)) {
+      bucketActivities[HomeSectionKind.running]!.add(activityAt);
+    } else if (s.endedAt != null) {
+      if (archived.contains(s.id) || activityAt < completedFloor) continue;
+      bucketActivities[HomeSectionKind.completedRecently]!.add(activityAt);
+    } else {
+      if (archived.contains(s.id) || activityAt < continueFloor) continue;
+      bucketActivities[HomeSectionKind.continueWorking]!.add(activityAt);
+    }
+  }
+  for (final activities in bucketActivities.values) {
+    final sorted = [...activities]..sort();
+    for (var i = 1; i < sorted.length; i++) {
+      if (sorted[i] == sorted[i - 1]) return want;
+    }
+  }
+  final List<int> plan;
+  try {
+    plan = [
+      for (final value in rust_home_digest.homeDigestPlan(
         skip: [
           for (final s in sessionList) s.archived || s.isUntitledCronShell,
         ],
@@ -191,23 +237,54 @@ HomeDigest buildHomeDigest({
         continueFloor: continueFloor,
         completedFloor: completedFloor,
         sectionLimit: sectionLimit,
-      );
-      final digest = _digestFromRustPlan(
-        [for (final value in plan) value.toInt()],
-        sessionList,
-        nowSeconds: nowSeconds,
-        attention: attention,
-        projectNames: projectNames,
-      );
-      if (digest != null) return digest;
-    } catch (_) {
-      if (!_rustHomeDigestInitStarted) {
-        _rustHomeDigestInitStarted = true;
-        RustLib.init().catchError((_) {});
+      ))
+        value.toInt(),
+    ];
+  } catch (_) {
+    throw HomeDigestPlanError('digest plan failed');
+  }
+  // Encode want: [blocked, per-kind total, shown, session indices...].
+  final used = <int>{};
+  final wantPlan = <int>[want.blockedCount];
+  for (final kind in HomeSectionKind.values) {
+    final section = want.sections.where((s) => s.kind == kind).firstOrNull;
+    wantPlan.add(section?.totalCount ?? 0);
+    wantPlan.add(section?.items.length ?? 0);
+    for (final item in section?.items ?? const <HomeItem>[]) {
+      var index = -1;
+      for (var i = 0; i < sessionList.length; i++) {
+        if (!used.contains(i) && identical(sessionList[i], item.session)) {
+          index = i;
+          break;
+        }
       }
+      if (index < 0) throw HomeDigestPlanError('digest plan mismatch');
+      used.add(index);
+      wantPlan.add(index);
     }
   }
+  if (plan.length != wantPlan.length) {
+    throw HomeDigestPlanError('digest plan mismatch');
+  }
+  for (var i = 0; i < plan.length; i++) {
+    if (plan[i] != wantPlan[i]) {
+      throw HomeDigestPlanError('digest plan mismatch');
+    }
+  }
+  return want;
+}
 
+HomeDigest _buildHomeDigestDart({
+  required List<Session> sessionList,
+  required double nowSeconds,
+  required double continueFloor,
+  required double completedFloor,
+  required Map<String, String> attention,
+  required Set<String> running,
+  required Set<String> archived,
+  required Map<String, String> projectNames,
+  required int sectionLimit,
+}) {
   final buckets = <HomeSectionKind, List<HomeItem>>{
     for (final kind in HomeSectionKind.values) kind: <HomeItem>[],
   };
@@ -302,71 +379,5 @@ HomeDigest buildHomeDigest({
   return HomeDigest(
     sections: List.unmodifiable(sections),
     blockedCount: blockedCount,
-  );
-}
-
-/// Rebuilds a digest from the Rust ranking plan, or null when the plan
-/// is empty/malformed so the caller falls back to the Dart original.
-HomeDigest? _digestFromRustPlan(
-  List<int> plan,
-  List<Session> sessionList, {
-  required double nowSeconds,
-  required Map<String, String> attention,
-  required Map<String, String> projectNames,
-}) {
-  if (plan.length < 9) return null;
-  var cursor = 1;
-  final sections = <HomeSection>[];
-  for (final kind in HomeSectionKind.values) {
-    if (cursor + 1 >= plan.length) return null;
-    final total = plan[cursor++];
-    final shown = plan[cursor++];
-    if (total < 0 || shown < 0 || shown > total) return null;
-    if (cursor + shown > plan.length) return null;
-    final items = <HomeItem>[];
-    for (var i = 0; i < shown; i++) {
-      final index = plan[cursor++];
-      if (index < 0 || index >= sessionList.length) return null;
-      final session = sessionList[index];
-      final activityAt =
-          session.endedAt ??
-          (session.lastActive > 0 ? session.lastActive : session.startedAt);
-      items.add(
-        HomeItem(
-          session: session,
-          status: switch (kind) {
-            HomeSectionKind.needsYou => HermesStatus.blocked,
-            HomeSectionKind.running => HermesStatus.running,
-            HomeSectionKind.continueWorking => HermesStatus.idle,
-            HomeSectionKind.completedRecently => HermesStatus.completed,
-          },
-          activityAt: activityAt,
-          recentlyActive:
-              kind == HomeSectionKind.continueWorking &&
-              activityAt <= nowSeconds &&
-              activityAt >=
-                  nowSeconds -
-                      kHomeRecentlyActiveWindow.inMilliseconds / 1000.0,
-          attentionLabel: kind == HomeSectionKind.needsYou
-              ? attention[session.id]
-              : null,
-          projectName: projectNames[session.id],
-        ),
-      );
-    }
-    if (total > 0) {
-      sections.add(
-        HomeSection(
-          kind: kind,
-          items: List.unmodifiable(items),
-          totalCount: total,
-        ),
-      );
-    }
-  }
-  if (cursor != plan.length) return null;
-  return HomeDigest(
-    sections: List.unmodifiable(sections),
-    blockedCount: plan[0],
   );
 }

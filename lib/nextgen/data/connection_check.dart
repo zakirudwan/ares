@@ -10,14 +10,13 @@ import '../../core/services/desktop_gateway_client.dart';
 import '../../core/services/hermes_sign_in.dart';
 import '../../core/services/ws_client.dart';
 import '../../src/rust/api/catalog_check.dart' as rust_cc;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../nextgen_l10n.dart';
 
-bool _rustCcInitStarted = false;
-void _rustCcFallbackInit() {
-  if (_rustCcInitStarted) return;
-  _rustCcInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+class ConnectionCheckPlanError implements Exception {
+  ConnectionCheckPlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'ConnectionCheckPlanError: $message';
 }
 
 enum CheckStage { server, signIn, live }
@@ -44,8 +43,18 @@ class ConnectionReport {
   const ConnectionReport(this.results);
 
   List<int> get _plan {
+    final wantFailed = CheckStage.values.indexWhere(
+      (s) => results[s]?.outcome == CheckOutcome.failed,
+    );
+    final want = [
+      wantFailed,
+      CheckStage.values.every((s) => results[s]?.outcome == CheckOutcome.passed)
+          ? 1
+          : 0,
+    ];
+    final List<int> plan;
     try {
-      final plan = rust_cc.checkReportPlan(
+      plan = rust_cc.checkReportPlan(
         outcomes: [
           for (final s in CheckStage.values)
             switch (results[s]?.outcome) {
@@ -57,63 +66,49 @@ class ConnectionReport {
             },
         ],
       );
-      if (plan.first == -2) throw StateError('decline');
-      return plan;
     } catch (_) {
-      _rustCcFallbackInit();
-      rethrow;
+      throw ConnectionCheckPlanError('report plan failed');
     }
+    if (plan.length != 2 || plan[0] != want[0] || plan[1] != want[1]) {
+      throw ConnectionCheckPlanError('report plan mismatch');
+    }
+    return want;
   }
 
   CheckStage? get failedStage {
-    try {
-      final failed = _plan.first;
-      return failed < 0 ? null : CheckStage.values[failed];
-    } catch (_) {
-      return CheckStage.values
-          .where((s) => results[s]?.outcome == CheckOutcome.failed)
-          .firstOrNull;
-    }
+    final failed = _plan.first;
+    return failed < 0 ? null : CheckStage.values[failed];
   }
 
-  bool get allPassed {
-    try {
-      return _plan[1] == 1;
-    } catch (_) {
-      return CheckStage.values.every(
-        (s) => results[s]?.outcome == CheckOutcome.passed,
-      );
-    }
-  }
+  bool get allPassed => _plan[1] == 1;
 }
 
 String _fixFor(GatewayUrl url) {
+  final tailscale = url.host.endsWith('.ts.net') || url.host.startsWith('100.');
+  final want = tailscale
+      ? 0
+      : url.isHttps
+      ? 1
+      : isPrivateHost(url.host)
+      ? 2
+      : 3;
+  final int code;
   try {
-    final code = rust_cc.checkFixCode(
-      hostTailscale:
-          url.host.endsWith('.ts.net') || url.host.startsWith('100.'),
+    code = rust_cc.checkFixCode(
+      hostTailscale: tailscale,
       isHttps: url.isHttps,
       isPrivate: isPrivateHost(url.host),
     );
-    return switch (code) {
-      0 => ngL.ng_check_that_tailscale_is_on_on,
-      1 => ngL.ng_check_the_address_and_that_the,
-      2 => ngL.ng_use_the_same_network_as_the,
-      _ => ngL.ng_check_the_address_vpn_or_tailscale,
-    };
   } catch (_) {
-    _rustCcFallbackInit();
+    throw ConnectionCheckPlanError('fix plan failed');
   }
-  if (url.host.endsWith('.ts.net') || url.host.startsWith('100.')) {
-    return ngL.ng_check_that_tailscale_is_on_on;
-  }
-  if (url.isHttps) {
-    return ngL.ng_check_the_address_and_that_the;
-  }
-  if (isPrivateHost(url.host)) {
-    return ngL.ng_use_the_same_network_as_the;
-  }
-  return ngL.ng_check_the_address_vpn_or_tailscale;
+  if (code != want) throw ConnectionCheckPlanError('fix plan mismatch');
+  return switch (want) {
+    0 => ngL.ng_check_that_tailscale_is_on_on,
+    1 => ngL.ng_check_the_address_and_that_the,
+    2 => ngL.ng_use_the_same_network_as_the,
+    _ => ngL.ng_check_the_address_vpn_or_tailscale,
+  };
 }
 
 /// Runs every stage in order; [onProgress] gets the report so far.

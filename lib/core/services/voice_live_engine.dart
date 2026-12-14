@@ -600,10 +600,11 @@ class VoiceLiveEngine extends ChangeNotifier {
       _spokenText = '';
       _spokenCursor = 0;
     }
-    _spokenRaw = clean;
     // Incremental: completed sentences are sanitized once, not on every
-    // streaming update of the whole pending reply.
+    // streaming update of the whole pending reply. Compute before
+    // assigning _spokenRaw so a plan throw leaves state untouched.
     final sanitized = _speechSanitizer.sanitize(clean);
+    _spokenRaw = clean;
     if (sanitized.isEmpty) return;
     _spokenText = sanitized;
     final cursor = _spokenCursor;

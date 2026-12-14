@@ -214,6 +214,11 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
         setState(() => _checking = false);
       }
       rethrow;
+    } on ConnectionCheckPlanError {
+      if (mounted && generation == _generation) {
+        setState(() => _checking = false);
+      }
+      rethrow;
     }
     final bool abortStale;
     try {

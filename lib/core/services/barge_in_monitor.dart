@@ -150,10 +150,16 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
             // Callback path: stop the mic before failing loud.
             unawaited(stop());
             rethrow;
+          } on BargeEchoPlanError {
+            unawaited(stop());
+            rethrow;
           }
         },
       );
     } on BargeInPlanError {
+      unawaited(stop());
+      rethrow;
+    } on BargeEchoPlanError {
       unawaited(stop());
       rethrow;
     } catch (_) {

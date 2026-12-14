@@ -34,6 +34,7 @@ import '../../core/screens/bots_screen.dart';
 import '../../core/services/remote_files_client.dart';
 import '../../core/services/legal_links.dart';
 import '../../core/utils/delivered_files.dart';
+import '../../core/utils/speech_text.dart' show SpeechTextPlanError;
 import '../../core/utils/media_tags.dart';
 import '../../core/widgets/chat_presence.dart';
 import '../../core/widgets/desktop_shortcuts.dart';
@@ -1120,14 +1121,26 @@ class _NgChatViewState extends State<NgChatView>
         );
       }
       if (turnReply.isNotEmpty) {
-        engine!.speak(turnReply, delegationId: delegationId);
+        try {
+          engine!.speak(turnReply, delegationId: delegationId);
+        } on SpeechTextPlanError {
+          _stopLiveReplyFeed();
+          engine!.settle();
+          rethrow;
+        }
       }
       return;
     }
 
     if (feedPlan == 4) {
       _liveTurnObserved = true;
-      engine!.speak(turnReply, delegationId: delegationId, flush: true);
+      try {
+        engine!.speak(turnReply, delegationId: delegationId, flush: true);
+      } on SpeechTextPlanError {
+        _stopLiveReplyFeed();
+        engine!.settle();
+        rethrow;
+      }
       _stopLiveReplyFeed();
       engine.settle();
       return;

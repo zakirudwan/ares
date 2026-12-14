@@ -14,7 +14,6 @@ import 'dart:convert';
 import 'package:markdown/markdown.dart' as md;
 
 import '../../src/rust/api/media.dart' as rust_media;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
 /// Extensions the gateway treats as deliverable media. Kept in sync with
 /// `MEDIA_DELIVERY_EXTS` in the gateway's `gateway/platforms/base.py` —
@@ -178,44 +177,33 @@ bool _unclosedInlineCodeBefore(String text, int offset) {
 /// not normalized AST text (which strips container prefixes and encodes HTML).
 typedef _Candidate = ({int start, int end, _ParsedMediaTag? parsed});
 
-bool _rustMediaInitStarted = false;
+class MediaTagsPlanError implements Exception {
+  MediaTagsPlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'MediaTagsPlanError: $message';
+}
 
-/// Candidates from the Rust port (`rust/src/api/media.rs`, same pattern and
-/// parse rules) for longer messages; short text and any native-library
-/// failure stay on the Dart original below.
-List<_Candidate> _candidates(String text, {required bool isFinal}) {
-  if (text.length >= 512) {
-    try {
-      final decoded = jsonDecode(
-        rust_media.extractMediaCandidates(text: text, isFinal: isFinal),
-      );
-      if (decoded is List) {
-        return [
-          for (final entry in decoded)
-            if (entry is Map)
-              (
-                start: entry['start'] as int,
-                end: entry['end'] as int,
-                parsed: entry['path'] is String
-                    ? _ParsedMediaTag(
-                        MediaTagRef(
-                          path: entry['path'] as String,
-                          quoted: entry['quoted'] == true,
-                        ),
-                        entry['punctuation'] as String? ?? '',
-                      )
-                    : null,
-              ),
-        ];
-      }
-    } catch (_) {
-      if (!_rustMediaInitStarted) {
-        _rustMediaInitStarted = true;
-        RustLib.init().catchError((_) {});
-      }
+bool _hasUnpairedSurrogate(String text) {
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= text.length) return true;
+      final next = text.codeUnitAt(i + 1);
+      if (next < 0xdc00 || next > 0xdfff) return true;
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
     }
   }
-  return [
+  return false;
+}
+
+/// Candidates from the Rust port (`rust/src/api/media.rs`, same pattern and
+/// parse rules) for longer messages, exact-oracle against the Dart
+/// original; short text stays Dart.
+List<_Candidate> _candidates(String text, {required bool isFinal}) {
+  final want = <_Candidate>[
     for (final match in _mediaTagPattern.allMatches(text))
       (
         start: match.start,
@@ -227,6 +215,41 @@ List<_Candidate> _candidates(String text, {required bool isFinal}) {
         ),
       ),
   ];
+  if (text.length < 512 ||
+      _hasUnpairedSurrogate(text) ||
+      text.contains('\uFEFF') ||
+      text.contains('\u0085')) {
+    return want;
+  }
+  final String raw;
+  try {
+    raw = rust_media.extractMediaCandidates(text: text, isFinal: isFinal);
+  } catch (_) {
+    throw MediaTagsPlanError('media plan failed');
+  }
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } catch (_) {
+    throw MediaTagsPlanError('media plan malformed');
+  }
+  if (decoded is! List || decoded.length != want.length) {
+    throw MediaTagsPlanError('media plan mismatch');
+  }
+  for (var i = 0; i < want.length; i++) {
+    final entry = decoded[i];
+    final w = want[i];
+    if (entry is! Map ||
+        entry['start'] != w.start ||
+        entry['end'] != w.end ||
+        entry['path'] != w.parsed?.ref.path ||
+        (entry['quoted'] == true) != (w.parsed?.ref.quoted ?? false) ||
+        entry['punctuation'] is! String ||
+        entry['punctuation'] != (w.parsed?.punctuation ?? '')) {
+      throw MediaTagsPlanError('media plan mismatch');
+    }
+  }
+  return want;
 }
 
 List<_Candidate> _deliveryMatches(String text, {required bool isFinal}) {

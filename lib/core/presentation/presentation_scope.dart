@@ -8,22 +8,25 @@ import 'radio.dart';
 import 'reading_controls.dart';
 
 import '../../src/rust/api/profile_store.dart' as rust_ps;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPsInitStarted = false;
-void _rustPsFallbackInit() {
-  if (_rustPsInitStarted) return;
-  _rustPsInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+class PresentationScopePlanError implements Exception {
+  PresentationScopePlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'PresentationScopePlanError: $message';
 }
 
-T? _rustPs<T>(T Function() call) {
+int _rustPs(int Function() call, int want) {
+  final int code;
   try {
-    return call();
+    code = call();
   } catch (_) {
-    _rustPsFallbackInit();
-    return null;
+    throw PresentationScopePlanError('presentation plan failed');
   }
+  if (code != want) {
+    throw PresentationScopePlanError('presentation plan mismatch');
+  }
+  return code;
 }
 
 /// The one presentation owner for a widget tree. Settings and the status
@@ -80,10 +83,12 @@ class PresentationScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(PresentationScope oldWidget) {
+    final want = oldWidget.host != host;
     final code = _rustPs(
       () => rust_ps.pstoreNotifyCode(sameHost: oldWidget.host == host),
+      want ? 1 : 0,
     );
-    return code == null ? oldWidget.host != host : code == 1;
+    return code == 1;
   }
 }
 
@@ -122,8 +127,9 @@ class _PresentationRootState extends State<PresentationRoot> {
           final selected = _host.themes.read().selected;
           final selectedGate = _rustPs(
             () => rust_ps.pstoreSelectedGateCode(hasSelected: selected != null),
+            selected != null ? 1 : 0,
           );
-          if (selectedGate == null ? selected == null : selectedGate == 0) {
+          if (selectedGate == 0) {
             return widget.child;
           }
           return Theme(

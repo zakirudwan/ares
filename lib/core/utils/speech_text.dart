@@ -11,7 +11,6 @@
 library;
 
 import '../../src/rust/api/speech.dart' as rust_speech;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
 final RegExp _emojiRe = RegExp(
   '(?:[\\u{1F000}-\\u{1FAFF}\\u{2600}-\\u{27BF}]|[\\u{FE0F}\\u{200D}]|[\\u{E0020}-\\u{E007F}])+',
@@ -382,27 +381,82 @@ class IncrementalSpeechSanitizer {
   }
 }
 
-bool _rustSpeechInitStarted = false;
+class SpeechTextPlanError implements Exception {
+  SpeechTextPlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'SpeechTextPlanError: $message';
+}
+
+bool _hasUnpairedSurrogate(String text) {
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= text.length) return true;
+      final next = text.codeUnitAt(i + 1);
+      if (next < 0xdc00 || next > 0xdfff) return true;
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /// Rewrite a reply for a spoken voice: no markdown, no code, no links, no
 /// thinking preamble, no stale headings, no URL/PATH/identifier noise.
 ///
 /// Longer text goes to the Rust port (`rust/src/api/speech.rs`, same
-/// passes in the same order); short text stays Dart because the FFI copy
-/// is not worth it, and any native-library failure falls back to the Dart
-/// original below.
-String sanitizeTextForSpeech(String text) {
-  if (text.length >= 256) {
-    try {
-      return rust_speech.sanitizeTextForSpeech(text: text);
-    } catch (_) {
-      if (!_rustSpeechInitStarted) {
-        _rustSpeechInitStarted = true;
-        RustLib.init().catchError((_) {});
-      }
-    }
+/// passes in the same order), exact-oracle; short text stays Dart
+/// because the FFI copy is not worth it.
+/// Shapes where Rust fancy-regex unicode semantics differ from Dart
+/// ECMAScript regex: FEFF/0085 whitespace class, 2028/2029 line
+/// terminators, unicode \b next to URL/hash/filename patterns, and
+/// astral chars inside the {1,48} thinking parenthetical (Rust counts
+/// chars, Dart UTF-16 units).
+bool _speechDecline(String text) {
+  if (text.contains('\uFEFF') ||
+      text.contains('\u0085') ||
+      text.contains('\u2028') ||
+      text.contains('\u2029')) {
+    return true;
   }
-  return _sanitizeTextForSpeechDart(text);
+  if (RegExp(r'[^\x00-\x7F]https?://', caseSensitive: false).hasMatch(text)) {
+    return true;
+  }
+  if (RegExp(
+    r'[^\x00-\x7F](?:sha(?:-?256|-?512|-?1|3)?|blake2[ab]?|md5|crc32?)[:\s]',
+    caseSensitive: false,
+  ).hasMatch(text)) {
+    return true;
+  }
+  if (RegExp(r'\.[A-Za-z]{1,5}[^\x00-\x7F]').hasMatch(text)) return true;
+  final thinking = RegExp(
+    r'^\s*\(([^)\n]*)\)\s*(?:processing|thinking|reasoning|analyzing|pondering|contemplating|musing|cogitating|ruminating|deliberating|mulling|reflecting|computing|synthesizing|formulating|brainstorming)\.\.\.',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (thinking != null &&
+      thinking[1]!.codeUnits.any((c) => c >= 0xd800 && c <= 0xdfff)) {
+    return true;
+  }
+  return false;
+}
+
+String sanitizeTextForSpeech(String text) {
+  final want = _sanitizeTextForSpeechDart(text);
+  if (text.length < 256 ||
+      _hasUnpairedSurrogate(text) ||
+      _speechDecline(text)) {
+    return want;
+  }
+  final String rust;
+  try {
+    rust = rust_speech.sanitizeTextForSpeech(text: text);
+  } catch (_) {
+    throw SpeechTextPlanError('speech plan failed');
+  }
+  if (rust != want) throw SpeechTextPlanError('speech plan mismatch');
+  return want;
 }
 
 String _sanitizeTextForSpeechDart(String text) {

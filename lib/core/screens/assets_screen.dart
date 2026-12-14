@@ -8,6 +8,8 @@ import '../l10n/l10n.dart';
 import '../models/session.dart';
 import '../utils/generated_media.dart' show GeneratedMediaPlanError;
 import '../utils/attachment_types.dart' show AttachmentTypesPlanError;
+import '../utils/delivered_files.dart' show DeliveredFilesPlanError;
+import '../utils/media_tags.dart' show MediaTagsPlanError;
 import '../render/artifact_library.dart';
 import '../render/contributions_page.dart';
 import '../services/chat_assets_client.dart';
@@ -309,6 +311,12 @@ class _AssetsScreenState extends State<AssetsScreen> {
         } on AttachmentTypesPlanError {
           if (_ownsPlain(generation)) _failed[cursor.key] = cursor;
           rethrow;
+        } on DeliveredFilesPlanError {
+          if (_ownsPlain(generation)) _failed[cursor.key] = cursor;
+          rethrow;
+        } on MediaTagsPlanError {
+          if (_ownsPlain(generation)) _failed[cursor.key] = cursor;
+          rethrow;
         } catch (_) {
           if (!_ownsPlain(generation)) return;
           _failed[cursor.key] = cursor;
@@ -322,6 +330,10 @@ class _AssetsScreenState extends State<AssetsScreen> {
     } on GeneratedMediaPlanError {
       rethrow;
     } on AttachmentTypesPlanError {
+      rethrow;
+    } on DeliveredFilesPlanError {
+      rethrow;
+    } on MediaTagsPlanError {
       rethrow;
     } catch (_) {
       if (_ownsPlain(generation)) setState(() => _listFailed = true);

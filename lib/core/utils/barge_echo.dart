@@ -13,9 +13,13 @@
 library;
 
 import '../../src/rust/api/barge_echo.dart' as rust_echo;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustEchoInitStarted = false;
+class BargeEchoPlanError implements Exception {
+  BargeEchoPlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'BargeEchoPlanError: $message';
+}
 
 /// As Desktop's MIN_FRAGMENT_LENGTH_FOR_ECHO: shorter partials are too short
 /// for the sliding window, which would match a one-word barge anywhere.
@@ -79,24 +83,22 @@ bool _isOpeningEcho(String transcript, String spoken) {
 /// long reply text; a short partial is only echo when it is the opening of
 /// the reply being spoken.
 bool isLikelyEcho(String transcript, String spoken) {
-  // Long spoken text goes to the Rust port (ASCII only; it returns null
-  // for non-ASCII so Dart keeps Unicode semantics). Any native-library
-  // failure falls back to the Dart original below.
-  if (spoken.length >= 512) {
-    try {
-      final rust = rust_echo.isLikelyEcho(
-        transcript: transcript,
-        spoken: spoken,
-      );
-      if (rust != null) return rust;
-    } catch (_) {
-      if (!_rustEchoInitStarted) {
-        _rustEchoInitStarted = true;
-        RustLib.init().catchError((_) {});
-      }
-    }
+  final want = _isLikelyEchoDart(transcript, spoken);
+  // Long spoken text goes to the Rust port (ASCII only; non-ASCII
+  // declines so Dart keeps Unicode semantics).
+  if (spoken.length < 512) return want;
+  if (transcript.codeUnits.any((c) => c > 0x7f) ||
+      spoken.codeUnits.any((c) => c > 0x7f)) {
+    return want;
   }
-  return _isLikelyEchoDart(transcript, spoken);
+  final bool? rust;
+  try {
+    rust = rust_echo.isLikelyEcho(transcript: transcript, spoken: spoken);
+  } catch (_) {
+    throw BargeEchoPlanError('echo plan failed');
+  }
+  if (rust != want) throw BargeEchoPlanError('echo plan mismatch');
+  return want;
 }
 
 bool _isLikelyEchoDart(String transcript, String spoken) {
