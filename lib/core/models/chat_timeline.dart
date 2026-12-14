@@ -4,9 +4,13 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'gateway_activity.dart';
 import 'gateway_insight.dart';
 import '../../src/rust/api/chat_timeline.dart' as rust_chat_timeline;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustChatTimelineInitStarted = false;
+class ChatTimelinePlanError implements Exception {
+  ChatTimelinePlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'ChatTimelinePlanError: $message';
+}
 
 enum ChatTimelineKind { text, reasoning, tool }
 
@@ -198,46 +202,64 @@ class ChatTimeline {
     final ownedScopes = {...scopes, ...next.map((r) => r.scope)};
     final excess = next.length > maxRuns ? next.length - maxRuns : 0;
     final (tombstones, saturated) = _rememberEvictions(next.take(excess));
-    // Large timelines get their bounding plan from Rust; any native
-    // failure falls back to the Dart original below.
+    // Large timelines: exact-oracle bounding plan from Rust.
     if (next.length >= 64) {
-      try {
-        final plan = rust_chat_timeline.timelineBoundPlan(
-          isTool: [for (final r in next) r.kind == ChatTimelineKind.tool],
-          textLengths: Int64List.fromList([
-            for (final r in next) r.text.length,
-          ]),
-          maxRuns: maxRuns,
-          maxTextCodeUnits: maxTextCodeUnits,
-        );
-        if (plan.length == next.length) {
-          final bounded = <ChatTimelineRun>[];
-          for (var i = 0; i < next.length; i++) {
-            final keep = plan[i].toInt();
-            if (keep < 0) continue;
-            final run = next[i];
-            bounded.add(
-              keep >= run.text.length
-                  ? run
-                  : run._copy(
-                      text: run.text.substring(run.text.length - keep),
-                    ),
-            );
-          }
-          return ChatTimeline._(
-            List.unmodifiable(bounded),
-            _nextId + (inserted ? 1 : 0),
-            Set.unmodifiable(ownedScopes),
-            tombstones,
-            saturated,
-          );
-        }
-      } catch (_) {
-        if (!_rustChatTimelineInitStarted) {
-          _rustChatTimelineInitStarted = true;
-          RustLib.init().catchError((_) {});
+      final start = next.length > maxRuns ? next.length - maxRuns : 0;
+      final wantPlan = List<int>.filled(next.length, -1);
+      var wantBudget = maxTextCodeUnits;
+      for (var i = next.length - 1; i >= start; i--) {
+        final run = next[i];
+        if (run.kind == ChatTimelineKind.tool) {
+          wantPlan[i] = run.text.length;
+        } else if (wantBudget > 0) {
+          final keep = run.text.length < wantBudget
+              ? run.text.length
+              : wantBudget;
+          wantBudget -= keep;
+          wantPlan[i] = keep;
         }
       }
+      final List<int> plan;
+      try {
+        plan = rust_chat_timeline
+            .timelineBoundPlan(
+              isTool: [for (final r in next) r.kind == ChatTimelineKind.tool],
+              textLengths: Int64List.fromList([
+                for (final r in next) r.text.length,
+              ]),
+              maxRuns: maxRuns,
+              maxTextCodeUnits: maxTextCodeUnits,
+            )
+            .map((e) => e.toInt())
+            .toList();
+      } catch (_) {
+        throw ChatTimelinePlanError('timeline bound plan failed');
+      }
+      if (plan.length != wantPlan.length ||
+          !List.generate(
+            plan.length,
+            (i) => plan[i] == wantPlan[i],
+          ).every((e) => e)) {
+        throw ChatTimelinePlanError('timeline bound plan mismatch');
+      }
+      final bounded = <ChatTimelineRun>[];
+      for (var i = 0; i < next.length; i++) {
+        final keep = wantPlan[i];
+        if (keep < 0) continue;
+        final run = next[i];
+        bounded.add(
+          keep >= run.text.length
+              ? run
+              : run._copy(text: run.text.substring(run.text.length - keep)),
+        );
+      }
+      return ChatTimeline._(
+        List.unmodifiable(bounded),
+        _nextId + (inserted ? 1 : 0),
+        Set.unmodifiable(ownedScopes),
+        tombstones,
+        saturated,
+      );
     }
     if (next.length > maxRuns) {
       next = next.sublist(next.length - maxRuns);

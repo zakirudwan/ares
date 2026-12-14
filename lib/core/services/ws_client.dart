@@ -1104,6 +1104,9 @@ class WsClient {
         // Complete first, then rethrow: never hang the caller.
         if (!pending.completer.isCompleted) pending.completer.complete(data);
         rethrow;
+      } on CanonicalRewindPlanError {
+        if (!pending.completer.isCompleted) pending.completer.complete(data);
+        rethrow;
       }
       pending.completer.complete(data);
       // Internal request state is terminal before observers see the final
@@ -1593,10 +1596,20 @@ class WsClient {
       _dispatchToListeners(event);
       rethrow;
     }
-    _sessionRevisions.noteEvent(event.type, event.sessionId, event.data);
+    try {
+      _sessionRevisions.noteEvent(event.type, event.sessionId, event.data);
+    } on CanonicalRewindPlanError {
+      _dispatchToListeners(event);
+      rethrow;
+    }
     if (sessionAuthority) {
       final canonical = _canonical;
-      canonical.noteEvent(event.type, event.sessionId, event.data);
+      try {
+        canonical.noteEvent(event.type, event.sessionId, event.data);
+      } on CanonicalRewindPlanError {
+        _dispatchToListeners(event);
+        rethrow;
+      }
       // The owner publishes an approval or a question as an event carrying
       // its prompt id. Both layouts already show the legacy server request
       // of the same kind, so hand them that (as Hermes Desktop projects it)
@@ -1933,6 +1946,8 @@ class WsClient {
       final RewindSubmitSplit? split;
       try {
         split = splitRewindSubmit(params);
+      } on CanonicalRewindPlanError {
+        rethrow;
       } on RewindTargetUnsaved {
         return Future.error(
           JsonRpcError(

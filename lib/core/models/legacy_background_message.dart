@@ -1,13 +1,27 @@
 import '../../src/rust/api/legacy.dart' as rust_legacy;
 import '../../src/rust/api/legacy_background.dart' as rust_lbm;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustLegacyInitStarted = false;
+class LegacyBackgroundPlanError implements Exception {
+  LegacyBackgroundPlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'LegacyBackgroundPlanError: $message';
+}
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-final class _LbmPlanError extends StateError {
-  _LbmPlanError(super.message);
+/// Unpaired surrogates cannot cross FFI as a Rust String; decline.
+bool _hasUnpairedSurrogate(String text) {
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= text.length) return true;
+      final next = text.codeUnitAt(i + 1);
+      if (next < 0xdc00 || next > 0xdfff) return true;
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
 }
 
 int _lbmPlan(Object Function() call, int max) {
@@ -15,29 +29,33 @@ int _lbmPlan(Object Function() call, int max) {
   try {
     v = call();
   } catch (e) {
-    throw _LbmPlanError('_lbmPlan plan failed: $e');
+    throw LegacyBackgroundPlanError('legacy plan failed');
   }
   final code = v is int ? v : (v as dynamic).toInt() as int;
   if (code < 0 || code > max) {
-    throw _LbmPlanError('_lbmPlan plan decline/out-of-range: $code (max $max)');
+    throw LegacyBackgroundPlanError('legacy plan decline/out-of-range');
   }
   return code;
 }
 
 /// Rust classification bitmask (1 = task, 2 = process) for longer
-/// bodies, or null when the native library is unavailable and the
-/// Dart originals below should decide.
+/// bodies, exact-oracle against the Dart originals; short bodies and
+/// unpaired-surrogate bodies decline to Dart plain (null).
 int? _rustLegacyMask(String body) {
-  if (body.length < 128) return null;
+  if (body.length < 128 || _hasUnpairedSurrogate(body)) return null;
+  final want =
+      (LegacyBackgroundMessage._isTaskDart(body) ? 1 : 0) |
+      (LegacyBackgroundMessage._isProcessDart(body) ? 2 : 0);
+  final int mask;
   try {
-    return rust_legacy.classifyLegacyBackground(body: body);
+    mask = rust_legacy.classifyLegacyBackground(body: body);
   } catch (_) {
-    if (!_rustLegacyInitStarted) {
-      _rustLegacyInitStarted = true;
-      RustLib.init().catchError((_) {});
-    }
-    return null;
+    throw LegacyBackgroundPlanError('legacy mask plan failed');
   }
+  if (mask != want) {
+    throw LegacyBackgroundPlanError('legacy mask plan mismatch');
+  }
+  return want;
 }
 
 /// Presentation-only compatibility for old untyped machine messages.

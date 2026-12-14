@@ -6,7 +6,6 @@ import 'package:xml/xml.dart';
 
 import '../../src/rust/api/mermaid.dart' as rust_mermaid;
 import '../../src/rust/api/rich_blocks.dart' as rust_rbl;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'artifact_library.dart';
 
 class DiagramNode {
@@ -208,12 +207,44 @@ final _mermaidModels = ContentMemo<DiagramModel?>(32);
 
 /// A bounded flowchart or sequence diagram. Anything else stays a code fence.
 /// Memoised by source, so a streaming reply re-parses only a changed diagram.
-bool _rustMermaidInitStarted = false;
+class RichBlocksPlanError implements Exception {
+  RichBlocksPlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'RichBlocksPlanError: $message';
+}
 
-/// Rust plan code validated to 0..max before any side effect; decline (-1),
-/// out-of-range, or a native failure runs the verbatim Dart fallback lazily.
-final class _RblPlanError extends StateError {
-  _RblPlanError(super.message);
+/// Unpaired surrogates cannot cross FFI as a Rust String; decline.
+bool _hasUnpairedSurrogate(String text) {
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= text.length) return true;
+      final next = text.codeUnitAt(i + 1);
+      if (next < 0xdc00 || next > 0xdfff) return true;
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _diagramEquals(DiagramModel? a, DiagramModel? b) {
+  if (a == null || b == null) return a == null && b == null;
+  if (a.kind != b.kind || a.direction != b.direction) return false;
+  if (a.nodes.length != b.nodes.length || a.edges.length != b.edges.length) {
+    return false;
+  }
+  for (var i = 0; i < a.nodes.length; i++) {
+    final x = a.nodes[i], y = b.nodes[i];
+    if (x.id != y.id || x.label != y.label || x.shape != y.shape) return false;
+  }
+  for (var i = 0; i < a.edges.length; i++) {
+    final x = a.edges[i], y = b.edges[i];
+    if (x.from != y.from || x.to != y.to || x.label != y.label) return false;
+  }
+  return true;
 }
 
 int _rblPlan(Object Function() call, int max) {
@@ -221,11 +252,11 @@ int _rblPlan(Object Function() call, int max) {
   try {
     v = call();
   } catch (e) {
-    throw _RblPlanError('_rblPlan plan failed: $e');
+    throw RichBlocksPlanError('rich blocks plan failed');
   }
   final code = v is int ? v : (v as dynamic).toInt() as int;
   if (code < 0 || code > max) {
-    throw _RblPlanError('_rblPlan plan decline/out-of-range: $code (max $max)');
+    throw RichBlocksPlanError('rich blocks plan decline/out-of-range');
   }
   return code;
 }
@@ -248,7 +279,7 @@ DiagramModel? parseMermaid(String source) {
     var rustEmpty = false;
     var decodedIsMap = false;
     DiagramModel? rustModel;
-    if (source.length >= 128) {
+    if (source.length >= 128 && !_hasUnpairedSurrogate(source)) {
       try {
         final encoded = rust_mermaid.parseMermaid(source: source);
         rustEmpty = encoded.isEmpty;
@@ -279,12 +310,21 @@ DiagramModel? parseMermaid(String source) {
             );
           }
         }
+      } on RichBlocksPlanError {
+        rethrow;
       } catch (_) {
-        if (!_rustMermaidInitStarted) {
-          _rustMermaidInitStarted = true;
-          RustLib.init().catchError((_) {});
-        }
-        return _parseMermaid(source);
+        throw RichBlocksPlanError('mermaid plan failed');
+      }
+      // Exact-oracle: Rust model must equal the Dart original.
+      final wantModel = _parseMermaid(source);
+      if (!rustEmpty && rustModel == null) {
+        throw RichBlocksPlanError('mermaid plan malformed');
+      }
+      if (rustEmpty && wantModel != null) {
+        throw RichBlocksPlanError('mermaid plan mismatch');
+      }
+      if (rustModel != null && !_diagramEquals(rustModel, wantModel)) {
+        throw RichBlocksPlanError('mermaid plan mismatch');
       }
     }
     final phase1 = _rblPlan(

@@ -14,6 +14,8 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/models/attachment_draft.dart';
 import '../../core/models/background_report.dart';
+import '../../core/models/legacy_background_message.dart'
+    show LegacyBackgroundPlanError;
 import '../../core/models/legacy_lcm_summary.dart';
 import '../../core/models/slash_command.dart';
 import '../../core/render/catalog_install.dart';
@@ -31,12 +33,16 @@ import '../../core/services/ws_client.dart';
 import '../../core/composer/composer_commands.dart';
 import '../../core/composer/failure_recovery.dart';
 import '../../core/history/canonical_rewind.dart'
-    show rewindFencesUnknownReason, rewindTargetUnsavedReason;
+    show
+        CanonicalRewindPlanError,
+        rewindFencesUnknownReason,
+        rewindTargetUnsavedReason;
 import '../../core/history/rewind_submit.dart'
     show
         RewindHistory,
         RewindPlan,
         buildRewindParams,
+        RewindSubmitPlanError,
         isRejectedDeepTruncatePayload,
         stripRejectedDeepTruncate;
 import '../../core/composer/regenerate.dart';
@@ -1288,6 +1294,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       rethrow;
     } on BackgroundReportPlanError {
       rethrow;
+    } on LegacyBackgroundPlanError {
+      rethrow;
     } catch (e) {
       historyError = ngL.ng_couldn_t_load_this_chat(e);
     } finally {
@@ -1738,6 +1746,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     } on ChatControllerPlanError {
       rethrow;
     } on BackgroundReportPlanError {
+      rethrow;
+    } on LegacyBackgroundPlanError {
       rethrow;
     } catch (_) {
       // Scrolling to the top again retries.
@@ -4054,6 +4064,20 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         _changed();
       }
       rethrow;
+    } on CanonicalRewindPlanError {
+      // Pre-wire split / post-rejection deep-check: no turn is running.
+      if (item != null) items.remove(item);
+      running = false;
+      turnStartedAt = null;
+      _changed();
+      rethrow;
+    } on RewindSubmitPlanError {
+      // Pre-wire split / post-rejection deep-check: no turn is running.
+      if (item != null) items.remove(item);
+      running = false;
+      turnStartedAt = null;
+      _changed();
+      rethrow;
     } catch (e) {
       final int catchMask;
       try {
@@ -4705,6 +4729,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       rethrow;
     } on BackgroundReportPlanError {
       rethrow;
+    } on LegacyBackgroundPlanError {
+      rethrow;
     } catch (_) {
       // The transcript stays as shown; the next catch-up reads it again.
     }
@@ -4822,12 +4848,27 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     // As Desktop's applyReloadOptimistic: the replaced turn leaves the view.
     final replaced = items.sublist(index);
     items.removeRange(index, items.length);
-    final sent = await send(
-      text,
-      display: last.sentText == null ? null : last.text,
-      // runRewindSubmit's params for the resolved row (Desktop's runReload).
-      promptParams: promptParams,
-    );
+    final bool sent;
+    try {
+      sent = await send(
+        text,
+        display: last.sentText == null ? null : last.text,
+        // runRewindSubmit's params for the resolved row (Desktop's runReload).
+        promptParams: promptParams,
+      );
+    } on CanonicalRewindPlanError {
+      if (!_disposed) {
+        items.addAll(replaced);
+        _changedNow();
+      }
+      rethrow;
+    } on RewindSubmitPlanError {
+      if (!_disposed) {
+        items.addAll(replaced);
+        _changedNow();
+      }
+      rethrow;
+    }
     if (!sent && !_disposed) {
       // Desktop's rollback: the transcript as it was, and why.
       final failed = items.whereType<NgUserItem>().lastOrNull;
@@ -4936,30 +4977,49 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         });
       } on ChatControllerPlanError {
         rethrow;
+      } on CanonicalRewindPlanError {
+        rethrow;
+      } on RewindSubmitPlanError {
+        rethrow;
       } catch (_) {
         // The submit path still gates on the gateway's own busy state.
       }
       if (_disposed) return false;
     }
+    // Compute params before optimistic archive removal: a plan throw
+    // must not lose the archived transcript.
+    final rewindParams = Map<String, Object>.from(
+      buildRewindParams(
+        RewindPlan.resolved(
+          rowId: target.rowId,
+          sourceText: item.text,
+          originalOrdinal: target.ordinal,
+        ),
+        confirmDeepTruncate: target.laterTurns,
+      ),
+    );
     final index = target.rowId == null ? -1 : items.indexOf(item);
     final archived = index < 0 ? const <NgItem>[] : items.sublist(index);
     if (index >= 0) {
       items.removeRange(index, items.length);
       _changedNow();
     }
-    final sent = await send(
-      text,
-      promptParams: Map<String, Object>.from(
-        buildRewindParams(
-          RewindPlan.resolved(
-            rowId: target.rowId,
-            sourceText: item.text,
-            originalOrdinal: target.ordinal,
-          ),
-          confirmDeepTruncate: target.laterTurns,
-        ),
-      ),
-    );
+    final bool sent;
+    try {
+      sent = await send(text, promptParams: rewindParams);
+    } on CanonicalRewindPlanError {
+      if (!_disposed && archived.isNotEmpty) {
+        items.insertAll(index.clamp(0, items.length), archived);
+        _changedNow();
+      }
+      rethrow;
+    } on RewindSubmitPlanError {
+      if (!_disposed && archived.isNotEmpty) {
+        items.insertAll(index.clamp(0, items.length), archived);
+        _changedNow();
+      }
+      rethrow;
+    }
     if (!sent && !_disposed && archived.isNotEmpty) {
       // Desktop's rollback: the transcript as it was, and why.
       final failed = items.whereType<NgUserItem>().lastOrNull;

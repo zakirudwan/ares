@@ -8,14 +8,28 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/services/local_runtime_platform.dart';
 import '../../core/services/turn_notification_service.dart';
 import '../../src/rust/api/barge_desktop_background.dart' as rust_barge;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustBargeDesktopInitStarted = false;
+class LocalBackgroundPlanError implements Exception {
+  LocalBackgroundPlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'LocalBackgroundPlanError: $message';
+}
 
-void _rustBargeDesktopFallbackInit() {
-  if (_rustBargeDesktopInitStarted) return;
-  _rustBargeDesktopInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Unpaired surrogates cannot cross FFI as a Rust String; decline.
+bool _hasUnpairedSurrogate(String text) {
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= text.length) return true;
+      final next = text.codeUnitAt(i + 1);
+      if (next < 0xdc00 || next > 0xdfff) return true;
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
 }
 
 enum LocalBackgroundIssue {
@@ -80,18 +94,47 @@ class LocalCloudBackgroundController extends ChangeNotifier {
     final result = await _platform.setBackgroundEnabled(true);
     if (revision != _revision) return;
     try {
-      final plan = rust_barge.backgroundResultPlan(
-        ok: result.ok,
-        enabled: result.enabled,
-        errorCode: result.errorCode,
-      );
-      _enabled = plan[0] == 1;
-      if (!_enabled) _issue = LocalBackgroundIssue.values[plan[1]];
-    } catch (_) {
-      _rustBargeDesktopFallbackInit();
-      _enabled = result.ok && result.enabled;
-      if (!_enabled) _issue = _issueFor(result);
+      await _loadResult(result, revision);
+    } on LocalBackgroundPlanError {
+      if (revision == _revision) {
+        _enabled = false;
+        _issue = LocalBackgroundIssue.failed;
+        notifyListeners();
+      }
+      rethrow;
     }
+  }
+
+  Future<void> _loadResult(
+    LocalRuntimeBackgroundResult result,
+    int revision,
+  ) async {
+    final wantEnabled = result.ok && result.enabled;
+    final wantIssue = wantEnabled ? null : _issueFor(result);
+    final errorCode = result.errorCode;
+    if (errorCode == null || !_hasUnpairedSurrogate(errorCode)) {
+      final List<int> plan;
+      try {
+        plan = rust_barge
+            .backgroundResultPlan(
+              ok: result.ok,
+              enabled: result.enabled,
+              errorCode: result.errorCode,
+            )
+            .map((e) => e.toInt())
+            .toList();
+      } catch (_) {
+        throw LocalBackgroundPlanError('background result plan failed');
+      }
+      final wantPlan = <int>[wantEnabled ? 1 : 0, wantIssue?.index ?? -1];
+      if (plan.length != 2 ||
+          plan[0] != wantPlan[0] ||
+          plan[1] != wantPlan[1]) {
+        throw LocalBackgroundPlanError('background result plan mismatch');
+      }
+    }
+    _enabled = wantEnabled;
+    if (!wantEnabled) _issue = wantIssue;
     notifyListeners();
   }
 
@@ -129,6 +172,12 @@ class LocalCloudBackgroundController extends ChangeNotifier {
       await prefs.setBool(prefsKey, true);
       _enabled = true;
       return true;
+    } on LocalBackgroundPlanError {
+      if (revision == _revision) {
+        _enabled = false;
+        _issue = LocalBackgroundIssue.failed;
+      }
+      rethrow;
     } catch (_) {
       if (revision == _revision) {
         _issue = LocalBackgroundIssue.failed;
@@ -145,17 +194,22 @@ class LocalCloudBackgroundController extends ChangeNotifier {
   }
 
   static LocalBackgroundIssue _issueFor(LocalRuntimeBackgroundResult result) {
+    final want = result.errorCode == 'unavailable' || result.errorCode == null
+        ? LocalBackgroundIssue.unavailable
+        : result.errorCode == 'permission_denied'
+        ? LocalBackgroundIssue.permissionDenied
+        : LocalBackgroundIssue.failed;
+    final errorCode = result.errorCode;
+    if (errorCode != null && _hasUnpairedSurrogate(errorCode)) return want;
+    final int code;
     try {
-      return LocalBackgroundIssue.values[rust_barge.backgroundIssueCode(
-        errorCode: result.errorCode,
-      )];
+      code = rust_barge.backgroundIssueCode(errorCode: result.errorCode);
     } catch (_) {
-      _rustBargeDesktopFallbackInit();
-      return result.errorCode == 'unavailable' || result.errorCode == null
-          ? LocalBackgroundIssue.unavailable
-          : result.errorCode == 'permission_denied'
-          ? LocalBackgroundIssue.permissionDenied
-          : LocalBackgroundIssue.failed;
+      throw LocalBackgroundPlanError('background issue plan failed');
     }
+    if (code != want.index) {
+      throw LocalBackgroundPlanError('background issue plan mismatch');
+    }
+    return want;
   }
 }

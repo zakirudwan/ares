@@ -13,13 +13,28 @@ library;
 
 import '../../src/rust/api/rewind_profile.dart' as rust_rp;
 import '../../src/rust/api/shadow_rewind.dart' as rust_sr;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustRpInitStarted = false;
-void _rustRpFallbackInit() {
-  if (_rustRpInitStarted) return;
-  _rustRpInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+class CanonicalRewindPlanError implements Exception {
+  CanonicalRewindPlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'CanonicalRewindPlanError: $message';
+}
+
+/// Unpaired surrogates cannot cross FFI as a Rust String; decline.
+bool _hasUnpairedSurrogate(String text) {
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= text.length) return true;
+      final next = text.codeUnitAt(i + 1);
+      if (next < 0xdc00 || next > 0xdfff) return true;
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// Desktop's `TRUNCATE_KEYS`: the legacy `prompt.submit` truncation keys
@@ -86,53 +101,54 @@ typedef RewindSubmitSplit = ({
 ///  * only confirmation flags: the plain submit, no rewind.
 RewindSubmitSplit? splitRewindSubmit(Map<String, dynamic> params) {
   final rowValue = params['truncate_before_row_id'];
-  try {
-    final code = rust_rp.rewindSplitCode(
-      keys: params.keys.toList(),
-      rowIsInt: rowValue is int,
-      row: rowValue is int ? rowValue.toDouble() : 0,
-    );
-    if (code == 0) return null;
-    if (code == 2) throw const RewindTargetUnsaved();
-    if (code == 1 || code == 3) {
-      final submit = <String, dynamic>{
-        for (final entry in params.entries)
-          if (!truncateKeys.contains(entry.key)) entry.key: entry.value,
-      };
-      return (
-        rewind: code == 1
-            ? <String, dynamic>{
-                'session_id': params['session_id'],
-                'target_message_id': rowValue,
-                if (params['profile'] != null) 'profile': params['profile'],
-              }
-            : null,
-        submit: submit,
+  // Exact-oracle want, computed Dart-plain before any Rust call.
+  final wantCode = !truncateKeys.any(params.containsKey)
+      ? 0
+      : (rowValue is int && rowValue > 0)
+      ? 1
+      : _targetKeys.any(params.containsKey)
+      ? 2
+      : 3;
+  // Decline sah: row magnitude beyond exact f64 (Rust returns -1), or a
+  // params key that cannot cross FFI as a Rust String.
+  final decline =
+      (rowValue is int &&
+          (rowValue > 9007199254740992 || rowValue < -9007199254740992)) ||
+      params.keys.any(_hasUnpairedSurrogate);
+  if (!decline) {
+    final int code;
+    try {
+      code = rust_rp.rewindSplitCode(
+        keys: params.keys.toList(),
+        rowIsInt: rowValue is int,
+        row: rowValue is int ? rowValue.toDouble() : 0,
       );
+    } catch (_) {
+      throw CanonicalRewindPlanError('rewind split plan failed');
     }
-  } on RewindTargetUnsaved {
-    rethrow;
-  } catch (_) {
-    _rustRpFallbackInit();
+    if (code == -1) {
+      throw CanonicalRewindPlanError('rewind split decline without trigger');
+    }
+    if (code != wantCode) {
+      throw CanonicalRewindPlanError('rewind split plan mismatch');
+    }
   }
-  if (!truncateKeys.any(params.containsKey)) return null;
-  final row = params['truncate_before_row_id'];
+  if (wantCode == 0) return null;
+  if (wantCode == 2) throw const RewindTargetUnsaved();
   final submit = <String, dynamic>{
     for (final entry in params.entries)
       if (!truncateKeys.contains(entry.key)) entry.key: entry.value,
   };
-  if (row is int && row > 0) {
-    return (
-      rewind: <String, dynamic>{
-        'session_id': params['session_id'],
-        'target_message_id': row,
-        if (params['profile'] != null) 'profile': params['profile'],
-      },
-      submit: submit,
-    );
-  }
-  if (_targetKeys.any(params.containsKey)) throw const RewindTargetUnsaved();
-  return (rewind: null, submit: submit);
+  return (
+    rewind: wantCode == 1
+        ? <String, dynamic>{
+            'session_id': params['session_id'],
+            'target_message_id': rowValue,
+            if (params['profile'] != null) 'profile': params['profile'],
+          }
+        : null,
+    submit: submit,
+  );
 }
 
 /// The CAS `revision` a socket has been told for each session, as Desktop's
@@ -197,43 +213,50 @@ class CanonicalSessionRevisions {
       );
       if (code != 1) _shadowPoisoned = true;
     } catch (_) {
+      // Shadow compare-only: native failure poisons, never throws.
       _shadowPoisoned = true;
-      _rustRpFallbackInit();
     }
   }
 
   /// `session.info` states the revision; `session.updated` (another
   /// viewer's committed mutation) only ever moves it forwards.
-  void _note(
-    int mode,
-    bool matches,
-    String sessionId,
-    int revision, {
-    required bool raiseOnly,
-  }) {
+  void _note(int mode, bool matches, String sessionId, int revision) {
     final hadKnown = _revisions.containsKey(sessionId);
     final known = _revisions[sessionId] ?? 0;
-    try {
-      final code = rust_rp.rewindRevisionCode(
-        mode: mode,
-        matches: matches,
-        hasKnown: hadKnown,
-        known: known.toDouble(),
-        revision: revision.toDouble(),
-      );
-      if (code == 1) _revisions[sessionId] = revision;
-      if (code >= 0) {
-        _shadowCompare(mode, matches, sessionId, revision, hadKnown, known);
-        return;
+    // Exact-oracle want (mode 1 !matches never stores, unlike the old
+    // Dart fallback raise).
+    final wantStore = (mode == 0 || mode == 3)
+        ? true
+        : (mode == 1 && !matches)
+        ? false
+        : (!hadKnown || revision > known);
+    final decline =
+        revision > 9007199254740992 ||
+        revision < -9007199254740992 ||
+        (hadKnown && (known > 9007199254740992 || known < -9007199254740992));
+    if (!decline) {
+      final int code;
+      try {
+        code = rust_rp.rewindRevisionCode(
+          mode: mode,
+          matches: matches,
+          hasKnown: hadKnown,
+          known: known.toDouble(),
+          revision: revision.toDouble(),
+        );
+      } catch (_) {
+        throw CanonicalRewindPlanError('rewind revision plan failed');
       }
-    } catch (_) {
-      _rustRpFallbackInit();
+      if (code == -1) {
+        throw CanonicalRewindPlanError(
+          'rewind revision decline without trigger',
+        );
+      }
+      if ((code == 1) != wantStore || (code != 0 && code != 1)) {
+        throw CanonicalRewindPlanError('rewind revision plan mismatch');
+      }
     }
-    if (raiseOnly) {
-      _raise(sessionId, revision);
-    } else {
-      _revisions[sessionId] = revision;
-    }
+    if (wantStore) _revisions[sessionId] = revision;
     _shadowCompare(mode, matches, sessionId, revision, hadKnown, known);
   }
 
@@ -242,14 +265,13 @@ class CanonicalSessionRevisions {
     final revision = payload['revision'];
     if (revision is! int) return;
     if (type == 'session.info') {
-      _note(0, true, sessionId, revision, raiseOnly: false);
+      _note(0, true, sessionId, revision);
     } else if (type == 'session.updated') {
       _note(
         1,
         (payload['session_id'] ?? sessionId) == sessionId,
         sessionId,
         revision,
-        raiseOnly: true,
       );
     }
   }
@@ -263,9 +285,9 @@ class CanonicalSessionRevisions {
     final revision = result['revision'];
     if (sessionId is! String || sessionId.isEmpty || revision is! int) return;
     if (method == 'session.mutate') {
-      _note(2, true, sessionId, revision, raiseOnly: true);
+      _note(2, true, sessionId, revision);
     } else {
-      _note(3, true, sessionId, revision, raiseOnly: false);
+      _note(3, true, sessionId, revision);
     }
   }
 
@@ -276,13 +298,8 @@ class CanonicalSessionRevisions {
     if (!isFenceRefusal(data)) return;
     final revision = data['revision'];
     if (revision is int) {
-      _note(4, true, sessionId, revision, raiseOnly: true);
+      _note(4, true, sessionId, revision);
     }
-  }
-
-  void _raise(String sessionId, int revision) {
-    final known = _revisions[sessionId];
-    if (known == null || revision > known) _revisions[sessionId] = revision;
   }
 }
 
@@ -290,14 +307,18 @@ class CanonicalSessionRevisions {
 /// it names the owner's current fences.
 bool isFenceRefusal(Map<dynamic, dynamic> data) {
   final reason = data['reason'];
-  if (reason is String) {
-    try {
-      return rust_rp.fenceRefusalCode(reason: reason) == 1;
-    } catch (_) {
-      _rustRpFallbackInit();
-    }
+  final want = reason == 'revision_conflict' || reason == 'stale_generation';
+  if (reason is! String || _hasUnpairedSurrogate(reason)) return want;
+  final int code;
+  try {
+    code = rust_rp.fenceRefusalCode(reason: reason);
+  } catch (_) {
+    throw CanonicalRewindPlanError('fence refusal plan failed');
   }
-  return reason == 'revision_conflict' || reason == 'stale_generation';
+  if ((code == 1) != want || (code != 0 && code != 1)) {
+    throw CanonicalRewindPlanError('fence refusal plan mismatch');
+  }
+  return want;
 }
 
 /// The wire form of Desktop's `session.rewind`: a `session.mutate` with

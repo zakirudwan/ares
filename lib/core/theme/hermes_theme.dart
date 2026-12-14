@@ -12,14 +12,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../src/rust/api/color_contrast.dart' as rust_contrast;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustContrastInitStarted = false;
-
-void _rustContrastFallbackInit() {
-  if (_rustContrastInitStarted) return;
-  _rustContrastInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+class HermesThemePlanError implements Exception {
+  HermesThemePlanError(this.message);
+  final String message;
+  @override
+  String toString() => 'HermesThemePlanError: $message';
 }
 
 /// Complete palettes, not accent-only overrides. Persist [name], never [index].
@@ -777,31 +775,56 @@ abstract final class ImportedThemeSeeds {
 
 /// Whichever opaque black/white foreground has the higher WCAG contrast.
 /// Composite translucent backgrounds onto their actual surface before calling.
+bool _channelDecline(Color c) =>
+    !c.r.isFinite ||
+    !c.g.isFinite ||
+    !c.b.isFinite ||
+    c.r < 0 ||
+    c.g < 0 ||
+    c.b < 0;
+
+double _contrastRatioDart(Color foreground, Color background) {
+  final a = _relativeLuminance(foreground);
+  final b = _relativeLuminance(background);
+  final lighter = math.max(a, b);
+  final darker = math.min(a, b);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 Color foregroundFor(Color background) {
-  try {
-    return rust_contrast.foregroundCode(
-              r: background.r,
-              g: background.g,
-              b: background.b,
-            ) ==
-            0
-        ? Colors.black
-        : Colors.white;
-  } catch (_) {
-    _rustContrastFallbackInit();
+  final blackRatio = _contrastRatioDart(Colors.black, background);
+  final whiteRatio = _contrastRatioDart(Colors.white, background);
+  final want = blackRatio >= whiteRatio ? Colors.black : Colors.white;
+  // Near-tie: pow last-ulp differences could flip the code; Dart plain.
+  if (!_channelDecline(background) && (blackRatio - whiteRatio).abs() > 1e-9) {
+    final int code;
+    try {
+      code = rust_contrast.foregroundCode(
+        r: background.r,
+        g: background.g,
+        b: background.b,
+      );
+    } catch (_) {
+      throw HermesThemePlanError('foreground plan failed');
+    }
+    if ((code == 0) != (want == Colors.black) || (code != 0 && code != 1)) {
+      throw HermesThemePlanError('foreground plan mismatch');
+    }
   }
-  return contrastRatio(Colors.black, background) >=
-          contrastRatio(Colors.white, background)
-      ? Colors.black
-      : Colors.white;
+  return want;
 }
 
 /// WCAG relative luminance contrast ratio between two opaque colors.
 /// Normal-size body, secondary, and accent text must all clear 4.5:1.
 /// Composite translucent colors onto their actual background before measuring.
 double contrastRatio(Color foreground, Color background) {
+  final want = _contrastRatioDart(foreground, background);
+  if (_channelDecline(foreground) || _channelDecline(background)) {
+    return want;
+  }
+  final double ratio;
   try {
-    return rust_contrast.contrastRatio(
+    ratio = rust_contrast.contrastRatio(
       fr: foreground.r,
       fg: foreground.g,
       fb: foreground.b,
@@ -810,13 +833,12 @@ double contrastRatio(Color foreground, Color background) {
       bb: background.b,
     );
   } catch (_) {
-    _rustContrastFallbackInit();
+    throw HermesThemePlanError('contrast ratio plan failed');
   }
-  final a = _relativeLuminance(foreground);
-  final b = _relativeLuminance(background);
-  final lighter = math.max(a, b);
-  final darker = math.min(a, b);
-  return (lighter + 0.05) / (darker + 0.05);
+  if (!ratio.isFinite || (ratio - want).abs() > 1e-9 * want) {
+    throw HermesThemePlanError('contrast ratio plan mismatch');
+  }
+  return want;
 }
 
 double _relativeLuminance(Color color) {
