@@ -1,12 +1,18 @@
 import '../../src/rust/api/preview_barrier.dart' as rust_barrier;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustBarrierInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ConnectionBarrierPlanError extends StateError {
+  ConnectionBarrierPlanError(super.message);
+}
 
-void _noteRustBarrierFailure() {
-  if (!_rustBarrierInitStarted) {
-    _rustBarrierInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _barrierPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ConnectionBarrierPlanError {
+    rethrow;
+  } catch (err) {
+    throw ConnectionBarrierPlanError('plan failed: $err');
   }
 }
 
@@ -33,17 +39,30 @@ class ConnectionMutationBarrier {
 
   static ConnectionMutationLease begin(Iterable<String> connections) {
     final ids = connections.toSet();
+    // Pre-validate every begin+release plan before mutating epoch/pending.
+    final counts = <String, int>{};
+    for (final id in ids) {
+      final present = _pending.containsKey(id);
+      final count = _pending[id] ?? 0;
+      final next = _barrierPlan(
+        () => rust_barrier.barrierBeginCount(present: present, count: count),
+      );
+      if (next != count + 1) {
+        throw ConnectionBarrierPlanError('barrier begin mismatch: $next');
+      }
+      final release = _barrierPlan(
+        () => rust_barrier.barrierReleasePlan(count: next),
+      );
+      if (release.length != 2 ||
+          release[0] != next - 1 ||
+          release[1] != (next - 1 == 0 ? 1 : 0)) {
+        throw ConnectionBarrierPlanError('barrier release mismatch: $release');
+      }
+      counts[id] = next;
+    }
     for (final id in ids) {
       _epochs[id] = Object();
-      try {
-        _pending[id] = rust_barrier.barrierBeginCount(
-          present: _pending.containsKey(id),
-          count: _pending[id] ?? 0,
-        );
-      } catch (_) {
-        _noteRustBarrierFailure();
-        _pending[id] = (_pending[id] ?? 0) + 1;
-      }
+      _pending[id] = counts[id]!;
     }
     for (final listener in _listeners.toList()) {
       try {
@@ -68,26 +87,14 @@ class ConnectionMutationLease {
   void release() {
     if (_released) return;
     _released = true;
+    // Release is plain cleanup (validated exact at begin): never PlanError
+    // in a finally, never mask the action error or skip tail cleanup.
     for (final id in connections) {
-      try {
-        final plan = rust_barrier.barrierReleasePlan(
-          count: ConnectionMutationBarrier._pending[id]!,
-        );
-        if (plan.length == 2 && plan[1] == 1) {
-          ConnectionMutationBarrier._pending.remove(id);
-        } else if (plan.length == 2) {
-          ConnectionMutationBarrier._pending[id] = plan[0];
-        } else {
-          throw StateError('bad barrier plan');
-        }
-      } catch (_) {
-        _noteRustBarrierFailure();
-        final remaining = ConnectionMutationBarrier._pending[id]! - 1;
-        if (remaining == 0) {
-          ConnectionMutationBarrier._pending.remove(id);
-        } else {
-          ConnectionMutationBarrier._pending[id] = remaining;
-        }
+      final remaining = ConnectionMutationBarrier._pending[id]! - 1;
+      if (remaining == 0) {
+        ConnectionMutationBarrier._pending.remove(id);
+      } else {
+        ConnectionMutationBarrier._pending[id] = remaining;
       }
     }
   }

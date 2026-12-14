@@ -1,33 +1,50 @@
 import '../../src/rust/api/archive_approval.dart' as rust_archive;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/session.dart';
 
-bool _rustArchiveInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class SessionArchivePlanError extends StateError {
+  SessionArchivePlanError(super.message);
+}
 
-void _noteRustArchiveFailure() {
-  if (!_rustArchiveInitStarted) {
-    _rustArchiveInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _archivePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on SessionArchivePlanError {
+    rethrow;
+  } catch (err) {
+    throw SessionArchivePlanError('plan failed: $err');
   }
 }
 
 /// Whether two listed IDs represent the same compression lineage.
 bool sameSessionLineage(Session a, Session b) {
-  try {
-    final code = rust_archive.sameSessionLineageCode(
+  final want =
+      a.id == b.id ||
+      a.lineageRootId == b.id ||
+      b.lineageRootId == a.id ||
+      (a.lineageRootId != null && a.lineageRootId == b.lineageRootId);
+  final code = _archivePlan(
+    () => rust_archive.sameSessionLineageCode(
       aId: a.id,
       aRoot: a.lineageRootId ?? '',
       bId: b.id,
       bRoot: b.lineageRootId ?? '',
+    ),
+  );
+  // Decline sah: empty/non-ASCII id/root keeps Dart plain equality.
+  if (code == -1) {
+    final inputs = [a.id, a.lineageRootId ?? '', b.id, b.lineageRootId ?? ''];
+    final plain = inputs.every(
+      (v) => v.isNotEmpty && v.codeUnits.every((unit) => unit <= 127),
     );
-    if (code >= 0) return code == 1;
-  } catch (_) {
-    _noteRustArchiveFailure();
+    if (plain) throw SessionArchivePlanError('lineage declined plain input');
+    return want;
   }
-  return a.id == b.id ||
-      a.lineageRootId == b.id ||
-      b.lineageRootId == a.id ||
-      (a.lineageRootId != null && a.lineageRootId == b.lineageRootId);
+  if (code != (want ? 1 : 0)) {
+    throw SessionArchivePlanError('lineage mismatch: $code');
+  }
+  return want;
 }
 
 class ConfirmedSessionArchive {

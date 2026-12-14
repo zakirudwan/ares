@@ -83,6 +83,9 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
         _status = _currentStatus();
         _loading = false;
       });
+    } on TailnetSettingsPlanError {
+      if (mounted) setState(() => _loading = false);
+      rethrow;
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -150,6 +153,8 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
     try {
       settings = _settings(enabled);
       settings.validate();
+    } on TailnetSettingsPlanError {
+      rethrow;
     } catch (_) {
       setState(() => _error = context.sharedL10n.tailnet_validation);
       return;
@@ -226,6 +231,9 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
         if (completion == 1) _authKey.clear();
       });
       widget.onConnectionChanged?.call(updated);
+    } on TailnetSettingsPlanError {
+      if (mounted) setState(() => _busy = false);
+      rethrow;
     } on StateError catch (error) {
       if (!mounted) return;
       setState(() {
@@ -380,6 +388,9 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
         _busy = false;
       });
       widget.onConnectionChanged?.call(updated);
+    } on TailnetSettingsPlanError {
+      if (mounted) setState(() => _busy = false);
+      rethrow;
     } catch (_) {
       if (!mounted) return;
       setState(() {

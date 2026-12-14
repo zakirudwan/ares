@@ -6,6 +6,8 @@ import 'package:hermes_android/core/l10n/l10n.dart';
 import 'package:video_player/video_player.dart';
 
 import '../render/video_playback_memory.dart';
+import '../services/attachment_video_file_ownership.dart'
+    show VideoOwnerPlanError;
 import '../services/attachment_video_service.dart';
 
 import '../../src/rust/api/attachment_video_preview.dart' as rust_avp;
@@ -291,6 +293,13 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
         await _closeQuietly(session);
       }
       rethrow;
+    } on VideoOwnerPlanError {
+      if (_currentPlain(session, generation)) {
+        _fail(session, generation);
+      } else {
+        await _closeQuietly(session);
+      }
+      rethrow;
     } catch (_) {
       _fail(session, generation);
     }
@@ -440,6 +449,9 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       if (_currentPlain(session, generation)) _fail(session, generation);
       rethrow;
     } on VideoPlaybackPlanError {
+      if (_currentPlain(session, generation)) _fail(session, generation);
+      rethrow;
+    } on VideoOwnerPlanError {
       if (_currentPlain(session, generation)) _fail(session, generation);
       rethrow;
     } catch (_) {

@@ -2,27 +2,34 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../src/rust/api/voice_legal.dart' as rust_voice;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../parked_automotive.dart';
 import 'connection_manager.dart';
 
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class VoiceTranscriptionPlanError extends StateError {
+  VoiceTranscriptionPlanError(super.message);
+}
 
-bool _rustVoiceInitStarted = false;
-
-void _noteRustVoiceFailure() {
-  if (!_rustVoiceInitStarted) {
-    _rustVoiceInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _voicePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on VoiceTranscriptionPlanError {
+    rethrow;
+  } catch (err) {
+    throw VoiceTranscriptionPlanError('plan failed: $err');
   }
 }
 
 bool _voiceSizeOk(int size) {
-  try {
-    return rust_voice.voiceSizeOk(size: size.toDouble());
-  } catch (_) {
-    _noteRustVoiceFailure();
+  final want = size != 0 && size <= 6 * 1024 * 1024;
+  final result = _voicePlan(
+    () => rust_voice.voiceSizeOk(size: size.toDouble()),
+  );
+  if (result != want) {
+    throw VoiceTranscriptionPlanError('voice size mismatch');
   }
-  return size != 0 && size <= 6 * 1024 * 1024;
+  return want;
 }
 
 /// Uses the configured Hermes server's existing authenticated STT route.
@@ -46,28 +53,36 @@ Future<String> transcribeVoiceRecording(
       'data:audio/mp4;base64,${base64Encode(bytes)}',
     );
     final transcript = result['transcript'];
-    try {
-      final plan = rust_voice.voiceResultPlan(
+    final want =
+        (result['ok'] != true ||
+            transcript is! String ||
+            transcript.trim().isEmpty)
+        ? null
+        : transcript.trim();
+    final plan = _voicePlan(
+      () => rust_voice.voiceResultPlan(
         ok: result['ok'] == true,
         transcript: transcript is String ? transcript : null,
-      );
-      if (plan.isNotEmpty) {
-        if (plan.single.isEmpty) {
-          throw const VoiceTranscriptionException();
-        }
-        return plan.single;
+      ),
+    );
+    // Decline sah: non-ASCII transcript keeps Dart trim. POST already
+    // sent: PlanError propagates, never auto-retry.
+    if (plan.isEmpty) {
+      final plain =
+          transcript is! String ||
+          transcript.codeUnits.every((unit) => unit <= 127);
+      if (plain) {
+        throw VoiceTranscriptionPlanError('voice declined plain input');
       }
-    } on VoiceTranscriptionException {
-      rethrow;
-    } catch (_) {
-      _noteRustVoiceFailure();
+    } else if (plan.length != 1 || plan.single != (want ?? '')) {
+      throw VoiceTranscriptionPlanError('voice result mismatch');
     }
-    if (result['ok'] != true ||
-        transcript is! String ||
-        transcript.trim().isEmpty) {
-      throw const VoiceTranscriptionException();
-    }
-    return transcript.trim();
+    if (want == null) throw const VoiceTranscriptionException();
+    return want;
+  } on VoiceTranscriptionPlanError {
+    rethrow;
+  } on VoiceTranscriptionException {
+    rethrow;
   } catch (_) {
     // Never surface response bodies: provider errors can contain private data.
     // In particular, do not fall back to an external STT service or auto-retry.

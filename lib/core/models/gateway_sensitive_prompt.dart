@@ -1,13 +1,19 @@
 import 'package:hermes_android/l10n/app_localizations.dart';
 import '../../src/rust/api/sensitive_preview.dart' as rust_sensitive;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustSensitiveInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class SensitivePromptPlanError extends StateError {
+  SensitivePromptPlanError(super.message);
+}
 
-void _noteRustSensitiveFailure() {
-  if (!_rustSensitiveInitStarted) {
-    _rustSensitiveInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _sensitivePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on SensitivePromptPlanError {
+    rethrow;
+  } catch (err) {
+    throw SensitivePromptPlanError('plan failed: $err');
   }
 }
 
@@ -37,23 +43,34 @@ class GatewaySensitivePromptRequest {
     required Map<String, dynamic> data,
     AppLocalizations? l10n,
   }) {
-    var requestId = data['request_id']?.toString().trim() ?? '';
-    var envVar = data['env_var']?.toString().trim() ?? '';
-    var prompt = data['prompt']?.toString().trim() ?? '';
-    try {
-      final plan = rust_sensitive.sensitivePromptPlan(
-        requestId: data['request_id']?.toString() ?? '',
-        envVar: data['env_var']?.toString() ?? '',
-        prompt: data['prompt']?.toString() ?? '',
-      );
-      if (plan != null) {
-        if (plan.isEmpty) return null;
-        requestId = plan[0];
-        envVar = plan[1];
-        prompt = plan[2];
+    final requestIdRaw = data['request_id']?.toString() ?? '';
+    final envVarRaw = data['env_var']?.toString() ?? '';
+    final promptRaw = data['prompt']?.toString() ?? '';
+    final requestId = requestIdRaw.trim();
+    final envVar = envVarRaw.trim();
+    final prompt = promptRaw.trim();
+    final plan = _sensitivePlan(
+      () => rust_sensitive.sensitivePromptPlan(
+        requestId: requestIdRaw,
+        envVar: envVarRaw,
+        prompt: promptRaw,
+      ),
+    );
+    // Decline sah: non-ASCII fields keep Dart trim. Never log plan values.
+    if (plan == null) {
+      if ('$requestIdRaw$envVarRaw$promptRaw'.codeUnits.every(
+        (unit) => unit <= 127,
+      )) {
+        throw SensitivePromptPlanError('sensitive declined plain input');
       }
-    } catch (_) {
-      _noteRustSensitiveFailure();
+    } else {
+      final want = requestId.isEmpty
+          ? const <String>[]
+          : [requestId, envVar, prompt];
+      if (plan.length != want.length ||
+          plan.asMap().entries.any((e) => e.value != want[e.key])) {
+        throw SensitivePromptPlanError('sensitive plan mismatch');
+      }
     }
     if (requestId.isEmpty) return null;
 

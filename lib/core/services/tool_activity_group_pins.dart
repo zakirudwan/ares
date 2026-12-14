@@ -13,14 +13,20 @@
 library;
 
 import '../../src/rust/api/pins.dart' as rust_pins;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPinsInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ToolActivityPinsPlanError extends StateError {
+  ToolActivityPinsPlanError(super.message);
+}
 
-void _noteRustPinsFailure() {
-  if (!_rustPinsInitStarted) {
-    _rustPinsInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _toolPinsPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ToolActivityPinsPlanError {
+    rethrow;
+  } catch (err) {
+    throw ToolActivityPinsPlanError('plan failed: $err');
   }
 }
 
@@ -34,6 +40,13 @@ class ToolActivityGroupPins {
   bool? operator [](String groupId) => _pins[groupId];
 
   void pin(String groupId, bool expanded) {
+    final alias0 = _aliases[groupId];
+    _validateTrim(
+      _pins.length +
+          (_pins.containsKey(groupId) ? 0 : 1) +
+          (alias0 != null && !_pins.containsKey(alias0) ? 1 : 0),
+      _aliases.length,
+    );
     _pins.remove(groupId);
     _pins[groupId] = expanded;
     final alias = _aliases[groupId];
@@ -45,6 +58,11 @@ class ToolActivityGroupPins {
   /// alias is retained so a tap after the merge also follows history refresh.
   void alias(String groupId, String durableId) {
     if (groupId == durableId) return;
+    final choice0 = _pins[groupId];
+    _validateTrim(
+      _pins.length + (choice0 != null && !_pins.containsKey(durableId) ? 1 : 0),
+      _aliases.length + (_aliases.containsKey(groupId) ? 0 : 1),
+    );
     _aliases.remove(groupId);
     _aliases[groupId] = durableId;
     final choice = _pins[groupId];
@@ -59,25 +77,25 @@ class ToolActivityGroupPins {
     _pins[id] = expanded;
   }
 
-  void _trim() {
-    try {
-      final counts = rust_pins.pinsTrimCounts(
-        pinLen: _pins.length,
-        aliasLen: _aliases.length,
+  void _validateTrim(int pinLen, int aliasLen) {
+    final want = [
+      pinLen > maxPins ? pinLen - maxPins : 0,
+      aliasLen > maxPins ? aliasLen - maxPins : 0,
+    ];
+    final counts = _toolPinsPlan(
+      () => rust_pins.pinsTrimCounts(
+        pinLen: pinLen,
+        aliasLen: aliasLen,
         maxPins: maxPins,
-      );
-      if (counts.length == 2) {
-        for (var i = 0; i < counts[0]; i++) {
-          _pins.remove(_pins.keys.first);
-        }
-        for (var i = 0; i < counts[1]; i++) {
-          _aliases.remove(_aliases.keys.first);
-        }
-        return;
-      }
-    } catch (_) {
-      _noteRustPinsFailure();
+      ),
+    );
+    if (counts.length != 2 || counts[0] != want[0] || counts[1] != want[1]) {
+      throw ToolActivityPinsPlanError('trim mismatch: $counts');
     }
+  }
+
+  void _trim() {
+    _validateTrim(_pins.length, _aliases.length);
     while (_pins.length > maxPins) {
       _pins.remove(_pins.keys.first);
     }
@@ -87,34 +105,56 @@ class ToolActivityGroupPins {
   }
 
   void mergeMissingFrom(ToolActivityGroupPins other) {
-    try {
-      final pinEntries = other._pins.entries.toList(growable: false);
-      final pinPlan = rust_pins.pinsMergePlan(
+    final pinEntries = other._pins.entries.toList(growable: false);
+    final aliasEntries = other._aliases.entries.toList(growable: false);
+    List<int> wantPlan(
+      Map<String, Object?> existing,
+      List<MapEntry<String, Object?>> incoming,
+    ) {
+      final seen = {...existing.keys};
+      return [
+        for (var i = 0; i < incoming.length; i++)
+          if (seen.add(incoming[i].key)) i,
+      ];
+    }
+
+    final wantPins = wantPlan(
+      _pins.cast<String, Object?>(),
+      pinEntries.cast<MapEntry<String, Object?>>(),
+    );
+    final wantAliases = wantPlan(
+      _aliases.cast<String, Object?>(),
+      aliasEntries.cast<MapEntry<String, Object?>>(),
+    );
+    // Compute+validate both plans before any merge mutation.
+    final pinPlan = _toolPinsPlan(
+      () => rust_pins.pinsMergePlan(
         existing: _pins.keys.toList(growable: false),
         incoming: [for (final entry in pinEntries) entry.key],
-      );
-      for (final index in pinPlan) {
-        final entry = pinEntries[index];
-        _pins.putIfAbsent(entry.key, () => entry.value);
-      }
-      final aliasEntries = other._aliases.entries.toList(growable: false);
-      final aliasPlan = rust_pins.pinsMergePlan(
+      ),
+    );
+    final aliasPlan = _toolPinsPlan(
+      () => rust_pins.pinsMergePlan(
         existing: _aliases.keys.toList(growable: false),
         incoming: [for (final entry in aliasEntries) entry.key],
-      );
-      for (final index in aliasPlan) {
-        final entry = aliasEntries[index];
-        _aliases.putIfAbsent(entry.key, () => entry.value);
-      }
-      _trim();
-      return;
-    } catch (_) {
-      _noteRustPinsFailure();
+      ),
+    );
+    if (pinPlan.length != wantPins.length ||
+        pinPlan.asMap().entries.any((e) => e.value != wantPins[e.key]) ||
+        aliasPlan.length != wantAliases.length ||
+        aliasPlan.asMap().entries.any((e) => e.value != wantAliases[e.key])) {
+      throw ToolActivityPinsPlanError('merge mismatch');
     }
-    for (final entry in other._pins.entries) {
+    _validateTrim(
+      _pins.length + pinPlan.length,
+      _aliases.length + aliasPlan.length,
+    );
+    for (final index in pinPlan) {
+      final entry = pinEntries[index];
       _pins.putIfAbsent(entry.key, () => entry.value);
     }
-    for (final entry in other._aliases.entries) {
+    for (final index in aliasPlan) {
+      final entry = aliasEntries[index];
       _aliases.putIfAbsent(entry.key, () => entry.value);
     }
     _trim();

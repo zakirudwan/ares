@@ -11,14 +11,20 @@ library;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/locale.dart' as rust_locale;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustLocaleInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class VoiceLocalePlanError extends StateError {
+  VoiceLocalePlanError(super.message);
+}
 
-void _noteRustLocaleFailure() {
-  if (!_rustLocaleInitStarted) {
-    _rustLocaleInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _localePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on VoiceLocalePlanError {
+    rethrow;
+  } catch (err) {
+    throw VoiceLocalePlanError('plan failed: $err');
   }
 }
 
@@ -26,13 +32,21 @@ void _noteRustLocaleFailure() {
 /// plugin expects (`es_ES`). Returns null when no voice is selected, which
 /// leaves the recognizer on its own default.
 String? sttLocaleIdFromVoiceLocale(String? voiceLocale) {
-  try {
-    final plan = rust_locale.sttLocaleIdPlan(voiceLocale: voiceLocale);
-    if (plan.length == 1) return plan.single.isEmpty ? null : plan.single;
-  } catch (_) {
-    _noteRustLocaleFailure();
+  final want = _dartSttLocaleIdFromVoiceLocale(voiceLocale);
+  final plan = _localePlan(
+    () => rust_locale.sttLocaleIdPlan(voiceLocale: voiceLocale),
+  );
+  // Decline sah: non-ASCII locale keeps Dart trim.
+  if (plan.isEmpty) {
+    if ((voiceLocale ?? '').codeUnits.every((unit) => unit <= 127)) {
+      throw VoiceLocalePlanError('locale declined plain input');
+    }
+    return want;
   }
-  return _dartSttLocaleIdFromVoiceLocale(voiceLocale);
+  if (plan.length != 1 || plan.single != (want ?? '')) {
+    throw VoiceLocalePlanError('locale mismatch');
+  }
+  return want;
 }
 
 String? _dartSttLocaleIdFromVoiceLocale(String? voiceLocale) {

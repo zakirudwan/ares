@@ -1,15 +1,21 @@
 import 'dart:convert';
 
 import '../../src/rust/api/notification_tailnet.dart' as rust_tailnet;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'credential_store.dart';
 
-bool _rustTailnetInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class TailnetSettingsPlanError extends StateError {
+  TailnetSettingsPlanError(super.message);
+}
 
-void _noteRustTailnetFailure() {
-  if (!_rustTailnetInitStarted) {
-    _rustTailnetInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _tailnetPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on TailnetSettingsPlanError {
+    rethrow;
+  } catch (err) {
+    throw TailnetSettingsPlanError('plan failed: $err');
   }
 }
 
@@ -46,42 +52,38 @@ final class TailnetConnectionSettings {
   }
 
   void validate() {
-    bool hostnameOk;
-    try {
-      hostnameOk =
-          rust_tailnet.tailnetHostnameCode(hostname: hostname) == 1;
-    } catch (_) {
-      _noteRustTailnetFailure();
-      final label = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
-      hostnameOk = label.hasMatch(hostname);
+    final label = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
+    final hostnameOk = label.hasMatch(hostname);
+    final hostnameCode = _tailnetPlan(
+      () => rust_tailnet.tailnetHostnameCode(hostname: hostname),
+    );
+    if (hostnameCode != (hostnameOk ? 1 : 0)) {
+      throw TailnetSettingsPlanError('hostname mismatch: $hostnameCode');
     }
     if (!hostnameOk) {
       throw const FormatException('Invalid embedded Tailscale hostname');
     }
     if (controlUrl.isEmpty) return;
     final uri = Uri.tryParse(controlUrl);
-    bool urlOk;
-    if (uri == null) {
-      urlOk = false;
-    } else {
-      try {
-        urlOk =
-            rust_tailnet.tailnetControlUrlCode(
-              scheme: uri.scheme,
-              host: uri.host,
-              userInfo: uri.userInfo,
-              hasQuery: uri.hasQuery,
-              hasFragment: uri.hasFragment,
-            ) ==
-            1;
-      } catch (_) {
-        _noteRustTailnetFailure();
-        urlOk =
-            (uri.scheme == 'https' || uri.scheme == 'http') &&
-            uri.host.isNotEmpty &&
-            uri.userInfo.isEmpty &&
-            !uri.hasQuery &&
-            !uri.hasFragment;
+    final urlOk =
+        uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty &&
+        !uri.hasQuery &&
+        !uri.hasFragment;
+    if (uri != null) {
+      final urlCode = _tailnetPlan(
+        () => rust_tailnet.tailnetControlUrlCode(
+          scheme: uri.scheme,
+          host: uri.host,
+          userInfo: uri.userInfo,
+          hasQuery: uri.hasQuery,
+          hasFragment: uri.hasFragment,
+        ),
+      );
+      if (urlCode != (urlOk ? 1 : 0)) {
+        throw TailnetSettingsPlanError('control url mismatch: $urlCode');
       }
     }
     if (!urlOk) {
@@ -91,19 +93,24 @@ final class TailnetConnectionSettings {
 }
 
 final class TailnetStoredSettings {
-  const TailnetStoredSettings({required this.settings, this.hasAuthKey = false});
+  const TailnetStoredSettings({
+    required this.settings,
+    this.hasAuthKey = false,
+  });
 
   final TailnetConnectionSettings settings;
   final bool hasAuthKey;
 
   /// Safe for display; never includes a prefix or suffix of the actual key.
   String get maskedAuthKey {
-    try {
-      return rust_tailnet.tailnetMaskedKey(hasAuthKey: hasAuthKey);
-    } catch (_) {
-      _noteRustTailnetFailure();
-      return hasAuthKey ? '••••••••••••' : '';
+    final want = hasAuthKey ? '••••••••••••' : '';
+    final masked = _tailnetPlan(
+      () => rust_tailnet.tailnetMaskedKey(hasAuthKey: hasAuthKey),
+    );
+    if (masked != want) {
+      throw TailnetSettingsPlanError('masked key mismatch');
     }
+    return want;
   }
 }
 
@@ -117,18 +124,14 @@ final class TailnetSettingsStore {
   final CredentialStore _credentials;
 
   String _key(String connectionId) {
-    final id = base64Url
-        .encode(utf8.encode(connectionId))
-        .replaceAll('=', '');
+    final id = base64Url.encode(utf8.encode(connectionId)).replaceAll('=', '');
     return '$_prefix$id';
   }
 
   Future<TailnetStoredSettings> read(String connectionId) async {
     final raw = await _credentials.read(_key(connectionId));
     if (raw == null) {
-      return const TailnetStoredSettings(
-        settings: TailnetConnectionSettings(),
-      );
+      return const TailnetStoredSettings(settings: TailnetConnectionSettings());
     }
     try {
       final json = jsonDecode(raw) as Map<String, dynamic>;
@@ -143,6 +146,8 @@ final class TailnetSettingsStore {
         settings: settings,
         hasAuthKey: (authKey as String?)?.isNotEmpty == true,
       );
+    } on TailnetSettingsPlanError {
+      rethrow;
     } catch (_) {
       throw const CredentialStorageException(
         'Embedded Tailscale settings could not be read safely.',
@@ -207,9 +212,8 @@ final class TailnetSettingsStore {
 
   /// Transaction-only snapshot for ConnectionManager rollback. Callers must not
   /// log, export, display, or retain this encoded value beyond the transaction.
-  Future<String?> snapshotForRestore(String connectionId) => _credentials.read(
-    _key(connectionId),
-  );
+  Future<String?> snapshotForRestore(String connectionId) =>
+      _credentials.read(_key(connectionId));
 
   Future<void> restoreSnapshot(String connectionId, String? encoded) async {
     final key = _key(connectionId);
@@ -227,7 +231,6 @@ final class TailnetSettingsStore {
 
   /// Internal node-start boundary. The value is returned only to the native
   /// start call and is never included in status, metadata, logs, or exports.
-  Future<String?> authKeyForStart(String connectionId) => _readAuthKey(
-    connectionId,
-  );
+  Future<String?> authKeyForStart(String connectionId) =>
+      _readAuthKey(connectionId);
 }

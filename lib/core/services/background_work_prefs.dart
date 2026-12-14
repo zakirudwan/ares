@@ -3,27 +3,33 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/bool_prefs.dart' as rust_bool_prefs;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustBoolPrefsInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class BackgroundWorkPlanError extends StateError {
+  BackgroundWorkPlanError(super.message);
+}
 
-void _noteRustBoolPrefsFailure() {
-  if (!_rustBoolPrefsInitStarted) {
-    _rustBoolPrefsInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _boolPrefsPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on BackgroundWorkPlanError {
+    rethrow;
+  } catch (err) {
+    throw BackgroundWorkPlanError('plan failed: $err');
   }
 }
 
 bool _resolveBoolPref(bool? value, bool current) {
-  try {
-    return rust_bool_prefs.boolPrefResolve(
+  final want = value ?? current;
+  final result = _boolPrefsPlan(
+    () => rust_bool_prefs.boolPrefResolve(
       storedCode: value == null ? -1 : (value ? 1 : 0),
       defaultValue: current,
-    );
-  } catch (_) {
-    _noteRustBoolPrefsFailure();
-  }
-  return value ?? current;
+    ),
+  );
+  if (result != want) throw BackgroundWorkPlanError('bool pref mismatch');
+  return result;
 }
 
 /// Device-local policy, independent of optional notification preferences.

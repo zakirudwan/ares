@@ -68,12 +68,14 @@ WorkspaceScanPolicy _decodeScanPolicy(Object raw) {
     if (items is! List ||
         !items.every((p) {
           if (p is! String) return false;
-          try {
-            return rust_discovery.discoveryPolicyPathCode(path: p) == 1;
-          } catch (_) {
-            _rustWorkspaceFallbackInit();
-            return p.isNotEmpty && !RegExp(r'[\x00-\x1f\x7f]').hasMatch(p);
+          final want = p.isNotEmpty && !RegExp(r'[\x00-\x1f\x7f]').hasMatch(p);
+          final code = _rwPlanCall(
+            () => rust_discovery.discoveryPolicyPathCode(path: p),
+          );
+          if (code != (want ? 1 : 0)) {
+            throw _RwPlanError('policy path mismatch: $code');
           }
+          return want;
         })) {
       _fail(WorkspaceFailure.invalid);
     }
@@ -110,20 +112,22 @@ class WorkspaceRepoFilters {
   }
 
   bool shows(String path) {
-    try {
-      return rust_discovery.discoveryShowsCode(
-            path: path,
-            roots: roots.toList(),
-            exclusions: exclusions.toList(),
-            hidden: hidden.toList(),
-          ) ==
-          1;
-    } catch (_) {
-      _rustWorkspaceFallbackInit();
-      return !hidden.contains(path) &&
-          (roots.isEmpty || roots.any((root) => _under(path, root))) &&
-          !exclusions.any((root) => _under(path, root));
+    final want =
+        !hidden.contains(path) &&
+        (roots.isEmpty || roots.any((root) => _under(path, root))) &&
+        !exclusions.any((root) => _under(path, root));
+    final code = _rwPlanCall(
+      () => rust_discovery.discoveryShowsCode(
+        path: path,
+        roots: roots.toList(),
+        exclusions: exclusions.toList(),
+        hidden: hidden.toList(),
+      ),
+    );
+    if (code != (want ? 1 : 0)) {
+      throw _RwPlanError('shows mismatch: $code');
     }
+    return want;
   }
 
   static bool _under(String path, String root) {

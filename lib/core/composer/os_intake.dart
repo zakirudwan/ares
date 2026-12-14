@@ -108,6 +108,8 @@ Future<ClipboardAttachment?> readClipboardAttachment() async {
             : image,
       );
     }
+  } on WindowsClipboardPlanError {
+    rethrow;
   } catch (_) {}
   return null;
 }
@@ -369,6 +371,8 @@ class _ClipboardAttachmentPasteState extends State<ClipboardAttachmentPaste> {
     try {
       found = await readClipboardAttachment();
     } on _IrPlanError {
+      rethrow;
+    } on WindowsClipboardPlanError {
       rethrow;
     } catch (_) {
       // A denied/unavailable clipboard must not break ordinary text paste.

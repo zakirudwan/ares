@@ -383,6 +383,9 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
     } on _ShPlanError {
       _clearBusy();
       rethrow;
+    } on TranscriptExportPlanError {
+      _clearBusy();
+      rethrow;
     } on WorkspaceException catch (error) {
       _clearBusy();
       if (!mounted) return;

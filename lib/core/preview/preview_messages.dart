@@ -4,14 +4,20 @@ import '../services/attachment_draft_service.dart';
 import '../services/remote_workspace.dart';
 import 'reader_document.dart';
 import '../../src/rust/api/sensitive_preview.dart' as rust_sensitive;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPreviewInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class PreviewMessagesPlanError extends StateError {
+  PreviewMessagesPlanError(super.message);
+}
 
-void _noteRustPreviewFailure() {
-  if (!_rustPreviewInitStarted) {
-    _rustPreviewInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _previewMessagesPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on PreviewMessagesPlanError {
+    rethrow;
+  } catch (err) {
+    throw PreviewMessagesPlanError('plan failed: $err');
   }
 }
 
@@ -56,26 +62,33 @@ String _attachmentNotice(
   AppLocalizations l10n,
   AttachmentDraftException error,
 ) {
-  try {
-    final code = rust_sensitive.previewAttachmentNoticeCode(
-      message: error.message,
-    );
-    return switch (code) {
-      0 => l10n.release_preview_crop_limit,
-      1 => l10n.release_preview_image_unreadable,
-      2 => l10n.release_preview_image_budget,
-      3 => l10n.release_preview_image_format,
-      4 => l10n.release_preview_image_decode,
-      5 => l10n.release_preview_image_sanitize,
-      6 => l10n.you_can_attach_up_to_items(maxRemoteAttachmentDrafts),
-      7 => l10n.release_preview_draft_budget,
-      8 => l10n.release_preview_generic_file_limit,
-      9 => l10n.release_preview_image_not_sanitized,
-      _ => l10n.release_preview_stage_failed,
-    };
-  } catch (_) {
-    _noteRustPreviewFailure();
+  final want = _dartAttachmentNotice(l10n, error);
+  final result = switch (_previewMessagesPlan(
+    () => rust_sensitive.previewAttachmentNoticeCode(message: error.message),
+  )) {
+    0 => l10n.release_preview_crop_limit,
+    1 => l10n.release_preview_image_unreadable,
+    2 => l10n.release_preview_image_budget,
+    3 => l10n.release_preview_image_format,
+    4 => l10n.release_preview_image_decode,
+    5 => l10n.release_preview_image_sanitize,
+    6 => l10n.you_can_attach_up_to_items(maxRemoteAttachmentDrafts),
+    7 => l10n.release_preview_draft_budget,
+    8 => l10n.release_preview_generic_file_limit,
+    9 => l10n.release_preview_image_not_sanitized,
+    -1 => l10n.release_preview_stage_failed,
+    final code => throw PreviewMessagesPlanError('notice code: $code'),
+  };
+  if (result != want) {
+    throw PreviewMessagesPlanError('notice plan mismatch');
   }
+  return result;
+}
+
+String _dartAttachmentNotice(
+  AppLocalizations l10n,
+  AttachmentDraftException error,
+) {
   return switch (error.message) {
     'Preview crop exceeds its limit.' => l10n.release_preview_crop_limit,
     'The selected image is empty or unreadable.' =>

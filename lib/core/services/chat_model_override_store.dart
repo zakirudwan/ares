@@ -3,7 +3,48 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/model_override.dart' as rust_override;
-import '../../src/rust/frb_generated.dart' show RustLib;
+
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ModelOverridePlanError extends StateError {
+  ModelOverridePlanError(super.message);
+}
+
+T _overridePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ModelOverridePlanError {
+    rethrow;
+  } catch (err) {
+    throw ModelOverridePlanError('plan failed: $err');
+  }
+}
+
+const _nonAsciiWs = {
+  0x85,
+  0xa0,
+  0x1680,
+  0x2000,
+  0x2001,
+  0x2002,
+  0x2003,
+  0x2004,
+  0x2005,
+  0x2006,
+  0x2007,
+  0x2008,
+  0x2009,
+  0x200a,
+  0x2028,
+  0x2029,
+  0x202f,
+  0x205f,
+  0x3000,
+  0xfeff,
+};
+
+bool _hasNonAsciiWs(String? v) =>
+    v != null && v.codeUnits.any(_nonAsciiWs.contains);
 
 class ChatModelOverride {
   final String provider;
@@ -45,36 +86,41 @@ class ChatModelOverrideStore {
     final reasoningEffort = _preferences.getString(
       _key(connectionIdentity, sessionId, 'reasoning_effort'),
     );
-    try {
-      final plan = rust_override.modelOverrideReadPlan(
+    final want =
+        (provider == null ||
+            provider.trim().isEmpty ||
+            model == null ||
+            model.trim().isEmpty)
+        ? null
+        : ChatModelOverride(
+            provider: provider.trim(),
+            model: model.trim(),
+            reasoningEffort: reasoningEffort?.trim().isEmpty == false
+                ? reasoningEffort!.trim()
+                : null,
+          );
+    final plan = _overridePlan(
+      () => rust_override.modelOverrideReadPlan(
         provider: provider,
         model: model,
         reasoningEffort: reasoningEffort,
-      );
-      if (plan != null) {
-        if (plan.isEmpty) return null;
-        return ChatModelOverride(
-          provider: plan[0],
-          model: plan[1],
-          reasoningEffort: plan[2].isEmpty ? null : plan[2],
-        );
-      }
-    } catch (_) {
-      _noteRustOverrideFailure();
-    }
-    if (provider == null ||
-        provider.trim().isEmpty ||
-        model == null ||
-        model.trim().isEmpty) {
-      return null;
-    }
-    return ChatModelOverride(
-      provider: provider.trim(),
-      model: model.trim(),
-      reasoningEffort: reasoningEffort?.trim().isEmpty == false
-          ? reasoningEffort!.trim()
-          : null,
+      ),
     );
+    // Decline sah: non-ASCII whitespace keeps Dart trim.
+    if (plan == null) {
+      if (![provider, model, reasoningEffort].any(_hasNonAsciiWs)) {
+        throw ModelOverridePlanError('override read declined plain input');
+      }
+      return want;
+    }
+    final wantPlan = want == null
+        ? const <String>[]
+        : [want.provider, want.model, want.reasoningEffort ?? ''];
+    if (plan.length != wantPlan.length ||
+        plan.asMap().entries.any((e) => e.value != wantPlan[e.key])) {
+      throw ModelOverridePlanError('override read mismatch');
+    }
+    return want;
   }
 
   Future<void> save({
@@ -84,42 +130,42 @@ class ChatModelOverrideStore {
     required String model,
     String? reasoningEffort,
   }) async {
-    var normalizedProvider = provider.trim();
-    var normalizedModel = model.trim();
-    String? plannedEffort;
-    try {
-      final plan = rust_override.modelOverrideSavePlan(
+    final normalizedProvider = provider.trim();
+    final normalizedModel = model.trim();
+    final normalizedEffort = reasoningEffort?.trim().toLowerCase() ?? '';
+    // Precompute plan + all keys before first write (no partial write).
+    final providerKey = _key(connectionIdentity, sessionId, 'provider');
+    final modelKey = _key(connectionIdentity, sessionId, 'model');
+    final effortKey = _key(connectionIdentity, sessionId, 'reasoning_effort');
+    final plan = _overridePlan(
+      () => rust_override.modelOverrideSavePlan(
         provider: provider,
         model: model,
         reasoningEffort: reasoningEffort,
-      );
-      if (plan != null) {
-        if (plan.isEmpty) {
-          throw ArgumentError('Provider and model are required');
-        }
-        normalizedProvider = plan[0];
-        normalizedModel = plan[1];
-        plannedEffort = plan[2];
+      ),
+    );
+    if (plan == null) {
+      bool nonAsciiWs(String? v) => _hasNonAsciiWs(v);
+      final effortNonAscii =
+          reasoningEffort != null &&
+          reasoningEffort.codeUnits.any((u) => u > 127);
+      if (!nonAsciiWs(provider) && !nonAsciiWs(model) && !effortNonAscii) {
+        throw ModelOverridePlanError('override save declined plain input');
       }
-    } on ArgumentError {
-      rethrow;
-    } catch (_) {
-      _noteRustOverrideFailure();
+    } else {
+      final wantPlan = (normalizedProvider.isEmpty || normalizedModel.isEmpty)
+          ? const <String>[]
+          : [normalizedProvider, normalizedModel, normalizedEffort];
+      if (plan.length != wantPlan.length ||
+          plan.asMap().entries.any((e) => e.value != wantPlan[e.key])) {
+        throw ModelOverridePlanError('override save mismatch');
+      }
     }
     if (normalizedProvider.isEmpty || normalizedModel.isEmpty) {
       throw ArgumentError('Provider and model are required');
     }
-    await _preferences.setString(
-      _key(connectionIdentity, sessionId, 'provider'),
-      normalizedProvider,
-    );
-    await _preferences.setString(
-      _key(connectionIdentity, sessionId, 'model'),
-      normalizedModel,
-    );
-    final normalizedEffort =
-        plannedEffort ?? reasoningEffort?.trim().toLowerCase() ?? '';
-    final effortKey = _key(connectionIdentity, sessionId, 'reasoning_effort');
+    await _preferences.setString(providerKey, normalizedProvider);
+    await _preferences.setString(modelKey, normalizedModel);
     if (normalizedEffort.isEmpty) {
       await _preferences.remove(effortKey);
     } else {
@@ -128,27 +174,18 @@ class ChatModelOverrideStore {
   }
 
   String _key(String connectionIdentity, String sessionId, String field) {
-    try {
-      return rust_override.modelOverrideKey(
-        connectionIdentity: connectionIdentity,
-        sessionId: sessionId,
-        field: field,
-      );
-    } catch (_) {
-      _noteRustOverrideFailure();
-    }
     final namespace = base64Url
         .encode(utf8.encode('$connectionIdentity\u0000$sessionId'))
         .replaceAll('=', '');
-    return '$_prefix.$namespace.$field';
-  }
-}
-
-bool _rustOverrideInitStarted = false;
-
-void _noteRustOverrideFailure() {
-  if (!_rustOverrideInitStarted) {
-    _rustOverrideInitStarted = true;
-    RustLib.init().catchError((_) {});
+    final want = '$_prefix.$namespace.$field';
+    final key = _overridePlan(
+      () => rust_override.modelOverrideKey(
+        connectionIdentity: connectionIdentity,
+        sessionId: sessionId,
+        field: field,
+      ),
+    );
+    if (key != want) throw ModelOverridePlanError('override key mismatch');
+    return want;
   }
 }

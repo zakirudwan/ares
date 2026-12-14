@@ -149,6 +149,8 @@ class _WhatsNewGateState extends State<WhatsNewGate> {
     } on WhatsNewPlanError {
       // Plain recovery: no dialog this launch, seen version untouched.
       return;
+    } on ReleaseNotesPlanError {
+      rethrow;
     } catch (_) {
       // A preference store that cannot be read must not block the app, and
       // a dialog that could not be recorded would come back on every launch.

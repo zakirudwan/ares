@@ -1,16 +1,21 @@
 import '../services/gateway_turn_coordinator.dart';
 import '../../src/rust/api/gateway_errors.dart' as rust_errors;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustGatewayErrorsInitStarted = false;
-
-void _noteRustGatewayErrorsFailure() {
-  if (!_rustGatewayErrorsInitStarted) {
-    _rustGatewayErrorsInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class TurnRecoveryPlanError extends StateError {
+  TurnRecoveryPlanError(super.message);
 }
 
+T _recoveryPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on TurnRecoveryPlanError {
+    rethrow;
+  } catch (err) {
+    throw TurnRecoveryPlanError('plan failed: $err');
+  }
+}
 
 /// What the chat surface may do after `recoverPending` failed.
 ///
@@ -38,34 +43,31 @@ TurnRecoveryFallback classifyTurnRecoveryFailure(
   required bool allowLegacyFallback,
 }) {
   final plan = _turnRecoveryPlan(error, allowLegacyFallback);
-  if (plan != null) {
-    return plan[0] == 1
-        ? TurnRecoveryFallback.legacyTransport
-        : TurnRecoveryFallback.reportUnavailable;
-  }
-  if (allowLegacyFallback &&
-      error is GatewayTurnCoordinatorException &&
-      error.failure == GatewayTurnCoordinatorFailure.unsupportedCapability) {
-    return TurnRecoveryFallback.legacyTransport;
-  }
-  return TurnRecoveryFallback.reportUnavailable;
+  return plan[0] == 1
+      ? TurnRecoveryFallback.legacyTransport
+      : TurnRecoveryFallback.reportUnavailable;
 }
 
-List<int>? _turnRecoveryPlan(Object error, bool allowLegacyFallback) {
-  try {
-    final unsupported =
-        error is GatewayTurnCoordinatorException &&
-        error.failure == GatewayTurnCoordinatorFailure.unsupportedCapability;
-    final plan = rust_errors.turnRecoveryFallbackPlan(
+List<int> _turnRecoveryPlan(Object error, bool allowLegacyFallback) {
+  final unsupported =
+      error is GatewayTurnCoordinatorException &&
+      error.failure == GatewayTurnCoordinatorFailure.unsupportedCapability;
+  final stock = unsupported && error.stockGateway;
+  final plan = _recoveryPlan(
+    () => rust_errors.turnRecoveryFallbackPlan(
       allowLegacyFallback: allowLegacyFallback,
       unsupportedCapability: unsupported,
-      stockGateway: unsupported && error.stockGateway,
-    );
-    if (plan.length == 2) return plan;
-  } catch (_) {
-    _noteRustGatewayErrorsFailure();
+      stockGateway: stock,
+    ),
+  );
+  final want = [
+    (allowLegacyFallback && unsupported) ? 1 : 0,
+    (unsupported && stock) ? 1 : 0,
+  ];
+  if (plan.length != 2 || plan[0] != want[0] || plan[1] != want[1]) {
+    throw TurnRecoveryPlanError('recovery plan mismatch: $plan');
   }
-  return null;
+  return plan;
 }
 
 /// Whether a legacy-fallback-eligible failure came from a gateway that
@@ -77,9 +79,5 @@ List<int>? _turnRecoveryPlan(Object error, bool allowLegacyFallback) {
 /// stock-gateway user is not shown a permanent error for a state that is
 /// working exactly as designed.
 bool turnRecoveryFailureIsStockGateway(Object error) {
-  final plan = _turnRecoveryPlan(error, false);
-  if (plan != null) return plan[1] == 1;
-  return error is GatewayTurnCoordinatorException &&
-      error.failure == GatewayTurnCoordinatorFailure.unsupportedCapability &&
-      error.stockGateway;
+  return _turnRecoveryPlan(error, false)[1] == 1;
 }

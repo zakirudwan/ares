@@ -1,13 +1,19 @@
 import '../utils/session_sources.dart';
 import '../../src/rust/api/cron_prompt.dart' as rust_cron_prompt;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustCronPromptInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class CronTaskPromptPlanError extends StateError {
+  CronTaskPromptPlanError(super.message);
+}
 
-void _noteRustCronPromptFailure() {
-  if (!_rustCronPromptInitStarted) {
-    _rustCronPromptInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _cronPromptPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on CronTaskPromptPlanError {
+    rethrow;
+  } catch (err) {
+    throw CronTaskPromptPlanError('plan failed: $err');
   }
 }
 
@@ -16,18 +22,51 @@ void _noteRustCronPromptFailure() {
 /// human/merged rows must be handled by the caller before these text fallbacks.
 abstract final class CronTaskPrompt {
   static bool matches(String body, {Object? sessionId}) {
-    try {
-      final code = rust_cron_prompt.cronTaskPromptCode(body: body);
-      if (code == 1) return true;
-      if (code == 0) return false;
-      if (code == 2) {
-        return sessionId is String && isLegacyCronSessionId(sessionId);
+    final code = _cronPromptPlan(
+      () => rust_cron_prompt.cronTaskPromptCode(body: body),
+    );
+    // Decline sah: non-ASCII whitespace/FEFF keeps Dart plain matching.
+    if (code == -1) {
+      const ws = {
+        0x85,
+        0xa0,
+        0x1680,
+        0x2000,
+        0x2001,
+        0x2002,
+        0x2003,
+        0x2004,
+        0x2005,
+        0x2006,
+        0x2007,
+        0x2008,
+        0x2009,
+        0x200a,
+        0x2028,
+        0x2029,
+        0x202f,
+        0x205f,
+        0x3000,
+        0xfeff,
+      };
+      if (!body.codeUnits.any(ws.contains)) {
+        throw CronTaskPromptPlanError('cron declined plain input');
       }
-    } on SessionSourcesPlanError {
-      rethrow;
-    } catch (_) {
-      _noteRustCronPromptFailure();
+    } else if (code == 1 || code == 0) {
+      final want = _dartMatches(body, sessionId);
+      if ((code == 1) != want) {
+        throw CronTaskPromptPlanError('cron plan mismatch: $code');
+      }
+      return want;
+    } else if (code == 2) {
+      return sessionId is String && isLegacyCronSessionId(sessionId);
+    } else {
+      throw CronTaskPromptPlanError('cron code malformed: $code');
     }
+    return _dartMatches(body, sessionId);
+  }
+
+  static bool _dartMatches(String body, Object? sessionId) {
     final text = body.replaceAll('\r\n', '\n');
     if (text.startsWith(_cronHint)) return true;
 

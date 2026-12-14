@@ -1,15 +1,21 @@
 import 'package:flutter/foundation.dart';
 
 import '../../src/rust/api/tap_paste.dart' as rust_tap;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
 
-bool _rustTapInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class NotificationTapPlanError extends StateError {
+  NotificationTapPlanError(super.message);
+}
 
-void _noteRustTapFailure() {
-  if (!_rustTapInitStarted) {
-    _rustTapInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _tapPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on NotificationTapPlanError {
+    rethrow;
+  } catch (err) {
+    throw NotificationTapPlanError('plan failed: $err');
   }
 }
 
@@ -49,34 +55,39 @@ class NotificationTapResolution {
     required List<SavedConnection> connections,
     String? lastConnectionId,
   }) {
-    try {
-      final plan = rust_tap.notificationTapPlan(
-        connectionId: connectionId,
-        ids: [for (final c in connections) c.id],
-        lastConnectionId: lastConnectionId,
-      );
-      if (plan.isNotEmpty && plan[0] >= 0) {
-        return switch (plan[0]) {
-          0 => NotificationTapResolution._(
-            NotificationTapOutcome.open,
-            connections[plan[1]],
-          ),
-          1 => const NotificationTapResolution._(
-            NotificationTapOutcome.connectionMissing,
-          ),
-          _ => const NotificationTapResolution._(
-            NotificationTapOutcome.noConnection,
-          ),
-        };
-      }
-    } catch (_) {
-      _noteRustTapFailure();
-    }
-    return _dartResolve(
+    final want = _dartResolve(
       connectionId: connectionId,
       connections: connections,
       lastConnectionId: lastConnectionId,
     );
+    final plan = _tapPlan(
+      () => rust_tap.notificationTapPlan(
+        connectionId: connectionId,
+        ids: [for (final c in connections) c.id],
+        lastConnectionId: lastConnectionId,
+      ),
+    );
+    if (plan.length == 1 && plan.single == -1) {
+      final plain = [
+        connectionId ?? '',
+        lastConnectionId ?? '',
+        for (final c in connections) c.id,
+      ].every((v) => v.codeUnits.every((unit) => unit <= 127));
+      if (plain) throw NotificationTapPlanError('tap declined plain input');
+      return want;
+    }
+    final wantCode = switch (want.outcome) {
+      NotificationTapOutcome.open => 0,
+      NotificationTapOutcome.connectionMissing => 1,
+      NotificationTapOutcome.noConnection => 2,
+    };
+    final wantIndex = want.connection == null
+        ? -1
+        : connections.indexOf(want.connection!);
+    if (plan.length != 2 || plan[0] != wantCode || plan[1] != wantIndex) {
+      throw NotificationTapPlanError('tap plan mismatch: $plan');
+    }
+    return want;
   }
 
   static NotificationTapResolution _dartResolve({

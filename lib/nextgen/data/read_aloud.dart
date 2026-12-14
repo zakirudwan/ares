@@ -19,7 +19,7 @@ import '../../core/parked_automotive.dart';
 import '../../core/controllers/hands_free_conversation_controller.dart'
     show HandsFreeSpeechOutcome;
 import '../../core/services/barge_in_monitor.dart';
-import '../../core/services/barge_in_preference.dart';
+import '../../core/services/barge_in_preference.dart' hide BargeInPlanError;
 import '../../core/services/client_direct_voice_speaker.dart';
 import '../../core/services/hands_free_speech.dart';
 import '../../src/rust/api/projects_readaloud.dart' as rust_pr;
@@ -192,10 +192,12 @@ class NgReadAloud extends ChangeNotifier {
                   }
                 },
                 onError: (Object e) {
-                  if (e is _RaPlanError && intent == _generation) {
+                  if ((e is _RaPlanError || e is BargeInPlanError) &&
+                      intent == _generation) {
                     _readingKey = null;
                     if (!_disposed) notifyListeners();
                   }
+                  if (e is BargeInPlanError) throw e;
                 },
               ),
         );

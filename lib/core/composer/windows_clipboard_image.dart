@@ -3,23 +3,68 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as image_lib;
 
 import '../../src/rust/api/clipboard_recall.dart' as rust_clip;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustClipInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class WindowsClipboardPlanError extends StateError {
+  WindowsClipboardPlanError(super.message);
+}
 
-int? _bmpPlan(Uint8List bytes) {
+T _clipPlan<T>(T Function() call) {
   try {
-    return rust_clip.bmpClipboardPlan(
+    return call();
+  } on WindowsClipboardPlanError {
+    rethrow;
+  } catch (err) {
+    throw WindowsClipboardPlanError('plan failed: $err');
+  }
+}
+
+int _bmpPlan(Uint8List bytes) {
+  final plan = _clipPlan(
+    () => rust_clip.bmpClipboardPlan(
       header: bytes.sublist(0, bytes.length < 54 ? bytes.length : 54),
       totalLen: bytes.length.toDouble(),
-    );
-  } catch (_) {
-    if (!_rustClipInitStarted) {
-      _rustClipInitStarted = true;
-      RustLib.init().catchError((_) {});
-    }
+    ),
+  );
+  if (plan < -1 || plan > 1) {
+    throw WindowsClipboardPlanError('bmp plan malformed: $plan');
   }
-  return null;
+  return plan;
+}
+
+int _dartBmpPlan(Uint8List bytes) {
+  const budget = 64 * 1024 * 1024;
+  if (bytes.length < 2 || bytes[0] != 0x42 || bytes[1] != 0x4d) return 0;
+  if (bytes.length < 54 || bytes.length > budget) return -1;
+  final data = ByteData.sublistView(bytes);
+  int u32(int offset) => data.getUint32(offset, Endian.little);
+  int i32(int offset) => data.getInt32(offset, Endian.little);
+  final width = i32(18);
+  final height = i32(22).abs();
+  final depth = data.getUint16(28, Endian.little);
+  final offset = u32(10);
+  if (u32(14) != 40 ||
+      data.getUint16(26, Endian.little) != 1 ||
+      (depth != 24 && depth != 32) ||
+      u32(30) != 0 ||
+      u32(46) != 0 ||
+      width <= 0 ||
+      height <= 0 ||
+      width > budget ~/ 4 ||
+      height > budget ~/ (width * 4) ||
+      offset != 54) {
+    return -1;
+  }
+  final stride = ((width * depth + 31) ~/ 32) * 4;
+  final size = stride * height;
+  if (size > budget ||
+      offset + size != bytes.length ||
+      u32(2) != bytes.length ||
+      (u32(34) != 0 && u32(34) != size)) {
+    return -1;
+  }
+  return 1;
 }
 
 /// pasteboard 0.6.2's Windows `image` method converts CF_DIB (including
@@ -29,13 +74,12 @@ int? _bmpPlan(Uint8List bytes) {
 /// unchanged for its normal signature validation and metadata sanitization.
 Uint8List normalizeWindowsClipboardImage(Uint8List bytes) {
   final plan = _bmpPlan(bytes);
+  if (plan != _dartBmpPlan(bytes)) {
+    throw WindowsClipboardPlanError('bmp plan mismatch: $plan');
+  }
   if (plan == 0) return bytes;
   if (plan == -1) {
     throw const FormatException('Invalid clipboard bitmap');
-  }
-  if (plan == null &&
-      (bytes.length < 2 || bytes[0] != 0x42 || bytes[1] != 0x4d)) {
-    return bytes;
   }
 
   // Admit exactly the uncompressed 24/32-bit BITMAPINFOHEADER transport the
@@ -43,38 +87,6 @@ Uint8List normalizeWindowsClipboardImage(Uint8List bytes) {
   // Raw CF_DIB/CF_DIBV5 buffers lack a file header and are not BMP files.
   const budget = 64 * 1024 * 1024;
   Never invalid() => throw const FormatException('Invalid clipboard bitmap');
-  if (plan == null && (bytes.length < 54 || bytes.length > budget)) {
-    invalid();
-  }
-  final data = ByteData.sublistView(bytes);
-  int u32(int offset) => data.getUint32(offset, Endian.little);
-  int i32(int offset) => data.getInt32(offset, Endian.little);
-  final width = i32(18);
-  final height = i32(22).abs();
-  final depth = data.getUint16(28, Endian.little);
-  final offset = u32(10);
-  if (plan == null &&
-      (u32(14) != 40 ||
-          data.getUint16(26, Endian.little) != 1 ||
-          (depth != 24 && depth != 32) ||
-          u32(30) != 0 ||
-          u32(46) != 0 ||
-          width <= 0 ||
-          height <= 0 ||
-          width > budget ~/ 4 ||
-          height > budget ~/ (width * 4) ||
-          offset != 54)) {
-    invalid();
-  }
-  final stride = ((width * depth + 31) ~/ 32) * 4;
-  final size = stride * height;
-  if (plan == null &&
-      (size > budget ||
-          offset + size != bytes.length ||
-          u32(2) != bytes.length ||
-          (u32(34) != 0 && u32(34) != size))) {
-    invalid();
-  }
   final decoded = image_lib.decodeBmp(bytes);
   if (decoded == null) invalid();
   // BI_RGB's fourth byte is reserved, not alpha. image's BMP decoder ignores

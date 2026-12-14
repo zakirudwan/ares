@@ -1,17 +1,24 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/push_root_scan.dart' as rust_root;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
 
 import 'server_profile_switcher.dart';
 
-bool _rustRootInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ProjectsRootPlanError extends StateError {
+  ProjectsRootPlanError(super.message);
+}
 
-void _rustRootFallbackInit() {
-  if (_rustRootInitStarted) return;
-  _rustRootInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+T _rootPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ProjectsRootPlanError {
+    rethrow;
+  } catch (err) {
+    throw ProjectsRootPlanError('plan failed: $err');
+  }
 }
 
 /// Why a typed Projects-root path was refused.
@@ -76,6 +83,8 @@ class ProjectsRootPreference {
     final String? stored;
     try {
       stored = _preferences.getString(_key(connectionIdentity));
+    } on ProjectsRootPlanError {
+      rethrow;
     } catch (_) {
       // A preferences backend that cannot answer is indistinguishable from
       // "nothing configured" for this setting, and throwing here would break
@@ -112,26 +121,51 @@ class ProjectsRootPreference {
   /// Accepts only absolute POSIX paths: duplicate and trailing slashes are
   /// collapsed, everything else is refused with a reason.
   static ProjectsRootValidation validate(String raw) {
-    try {
-      final plan = rust_root.projectsRootValidatePlan(raw: raw);
-      switch (plan.first) {
-        case '0':
-          return const ProjectsRootValidation.invalid(ProjectsRootIssue.empty);
-        case '1':
-          return const ProjectsRootValidation.invalid(
-            ProjectsRootIssue.notAbsolute,
-          );
-        case '2':
-          return const ProjectsRootValidation.invalid(
-            ProjectsRootIssue.unsafeSegments,
-          );
-        case '3':
-          return ProjectsRootValidation.valid(plan[1]);
+    final want = _dartValidate(raw);
+    final plan = _rootPlan(() => rust_root.projectsRootValidatePlan(raw: raw));
+    // Decline sah: non-ASCII whitespace/FEFF keeps Dart trim.
+    if (plan.length == 1 && plan.single == '-1') {
+      const ws = {
+        0x85,
+        0xa0,
+        0x1680,
+        0x2000,
+        0x2001,
+        0x2002,
+        0x2003,
+        0x2004,
+        0x2005,
+        0x2006,
+        0x2007,
+        0x2008,
+        0x2009,
+        0x200a,
+        0x2028,
+        0x2029,
+        0x202f,
+        0x205f,
+        0x3000,
+        0xfeff,
+      };
+      if (!raw.codeUnits.any(ws.contains)) {
+        throw ProjectsRootPlanError('root declined plain input');
       }
-      throw StateError('decline');
-    } catch (_) {
-      _rustRootFallbackInit();
+      return want;
     }
+    final wantPlan = switch (want.issue) {
+      ProjectsRootIssue.empty => const ['0'],
+      ProjectsRootIssue.notAbsolute => const ['1'],
+      ProjectsRootIssue.unsafeSegments => const ['2'],
+      null => ['3', want.path!],
+    };
+    if (plan.length != wantPlan.length ||
+        plan.asMap().entries.any((e) => e.value != wantPlan[e.key])) {
+      throw ProjectsRootPlanError('root validate mismatch');
+    }
+    return want;
+  }
+
+  static ProjectsRootValidation _dartValidate(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) {
       return const ProjectsRootValidation.invalid(ProjectsRootIssue.empty);
@@ -180,11 +214,11 @@ class ProjectsRootPreference {
   /// Namespaces keys by connection so identical hosts across profiles cannot
   /// collide, without writing gateway URLs into preference key names.
   static String _key(String connectionIdentity) {
-    try {
-      return rust_root.projectsRootKey(identity: connectionIdentity);
-    } catch (_) {
-      _rustRootFallbackInit();
-      return '$_prefix.${Uri.encodeComponent(connectionIdentity)}.path';
-    }
+    final want = '$_prefix.${Uri.encodeComponent(connectionIdentity)}.path';
+    final key = _rootPlan(
+      () => rust_root.projectsRootKey(identity: connectionIdentity),
+    );
+    if (key != want) throw ProjectsRootPlanError('root key mismatch');
+    return want;
   }
 }

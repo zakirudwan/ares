@@ -48,11 +48,11 @@ pub fn model_override_key(
 }
 
 fn has_non_ascii_whitespace(s: &str) -> bool {
-    s.chars().any(|c| !c.is_ascii() && c.is_whitespace())
+    s.chars().any(|c| (!c.is_ascii() && c.is_whitespace()) || c == '\u{feff}')
 }
 
 fn trim_ascii(s: &str) -> &str {
-    s.trim_matches(|c: char| c.is_ascii_whitespace())
+    s.trim_matches(|c: char| c.is_ascii_whitespace() || c == '\u{b}')
 }
 
 /// Read normalization: None declines to Dart (non-ASCII

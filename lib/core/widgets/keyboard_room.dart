@@ -1,30 +1,37 @@
 import 'package:flutter/widgets.dart';
 
 import '../../src/rust/api/keyboard_room.dart' as rust_keyboard;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustKeyboardInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class KeyboardRoomPlanError extends StateError {
+  KeyboardRoomPlanError(super.message);
+}
 
-void _noteRustKeyboardFailure() {
-  if (!_rustKeyboardInitStarted) {
-    _rustKeyboardInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _keyboardPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on KeyboardRoomPlanError {
+    rethrow;
+  } catch (err) {
+    throw KeyboardRoomPlanError('plan failed: $err');
   }
 }
 
 /// Fold mask while typing: bit 1 workspace strip, bit 2
 /// workspace bar, bit 4 chat chrome, bit 8 composer status.
 int keyboardFoldMask({required bool typing, required double room}) {
-  try {
-    return rust_keyboard.keyboardFoldMask(typing: typing, room: room);
-  } catch (_) {
-    _noteRustKeyboardFailure();
-  }
-  if (!typing) return 0;
-  return (room < foldWorkspaceStripBelow ? 1 : 0) |
-      (room < foldWorkspaceBarBelow ? 2 : 0) |
-      (room < foldChatChromeBelow ? 4 : 0) |
-      (room < foldComposerStatusBelow ? 8 : 0);
+  final want = !typing
+      ? 0
+      : (room < foldWorkspaceStripBelow ? 1 : 0) |
+            (room < foldWorkspaceBarBelow ? 2 : 0) |
+            (room < foldChatChromeBelow ? 4 : 0) |
+            (room < foldComposerStatusBelow ? 8 : 0);
+  final mask = _keyboardPlan(
+    () => rust_keyboard.keyboardFoldMask(typing: typing, room: room),
+  );
+  if (mask != want) throw KeyboardRoomPlanError('fold mask mismatch: $mask');
+  return mask;
 }
 
 /// The on-screen keyboard's height over this window, in logical pixels.
@@ -37,19 +44,23 @@ int keyboardFoldMask({required bool typing, required double room}) {
 double keyboardHeightOf(BuildContext context) {
   final local = MediaQuery.viewInsetsOf(context).bottom;
   final view = View.maybeOf(context);
-  try {
-    return rust_keyboard.keyboardHeightPlan(
+  final want = local > 0
+      ? local
+      : (view == null || view.devicePixelRatio <= 0)
+      ? 0.0
+      : view.viewInsets.bottom / view.devicePixelRatio;
+  final plan = _keyboardPlan(
+    () => rust_keyboard.keyboardHeightPlan(
       localBottom: local,
       hasView: view != null,
       viewInsetsBottom: view?.viewInsets.bottom ?? 0,
       devicePixelRatio: view?.devicePixelRatio ?? 0,
-    );
-  } catch (_) {
-    _noteRustKeyboardFailure();
+    ),
+  );
+  if (plan != want && !(plan.isNaN && want.isNaN)) {
+    throw KeyboardRoomPlanError('keyboard height mismatch: $plan');
   }
-  if (local > 0) return local;
-  if (view == null || view.devicePixelRatio <= 0) return 0;
-  return view.viewInsets.bottom / view.devicePixelRatio;
+  return plan;
 }
 
 /// Under this much height above the keyboard (the whole chat, its own app

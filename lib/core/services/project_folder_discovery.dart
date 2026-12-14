@@ -1,5 +1,4 @@
 import '../../src/rust/api/discovery_search.dart' as rust_ds;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/hermes_project.dart';
 import 'connection_manager.dart';
 import 'projects_root_resolver.dart';
@@ -14,9 +13,24 @@ import 'remote_files_client.dart';
 typedef RemoteDirectoryLister =
     Future<List<RemoteFileEntry>> Function(String path);
 
-void _ensureRustDs() {
-  RustLib.init().catchError((Object _) {});
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ProjectFolderPlanError extends StateError {
+  ProjectFolderPlanError(super.message);
 }
+
+T _folderPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ProjectFolderPlanError {
+    rethrow;
+  } catch (err) {
+    throw ProjectFolderPlanError('plan failed: $err');
+  }
+}
+
+bool _edgeNonAscii(String s) =>
+    s.isNotEmpty && (s.codeUnitAt(0) > 127 || s.codeUnitAt(s.length - 1) > 127);
 
 /// Whether the connection could be asked for candidate folders at all.
 enum ProjectFolderDiscoveryStatus {
@@ -149,19 +163,18 @@ class DashboardProjectFolderDiscovery extends ProjectFolderDiscovery {
       // 404 here is the route, not the path: the stock `fs/list` answers 200
       // with an `error` field for an unreadable path, so an HTTP 404 means the
       // dashboard has no such route. 401/403 means we may not ask.
-      bool unsupported;
-      try {
-        _ensureRustDs();
-        unsupported =
-            rust_ds.discoveryStatusCode(status: error.statusCode) == 1;
-      } catch (_) {
-        unsupported = const {
-          401,
-          403,
-          404,
-          405,
-          501,
-        }.contains(error.statusCode);
+      final unsupported = const {
+        401,
+        403,
+        404,
+        405,
+        501,
+      }.contains(error.statusCode);
+      final statusCode = _folderPlan(
+        () => rust_ds.discoveryStatusCode(status: error.statusCode),
+      );
+      if (statusCode != (unsupported ? 1 : 2)) {
+        throw ProjectFolderPlanError('status mismatch: $statusCode');
       }
       return ProjectFolderDiscoveryResult(
         status: unsupported
@@ -171,6 +184,8 @@ class DashboardProjectFolderDiscovery extends ProjectFolderDiscovery {
         rootSource: resolution.source,
         error: error,
       );
+    } on ProjectFolderPlanError {
+      rethrow;
     } catch (error) {
       return ProjectFolderDiscoveryResult(
         status: ProjectFolderDiscoveryStatus.failed,
@@ -182,35 +197,40 @@ class DashboardProjectFolderDiscovery extends ProjectFolderDiscovery {
 
     final folders = <DiscoveredProjectFolder>[];
     for (final entry in entries) {
-      bool keep;
-      try {
-        _ensureRustDs();
-        keep =
-            rust_ds.discoveryEntryCode(
-              isDirectory: entry.isDirectory,
-              name: entry.name,
-            ) ==
-            1;
-      } catch (_) {
-        keep =
-            entry.isDirectory &&
-            entry.name.isNotEmpty &&
-            !entry.name.startsWith('.');
+      final keep =
+          entry.isDirectory &&
+          entry.name.isNotEmpty &&
+          !entry.name.startsWith('.');
+      final entryCode = _folderPlan(
+        () => rust_ds.discoveryEntryCode(
+          isDirectory: entry.isDirectory,
+          name: entry.name,
+        ),
+      );
+      if (entryCode != (keep ? 1 : 0)) {
+        throw ProjectFolderPlanError('entry mismatch: $entryCode');
       }
       if (!keep) continue;
-      String? path;
-      try {
-        _ensureRustDs();
-        final plan = rust_ds.discoveryPathPlan(
+      final path = entry.path.trim().isEmpty
+          ? '$root/${entry.name}'
+          : entry.path.trim();
+      final pathPlan = _folderPlan(
+        () => rust_ds.discoveryPathPlan(
           root: root,
           name: entry.name,
           entryPath: entry.path,
-        );
-        if (plan[0] == '1') path = plan[1];
-      } catch (_) {}
-      path ??= entry.path.trim().isEmpty
-          ? '$root/${entry.name}'
-          : entry.path.trim();
+        ),
+      );
+      // Decline ["0"] sah: edge non-ASCII entry path keeps Dart trim.
+      if (pathPlan.length == 1 && pathPlan[0] == '0') {
+        if (!_edgeNonAscii(entry.path)) {
+          throw ProjectFolderPlanError('path declined plain input');
+        }
+      } else if (pathPlan.length != 2 ||
+          pathPlan[0] != '1' ||
+          pathPlan[1] != path) {
+        throw ProjectFolderPlanError('path mismatch');
+      }
       final key = _normalize(path);
       final isClaimed = key != null && claimed.contains(key);
       folders.add(
@@ -222,24 +242,35 @@ class DashboardProjectFolderDiscovery extends ProjectFolderDiscovery {
         ),
       );
     }
-    List<int>? order;
-    try {
-      _ensureRustDs();
-      final plan = rust_ds.discoverySortPlan(
-        names: [for (final folder in folders) folder.name],
-      );
-      if (plan.length == folders.length) order = plan;
-    } catch (_) {}
-    if (order != null) {
-      final sorted = [for (final i in order) folders[i]];
-      folders
-        ..clear()
-        ..addAll(sorted);
-    } else {
+    final names = [for (final folder in folders) folder.name];
+    final lower = [for (final name in names) name.toLowerCase()];
+    final hasTie = lower.toSet().length != lower.length;
+    final hasNonAscii = names.any(
+      (name) => name.codeUnits.any((unit) => unit > 127),
+    );
+    final order = _folderPlan(() => rust_ds.discoverySortPlan(names: names));
+    // Decline [-1] sah: non-ASCII name or lowercase tie. Validate the
+    // sentinel before indexing (a lone [-1] used to pass the length
+    // check for one folder and index folders[-1]).
+    if (order.length == 1 && order[0] == -1) {
+      if (!hasNonAscii && !hasTie) {
+        throw ProjectFolderPlanError('sort declined plain input');
+      }
       folders.sort(
         (left, right) =>
             left.name.toLowerCase().compareTo(right.name.toLowerCase()),
       );
+    } else {
+      final want = List<int>.generate(folders.length, (i) => i)
+        ..sort((a, b) => lower[a].compareTo(lower[b]));
+      if (order.length != want.length ||
+          order.asMap().entries.any((e) => e.value != want[e.key])) {
+        throw ProjectFolderPlanError('sort mismatch: $order');
+      }
+      final sorted = [for (final i in order) folders[i]];
+      folders
+        ..clear()
+        ..addAll(sorted);
     }
     return ProjectFolderDiscoveryResult(
       status: ProjectFolderDiscoveryStatus.ready,
@@ -256,14 +287,28 @@ class DashboardProjectFolderDiscovery extends ProjectFolderDiscovery {
   /// that is already a Project under another path.
   static String? _normalize(String? path) {
     if (path == null) return null;
-    try {
-      _ensureRustDs();
-      final plan = rust_ds.discoveryNormalizePlan(path: path);
-      if (plan[0] == '1') return plan[1];
-      if (plan[0] == '0') return null;
-    } catch (_) {}
     final trimmed = path.trim();
-    if (trimmed.isEmpty) return null;
-    return ProjectsRootResolver.trimTrailingSlash(trimmed);
+    final want = trimmed.isEmpty
+        ? null
+        : ProjectsRootResolver.trimTrailingSlash(trimmed);
+    final plan = _folderPlan(() => rust_ds.discoveryNormalizePlan(path: path));
+    // Decline ["-1"] sah: edge non-ASCII keeps Dart trim; ["0"] is the
+    // empty result, not a decline.
+    if (plan.length == 1 && plan[0] == '-1') {
+      if (!_edgeNonAscii(path)) {
+        throw ProjectFolderPlanError('normalize declined plain input');
+      }
+      return want;
+    }
+    if (want == null) {
+      if (plan.length != 1 || plan[0] != '0') {
+        throw ProjectFolderPlanError('normalize mismatch');
+      }
+      return null;
+    }
+    if (plan.length != 2 || plan[0] != '1' || plan[1] != want) {
+      throw ProjectFolderPlanError('normalize mismatch');
+    }
+    return want;
   }
 }

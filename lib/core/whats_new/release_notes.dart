@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../src/rust/api/preview_release.dart' as rust_preview;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
 class ReleaseNoteItem {
   const ReleaseNoteItem(this.text, {this.platforms});
@@ -33,52 +32,63 @@ String _phoneUse510(AppLocalizations l) => l.whats_new_510_phone_use;
 String _phoneUse510Ios(AppLocalizations l) => l.whats_new_510_phone_use_ios;
 
 const List<ReleaseNote> releaseNotes = [
-  ReleaseNote('1.1.0', [
-    ReleaseNoteItem(_slider510),
-  ]),
+  ReleaseNote('1.1.0', [ReleaseNoteItem(_slider510)]),
   ReleaseNote('1.0.0', [
     ReleaseNoteItem(_nextgen510),
     ReleaseNoteItem(_picker510),
     ReleaseNoteItem(_slider510),
     ReleaseNoteItem(_notifications510),
-    ReleaseNoteItem(
-      _phoneUse510,
-      platforms: {TargetPlatform.android},
-    ),
-    ReleaseNoteItem(
-      _phoneUse510Ios,
-      platforms: {TargetPlatform.iOS},
-    ),
+    ReleaseNoteItem(_phoneUse510, platforms: {TargetPlatform.android}),
+    ReleaseNoteItem(_phoneUse510Ios, platforms: {TargetPlatform.iOS}),
   ]),
 ];
 
 /// Negative, zero or positive as [a] is older than, equal to or newer than
 /// [b]. Compares the dotted numbers; anything after a `-` or `+` is ignored.
-bool _rustReleaseInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ReleaseNotesPlanError extends StateError {
+  ReleaseNotesPlanError(super.message);
+}
 
-void _noteRustReleaseFailure() {
-  if (!_rustReleaseInitStarted) {
-    _rustReleaseInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _releasePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ReleaseNotesPlanError {
+    rethrow;
+  } catch (err) {
+    throw ReleaseNotesPlanError('plan failed: $err');
   }
 }
 
 int compareReleaseVersions(String a, String b) {
-  try {
-    final code = rust_preview.compareReleaseVersionsCode(a: a, b: b);
-    if (code != null) return code;
-  } catch (_) {
-    _noteRustReleaseFailure();
-  }
   List<int> parts(String v) => [
     for (final p in v.split(RegExp(r'[-+]')).first.split('.'))
       int.tryParse(p) ?? 0,
   ];
   final x = parts(a);
   final y = parts(b);
+  var want = 0;
   for (var i = 0; i < x.length || i < y.length; i++) {
     final d = (i < x.length ? x[i] : 0) - (i < y.length ? y[i] : 0);
-    if (d != 0) return d;
+    if (d != 0) {
+      want = d;
+      break;
+    }
   }
-  return 0;
+  final code = _releasePlan(
+    () => rust_preview.compareReleaseVersionsCode(a: a, b: b),
+  );
+  // Decline sah: non-ASCII version keeps Dart plain parse.
+  if (code == null) {
+    if ('$a$b'.codeUnits.every((unit) => unit <= 127)) {
+      throw ReleaseNotesPlanError('version declined plain input');
+    }
+    return want;
+  }
+  final clamped = want.clamp(-2147483648, 2147483647);
+  if (code != clamped) {
+    throw ReleaseNotesPlanError('version mismatch: $code');
+  }
+  return code;
 }

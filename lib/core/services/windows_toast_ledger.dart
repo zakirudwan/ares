@@ -4,14 +4,20 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/toast_ledger.dart' as rust_toast;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustToastInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class WindowsToastPlanError extends StateError {
+  WindowsToastPlanError(super.message);
+}
 
-void _noteRustToastFailure() {
-  if (!_rustToastInitStarted) {
-    _rustToastInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _toastPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on WindowsToastPlanError {
+    rethrow;
+  } catch (err) {
+    throw WindowsToastPlanError('plan failed: $err');
   }
 }
 
@@ -48,44 +54,49 @@ abstract final class WindowsToastLedger {
       final entries = jsonDecode(raw) as Map<String, dynamic>;
       final count = entries.length;
       final keys = entries.keys.toList();
-      List<int>? plan;
-      try {
-        final kinds = <int>[];
-        final connections = <String>[];
-        for (final row in entries.values) {
-          if (row is! Map) {
-            kinds.add(0);
-            connections.add('');
+      final kinds = <int>[];
+      final connections = <String>[];
+      for (final row in entries.values) {
+        if (row is! Map) {
+          kinds.add(0);
+          connections.add('');
+        } else {
+          final target = row['target'];
+          if (target is Map && target['connection'] is String) {
+            kinds.add(1);
+            connections.add(target['connection'] as String);
           } else {
-            final target = row['target'];
-            if (target is Map && target['connection'] is String) {
-              kinds.add(1);
-              connections.add(target['connection'] as String);
-            } else {
-              kinds.add(2);
-              connections.add('');
-            }
+            kinds.add(2);
+            connections.add('');
           }
         }
-        final result = rust_toast.toastRevokePlan(
+      }
+      final wantRemove = <int>[
+        for (var i = 0; i < keys.length; i++)
+          if (kinds[i] == 0 || (kinds[i] == 1 && ids.contains(connections[i])))
+            i,
+      ];
+      final plan = _toastPlan(
+        () => rust_toast.toastRevokePlan(
           rowKinds: kinds,
           connections: connections,
           changed: ids.toList(),
-        );
-        if (!(result.length == 1 && result[0] == -1)) plan = result;
-      } catch (_) {
-        _noteRustToastFailure();
+        ),
+      );
+      // Decline sah: non-ASCII connection/changed id keeps Dart plain.
+      if (plan.length == 1 && plan[0] == -1) {
+        final plain = [
+          ...connections,
+          ...ids,
+        ].every((v) => v.codeUnits.every((unit) => unit <= 127));
+        if (plain) throw WindowsToastPlanError('toast declined plain input');
+      } else if (plan.length != wantRemove.length ||
+          plan.asMap().entries.any((e) => e.value != wantRemove[e.key])) {
+        throw WindowsToastPlanError('toast mismatch: $plan');
       }
-      if (plan != null) {
-        for (final index in plan) {
-          entries.remove(keys[index]);
-        }
-      } else {
-        entries.removeWhere((_, row) {
-          if (row is! Map) return true;
-          final target = row['target'];
-          return target is Map && ids.contains(target['connection']);
-        });
+      // Validate exact before mutating entries / writing prefs.
+      for (final index in wantRemove.reversed) {
+        entries.remove(keys[index]);
       }
       if (entries.length == count) return;
       if (!await prefs.setString(key, jsonEncode(entries))) {

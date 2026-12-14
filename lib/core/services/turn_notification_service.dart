@@ -905,6 +905,12 @@ class TurnNotificationService {
         error: 'TnPlanError',
       );
       rethrow;
+    } on CompletionCuePlanError {
+      rethrow;
+    } on WindowsToastPlanError {
+      rethrow;
+    } on ApprovalAuthorityPlanError {
+      rethrow;
     } catch (e) {
       recordAttempt(
         kind,
@@ -1772,7 +1778,12 @@ class TurnNotificationService {
         id: notification.id,
         error: errorClass(e),
       );
-      if (e is _TnPlanError) rethrow;
+      if (e is _TnPlanError ||
+          e is CompletionCuePlanError ||
+          e is WindowsToastPlanError ||
+          e is ApprovalAuthorityPlanError) {
+        rethrow;
+      }
       return flight.superseded
           ? _ConversationPost.superseded
           : _ConversationPost.unavailable;
@@ -2215,6 +2226,12 @@ class TurnNotificationService {
         id: id,
         error: 'TnPlanError',
       );
+      rethrow;
+    } on CompletionCuePlanError {
+      rethrow;
+    } on WindowsToastPlanError {
+      rethrow;
+    } on ApprovalAuthorityPlanError {
       rethrow;
     } catch (e) {
       recordAttempt(

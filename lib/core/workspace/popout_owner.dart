@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import '../../src/rust/api/popout_owner.dart' as rust_popout;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
 import '../services/desktop_gateway_client.dart';
 import '../services/hermes_sign_in.dart';
@@ -39,18 +38,15 @@ String popoutOwnerProof(String nonce, SavedConnection connection) {
   return proof.toString();
 }
 
-bool _rustPopoutInitStarted = false;
-
-void _noteRustPopoutFailure() {
-  if (!_rustPopoutInitStarted) {
-    _rustPopoutInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
 bool matchesPopoutOwner(PopoutTarget target, SavedConnection connection) {
+  final want =
+      connection.id == target.connectionId &&
+      (connection.gatewayProfile ?? '') == target.profile &&
+      // Classic's legacy API has no profile-qualified history read.
+      (target.nextGen || connection.singleLogin || target.profile.isEmpty);
+  int code;
   try {
-    final code = rust_popout.popoutOwnerMatchCode(
+    code = rust_popout.popoutOwnerMatchCode(
       connectionId: connection.id,
       connectionProfile: connection.gatewayProfile ?? '',
       singleLogin: connection.singleLogin,
@@ -58,12 +54,22 @@ bool matchesPopoutOwner(PopoutTarget target, SavedConnection connection) {
       targetProfile: target.profile,
       targetNextGen: target.nextGen,
     );
-    if (code >= 0) return code == 1;
-  } catch (_) {
-    _noteRustPopoutFailure();
+  } catch (err) {
+    throw PopoutPlanError('owner plan failed: $err');
   }
-  return connection.id == target.connectionId &&
-      (connection.gatewayProfile ?? '') == target.profile &&
-      // Classic's legacy API has no profile-qualified history read.
-      (target.nextGen || connection.singleLogin || target.profile.isEmpty);
+  // Decline sah: non-ASCII id/profile keeps Dart plain equality.
+  if (code == -1) {
+    final plain = [
+      connection.id,
+      connection.gatewayProfile ?? '',
+      target.connectionId,
+      target.profile,
+    ].every((v) => v.codeUnits.every((unit) => unit <= 127));
+    if (plain) throw PopoutPlanError('owner declined plain input');
+    return want;
+  }
+  if (code != (want ? 1 : 0)) {
+    throw PopoutPlanError('owner plan mismatch: $code');
+  }
+  return want;
 }

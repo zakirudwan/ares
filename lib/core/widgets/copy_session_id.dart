@@ -3,30 +3,44 @@ import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
 import '../../src/rust/api/scope_keys.dart' as rust_scope;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/session.dart';
 
-bool _rustScopeInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class CopySessionPlanError extends StateError {
+  CopySessionPlanError(super.message);
+}
 
-void _noteRustScopeFailure() {
-  if (!_rustScopeInitStarted) {
-    _rustScopeInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _copySessionPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on CopySessionPlanError {
+    rethrow;
+  } catch (err) {
+    throw CopySessionPlanError('plan failed: $err');
   }
 }
 
 /// A temporary draft ID is not a shareable gateway identifier.
 bool canCopySessionId(Session session) {
-  try {
-    final code = rust_scope.canCopySessionIdCode(
+  final code = _copySessionPlan(
+    () => rust_scope.canCopySessionIdCode(
       isLocalDraft: session.isLocalDraft,
       id: session.id,
-    );
-    if (code >= 0) return code == 1;
-  } catch (_) {
-    _noteRustScopeFailure();
+    ),
+  );
+  final want = !session.isLocalDraft && session.id.trim().isNotEmpty;
+  // Decline sah: non-ASCII id keeps Dart trim semantics.
+  if (code == -1) {
+    if (session.id.codeUnits.every((unit) => unit <= 127)) {
+      throw CopySessionPlanError('copy declined plain input');
+    }
+    return want;
   }
-  return !session.isLocalDraft && session.id.trim().isNotEmpty;
+  if (code != (want ? 1 : 0)) {
+    throw CopySessionPlanError('copy plan mismatch: $code');
+  }
+  return want;
 }
 
 Future<void> copySessionId(BuildContext context, Session session) async {

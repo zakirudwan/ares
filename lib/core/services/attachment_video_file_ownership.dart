@@ -2,14 +2,20 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../src/rust/api/video_owner.dart' as rust_video_owner;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustVideoOwnerInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class VideoOwnerPlanError extends StateError {
+  VideoOwnerPlanError(super.message);
+}
 
-void _noteRustVideoOwnerFailure() {
-  if (!_rustVideoOwnerInitStarted) {
-    _rustVideoOwnerInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _videoOwnerPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on VideoOwnerPlanError {
+    rethrow;
+  } catch (err) {
+    throw VideoOwnerPlanError('plan failed: $err');
   }
 }
 
@@ -65,23 +71,28 @@ class AttachmentVideoDirectoryOwner {
       await for (final entity in root.list(followLinks: false)) {
         if (entity is! Directory) continue;
         final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
+        final match = _name.firstMatch(name);
+        final wantPid = match == null ? null : int.tryParse(match[1]!);
+        final plan = _videoOwnerPlan(
+          () => rust_video_owner.videoOwnerPidPlan(name: name),
+        );
         int? ownerPid;
-        try {
-          final plan = rust_video_owner.videoOwnerPidPlan(name: name);
-          if (plan == '-1') {
-            final match = _name.firstMatch(name);
-            if (match == null) continue;
-            ownerPid = int.tryParse(match[1]!);
-          } else if (plan.isEmpty) {
-            continue;
-          } else {
-            ownerPid = int.tryParse(plan);
+        // Decline sah: non-ASCII name keeps Dart regex plain.
+        if (plan == '-1') {
+          if (name.codeUnits.every((unit) => unit <= 127)) {
+            throw VideoOwnerPlanError('owner declined plain input');
           }
-        } catch (_) {
-          _noteRustVideoOwnerFailure();
-          final match = _name.firstMatch(name);
-          if (match == null) continue;
-          ownerPid = int.tryParse(match[1]!);
+          ownerPid = wantPid;
+        } else if (plan.isEmpty) {
+          if (wantPid != null) {
+            throw VideoOwnerPlanError('owner plan mismatch');
+          }
+          continue;
+        } else {
+          ownerPid = int.tryParse(plan);
+          if (ownerPid == null || ownerPid != wantPid) {
+            throw VideoOwnerPlanError('owner plan mismatch');
+          }
         }
         // POSIX fcntl locks are process-wide, not isolate/descriptor-wide.
         // Even opening/closing a second descriptor can release our own lock.
@@ -100,18 +111,17 @@ class AttachmentVideoDirectoryOwner {
           if (await marker.length() > 64) continue;
           await marker.setPosition(0);
           final contents = utf8.decode(await marker.read(64));
-          bool markerOk;
-          try {
-            markerOk =
-                rust_video_owner.videoMarkerOkCode(
-                  contents: contents,
-                  ownerPid: '$ownerPid',
-                ) ==
-                1;
-          } catch (_) {
-            _noteRustVideoOwnerFailure();
-            markerOk = contents == 'hermes-video-v1:$ownerPid\n';
+          final wantOk = contents == 'hermes-video-v1:$ownerPid\n';
+          final markerCode = _videoOwnerPlan(
+            () => rust_video_owner.videoMarkerOkCode(
+              contents: contents,
+              ownerPid: '$ownerPid',
+            ),
+          );
+          if (markerCode != (wantOk ? 1 : 0)) {
+            throw VideoOwnerPlanError('marker mismatch: $markerCode');
           }
+          final markerOk = wantOk;
           if (!markerOk) continue;
           await entity.delete(recursive: true);
         } on FileSystemException {

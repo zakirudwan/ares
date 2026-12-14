@@ -223,6 +223,9 @@ Future<void> _openNative(
   void check() {
     try {
       if (!current()) retire();
+    } on PopoutPlanError {
+      retire();
+      rethrow;
     } catch (_) {
       retire();
     }
@@ -239,6 +242,9 @@ Future<void> _openNative(
   void checkCredentials() {
     try {
       if (!credentialsCurrent()) retire();
+    } on PopoutPlanError {
+      retire();
+      rethrow;
     } catch (_) {
       retire();
     }

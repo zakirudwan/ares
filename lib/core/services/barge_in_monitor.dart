@@ -4,14 +4,21 @@ import '../utils/barge_echo.dart';
 import 'android_voice_composer_adapter.dart';
 import 'voice_composer_adapter.dart';
 import '../../src/rust/api/barge_desktop_background.dart' as rust_barge;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustBargeDesktopInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class BargeInPlanError extends StateError {
+  BargeInPlanError(super.message);
+}
 
-void _rustBargeDesktopFallbackInit() {
-  if (_rustBargeDesktopInitStarted) return;
-  _rustBargeDesktopInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+T _bargePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on BargeInPlanError {
+    rethrow;
+  } catch (err) {
+    throw BargeInPlanError('plan failed: $err');
+  }
 }
 
 /// A speech monitor that fires [onInterrupt] the moment the user starts
@@ -55,6 +62,17 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
     String? echoText,
     bool Function()? isCurrent,
   }) async {
+    // Pre-validate start codes before adapter/state mutation.
+    for (final probeOk in [true, false]) {
+      for (final probeStopping in [true, false]) {
+        final probe = _bargePlan(
+          () => rust_barge.bargeStartCode(ok: probeOk, stopping: probeStopping),
+        );
+        if (probe != (probeOk && !probeStopping ? 1 : 0)) {
+          throw BargeInPlanError('barge start mismatch: $probe');
+        }
+      }
+    }
     _stopping = false;
     _consumed = false;
     _onInterrupt = onInterrupt;
@@ -66,12 +84,11 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
         unawaited(stop());
       },
     );
-    int startCode;
-    try {
-      startCode = rust_barge.bargeStartCode(ok: ok, stopping: _stopping);
-    } catch (_) {
-      _rustBargeDesktopFallbackInit();
-      startCode = (ok && !_stopping) ? 1 : 0;
+    final startCode = _bargePlan(
+      () => rust_barge.bargeStartCode(ok: ok, stopping: _stopping),
+    );
+    if (startCode != (ok && !_stopping ? 1 : 0)) {
+      throw BargeInPlanError('barge start mismatch: $startCode');
     }
     if (startCode == 0) return false;
     _active = true;
@@ -84,47 +101,61 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
     return _active && !_stopping;
   }
 
+  void _onResult(String transcript) {
+    final text = transcript.trim();
+    final echo = _echoText;
+    final isCurrent = _isCurrent?.call() ?? false;
+    final isEcho = echo != null && isLikelyEcho(text, echo);
+    final want = (!_active || _stopping || _consumed || text.isEmpty)
+        ? 0
+        : (_isCurrent != null && !isCurrent)
+        ? 1
+        : isEcho
+        ? 0
+        : 2;
+    final code = _bargePlan(
+      () => rust_barge.bargeResultCode(
+        active: _active,
+        stopping: _stopping,
+        consumed: _consumed,
+        textEmpty: text.isEmpty,
+        hasIsCurrent: _isCurrent != null,
+        isCurrent: isCurrent,
+        hasEcho: echo != null,
+        isEcho: isEcho,
+      ),
+    );
+    if (code != want) {
+      throw BargeInPlanError('barge result mismatch: $code');
+    }
+    if (code == 0) return;
+    if (code == 1) {
+      unawaited(stop());
+      return;
+    }
+    _consumed = true;
+    unawaited(stop());
+    _onInterrupt?.call();
+  }
+
   Future<void> _listenSafely() async {
     try {
       await _adapter.listen(
         // The interrupt path cancels the listen itself; no final result is
         // delivered after the mic is stopped.
         onResult: ({required transcript, required isFinal}) {
-          final text = transcript.trim();
-          final echo = _echoText;
-          int code;
           try {
-            code = rust_barge.bargeResultCode(
-              active: _active,
-              stopping: _stopping,
-              consumed: _consumed,
-              textEmpty: text.isEmpty,
-              hasIsCurrent: _isCurrent != null,
-              isCurrent: _isCurrent?.call() ?? false,
-              hasEcho: echo != null,
-              isEcho: echo != null && isLikelyEcho(text, echo),
-            );
-          } catch (_) {
-            _rustBargeDesktopFallbackInit();
-            if (!_active || _stopping || _consumed) return;
-            if (text.isEmpty) return;
-            if (_isCurrent != null && !_isCurrent!()) {
-              unawaited(stop());
-              return;
-            }
-            if (echo != null && isLikelyEcho(text, echo)) return;
-            code = 2;
-          }
-          if (code == 0) return;
-          if (code == 1) {
+            _onResult(transcript);
+          } on BargeInPlanError {
+            // Callback path: stop the mic before failing loud.
             unawaited(stop());
-            return;
+            rethrow;
           }
-          _consumed = true;
-          unawaited(stop());
-          _onInterrupt?.call();
         },
       );
+    } on BargeInPlanError {
+      unawaited(stop());
+      rethrow;
     } catch (_) {
       unawaited(stop());
     }

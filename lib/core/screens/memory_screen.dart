@@ -164,6 +164,14 @@ class _MemoryScreenState extends State<MemoryScreen> {
         });
       }
       rethrow;
+    } on MemoryRepositoryPlanError {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _hasError = true;
+        });
+      }
+      rethrow;
     } catch (error) {
       try {
         if (!_owns(generation)) return;

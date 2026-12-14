@@ -635,6 +635,8 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       _onBackgroundWorkPolicyChanged();
     } on _MnPlanError {
       rethrow;
+    } on BackgroundWorkPlanError {
+      rethrow;
     } catch (_) {
       // Unknown policy stays disabled until an explicit read or save succeeds.
     }

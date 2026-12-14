@@ -2,14 +2,20 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../src/rust/api/clipboard_recall.dart' as rust_recall;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustRecallInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class PromptRecallPlanError extends StateError {
+  PromptRecallPlanError(super.message);
+}
 
-void _rustRecallInit() {
-  if (!_rustRecallInitStarted) {
-    _rustRecallInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _recallPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on PromptRecallPlanError {
+    rethrow;
+  } catch (err) {
+    throw PromptRecallPlanError('plan failed: $err');
   }
 }
 
@@ -43,38 +49,54 @@ class ComposerPromptRecall {
         !editor.value.composing.isCollapsed) {
       return KeyEventResult.ignored;
     }
+    var loaded = _prompts;
+    var position = _position;
     if (_prompts.isEmpty) {
       if (!up || editor.text.isNotEmpty) return KeyEventResult.ignored;
       final all = history().toList();
-      try {
-        final kept = rust_recall.recallHistoryIndices(prompts: all);
-        _prompts = (kept.length == 1 && kept[0] == -1)
-            ? all.where((s) => s.trim().isNotEmpty).toList()
-            : [for (final i in kept) all[i]];
-      } catch (_) {
-        _rustRecallInit();
-        _prompts = all.where((s) => s.trim().isNotEmpty).toList();
-      }
-      if (_prompts.isEmpty) return KeyEventResult.ignored;
-      _position = _prompts.length;
-    }
-    String text;
-    bool clearAfter;
-    try {
-      final step = rust_recall.recallStepPlan(
-        up: up,
-        position: _position,
-        count: _prompts.length,
+      final kept = _recallPlan(
+        () => rust_recall.recallHistoryIndices(prompts: all),
       );
-      _position = step[0];
-      text = step[1] >= 0 ? _prompts[step[1]] : '';
-      clearAfter = step[2] == 1;
-    } catch (_) {
-      _rustRecallInit();
-      _position = (_position + (up ? -1 : 1)).clamp(0, _prompts.length);
-      text = _position < _prompts.length ? _prompts[_position] : '';
-      clearAfter = _position == _prompts.length;
+      final wantIndices = [
+        for (var i = 0; i < all.length; i++)
+          if (all[i].trim().isNotEmpty) i,
+      ];
+      // Decline sah: non-ASCII prompt keeps Dart trim filtering.
+      if (kept.length == 1 && kept[0] == -1) {
+        if (all.every((s) => s.codeUnits.every((unit) => unit <= 127))) {
+          throw PromptRecallPlanError('recall declined plain input');
+        }
+        loaded = [for (final i in wantIndices) all[i]];
+      } else {
+        if (kept.length != wantIndices.length ||
+            kept.asMap().entries.any((e) => e.value != wantIndices[e.key])) {
+          throw PromptRecallPlanError('recall indices mismatch: $kept');
+        }
+        loaded = [for (final i in kept) all[i]];
+      }
+      if (loaded.isEmpty) return KeyEventResult.ignored;
+      position = loaded.length;
     }
+    final wantPosition = (position + (up ? -1 : 1)).clamp(0, loaded.length);
+    final step = _recallPlan(
+      () => rust_recall.recallStepPlan(
+        up: up,
+        position: position,
+        count: loaded.length,
+      ),
+    );
+    // Validate exact before mutating position/editor.
+    if (step.length != 3 ||
+        step[0] != wantPosition ||
+        step[1] != (wantPosition < loaded.length ? wantPosition : -1) ||
+        step[2] != (wantPosition == loaded.length ? 1 : 0)) {
+      throw PromptRecallPlanError('recall step mismatch: $step');
+    }
+    // Step validated exact; only now commit loaded prompts/position.
+    _prompts = loaded;
+    _position = step[0];
+    final text = step[1] >= 0 ? _prompts[step[1]] : '';
+    final clearAfter = step[2] == 1;
     _applying = true;
     try {
       editor.value = TextEditingValue(

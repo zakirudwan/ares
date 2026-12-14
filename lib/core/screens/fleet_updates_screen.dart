@@ -19,12 +19,11 @@ class _FleetUpdatesScreenState extends State<FleetUpdatesScreen> {
   bool busy = false;
   Future<void> check() async {
     setState(() => busy = true);
-    final result = await widget.fleet.checkUpdates();
-    if (mounted) {
-      setState(() {
-        rows = result;
-        busy = false;
-      });
+    try {
+      final result = await widget.fleet.checkUpdates();
+      if (mounted) setState(() => rows = result);
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
   }
 
@@ -64,9 +63,12 @@ class _FleetUpdatesScreenState extends State<FleetUpdatesScreen> {
         ],
       ),
     );
-    if (!mounted) return;
-    if (yes == true) await Future.wait(selected.map((r) => r.start()));
-    if (mounted) setState(() => busy = false);
+    try {
+      if (!mounted) return;
+      if (yes == true) await Future.wait(selected.map((r) => r.start()));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   @override
@@ -106,8 +108,11 @@ class _FleetUpdatesScreenState extends State<FleetUpdatesScreen> {
                         ? null
                         : () async {
                             setState(() => busy = true);
-                            await row.refreshReceipt();
-                            if (mounted) setState(() => busy = false);
+                            try {
+                              await row.refreshReceipt();
+                            } finally {
+                              if (mounted) setState(() => busy = false);
+                            }
                           },
                   )
                 : null,

@@ -1,14 +1,20 @@
 import 'package:flutter/widgets.dart';
 
 import '../../src/rust/api/companion_search.dart' as rust_companion;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustCompanionInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class CompanionDraftPlanError extends StateError {
+  CompanionDraftPlanError(super.message);
+}
 
-void _noteRustCompanionFailure() {
-  if (!_rustCompanionInitStarted) {
-    _rustCompanionInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _companionPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on CompanionDraftPlanError {
+    rethrow;
+  } catch (err) {
+    throw CompanionDraftPlanError('plan failed: $err');
   }
 }
 
@@ -24,20 +30,27 @@ class CompanionDraft {
   /// Accepts one short message. Control characters other than newlines are
   /// dropped so a companion window cannot smuggle terminal sequences.
   static void offer(String text) {
-    try {
-      final plan = rust_companion.companionCleanPlan(text: text);
-      if (plan != null) {
-        if (plan.isNotEmpty) pending.value = plan;
-        return;
-      }
-    } catch (_) {
-      _noteRustCompanionFailure();
-    }
     final cleaned = String.fromCharCodes(
       text.runes.where(
         (rune) => rune == 10 || rune == 9 || (rune >= 32 && rune != 127),
       ),
     ).trim();
+    final plan = _companionPlan(
+      () => rust_companion.companionCleanPlan(text: text),
+    );
+    // Decline sah: non-ASCII text keeps Dart plain cleaning.
+    if (plan == null) {
+      if (text.codeUnits.every((unit) => unit <= 127)) {
+        throw CompanionDraftPlanError('companion declined plain input');
+      }
+    } else {
+      final want = (cleaned.isEmpty || cleaned.length > maxLength)
+          ? ''
+          : cleaned;
+      if (plan != want) {
+        throw CompanionDraftPlanError('companion plan mismatch');
+      }
+    }
     if (cleaned.isEmpty || cleaned.length > maxLength) return;
     pending.value = cleaned;
   }

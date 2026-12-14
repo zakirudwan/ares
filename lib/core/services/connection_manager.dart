@@ -534,6 +534,8 @@ class ConnectionManager {
   Future<String?> _snapshotTailnetForRestore(String connectionId) async {
     try {
       return await _tailnetSettings.snapshotForRestore(connectionId);
+    } on TailnetSettingsPlanError {
+      rethrow;
     } catch (_) {
       throw const CredentialStorageException(
         'Connection credentials could not be read safely.',
@@ -678,7 +680,9 @@ class ConnectionManager {
           } catch (_) {
             restored = false;
           }
-          if (e is ConnectionPlanError) rethrow;
+          if (e is ConnectionPlanError || e is TailnetSettingsPlanError) {
+            rethrow;
+          }
           throw CredentialStorageException(
             (_cm(() => rust_cm.cmRestoredMessageCode(restored: restored))) == 1
                 ? 'Embedded Tailscale settings could not be saved safely.'
@@ -843,7 +847,9 @@ class ConnectionManager {
                 restored = false;
               }
             }
-            if (e is ConnectionPlanError) rethrow;
+            if (e is ConnectionPlanError || e is TailnetSettingsPlanError) {
+              rethrow;
+            }
             throw CredentialStorageException(
               restored
                   ? 'Connection import could not be saved safely. Previous configuration was preserved.'
@@ -1853,6 +1859,8 @@ class ConnectionManager {
       if (gate & 1 != 0) {
         try {
           await WindowsToastLedger.revokeConnections(lease.connections);
+        } on WindowsToastPlanError {
+          rethrow;
         } catch (_) {
           throw const CredentialStorageException(
             'Windows notification tickets could not be invalidated. Connection unchanged.',
@@ -1982,11 +1990,15 @@ class ConnectionManager {
         if (extraCleared && restoreExtra != null) {
           try {
             await restoreExtra();
+          } on TailnetSettingsPlanError catch (rollbackError) {
+            rollbackPlanError ??= rollbackError;
           } catch (_) {
             // Same rule: the original failure is reported, sanitised.
           }
         }
-        if (e is ConnectionPlanError) rethrow;
+        if (e is ConnectionPlanError || e is TailnetSettingsPlanError) {
+          rethrow;
+        }
         if (rollbackPlanError != null) throw rollbackPlanError;
         throw const CredentialStorageException(
           'Connection credentials could not be saved safely.',

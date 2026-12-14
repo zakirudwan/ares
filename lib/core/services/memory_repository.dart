@@ -4,14 +4,20 @@ import '../models/memory_fact.dart';
 import 'connection_manager.dart';
 import 'desktop_gateway_client.dart';
 import '../../src/rust/api/profile_memory.dart' as rust_memory;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustMemoryInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class MemoryRepositoryPlanError extends StateError {
+  MemoryRepositoryPlanError(super.message);
+}
 
-void _noteRustMemoryFailure() {
-  if (!_rustMemoryInitStarted) {
-    _rustMemoryInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _memoryPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on MemoryRepositoryPlanError {
+    rethrow;
+  } catch (err) {
+    throw MemoryRepositoryPlanError('plan failed: $err');
   }
 }
 
@@ -30,14 +36,22 @@ class MemoryRepository {
     final origin = Uri.parse(
       DesktopGatewayClient.normalizedGatewayBaseUrl(connection),
     );
-    var profile = connection.gatewayProfile?.trim();
-    try {
-      final plan = rust_memory.memoryProfilePlan(
+    final profile = connection.gatewayProfile?.trim();
+    final profilePlan = _memoryPlan(
+      () => rust_memory.memoryProfilePlan(
         profile: connection.gatewayProfile ?? '',
-      );
-      if (plan.length == 1) profile = plan[0];
-    } catch (_) {
-      _noteRustMemoryFailure();
+      ),
+    );
+    // Decline sah: non-ASCII profile keeps Dart trim.
+    if (profilePlan.isEmpty) {
+      if ((connection.gatewayProfile ?? '').codeUnits.every(
+        (unit) => unit <= 127,
+      )) {
+        throw MemoryRepositoryPlanError('profile declined plain input');
+      }
+    } else if (profilePlan.length != 1 ||
+        profilePlan.single != (profile ?? '')) {
+      throw MemoryRepositoryPlanError('profile plan mismatch');
     }
     return MemoryRepository._(
       DashboardClient(
@@ -45,12 +59,14 @@ class MemoryRepository {
         port: origin.port,
         useHttps: origin.scheme == 'https',
         pathPrefix: () {
-          try {
-            return rust_memory.memoryPathPrefix(path: origin.path);
-          } catch (_) {
-            _noteRustMemoryFailure();
-            return origin.path == '/' ? '' : origin.path;
+          final want = origin.path == '/' ? '' : origin.path;
+          final prefix = _memoryPlan(
+            () => rust_memory.memoryPathPrefix(path: origin.path),
+          );
+          if (prefix != want) {
+            throw MemoryRepositoryPlanError('path prefix mismatch');
           }
+          return want;
         }(),
         proxied: connection.dashboardProxied,
         username: connection.dashboardUsername,
@@ -88,21 +104,7 @@ class MemoryRepository {
       queryParameters: _query({'id': fact.id}),
     );
     final content = detail['content'];
-    int? code;
-    try {
-      code = rust_memory.memoryFullFactCode(
-        ok: detail['ok'] == true,
-        kindIsMemory: detail['kind'] == 'memory',
-        idMatches: detail['id'] == fact.id,
-        contentIsString: content is String,
-        content: content is String ? content : '',
-        factContent: fact.content,
-      );
-      if (code < 0) code = null;
-    } catch (_) {
-      _noteRustMemoryFailure();
-    }
-    code ??=
+    final want =
         detail['ok'] != true ||
             detail['kind'] != 'memory' ||
             detail['id'] != fact.id ||
@@ -111,7 +113,29 @@ class MemoryRepository {
             !content.startsWith(fact.content)
         ? 0
         : 1;
-    if (code != 1) {
+    final code = _memoryPlan(
+      () => rust_memory.memoryFullFactCode(
+        ok: detail['ok'] == true,
+        kindIsMemory: detail['kind'] == 'memory',
+        idMatches: detail['id'] == fact.id,
+        contentIsString: content is String,
+        content: content is String ? content : '',
+        factContent: fact.content,
+      ),
+    );
+    // Decline sah: non-ASCII content keeps Dart plain checks.
+    if (code == -1) {
+      final plain =
+          (content is! String ||
+              content.codeUnits.every((unit) => unit <= 127)) &&
+          fact.content.codeUnits.every((unit) => unit <= 127);
+      if (plain) {
+        throw MemoryRepositoryPlanError('full fact declined plain input');
+      }
+    } else if (code != want) {
+      throw MemoryRepositoryPlanError('full fact mismatch: $code');
+    }
+    if (want != 1) {
       throw const FormatException(
         'Expected full content for the requested fact',
       );

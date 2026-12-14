@@ -1,14 +1,20 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/retired_search.dart' as rust_retired;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustRetiredInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class RetiredPreferencesPlanError extends StateError {
+  RetiredPreferencesPlanError(super.message);
+}
 
-void _noteRustRetiredFailure() {
-  if (!_rustRetiredInitStarted) {
-    _rustRetiredInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _retiredPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on RetiredPreferencesPlanError {
+    rethrow;
+  } catch (err) {
+    throw RetiredPreferencesPlanError('plan failed: $err');
   }
 }
 
@@ -27,24 +33,24 @@ const retiredPreferenceKeys = <String>[
 /// Deletes [retiredPreferenceKeys]. Safe to run on every launch: a missing
 /// key costs nothing, and a failure only leaves unused data behind.
 Future<void> clearRetiredPreferences(SharedPreferences preferences) async {
-  List<int>? plan;
-  try {
-    plan = rust_retired.retiredRemovePlan(
+  final present = [
+    for (final key in retiredPreferenceKeys) preferences.containsKey(key),
+  ];
+  final want = [
+    for (var i = 0; i < retiredPreferenceKeys.length; i++)
+      if (present[i]) i,
+  ];
+  final plan = _retiredPlan(
+    () => rust_retired.retiredRemovePlan(
       keys: retiredPreferenceKeys,
-      present: [
-        for (final key in retiredPreferenceKeys) preferences.containsKey(key),
-      ],
-    );
-    if (plan.contains(-1)) plan = null;
-  } catch (_) {
-    _noteRustRetiredFailure();
+      present: present,
+    ),
+  );
+  if (plan.length != want.length ||
+      plan.asMap().entries.any((e) => e.value != want[e.key])) {
+    throw RetiredPreferencesPlanError('retired mismatch: $plan');
   }
-  final indices =
-      plan ??
-      [
-        for (var i = 0; i < retiredPreferenceKeys.length; i++)
-          if (preferences.containsKey(retiredPreferenceKeys[i])) i,
-      ];
+  final indices = plan;
   for (final i in indices) {
     try {
       await preferences.remove(retiredPreferenceKeys[i]);

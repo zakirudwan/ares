@@ -21,7 +21,7 @@ pub fn stt_locale_id_plan(voice_locale: Option<String>) -> Vec<String> {
     if !ascii_only(&locale) {
         return Vec::new();
     }
-    let trimmed = locale.trim_matches(|c: char| c.is_ascii_whitespace());
+    let trimmed = locale.trim_matches(|c: char| c.is_ascii_whitespace() || c == '\u{b}');
     if trimmed.is_empty() {
         return vec![String::new()];
     }

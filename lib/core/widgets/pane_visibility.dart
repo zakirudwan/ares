@@ -1,14 +1,20 @@
 import 'package:flutter/widgets.dart';
 
 import '../../src/rust/api/screen_pane.dart' as rust_pane;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPaneInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class PaneVisibilityPlanError extends StateError {
+  PaneVisibilityPlanError(super.message);
+}
 
-void _noteRustPaneFailure() {
-  if (!_rustPaneInitStarted) {
-    _rustPaneInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _panePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on PaneVisibilityPlanError {
+    rethrow;
+  } catch (err) {
+    throw PaneVisibilityPlanError('plan failed: $err');
   }
 }
 
@@ -36,15 +42,16 @@ class HermesPaneVisibility extends InheritedWidget {
 
   @override
   bool updateShouldNotify(HermesPaneVisibility oldWidget) {
-    try {
-      return rust_pane.paneNotifyCode(
-            oldActive: oldWidget.active,
-            newActive: active,
-          ) ==
-          1;
-    } catch (_) {
-      _noteRustPaneFailure();
-      return oldWidget.active != active;
+    final code = _panePlan(
+      () => rust_pane.paneNotifyCode(
+        oldActive: oldWidget.active,
+        newActive: active,
+      ),
+    );
+    final want = oldWidget.active != active;
+    if (code != (want ? 1 : 0)) {
+      throw PaneVisibilityPlanError('pane notify mismatch: $code');
     }
+    return want;
   }
 }

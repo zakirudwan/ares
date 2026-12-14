@@ -1,18 +1,24 @@
 import 'package:uuid/uuid.dart';
 
 import '../../src/rust/api/archive_approval.dart' as rust_archive;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/connection.dart';
 
 import 'connection_mutation_barrier.dart';
 import 'mobile_push_service.dart';
 
-bool _rustApprovalInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ApprovalAuthorityPlanError extends StateError {
+  ApprovalAuthorityPlanError(super.message);
+}
 
-void _noteRustApprovalFailure() {
-  if (!_rustApprovalInitStarted) {
-    _rustApprovalInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _approvalPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ApprovalAuthorityPlanError {
+    rethrow;
+  } catch (err) {
+    throw ApprovalAuthorityPlanError('plan failed: $err');
   }
 }
 
@@ -36,12 +42,14 @@ class NotificationApprovalAuthority {
   );
 
   static bool _originOk(String mutation) {
-    try {
-      return rust_archive.approvalOriginOk(mutation: mutation) == 1;
-    } catch (_) {
-      _noteRustApprovalFailure();
-      return _originPattern.hasMatch(mutation);
+    final want = _originPattern.hasMatch(mutation);
+    final code = _approvalPlan(
+      () => rust_archive.approvalOriginOk(mutation: mutation),
+    );
+    if (code != (want ? 1 : 0)) {
+      throw ApprovalAuthorityPlanError('origin mismatch: $code');
     }
+    return want;
   }
 
   static String _originMutation(String id) {
@@ -61,8 +69,7 @@ class NotificationApprovalAuthority {
       mutation == _originMutation(id);
 
   static String? adoptWindowsMutation(String id, String mutation) {
-    if (ConnectionMutationBarrier.isPending(id) ||
-        !_originOk(mutation)) {
+    if (ConnectionMutationBarrier.isPending(id) || !_originOk(mutation)) {
       return null;
     }
     final current = _originMutation(id);

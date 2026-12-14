@@ -1,13 +1,19 @@
 import '../../src/rust/api/projects_root.dart' as rust_projects_root;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'connection_manager.dart';
 
-bool _rustProjectsRootInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ProjectsRootResolverPlanError extends StateError {
+  ProjectsRootResolverPlanError(super.message);
+}
 
-void _noteRustProjectsRootFailure() {
-  if (!_rustProjectsRootInitStarted) {
-    _rustProjectsRootInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _resolverPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ProjectsRootResolverPlanError {
+    rethrow;
+  } catch (err) {
+    throw ProjectsRootResolverPlanError('plan failed: $err');
   }
 }
 
@@ -103,74 +109,96 @@ class ProjectsRootResolver {
     }
     final locked = res['locked_root'];
     final home = res['path'];
+    // Configured callback read only when no usable locked root outranks it.
+    final lockedUsable = locked is String && locked.trim().isNotEmpty;
     String? configuredRead;
-    var configuredWasRead = false;
-    try {
-      // The configured-root callback is only read when no usable
-      // locked root outranks it, exactly as the Dart path below.
-      final lockedUsable = locked is String && locked.trim().isNotEmpty;
-      final plan = rust_projects_root.projectsRootPlan(
-        lockedRoot: locked is String ? locked : '',
-        home: home is String ? home : '',
-        configuredRoot: lockedUsable
-            ? ''
-            : () {
-                configuredWasRead = true;
-                configuredRead = readConfiguredRoot == null
-                    ? configuredRoot
-                    : readConfiguredRoot!();
-                return configuredRead ?? '';
-              }(),
-      );
-      if (plan.length == 4) {
-        String? orNull(String value) => value.isEmpty ? null : value;
-        return ProjectsRootResolution(
-          path: orNull(plan[1]),
-          source: ProjectsRootSource.values[int.parse(plan[0])],
-          lockedRoot: orNull(plan[2]),
-          serverDefault: orNull(plan[3]),
-        );
-      }
-    } catch (_) {
-      _noteRustProjectsRootFailure();
+    if (!lockedUsable) {
+      configuredRead = readConfiguredRoot == null
+          ? configuredRoot
+          : readConfiguredRoot!();
     }
     final serverDefault = home is String && home.trim().isNotEmpty
         ? '${trimTrailingSlash(home.trim())}/Projects'
         : null;
-    if (locked is String && locked.trim().isNotEmpty) {
+    final ProjectsRootResolution want;
+    if (lockedUsable) {
       final lockedRoot = trimTrailingSlash(locked.trim());
-      return ProjectsRootResolution(
+      want = ProjectsRootResolution(
         path: lockedRoot,
         source: ProjectsRootSource.locked,
         lockedRoot: lockedRoot,
         serverDefault: serverDefault,
       );
-    }
-    final configured =
-        (configuredWasRead
-                ? configuredRead
-                : (readConfiguredRoot == null
-                      ? configuredRoot
-                      : readConfiguredRoot!()))
-            ?.trim();
-    if (configured != null && configured.isNotEmpty) {
-      return ProjectsRootResolution(
-        path: trimTrailingSlash(configured),
+    } else if (configuredRead?.trim().isNotEmpty == true) {
+      want = ProjectsRootResolution(
+        path: trimTrailingSlash(configuredRead!.trim()),
         source: ProjectsRootSource.configured,
         serverDefault: serverDefault,
       );
-    }
-    if (serverDefault != null) {
-      return ProjectsRootResolution(
+    } else if (serverDefault != null) {
+      want = ProjectsRootResolution(
         path: serverDefault,
         source: ProjectsRootSource.serverDefault,
         serverDefault: serverDefault,
       );
+    } else {
+      want = const ProjectsRootResolution(
+        path: null,
+        source: ProjectsRootSource.unavailable,
+      );
     }
-    return const ProjectsRootResolution(
-      path: null,
-      source: ProjectsRootSource.unavailable,
+    final plan = _resolverPlan(
+      () => rust_projects_root.projectsRootPlan(
+        lockedRoot: locked is String ? locked : '',
+        home: home is String ? home : '',
+        configuredRoot: lockedUsable ? '' : (configuredRead ?? ''),
+      ),
     );
+    // Decline sah: non-ASCII whitespace/FEFF keeps Dart trim.
+    if (plan.length == 1 && plan.single == '-1') {
+      const ws = {
+        0x85,
+        0xa0,
+        0x1680,
+        0x2000,
+        0x2001,
+        0x2002,
+        0x2003,
+        0x2004,
+        0x2005,
+        0x2006,
+        0x2007,
+        0x2008,
+        0x2009,
+        0x200a,
+        0x2028,
+        0x2029,
+        0x202f,
+        0x205f,
+        0x3000,
+        0xfeff,
+      };
+      final inputs = [
+        if (locked is String) locked,
+        if (home is String) home,
+        if (!lockedUsable) configuredRead ?? '',
+      ];
+      if (!inputs.any((v) => v.codeUnits.any(ws.contains))) {
+        throw ProjectsRootResolverPlanError('resolver declined plain input');
+      }
+      return want;
+    }
+    final wantPlan = [
+      '${want.source.index}',
+      want.path ?? '',
+      want.lockedRoot ?? '',
+      want.serverDefault ?? '',
+    ];
+    if (plan.length != 4 ||
+        plan.asMap().entries.any((e) => e.value != wantPlan[e.key])) {
+      throw ProjectsRootResolverPlanError('resolver mismatch');
+    }
+    return want;
   }
 
   /// Drops trailing `/` (and `\`) separators without emptying a bare root.

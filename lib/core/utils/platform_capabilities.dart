@@ -9,32 +9,43 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 
 import '../../src/rust/api/adaptive_platform.dart' as rust_platform;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPlatformInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class PlatformPlanError extends StateError {
+  PlatformPlanError(super.message);
+}
 
-void _noteRustPlatformFailure() {
-  if (!_rustPlatformInitStarted) {
-    _rustPlatformInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _platformPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on PlatformPlanError {
+    rethrow;
+  } catch (err) {
+    throw PlatformPlanError('plan failed: $err');
   }
 }
 
 bool _capability(int bit, bool fallback) {
   final mask = _capabilityMask();
-  return mask == null ? fallback : mask & bit != 0;
+  if ((mask & bit != 0) != fallback) {
+    throw PlatformPlanError('capability mismatch: $mask');
+  }
+  return fallback;
 }
 
-int? _capabilityMask() {
-  try {
-    final mask = rust_platform.platformCapabilityMask(
+int _capabilityMask() {
+  final mask = _platformPlan(
+    () => rust_platform.platformCapabilityMask(
       platformIndex: defaultTargetPlatform.index,
-    );
-    return mask < 0 ? null : mask;
-  } catch (_) {
-    _noteRustPlatformFailure();
-    return null;
+    ),
+  );
+  const wantByIndex = [60, 4, 5, 4, 5, 6];
+  final index = defaultTargetPlatform.index;
+  if (index < 0 || index >= wantByIndex.length || mask != wantByIndex[index]) {
+    throw PlatformPlanError('capability mask mismatch: $mask');
   }
+  return mask;
 }
 
 /// True when the app is running on iOS or macOS.

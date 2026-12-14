@@ -2,20 +2,37 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../src/rust/api/launch_chat_end.dart' as rust_launch;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustLaunchInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class LaunchIntentPlanError extends StateError {
+  LaunchIntentPlanError(super.message);
+}
+
+T _launchPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on LaunchIntentPlanError {
+    rethrow;
+  } catch (err) {
+    throw LaunchIntentPlanError('plan failed: $err');
+  }
+}
 
 bool _isQuickChatAction(String? action) {
-  try {
-    return rust_launch.launchActionCode(action: action) == 1;
-  } catch (_) {
-    if (!_rustLaunchInitStarted) {
-      _rustLaunchInitStarted = true;
-      RustLib.init().catchError((_) {});
+  // Pre-validate all codes before any publish mutation.
+  for (final probe in <String?>[null, 'quickChat', 'other']) {
+    final code = _launchPlan(() => rust_launch.launchActionCode(action: probe));
+    if (code != (probe == 'quickChat' ? 1 : 0)) {
+      throw LaunchIntentPlanError('launch code mismatch: $code');
     }
   }
-  return action == 'quickChat';
+  final code = _launchPlan(() => rust_launch.launchActionCode(action: action));
+  final want = action == 'quickChat';
+  if (code != (want ? 1 : 0)) {
+    throw LaunchIntentPlanError('launch mismatch: $code');
+  }
+  return want;
 }
 
 /// Bridges Android launcher actions into the Flutter navigation lifecycle.
@@ -31,10 +48,14 @@ class AndroidLaunchIntentService {
 
   Future<void> initialize() async {
     if (_initialized) return;
+    // Validate plan before marking initialized / installing handler.
+    _isQuickChatAction(null);
     _initialized = true;
     _channel.setMethodCallHandler(_handleMethodCall);
     try {
       _publish(await _channel.invokeMethod<String>('getInitialLaunchAction'));
+    } on LaunchIntentPlanError {
+      rethrow;
     } on MissingPluginException {
       // Non-Android builds do not provide launcher shortcuts.
     } on PlatformException {

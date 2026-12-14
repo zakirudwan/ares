@@ -3,17 +3,22 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../src/rust/api/layout_time.dart' as rust_layout;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustLayoutInitStarted = false;
-
-void _noteRustLayoutFailure() {
-  if (!_rustLayoutInitStarted) {
-    _rustLayoutInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class AboveComposerPlanError extends StateError {
+  AboveComposerPlanError(super.message);
 }
 
+T _aboveComposerPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on AboveComposerPlanError {
+    rethrow;
+  } catch (err) {
+    throw AboveComposerPlanError('plan failed: $err');
+  }
+}
 
 /// The tallest a card stacked above the composer may be. Classic's Kanban
 /// strip uses it; it is the same rule as NextGen's `ngAboveComposerMaxHeight`
@@ -37,8 +42,13 @@ double aboveComposerMaxHeight(
   final viewKeyboard = view == null
       ? 0.0
       : view.viewInsets.bottom / view.devicePixelRatio;
-  try {
-    final plan = rust_layout.aboveComposerHeightPlan(
+  final keyboard = math.max(media.viewInsets.bottom, viewKeyboard);
+  final height = available.isFinite
+      ? available
+      : math.max(0.0, media.size.height - keyboard - media.padding.top);
+  final want = height * (keyboard > 0 ? (withKeyboard ?? fraction) : fraction);
+  final plan = _aboveComposerPlan(
+    () => rust_layout.aboveComposerHeightPlan(
       available: available,
       fraction: fraction,
       hasWithKeyboard: withKeyboard != null,
@@ -47,14 +57,22 @@ double aboveComposerMaxHeight(
       mediaKeyboard: media.viewInsets.bottom,
       viewKeyboard: viewKeyboard,
       paddingTop: media.padding.top,
-    );
-    if (!plan.isNaN) return plan;
-  } catch (_) {
-    _noteRustLayoutFailure();
+    ),
+  );
+  // Decline sah: any NaN input (even unused withKeyboard) keeps Dart plain.
+  if (plan.isNaN) {
+    final anyNaN = [
+      available,
+      fraction,
+      withKeyboard ?? 0,
+      media.size.height,
+      media.viewInsets.bottom,
+      viewKeyboard,
+      media.padding.top,
+    ].any((value) => value.isNaN);
+    if (!anyNaN) throw AboveComposerPlanError('height declined finite input');
+    return want;
   }
-  final keyboard = math.max(media.viewInsets.bottom, viewKeyboard);
-  final height = available.isFinite
-      ? available
-      : math.max(0.0, media.size.height - keyboard - media.padding.top);
-  return height * (keyboard > 0 ? (withKeyboard ?? fraction) : fraction);
+  if (plan != want) throw AboveComposerPlanError('height mismatch: $plan');
+  return plan;
 }

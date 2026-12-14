@@ -40,6 +40,9 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
     var failed = false;
     try {
       await BackgroundWorkPrefsStore.setEnabled(enabled);
+    } on BackgroundWorkPlanError {
+      if (mounted) setState(() => _saving = false);
+      rethrow;
     } catch (_) {
       failed = true;
     }
@@ -80,6 +83,9 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
       opened =
           await (widget.openBatterySettings ??
               BackgroundWorkPlatform.openBatterySettings)();
+    } on BackgroundWorkPlanError {
+      if (mounted) setState(() => _opening = false);
+      rethrow;
     } catch (_) {
       // Optional platform integration must not turn a tap into a crash.
     }

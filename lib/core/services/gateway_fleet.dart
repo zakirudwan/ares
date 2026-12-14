@@ -10,16 +10,22 @@ import 'connection_manager.dart';
 import 'connection_mutation_barrier.dart';
 import 'remote_workspace.dart';
 import '../../src/rust/api/fleet_update.dart' as rust_fleet;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
 part 'fleet_updates.dart';
 
-bool _rustFleetInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class FleetPlanError extends StateError {
+  FleetPlanError(super.message);
+}
 
-void _noteRustFleetFailure() {
-  if (!_rustFleetInitStarted) {
-    _rustFleetInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _fleetPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on FleetPlanError {
+    rethrow;
+  } catch (err) {
+    throw FleetPlanError('plan failed: $err');
   }
 }
 

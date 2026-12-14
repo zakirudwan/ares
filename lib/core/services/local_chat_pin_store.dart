@@ -3,7 +3,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'connection_manager.dart';
 import 'server_profile_switcher.dart';
 import '../../src/rust/api/local_pins.dart' as rust_pins;
-import '../../src/rust/frb_generated.dart' show RustLib;
+
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class LocalChatPinsPlanError extends StateError {
+  LocalChatPinsPlanError(super.message);
+}
+
+T _localPinsPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on LocalChatPinsPlanError {
+    rethrow;
+  } catch (err) {
+    throw LocalChatPinsPlanError('plan failed: $err');
+  }
+}
 
 /// Device-only pins saved by Hermes Android 3.2.4 and earlier.
 ///
@@ -29,18 +44,23 @@ class LocalChatPinStore {
 
   List<String> _read() {
     final stored = _preferences.getStringList(_key) ?? const <String>[];
-    try {
-      final plan = rust_pins.pinReadPlan(ids: stored);
-      if (plan.isNotEmpty && plan.first == '1') {
-        return List.unmodifiable(plan.skip(1));
-      }
-    } catch (_) {
-      _noteRustPinsFailure();
-    }
-    return List.unmodifiable({
+    final want = List<String>.unmodifiable({
       for (final id in stored)
         if (id.isNotEmpty) id,
     });
+    final plan = _localPinsPlan(() => rust_pins.pinReadPlan(ids: stored));
+    if (plan.isEmpty ||
+        plan.first != '1' ||
+        plan.length - 1 != want.length ||
+        plan
+            .skip(1)
+            .toList()
+            .asMap()
+            .entries
+            .any((e) => e.value != want[e.key])) {
+      throw LocalChatPinsPlanError('pin read mismatch');
+    }
+    return want;
   }
 
   /// New pins lead existing ones. Serialize writes across screens sharing a
@@ -55,23 +75,36 @@ class LocalChatPinStore {
         for (final id in current)
           if (id != sessionId) id,
       ];
-      var changed =
+      final changed =
           next.length != current.length ||
           !next.asMap().entries.every(
-            (entry) => current[entry.key] == entry.value,
+            (entry) =>
+                entry.key < current.length && current[entry.key] == entry.value,
           );
-      try {
-        final plan = rust_pins.pinNextPlan(
+      // Validate next+changed exact before write.
+      final plan = _localPinsPlan(
+        () => rust_pins.pinNextPlan(
           current: current,
           sessionId: sessionId,
           pinned: pinned,
-        );
-        if (plan.isNotEmpty && plan.first == '1') {
-          next = plan.skip(1).toList();
-          changed = rust_pins.pinChangedCode(current: current, next: next) == 1;
-        }
-      } catch (_) {
-        _noteRustPinsFailure();
+        ),
+      );
+      if (plan.isEmpty ||
+          plan.first != '1' ||
+          plan.length - 1 != next.length ||
+          plan
+              .skip(1)
+              .toList()
+              .asMap()
+              .entries
+              .any((e) => e.value != next[e.key])) {
+        throw LocalChatPinsPlanError('pin next mismatch');
+      }
+      final changedCode = _localPinsPlan(
+        () => rust_pins.pinChangedCode(current: current, next: next),
+      );
+      if (changedCode != (changed ? 1 : 0)) {
+        throw LocalChatPinsPlanError('pin changed mismatch: $changedCode');
       }
       if (changed) {
         final saved = await _preferences.setStringList(_key, next);
@@ -101,36 +134,30 @@ class LocalChatPinStore {
     final baseKey = '$keyPrefix$connectionId';
     final profilePrefix =
         '$keyPrefix${connectionProfileScopePrefix(connectionId)}';
-    var keys = <String>{
+    final allKeys = preferences.getKeys().toList();
+    final keys = <String>{
       baseKey,
-      for (final key in preferences.getKeys())
+      for (final key in allKeys)
         if (key.startsWith(profilePrefix)) key,
     };
-    try {
-      final plan = rust_pins.pinRemoveKeysPlan(
-        keys: preferences.getKeys().toList(),
+    // Validate exact before first remove.
+    final plan = _localPinsPlan(
+      () => rust_pins.pinRemoveKeysPlan(
+        keys: allKeys,
         baseKey: baseKey,
         profilePrefix: profilePrefix,
-      );
-      if (plan.isNotEmpty && plan.first == '1') {
-        keys = plan.skip(1).toSet();
-      }
-    } catch (_) {
-      _noteRustPinsFailure();
+      ),
+    );
+    if (plan.isEmpty ||
+        plan.first != '1' ||
+        plan.skip(1).toSet().length != keys.length ||
+        !plan.skip(1).toSet().containsAll(keys)) {
+      throw LocalChatPinsPlanError('pin remove keys mismatch');
     }
     for (final key in keys) {
       await _writes[key];
       await preferences.remove(key);
     }
-  }
-}
-
-bool _rustPinsInitStarted = false;
-
-void _noteRustPinsFailure() {
-  if (!_rustPinsInitStarted) {
-    _rustPinsInitStarted = true;
-    RustLib.init().catchError((_) {});
   }
 }
 
@@ -183,6 +210,8 @@ Future<int> _migrateLegacyChatPins(
     } on SyncedPinsUnsupportedException {
       // Every remaining id would fail the same way on this gateway.
       break;
+    } on LocalChatPinsPlanError {
+      rethrow;
     } catch (_) {
       // Keep this id; the next list load retries it.
     }

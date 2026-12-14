@@ -4,27 +4,35 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 
 import '../../src/rust/api/profile_memory.dart' as rust_profile;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustProfileInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class ProfileFileSavePlanError extends StateError {
+  ProfileFileSavePlanError(super.message);
+}
 
-void _noteRustProfileFailure() {
-  if (!_rustProfileInitStarted) {
-    _rustProfileInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _profileSavePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ProfileFileSavePlanError {
+    rethrow;
+  } catch (err) {
+    throw ProfileFileSavePlanError('plan failed: $err');
   }
 }
 
-int? _savePlan(bool hasPath) {
-  try {
-    return rust_profile.profileSavePlan(
+int _savePlan(bool hasPath) {
+  final want = Platform.isLinux ? (hasPath ? 3 : 1) : 0;
+  final plan = _profileSavePlan(
+    () => rust_profile.profileSavePlan(
       isLinux: Platform.isLinux,
       hasPath: hasPath,
-    );
-  } catch (_) {
-    _noteRustProfileFailure();
-    return null;
+    ),
+  );
+  if (plan != want) {
+    throw ProfileFileSavePlanError('save plan mismatch: $plan');
   }
+  return want;
 }
 
 /// file_picker 10.3.3 writes supplied bytes on mobile, Windows and macOS.
@@ -36,18 +44,17 @@ Future<String?> saveProfileFile({
   required void Function() check,
 }) async {
   check();
+  // Validate both plan shapes before the picker opens.
+  final omitBytes = (_savePlan(false) & 1) != 0;
+  final writeAfter = (_savePlan(true) & 2) != 0;
   final path = await FilePicker.saveFile(
     dialogTitle: title,
     fileName: filename,
-    bytes: ((_savePlan(false) ?? (Platform.isLinux ? 1 : 0)) & 1) != 0
-        ? null
-        : bytes,
+    bytes: omitBytes ? null : bytes,
   );
   check();
-  if (((_savePlan(path != null) ?? (path != null && Platform.isLinux ? 2 : 0)) &
-          2) !=
-      0) {
-    await writeSelectedProfileFile(path!, bytes, check);
+  if (path != null && writeAfter) {
+    await writeSelectedProfileFile(path, bytes, check);
   }
   return path;
 }
@@ -62,9 +69,14 @@ Future<void> writeSelectedProfileFile(
 ) async {
   final destination = File(path);
   final type = await FileSystemEntity.type(path, followLinks: false);
-  int? code;
-  try {
-    code = rust_profile.profileDestinationCode(
+  final want = !destination.isAbsolute || bytes.isEmpty
+      ? 1
+      : type != FileSystemEntityType.file &&
+            type != FileSystemEntityType.notFound
+      ? 2
+      : 0;
+  final code = _profileSavePlan(
+    () => rust_profile.profileDestinationCode(
       isAbsolute: destination.isAbsolute,
       bytesEmpty: bytes.isEmpty,
       typeCode: type == FileSystemEntityType.file
@@ -72,16 +84,11 @@ Future<void> writeSelectedProfileFile(
           : type == FileSystemEntityType.notFound
           ? 1
           : 2,
-    );
-  } catch (_) {
-    _noteRustProfileFailure();
+    ),
+  );
+  if (code != want) {
+    throw ProfileFileSavePlanError('destination mismatch: $code');
   }
-  code ??= !destination.isAbsolute || bytes.isEmpty
-      ? 1
-      : type != FileSystemEntityType.file &&
-            type != FileSystemEntityType.notFound
-      ? 2
-      : 0;
   if (code == 1) {
     throw const FileSystemException('Invalid archive destination');
   }

@@ -4279,6 +4279,16 @@ class NormalGatewayChatOwner {
         phase = NormalGatewayTurnPhase.reconciling;
         _notify();
       }
+    } on CompletionCuePlanError catch (e) {
+      settlePlanError = e;
+      if (!_session._closed &&
+          _redirect == null &&
+          owned == _generation &&
+          phase.index >= 1 &&
+          phase.index <= 4) {
+        phase = NormalGatewayTurnPhase.reconciling;
+        _notify();
+      }
     } catch (_) {
       // Settle exit mask stage 0 (Rust `ng_settle_exit_mask`).
       // Plain current persis Rust: catch must not plan-throw.

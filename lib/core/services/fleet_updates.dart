@@ -18,18 +18,22 @@ extension FleetUpdates on GatewayFleet {
       for (final r in _updates.values)
         if (r._offer != null) r._offer!.install,
     };
-    List<int>? dedupe;
-    try {
-      // Equality stays in Dart: only flags and the first-startable
-      // index per installation cross to Rust.
-      final canStart = [for (final r in rows) r.canStart];
-      final firstCanStart = <String, int>{};
-      for (var i = 0; i < rows.length; i++) {
-        if (canStart[i]) {
-          firstCanStart.putIfAbsent(rows[i]._offer!.install, () => i);
-        }
+    // Equality stays in Dart: only flags and the first-startable
+    // index per installation cross to Rust.
+    final canStart = [for (final r in rows) r.canStart];
+    final seenWant = {...seen};
+    final want = [
+      for (var i = 0; i < rows.length; i++)
+        canStart[i] && !seenWant.add(rows[i]._offer!.install) ? 1 : 0,
+    ];
+    final firstCanStart = <String, int>{};
+    for (var i = 0; i < rows.length; i++) {
+      if (canStart[i]) {
+        firstCanStart.putIfAbsent(rows[i]._offer!.install, () => i);
       }
-      dedupe = rust_fleet.fleetDedupePlan(
+    }
+    final dedupe = _fleetPlan(
+      () => rust_fleet.fleetDedupePlan(
         seenInitial: [
           for (final r in rows) seen.contains(r._offer?.install ?? ''),
         ],
@@ -38,18 +42,17 @@ extension FleetUpdates on GatewayFleet {
             canStart[i] ? firstCanStart[rows[i]._offer!.install]! : -1,
         ],
         canStart: [for (final start in canStart) start ? 1 : 0],
-      );
-      if (dedupe.length != rows.length || dedupe.any((v) => v != 0 && v != 1)) {
-        dedupe = null;
-      }
-    } catch (_) {
-      _noteRustFleetFailure();
+      ),
+    );
+    // Decline [-1] is unreachable by construction; validate exact
+    // before mutating any row.
+    if (dedupe.length != want.length ||
+        dedupe.asMap().entries.any((e) => e.value != want[e.key])) {
+      throw FleetPlanError('dedupe mismatch: $dedupe');
     }
     for (var i = 0; i < rows.length; i++) {
       final r = rows[i];
-      final skip = dedupe != null
-          ? dedupe[i] == 1
-          : r.canStart && !seen.add(r._offer!.install);
+      final skip = dedupe[i] == 1;
       if (skip) {
         r.state = 'Skipped: same installation';
         r._offer = null;
@@ -84,23 +87,26 @@ final class FleetUpdateRow {
   bool _handedOff = false;
   bool get hasReceipt => _action != null;
   bool get canStart {
-    try {
-      return rust_fleet.fleetCanStartCode(
-            eligible: _offer?.eligible == true,
-            handedOff: _handedOff,
-            targetCurrent: _target?.isCurrent == true,
-            busyInstallation: host.busyInstallation,
-            busyOffer: _offer != null && _busy(_offer!.install),
-          ) ==
-          1;
-    } catch (_) {
-      _noteRustFleetFailure();
-      return _offer?.eligible == true &&
-          !_handedOff &&
-          _target?.isCurrent == true &&
-          !host.busyInstallation &&
-          !_busy(_offer!.install);
+    final want =
+        _offer?.eligible == true &&
+        !_handedOff &&
+        _target?.isCurrent == true &&
+        !host.busyInstallation &&
+        _offer != null &&
+        !_busy(_offer!.install);
+    final code = _fleetPlan(
+      () => rust_fleet.fleetCanStartCode(
+        eligible: _offer?.eligible == true,
+        handedOff: _handedOff,
+        targetCurrent: _target?.isCurrent == true,
+        busyInstallation: host.busyInstallation,
+        busyOffer: _offer != null && _busy(_offer!.install),
+      ),
+    );
+    if (code != (want ? 1 : 0)) {
+      throw FleetPlanError('canStart mismatch: $code');
     }
+    return want;
   }
 
   String get description =>

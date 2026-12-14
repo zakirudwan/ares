@@ -1,7 +1,20 @@
 import '../../src/rust/api/worker_owner.dart' as rust_worker;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustDraftInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class AttachmentDraftPlanError extends StateError {
+  AttachmentDraftPlanError(super.message);
+}
+
+T _attachmentDraftPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on AttachmentDraftPlanError {
+    rethrow;
+  } catch (err) {
+    throw AttachmentDraftPlanError('plan failed: $err');
+  }
+}
 
 enum AttachmentDraftKind { image, genericFile }
 
@@ -47,14 +60,13 @@ class AttachmentDraft {
   });
 
   bool get isImage {
-    try {
-      return rust_worker.attachmentIsImageCode(kindIndex: kind.index) == 1;
-    } catch (_) {
-      if (!_rustDraftInitStarted) {
-        _rustDraftInitStarted = true;
-        RustLib.init().catchError((_) {});
-      }
+    final code = _attachmentDraftPlan(
+      () => rust_worker.attachmentIsImageCode(kindIndex: kind.index),
+    );
+    final want = kind == AttachmentDraftKind.image;
+    if (code != (want ? 1 : 0)) {
+      throw AttachmentDraftPlanError('isImage mismatch: $code');
     }
-    return kind == AttachmentDraftKind.image;
+    return want;
   }
 }

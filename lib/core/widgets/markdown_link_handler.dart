@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../src/rust/api/link_plugin.dart' as rust_link;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 
 /// Opens web, email and phone links only after an explicit tap. Gateway
@@ -49,30 +48,40 @@ bool _isContactLink(Uri uri) =>
     !uri.hasAuthority &&
     uri.path.trim().isNotEmpty;
 
-bool _rustLinkInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class MarkdownLinkPlanError extends StateError {
+  MarkdownLinkPlanError(super.message);
+}
 
-/// Rust link code, or null to use the original Dart checks.
-int? _linkCode(Uri uri) {
+T _linkPlan<T>(T Function() call) {
   try {
-    final code = rust_link.markdownLinkCode(
+    return call();
+  } on MarkdownLinkPlanError {
+    rethrow;
+  } catch (err) {
+    throw MarkdownLinkPlanError('plan failed: $err');
+  }
+}
+
+bool _isOpenableLink(Uri uri) {
+  final want = _isWebLink(uri) ? 1 : (_isContactLink(uri) ? 2 : 0);
+  final code = _linkPlan(
+    () => rust_link.markdownLinkCode(
       scheme: uri.scheme,
       hostEmpty: uri.host.isEmpty,
       userInfoEmpty: uri.userInfo.isEmpty,
       hasAuthority: uri.hasAuthority,
       path: uri.path,
-    );
-    if (code >= 0) return code;
-  } catch (_) {
-    if (!_rustLinkInitStarted) {
-      _rustLinkInitStarted = true;
-      RustLib.init().catchError((_) {});
+    ),
+  );
+  // Decline sah: non-ASCII scheme/path keeps Dart plain checks.
+  if (code == -1) {
+    if ('${uri.scheme}${uri.path}'.codeUnits.every((unit) => unit <= 127)) {
+      throw MarkdownLinkPlanError('link declined plain input');
     }
+    return want != 0;
   }
-  return null;
-}
-
-bool _isOpenableLink(Uri uri) {
-  final code = _linkCode(uri);
-  if (code != null) return code != 0;
-  return _isWebLink(uri) || _isContactLink(uri);
+  if (code != want) throw MarkdownLinkPlanError('link mismatch: $code');
+  return code != 0;
 }

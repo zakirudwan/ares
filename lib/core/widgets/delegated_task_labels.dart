@@ -1,5 +1,4 @@
 import '../../src/rust/api/delegated_labels.dart' as rust_labels;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import '../models/gateway_insight.dart';
 import '../services/delegated_task_history.dart';
@@ -24,12 +23,19 @@ String taskHistoryProblemLabel(
 String delegatedTaskGoal(AppLocalizations l10n, GatewaySubagentActivity task) =>
     task.goal.isEmpty ? l10n.task_default_goal : task.goal;
 
-bool _rustLabelsInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class DelegatedLabelsPlanError extends StateError {
+  DelegatedLabelsPlanError(super.message);
+}
 
-void _noteRustLabelsFailure() {
-  if (!_rustLabelsInitStarted) {
-    _rustLabelsInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _labelsPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on DelegatedLabelsPlanError {
+    rethrow;
+  } catch (err) {
+    throw DelegatedLabelsPlanError('plan failed: $err');
   }
 }
 
@@ -38,24 +44,27 @@ String delegatedTaskStatus(
   GatewaySubagentActivity task,
 ) {
   final status = task.status ?? task.phase.name;
-  try {
-    return switch (rust_labels.delegatedStatusCode(status: status)) {
-      0 => l10n.status_completed,
-      1 => l10n.status_failed,
-      2 => l10n.task_status_interrupted,
-      3 => l10n.task_status_cancelled,
-      4 => l10n.task_status_requested,
-      5 => l10n.task_status_thinking,
-      6 => l10n.task_status_tool,
-      7 => l10n.task_status_pending,
-      8 => l10n.task_status_dispatched,
-      9 => l10n.status_running,
-      _ => l10n.task_status_unknown(status),
-    };
-  } catch (_) {
-    _noteRustLabelsFailure();
+  final want = _dartDelegatedTaskStatus(l10n, task);
+  final result = switch (_labelsPlan(
+    () => rust_labels.delegatedStatusCode(status: status),
+  )) {
+    0 => l10n.status_completed,
+    1 => l10n.status_failed,
+    2 => l10n.task_status_interrupted,
+    3 => l10n.task_status_cancelled,
+    4 => l10n.task_status_requested,
+    5 => l10n.task_status_thinking,
+    6 => l10n.task_status_tool,
+    7 => l10n.task_status_pending,
+    8 => l10n.task_status_dispatched,
+    9 => l10n.status_running,
+    -1 => l10n.task_status_unknown(status),
+    final code => throw DelegatedLabelsPlanError('status code: $code'),
+  };
+  if (result != want) {
+    throw DelegatedLabelsPlanError('status plan mismatch');
   }
-  return _dartDelegatedTaskStatus(l10n, task);
+  return result;
 }
 
 String _dartDelegatedTaskStatus(
@@ -76,18 +85,19 @@ String _dartDelegatedTaskStatus(
 };
 
 String taskTranscriptRole(AppLocalizations l10n, String role) {
-  try {
-    return switch (rust_labels.taskRoleCode(role: role)) {
-      0 => l10n.task_role_assistant,
-      1 => l10n.task_role_user,
-      2 => l10n.task_role_tool,
-      3 => l10n.system,
-      _ => role,
-    };
-  } catch (_) {
-    _noteRustLabelsFailure();
-  }
-  return _dartTaskTranscriptRole(l10n, role);
+  final want = _dartTaskTranscriptRole(l10n, role);
+  final result = switch (_labelsPlan(
+    () => rust_labels.taskRoleCode(role: role),
+  )) {
+    0 => l10n.task_role_assistant,
+    1 => l10n.task_role_user,
+    2 => l10n.task_role_tool,
+    3 => l10n.system,
+    -1 => role,
+    final code => throw DelegatedLabelsPlanError('role code: $code'),
+  };
+  if (result != want) throw DelegatedLabelsPlanError('role plan mismatch');
+  return result;
 }
 
 String _dartTaskTranscriptRole(AppLocalizations l10n, String role) =>

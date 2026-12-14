@@ -204,7 +204,7 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
       a.check();
       await work();
     } catch (e) {
-      if (e is _PapPlanError) rethrow;
+      if (e is _PapPlanError || e is ProfileFileSavePlanError) rethrow;
       if (mounted) message = profileError(e, l);
     } finally {
       if (mounted) setState(() => busy = false);

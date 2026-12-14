@@ -586,6 +586,9 @@ class _ChatPreviewState extends State<ChatPreview> {
         _status = PreviewNotice.addedToDraft;
       });
       widget.hide();
+    } on PreviewEvidencePlanError catch (e) {
+      _fail(e, rev);
+      rethrow;
     } catch (e) {
       _fail(e, rev);
     } finally {

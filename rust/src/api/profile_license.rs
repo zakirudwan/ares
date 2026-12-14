@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn license_notices_shape() {
         let plan = license_notices_plan();
-        assert_eq!(plan.len(), 42);
+        assert_eq!(plan.len(), 40);
         assert_eq!(plan[0], "LICENSE");
         assert!(plan[27].starts_with("WebRTC (webrtc-sdk"));
     }

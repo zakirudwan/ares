@@ -10,17 +10,24 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/oauth_cue.dart' as rust_oauth_cue;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/provider_oauth.dart';
 import 'connection_manager.dart';
 import 'server_profile_switcher.dart';
 
-bool _rustOauthCueInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class OAuthFlowPlanError extends StateError {
+  OAuthFlowPlanError(super.message);
+}
 
-void _rustOauthCueFallbackInit() {
-  if (_rustOauthCueInitStarted) return;
-  _rustOauthCueInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+T _oauthFlowPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on OAuthFlowPlanError {
+    rethrow;
+  } catch (err) {
+    throw OAuthFlowPlanError('plan failed: $err');
+  }
 }
 
 class PendingProviderOAuthFlow {
@@ -69,15 +76,20 @@ class ProviderOAuthFlowStore {
       }
       final expiresAt = DateTime.fromMillisecondsSinceEpoch(expiresMs);
       final effectiveNow = now ?? DateTime.now();
-      var alive = expiresAt.isAfter(effectiveNow);
-      try {
-        final code = rust_oauth_cue.oauthFlowExpiryCode(
+      final alive = expiresAt.isAfter(effectiveNow);
+      final expiryCode = _oauthFlowPlan(
+        () => rust_oauth_cue.oauthFlowExpiryCode(
           expiresMs: expiresMs.toDouble(),
           nowMs: effectiveNow.millisecondsSinceEpoch.toDouble(),
-        );
-        if (code >= 0) alive = code == 1;
-      } catch (_) {
-        _rustOauthCueFallbackInit();
+        ),
+      );
+      // Decline sah: huge/non-finite ms keeps Dart DateTime compare.
+      if (expiryCode == -1) {
+        if (expiresMs.abs() <= 9007199254740992) {
+          throw OAuthFlowPlanError('expiry declined plain input');
+        }
+      } else if (expiryCode != (alive ? 1 : 0)) {
+        throw OAuthFlowPlanError('expiry mismatch: $expiryCode');
       }
       if (!alive) {
         unawaited(preferences.remove(key));
@@ -107,6 +119,8 @@ class ProviderOAuthFlowStore {
       );
     } on OAuthUrlPlanError {
       // Plan failure must not delete the pending flow as if corrupt.
+      rethrow;
+    } on OAuthFlowPlanError {
       rethrow;
     } catch (_) {
       // Corrupt or stale restoration metadata must never block normal launch.
@@ -177,25 +191,25 @@ class ProviderOAuthFlowStore {
         if (decoded is! Map) throw const FormatException('Invalid OAuth flow');
         final json = Map<String, dynamic>.from(decoded);
         final session = json['session'];
-        var remove = true;
-        try {
-          final code = rust_oauth_cue.oauthFlowClearCode(
+        final wantRemove =
+            !(providerId != null && json['provider_id'] != providerId) &&
+            !(sessionId != null &&
+                (session is! Map || session['session_id'] != sessionId));
+        final code = _oauthFlowPlan(
+          () => rust_oauth_cue.oauthFlowClearCode(
             hasProviderFilter: providerId != null,
             providerMatch: json['provider_id'] == providerId,
             hasSessionFilter: sessionId != null,
             sessionIsMap: session is Map,
             sessionMatch: session is Map && session['session_id'] == sessionId,
-          );
-          remove = code == 1;
-        } catch (_) {
-          _rustOauthCueFallbackInit();
-          if (providerId != null && json['provider_id'] != providerId) return;
-          if (sessionId != null &&
-              (session is! Map || session['session_id'] != sessionId)) {
-            return;
-          }
+          ),
+        );
+        if (code != (wantRemove ? 1 : 0)) {
+          throw OAuthFlowPlanError('clear mismatch: $code');
         }
-        if (!remove) return;
+        if (!wantRemove) return;
+      } on OAuthFlowPlanError {
+        rethrow;
       } catch (_) {
         // Malformed data is safe to remove; it cannot identify a live flow.
       }

@@ -9,14 +9,20 @@ library;
 import 'package:flutter/widgets.dart';
 
 import '../../src/rust/api/adaptive_platform.dart' as rust_adaptive;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustAdaptiveInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class AdaptiveLayoutPlanError extends StateError {
+  AdaptiveLayoutPlanError(super.message);
+}
 
-void _noteRustAdaptiveFailure() {
-  if (!_rustAdaptiveInitStarted) {
-    _rustAdaptiveInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _adaptivePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on AdaptiveLayoutPlanError {
+    rethrow;
+  } catch (err) {
+    throw AdaptiveLayoutPlanError('plan failed: $err');
   }
 }
 
@@ -55,26 +61,28 @@ abstract final class AdaptiveBreakpoints {
 
 /// Classifies a window [size] into an [AdaptiveSizeClass].
 AdaptiveSizeClass adaptiveSizeClassOf(Size size) {
-  try {
-    return switch (rust_adaptive.adaptiveSizeClassCode(
+  final want =
+      (size.width >= AdaptiveBreakpoints.expanded &&
+          size.height >= AdaptiveBreakpoints.expandedMinHeight)
+      ? AdaptiveSizeClass.expanded
+      : size.width >= AdaptiveBreakpoints.medium
+      ? AdaptiveSizeClass.medium
+      : AdaptiveSizeClass.compact;
+  final code = _adaptivePlan(
+    () => rust_adaptive.adaptiveSizeClassCode(
       width: size.width,
       height: size.height,
-    )) {
-      2 => AdaptiveSizeClass.expanded,
-      1 => AdaptiveSizeClass.medium,
-      _ => AdaptiveSizeClass.compact,
-    };
-  } catch (_) {
-    _noteRustAdaptiveFailure();
+    ),
+  );
+  final wantCode = switch (want) {
+    AdaptiveSizeClass.expanded => 2,
+    AdaptiveSizeClass.medium => 1,
+    AdaptiveSizeClass.compact => 0,
+  };
+  if (code != wantCode) {
+    throw AdaptiveLayoutPlanError('size class mismatch: $code');
   }
-  if (size.width >= AdaptiveBreakpoints.expanded &&
-      size.height >= AdaptiveBreakpoints.expandedMinHeight) {
-    return AdaptiveSizeClass.expanded;
-  }
-  if (size.width >= AdaptiveBreakpoints.medium) {
-    return AdaptiveSizeClass.medium;
-  }
-  return AdaptiveSizeClass.compact;
+  return want;
 }
 
 /// Convenience accessor reading the current [MediaQuery] window size.

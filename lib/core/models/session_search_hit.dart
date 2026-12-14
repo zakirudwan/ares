@@ -1,13 +1,19 @@
 import '../../src/rust/api/retired_search.dart' as rust_search;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/session.dart';
 
-bool _rustSearchInitStarted = false;
+/// Rust-only plan failure: native throw or malformed plan. Fail-loud;
+/// Dart keeps only documented declines.
+final class SessionSearchHitPlanError extends StateError {
+  SessionSearchHitPlanError(super.message);
+}
 
-void _noteRustSearchFailure() {
-  if (!_rustSearchInitStarted) {
-    _rustSearchInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _searchHitPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on SessionSearchHitPlanError {
+    rethrow;
+  } catch (err) {
+    throw SessionSearchHitPlanError('plan failed: $err');
   }
 }
 
@@ -39,15 +45,22 @@ class SessionSearchHit {
   /// must never crash the list on a sparse row.
   factory SessionSearchHit.fromJson(Map<String, dynamic> json) {
     final started = json['session_started'] ?? json['started_at'] ?? 0;
-    List<String>? textPlan;
-    try {
-      textPlan = rust_search.searchHitTextPlan(
-        snippet: (json['snippet'] as String?) ?? '',
-        role: (json['role'] as String?) ?? '',
-      );
-      if (textPlan.length != 2) textPlan = null;
-    } catch (_) {
-      _noteRustSearchFailure();
+    final snippetRaw = (json['snippet'] as String?) ?? '';
+    final roleRaw = (json['role'] as String?) ?? '';
+    final wantSnippet = snippetRaw.trim();
+    final wantRole = roleRaw.trim().isEmpty ? null : roleRaw.trim();
+    final textPlan = _searchHitPlan(
+      () => rust_search.searchHitTextPlan(snippet: snippetRaw, role: roleRaw),
+    );
+    // Decline sah: non-ASCII snippet/role keeps Dart trim.
+    if (textPlan.isEmpty) {
+      if ('$snippetRaw$roleRaw'.codeUnits.every((unit) => unit <= 127)) {
+        throw SessionSearchHitPlanError('search hit declined plain input');
+      }
+    } else if (textPlan.length != 2 ||
+        textPlan[0] != wantSnippet ||
+        textPlan[1] != (wantRole ?? '')) {
+      throw SessionSearchHitPlanError('search hit plan mismatch');
     }
     return SessionSearchHit(
       session: Session.fromJson({
@@ -57,12 +70,8 @@ class SessionSearchHit {
         // the session list model expects `id`.
         'id': json['session_id'] ?? json['id'] ?? '',
       }),
-      snippet: textPlan?[0] ?? (json['snippet'] as String?)?.trim() ?? '',
-      role: textPlan != null
-          ? (textPlan[1].isEmpty ? null : textPlan[1])
-          : ((json['role'] as String?)?.trim().isEmpty == false
-                ? (json['role'] as String).trim()
-                : null),
+      snippet: wantSnippet,
+      role: wantRole,
     );
   }
 }

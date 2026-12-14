@@ -28,7 +28,9 @@ bool _posBool(bool Function() call) {
 }
 
 void _ignorePreferenceWrite(Future<void> operation) {
-  unawaited(operation.catchError((Object _) {}));
+  unawaited(
+    operation.catchError((Object _) {}, test: (e) => e is! OAuthFlowPlanError),
+  );
 }
 
 enum _OAuthNotice {

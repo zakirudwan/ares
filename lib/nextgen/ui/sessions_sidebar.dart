@@ -688,6 +688,9 @@ class NgSessionsModel extends ChangeNotifier {
       }
       if (e is _SsPlanError ||
           e is SessionSourcesPlanError ||
+          e is SessionSearchHitPlanError ||
+          e is SessionSearchProjectionPlanError ||
+          e is CopySessionPlanError ||
           e is NgProjectsPlanError) {
         planError ??= e;
       }
@@ -820,7 +823,10 @@ class NgSessionsModel extends ChangeNotifier {
         planError = err;
       }
       if (failPlan & 4 != 0) hasMore = false;
-      if (e is _SsPlanError || e is SessionSourcesPlanError) {
+      if (e is _SsPlanError ||
+          e is SessionSourcesPlanError ||
+          e is SessionSearchHitPlanError ||
+          e is SessionSearchProjectionPlanError) {
         planError ??= e;
       }
       if (planError != null) throw planError;
@@ -1443,11 +1449,15 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
       if (failPlan & 4 != 0 &&
           mounted &&
           e is! _SsPlanError &&
+          e is! CopySessionPlanError &&
           e is! NgProjectsPlanError) {
         ngToast(context, '$e'.replaceFirst('Exception: ', ''));
       }
       if (e is _SsPlanError ||
           e is SessionSourcesPlanError ||
+          e is SessionSearchHitPlanError ||
+          e is SessionSearchProjectionPlanError ||
+          e is CopySessionPlanError ||
           e is NgProjectsPlanError) {
         planError ??= e;
       }
