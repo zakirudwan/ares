@@ -18,7 +18,6 @@ import '../models/fallback_config.dart';
 import '../../src/rust/api/connection_manager.dart' as rust_cm;
 import '../../src/rust/api/kanban_transport.dart' as rust_kdt;
 import '../../src/rust/api/sse.dart' as rust_sse;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
 import '../utils/android_prompt_context.dart';
 import '../utils/platform_capabilities.dart' show isWindowsPlatform;
@@ -3278,12 +3277,12 @@ class GatewayChatClient {
     return token != null && token.isNotEmpty ? token : null;
   }
 
-  static bool _rustSseInitStarted = false;
-
   /// Decodes every complete frame from one stream chunk in a single Rust
   /// call (`rust/src/api/sse.rs`, same semantics and error strings) instead
-  /// of a Dart `jsonDecode` per token frame. Small batches stay Dart, and
-  /// any native-library failure falls back to the Dart decoder below.
+  /// of a Dart `jsonDecode` per token frame. Small batches stay Dart by
+  /// the batch gate; a native failure or malformed batch result throws
+  /// [ConnectionPlanError] fail-loud (the stream caller fences it into
+  /// finishBody, never a silent Dart recomputation).
   static List<_SseFrame> _decodeSseFrames(List<String> frames) {
     final totalChars = frames.fold<int>(0, (sum, frame) => sum + frame.length);
     if ((_cm(
@@ -3293,38 +3292,43 @@ class GatewayChatClient {
           ),
         )) ==
         1) {
+      final Object? decoded;
       try {
-        final decoded = jsonDecode(rust_sse.decodeSseFrames(frames: frames));
-        if (decoded is List && decoded.length == frames.length) {
-          return [
-            for (final entry in decoded)
-              if (entry is Map)
-                _SseFrame(
-                  token: entry['token'] as String?,
-                  reasoning: entry['reasoning'] as String?,
-                  toolProgress: entry['toolProgress'] is Map
-                      ? Map<String, dynamic>.from(entry['toolProgress'] as Map)
-                      : null,
-                  status: entry['status'] is Map
-                      ? Map<String, dynamic>.from(entry['status'] as Map)
-                      : null,
-                  approval: entry['approval'] is Map
-                      ? Map<String, dynamic>.from(entry['approval'] as Map)
-                      : null,
-                  error: entry['error'] as String?,
-                  successfulFinish: entry['successfulFinish'] == true,
-                  hasToolCalls: entry['hasToolCalls'] == true,
-                  done: entry['done'] == true,
-                )
-              else
-                const _SseFrame(),
-          ];
-        }
-      } catch (_) {
-        if (!_rustSseInitStarted) {
-          _rustSseInitStarted = true;
-          RustLib.init().catchError((_) {});
-        }
+        decoded = jsonDecode(rust_sse.decodeSseFrames(frames: frames));
+      } catch (e) {
+        throw ConnectionPlanError('sse batch decode failed: $e');
+      }
+      if (decoded is! List || decoded.length != frames.length) {
+        throw ConnectionPlanError('sse batch decode malformed');
+      }
+      try {
+        return [
+          for (final entry in decoded)
+            if (entry is Map)
+              _SseFrame(
+                token: entry['token'] as String?,
+                reasoning: entry['reasoning'] as String?,
+                toolProgress: entry['toolProgress'] is Map
+                    ? Map<String, dynamic>.from(entry['toolProgress'] as Map)
+                    : null,
+                status: entry['status'] is Map
+                    ? Map<String, dynamic>.from(entry['status'] as Map)
+                    : null,
+                approval: entry['approval'] is Map
+                    ? Map<String, dynamic>.from(entry['approval'] as Map)
+                    : null,
+                error: entry['error'] as String?,
+                successfulFinish: entry['successfulFinish'] == true,
+                hasToolCalls: entry['hasToolCalls'] == true,
+                done: entry['done'] == true,
+              )
+            else
+              throw ConnectionPlanError('sse batch entry malformed'),
+        ];
+      } on ConnectionPlanError {
+        rethrow;
+      } catch (e) {
+        throw ConnectionPlanError('sse batch entry malformed: $e');
       }
     }
     return [for (final frame in frames) _decodeSseFrame(frame)];

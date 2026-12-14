@@ -690,6 +690,8 @@ class NgSessionsModel extends ChangeNotifier {
           e is SessionSourcesPlanError ||
           e is SessionSearchHitPlanError ||
           e is SessionSearchProjectionPlanError ||
+          e is SessionSearchClientPlanError ||
+          e is ComposerDraftPlanError ||
           e is CopySessionPlanError ||
           e is NgProjectsPlanError) {
         planError ??= e;
@@ -826,6 +828,8 @@ class NgSessionsModel extends ChangeNotifier {
       if (e is _SsPlanError ||
           e is SessionSourcesPlanError ||
           e is SessionSearchHitPlanError ||
+          e is SessionSearchClientPlanError ||
+          e is ComposerDraftPlanError ||
           e is SessionSearchProjectionPlanError) {
         planError ??= e;
       }
@@ -1457,6 +1461,8 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
           e is SessionSourcesPlanError ||
           e is SessionSearchHitPlanError ||
           e is SessionSearchProjectionPlanError ||
+          e is SessionSearchClientPlanError ||
+          e is ComposerDraftPlanError ||
           e is CopySessionPlanError ||
           e is NgProjectsPlanError) {
         planError ??= e;

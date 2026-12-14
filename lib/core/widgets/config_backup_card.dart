@@ -468,6 +468,9 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
     } on BackupIoPlanError {
       if (mounted) setState(() => _busy = false);
       rethrow;
+    } on ConfigBackupPlanError {
+      if (mounted) setState(() => _busy = false);
+      rethrow;
     } catch (_) {
       try {
         if (!_cbcBool(() => rust_cbc.cbcExportFailureApply(mounted: mounted))) {
@@ -546,6 +549,9 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
         rethrow;
       }
     } on _CbcPlanError {
+      if (mounted) setState(() => _busy = false);
+      rethrow;
+    } on ConfigBackupPlanError {
       if (mounted) setState(() => _busy = false);
       rethrow;
     } catch (_) {

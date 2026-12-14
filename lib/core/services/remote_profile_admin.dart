@@ -1,18 +1,20 @@
 part of 'remote_workspace.dart';
 
-bool _rustProfileInitStarted = false;
-
 bool isProfileId(String value) {
-  try {
-    return rust_profile.profileIdCode(value: value) == 1;
-  } catch (_) {
-    if (!_rustProfileInitStarted) {
-      _rustProfileInitStarted = true;
-      RustLib.init().catchError((_) {});
-    }
-  }
-  return value != 'current' &&
+  final want =
+      value != 'current' &&
       RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$').hasMatch(value);
+  if (_rwUnpairedSurrogate(value)) return want;
+  final int code;
+  try {
+    code = rust_profile.profileIdCode(value: value);
+  } catch (e) {
+    throw RemoteWorkspacePlanError('profile id plan failed: $e');
+  }
+  if (code != (want ? 1 : 0)) {
+    throw RemoteWorkspacePlanError('profile id plan mismatch: $code');
+  }
+  return want;
 }
 
 class ProfileRoster {

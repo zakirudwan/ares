@@ -148,6 +148,8 @@ class _OrphanDraftRecoveryState extends State<OrphanDraftRecovery> {
       );
       _undo = writer.revision;
       unawaited(writer.flush());
+    } on ComposerDraftPlanError {
+      rethrow;
     } catch (_) {
       if (eligible()) _notice(l10n.draft_recovery_unavailable);
     } finally {

@@ -1,7 +1,11 @@
 import '../../src/rust/api/asset_projection.dart' as rust_projection;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/gateway_turn_contract.dart';
 import 'gateway_turn_recovery.dart';
+
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud.
+final class GatewayTurnUiProjectionPlanError extends StateError {
+  GatewayTurnUiProjectionPlanError(super.message);
+}
 
 /// Idempotent presentation projection of one authoritative recovery state.
 ///
@@ -42,17 +46,25 @@ class GatewayTurnUiProjection {
 
   static GatewayTurnUiProjection fromState(GatewayTurnRecoveryState state) {
     final snapshot = state.snapshot;
-    var source = snapshot != null ? 0 : (state.terminalResult != null ? 1 : 2);
+    final source = snapshot != null
+        ? 0
+        : (state.terminalResult != null ? 1 : 2);
+    final List<int> plan;
     try {
-      final plan = rust_projection.gatewayProjectionPlan(
+      plan = rust_projection.gatewayProjectionPlan(
         hasSnapshot: snapshot != null,
         hasTerminal: state.terminalResult != null,
         liveIdMatches: false,
       );
-      if (plan.length != 2) throw StateError('declined');
-      source = plan[0];
-    } catch (_) {
-      RustLib.init().catchError((_) {});
+    } catch (e) {
+      throw GatewayTurnUiProjectionPlanError(
+        'gateway projection plan failed: $e',
+      );
+    }
+    if (plan.length != 2 || plan[0] != source || plan[1] != 0) {
+      throw GatewayTurnUiProjectionPlanError(
+        'gateway projection plan mismatch: $plan',
+      );
     }
     if (source == 0 && snapshot != null) {
       return GatewayTurnUiProjection(

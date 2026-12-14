@@ -806,12 +806,10 @@ final class WorkspaceTarget {
   }
 }
 
-bool _rustWorkspaceInitStarted = false;
-
-/// Shared latch for the remote_workspace library parts (remote_kanban,
-/// workspace_git, remote_workspace). Rust plan code validated to 0..max
-/// before any side effect; decline (-1), out-of-range, or a native
-/// failure runs the verbatim Dart fallback lazily.
+/// Shared plan gate for the remote_workspace library parts
+/// (remote_kanban, workspace_git, remote_workspace). Rust plan code
+/// validated to 0..max before any side effect; decline (-1),
+/// out-of-range, or a native failure throws fail-loud.
 final class _RwPlanError extends StateError {
   _RwPlanError(super.message);
 }
@@ -896,11 +894,11 @@ bool _rwUnpairedSurrogate(String s) {
   return false;
 }
 
-void _rustWorkspaceFallbackInit() {
-  if (!_rustWorkspaceInitStarted) {
-    _rustWorkspaceInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// Dart keeps only documented declines (non-ASCII canonical path,
+/// unpaired surrogates).
+final class RemoteWorkspacePlanError extends StateError {
+  RemoteWorkspacePlanError(super.message);
 }
 
 /// Kanban/bots Rust decisions (`rust/src/api/kanban_bots.rs`) are
@@ -973,25 +971,37 @@ int _kbCount(int Function() f, int min, int max) {
 }
 
 /// Workspace path safety runs in the Rust port
-/// (`rust/src/api/workspace.rs`, same rules); any native-library failure
-/// falls back to the Dart original below.
+/// (`rust/src/api/workspace.rs`, same rules), validated exact against
+/// the Dart oracle; native failure throws [RemoteWorkspacePlanError].
 bool isSafeWorkspacePath(String path) {
+  final want = _isSafeWorkspacePathDart(path);
+  if (_rwUnpairedSurrogate(path)) return want;
+  final bool got;
   try {
-    return rust_workspace.isSafeWorkspacePath(path: path);
-  } catch (_) {
-    _rustWorkspaceFallbackInit();
+    got = rust_workspace.isSafeWorkspacePath(path: path);
+  } catch (e) {
+    throw RemoteWorkspacePlanError('workspace path plan failed: $e');
   }
-  return _isSafeWorkspacePathDart(path);
+  if (got != want) {
+    throw RemoteWorkspacePlanError('workspace path plan mismatch');
+  }
+  return want;
 }
 
-/// One trailing separator is the same directory (Rust port, Dart fallback).
+/// One trailing separator is the same directory (Rust port, exact oracle).
 String normalizeWorkspaceCwd(String path) {
+  final want = _normalizeWorkspaceCwdDart(path);
+  if (_rwUnpairedSurrogate(path)) return want;
+  final String got;
   try {
-    return rust_workspace.normalizeWorkspaceCwd(path: path);
-  } catch (_) {
-    _rustWorkspaceFallbackInit();
+    got = rust_workspace.normalizeWorkspaceCwd(path: path);
+  } catch (e) {
+    throw RemoteWorkspacePlanError('workspace cwd plan failed: $e');
   }
-  return _normalizeWorkspaceCwdDart(path);
+  if (got != want) {
+    throw RemoteWorkspacePlanError('workspace cwd plan mismatch');
+  }
+  return want;
 }
 
 /// File operations accept literal host-native absolute paths, never URLs,
@@ -1031,13 +1041,20 @@ String _normalizeWorkspaceCwdDart(String path) {
 /// An absolute server spelling, not a client-side realpath. Reject ambiguous
 /// components (including the upstream second-decode fallback) instead of fixing them.
 bool _canonicalPath(String path) {
+  final want = _canonicalPathDart(path);
+  // Decline sah: Rust returns -1 for any non-ASCII path (including
+  // unpaired surrogates, which must not cross FFI); Dart decides.
+  if (path.codeUnits.any((c) => c > 0x7f)) return want;
+  final int code;
   try {
-    final code = rust_discovery.canonicalPathCode(path: path);
-    if (code >= 0) return code == 1;
-  } catch (_) {
-    _rustWorkspaceFallbackInit();
+    code = rust_discovery.canonicalPathCode(path: path);
+  } catch (e) {
+    throw RemoteWorkspacePlanError('canonical path plan failed: $e');
   }
-  return _canonicalPathDart(path);
+  if (code != (want ? 1 : 0)) {
+    throw RemoteWorkspacePlanError('canonical path plan mismatch: $code');
+  }
+  return want;
 }
 
 bool _canonicalPathDart(String path) {
@@ -1076,6 +1093,7 @@ Future<T> _guard<T>(void Function() check, Future<T> Function() run) async {
     return value;
   } catch (error) {
     if (error is _RwPlanError ||
+        error is RemoteWorkspacePlanError ||
         error is KbPlanError ||
         error is WorkspaceGitPlanError ||
         error is ConnectionPlanError ||

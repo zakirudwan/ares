@@ -8,7 +8,12 @@ import '../l10n/service_strings.dart';
 import '../models/connection.dart';
 import 'gateway_headers.dart';
 import '../../src/rust/api/backup_crypto.dart' as rust_backup_crypto;
-import '../../src/rust/frb_generated.dart';
+
+/// Rust-only key-derivation failure: native throw or malformed key.
+/// Fail-loud; never carries secret material.
+final class ConfigBackupPlanError extends StateError {
+  ConfigBackupPlanError(super.message);
+}
 
 /// Raised for every backup failure. The message is intentionally generic and
 /// never carries platform errors or secret material, so it can be surfaced
@@ -443,39 +448,29 @@ class ConfigBackupCodec {
     }
   }
 
-  static bool _rustBackupInitStarted = false;
-
   static Future<SecretKey> _deriveKey(
     String passphrase,
     List<int> salt,
     int iterations,
   ) async {
-    // Key derivation runs in the Rust port
-    // (`rust/src/api/backup_crypto.rs`, same PBKDF2-HMAC-SHA256 and the
-    // same iteration count) on the FRB thread pool; any native-library
-    // failure falls back to the Dart original below.
+    // Key derivation runs Rust-only in the Rust port
+    // (`rust/src/api/backup_crypto.rs`, PBKDF2-HMAC-SHA256, same
+    // iteration count) on the FRB thread pool; native failure or a
+    // malformed key throws [ConfigBackupPlanError] fail-loud.
+    final List<int> key;
     try {
-      final key = await rust_backup_crypto.deriveBackupKey(
+      key = await rust_backup_crypto.deriveBackupKey(
         passphrase: utf8.encode(passphrase),
         salt: Uint8List.fromList(salt),
         iterations: iterations,
       );
-      if (key.length == 32) return SecretKey(key);
-    } catch (_) {
-      if (!_rustBackupInitStarted) {
-        _rustBackupInitStarted = true;
-        RustLib.init().catchError((_) {});
-      }
+    } catch (e) {
+      throw ConfigBackupPlanError('backup key derivation failed');
     }
-    final pbkdf2 = Pbkdf2(
-      macAlgorithm: Hmac.sha256(),
-      iterations: iterations,
-      bits: 256,
-    );
-    return pbkdf2.deriveKey(
-      secretKey: SecretKey(utf8.encode(passphrase)),
-      nonce: salt,
-    );
+    if (key.length != 32) {
+      throw ConfigBackupPlanError('backup key derivation malformed');
+    }
+    return SecretKey(key);
   }
 
   static Uint8List _randomBytes(int length) {

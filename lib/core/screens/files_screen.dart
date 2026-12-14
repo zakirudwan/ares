@@ -148,7 +148,9 @@ class _FilesScreenState extends State<FilesScreen> {
       _root = root;
       await _openDirectory(root.path);
     } catch (error) {
-      if (error is _FscrPlanError) rethrow;
+      if (error is _FscrPlanError || error is RemoteWorkspacePlanError) {
+        rethrow;
+      }
       if (!_owns(generation)) return;
       setState(() {
         _loading = false;
@@ -183,7 +185,9 @@ class _FilesScreenState extends State<FilesScreen> {
         _loading = false;
       });
     } catch (error) {
-      if (error is _FscrPlanError) rethrow;
+      if (error is _FscrPlanError || error is RemoteWorkspacePlanError) {
+        rethrow;
+      }
       if (!_owns(generation)) return;
       setState(() {
         _path = path;
@@ -224,7 +228,9 @@ class _FilesScreenState extends State<FilesScreen> {
         _loading = false;
       });
     } catch (error) {
-      if (error is _FscrPlanError) rethrow;
+      if (error is _FscrPlanError || error is RemoteWorkspacePlanError) {
+        rethrow;
+      }
       if (!_owns(generation)) return;
       setState(() {
         _loading = false;
@@ -324,7 +330,9 @@ class _FilesScreenState extends State<FilesScreen> {
         SnackBar(content: Text(context.l10n.downloaded(download.filename))),
       );
     } catch (error) {
-      if (error is _FscrPlanError) rethrow;
+      if (error is _FscrPlanError || error is RemoteWorkspacePlanError) {
+        rethrow;
+      }
       if (!_fscrBool(
         () => rust_fscr.fscrSnackAllowed(
           mounted: mounted,

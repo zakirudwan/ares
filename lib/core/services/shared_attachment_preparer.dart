@@ -4,15 +4,25 @@ import '../models/attachment_draft.dart';
 import 'android_share_intent_service.dart';
 import 'attachment_draft_service.dart';
 import '../../src/rust/api/chrome_preparer.dart' as rust_cp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-int _sharedCode(int Function() rust, int fallback) {
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud.
+final class SharedAttachmentPlanError extends StateError {
+  SharedAttachmentPlanError(super.message);
+}
+
+int _sharedCode(int Function() rust, int want) {
+  final int code;
   try {
-    RustLib.init().catchError((Object _) {});
-    return rust();
-  } catch (_) {
-    return fallback;
+    code = rust();
+  } catch (e) {
+    throw SharedAttachmentPlanError('shared attachment plan failed: $e');
   }
+  if (code != want) {
+    throw SharedAttachmentPlanError(
+      'shared attachment plan mismatch: $code (want $want)',
+    );
+  }
+  return want;
 }
 
 Future<List<AttachmentDraft>> prepareAndroidSharedFiles(
@@ -49,10 +59,18 @@ Future<List<AttachmentDraft>> prepareAndroidSharedFiles(
     draftService.validateRemoteDrafts(drafts);
     return drafts;
   } catch (_) {
-    final cleanup = _sharedCode(
-      () => rust_cp.sharedCleanupCode(prepared: drafts.length),
-      drafts.isEmpty ? 0 : 1,
-    );
+    // Fence: a plan failure during cleanup must not mask the original
+    // error or leak prepared files; delete every prepared draft, then
+    // rethrow the original below.
+    var cleanup = 1;
+    try {
+      cleanup = _sharedCode(
+        () => rust_cp.sharedCleanupCode(prepared: drafts.length),
+        drafts.isEmpty ? 0 : 1,
+      );
+    } on SharedAttachmentPlanError {
+      cleanup = 1;
+    }
     for (final draft in cleanup == 1 ? drafts : const <AttachmentDraft>[]) {
       try {
         await File(draft.cachedPath).delete();

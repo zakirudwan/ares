@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../src/rust/api/discovery_search.dart' as rust_ds;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/service_strings.dart';
 import '../models/client_certificate.dart';
 import '../models/session_search_hit.dart';
@@ -15,28 +14,93 @@ import 'tls_client_factory.dart';
 ///
 /// Carries a human-readable reason so the session list can explain the failure
 /// and offer local search instead of silently returning nothing.
-void _ensureRustDs() {
-  RustLib.init().catchError((Object _) {});
+/// Rust-only plan failure: native throw or malformed/mismatched plan.
+/// Fail-loud; Dart keeps only documented declines.
+final class SessionSearchClientPlanError extends StateError {
+  SessionSearchClientPlanError(super.message);
+}
+
+bool _dsUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Decline sah for Rust trim plans: a non-ASCII edge, or non-ASCII Dart
+/// whitespace inside the leading/trailing trim run (Rust trims ASCII only),
+/// so Dart trim stays exact.
+bool _dsTrimDecline(String s) {
+  if (s.isEmpty) return false;
+  final units = s.codeUnits;
+  if (units.first > 0x7f || units.last > 0x7f) return true;
+  bool dartWs(int c) =>
+      (c >= 0x09 && c <= 0x0d) ||
+      c == 0x20 ||
+      c == 0xa0 ||
+      c == 0x1680 ||
+      (c >= 0x2000 && c <= 0x200a) ||
+      c == 0x2028 ||
+      c == 0x2029 ||
+      c == 0x202f ||
+      c == 0x205f ||
+      c == 0x3000 ||
+      c == 0xfeff;
+  var i = 0;
+  while (i < units.length && dartWs(units[i])) {
+    if (units[i] > 0x7f) return true;
+    i++;
+  }
+  var j = units.length - 1;
+  while (j >= 0 && dartWs(units[j])) {
+    if (units[j] > 0x7f) return true;
+    j--;
+  }
+  return false;
 }
 
 String? _trimmedQuery(String query) {
-  try {
-    _ensureRustDs();
-    final plan = rust_ds.searchQueryPlan(query: query);
-    if (plan[0] == '1') return plan[1];
-    if (plan[0] == '0') return null;
-  } catch (_) {}
   final trimmed = query.trim();
-  return trimmed.isEmpty ? null : trimmed;
+  final want = trimmed.isEmpty ? null : trimmed;
+  if (_dsUnpairedSurrogate(query) || _dsTrimDecline(query)) return want;
+  final List<String> plan;
+  try {
+    plan = rust_ds.searchQueryPlan(query: query);
+  } catch (e) {
+    throw SessionSearchClientPlanError('search query plan failed: $e');
+  }
+  final ok = want == null
+      ? plan.length == 1 && plan[0] == '0'
+      : plan.length == 2 && plan[0] == '1' && plan[1] == want;
+  if (!ok) {
+    throw SessionSearchClientPlanError('search query plan mismatch');
+  }
+  return want;
 }
 
 int _safeLimit(int limit) {
+  final want = limit.clamp(1, SessionSearchClient.maxLimit);
+  final int code;
   try {
-    _ensureRustDs();
-    final code = rust_ds.searchLimitCode(limit: limit.toDouble());
-    if (code >= 1) return code;
-  } catch (_) {}
-  return limit.clamp(1, SessionSearchClient.maxLimit);
+    code = rust_ds.searchLimitCode(limit: limit.toDouble());
+  } catch (e) {
+    throw SessionSearchClientPlanError('search limit plan failed: $e');
+  }
+  if (code != want) {
+    throw SessionSearchClientPlanError('search limit plan mismatch: $code');
+  }
+  return want;
 }
 
 class SessionSearchException implements Exception {
@@ -98,7 +162,8 @@ class SessionSearchClient {
   /// everything. Throws [SessionSearchException] when the dashboard is
   /// unreachable, rejects the credentials, or answers with an unexpected shape
   /// — the caller surfaces that instead of showing an empty result set that
-  /// would read as "no matches".
+  /// would read as "no matches". A Rust plan failure throws
+  /// [SessionSearchClientPlanError] fail-loud instead.
   Future<List<SessionSearchHit>> search(String query, {int limit = 20}) async {
     final trimmed = _trimmedQuery(query);
     if (trimmed == null) return const [];
@@ -154,18 +219,23 @@ class SessionSearchClient {
     String? profile,
     int limit,
   ) {
-    int statusCode;
+    final wantStatus = switch (response.statusCode) {
+      200 => 0,
+      401 || 403 => 1,
+      404 || 405 || 501 => 2,
+      >= 300 && < 400 => 3,
+      _ => 4,
+    };
+    final int statusCode;
     try {
-      _ensureRustDs();
       statusCode = rust_ds.searchStatusCode(status: response.statusCode);
-    } catch (_) {
-      statusCode = switch (response.statusCode) {
-        200 => 0,
-        401 || 403 => 1,
-        404 || 405 || 501 => 2,
-        >= 300 && < 400 => 3,
-        _ => 4,
-      };
+    } catch (e) {
+      throw SessionSearchClientPlanError('search status plan failed: $e');
+    }
+    if (statusCode != wantStatus) {
+      throw SessionSearchClientPlanError(
+        'search status plan mismatch: $statusCode',
+      );
     }
     if (statusCode == 1) {
       throw SessionSearchException(
@@ -219,9 +289,13 @@ class SessionSearchClient {
       decoded['q'],
       decoded['query'],
     ].any((echo) => echo != null && echo != query);
-    int gate;
+    final wantGate = results is List && results.length > limit
+        ? 1
+        : (results is! List || wrongProfile(decoded) || echoMismatch)
+        ? 2
+        : 0;
+    final int gate;
     try {
-      _ensureRustDs();
       gate = rust_ds.searchResultsGateCode(
         isList: results is List,
         length: results is List ? results.length.toDouble() : 0,
@@ -229,12 +303,11 @@ class SessionSearchClient {
         wrongProfile: wrongProfile(decoded),
         echoMismatch: echoMismatch,
       );
-    } catch (_) {
-      gate = results is List && results.length > limit
-          ? 1
-          : (results is! List || wrongProfile(decoded) || echoMismatch)
-          ? 2
-          : 0;
+    } catch (e) {
+      throw SessionSearchClientPlanError('search results gate failed: $e');
+    }
+    if (gate != wantGate) {
+      throw SessionSearchClientPlanError('search results gate mismatch: $gate');
     }
     if (gate == 1) {
       throw SessionSearchException(
@@ -253,30 +326,37 @@ class SessionSearchClient {
         );
       }
       final rawId = row['session_id'] ?? row['id'];
-      int rowCode;
-      try {
-        _ensureRustDs();
-        rowCode = rust_ds.searchRowCode(
-          id: rawId is String ? rawId : '',
-          idIsString: rawId is String,
-          wrongProfile: wrongProfile(row),
-          altIdIsString: row['id'] is String,
-          sessionIdPresent: row['session_id'] != null,
-          idsEqual: row['id'] == row['session_id'],
-        );
-      } catch (_) {
-        rowCode = -1;
-      }
-      if (rowCode < 0) {
-        rowCode =
-            (wrongProfile(row) ||
-                rawId is! String ||
-                rawId.trim().isEmpty ||
-                (row['id'] is String &&
-                    row['session_id'] != null &&
-                    row['id'] != row['session_id']))
-            ? 1
-            : 0;
+      final wantRow =
+          (wrongProfile(row) ||
+              rawId is! String ||
+              rawId.trim().isEmpty ||
+              (row['id'] is String &&
+                  row['session_id'] != null &&
+                  row['id'] != row['session_id']))
+          ? 1
+          : 0;
+      final int rowCode;
+      if (rawId is String &&
+          (_dsUnpairedSurrogate(rawId) || _dsTrimDecline(rawId))) {
+        rowCode = wantRow;
+      } else {
+        try {
+          rowCode = rust_ds.searchRowCode(
+            id: rawId is String ? rawId : '',
+            idIsString: rawId is String,
+            wrongProfile: wrongProfile(row),
+            altIdIsString: row['id'] is String,
+            sessionIdPresent: row['session_id'] != null,
+            idsEqual: row['id'] == row['session_id'],
+          );
+        } catch (e) {
+          throw SessionSearchClientPlanError('search row plan failed: $e');
+        }
+        if (rowCode != wantRow) {
+          throw SessionSearchClientPlanError(
+            'search row plan mismatch: $rowCode',
+          );
+        }
       }
       if (rowCode != 0) {
         throw SessionSearchException(
@@ -292,14 +372,20 @@ class SessionSearchClient {
   }
 
   static String _stripBaseSlash(String baseUrl) {
+    final want = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    if (_dsUnpairedSurrogate(baseUrl)) return want;
+    final String got;
     try {
-      _ensureRustDs();
-      return rust_ds.searchBaseUrl(base: baseUrl);
-    } catch (_) {
-      return baseUrl.endsWith('/')
-          ? baseUrl.substring(0, baseUrl.length - 1)
-          : baseUrl;
+      got = rust_ds.searchBaseUrl(base: baseUrl);
+    } catch (e) {
+      throw SessionSearchClientPlanError('search base url plan failed: $e');
     }
+    if (got != want) {
+      throw SessionSearchClientPlanError('search base url plan mismatch');
+    }
+    return want;
   }
 
   void close() => _http.close();
