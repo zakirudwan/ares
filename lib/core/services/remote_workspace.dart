@@ -853,6 +853,50 @@ int _rwCode(Object Function() call, int max) {
   return code;
 }
 
+/// Generic Rust-only plan call for library parts; native failure
+/// throws [_RwPlanError] so [_guard] fences it instead of masking.
+T _rwPlanCall<T>(T Function() call) {
+  try {
+    return call();
+  } on _RwPlanError {
+    rethrow;
+  } on WorkspaceGitPlanError {
+    rethrow;
+  } catch (e) {
+    throw _RwPlanError('remote_workspace plan failed: $e');
+  }
+}
+
+/// Signed Rust-only code validated to [min]..[max] (decline -1 sah
+/// ditangani caller dengan trigger-nya).
+int _rwSignedCode(int Function() call, int min, int max) {
+  final code = _rwPlanCall(call);
+  if (code < min || code > max) {
+    throw _RwPlanError(
+      'remote_workspace plan out-of-range: $code ($min..$max)',
+    );
+  }
+  return code;
+}
+
+bool _rwUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void _rustWorkspaceFallbackInit() {
   if (!_rustWorkspaceInitStarted) {
     _rustWorkspaceInitStarted = true;

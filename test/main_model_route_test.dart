@@ -44,4 +44,24 @@ void main() {
     expect(mainModelUsesCustomEndpoint('openai-api', ''), isFalse);
     expect(mainModelUsesCustomEndpoint('custom', ''), isTrue);
   });
+
+  test('reviewed standard endpoint decline never re-trims', () {
+    expect(
+      isReviewedStandardEndpoint('openai-api', 'https://api.openai.com/v1'),
+      isTrue,
+    );
+    // Spasi+slash+NBSP: normalisasi Dart menyisakan spasi ekor, jadi
+    // bukan standar; retry Rust tak boleh me-trim ulang jadi standar.
+    expect(
+      isReviewedStandardEndpoint(
+        'openai-api',
+        'https://api.openai.com/v1 /\u00a0',
+      ),
+      isFalse,
+    );
+    expect(
+      isReviewedStandardEndpoint('unknown', 'https://api.openai.com/v1'),
+      isNull,
+    );
+  });
 }

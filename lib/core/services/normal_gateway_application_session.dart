@@ -4267,6 +4267,18 @@ class NormalGatewayChatOwner {
         phase = NormalGatewayTurnPhase.reconciling;
         _notify();
       }
+    } on NormalGatewayPendingPlanError catch (e) {
+      // Pending-receipt plan failure mid-settle: same fence as
+      // _NgPlanError — cleanup in finally, then rethrow.
+      settlePlanError = e;
+      if (!_session._closed &&
+          _redirect == null &&
+          owned == _generation &&
+          phase.index >= 1 &&
+          phase.index <= 4) {
+        phase = NormalGatewayTurnPhase.reconciling;
+        _notify();
+      }
     } catch (_) {
       // Settle exit mask stage 0 (Rust `ng_settle_exit_mask`).
       // Plain current persis Rust: catch must not plan-throw.

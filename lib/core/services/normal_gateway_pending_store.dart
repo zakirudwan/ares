@@ -4,15 +4,49 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/intake_pending.dart' as rust_pending;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPendingInitStarted = false;
+/// Rust pending-receipt plan failed/malformed. Fail-loud, fence at
+/// callers; a throw never persists a speculative receipt/tombstone.
+final class NormalGatewayPendingPlanError extends StateError {
+  NormalGatewayPendingPlanError(super.message);
+}
 
-void _noteRustPendingFailure() {
-  if (!_rustPendingInitStarted) {
-    _rustPendingInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _pendingPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on NormalGatewayPendingPlanError {
+    rethrow;
+  } catch (_) {
+    throw NormalGatewayPendingPlanError('pending receipt plan failed');
   }
+}
+
+List<int> _pendingIndices(List<int> plan, int length, String what) {
+  final seen = <int>{};
+  for (final i in plan) {
+    if (i < 0 || i >= length || !seen.add(i)) {
+      throw NormalGatewayPendingPlanError('$what payload');
+    }
+  }
+  return plan;
+}
+
+bool _pendingUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// A receipt, not a prompt journal. No text, credentials, runtime session ids,
@@ -79,54 +113,75 @@ class NormalGatewayPendingMarker {
     final turn = id('local_turn_id');
     final phase = raw['phase'];
     final floor = raw['row_floor'];
-    try {
-      final code = rust_pending.pendingMarkerCode(
+    NormalGatewayPendingMarker? plain() {
+      if (scope == null ||
+          local == null ||
+          stored == null ||
+          turn == null ||
+          !{'write_ahead', 'emitted', 'settled'}.contains(phase) ||
+          (floor != null && (floor is! int || floor < 0)) ||
+          raw['created_at'] is! int ||
+          raw['updated_at'] is! int) {
+        return null;
+      }
+      return NormalGatewayPendingMarker(
+        scope: scope,
+        localSessionId: local,
+        storedSessionId: stored,
+        turnId: turn,
+        rowFloor: floor as int?,
+        phase: phase as String,
+        createdAt: raw['created_at'] as int,
+        updatedAt: raw['updated_at'] as int,
+      );
+    }
+
+    final phaseText = phase is String ? phase : '';
+    // Id/phase ber-surrogate tak berpasangan tak menyeberang FFI.
+    if ([
+      scope ?? '',
+      local ?? '',
+      stored ?? '',
+      turn ?? '',
+      phaseText,
+    ].any(_pendingUnpairedSurrogate)) {
+      return plain();
+    }
+    final code = _pendingPlan(
+      () => rust_pending.pendingMarkerCode(
         scope: scope ?? '',
         localId: local ?? '',
         storedId: stored ?? '',
         turnId: turn ?? '',
-        phase: phase is String ? phase : '',
+        phase: phaseText,
         floorKind: floor == null ? 0 : (floor is int ? 1 : 2),
         floorValue: floor is int ? floor.toDouble() : 0,
         createdIsInt: raw['created_at'] is int,
         updatedIsInt: raw['updated_at'] is int,
-      );
-      if (code == 0) return null;
-      if (code == 1) {
-        return NormalGatewayPendingMarker(
-          scope: scope!,
-          localSessionId: local!,
-          storedSessionId: stored!,
-          turnId: turn!,
-          rowFloor: floor as int?,
-          phase: phase as String,
-          createdAt: raw['created_at'] as int,
-          updatedAt: raw['updated_at'] as int,
-        );
-      }
-    } catch (_) {
-      _noteRustPendingFailure();
-    }
-    if (scope == null ||
-        local == null ||
-        stored == null ||
-        turn == null ||
-        !{'write_ahead', 'emitted', 'settled'}.contains(phase) ||
-        (floor != null && (floor is! int || floor < 0)) ||
-        raw['created_at'] is! int ||
-        raw['updated_at'] is! int) {
-      return null;
-    }
-    return NormalGatewayPendingMarker(
-      scope: scope,
-      localSessionId: local,
-      storedSessionId: stored,
-      turnId: turn,
-      rowFloor: floor as int?,
-      phase: phase as String,
-      createdAt: raw['created_at'] as int,
-      updatedAt: raw['updated_at'] as int,
+      ),
     );
+    if (code == 0) return null;
+    if (code == 1) {
+      final marker = plain();
+      if (marker == null) {
+        throw NormalGatewayPendingPlanError('pendingMarkerCode payload');
+      }
+      return marker;
+    }
+    if (code == -1) {
+      // Decline sah: id non-ASCII, panjang UTF-16 Dart berkuasa.
+      final trigger = [
+        scope ?? '',
+        local ?? '',
+        stored ?? '',
+        turn ?? '',
+      ].any((id) => id.codeUnits.any((c) => c > 127));
+      if (!trigger) {
+        throw NormalGatewayPendingPlanError('pendingMarkerCode decline');
+      }
+      return plain();
+    }
+    throw NormalGatewayPendingPlanError('pendingMarkerCode payload');
   }
 }
 
@@ -185,74 +240,124 @@ class NormalGatewayPendingStore {
     prefs,
   ) async {
     final rows = _read(prefs);
-    try {
-      final indices = rust_pending.pendingLoadIndices(
+    if (rows.any(
+          (row) =>
+              _pendingUnpairedSurrogate(row.scope) ||
+              _pendingUnpairedSurrogate(row.phase),
+        ) ||
+        _pendingUnpairedSurrogate(scope)) {
+      return rows
+          .where((marker) => marker.scope == scope && marker.phase != 'settled')
+          .toList(growable: false);
+    }
+    final indices = _pendingPlan(
+      () => rust_pending.pendingLoadIndices(
         scopes: rows.map((row) => row.scope).toList(),
         phases: rows.map((row) => row.phase).toList(),
         scope: scope,
-      );
-      if (indices.isEmpty || indices.first >= 0) {
-        return [for (final i in indices) rows[i]];
-      }
-    } catch (_) {
-      _noteRustPendingFailure();
+      ),
+    );
+    // [-1] ragged mustahil dari caller ini (list sejajar).
+    _pendingIndices(indices, rows.length, 'pendingLoadIndices');
+    final eligible = [
+      for (var i = 0; i < rows.length; i++)
+        if (rows[i].scope == scope && rows[i].phase != 'settled') i,
+    ];
+    if (indices.length != eligible.length ||
+        !List.generate(
+          indices.length,
+          (i) => indices[i] == eligible[i],
+        ).every((ok) => ok)) {
+      throw NormalGatewayPendingPlanError('pendingLoadIndices payload');
     }
-    return rows
-        .where((marker) => marker.scope == scope && marker.phase != 'settled')
-        .toList(growable: false);
+    return [for (final i in indices) rows[i]];
   });
 
-  Future<void> put(NormalGatewayPendingMarker marker) => _serialized((
-    prefs,
-  ) async {
-    final all = _read(prefs);
-    List<NormalGatewayPendingMarker>? rows;
-    var capacityReached = false;
-    try {
-      final plan = rust_pending.pendingPutPlan(
-        keys: all.map((row) => row.key).toList(),
-        phases: all.map((row) => row.phase).toList(),
-        newKey: marker.key,
-        maxMarkers: maxMarkers,
-      );
-      if (plan.length == 1 && plan.first == -2) {
-        capacityReached = true;
-      } else if (plan.isEmpty || plan.first >= 0) {
-        rows = [for (final i in plan) all[i]];
-      }
-    } catch (_) {
-      _noteRustPendingFailure();
-    }
-    if (capacityReached) {
-      throw StateError('Pending turn receipt capacity reached.');
-    }
-    rows ??= all
-      ..removeWhere((row) => row.key == marker.key || row.phase == 'settled');
-    if (rows.length >= maxMarkers) {
-      throw StateError('Pending turn receipt capacity reached.');
-    }
-    rows.add(marker);
-    if (!await prefs.setString(
-      preferenceKey,
-      jsonEncode(rows.map((row) => row.toJson()).toList()),
-    )) {
-      throw StateError('Could not persist pending turn receipt.');
-    }
-  });
+  Future<void> put(NormalGatewayPendingMarker marker) =>
+      _serialized((prefs) async {
+        final all = _read(prefs);
+        final List<NormalGatewayPendingMarker> rows;
+        if (all.any(
+              (row) =>
+                  _pendingUnpairedSurrogate(row.key) ||
+                  _pendingUnpairedSurrogate(row.phase),
+            ) ||
+            _pendingUnpairedSurrogate(marker.key)) {
+          rows = all
+              .where((row) => row.key != marker.key && row.phase != 'settled')
+              .toList();
+          if (rows.length >= maxMarkers) {
+            throw StateError('Pending turn receipt capacity reached.');
+          }
+        } else {
+          final plan = _pendingPlan(
+            () => rust_pending.pendingPutPlan(
+              keys: all.map((row) => row.key).toList(),
+              phases: all.map((row) => row.phase).toList(),
+              newKey: marker.key,
+              maxMarkers: maxMarkers,
+            ),
+          );
+          final eligible = [
+            for (var i = 0; i < all.length; i++)
+              if (all[i].key != marker.key && all[i].phase != 'settled') i,
+          ];
+          if (plan.length == 1 && plan.first == -2) {
+            if (eligible.length < maxMarkers) {
+              throw NormalGatewayPendingPlanError('pendingPutPlan decline');
+            }
+            throw StateError('Pending turn receipt capacity reached.');
+          }
+          // [-1] ragged mustahil dari caller ini (list sejajar, cap sah).
+          _pendingIndices(plan, all.length, 'pendingPutPlan');
+          if (plan.length != eligible.length ||
+              !List.generate(
+                plan.length,
+                (i) => plan[i] == eligible[i],
+              ).every((ok) => ok)) {
+            throw NormalGatewayPendingPlanError('pendingPutPlan payload');
+          }
+          if (plan.length >= maxMarkers) {
+            throw StateError('Pending turn receipt capacity reached.');
+          }
+          rows = [for (final i in plan) all[i]];
+        }
+        rows.add(marker);
+        if (!await prefs.setString(
+          preferenceKey,
+          jsonEncode(rows.map((row) => row.toJson()).toList()),
+        )) {
+          throw StateError('Could not persist pending turn receipt.');
+        }
+      });
 
   Future<void> remove(NormalGatewayPendingMarker marker) =>
       _serialized((prefs) async {
         final all = _read(prefs);
-        List<NormalGatewayPendingMarker> rows;
-        try {
-          final indices = rust_pending.pendingRemoveIndices(
-            keys: all.map((row) => row.key).toList(),
-            key: marker.key,
+        final List<NormalGatewayPendingMarker> rows;
+        if (all.any((row) => _pendingUnpairedSurrogate(row.key)) ||
+            _pendingUnpairedSurrogate(marker.key)) {
+          rows = all.where((row) => row.key != marker.key).toList();
+        } else {
+          final indices = _pendingPlan(
+            () => rust_pending.pendingRemoveIndices(
+              keys: all.map((row) => row.key).toList(),
+              key: marker.key,
+            ),
           );
+          _pendingIndices(indices, all.length, 'pendingRemoveIndices');
+          final eligible = [
+            for (var i = 0; i < all.length; i++)
+              if (all[i].key != marker.key) i,
+          ];
+          if (indices.length != eligible.length ||
+              !List.generate(
+                indices.length,
+                (i) => indices[i] == eligible[i],
+              ).every((ok) => ok)) {
+            throw NormalGatewayPendingPlanError('pendingRemoveIndices payload');
+          }
           rows = [for (final i in indices) all[i]];
-        } catch (_) {
-          _noteRustPendingFailure();
-          rows = all..removeWhere((row) => row.key == marker.key);
         }
         if (!await prefs.setString(
           preferenceKey,

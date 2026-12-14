@@ -58,31 +58,46 @@ final class WorkspaceWorker {
   final bool? _accepting;
   final num? _startedAt;
   bool get canSteer {
-    try {
-      return rust_worker.workerCanSteerCode(
+    final statusText = status ?? '';
+    // Status ber-surrogate tak berpasangan tak menyeberang FFI dan
+    // tak bisa sama dengan 'running'/'queued'.
+    if (_rwUnpairedSurrogate(statusText)) return false;
+    return _rwCode(
+          () => rust_worker.workerCanSteerCode(
             accepting: _accepting == null ? -1 : (_accepting == true ? 1 : 0),
-            status: status ?? '',
-          ) ==
-          1;
-    } catch (_) {
-      _rustWorkspaceFallbackInit();
-    }
-    return _accepting == true && (status == 'running' || status == 'queued');
+            status: statusText,
+          ),
+          1,
+        ) ==
+        1;
   }
 
   Future<WorkerSteerReceipt> steer(
     String instruction,
   ) => _parent._withOwner(() async {
-    var text = instruction.trim();
-    try {
-      final plan = rust_worker.workerSteerTextPlan(text: instruction);
-      if (plan.first == '1') {
+    final String text;
+    if (_rwUnpairedSurrogate(instruction)) {
+      text = instruction.trim();
+    } else {
+      final plan = _rwPlanCall(
+        () => rust_worker.workerSteerTextPlan(text: instruction),
+      );
+      if (plan.length == 2 && plan.first == '1') {
+        if (plan[1] != instruction.trim()) {
+          throw _RwPlanError('workerSteerTextPlan payload');
+        }
         text = plan[1];
-      } else if (plan.first == '0') {
+      } else if (plan.length == 1 && plan.first == '0') {
         text = '';
+      } else if (plan.length == 1 && plan.first == '-1') {
+        // Decline sah: non-ASCII, trim Unicode Dart berkuasa.
+        if (!instruction.codeUnits.any((c) => c > 127)) {
+          throw _RwPlanError('workerSteerTextPlan decline');
+        }
+        text = instruction.trim();
+      } else {
+        throw _RwPlanError('workerSteerTextPlan payload');
       }
-    } catch (_) {
-      _rustWorkspaceFallbackInit();
     }
     if (text.isEmpty) _fail(WorkspaceFailure.invalid);
     if (!canSteer) _fail(WorkspaceFailure.unbound);
@@ -109,22 +124,16 @@ final class WorkspaceWorker {
       _fail(WorkspaceFailure.invalid);
     }
     final receiptStatus = result['status'];
-    try {
-      return switch (rust_worker.workerSteerReceiptCode(
-        status: receiptStatus is String ? receiptStatus : '',
-      )) {
-        0 => WorkerSteerReceipt.queued,
-        1 => WorkerSteerReceipt.rejected,
-        _ => _fail(WorkspaceFailure.invalid),
-      };
-    } on WorkspaceException {
-      rethrow;
-    } catch (_) {
-      _rustWorkspaceFallbackInit();
+    final receiptText = receiptStatus is String ? receiptStatus : '';
+    if (_rwUnpairedSurrogate(receiptText)) {
+      _fail(WorkspaceFailure.invalid);
     }
-    return switch (receiptStatus) {
-      'queued' => WorkerSteerReceipt.queued,
-      'rejected' => WorkerSteerReceipt.rejected,
+    return switch (_rwCode(
+      () => rust_worker.workerSteerReceiptCode(status: receiptText),
+      2,
+    )) {
+      0 => WorkerSteerReceipt.queued,
+      1 => WorkerSteerReceipt.rejected,
       _ => _fail(WorkspaceFailure.invalid),
     };
   }, live: true);
@@ -142,23 +151,17 @@ extension WorkspaceWorkers on WorkspaceTarget {
         if (row is! Map) _fail(WorkspaceFailure.invalid);
         final id = _workerId(row['session_id'], ids);
         final children = row['subagents'], background = row['background'];
-        var countsOk =
-            children is int &&
-            children >= 0 &&
-            background is int &&
-            background >= 0;
-        try {
-          countsOk =
-              rust_worker.workerCountsCode(
+        final countsOk =
+            _rwCode(
+              () => rust_worker.workerCountsCode(
                 childrenIsInt: children is int,
                 children: children is int ? children.toDouble() : 0,
                 backgroundIsInt: background is int,
                 background: background is int ? background.toDouble() : 0,
-              ) ==
-              1;
-        } catch (_) {
-          _rustWorkspaceFallbackInit();
-        }
+              ),
+              1,
+            ) ==
+            1;
         if (!countsOk) {
           _fail(WorkspaceFailure.invalid);
         }
@@ -192,22 +195,24 @@ extension WorkspaceWorkers on WorkspaceTarget {
 }
 
 String _workerId(Object? value, Set<String> seen) {
-  if (value is String) {
-    try {
-      final code = rust_worker.workerIdCode(
+  if (value is String && !_rwUnpairedSurrogate(value)) {
+    final code = _rwSignedCode(
+      () => rust_worker.workerIdCode(
         id: value,
         seenContains: seen.contains(value),
-      );
-      if (code >= 0) {
-        if (code != 1 || !seen.add(value)) {
-          _fail(WorkspaceFailure.invalid);
-        }
-        return value;
+      ),
+      -1,
+      1,
+    );
+    if (code >= 0) {
+      if (code != 1 || !seen.add(value)) {
+        _fail(WorkspaceFailure.invalid);
       }
-    } on WorkspaceException {
-      rethrow;
-    } catch (_) {
-      _rustWorkspaceFallbackInit();
+      return value;
+    }
+    // Decline sah: id non-ASCII, validasi plain di bawah berkuasa.
+    if (!value.codeUnits.any((c) => c > 127)) {
+      throw _RwPlanError('workerIdCode decline');
     }
   }
   if (value is! String ||

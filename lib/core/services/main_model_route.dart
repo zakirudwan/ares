@@ -1,138 +1,182 @@
 import '../../src/rust/api/main_model_route.dart' as rust_route;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustRouteInitStarted = false;
+/// Rust main-model-route plan failed/malformed. Fail-loud. The
+/// reviewed canonical endpoint table lives only in Rust now; the
+/// Dart twin table was deleted with the fallback.
+final class MainModelRoutePlanError extends StateError {
+  MainModelRoutePlanError(super.message);
+}
 
-void _noteRustRouteFailure() {
-  if (!_rustRouteInitStarted) {
-    _rustRouteInitStarted = true;
-    RustLib.init().catchError((_) {});
+T _routePlan<T>(T Function() call) {
+  try {
+    return call();
+  } on MainModelRoutePlanError {
+    rethrow;
+  } catch (_) {
+    throw MainModelRoutePlanError('main model route plan failed');
   }
 }
 
-// Reviewed canonical defaults from Hermes auth.PROVIDER_REGISTRY (bf0203a).
-// This is deliberately an exact provider + URL allowlist, not host inference.
-// New/changed defaults remain read-only until reviewed; never accept catalogue
-// api_url as a default because that field describes user-defined routes.
-const _canonicalEndpoints = <String, String>{
-  'nous': 'https://inference-api.nousresearch.com/v1',
-  'openrouter': 'https://openrouter.ai/api/v1',
-  'vercel': 'https://ai-gateway.vercel.sh/v1',
-  'opencode': 'https://opencode.ai/zen/v1',
-  'opencode-go': 'https://opencode.ai/zen/go/v1',
-  'kilo': 'https://api.kilo.ai/api/gateway',
-  'openai-api': 'https://api.openai.com/v1',
-  'openai-codex': 'https://chatgpt.com/backend-api/codex',
-  'anthropic': 'https://api.anthropic.com',
-  'deepseek': 'https://api.deepseek.com/v1',
-  'xai': 'https://api.x.ai/v1',
-  'xai-oauth': 'https://api.x.ai/v1',
-  'qwen-oauth': 'https://portal.qwen.ai/v1',
-  'gemini': 'https://generativelanguage.googleapis.com/v1beta',
-  'zai': 'https://api.z.ai/api/paas/v4',
-  'minimax': 'https://api.minimax.io/anthropic',
-  'minimax-oauth': 'https://api.minimax.io/anthropic',
-  'minimax-cn': 'https://api.minimaxi.com/anthropic',
-  'alibaba': 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
-  'alibaba-coding-plan': 'https://coding-intl.dashscope.aliyuncs.com/v1',
-  'nvidia': 'https://integrate.api.nvidia.com/v1',
-  'huggingface': 'https://router.huggingface.co/v1',
-  'xiaomi': 'https://api.xiaomimimo.com/v1',
-  'tencent-tokenhub': 'https://tokenhub.tencentmaas.com/v1',
-  'tencent-tokenplan': 'https://api.lkeap.cloud.tencent.com/plan/anthropic',
-  'stepfun': 'https://api.stepfun.ai/step_plan/v1',
-  'arcee': 'https://api.arcee.ai/api/v1',
-  'gmi': 'https://api.gmi-serving.com/v1',
-  'actual': 'https://api.actual.inc/v1',
-  'ollama-cloud': 'https://ollama.com/v1',
-  'commandcode': 'https://api.commandcode.ai/provider/v1',
-  'deepinfra': 'https://api.deepinfra.com/v1/openai',
-  'fireworks': 'https://api.fireworks.ai/inference/v1',
-  'nebius-token-factory': 'https://api.tokenfactory.nebius.com/v1',
-  'novita': 'https://api.novita.ai/openai/v1',
-  'upstage': 'https://api.upstage.ai/v1',
-};
+bool _routeUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _routeNonAscii(String s) => s.codeUnits.any((c) => c > 127);
 
 /// A persisted canonical standard URL is not an endpoint override. Named active
 /// endpoints still take precedence, even when they use a canonical URL.
 /// Only trailing slashes are equivalent: paths, query, userinfo and fragments
 /// must never be discarded to turn an override into a standard assignment.
 bool mainModelUsesCustomEndpoint(String provider, String baseUrl) {
-  try {
-    final code = rust_route.mainModelCustomEndpointCode(
-      provider: provider,
-      baseUrl: baseUrl,
-    );
-    if (code >= 0) return code == 1;
-  } catch (_) {
-    _noteRustRouteFailure();
-  }
-  if (provider == 'custom' ||
-      provider == 'local' ||
-      provider.startsWith('custom:')) {
+  bool plainDecline() {
+    if (provider == 'custom' ||
+        provider == 'local' ||
+        provider.startsWith('custom:')) {
+      return true;
+    }
+    if (baseUrl.isEmpty) return false;
+    // Decline berarti provider/baseUrl non-ASCII: provider non-ASCII
+    // tak ada di tabel kanonis ASCII, dan baseUrl non-ASCII tak bisa
+    // sama dengan URL kanonis ASCII sesudah slash ekor dibuang.
     return true;
   }
-  if (baseUrl.isEmpty) return false;
-  final canonical = _canonicalEndpoints[provider];
-  return canonical == null ||
-      baseUrl.replaceFirst(RegExp(r'/+$'), '') != canonical;
+
+  if (_routeUnpairedSurrogate(provider) || _routeUnpairedSurrogate(baseUrl)) {
+    return plainDecline();
+  }
+  final code = _routePlan(
+    () => rust_route.mainModelCustomEndpointCode(
+      provider: provider,
+      baseUrl: baseUrl,
+    ),
+  );
+  if (code >= 0 && code <= 1) return code == 1;
+  if (code == -1) {
+    if (!_routeNonAscii(provider) && !_routeNonAscii(baseUrl)) {
+      throw MainModelRoutePlanError('mainModelCustomEndpointCode decline');
+    }
+    return plainDecline();
+  }
+  throw MainModelRoutePlanError('mainModelCustomEndpointCode payload');
 }
 
-/// Provider names the gateway routes as an endpoint with no name of its own
-/// (`auth._PROVIDER_ALIASES` sends the local-server names to `custom`). It
-/// matches them in any letter case.
-const _unnamedEndpointProviders = {
-  'custom',
-  'local',
-  'ollama',
-  'vllm',
-  'llamacpp',
-  'llama.cpp',
-  'llama-cpp',
-};
-
+/// Provider names the gateway routes as an endpoint with no name of
+/// its own; the set lives in Rust, matched in any letter case.
 bool isUnnamedEndpointProvider(String provider) {
-  try {
-    final code = rust_route.unnamedEndpointProviderCode(provider: provider);
-    if (code >= 0) return code == 1;
-  } catch (_) {
-    _noteRustRouteFailure();
-  }
-  return _unnamedEndpointProviders.contains(provider.trim().toLowerCase());
+  // Trim/lowercase Unicode Dart dulu; nama sah semuanya ASCII, jadi
+  // sisa non-ASCII pasti bukan nama tak bernama.
+  final name = provider.trim().toLowerCase();
+  if (_routeNonAscii(name)) return false;
+  final code = _routePlan(
+    () => rust_route.unnamedEndpointProviderCode(provider: name),
+  );
+  if (code >= 0 && code <= 1) return code == 1;
+  throw MainModelRoutePlanError('unnamedEndpointProviderCode payload');
 }
 
 /// An endpoint address as the gateway compares them: no surrounding space,
 /// no trailing slash, any letter case.
 String normaliseEndpointAddress(Object? raw) {
-  if (raw is String) {
-    try {
-      final plan = rust_route.normaliseEndpointAddressPlan(raw: raw);
-      if (plan != null) return plan;
-    } catch (_) {
-      _noteRustRouteFailure();
+  if (raw is! String) return '';
+  String plain() => raw.trim().replaceFirst(RegExp(r'/+$'), '').toLowerCase();
+  if (_routeUnpairedSurrogate(raw)) return plain();
+  final plan = _routePlan(
+    () => rust_route.normaliseEndpointAddressPlan(raw: raw),
+  );
+  if (plan != null) {
+    if (plan != plain()) {
+      throw MainModelRoutePlanError('normaliseEndpointAddressPlan payload');
     }
-    return raw.trim().replaceFirst(RegExp(r'/+$'), '').toLowerCase();
+    return plan;
   }
-  return '';
+  // Decline sah: non-ASCII, trim/lowercase Unicode Dart berkuasa.
+  if (!_routeNonAscii(raw)) {
+    throw MainModelRoutePlanError('normaliseEndpointAddressPlan decline');
+  }
+  return plain();
 }
 
 /// [provider] has a reviewed standard address and [baseUrl] is that address.
 /// Null when the app has no reviewed address for [provider].
 bool? isReviewedStandardEndpoint(String provider, String baseUrl) {
-  try {
-    final code = rust_route.reviewedStandardEndpointCode(
+  // Provider non-ASCII tak mungkin ada di tabel kanonis ASCII, tapi
+  // trim/lowercase Unicode bisa menyisakan nama ASCII sah (mis. NBSP
+  // di tepi) — kasus itu tetap harus lewat Rust sesudah Dart trim.
+  final name = provider.trim().toLowerCase();
+  if (_routeUnpairedSurrogate(provider) || _routeUnpairedSurrogate(baseUrl)) {
+    if (_routeNonAscii(name)) return null;
+    // Nama ASCII sah, baseUrl ber-surrogate tak bisa sama dengan
+    // URL kanonis; tapi provider tak dikenal harus null, bukan false.
+    // Rust memutuskan dikenal/tidak dari nama saja lewat baseUrl kosong
+    // tidak cukup (0 bisa berarti tak sama), jadi pakai kode dengan
+    // baseUrl pengganti non-kanonis ASCII.
+    final probe = _routePlan(
+      () => rust_route.reviewedStandardEndpointCode(
+        provider: name,
+        baseUrl: 'https://invalid.invalid',
+      ),
+    );
+    if (probe == 2) return null;
+    if (probe == 0) return false;
+    throw MainModelRoutePlanError('reviewedStandardEndpointCode payload');
+  }
+  final code = _routePlan(
+    () => rust_route.reviewedStandardEndpointCode(
       provider: provider,
       baseUrl: baseUrl,
+    ),
+  );
+  if (code == 2) return null;
+  if (code >= 0 && code <= 1) return code == 1;
+  if (code == -1) {
+    if (!_routeNonAscii(provider) && !_routeNonAscii(baseUrl)) {
+      throw MainModelRoutePlanError('reviewedStandardEndpointCode decline');
+    }
+    if (_routeNonAscii(name)) return null;
+    // Nama ASCII sah; baseUrl non-ASCII yang ternormalisasi tetap
+    // non-ASCII tak bisa sama dengan kanonis, kecuali non-ASCII-nya
+    // hanya whitespace tepi yang ter-trim Dart — normalisasi Dart
+    // dulu, lalu tanya Rust dengan hasil ASCII-nya.
+    final normalised = normaliseEndpointAddress(baseUrl);
+    if (_routeNonAscii(normalised) || normalised.trim() != normalised) {
+      // Normalisasi menyisakan whitespace tepi (mis. "url /" + NBSP):
+      // tak bisa sama dengan kanonis, dan retry ke Rust akan me-trim
+      // ulang lalu salah menganggapnya standar.
+      final probe = _routePlan(
+        () => rust_route.reviewedStandardEndpointCode(
+          provider: name,
+          baseUrl: 'https://invalid.invalid',
+        ),
+      );
+      if (probe == 2) return null;
+      if (probe == 0) return false;
+      throw MainModelRoutePlanError('reviewedStandardEndpointCode payload');
+    }
+    final retry = _routePlan(
+      () => rust_route.reviewedStandardEndpointCode(
+        provider: name,
+        baseUrl: normalised,
+      ),
     );
-    if (code == 2) return null;
-    if (code >= 0) return code == 1;
-  } catch (_) {
-    _noteRustRouteFailure();
+    if (retry == 2) return null;
+    if (retry >= 0 && retry <= 1) return retry == 1;
+    throw MainModelRoutePlanError('reviewedStandardEndpointCode payload');
   }
-  final canonical = _canonicalEndpoints[provider.trim().toLowerCase()];
-  if (canonical == null) return null;
-  return normaliseEndpointAddress(baseUrl) ==
-      normaliseEndpointAddress(canonical);
+  throw MainModelRoutePlanError('reviewedStandardEndpointCode payload');
 }
 
 /// `process://<provider>`: the address an external-process provider plugin

@@ -4,13 +4,28 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/capability_operational.dart' as rust_op;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustOpInitStarted = false;
-void _rustOpFallbackInit() {
-  if (_rustOpInitStarted) return;
-  _rustOpInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust operational-activity plan failed/malformed. Fail-loud.
+final class OperationalActivityPlanError extends StateError {
+  OperationalActivityPlanError(super.message);
+}
+
+T _opPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on OperationalActivityPlanError {
+    rethrow;
+  } catch (_) {
+    throw OperationalActivityPlanError('operational activity plan failed');
+  }
+}
+
+int _opCode(int Function() call, int max) {
+  final code = _opPlan(call);
+  if (code < 0 || code > max) {
+    throw OperationalActivityPlanError('operational activity plan payload');
+  }
+  return code;
 }
 
 /// A presentation index, never recovery or transcript authority.
@@ -49,19 +64,8 @@ class OperationalActivityRecord {
   // not the currently mounted chat alias, is the row's durable identity.
   String get key => jsonEncode([scope, turnId]);
 
-  bool get isUnresolved {
-    try {
-      return rust_op.opUnresolvedCode(state: state.index) == 1;
-    } catch (_) {
-      _rustOpFallbackInit();
-    }
-    return switch (state) {
-      OperationalActivityState.completed ||
-      OperationalActivityState.failed ||
-      OperationalActivityState.unknown => false,
-      _ => true,
-    };
-  }
+  bool get isUnresolved =>
+      _opCode(() => rust_op.opUnresolvedCode(state: state.index), 1) == 1;
 
   OperationalActivityRecord withLineageRoot(String root) =>
       OperationalActivityRecord(
@@ -88,20 +92,19 @@ class OperationalActivityRecord {
     if (raw is! Map) return null;
     String? id(String key) {
       final value = raw[key];
-      try {
-        return rust_op.opIdCode(
-                  isString: value is String,
-                  length: value is String ? value.length : 0,
-                ) ==
-                1
-            ? value as String
-            : null;
-      } catch (_) {
-        _rustOpFallbackInit();
+      final code = _opCode(
+        () => rust_op.opIdCode(
+          isString: value is String,
+          length: value is String ? value.length : 0,
+        ),
+        1,
+      );
+      final expected =
+          value is String && value.isNotEmpty && value.length <= 512;
+      if (code != (expected ? 1 : 0)) {
+        throw OperationalActivityPlanError('opIdCode payload');
       }
-      return value is String && value.isNotEmpty && value.length <= 512
-          ? value
-          : null;
+      return expected ? value : null;
     }
 
     final scope = id('scope');
@@ -110,18 +113,19 @@ class OperationalActivityRecord {
     final root = id('lineageRootId');
     final turn = id('turnId');
     final updated = raw['updatedAtEpochMs'];
-    OperationalActivityState? state;
-    try {
-      final index = rust_op.opStateIndex(
-        name: raw['state'] is String ? raw['state'] as String : '',
-      );
-      state = index < 0 ? null : OperationalActivityState.values[index];
-    } catch (_) {
-      _rustOpFallbackInit();
-      state = OperationalActivityState.values
-          .where((state) => state.name == raw['state'])
-          .firstOrNull;
+    final stateName = raw['state'] is String ? raw['state'] as String : '';
+    // Nama state menyeberang FFI hanya bila ASCII bersih; selain itu
+    // pasti bukan nama enum yang sah.
+    final stateIndex = stateName.codeUnits.any((c) => c > 127)
+        ? -1
+        : _opPlan(() => rust_op.opStateIndex(name: stateName));
+    if (stateIndex < -1 ||
+        stateIndex >= OperationalActivityState.values.length) {
+      throw OperationalActivityPlanError('opStateIndex payload');
     }
+    final OperationalActivityState? state = stateIndex < 0
+        ? null
+        : OperationalActivityState.values[stateIndex];
     if (scope == null ||
         local == null ||
         (raw['storedSessionId'] != null && stored == null) ||
@@ -210,21 +214,60 @@ class OperationalActivityStore {
     Iterable<OperationalActivityRecord> records,
   ) {
     final list = records.toList();
-    try {
-      final plan = rust_op.opRetainedPlan(
-        states: [for (final r in list) r.state.index],
-        updated: [for (final r in list) r.updatedAtEpochMs.toDouble()],
-        keys: [for (final r in list) r.key],
-        nowMs: _nowEpochMs().toDouble(),
-      );
-      if (plan.isEmpty || plan.first >= 0) {
-        return [for (final i in plan) list[i]];
+    final nowMs = _nowEpochMs();
+    // Kunci ber-surrogate tak berpasangan tak boleh menyeberang FFI;
+    // urutan UTF-16 Dart di jalur plain berkuasa.
+    final surrogateKey = list.any((r) {
+      final units = r.key.codeUnits;
+      for (var i = 0; i < units.length; i++) {
+        final c = units[i];
+        if (c >= 0xd800 && c <= 0xdbff) {
+          if (i + 1 >= units.length ||
+              units[i + 1] < 0xdc00 ||
+              units[i + 1] > 0xdfff) {
+            return true;
+          }
+          i++;
+        } else if (c >= 0xdc00 && c <= 0xdfff) {
+          return true;
+        }
       }
-    } catch (_) {
-      _rustOpFallbackInit();
+      return false;
+    });
+    final plan = surrogateKey
+        ? const [-1]
+        : _opPlan(
+            () => rust_op.opRetainedPlan(
+              states: [for (final r in list) r.state.index],
+              updated: [for (final r in list) r.updatedAtEpochMs.toDouble()],
+              keys: [for (final r in list) r.key],
+              nowMs: nowMs.toDouble(),
+            ),
+          );
+    if (plan.isEmpty || plan.first >= 0) {
+      final seen = <int>{};
+      for (final i in plan) {
+        if (i < 0 || i >= list.length || !seen.add(i)) {
+          throw OperationalActivityPlanError('opRetainedPlan payload');
+        }
+      }
+      return [for (final i in plan) list[i]];
+    }
+    if (plan.length != 1 || plan.first != -1) {
+      throw OperationalActivityPlanError('opRetainedPlan payload');
+    }
+    // Decline sah: kunci non-ASCII (urutan UTF-16 Dart) atau epoch
+    // tak exact; jalur plain di bawah berkuasa.
+    final trigger =
+        surrogateKey ||
+        list.any((r) => r.key.codeUnits.any((c) => c > 127)) ||
+        list.any((r) => r.updatedAtEpochMs.abs() > 9007199254740992) ||
+        nowMs.abs() > 9007199254740992;
+    if (!trigger) {
+      throw OperationalActivityPlanError('opRetainedPlan decline');
     }
     records = list;
-    final cutoff = _nowEpochMs() - finishedRetention.inMilliseconds;
+    final cutoff = nowMs - finishedRetention.inMilliseconds;
     final unresolved = <OperationalActivityRecord>[];
     final finished = <OperationalActivityRecord>[];
     for (final record in records) {
@@ -251,26 +294,27 @@ class OperationalActivityStore {
       final root =
           sessionRoots[record.storedSessionId] ??
           sessionRoots[record.localSessionId];
-      var applyRoot =
+      final rootCode = _opCode(
+        () => rust_op.opRootApplyCode(
+          scopeMatch: record.scope == scope,
+          hasRoot: root != null,
+          rootLength: root?.length ?? 0,
+          rootIsCurrent: root == record.lineageRootId,
+        ),
+        1,
+      );
+      final expectedRoot =
           record.scope == scope &&
           root != null &&
           root.isNotEmpty &&
           root.length <= 512 &&
           root != record.lineageRootId;
-      try {
-        applyRoot =
-            rust_op.opRootApplyCode(
-              scopeMatch: record.scope == scope,
-              hasRoot: root != null,
-              rootLength: root?.length ?? 0,
-              rootIsCurrent: root == record.lineageRootId,
-            ) ==
-            1;
-      } catch (_) {
-        _rustOpFallbackInit();
+      if (rootCode != (expectedRoot ? 1 : 0)) {
+        throw OperationalActivityPlanError('opRootApplyCode payload');
       }
+      final applyRoot = expectedRoot;
       if (applyRoot) {
-        resolved.add(record.withLineageRoot(root!));
+        resolved.add(record.withLineageRoot(root));
         changed = true;
       } else {
         resolved.add(record);

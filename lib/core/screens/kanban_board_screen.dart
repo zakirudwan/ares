@@ -1567,9 +1567,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
               () => rust_kb.kbCreatedPatchGate(
                 targetTriage: spec.targetColumn == 'triage',
                 statusEqual: created.task.status == spec.targetColumn,
-                targetLocked: kanbanLockedDragColumns.contains(
-                  spec.targetColumn,
-                ),
+                targetLocked: kanbanDragLocked(spec.targetColumn),
               ),
             );
           } catch (e) {
@@ -2517,7 +2515,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
   Widget _buildSelectionBar() {
     final unlockedTargets = [
       for (final col in kanbanWorkflowColumns)
-        if (!kanbanLockedDragColumns.contains(col)) col,
+        if (!kanbanDragLocked(col)) col,
     ];
     return Material(
       key: const Key('kanban-selection-bar'),
@@ -3086,7 +3084,7 @@ class _NewTaskDialogState extends State<_NewTaskDialog> {
   final _model = TextEditingController();
   final _goalTurns = TextEditingController();
 
-  late String _column = kanbanLockedDragColumns.contains(widget.initialColumn)
+  late String _column = kanbanDragLocked(widget.initialColumn)
       ? 'ready'
       : widget.initialColumn;
   late String _assignee =

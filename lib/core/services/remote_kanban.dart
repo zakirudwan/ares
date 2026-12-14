@@ -23,54 +23,42 @@ const List<String> kanbanWorkflowColumns = <String>[
   'done',
 ];
 
-const Set<String> kanbanLockedDragColumns = <String>{
-  'scheduled',
-  'running',
-  'review',
-};
-
-const Map<String, String> kanbanColumnLabels = <String, String>{
-  'triage': 'Triage',
-  'todo': 'Todo',
-  'scheduled': 'Scheduled',
-  'ready': 'Ready',
-  'running': 'Running',
-  'blocked': 'Blocked',
-  'review': 'Review',
-  'done': 'Done',
-};
-
-/// Manual card transitions permitted by `hermes_cli/kanban_workflow.py`
-/// (Rust port in `rust/src/api/kanban.rs`, Dart switch below is fallback).
+/// Manual card transitions permitted by `hermes_cli/kanban_workflow.py`.
+/// Rust-only (`rust/src/api/kanban.rs`); the Dart switch twin was
+/// deleted with the fallback. Targets validated against the workflow
+/// columns plus archived-done set before any caller side effect.
 List<String> kanbanAllowedManualTargets(String status) {
-  try {
-    return rust_kanban.kanbanAllowedManualTargets(status: status);
-  } catch (_) {
-    _rustWorkspaceFallbackInit();
+  if (_rwUnpairedSurrogate(status)) {
+    // Status ber-surrogate tak berpasangan = status tak dikenal.
+    return const ['triage', 'todo', 'ready'];
   }
-  return _kanbanAllowedManualTargetsDart(status);
-}
-
-List<String> _kanbanAllowedManualTargetsDart(String status) => switch (status) {
-  'triage' => const ['todo', 'ready'],
-  'todo' => const ['triage', 'scheduled', 'ready'],
-  'scheduled' => const ['triage', 'todo', 'ready'],
-  'ready' => const ['triage', 'todo', 'scheduled', 'blocked', 'review', 'done'],
-  'running' => const [
+  final targets = _rwPlanCall(
+    () => rust_kanban.kanbanAllowedManualTargets(status: status),
+  );
+  const allowed = {
     'triage',
     'todo',
     'scheduled',
     'ready',
+    'running',
     'blocked',
     'review',
     'done',
-  ],
-  'blocked' => const ['triage', 'todo', 'scheduled', 'ready', 'done'],
-  'review' => const ['triage', 'todo', 'ready', 'done'],
-  'done' => const ['triage', 'todo', 'ready'],
-  'archived' => const ['triage', 'todo', 'ready'],
-  _ => const ['triage', 'todo', 'ready'],
-};
+  };
+  if (targets.isEmpty ||
+      targets.length > 7 ||
+      targets.any((t) => !allowed.contains(t)) ||
+      targets.toSet().length != targets.length) {
+    throw _RwPlanError('kanbanAllowedManualTargets payload');
+  }
+  return targets;
+}
+
+/// Drag-locked workflow columns, Rust-only; Dart set twin deleted.
+bool kanbanDragLocked(String column) {
+  if (_rwUnpairedSurrogate(column)) return false;
+  return _rwPlanCall(() => rust_kanban.kanbanDragLocked(column: column));
+}
 
 class KanbanBoardMeta {
   const KanbanBoardMeta({
@@ -318,22 +306,29 @@ class KanbanColumn {
   final String name;
   final List<KanbanTaskCard> tasks;
 
-  bool get isDragLocked {
-    try {
-      return rust_kanban.kanbanDragLocked(column: name);
-    } catch (_) {
-      _rustWorkspaceFallbackInit();
-    }
-    return kanbanLockedDragColumns.contains(name);
-  }
+  bool get isDragLocked => kanbanDragLocked(name);
 
   String get label {
-    try {
-      return rust_kanban.kanbanColumnLabel(column: name) ?? name;
-    } catch (_) {
-      _rustWorkspaceFallbackInit();
+    if (_rwUnpairedSurrogate(name)) return name;
+    final label = _rwPlanCall(
+      () => rust_kanban.kanbanColumnLabel(column: name),
+    );
+    if (label == null) return name;
+    // Label sah: kapitalisasi kolom workflow; selain itu payload rusak.
+    const labels = {
+      'Triage',
+      'Todo',
+      'Scheduled',
+      'Ready',
+      'Running',
+      'Blocked',
+      'Review',
+      'Done',
+    };
+    if (!labels.contains(label)) {
+      throw _RwPlanError('kanbanColumnLabel payload');
     }
-    return kanbanColumnLabels[name] ?? name;
+    return label;
   }
 }
 

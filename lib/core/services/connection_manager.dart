@@ -59,6 +59,8 @@ T _cm<T>(T Function() f) {
     v = f();
   } on ConnectionPlanError {
     rethrow;
+  } on MainModelRoutePlanError {
+    rethrow;
   } catch (e) {
     throw _CmPlanError('connection_manager.dart plan failed: $e');
   }
@@ -86,6 +88,8 @@ int _cm2Plan(Object Function() call, int max) {
     final v = call();
     code = v is int ? v : (v as dynamic).toInt() as int;
   } on ConnectionPlanError {
+    rethrow;
+  } on MainModelRoutePlanError {
     rethrow;
   } catch (e) {
     throw _CmPlanError('connection_manager.dart plan failed: $e');

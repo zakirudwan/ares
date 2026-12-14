@@ -31,14 +31,41 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/history_quick.dart' as rust_quick;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustQuickInitStarted = false;
+/// Rust quick-chat plan failed/malformed. Fail-loud, fence at callers.
+final class QuickChatPlanError extends StateError {
+  QuickChatPlanError(super.message);
+}
 
-void _rustQuickFallbackInit() {
-  if (_rustQuickInitStarted) return;
-  _rustQuickInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+T _qcPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on QuickChatPlanError {
+    rethrow;
+  } catch (_) {
+    throw QuickChatPlanError('quick chat plan failed');
+  }
+}
+
+const _qcExactLimit = 9007199254740992; // 2^53
+bool _qcInexact(int v) => v.abs() > _qcExactLimit;
+
+bool _qcUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// Where a chat sits in the Quick chat lifecycle. `null` from
@@ -80,24 +107,29 @@ class QuickChatState {
   /// This chat's lifecycle state at [now], or null when it was never Quick.
   QuickChatStatus? statusFor(String sessionId, DateTime now) {
     final expiresAt = expiries[sessionId];
-    try {
-      final code = rust_quick.quickStatusCode(
+    final code = _qcPlan(
+      () => rust_quick.quickStatusCode(
         promoted: promoted.contains(sessionId),
         hasExpiry: expiresAt != null,
         expiryMs: (expiresAt?.millisecondsSinceEpoch ?? 0).toDouble(),
         nowMs: now.millisecondsSinceEpoch.toDouble(),
-      );
-      if (code >= 0) return QuickChatStatus.values[code];
-      if (code == -1) return null;
-    } catch (_) {
-      _rustQuickFallbackInit();
+      ),
+    );
+    if (code >= 0 && code <= 2) return QuickChatStatus.values[code];
+    if (code == -1) return null;
+    if (code == -2) {
+      // Decline sah: epoch tak exact di f64, Dart plain berkuasa.
+      final trigger =
+          (expiresAt != null && _qcInexact(expiresAt.millisecondsSinceEpoch)) ||
+          _qcInexact(now.millisecondsSinceEpoch);
+      if (!trigger) throw QuickChatPlanError('quickStatusCode decline');
+      if (promoted.contains(sessionId)) return QuickChatStatus.promoted;
+      if (expiresAt == null) return null;
+      return now.isAfter(expiresAt)
+          ? QuickChatStatus.archived
+          : QuickChatStatus.active;
     }
-    if (promoted.contains(sessionId)) return QuickChatStatus.promoted;
-    if (expiresAt == null) return null;
-    // The deadline itself has not passed yet.
-    return now.isAfter(expiresAt)
-        ? QuickChatStatus.archived
-        : QuickChatStatus.active;
+    throw QuickChatPlanError('quickStatusCode payload');
   }
 
   /// Every Quick chat that has reached its deadline by [now].
@@ -183,18 +215,16 @@ class QuickChatStore {
     final id = _requireId(sessionId);
     return _serialized(() async {
       final state = await load();
-      var record =
-          !state.promoted.contains(id) && !state.expiries.containsKey(id);
-      try {
-        record =
-            rust_quick.quickRecordCode(
-              promoted: state.promoted.contains(id),
-              exists: state.expiries.containsKey(id),
-            ) ==
-            1;
-      } catch (_) {
-        _rustQuickFallbackInit();
+      final recordCode = _qcPlan(
+        () => rust_quick.quickRecordCode(
+          promoted: state.promoted.contains(id),
+          exists: state.expiries.containsKey(id),
+        ),
+      );
+      if (recordCode < 0 || recordCode > 1) {
+        throw QuickChatPlanError('quickRecordCode payload');
       }
+      final record = recordCode == 1;
       if (!record) return;
       await _save(
         QuickChatState(
@@ -210,18 +240,16 @@ class QuickChatStore {
     final id = _requireId(sessionId);
     return _serialized(() async {
       final state = await load();
-      var promote =
-          state.expiries.containsKey(id) && !state.promoted.contains(id);
-      try {
-        promote =
-            rust_quick.quickPromoteCode(
-              exists: state.expiries.containsKey(id),
-              promoted: state.promoted.contains(id),
-            ) ==
-            1;
-      } catch (_) {
-        _rustQuickFallbackInit();
+      final promoteCode = _qcPlan(
+        () => rust_quick.quickPromoteCode(
+          exists: state.expiries.containsKey(id),
+          promoted: state.promoted.contains(id),
+        ),
+      );
+      if (promoteCode < 0 || promoteCode > 1) {
+        throw QuickChatPlanError('quickPromoteCode payload');
       }
+      final promote = promoteCode == 1;
       if (!promote) return;
       await _save(
         QuickChatState(
@@ -244,22 +272,28 @@ class QuickChatStore {
       final state = await load();
       bool keep(String id) {
         final expiresAt = state.expiries[id];
-        try {
-          final code = rust_quick.quickPruneKeepCode(
+        final code = _qcPlan(
+          () => rust_quick.quickPruneKeepCode(
             live: liveSessionIds.contains(id),
             hasExpiry: expiresAt != null,
             expiryMs: (expiresAt?.millisecondsSinceEpoch ?? 0).toDouble(),
             nowMs: now.millisecondsSinceEpoch.toDouble(),
-          );
-          if (code >= 0) return code == 1;
-        } catch (_) {
-          _rustQuickFallbackInit();
+          ),
+        );
+        if (code >= 0 && code <= 1) return code == 1;
+        if (code == -1) {
+          final trigger =
+              (expiresAt != null &&
+                  _qcInexact(expiresAt.millisecondsSinceEpoch)) ||
+              _qcInexact(now.millisecondsSinceEpoch);
+          if (!trigger) {
+            throw QuickChatPlanError('quickPruneKeepCode decline');
+          }
+          if (liveSessionIds.contains(id)) return true;
+          if (expiresAt == null) return false;
+          return !now.isAfter(expiresAt);
         }
-        if (liveSessionIds.contains(id)) return true;
-        // A promoted record has no deadline of its own; it is kept until its
-        // chat is gone, exactly like a live one.
-        if (expiresAt == null) return false;
-        return !now.isAfter(expiresAt);
+        throw QuickChatPlanError('quickPruneKeepCode payload');
       }
 
       final expiries = <String, DateTime>{
@@ -279,22 +313,36 @@ class QuickChatStore {
   }
 
   String _requireId(String sessionId) {
-    try {
-      final plan = rust_quick.quickRequireIdPlan(sessionId: sessionId);
-      if (plan.isNotEmpty && plan[0] == '1') return plan[1];
-      if (plan.isNotEmpty && plan[0] == '0') {
+    String plain() {
+      final id = sessionId.trim();
+      if (id.isEmpty) {
         throw ArgumentError.value(sessionId, 'sessionId', 'must not be blank');
       }
-    } on ArgumentError {
-      rethrow;
-    } catch (_) {
-      _rustQuickFallbackInit();
+      return id;
     }
-    final id = sessionId.trim();
-    if (id.isEmpty) {
+
+    // Unpaired surrogate tak boleh menyeberang FFI; trim Dart berkuasa.
+    if (_qcUnpairedSurrogate(sessionId)) return plain();
+    final plan = _qcPlan(
+      () => rust_quick.quickRequireIdPlan(sessionId: sessionId),
+    );
+    if (plan.length == 2 && plan[0] == '1') {
+      if (plan[1] != sessionId.trim()) {
+        throw QuickChatPlanError('quickRequireIdPlan payload');
+      }
+      return plan[1];
+    }
+    if (plan.length == 1 && plan[0] == '0') {
       throw ArgumentError.value(sessionId, 'sessionId', 'must not be blank');
     }
-    return id;
+    if (plan.length == 1 && plan[0] == '-1') {
+      // Decline sah: tepi non-ASCII, trim Unicode Dart berkuasa.
+      if (!sessionId.codeUnits.any((c) => c > 127)) {
+        throw QuickChatPlanError('quickRequireIdPlan decline');
+      }
+      return plain();
+    }
+    throw QuickChatPlanError('quickRequireIdPlan payload');
   }
 
   Future<void> _save(QuickChatState state) async {

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/models/fallback_config.dart';
 import '../../core/services/connection_manager.dart';
+import '../../core/services/main_model_route.dart';
 import '../../src/rust/api/model_settings.dart' as rust_ms;
 import 'model_catalog.dart';
 
@@ -237,6 +238,12 @@ class NgModelSettingsController extends ChangeNotifier {
         _notify();
       }
       rethrow;
+    } on MainModelRoutePlanError {
+      if (!_disposed && generation == _generation) {
+        mainLoading = false;
+        _notify();
+      }
+      rethrow;
     } catch (_) {
       if (_disposed || generation != _generation) return;
       mainFailed = true;
@@ -318,6 +325,8 @@ class NgModelSettingsController extends ChangeNotifier {
     try {
       final route = await _client.getMainModelEndpointOwnership();
       return _Route(route.provider, route.model, route.endpointOnlyHere);
+    } on MainModelRoutePlanError {
+      rethrow;
     } catch (_) {
       return null;
     }
@@ -651,6 +660,12 @@ class NgModelSettingsController extends ChangeNotifier {
       result = await run(generation);
     } on _MsPlanError {
       // Plain fence: clear the busy flag before failing loud.
+      if (!_disposed && generation == _generation) {
+        saving = false;
+        _notify();
+      }
+      rethrow;
+    } on MainModelRoutePlanError {
       if (!_disposed && generation == _generation) {
         saving = false;
         _notify();
