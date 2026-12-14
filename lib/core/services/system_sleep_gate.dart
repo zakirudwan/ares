@@ -26,6 +26,12 @@ import 'package:flutter/foundation.dart';
 
 import '../../src/rust/api/keepalive_route.dart' as rust_power;
 
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
+/// non-ASCII names decline to Dart exact equality.
+final class SystemSleepGatePlanError extends StateError {
+  SystemSleepGatePlanError(super.message);
+}
+
 enum PowerEvent {
   suspend,
   resume,
@@ -33,16 +39,23 @@ enum PowerEvent {
   unlock;
 
   static PowerEvent? fromWire(Object? name) {
-    if (name is String) {
-      try {
-        final code = rust_power.powerEventCode(name: name);
-        if (code >= 0) return values[code];
-      } catch (_) {}
-    }
+    PowerEvent? want;
     for (final event in values) {
-      if (event.name == name) return event;
+      if (event.name == name) want = event;
     }
-    return null;
+    if (name is! String || name.codeUnits.any((c) => c > 0x7f)) {
+      return want;
+    }
+    final int code;
+    try {
+      code = rust_power.powerEventCode(name: name);
+    } catch (e) {
+      throw SystemSleepGatePlanError('power event plan failed');
+    }
+    if (code != (want?.index ?? -1)) {
+      throw SystemSleepGatePlanError('power event plan mismatch: $code');
+    }
+    return want;
   }
 }
 

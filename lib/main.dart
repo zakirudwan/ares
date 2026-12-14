@@ -744,6 +744,8 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
         lifecyclePlanError ??= e;
       } on TurnNotificationPlanError catch (e) {
         lifecyclePlanError ??= e;
+      } on ConnectionKeepAlivePlanError catch (e) {
+        lifecyclePlanError ??= e;
       }
     }
 
@@ -773,7 +775,10 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       backgroundWorkEnabled: _protectBackgroundWork,
     );
     fence(_syncOngoingChats);
-    _keepAlive.onAppLifecycleState(state, hasActiveTurn: _hasActiveTurn);
+    fence(
+      () =>
+          _keepAlive.onAppLifecycleState(state, hasActiveTurn: _hasActiveTurn),
+    );
     lifecyclePlanError ??= _deferredMnPlanError;
     _deferredMnPlanError = null;
     if (lifecycleCode == 0) {
@@ -954,9 +959,15 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
 
   void _onTurnActivityChanged() {
     if (_closingTurnOwner) return;
-    _keepAlive.onTurnActivityChanged(_hasActiveTurn);
+    Object? planError;
+    try {
+      _keepAlive.onTurnActivityChanged(_hasActiveTurn);
+    } on ConnectionKeepAlivePlanError catch (e) {
+      planError = e;
+    }
     _syncOngoingChats();
     _keepAwake?.setWorking(_hasActiveTurn);
+    if (planError != null) throw planError;
   }
 
   void _onBackgroundWorkPolicyConfirmed() {
@@ -968,12 +979,18 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
   void _onBackgroundWorkPolicyChanged() {
     if (_closingTurnOwner) return;
     final enabled = _protectBackgroundWork;
-    _keepAlive.onPolicyChanged(enabled);
+    Object? planError;
+    try {
+      _keepAlive.onPolicyChanged(enabled);
+    } on ConnectionKeepAlivePlanError catch (e) {
+      planError = e;
+    }
     _turnApplicationController.setLifecycle(
       background: _background,
       backgroundWorkEnabled: enabled,
     );
     _syncOngoingChats();
+    if (planError != null) throw planError;
   }
 
   void _syncOngoingChats() {

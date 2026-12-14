@@ -26,26 +26,41 @@ extension ManagedSshWorkspace on WorkspaceTarget {
     return _fleetList<ManagedSshHost>(
       (raw['connections'] as List).where((r) {
         if (r is! Map) return false;
+        final want = r['kind'] == 'ssh';
+        final kind = r['kind'] is String ? r['kind'] as String : '';
+        if (_rwUnpairedSurrogate(kind)) return want;
+        final int code;
         try {
-          return rust_ssh.managedSshKindCode(
-                kind: r['kind'] is String ? r['kind'] as String : '',
-              ) ==
-              1;
-        } catch (_) {
-          return r['kind'] == 'ssh';
+          code = rust_ssh.managedSshKindCode(kind: kind);
+        } catch (e) {
+          throw RemoteWorkspacePlanError('managed ssh kind plan failed');
         }
+        if (code != (want ? 1 : 0)) {
+          throw RemoteWorkspacePlanError(
+            'managed ssh kind plan mismatch: $code',
+          );
+        }
+        return want;
       }).toList(),
       (r) {
         final rawPort = r['port'] ?? 22;
-        int port;
+        final wantPort = rawPort is int && rawPort >= 1 && rawPort <= 65535
+            ? rawPort
+            : -1;
+        final int port;
         try {
           port = rust_ssh.managedSshPortCode(
-            port: rawPort is int ? (rawPort > 65535 ? 65536 : rawPort) : -1,
+            port: rawPort is int && rawPort >= 1 && rawPort <= 65535
+                ? rawPort
+                : -1,
           );
-        } catch (_) {
-          port = rawPort is int && rawPort >= 1 && rawPort <= 65535
-              ? rawPort
-              : -1;
+        } catch (e) {
+          throw RemoteWorkspacePlanError('managed ssh port plan failed');
+        }
+        if (port != wantPort) {
+          throw RemoteWorkspacePlanError(
+            'managed ssh port plan mismatch: $port',
+          );
         }
         if (port < 0) {
           _fail(WorkspaceFailure.invalid);
@@ -65,12 +80,28 @@ extension ManagedSshWorkspace on WorkspaceTarget {
     ManagedSshHost row, {
     String method = 'GET',
   }) => _withOwner(() async {
-    bool methodOk;
-    try {
-      methodOk = rust_ssh.managedSshMethodCode(method: method) >= 0;
-    } catch (_) {
-      methodOk = const {'GET', 'POST', 'DELETE'}.contains(method);
+    final wantMethod = switch (method) {
+      'GET' => 0,
+      'POST' => 1,
+      'DELETE' => 2,
+      _ => -1,
+    };
+    final int methodCode;
+    if (_rwUnpairedSurrogate(method)) {
+      methodCode = wantMethod;
+    } else {
+      try {
+        methodCode = rust_ssh.managedSshMethodCode(method: method);
+      } catch (e) {
+        throw RemoteWorkspacePlanError('managed ssh method plan failed');
+      }
+      if (methodCode != wantMethod) {
+        throw RemoteWorkspacePlanError(
+          'managed ssh method plan mismatch: $methodCode',
+        );
+      }
     }
+    final methodOk = methodCode >= 0;
     if (!methodOk) {
       _fail(WorkspaceFailure.invalid);
     }
@@ -102,13 +133,17 @@ extension ManagedSshWorkspace on WorkspaceTarget {
     final data = raw;
     int port(String key) {
       final p = data[key];
-      int code;
+      final want = p is int && p >= 1 && p <= 65535 ? p : -1;
+      final int code;
       try {
         code = rust_ssh.managedSshPortCode(
-          port: p is int ? (p > 65535 ? 65536 : p) : -1,
+          port: p is int && p >= 1 && p <= 65535 ? p : -1,
         );
-      } catch (_) {
-        code = p is int && p >= 1 && p <= 65535 ? p : -1;
+      } catch (e) {
+        throw RemoteWorkspacePlanError('managed ssh port plan failed');
+      }
+      if (code != want) {
+        throw RemoteWorkspacePlanError('managed ssh port plan mismatch: $code');
       }
       if (code < 0) _fail(WorkspaceFailure.invalid);
       return code;

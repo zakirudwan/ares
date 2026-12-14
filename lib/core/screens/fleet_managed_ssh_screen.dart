@@ -79,6 +79,8 @@ class _FleetManagedSshScreenState extends State<FleetManagedSshScreen> {
       target = t;
       await job(t);
       t.checkCurrent();
+    } on RemoteWorkspacePlanError {
+      rethrow;
     } catch (e) {
       if (mounted &&
           identical(flight, generation) &&

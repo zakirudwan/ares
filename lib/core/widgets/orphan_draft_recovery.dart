@@ -73,6 +73,8 @@ class _OrphanDraftRecoveryState extends State<OrphanDraftRecovery> {
       if (mounted && widget.writer.isCurrent && widget.isCurrent()) {
         setState(() => _sources = sources);
       }
+    } on ComposerDraftPlanError {
+      rethrow;
     } on Object {
       // Storage unavailable; do not infer absence or change any draft.
     }

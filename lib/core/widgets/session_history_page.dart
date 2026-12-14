@@ -442,6 +442,9 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
     } on _ShPlanError {
       _clearBusy();
       rethrow;
+    } on RemoteWorkspacePlanError {
+      _clearBusy();
+      rethrow;
     } on WorkspaceException catch (error) {
       _clearBusy();
       if (!mounted) return;
@@ -559,6 +562,9 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
     } on _ShPlanError {
       _clearBusy();
       rethrow;
+    } on RemoteWorkspacePlanError {
+      _clearBusy();
+      rethrow;
     } on WorkspaceException catch (error) {
       _clearBusy();
       if (!mounted) return;
@@ -603,6 +609,9 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         _busy = false;
       });
     } on _ShPlanError {
+      _clearBusy();
+      rethrow;
+    } on RemoteWorkspacePlanError {
       _clearBusy();
       rethrow;
     } on WorkspaceException catch (error) {
@@ -846,6 +855,9 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         _busy = false;
       });
     } on _ShPlanError {
+      _clearBusy();
+      rethrow;
+    } on RemoteWorkspacePlanError {
       _clearBusy();
       rethrow;
     } on WorkspaceException catch (error) {

@@ -79,7 +79,16 @@ class PowerEventsListener with WidgetsBindingObserver {
     )) {
       return null;
     }
-    final event = PowerEvent.fromWire(call.arguments);
+    final PowerEvent? event;
+    try {
+      event = PowerEvent.fromWire(call.arguments);
+    } on SystemSleepGatePlanError {
+      // Fail safe, not open: an unclassifiable power event pauses
+      // sockets (the gate lifts on user activity/resume), then the
+      // plan error propagates to the runner.
+      _gate.apply(PowerEvent.suspend);
+      rethrow;
+    }
     if (event != null) _gate.apply(event);
     return null;
   }

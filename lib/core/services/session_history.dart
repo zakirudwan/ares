@@ -589,21 +589,35 @@ const transcriptRedactionInlineLimit = 64 * 1024;
 
 Future<void>? _rustRedactionInit;
 
-/// [redactSecrets] for a whole export. A large transcript is redacted by
-/// the Rust port (`rust/src/api/redaction.rs`, same rules and order) on
-/// flutter_rust_bridge's thread pool so the page keeps drawing while it
-/// runs. If the native library cannot load on this platform, the Dart
-/// original runs on another isolate exactly as before.
+/// [redactSecrets] for a whole export. A large transcript is redacted
+/// Rust-only by the Rust port (`rust/src/api/redaction.rs`, same rules
+/// and order) on flutter_rust_bridge's thread pool so the page keeps
+/// drawing while it runs; native failure throws
+/// [RemoteWorkspacePlanError] fail-loud, never a Dart recomputation
+/// (an unredacted or differently-redacted export must not ship).
+Future<void> _initRustRedaction() async {
+  try {
+    await RustLib.init();
+  } on StateError catch (e) {
+    // main() (or the test config) already initialized the bridge.
+    if (!e.message.contains('twice')) rethrow;
+  }
+}
+
 Future<String> redactTranscript(String content) async {
   if (content.length <= transcriptRedactionInlineLimit) {
     return redactSecrets(content);
   }
-  try {
-    await (_rustRedactionInit ??= RustLib.init());
-    return await rust_redaction.redactSecretsLarge(input: content);
-  } catch (_) {
-    _rustRedactionInit = null;
+  if (_rwUnpairedSurrogate(content)) {
+    // Cannot cross FFI as a Rust String; Dart isolate decline.
     return Isolate.run(() => redactSecrets(content));
+  }
+  try {
+    await (_rustRedactionInit ??= _initRustRedaction());
+    return await rust_redaction.redactSecretsLarge(input: content);
+  } catch (e) {
+    _rustRedactionInit = null;
+    throw RemoteWorkspacePlanError('transcript redaction plan failed');
   }
 }
 

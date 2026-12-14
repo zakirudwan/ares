@@ -3296,7 +3296,7 @@ class GatewayChatClient {
       try {
         decoded = jsonDecode(rust_sse.decodeSseFrames(frames: frames));
       } catch (e) {
-        throw ConnectionPlanError('sse batch decode failed: $e');
+        throw ConnectionPlanError('sse batch decode failed');
       }
       if (decoded is! List || decoded.length != frames.length) {
         throw ConnectionPlanError('sse batch decode malformed');
@@ -3328,7 +3328,7 @@ class GatewayChatClient {
       } on ConnectionPlanError {
         rethrow;
       } catch (e) {
-        throw ConnectionPlanError('sse batch entry malformed: $e');
+        throw ConnectionPlanError('sse batch entry malformed');
       }
     }
     return [for (final frame in frames) _decodeSseFrame(frame)];

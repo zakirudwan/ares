@@ -149,6 +149,12 @@ class _FilesScreenState extends State<FilesScreen> {
       await _openDirectory(root.path);
     } catch (error) {
       if (error is _FscrPlanError || error is RemoteWorkspacePlanError) {
+        if (mounted && generation == _generation) {
+          setState(() {
+            _loading = false;
+            _downloading = false;
+          });
+        }
         rethrow;
       }
       if (!_owns(generation)) return;
@@ -186,6 +192,12 @@ class _FilesScreenState extends State<FilesScreen> {
       });
     } catch (error) {
       if (error is _FscrPlanError || error is RemoteWorkspacePlanError) {
+        if (mounted && generation == _generation) {
+          setState(() {
+            _loading = false;
+            _downloading = false;
+          });
+        }
         rethrow;
       }
       if (!_owns(generation)) return;
@@ -229,6 +241,12 @@ class _FilesScreenState extends State<FilesScreen> {
       });
     } catch (error) {
       if (error is _FscrPlanError || error is RemoteWorkspacePlanError) {
+        if (mounted && generation == _generation) {
+          setState(() {
+            _loading = false;
+            _downloading = false;
+          });
+        }
         rethrow;
       }
       if (!_owns(generation)) return;
@@ -331,6 +349,12 @@ class _FilesScreenState extends State<FilesScreen> {
       );
     } catch (error) {
       if (error is _FscrPlanError || error is RemoteWorkspacePlanError) {
+        if (mounted && generation == _generation) {
+          setState(() {
+            _loading = false;
+            _downloading = false;
+          });
+        }
         rethrow;
       }
       if (!_fscrBool(

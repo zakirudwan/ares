@@ -9,6 +9,12 @@ import '../../src/rust/api/keepalive_route.dart' as rust_keepalive;
 /// backgrounded, never idle sockets. This raises process priority; it does not
 /// defeat Doze, OEM battery restrictions, process death or a user's force stop.
 /// Refused starts fall back to transport recovery on resume.
+///
+/// Rust-only plan failure: native throw or mismatched plan. Fail-loud.
+final class ConnectionKeepAlivePlanError extends StateError {
+  ConnectionKeepAlivePlanError(super.message);
+}
+
 class ConnectionKeepAliveService {
   static const MethodChannel channel = MethodChannel(
     'com.hermesagent.hermes_android/keepalive',
@@ -82,32 +88,31 @@ class ConnectionKeepAliveService {
     required bool hasActiveTurn,
   }) {
     _hasActiveTurn = hasActiveTurn;
-    int? code;
+    final want = switch (state) {
+      AppLifecycleState.resumed || AppLifecycleState.detached => 0,
+      AppLifecycleState.inactive ||
+      AppLifecycleState.hidden ||
+      AppLifecycleState.paused => 1,
+    };
+    final int code;
     try {
       code = rust_keepalive.keepaliveLifecycleCode(stateIndex: state.index);
-    } catch (_) {}
+    } catch (e) {
+      throw ConnectionKeepAlivePlanError('keepalive lifecycle plan failed');
+    }
+    if (code != want) {
+      throw ConnectionKeepAlivePlanError(
+        'keepalive lifecycle plan mismatch: $code',
+      );
+    }
     if (code == 0) {
       _backgrounded = false;
       unawaited(stop());
       return;
     }
-    if (code == 1) {
-      // The first transition still has foreground-start eligibility.
-      _backgrounded = true;
-      _followWork();
-      return;
-    }
-    switch (state) {
-      case AppLifecycleState.resumed:
-      case AppLifecycleState.detached:
-        _backgrounded = false;
-        unawaited(stop());
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.hidden:
-      case AppLifecycleState.paused:
-        _backgrounded = true;
-        _followWork();
-    }
+    // The first transition still has foreground-start eligibility.
+    _backgrounded = true;
+    _followWork();
   }
 
   void onTurnActivityChanged(bool hasActiveTurn) {
@@ -118,34 +123,44 @@ class ConnectionKeepAliveService {
 
   /// Only changes this phone's service. It never interrupts a server turn.
   void onPolicyChanged(bool enabled) {
-    int? code;
+    final want = _enabled == enabled
+        ? -1
+        : !enabled
+        ? 0
+        : _backgrounded
+        ? 1
+        : -1;
+    final int code;
     try {
       code = rust_keepalive.keepalivePolicyCode(
         enabledBefore: _enabled,
         enabledAfter: enabled,
         backgrounded: _backgrounded,
       );
-    } catch (_) {}
-    if (code != null && code >= 0) {
-      _enabled = enabled;
-      if (code == 0) {
-        unawaited(stop());
-      } else {
-        _followWork();
-      }
-      return;
+    } catch (e) {
+      throw ConnectionKeepAlivePlanError('keepalive policy plan failed');
+    }
+    if (code != want) {
+      throw ConnectionKeepAlivePlanError(
+        'keepalive policy plan mismatch: $code',
+      );
     }
     if (_enabled == enabled) return;
     _enabled = enabled;
-    if (!enabled) {
+    if (code == 0) {
       unawaited(stop());
-    } else if (_backgrounded) {
+    } else if (code == 1) {
       _followWork();
     }
   }
 
   void _followWork() {
-    int? code;
+    final want = _enabled && _hasActiveTurn
+        ? 1
+        : (_active || _starting || _desiredActive)
+        ? 0
+        : -1;
+    final int code;
     try {
       code = rust_keepalive.keepaliveFollowCode(
         enabled: _enabled,
@@ -154,19 +169,17 @@ class ConnectionKeepAliveService {
         starting: _starting,
         desiredActive: _desiredActive,
       );
-    } catch (_) {}
+    } catch (e) {
+      throw ConnectionKeepAlivePlanError('keepalive follow plan failed');
+    }
+    if (code != want) {
+      throw ConnectionKeepAlivePlanError(
+        'keepalive follow plan mismatch: $code',
+      );
+    }
     if (code == 1) {
       unawaited(start());
-      return;
-    }
-    if (code == 0) {
-      unawaited(stop());
-      return;
-    }
-    if (code == -1) return;
-    if (_enabled && _hasActiveTurn) {
-      unawaited(start());
-    } else if (_active || _starting || _desiredActive) {
+    } else if (code == 0) {
       unawaited(stop());
     }
   }

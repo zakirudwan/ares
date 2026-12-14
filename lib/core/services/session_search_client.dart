@@ -10,10 +10,6 @@ import 'connection_manager.dart';
 import 'hermes_sign_in.dart' show NoGatewayRedirects;
 import 'tls_client_factory.dart';
 
-/// Raised when a server-side session search cannot be completed.
-///
-/// Carries a human-readable reason so the session list can explain the failure
-/// and offer local search instead of silently returning nothing.
 /// Rust-only plan failure: native throw or malformed/mismatched plan.
 /// Fail-loud; Dart keeps only documented declines.
 final class SessionSearchClientPlanError extends StateError {
@@ -48,6 +44,7 @@ bool _dsTrimDecline(String s) {
   bool dartWs(int c) =>
       (c >= 0x09 && c <= 0x0d) ||
       c == 0x20 ||
+      c == 0x85 ||
       c == 0xa0 ||
       c == 0x1680 ||
       (c >= 0x2000 && c <= 0x200a) ||
@@ -103,6 +100,10 @@ int _safeLimit(int limit) {
   return want;
 }
 
+/// Raised when a server-side session search cannot be completed.
+///
+/// Carries a human-readable reason so the session list can explain the failure
+/// and offer local search instead of silently returning nothing.
 class SessionSearchException implements Exception {
   final String message;
 

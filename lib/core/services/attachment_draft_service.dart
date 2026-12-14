@@ -45,8 +45,8 @@ const attachmentImageInlineLimit = 64 * 1024;
 /// smaller ones and animated PNG/WebP use the Dart isolate path.
 const attachmentImageRustLimit = 256 * 1024;
 
-final class _AdrfPlanError extends StateError {
-  _AdrfPlanError(super.message);
+final class AttachmentDraftServicePlanError extends StateError {
+  AttachmentDraftServicePlanError(super.message);
 }
 
 /// Rust-only plan code validated to 0..max before any side effect;
@@ -56,13 +56,13 @@ int _adrfPlan(Object Function() call, int max) {
   try {
     final v = call();
     code = v is int ? v : (v as dynamic).toInt() as int;
-  } on _AdrfPlanError {
+  } on AttachmentDraftServicePlanError {
     rethrow;
   } catch (e) {
-    throw _AdrfPlanError('attachment_draft plan native failure: $e');
+    throw AttachmentDraftServicePlanError('attachment_draft plan native failure: $e');
   }
   if (code < 0 || code > max) {
-    throw _AdrfPlanError(
+    throw AttachmentDraftServicePlanError(
       'attachment_draft plan decline/out-of-range: $code (max $max)',
     );
   }
@@ -236,7 +236,7 @@ class AttachmentDraftService {
       final outputIsJpeg = format == AttachmentImageFormat.jpeg;
       // Decode/orientation/encode never run on the UI isolate for
       // non-trivial images: stills go to Rust, animated PNG/WebP and
-      // fallbacks to a Dart isolate (see _sanitizeImageBytes).
+      // animated images to a Dart isolate (see _sanitizeImageBytes).
       Uint8List? outputBytes = await _sanitizeImageBytes(sourceBytes, format);
       sourceBytes = null;
 
@@ -274,7 +274,7 @@ class AttachmentDraftService {
         sourceImageFormat: format,
         sanitized: true,
       );
-    } on _AdrfPlanError {
+    } on AttachmentDraftServicePlanError {
       rethrow;
     } on AttachmentDraftException {
       rethrow;
@@ -738,20 +738,30 @@ class AttachmentDraftService {
   }
 
   AttachmentImageFormat? _detectImageFormat(Uint8List bytes) {
+    final want = _detectImageFormatDart(bytes);
+    final int code;
     try {
-      final code = rust_format.imageFormatCode(
+      code = rust_format.imageFormatCode(
         head: bytes.take(12).toList(),
         fileLength: bytes.length,
       );
-      return switch (code) {
-        0 => AttachmentImageFormat.jpeg,
-        1 => AttachmentImageFormat.png,
-        2 => AttachmentImageFormat.webp,
-        _ => null,
-      };
-    } catch (_) {
-      // Fall through to the Dart original below.
+    } catch (e) {
+      throw AttachmentDraftServicePlanError('image format plan failed');
     }
+    final got = switch (code) {
+      0 => AttachmentImageFormat.jpeg,
+      1 => AttachmentImageFormat.png,
+      2 => AttachmentImageFormat.webp,
+      -1 => null,
+      _ => throw AttachmentDraftServicePlanError('image format plan mismatch: $code'),
+    };
+    if (got != want) {
+      throw AttachmentDraftServicePlanError('image format plan mismatch: $code');
+    }
+    return want;
+  }
+
+  AttachmentImageFormat? _detectImageFormatDart(Uint8List bytes) {
     if (bytes.length >= 3 &&
         bytes[0] == 0xff &&
         bytes[1] == 0xd8 &&
@@ -821,11 +831,20 @@ Future<void>? _rustImageInit;
 /// Still JPEG/PNG/WebP at least [attachmentImageRustLimit] bytes go to the
 /// Rust sanitizer (`rust/src/api/image.rs`) on flutter_rust_bridge's
 /// thread pool. Animated PNG/WebP stay on Dart because the Dart decoder
-/// preserves them as APNG, and any Rust failure (including a native
-/// library that cannot load) falls back to the same Dart code on another
-/// isolate. Both paths enforce [maxAttachmentImagePixels] before pixel
+/// preserves them as APNG. A Rust image rejection is a user-image error;
+/// a native-library failure throws plan-error fail-loud, never a Dart
+/// recomputation. Both paths enforce [maxAttachmentImagePixels] before pixel
 /// allocation, bake EXIF orientation, and re-encode without metadata:
 /// JPEG stays JPEG (quality 85), PNG/WebP become PNG.
+Future<void> _initRustImage() async {
+  try {
+    await RustLib.init();
+  } on StateError catch (e) {
+    // main() (or the test config) already initialized the bridge.
+    if (!e.message.contains('twice')) rethrow;
+  }
+}
+
 Future<Uint8List> _sanitizeImageBytes(
   Uint8List bytes,
   AttachmentImageFormat format,
@@ -843,15 +862,20 @@ Future<Uint8List> _sanitizeImageBytes(
   }
   if (route == 1) {
     try {
-      await (_rustImageInit ??= RustLib.init());
+      await (_rustImageInit ??= _initRustImage());
       return await rust_image.sanitizeAttachmentImage(
         input: bytes,
         jpegOutput: format == AttachmentImageFormat.jpeg,
       );
-    } catch (_) {
+    } on String {
+      // Rust image rejection (decode/limit/format): a user-image error,
+      // not a plan failure. Generic message, no native detail.
+      throw const AttachmentDraftException(
+        'Unable to sanitize this image. Choose a valid JPEG, PNG, or WebP image.',
+      );
+    } catch (e) {
       _rustImageInit = null;
-      // Fall through to the Dart isolate; it enforces the same limits,
-      // so a Rust limit rejection is not bypassed.
+      throw AttachmentDraftServicePlanError('image sanitize plan failed');
     }
   }
   final transfer = TransferableTypedData.fromList([bytes]);

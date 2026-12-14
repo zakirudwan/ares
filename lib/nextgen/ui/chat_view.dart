@@ -2809,6 +2809,8 @@ class _NgChatViewState extends State<NgChatView>
       draft = await prepare();
     } on AndroidSharePlanError {
       rethrow;
+    } on AttachmentDraftServicePlanError {
+      rethrow;
     } on AttachmentDraftException catch (error) {
       return error.message;
     } catch (error) {

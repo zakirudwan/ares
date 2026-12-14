@@ -404,6 +404,8 @@ class ComposerDraftWriter {
                 connectionId: state._registry.connectionId,
                 sessionId: state._sessionId,
               );
+      } on ComposerDraftPlanError {
+        rethrow;
       } catch (_) {
         if (!_isCurrentPlain) return null; // fence plain
         if (!(identical(state, _root) && binding == state._binding)) {
