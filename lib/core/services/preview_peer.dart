@@ -1,15 +1,37 @@
 import 'dart:convert';
 
 import '../../src/rust/api/preview_barrier.dart' as rust_preview;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustPreviewInitStarted = false;
+/// Rust preview plan failed or was malformed; never answer a preview
+/// request from an unvalidated plan.
+final class PreviewPeerPlanError extends StateError {
+  PreviewPeerPlanError(super.message);
+}
 
-void _noteRustPreviewFailure() {
-  if (!_rustPreviewInitStarted) {
-    _rustPreviewInitStarted = true;
-    RustLib.init().catchError((_) {});
+String _ffiSafe(String value) {
+  final units = value.codeUnits;
+  var changed = false;
+  final out = <int>[];
+  for (var i = 0; i < units.length; i++) {
+    final u = units[i];
+    if (u >= 0xd800 && u <= 0xdbff) {
+      if (i + 1 < units.length &&
+          units[i + 1] >= 0xdc00 &&
+          units[i + 1] <= 0xdfff) {
+        out.add(u);
+        out.add(units[++i]);
+      } else {
+        out.add(0x21);
+        changed = true;
+      }
+    } else if (u >= 0xdc00 && u <= 0xdfff) {
+      out.add(0x21);
+      changed = true;
+    } else {
+      out.add(u);
+    }
   }
+  return changed ? String.fromCharCodes(out) : value;
 }
 
 /// Inbound Desktop preview requests only. A page never receives this object
@@ -37,19 +59,50 @@ class PreviewPeers {
     required bool replayed,
   }) {
     final entry = _entries[params['session_id']];
+    int number(String name, int fallback, int min, int max) {
+      final value = params[name];
+      return value is int ? value.clamp(min, max) : fallback;
+    }
+
+    final actionCode =
+        replayed ||
+            entry == null ||
+            (params.containsKey('profile') &&
+                params['profile'] != entry.profile)
+        ? 0
+        : method == 'preview.read'
+        ? 1
+        : method == 'preview.act'
+        ? switch (params['action']) {
+            'elements' => 2,
+            'scroll' => 3,
+            _ => 0,
+          }
+        : 0;
+    final want = actionCode == 0
+        ? const [0]
+        : [
+            actionCode,
+            number('start', 0, 0, 2000000),
+            number('count', 24000, 1, 24000),
+            number('amount', 400, -1200, 1200),
+          ];
+    final List<int> plan;
     try {
       double numValue(String name) {
         final value = params[name];
         return value is int ? value.toDouble() : 0;
       }
 
-      final plan = rust_preview.previewAnswerPlan(
+      plan = rust_preview.previewAnswerPlan(
         replayed: replayed,
-        method: method,
+        method: _ffiSafe(method),
         hasEntry: entry != null,
         profilePresent: params.containsKey('profile'),
         profileMatches: entry != null && params['profile'] == entry.profile,
-        action: params['action'] is String ? params['action'] as String : '',
+        action: params['action'] is String
+            ? _ffiSafe(params['action'] as String)
+            : '',
         startIsInt: params['start'] is int,
         start: numValue('start'),
         countIsInt: params['count'] is int,
@@ -57,62 +110,26 @@ class PreviewPeers {
         amountIsInt: params['amount'] is int,
         amount: numValue('amount'),
       );
-      if (plan.length == 1 && plan[0] == 0) return null;
-      if (plan.length == 4 && entry != null) {
-        final action = switch (plan[0]) {
-          1 => PreviewAction.read,
-          2 => PreviewAction.elements,
-          3 => PreviewAction.scroll,
-          _ => null,
-        };
-        if (action != null) {
-          final result = entry.answer(
-            action,
-            start: plan[1],
-            count: plan[2],
-            amount: plan[3],
-            direction: params['to'] is String ? params['to'] as String : 'down',
-          );
-          return result == null ? null : {'value': jsonEncode(result)};
-        }
-      }
-    } catch (_) {
-      _noteRustPreviewFailure();
+    } catch (e) {
+      throw PreviewPeerPlanError('preview plan native failure: $e');
     }
-    return _answerDart(method, params, replayed: replayed);
-  }
-
-  Map<String, dynamic>? _answerDart(
-    String method,
-    Map<String, dynamic> params, {
-    required bool replayed,
-  }) {
-    if (replayed || method != 'preview.read' && method != 'preview.act') {
-      return null;
+    if (plan.length != want.length ||
+        !List.generate(
+          plan.length,
+          (i) => plan[i] == want[i],
+        ).every((e) => e)) {
+      throw PreviewPeerPlanError('preview plan malformed');
     }
-    final entry = _entries[params['session_id']];
-    if (entry == null ||
-        params.containsKey('profile') && params['profile'] != entry.profile) {
-      return null;
-    }
-    final action = method == 'preview.read'
-        ? PreviewAction.read
-        : switch (params['action']) {
-            'elements' => PreviewAction.elements,
-            'scroll' => PreviewAction.scroll,
-            _ => null,
-          };
-    if (action == null) return null;
-    int number(String name, int fallback, int min, int max) {
-      final value = params[name];
-      return value is int ? value.clamp(min, max) : fallback;
-    }
-
-    final result = entry.answer(
-      action,
-      start: number('start', 0, 0, 2000000),
-      count: number('count', 24000, 1, 24000),
-      amount: number('amount', 400, -1200, 1200),
+    if (actionCode == 0) return null;
+    final result = entry!.answer(
+      switch (actionCode) {
+        1 => PreviewAction.read,
+        2 => PreviewAction.elements,
+        _ => PreviewAction.scroll,
+      },
+      start: want[1],
+      count: want[2],
+      amount: want[3],
       direction: params['to'] is String ? params['to'] as String : 'down',
     );
     return result == null ? null : {'value': jsonEncode(result)};

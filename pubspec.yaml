@@ -27,10 +27,6 @@ dependencies:
   qr: 3.0.3
   xml: ^7.0.1
 
-  # Unicode NFC/NFKD for the New Bot profile id (Desktop's
-  # slugifyProfileName). MIT, no dependencies; see NOTICE.md.
-  unorm_dart: 0.3.4
-
   # State management
   flutter_riverpod: ^3.5.0
 
@@ -141,7 +137,6 @@ flutter:
     - third_party/licenses/webrtc-third-party-licenses.txt
     - third_party/licenses/audioswitch-Apache-2.0.txt
     - third_party/licenses/flutter_webrtc-NOTICE.txt
-    - third_party/licenses/unorm_dart-MIT.txt
     - third_party/licenses/tailscale-BSD-3-Clause.txt
     - third_party/licenses/Unicode-3.0.txt
 

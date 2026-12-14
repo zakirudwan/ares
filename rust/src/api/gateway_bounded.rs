@@ -523,15 +523,15 @@ pub fn gateway_recovery_transition_allowed(from_code: i32, to_code: i32) -> i32 
 /// Dart `applyAck` decision plan. `status_code` is `-1` for no status.
 /// Codes: 0 keep, 1 fail client mismatch, 2 fail turn mismatch, 3 fail
 /// protocol, 4 ahead-reconcile, 5 fail invalid transition, 6 apply,
-/// 7 apply completed-without-material, `-1` decline.
+/// 7 apply completed-without-material, `-1` unknown status (mustahil dari enum Dart).
 #[flutter_rust_bridge::frb(sync)]
 #[allow(clippy::too_many_arguments)]
 pub fn gateway_recovery_ack_plan(
     has_failure: bool,
     client_matches: bool,
     turn_matches: bool,
-    ack_last_seq: i32,
-    last_seq: i32,
+    ack_last_seq: i64,
+    last_seq: i64,
     status_code: i32,
     ack_status_code: i32,
     has_terminal_result: bool,
@@ -576,8 +576,8 @@ pub fn gateway_recovery_event_plan(
     turn_matches: bool,
     duplicate: i32,
     is_terminal: bool,
-    seq: i32,
-    last_seq: i32,
+    seq: i64,
+    last_seq: i64,
     payload_negative: bool,
 ) -> i32 {
     if has_failure {
@@ -597,7 +597,7 @@ pub fn gateway_recovery_event_plan(
     if seq <= last_seq {
         return 0;
     }
-    if seq != last_seq + 1 {
+    if seq.checked_sub(1) != Some(last_seq) {
         return 4;
     }
     if payload_negative {
@@ -616,8 +616,8 @@ pub fn gateway_recovery_rehydrate_ok(
     valid_turn_id: bool,
     has_turn_id: bool,
     status_code: i32,
-    last_seq: i32,
-    event_payload_bytes: i32,
+    last_seq: i64,
+    event_payload_bytes: i64,
     terminal_event_recorded: bool,
     has_terminal_result: bool,
     has_failure: bool,

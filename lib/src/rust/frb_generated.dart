@@ -392,7 +392,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 549312955;
+  int get rustContentHash => -638663510;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -4580,7 +4580,7 @@ abstract class RustLibApi extends BaseApi {
     required List<bool> hasContent,
   });
 
-  String? crateApiSessionChatSafeUploadName({required String name});
+  Uint16List crateApiSessionChatSafeUploadNameUnits({required List<int> name});
 
   Int32List crateApiChatScrollChatScrollAffordancePlan({
     required bool isAtEnd,
@@ -9506,8 +9506,8 @@ abstract class RustLibApi extends BaseApi {
     required bool hasFailure,
     required bool clientMatches,
     required bool turnMatches,
-    required int ackLastSeq,
-    required int lastSeq,
+    required PlatformInt64 ackLastSeq,
+    required PlatformInt64 lastSeq,
     required int statusCode,
     required int ackStatusCode,
     required bool hasTerminalResult,
@@ -9518,8 +9518,8 @@ abstract class RustLibApi extends BaseApi {
     required bool turnMatches,
     required int duplicate,
     required bool isTerminal,
-    required int seq,
-    required int lastSeq,
+    required PlatformInt64 seq,
+    required PlatformInt64 lastSeq,
     required bool payloadNegative,
   });
 
@@ -9528,8 +9528,8 @@ abstract class RustLibApi extends BaseApi {
     required bool validTurnId,
     required bool hasTurnId,
     required int statusCode,
-    required int lastSeq,
-    required int eventPayloadBytes,
+    required PlatformInt64 lastSeq,
+    required PlatformInt64 eventPayloadBytes,
     required bool terminalEventRecorded,
     required bool hasTerminalResult,
     required bool hasFailure,
@@ -57114,12 +57114,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  String? crateApiSessionChatSafeUploadName({required String name}) {
+  Uint16List crateApiSessionChatSafeUploadNameUnits({required List<int> name}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(name, serializer);
+          sse_encode_list_prim_u_16_loose(name, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -57127,19 +57127,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           )!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_String,
+          decodeSuccessData: sse_decode_list_prim_u_16_strict,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiSessionChatSafeUploadNameConstMeta,
+        constMeta: kCrateApiSessionChatSafeUploadNameUnitsConstMeta,
         argValues: [name],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiSessionChatSafeUploadNameConstMeta =>
+  TaskConstMeta get kCrateApiSessionChatSafeUploadNameUnitsConstMeta =>
       const TaskConstMeta(
-        debugName: "chat_safe_upload_name",
+        debugName: "chat_safe_upload_name_units",
         argNames: ["name"],
       );
 
@@ -91945,8 +91945,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required bool hasFailure,
     required bool clientMatches,
     required bool turnMatches,
-    required int ackLastSeq,
-    required int lastSeq,
+    required PlatformInt64 ackLastSeq,
+    required PlatformInt64 lastSeq,
     required int statusCode,
     required int ackStatusCode,
     required bool hasTerminalResult,
@@ -91958,8 +91958,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_bool(hasFailure, serializer);
           sse_encode_bool(clientMatches, serializer);
           sse_encode_bool(turnMatches, serializer);
-          sse_encode_i_32(ackLastSeq, serializer);
-          sse_encode_i_32(lastSeq, serializer);
+          sse_encode_i_64(ackLastSeq, serializer);
+          sse_encode_i_64(lastSeq, serializer);
           sse_encode_i_32(statusCode, serializer);
           sse_encode_i_32(ackStatusCode, serializer);
           sse_encode_bool(hasTerminalResult, serializer);
@@ -92010,8 +92010,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required bool turnMatches,
     required int duplicate,
     required bool isTerminal,
-    required int seq,
-    required int lastSeq,
+    required PlatformInt64 seq,
+    required PlatformInt64 lastSeq,
     required bool payloadNegative,
   }) {
     return handler.executeSync(
@@ -92022,8 +92022,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_bool(turnMatches, serializer);
           sse_encode_i_32(duplicate, serializer);
           sse_encode_bool(isTerminal, serializer);
-          sse_encode_i_32(seq, serializer);
-          sse_encode_i_32(lastSeq, serializer);
+          sse_encode_i_64(seq, serializer);
+          sse_encode_i_64(lastSeq, serializer);
           sse_encode_bool(payloadNegative, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
@@ -92070,8 +92070,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required bool validTurnId,
     required bool hasTurnId,
     required int statusCode,
-    required int lastSeq,
-    required int eventPayloadBytes,
+    required PlatformInt64 lastSeq,
+    required PlatformInt64 eventPayloadBytes,
     required bool terminalEventRecorded,
     required bool hasTerminalResult,
     required bool hasFailure,
@@ -92085,8 +92085,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_bool(validTurnId, serializer);
           sse_encode_bool(hasTurnId, serializer);
           sse_encode_i_32(statusCode, serializer);
-          sse_encode_i_32(lastSeq, serializer);
-          sse_encode_i_32(eventPayloadBytes, serializer);
+          sse_encode_i_64(lastSeq, serializer);
+          sse_encode_i_64(eventPayloadBytes, serializer);
           sse_encode_bool(terminalEventRecorded, serializer);
           sse_encode_bool(hasTerminalResult, serializer);
           sse_encode_bool(hasFailure, serializer);
@@ -223928,6 +223928,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<int> dco_decode_list_prim_u_16_loose(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as List<int>;
+  }
+
+  @protected
+  Uint16List dco_decode_list_prim_u_16_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as Uint16List;
+  }
+
+  @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as List<int>;
@@ -223973,6 +223985,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<String>? dco_decode_opt_list_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_list_String(raw);
+  }
+
+  @protected
+  int dco_decode_u_16(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
   }
 
   @protected
@@ -224108,6 +224126,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<int> sse_decode_list_prim_u_16_loose(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint16List(len_);
+  }
+
+  @protected
+  Uint16List sse_decode_list_prim_u_16_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint16List(len_);
+  }
+
+  @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -224185,6 +224217,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  int sse_decode_u_16(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint16();
   }
 
   @protected
@@ -224334,6 +224372,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_prim_u_16_loose(
+    List<int> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint16List(
+      self is Uint16List ? self : Uint16List.fromList(self),
+    );
+  }
+
+  @protected
+  void sse_encode_list_prim_u_16_strict(
+    Uint16List self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint16List(self);
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_loose(
     List<int> self,
     SseSerializer serializer,
@@ -224419,6 +224479,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (self != null) {
       sse_encode_list_String(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_u_16(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint16(self);
   }
 
   @protected

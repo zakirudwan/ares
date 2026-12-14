@@ -6,11 +6,36 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/whats_new.dart' as rust_whats_new;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../l10n/l10n.dart';
 import 'release_notes.dart';
 
-bool _rustWhatsNewInitStarted = false;
+/// Rust whats-new plan failed or was malformed.
+final class WhatsNewPlanError extends StateError {
+  WhatsNewPlanError(super.message);
+}
+
+String _ffiSafeVersion(String value) {
+  final units = value.codeUnits;
+  final out = <int>[];
+  for (var i = 0; i < units.length; i++) {
+    final u = units[i];
+    if (u >= 0xd800 &&
+        u <= 0xdbff &&
+        i + 1 < units.length &&
+        units[i + 1] >= 0xdc00 &&
+        units[i + 1] <= 0xdfff) {
+      out.add(u);
+      out.add(units[++i]);
+    } else if (u >= 0xd800 && u <= 0xdfff) {
+      // A lone surrogate makes its version part unparseable in Dart;
+      // 'x' keeps exactly that outcome across FFI.
+      out.add(0x78);
+    } else {
+      out.add(u);
+    }
+  }
+  return String.fromCharCodes(out);
+}
 
 /// The newest release whose notes this install has been shown.
 const whatsNewSeenVersionKey = 'whats_new_seen_version';
@@ -29,9 +54,10 @@ List<ReleaseNote> pendingReleaseNotes(
 }) {
   final seen = prefs.getString(whatsNewSeenVersionKey);
   final target = platform ?? defaultTargetPlatform;
+  final List<int> plan;
   try {
-    final plan = rust_whats_new.whatsNewPendingPlan(
-      versions: [for (final note in notes) note.version],
+    plan = rust_whats_new.whatsNewPendingPlan(
+      versions: [for (final note in notes) _ffiSafeVersion(note.version)],
       itemCounts: [for (final note in notes) note.items.length],
       itemPlatformMasks: [
         for (final note in notes)
@@ -42,55 +68,47 @@ List<ReleaseNote> pendingReleaseNotes(
       ],
       hasSavedConnections: prefs.containsKey(_savedConnectionsKey),
       seenPresent: seen != null,
-      seen: seen ?? '',
+      seen: _ffiSafeVersion(seen ?? ''),
       targetIndex: target.index,
     );
-    if (plan.isEmpty || plan.first >= 0) {
-      final pending = <ReleaseNote>[];
-      var i = 0;
-      while (i < plan.length) {
-        final note = notes[plan[i]];
-        final count = plan[i + 1];
-        pending.add(
-          ReleaseNote(note.version, [
-            for (var j = 0; j < count; j++) note.items[plan[i + 2 + j]],
-          ]),
-        );
-        i += 2 + count;
+  } catch (e) {
+    throw WhatsNewPlanError('whats-new plan native failure: $e');
+  }
+  // Exactness oracle: the full expected plan, group by group.
+  final want = <int>[];
+  if (notes.isNotEmpty &&
+      prefs.containsKey(_savedConnectionsKey) &&
+      (seen == null || compareReleaseVersions(notes.first.version, seen) > 0)) {
+    for (var n = 0; n < notes.length; n++) {
+      final note = notes[n];
+      if (seen != null && compareReleaseVersions(note.version, seen) <= 0) {
+        continue;
       }
-      if (i == plan.length) return pending;
+      final items = [
+        for (var j = 0; j < note.items.length; j++)
+          if (note.items[j].platforms?.contains(target) ?? true) j,
+      ];
+      if (items.isEmpty) continue;
+      want.addAll([n, items.length, ...items]);
     }
-  } catch (_) {
-    if (!_rustWhatsNewInitStarted) {
-      _rustWhatsNewInitStarted = true;
-      RustLib.init().catchError((_) {});
-    }
   }
-  return _pendingReleaseNotesDart(prefs, notes: notes, platform: platform);
-}
-
-List<ReleaseNote> _pendingReleaseNotesDart(
-  SharedPreferences prefs, {
-  List<ReleaseNote> notes = releaseNotes,
-  TargetPlatform? platform,
-}) {
-  if (notes.isEmpty || !prefs.containsKey(_savedConnectionsKey)) {
-    return const [];
+  if (plan.length != want.length ||
+      !List.generate(plan.length, (i) => plan[i] == want[i]).every((e) => e)) {
+    throw WhatsNewPlanError('whats-new plan malformed');
   }
-  final seen = prefs.getString(whatsNewSeenVersionKey);
-  if (seen != null && compareReleaseVersions(notes.first.version, seen) <= 0) {
-    return const [];
+  final pending = <ReleaseNote>[];
+  var i = 0;
+  while (i < plan.length) {
+    final note = notes[plan[i]];
+    final count = plan[i + 1];
+    pending.add(
+      ReleaseNote(note.version, [
+        for (var j = 0; j < count; j++) note.items[plan[i + 2 + j]],
+      ]),
+    );
+    i += 2 + count;
   }
-  final target = platform ?? defaultTargetPlatform;
-  return [
-    for (final note in notes)
-      if (seen == null || compareReleaseVersions(note.version, seen) > 0)
-        if (note.items.any((i) => i.platforms?.contains(target) ?? true))
-          ReleaseNote(note.version, [
-            for (final item in note.items)
-              if (item.platforms?.contains(target) ?? true) item,
-          ]),
-  ];
+  return pending;
 }
 
 class WhatsNewGate extends StatefulWidget {
@@ -128,6 +146,9 @@ class _WhatsNewGateState extends State<WhatsNewGate> {
             .setString(whatsNewSeenVersionKey, widget.notes.first.version)
             .catchError((Object _) => false),
       );
+    } on WhatsNewPlanError {
+      // Plain recovery: no dialog this launch, seen version untouched.
+      return;
     } catch (_) {
       // A preference store that cannot be read must not block the app, and
       // a dialog that could not be recorded would come back on every launch.

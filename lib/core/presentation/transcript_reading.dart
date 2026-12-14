@@ -5,21 +5,19 @@ import 'inline_embeds.dart';
 import 'reading_controls.dart';
 
 import '../../src/rust/api/intake_reading.dart' as rust_ir;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustIrInitStarted = false;
-void _rustIrFallbackInit() {
-  if (_rustIrInitStarted) return;
-  _rustIrInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust transcript-reading plan failed or was malformed.
+final class TranscriptReadingPlanError extends StateError {
+  TranscriptReadingPlanError(super.message);
 }
 
-T? _rustIr<T>(T Function() call) {
+T _irPlan<T>(T Function() call) {
   try {
     return call();
-  } catch (_) {
-    _rustIrFallbackInit();
-    return null;
+  } on TranscriptReadingPlanError {
+    rethrow;
+  } catch (e) {
+    throw TranscriptReadingPlanError('transcript reading plan failure: $e');
   }
 }
 
@@ -41,17 +39,21 @@ TextStyle terminalTypeface(BuildContext context, TextStyle style) {
 /// body text keeps the contrast the palette already measured.
 Color userBubbleFill(BuildContext context, Color color) {
   final opacity = ReadingControls.maybeOf(context)?.bubbleOpacity;
-  final code = _rustIr(
-    () => rust_ir.readingBubbleCode(
-      hasOpacity: opacity != null,
-      opacity: opacity ?? 0,
-    ),
-  );
-  if (code != null) {
+  try {
+    final code = _irPlan(
+      () => rust_ir.readingBubbleCode(
+        hasOpacity: opacity != null,
+        opacity: opacity ?? 0,
+      ),
+    );
+    final want = opacity != null && !(opacity >= 1) ? 1 : 0;
+    if (code != want) {
+      throw TranscriptReadingPlanError('bubble code plan malformed');
+    }
     return code == 1 ? color.withValues(alpha: opacity!) : color;
+  } on TranscriptReadingPlanError {
+    return color;
   }
-  if (opacity == null || opacity >= 1) return color;
-  return color.withValues(alpha: opacity);
 }
 
 /// Wraps a transcript when the reader has forced a direction.
@@ -117,15 +119,19 @@ abstract final class _ReactionStore {
 
   static Map<String, String> of(Object chat) {
     if (chat is! String) return _byOwner[chat] ??= <String, String>{};
-    final bucket = _byName.remove(chat) ?? <String, String>{};
-    _byName[chat] = bucket;
-    final evict = _rustIr(
+    final prospective = _byName.length + (_byName.containsKey(chat) ? 0 : 1);
+    final evict = _irPlan(
       () => rust_ir.readingReactionEvictCode(
-        chats: _byName.length,
+        chats: prospective,
         maxChats: maxChats,
       ),
     );
-    if (evict != null ? evict == 1 : _byName.length > maxChats) {
+    if (evict != (prospective > maxChats ? 1 : 0)) {
+      throw TranscriptReadingPlanError('reaction evict plan malformed');
+    }
+    final bucket = _byName.remove(chat) ?? <String, String>{};
+    _byName[chat] = bucket;
+    if (evict == 1) {
       _byName.remove(_byName.keys.first);
     }
     return bucket;
@@ -156,7 +162,12 @@ class _MessageReactionState extends State<MessageReaction> {
     }
     final chat = ReactionScope.maybeOf(context);
     final id = widget.messageId;
-    final saved = chat == null || id == null ? null : _ReactionStore.of(chat);
+    final Map<String, String>? saved;
+    try {
+      saved = chat == null || id == null ? null : _ReactionStore.of(chat);
+    } on TranscriptReadingPlanError {
+      return const SizedBox.shrink();
+    }
     final selected = saved == null ? _local : saved[id];
     return Wrap(
       spacing: 4,
@@ -165,15 +176,23 @@ class _MessageReactionState extends State<MessageReaction> {
           ChoiceChip(
             label: Text(emoji),
             selected: selected == emoji,
-            onSelected: (_) => setState(() {
-              final next = selected == emoji ? null : emoji;
-              final tap = _rustIr(
-                () => rust_ir.readingReactionTapCode(
-                  hasSaved: saved != null,
-                  selectedSame: selected == emoji,
-                ),
-              );
-              if (tap != null) {
+            onSelected: (_) {
+              final int tap;
+              try {
+                tap = _irPlan(
+                  () => rust_ir.readingReactionTapCode(
+                    hasSaved: saved != null,
+                    selectedSame: selected == emoji,
+                  ),
+                );
+              } on TranscriptReadingPlanError {
+                return;
+              }
+              final want = saved != null
+                  ? (selected == emoji ? 2 : 3)
+                  : (selected == emoji ? 0 : 1);
+              if (tap != want) return;
+              setState(() {
                 switch (tap) {
                   case 0:
                     _local = null;
@@ -184,14 +203,8 @@ class _MessageReactionState extends State<MessageReaction> {
                   default:
                     saved![id!] = emoji;
                 }
-              } else if (saved == null) {
-                _local = next;
-              } else if (next == null) {
-                saved.remove(id);
-              } else {
-                saved[id!] = next;
-              }
-            }),
+              });
+            },
           ),
       ],
     );
@@ -228,32 +241,30 @@ class _CelebrationHeartsState extends State<CelebrationHearts>
   }
 
   void _sync() {
-    final enabled =
-        widget.play &&
-        (ReadingControls.maybeOf(context)?.celebrationHearts ?? false);
-    final code = _rustIr(
-      () => rust_ir.readingCelebrationCode(
-        play: widget.play,
-        prefEnabled:
-            ReadingControls.maybeOf(context)?.celebrationHearts ?? false,
-        disableAnimations: MediaQuery.disableAnimationsOf(context),
-        animating: _clock.isAnimating,
-        value: _clock.value,
-      ),
-    );
-    if (code != null) {
-      if (code == 0) _clock.reset();
-      if (code == 2) _clock.forward();
+    final pref = ReadingControls.maybeOf(context)?.celebrationHearts ?? false;
+    final disable = MediaQuery.disableAnimationsOf(context);
+    final int code;
+    try {
+      code = _irPlan(
+        () => rust_ir.readingCelebrationCode(
+          play: widget.play,
+          prefEnabled: pref,
+          disableAnimations: disable,
+          animating: _clock.isAnimating,
+          value: _clock.value,
+        ),
+      );
+    } on TranscriptReadingPlanError {
       return;
     }
-    if (!enabled) {
-      _clock.reset();
-      return;
-    }
-    if (MediaQuery.disableAnimationsOf(context)) return;
-    if (!_clock.isAnimating && _clock.value == 0) {
-      _clock.forward();
-    }
+    final want = !(widget.play && pref)
+        ? 0
+        : (disable || _clock.isAnimating || _clock.value != 0)
+        ? 1
+        : 2;
+    if (code != want) return;
+    if (code == 0) _clock.reset();
+    if (code == 2) _clock.forward();
   }
 
   @override
@@ -275,17 +286,27 @@ class _CelebrationHeartsState extends State<CelebrationHearts>
         animation: _clock,
         // The active theme's danger red; an imported theme's error colour
         // when one is selected.
-        builder: (context, _) => Icon(
-          Icons.favorite,
-          size:
-              _rustIr(() => rust_ir.readingHeartSize(value: _clock.value)) ??
-              16 + 8 * (1 - _clock.value),
-          color: HermesTokens.of(context).danger.withValues(
-            alpha:
-                _rustIr(() => rust_ir.readingHeartAlpha(value: _clock.value)) ??
-                1 - _clock.value,
-          ),
-        ),
+        builder: (context, _) {
+          final double size;
+          final double alpha;
+          try {
+            size = _irPlan(() => rust_ir.readingHeartSize(value: _clock.value));
+            alpha = _irPlan(
+              () => rust_ir.readingHeartAlpha(value: _clock.value),
+            );
+          } on TranscriptReadingPlanError {
+            return const SizedBox.shrink();
+          }
+          if (size != 16 + 8 * (1 - _clock.value) ||
+              alpha != 1 - _clock.value) {
+            return const SizedBox.shrink();
+          }
+          return Icon(
+            Icons.favorite,
+            size: size,
+            color: HermesTokens.of(context).danger.withValues(alpha: alpha),
+          );
+        },
       ),
     );
   }

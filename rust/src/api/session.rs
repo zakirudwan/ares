@@ -224,45 +224,66 @@ pub fn session_failure(state_json: String) -> Option<String> {
     Some(String::new())
 }
 
-/// Dart `ngSafeUploadName`. None = Dart fallback (non-BMP / non-ASCII stem).
+/// Dart `ngSafeUploadName`, exact over UTF-16 code units so emoji,
+/// non-ASCII stems and a 200-unit cut splitting a surrogate pair all
+/// match the Dart original unit for unit.
 #[flutter_rust_bridge::frb(sync)]
-pub fn chat_safe_upload_name(name: String) -> Option<String> {
-    if name.chars().any(|c| (c as u32) > 0xFFFF) {
-        return None;
-    }
-    let base = name.rsplit('/').next().unwrap_or("");
-    let base = base.rsplit('\\').next().unwrap_or("");
-    let mut cleaned: String = base
-        .chars()
-        .filter(|c| {
-            let unit = *c as u32;
-            unit >= 0x20 && unit != 0x7f && !"<>:\"|?*$%".contains(*c)
+pub fn chat_safe_upload_name_units(name: Vec<u16>) -> Vec<u16> {
+    let base = name
+        .rsplit(|u| *u == b'/' as u16)
+        .next()
+        .unwrap_or(&[]);
+    let base = base.rsplit(|u| *u == b'\\' as u16).next().unwrap_or(&[]);
+    let mut cleaned: Vec<u16> = base
+        .iter()
+        .copied()
+        .filter(|u| {
+            *u >= 0x20
+                && *u != 0x7f
+                && !matches!(u, 0x3c | 0x3e | 0x3a | 0x22 | 0x7c | 0x3f | 0x2a | 0x24 | 0x25)
         })
         .collect();
-    cleaned = cleaned
-        .trim_matches(|c| c == ' ' || c == '.')
-        .to_string();
+    while matches!(cleaned.first(), Some(0x20 | 0x2e)) {
+        cleaned.remove(0);
+    }
+    while matches!(cleaned.last(), Some(0x20 | 0x2e)) {
+        cleaned.pop();
+    }
     if cleaned.is_empty() {
-        cleaned = "attachment".into();
+        cleaned = "attachment".encode_utf16().collect();
     }
-    if cleaned.encode_utf16().count() > 200 {
-        cleaned = cleaned.chars().take(200).collect();
-        cleaned = cleaned.trim_end_matches(|c| c == ' ' || c == '.').to_string();
+    if cleaned.len() > 200 {
+        cleaned.truncate(200);
+        while matches!(cleaned.last(), Some(0x20 | 0x2e)) {
+            cleaned.pop();
+        }
     }
-    let stem = cleaned.split('.').next().unwrap_or("");
-    if !stem.is_ascii() {
-        return None;
+    let stem_end = cleaned
+        .iter()
+        .position(|u| *u == 0x2e)
+        .unwrap_or(cleaned.len());
+    let stem: Vec<u16> = cleaned[..stem_end]
+        .iter()
+        .map(|u| {
+            if (0x61..=0x7a).contains(u) {
+                u - 0x20
+            } else {
+                *u
+            }
+        })
+        .collect();
+    let stem_str: Vec<u8> = stem
+        .iter()
+        .map(|u| if *u < 0x80 { *u as u8 } else { 0 })
+        .collect();
+    let device = matches!(stem_str.as_slice(), b"CON" | b"PRN" | b"AUX" | b"NUL")
+        || ((stem_str.starts_with(b"COM") || stem_str.starts_with(b"LPT"))
+            && stem_str.len() == 4
+            && matches!(stem_str[3], b'1'..=b'9'));
+    if device {
+        cleaned.insert(0, b'_' as u16);
     }
-    let stem_upper = stem.to_ascii_uppercase();
-    let device = matches!(stem_upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((stem_upper.starts_with("COM") || stem_upper.starts_with("LPT"))
-            && stem_upper.len() == 4
-            && matches!(stem_upper.as_bytes()[3], b'1'..=b'9'));
-    Some(if device {
-        format!("_{cleaned}")
-    } else {
-        cleaned
-    })
+    cleaned
 }
 
 /// Dart `ngCapStored` (16000 UTF-16 units). None = Dart fallback when the
@@ -498,12 +519,12 @@ mod tests {
     #[test]
     fn chat_helpers_match_dart() {
         assert_eq!(
-            chat_safe_upload_name("a/b\\CON.txt".into()).as_deref(),
-            Some("_CON.txt")
+            String::from_utf16(&chat_safe_upload_name_units("a/b\\CON.txt".encode_utf16().collect())).unwrap(),
+            "_CON.txt"
         );
         assert_eq!(
-            chat_safe_upload_name("...".into()).as_deref(),
-            Some("attachment")
+            String::from_utf16(&chat_safe_upload_name_units("...".encode_utf16().collect())).unwrap(),
+            "attachment"
         );
         assert_eq!(chat_cap_stored(Some("hi".into())).as_deref(), Some("hi"));
         assert_eq!(chat_notice_is_long("a\nb".into()), Some(true));

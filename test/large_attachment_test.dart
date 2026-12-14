@@ -253,5 +253,14 @@ void main() {
     expect(ngSafeUploadName('com1'), '_com1');
     expect(ngSafeUploadName(''), 'attachment');
     expect(ngSafeUploadName('a' * 300).length, 200);
+    expect(ngSafeUploadName('foto \u{1f600}.jpg'), 'foto \u{1f600}.jpg');
+    expect(ngSafeUploadName('caf\u{e9}.txt'), 'caf\u{e9}.txt');
+    expect(ngSafeUploadName('COM0'), 'COM0');
+    expect(ngSafeUploadName('COM10'), 'COM10');
+    expect(ngSafeUploadName('aux.tar.gz'), '_aux.tar.gz');
+    // A 200-unit cut splitting a surrogate pair matches Dart units.
+    final split = ngSafeUploadName('${'a' * 199}\u{1f600}b');
+    expect(split.length, 200);
+    expect(split.codeUnits.last, 0xd83d);
   });
 }

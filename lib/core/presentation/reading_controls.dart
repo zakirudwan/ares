@@ -6,14 +6,41 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/reading_controls.dart' as rust_reading;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustReadingInitStarted = false;
+/// Rust reading-controls plan failed or was malformed.
+final class ReadingControlsPlanError extends StateError {
+  ReadingControlsPlanError(super.message);
+}
 
-void _rustReadingFallbackInit() {
-  if (_rustReadingInitStarted) return;
-  _rustReadingInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+T _readingPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ReadingControlsPlanError {
+    rethrow;
+  } catch (e) {
+    throw ReadingControlsPlanError('reading plan native failure: $e');
+  }
+}
+
+String _ffiSafeKey(String value) {
+  final units = value.codeUnits;
+  final out = <int>[];
+  for (var i = 0; i < units.length; i++) {
+    final u = units[i];
+    if (u >= 0xd800 &&
+        u <= 0xdbff &&
+        i + 1 < units.length &&
+        units[i + 1] >= 0xdc00 &&
+        units[i + 1] <= 0xdfff) {
+      out.add(u);
+      out.add(units[++i]);
+    } else if (u >= 0xd800 && u <= 0xdfff) {
+      out.add(0x21);
+    } else {
+      out.add(u);
+    }
+  }
+  return String.fromCharCodes(out);
 }
 
 /// Faces shipped with Ares. The chooser does not enumerate fonts installed
@@ -85,15 +112,19 @@ class ReadingControls extends ChangeNotifier {
   static const maxAllowedEmbeds = 64;
 
   /// A provider id (`youtube`) or `image:` and an image host.
+  static bool _isEmbedServiceKeyDart(String service) =>
+      _providerKey.hasMatch(service) ||
+      (service.startsWith('image:') && _hostKey.hasMatch(service.substring(6)));
+
   static bool isEmbedServiceKey(String service) {
-    try {
-      return rust_reading.embedServiceKeyCode(service: service) == 1;
-    } catch (_) {
-      _rustReadingFallbackInit();
-      if (_providerKey.hasMatch(service)) return true;
-      return service.startsWith('image:') &&
-          _hostKey.hasMatch(service.substring(6));
+    final code = _readingPlan(
+      () => rust_reading.embedServiceKeyCode(service: _ffiSafeKey(service)),
+    );
+    final want = _isEmbedServiceKeyDart(service) ? 1 : 0;
+    if (code != want) {
+      throw ReadingControlsPlanError('embed service key plan malformed');
     }
+    return code == 1;
   }
 
   static final _providerKey = RegExp(r'^[a-z]{1,32}$');
@@ -131,15 +162,11 @@ class ReadingControls extends ChangeNotifier {
 
   Future<void> setBubbleOpacity(double value) {
     if (!value.isFinite) return Future<void>.value();
-    double opacity;
-    try {
-      opacity = rust_reading.bubbleOpacityPlan(value: value);
-      if (!opacity.isFinite) {
-        opacity = value.clamp(minBubbleOpacity, 1.0).toDouble();
-      }
-    } catch (_) {
-      _rustReadingFallbackInit();
-      opacity = value.clamp(minBubbleOpacity, 1.0).toDouble();
+    final opacity = _readingPlan(
+      () => rust_reading.bubbleOpacityPlan(value: value),
+    );
+    if (opacity != value.clamp(minBubbleOpacity, 1.0).toDouble()) {
+      throw ReadingControlsPlanError('bubble opacity plan malformed');
     }
     return _change((state) => state.copy(bubbleOpacity: opacity));
   }
@@ -151,17 +178,17 @@ class ReadingControls extends ChangeNotifier {
   Future<void> allowEmbedService(String service) {
     if (!isEmbedServiceKey(service)) return Future<void>.value();
     return _change((state) {
-      int plan;
-      try {
-        plan = rust_reading.allowEmbedPlan(
+      final plan = _readingPlan(
+        () => rust_reading.allowEmbedPlan(
           present: state.allowedEmbeds.contains(service),
           currentLen: state.allowedEmbeds.length,
-        );
-      } catch (_) {
-        _rustReadingFallbackInit();
-        plan = state.allowedEmbeds.contains(service)
-            ? 0
-            : (state.allowedEmbeds.length >= maxAllowedEmbeds ? 2 : 1);
+        ),
+      );
+      final want = state.allowedEmbeds.contains(service)
+          ? 0
+          : (state.allowedEmbeds.length >= maxAllowedEmbeds ? 2 : 1);
+      if (plan != want) {
+        throw ReadingControlsPlanError('allow embed plan malformed');
       }
       if (plan == 0) return state;
       final next = [...state.allowedEmbeds, service];
@@ -328,56 +355,71 @@ final class _ReadingState {
       );
     } on FormatException {
       return fallback;
+    } on ReadingControlsPlanError {
+      // Plain recovery: a malformed native plan must not crash startup;
+      // stored JSON is untouched until the reader changes a setting.
+      return fallback;
     }
   }
 
   static double _opacity(double value) {
-    try {
-      final plan = rust_reading.bubbleOpacityPlan(value: value);
-      if (plan.isFinite) return plan;
-    } catch (_) {
-      _rustReadingFallbackInit();
+    final plan = _readingPlan(
+      () => rust_reading.bubbleOpacityPlan(value: value),
+    );
+    if (plan != value.clamp(ReadingControls.minBubbleOpacity, 1.0)) {
+      throw ReadingControlsPlanError('bubble opacity plan malformed');
     }
-    return value.clamp(ReadingControls.minBubbleOpacity, 1.0);
+    return plan;
   }
 
   static InlineEmbedMode _embedMode(Map<dynamic, dynamic> map) {
-    try {
-      final name = map['embedMode'];
-      final index = rust_reading.embedModeIndex(
-        name: name is String ? name : null,
+    final name = map['embedMode'];
+    final index = _readingPlan(
+      () => rust_reading.embedModeIndex(
+        name: name is String ? _ffiSafeKey(name) : null,
         legacyExternal: map['externalEmbeds'] == true,
-      );
-      return InlineEmbedMode.values[index];
-    } catch (_) {
-      _rustReadingFallbackInit();
-      return InlineEmbedMode.named(map['embedMode']) ??
-          (map['externalEmbeds'] == true
-              ? InlineEmbedMode.always
-              : InlineEmbedMode.ask);
+      ),
+    );
+    final want =
+        (InlineEmbedMode.named(map['embedMode']) ??
+                (map['externalEmbeds'] == true
+                    ? InlineEmbedMode.always
+                    : InlineEmbedMode.ask))
+            .index;
+    if (index != want) {
+      throw ReadingControlsPlanError('embed mode plan malformed');
     }
+    return InlineEmbedMode.values[index];
   }
 
   static Iterable<String> _allowed(Object? raw) {
     if (raw is! List) return const [];
-    try {
-      final plan = rust_reading.allowedEmbedsPlan(
-        services: [for (final e in raw) e is String ? e : ''],
+    final plan = _readingPlan(
+      () => rust_reading.allowedEmbedsPlan(
+        services: [for (final e in raw) e is String ? _ffiSafeKey(e) : ''],
         isString: [for (final e in raw) e is String],
-      );
-      if (!(plan.length == 1 && plan.first == -1)) {
-        return [for (final i in plan) raw[i] as String];
-      }
-    } catch (_) {
-      _rustReadingFallbackInit();
-    }
-    final valid = <String>{
-      for (final service in raw)
-        if (service is String && ReadingControls.isEmbedServiceKey(service))
-          service,
-    }.toList();
-    return valid.skip(
-      math.max(0, valid.length - ReadingControls.maxAllowedEmbeds),
+      ),
     );
+    final validIndices = <int>[];
+    final seen = <String>{};
+    for (var i = 0; i < raw.length; i++) {
+      final service = raw[i];
+      if (service is String &&
+          ReadingControls._isEmbedServiceKeyDart(service) &&
+          seen.add(service)) {
+        validIndices.add(i);
+      }
+    }
+    final want = validIndices.skip(
+      math.max(0, validIndices.length - ReadingControls.maxAllowedEmbeds),
+    );
+    if (plan.length != want.length ||
+        !List.generate(
+          plan.length,
+          (i) => plan[i] == want.elementAt(i),
+        ).every((e) => e)) {
+      throw ReadingControlsPlanError('allowed embeds plan malformed');
+    }
+    return [for (final i in plan) raw[i] as String];
   }
 }

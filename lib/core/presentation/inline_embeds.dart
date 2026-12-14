@@ -1258,10 +1258,14 @@ class _EmbedGateState extends State<EmbedGate> {
         (reading?.allowedEmbeds.contains(widget.service) ?? false);
     final hasReading = reading != null;
     final placeholder = modeCode == 0 && !once && !savedAllowed;
-    final serviceKeyOk =
-        placeholder &&
-        hasReading &&
-        ReadingControls.isEmbedServiceKey(widget.service);
+    var serviceKeyOk = false;
+    if (placeholder && hasReading) {
+      try {
+        serviceKeyOk = ReadingControls.isEmbedServiceKey(widget.service);
+      } on ReadingControlsPlanError {
+        serviceKeyOk = false;
+      }
+    }
     final gatePlan = _iemPlan(
       () => rust_iem.iemGateRoute(
         modeCode: modeCode,
@@ -1329,8 +1333,13 @@ class _EmbedGateState extends State<EmbedGate> {
               if (gatePlan == 3)
                 OutlinedButton(
                   key: ValueKey('embed-allow-${widget.service}'),
-                  onPressed: () =>
-                      unawaited(reading!.allowEmbedService(widget.service)),
+                  onPressed: () => unawaited(
+                    reading!.allowEmbedService(widget.service).catchError((
+                      Object e,
+                    ) {
+                      if (e is! ReadingControlsPlanError) throw e;
+                    }),
+                  ),
                   child: Text(
                     l.appearance_embed_always_allow(widget.serviceLabel),
                   ),

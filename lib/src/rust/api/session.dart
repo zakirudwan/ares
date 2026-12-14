@@ -39,9 +39,11 @@ bool? sessionResponseRow({required String rowJson, required int floor}) =>
 String? sessionFailure({required String stateJson}) =>
     RustLib.instance.api.crateApiSessionSessionFailure(stateJson: stateJson);
 
-/// Dart `ngSafeUploadName`. None = Dart fallback (non-BMP / non-ASCII stem).
-String? chatSafeUploadName({required String name}) =>
-    RustLib.instance.api.crateApiSessionChatSafeUploadName(name: name);
+/// Dart `ngSafeUploadName`, exact over UTF-16 code units so emoji,
+/// non-ASCII stems and a 200-unit cut splitting a surrogate pair all
+/// match the Dart original unit for unit.
+Uint16List chatSafeUploadNameUnits({required List<int> name}) =>
+    RustLib.instance.api.crateApiSessionChatSafeUploadNameUnits(name: name);
 
 /// Dart `ngCapStored` (16000 UTF-16 units). None = Dart fallback when the
 /// cut would split a surrogate pair.

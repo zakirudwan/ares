@@ -197,16 +197,14 @@ const ngUploadsFolder = '.ares-uploads';
 /// [name] as one path segment the gateway finds again: no folders, no `..`,
 /// no characters `file.attach` expands or its path checks turn down.
 String ngSafeUploadName(String name) {
+  final List<int> units;
   try {
-    final safe = rust_session.chatSafeUploadName(name: name);
-    if (safe != null) return safe;
-  } catch (_) {
-    _noteRustChatFailure();
+    units = rust_session.chatSafeUploadNameUnits(name: name.codeUnits);
+  } catch (e) {
+    throw _CcPlanError('upload name plan native failure: $e');
   }
-  return _ngSafeUploadNameDart(name);
-}
-
-String _ngSafeUploadNameDart(String name) {
+  // Exactness oracle over UTF-16 units (validator only, never a
+  // fallback answer): a wrong-but-in-invariant name cannot pass.
   final base = name.split('/').last.split(r'\').last;
   var cleaned = base
       .split('')
@@ -224,7 +222,15 @@ String _ngSafeUploadNameDart(String name) {
   final stem = cleaned.split('.').first.toUpperCase();
   final device =
       devices.contains(stem) || RegExp(r'^(COM|LPT)[1-9]$').hasMatch(stem);
-  return device ? '_$cleaned' : cleaned;
+  final want = (device ? '_$cleaned' : cleaned).codeUnits;
+  if (units.length != want.length ||
+      !List.generate(
+        units.length,
+        (i) => units[i] == want[i],
+      ).every((e) => e)) {
+    throw _CcPlanError('upload name plan malformed');
+  }
+  return String.fromCharCodes(units);
 }
 
 /// Separates a prompt's `@file:` attachment lines from its text.
@@ -3621,6 +3627,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         ..refText = ref;
       return ref;
     } on _CcPlanError {
+      draft.status = AttachmentDraftStatus.failed;
       rethrow;
     } catch (e) {
       draft

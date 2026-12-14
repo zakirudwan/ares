@@ -33,7 +33,7 @@ void main() {
       expect(
         File(path).readAsBytesSync(),
         completionToneWav(tone),
-        reason: '$path: run dart run tool/generate_completion_sounds.dart',
+        reason: '$path: regenerate from Rust completionToneWav',
       );
     }
   });

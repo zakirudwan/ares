@@ -56,6 +56,17 @@ void main() {
     expect(compareReleaseVersions('5.0.1-rc.1', '5.0.1'), 0);
   });
 
+  test('a corrupt seen version parses like Dart int.tryParse', () async {
+    for (final seen in ['1.0.x', ' 0x1.0 ', '', '99999999999999999999.0']) {
+      final prefs = await _prefs({..._upgraded, whatsNewSeenVersionKey: seen});
+      expect(
+        _versions(pendingReleaseNotes(prefs, platform: TargetPlatform.android)),
+        contains('1.1.0'),
+        reason: seen,
+      );
+    }
+  });
+
   test('a fresh install is shown nothing', () async {
     expect(pendingReleaseNotes(await _prefs({})), isEmpty);
   });
@@ -90,33 +101,30 @@ void main() {
     expect(pendingReleaseNotes(newer), isEmpty);
   });
 
-  test(
-    '1.0.0 phone use splits Android and iOS notes',
-    () async {
-      final prefs = await _prefs(_upgraded);
-      final en = lookupAppLocalizations(const Locale('en'));
-      for (final platform in TargetPlatform.values) {
-        final pending = pendingReleaseNotes(prefs, platform: platform);
-        expect(_versions(pending), ['1.1.0', '1.0.0']);
-        final note100 = pending.last;
-        final texts = [for (final item in note100.items) item.text(en)];
-        final isAndroid = platform == TargetPlatform.android;
-        final isIos = platform == TargetPlatform.iOS;
-        final isMobile = isAndroid || isIos;
-        expect(note100.items, hasLength(isMobile ? 5 : 4), reason: '$platform');
-        expect(
-          texts.contains(en.whats_new_510_phone_use),
-          isAndroid,
-          reason: '$platform',
-        );
-        expect(
-          texts.contains(en.whats_new_510_phone_use_ios),
-          isIos,
-          reason: '$platform',
-        );
-      }
-    },
-  );
+  test('1.0.0 phone use splits Android and iOS notes', () async {
+    final prefs = await _prefs(_upgraded);
+    final en = lookupAppLocalizations(const Locale('en'));
+    for (final platform in TargetPlatform.values) {
+      final pending = pendingReleaseNotes(prefs, platform: platform);
+      expect(_versions(pending), ['1.1.0', '1.0.0']);
+      final note100 = pending.last;
+      final texts = [for (final item in note100.items) item.text(en)];
+      final isAndroid = platform == TargetPlatform.android;
+      final isIos = platform == TargetPlatform.iOS;
+      final isMobile = isAndroid || isIos;
+      expect(note100.items, hasLength(isMobile ? 5 : 4), reason: '$platform');
+      expect(
+        texts.contains(en.whats_new_510_phone_use),
+        isAndroid,
+        reason: '$platform',
+      );
+      expect(
+        texts.contains(en.whats_new_510_phone_use_ios),
+        isIos,
+        reason: '$platform',
+      );
+    }
+  });
 
   test('platform-specific items are left out elsewhere', () async {
     final prefs = await _prefs(_upgraded);
@@ -171,7 +179,9 @@ void main() {
     expect(find.text('Version 1.1.0'), findsOneWidget);
     expect(find.text('Version 1.0.0'), findsOneWidget);
     expect(
-      find.text('The thinking-effort slider is taller, with an animated starfield that speeds up as effort rises.'),
+      find.text(
+        'The thinking-effort slider is taller, with an animated starfield that speeds up as effort rises.',
+      ),
       findsWidgets,
     );
     expect(prefs.getString(whatsNewSeenVersionKey), releaseNotes.first.version);

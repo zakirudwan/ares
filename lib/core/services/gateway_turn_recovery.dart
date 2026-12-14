@@ -1,19 +1,12 @@
 import 'dart:convert';
 
 import '../../src/rust/api/gateway_bounded.dart' as rust_gateway;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import '../models/gateway_turn_contract.dart';
 
-bool _rustRecoveryInitStarted = false;
-void _noteRustRecoveryFailure() {
-  if (!_rustRecoveryInitStarted) {
-    _rustRecoveryInitStarted = true;
-    RustLib.init().catchError((_) {});
-  }
-}
-
-final class _GtrPlanError extends StateError {
-  _GtrPlanError(super.message);
+/// Rust recovery plan failed or was malformed; never fall back to a
+/// Dart twin for a durable turn decision.
+final class GatewayTurnRecoveryPlanError extends StateError {
+  GatewayTurnRecoveryPlanError(super.message);
 }
 
 /// Rust-only plan code validated to 0..max before any side effect;
@@ -23,13 +16,15 @@ int _gtrPlan(Object Function() call, int max) {
   try {
     final v = call();
     code = v is int ? v : (v as dynamic).toInt() as int;
-  } on _GtrPlanError {
+  } on GatewayTurnRecoveryPlanError {
     rethrow;
   } catch (e) {
-    throw _GtrPlanError('gateway_recovery plan native failure: $e');
+    throw GatewayTurnRecoveryPlanError(
+      'gateway_recovery plan native failure: $e',
+    );
   }
   if (code < 0 || code > max) {
-    throw _GtrPlanError(
+    throw GatewayTurnRecoveryPlanError(
       'gateway_recovery plan decline/out-of-range: $code (max $max)',
     );
   }
@@ -182,29 +177,26 @@ class GatewayTurnRecoveryState {
         ((hasServerState || ackUncertain) &&
             (status != null || ackUncertain) &&
             !(status?.isTerminal == true && ackUncertain));
-    bool validCombination;
-    try {
-      final rehydrateCode = rust_gateway.gatewayRecoveryRehydrateOk(
-        canonicalClientId: canonicalClientId,
-        validTurnId: validTurnId,
-        hasTurnId: hasServerState,
-        statusCode: status == null ? -1 : _recoveryStatusCode(status),
-        lastSeq: lastSeq,
-        eventPayloadBytes: eventPayloadBytes,
-        terminalEventRecorded: terminalEventRecorded,
-        hasTerminalResult: terminalResult != null,
-        hasFailure: failure != null,
-        ackUncertain: ackUncertain,
-      );
-      if (rehydrateCode != 0 && rehydrateCode != 1 && rehydrateCode != -1) {
-        throw StateError('rehydrate plan invalid');
-      }
-      validCombination = rehydrateCode == -1
-          ? structurallyValid && activeCombination
-          : rehydrateCode == 1;
-    } catch (_) {
-      _noteRustRecoveryFailure();
-      validCombination = structurallyValid && activeCombination;
+    final validCombination =
+        _gtrPlan(
+          () => rust_gateway.gatewayRecoveryRehydrateOk(
+            canonicalClientId: canonicalClientId,
+            validTurnId: validTurnId,
+            hasTurnId: hasServerState,
+            statusCode: status == null ? -1 : _recoveryStatusCode(status),
+            lastSeq: lastSeq,
+            eventPayloadBytes: eventPayloadBytes,
+            terminalEventRecorded: terminalEventRecorded,
+            hasTerminalResult: terminalResult != null,
+            hasFailure: failure != null,
+            ackUncertain: ackUncertain,
+          ),
+          1,
+        ) ==
+        1;
+    // Exactness: the Dart combination formula is the oracle.
+    if (validCombination != (structurallyValid && activeCombination)) {
+      throw GatewayTurnRecoveryPlanError('rehydrate plan malformed');
     }
     if (!validCombination) {
       return initial._fail(GatewayTurnRecoveryFailure.protocolViolation);
@@ -317,8 +309,8 @@ class GatewayTurnRecoveryState {
 
   GatewayTurnRecoveryState applyAck(GatewayTurnAck ack) {
     final currentStatus = status;
-    try {
-      final plan = rust_gateway.gatewayRecoveryAckPlan(
+    final plan = _gtrPlan(
+      () => rust_gateway.gatewayRecoveryAckPlan(
         hasFailure: failure != null,
         clientMatches: ack.clientTurnId == clientTurnId,
         turnMatches: turnId == null || turnId == ack.turnId,
@@ -329,78 +321,58 @@ class GatewayTurnRecoveryState {
             : _recoveryStatusCode(currentStatus),
         ackStatusCode: _recoveryStatusCode(ack.status),
         hasTerminalResult: terminalResult != null,
-      );
-      if (plan >= 0 && plan <= 7) {
-        switch (plan) {
-          case 0:
-            return this;
-          case 1:
-            return _fail(GatewayTurnRecoveryFailure.clientTurnMismatch);
-          case 2:
-            return _fail(GatewayTurnRecoveryFailure.turnMismatch);
-          case 3:
-            return _fail(GatewayTurnRecoveryFailure.protocolViolation);
-          case 4:
-            return _copyWith(
-              turnId: ack.turnId,
-              ackUncertain: true,
-              reconcilePending: false,
-            );
-          case 5:
-            return _fail(GatewayTurnRecoveryFailure.invalidTransition);
-          case 6:
-          case 7:
-            final completedWithoutMaterial = plan == 7;
-            return _copyWith(
-              turnId: ack.turnId,
-              status: completedWithoutMaterial ? status : ack.status,
-              ackUncertain: completedWithoutMaterial,
-              reconcilePending: completedWithoutMaterial,
-            );
-        }
-      }
-    } on _GtrPlanError {
-      rethrow;
-    } catch (_) {
-      _noteRustRecoveryFailure();
-    }
-    if (failure != null) return this;
-    if (ack.clientTurnId != clientTurnId) {
-      return _fail(GatewayTurnRecoveryFailure.clientTurnMismatch);
-    }
-    if (turnId != null && turnId != ack.turnId) {
-      return _fail(GatewayTurnRecoveryFailure.turnMismatch);
-    }
-    if (ack.lastSeq < lastSeq) {
-      return _fail(GatewayTurnRecoveryFailure.protocolViolation);
-    }
-    if (ack.lastSeq > lastSeq) {
-      // The server has committed events not yet applied locally. Preserve the
-      // local cursor and reconcile; never infer that the prompt should be sent.
-      return _copyWith(
-        turnId: ack.turnId,
-        ackUncertain: true,
-        reconcilePending: false,
-      );
-    }
-    if (status != null && !_transitionAllowed(status!, ack.status)) {
-      return _fail(GatewayTurnRecoveryFailure.invalidTransition);
-    }
-    final completedWithoutMaterial =
-        ack.status == GatewayRecoveryTurnStatus.completed &&
-        terminalResult == null;
-    return _copyWith(
-      turnId: ack.turnId,
-      // A completed ACK proves that execution is terminal, but it does not
-      // carry the assistant payload. Keep the last materialized status until
-      // reconcile supplies an events page or snapshot that can be rendered.
-      status: completedWithoutMaterial ? status : ack.status,
-      // The ACK proves acceptance, but until reconcile materializes the
-      // terminal payload a restart must still recover this turn. This flag is
-      // part of the durable journal contract; reconcilePending is in-memory.
-      ackUncertain: completedWithoutMaterial,
-      reconcilePending: completedWithoutMaterial,
+      ),
+      7,
     );
+    final wantAck = failure != null
+        ? 0
+        : ack.clientTurnId != clientTurnId
+        ? 1
+        : (turnId != null && turnId != ack.turnId)
+        ? 2
+        : ack.lastSeq < lastSeq
+        ? 3
+        : ack.lastSeq > lastSeq
+        ? 4
+        : (currentStatus != null &&
+              !_transitionAllowed(currentStatus, ack.status))
+        ? 5
+        : (ack.status == GatewayRecoveryTurnStatus.completed &&
+              terminalResult == null)
+        ? 7
+        : 6;
+    if (plan != wantAck) {
+      throw GatewayTurnRecoveryPlanError('ack plan malformed');
+    }
+    switch (plan) {
+      case 0:
+        return this;
+      case 1:
+        return _fail(GatewayTurnRecoveryFailure.clientTurnMismatch);
+      case 2:
+        return _fail(GatewayTurnRecoveryFailure.turnMismatch);
+      case 3:
+        return _fail(GatewayTurnRecoveryFailure.protocolViolation);
+      case 4:
+        // The server has committed events not yet applied locally.
+        // Preserve the local cursor and reconcile; never infer that
+        // the prompt should be sent.
+        return _copyWith(
+          turnId: ack.turnId,
+          ackUncertain: true,
+          reconcilePending: false,
+        );
+      case 5:
+        return _fail(GatewayTurnRecoveryFailure.invalidTransition);
+      default:
+        final completedWithoutMaterial = plan == 7;
+        return _copyWith(
+          turnId: ack.turnId,
+          status: completedWithoutMaterial ? status : ack.status,
+          ackUncertain: completedWithoutMaterial,
+          reconcilePending: completedWithoutMaterial,
+        );
+    }
   }
 
   GatewayTurnRecoveryState applyEvent(
@@ -408,8 +380,8 @@ class GatewayTurnRecoveryState {
     int? payloadBytes,
   }) {
     final duplicate = eventsBySeq[event.seq];
-    try {
-      final plan = rust_gateway.gatewayRecoveryEventPlan(
+    final plan = _gtrPlan(
+      () => rust_gateway.gatewayRecoveryEventPlan(
         hasFailure: failure != null,
         turnMatches: turnId == null || turnId == event.turnId,
         duplicate: duplicate == null
@@ -421,55 +393,43 @@ class GatewayTurnRecoveryState {
         seq: event.seq,
         lastSeq: lastSeq,
         payloadNegative: (payloadBytes ?? 0) < 0,
-      );
-      switch (plan) {
-        case 0:
-          return this;
-        case 1:
-          return _fail(GatewayTurnRecoveryFailure.turnMismatch);
-        case 2:
-          return _fail(GatewayTurnRecoveryFailure.duplicateConflict);
-        case 3:
-          return _fail(GatewayTurnRecoveryFailure.invalidTransition);
-        case 4:
-          return _copyWith(reconcilePending: true);
-        case 5:
-          return _fail(GatewayTurnRecoveryFailure.protocolViolation);
-      }
-    } on _GtrPlanError {
-      rethrow;
-    } catch (_) {
-      _noteRustRecoveryFailure();
-      if (failure != null) return this;
-      if (turnId != null && turnId != event.turnId) {
+      ),
+      6,
+    );
+    final wantEvent = failure != null
+        ? 0
+        : (turnId != null && turnId != event.turnId)
+        ? 1
+        : duplicate != null
+        ? (duplicate.sameWireEvent(event) ? 0 : 2)
+        : isTerminal
+        ? 3
+        : event.seq <= lastSeq
+        ? 0
+        : event.seq != lastSeq + 1
+        ? 4
+        : (payloadBytes ?? 0) < 0
+        ? 5
+        : 6;
+    if (plan != wantEvent) {
+      throw GatewayTurnRecoveryPlanError('event plan malformed');
+    }
+    switch (plan) {
+      case 0:
+        return this;
+      case 1:
         return _fail(GatewayTurnRecoveryFailure.turnMismatch);
-      }
+      case 2:
+        return _fail(GatewayTurnRecoveryFailure.duplicateConflict);
+      case 3:
+        return _fail(GatewayTurnRecoveryFailure.invalidTransition);
+      case 4:
+        return _copyWith(reconcilePending: true);
+      case 5:
+        return _fail(GatewayTurnRecoveryFailure.protocolViolation);
     }
-    if (duplicate != null) {
-      return duplicate.sameWireEvent(event)
-          ? this
-          : _fail(GatewayTurnRecoveryFailure.duplicateConflict);
-    }
-    if (isTerminal) {
-      // A terminal turn is immutable. Only the exact duplicate handled above
-      // is idempotent; any unseen sequence (including a gap) is a violation.
-      return _fail(GatewayTurnRecoveryFailure.invalidTransition);
-    }
-    if (event.seq <= lastSeq) {
-      // A terminal snapshot may cover sequences whose individual events were
-      // compacted. They are already materialized from the client's view.
-      return this;
-    }
-    if (event.seq != lastSeq + 1) {
-      // Live delivery may race listener installation or a transport break.
-      // Keep the last contiguous cursor and recover the missing range from the
-      // durable server. A sequence gap never authorizes another submit.
-      return _copyWith(reconcilePending: true);
-    }
+    // Plan 6 accept: materialisation below is not a fallback.
     final acceptedPayloadBytes = payloadBytes ?? payloadBytesFor(event);
-    if (acceptedPayloadBytes < 0) {
-      return _fail(GatewayTurnRecoveryFailure.protocolViolation);
-    }
 
     var nextStatus = status;
     GatewayRecoveryTurnStatus? eventStatus;
@@ -714,22 +674,18 @@ class GatewayTurnRecoveryState {
   }
 }
 
-class _TerminalPlanDeclined implements Exception {
-  const _TerminalPlanDeclined();
-}
-
 GatewayTurnTerminalResult? _terminalResultFromEvents(
   Iterable<GatewayTurnEvent> events,
 ) {
+  final list = events.toList(growable: false)
+    ..sort((left, right) => left.seq.compareTo(right.seq));
+  final firstIndexByMessage = <String, int>{};
+  for (var i = 0; i < list.length; i++) {
+    firstIndexByMessage.putIfAbsent(list[i].messageId, () => i);
+  }
+  final List<int> plan;
   try {
-    // Sort exactly as the Dart fallback does; Rust folds in this order.
-    final list = events.toList(growable: false)
-      ..sort((left, right) => left.seq.compareTo(right.seq));
-    final firstIndexByMessage = <String, int>{};
-    for (var i = 0; i < list.length; i++) {
-      firstIndexByMessage.putIfAbsent(list[i].messageId, () => i);
-    }
-    final plan = rust_gateway.gatewayTerminalResultPlan(
+    plan = rust_gateway.gatewayTerminalResultPlan(
       typeCodes: [
         for (final event in list)
           switch (event.type) {
@@ -745,87 +701,94 @@ GatewayTurnTerminalResult? _terminalResultFromEvents(
         for (final event in list) firstIndexByMessage[event.messageId]!,
       ],
     );
-    if (plan.isEmpty) return null;
-    if (plan.length == 1 && plan.first == -1) {
-      // Decline: fall through to the Dart original without a failure note.
-      throw const _TerminalPlanDeclined();
-    }
-    final messageIndex = plan.first;
-    final segments = plan.skip(1).toList(growable: false);
-    var previousSegment = -1;
-    var segmentsValid = true;
-    for (final index in segments) {
-      final segmentOk = _gtrPlan(
-        () => rust_gateway.gtrTerminalSegmentsValid(
-          prevIndex: previousSegment,
-          index: index,
-          len: list.length,
-          typeOk:
-              index > previousSegment &&
-              index < list.length &&
-              (list[index].type == 'message.delta' ||
-                  list[index].type == 'message.complete'),
-          textIsString:
-              index > previousSegment &&
-              index < list.length &&
-              list[index].payload['text'] is String,
-        ),
-        1,
-      );
-      if (segmentOk == 0) {
-        segmentsValid = false;
-        break;
-      }
-      previousSegment = index;
-    }
-    if (messageIndex < 0 ||
-        messageIndex >= list.length ||
-        list[messageIndex].type == 'turn.status' ||
-        !segmentsValid) {
-      throw StateError('terminal plan invalid');
-    }
-    return GatewayTurnTerminalResult.tryCreate(
-      messageId: list[messageIndex].messageId,
-      assistantText: [
-        for (final index in segments) list[index].payload['text'] as String,
-      ].join(),
-    );
-  } on _GtrPlanError {
-    rethrow;
-  } on _TerminalPlanDeclined {
-    // Design-path decline: Dart original below, no failure note.
-  } catch (_) {
-    _noteRustRecoveryFailure();
+  } catch (e) {
+    throw GatewayTurnRecoveryPlanError('terminal plan native failure: $e');
   }
-  final ordered = events.toList(growable: false)
-    ..sort((left, right) => left.seq.compareTo(right.seq));
-  String? messageId;
-  var assistantText = '';
-  for (final event in ordered) {
+  if (plan.isEmpty) {
+    if (list.any((e) => e.type != 'turn.status')) {
+      throw GatewayTurnRecoveryPlanError('terminal plan invalid');
+    }
+    return null;
+  }
+  if (plan.length == 1 && plan.first == -1) {
+    throw GatewayTurnRecoveryPlanError('terminal plan declined');
+  }
+  final messageIndex = plan.first;
+  final segments = plan.skip(1).toList(growable: false);
+  var previousSegment = -1;
+  var segmentsValid = true;
+  for (final index in segments) {
+    final segmentOk = _gtrPlan(
+      () => rust_gateway.gtrTerminalSegmentsValid(
+        prevIndex: previousSegment,
+        index: index,
+        len: list.length,
+        typeOk:
+            index > previousSegment &&
+            index < list.length &&
+            (list[index].type == 'message.delta' ||
+                list[index].type == 'message.complete'),
+        textIsString:
+            index > previousSegment &&
+            index < list.length &&
+            list[index].payload['text'] is String,
+      ),
+      1,
+    );
+    if (segmentOk == 0) {
+      segmentsValid = false;
+      break;
+    }
+    previousSegment = index;
+  }
+  if (messageIndex < 0 ||
+      messageIndex >= list.length ||
+      list[messageIndex].type == 'turn.status' ||
+      !segmentsValid) {
+    throw GatewayTurnRecoveryPlanError('terminal plan invalid');
+  }
+  // Exactness oracle: fold segments exactly as the original did.
+  String? wantMessageId;
+  var wantSegments = <int>[];
+  var wantGroup = -1;
+  for (var i = 0; i < list.length; i++) {
+    final event = list[i];
     switch (event.type) {
       case 'message.start':
-        if (messageId != event.messageId) assistantText = '';
-        messageId = event.messageId;
-        break;
+        if (wantMessageId != event.messageId) wantSegments = [];
+        wantMessageId = event.messageId;
+        wantGroup = firstIndexByMessage[event.messageId]!;
       case 'message.delta':
-        if (messageId != event.messageId) {
-          messageId = event.messageId;
-          assistantText = '';
+        if (wantMessageId != event.messageId) {
+          wantMessageId = event.messageId;
+          wantSegments = [];
         }
-        assistantText += event.payload['text'] as String;
-        break;
+        wantGroup = firstIndexByMessage[event.messageId]!;
+        wantSegments.add(i);
       case 'message.complete':
-        messageId = event.messageId;
-        assistantText = event.payload['text'] as String;
-        break;
+        wantMessageId = event.messageId;
+        wantGroup = firstIndexByMessage[event.messageId]!;
+        wantSegments = [i];
       case 'turn.status':
         break;
+      default:
+        throw GatewayTurnRecoveryPlanError('terminal plan invalid');
     }
   }
-  if (messageId == null) return null;
+  if (wantMessageId == null ||
+      messageIndex != wantGroup ||
+      segments.length != wantSegments.length ||
+      !List.generate(
+        segments.length,
+        (i) => segments[i] == wantSegments[i],
+      ).every((e) => e)) {
+    throw GatewayTurnRecoveryPlanError('terminal plan invalid');
+  }
   return GatewayTurnTerminalResult.tryCreate(
-    messageId: messageId,
-    assistantText: assistantText,
+    messageId: list[messageIndex].messageId,
+    assistantText: [
+      for (final index in segments) list[index].payload['text'] as String,
+    ].join(),
   );
 }
 
@@ -854,37 +817,49 @@ bool _transitionAllowed(
   GatewayRecoveryTurnStatus from,
   GatewayRecoveryTurnStatus to,
 ) {
-  try {
-    final code = rust_gateway.gatewayRecoveryTransitionAllowed(
+  final code = _gtrPlan(
+    () => rust_gateway.gatewayRecoveryTransitionAllowed(
       fromCode: _recoveryStatusCode(from),
       toCode: _recoveryStatusCode(to),
-    );
-    if (code == 0 || code == 1) return code == 1;
-    if (code != -1) throw StateError('transition plan invalid');
-    // Decline: fall through to the Dart original without a failure note.
-  } catch (_) {
-    _noteRustRecoveryFailure();
+    ),
+    1,
+  );
+  final want = from == to
+      ? 1
+      : from.isTerminal
+      ? 0
+      : switch (from) {
+          GatewayRecoveryTurnStatus.accepted =>
+            const {
+                  GatewayRecoveryTurnStatus.running,
+                  GatewayRecoveryTurnStatus.failed,
+                  GatewayRecoveryTurnStatus.interrupted,
+                }.contains(to)
+                ? 1
+                : 0,
+          GatewayRecoveryTurnStatus.running =>
+            const {
+                  GatewayRecoveryTurnStatus.waitingInput,
+                  GatewayRecoveryTurnStatus.completed,
+                  GatewayRecoveryTurnStatus.failed,
+                  GatewayRecoveryTurnStatus.interrupted,
+                }.contains(to)
+                ? 1
+                : 0,
+          GatewayRecoveryTurnStatus.waitingInput =>
+            const {
+                  GatewayRecoveryTurnStatus.running,
+                  GatewayRecoveryTurnStatus.failed,
+                  GatewayRecoveryTurnStatus.interrupted,
+                }.contains(to)
+                ? 1
+                : 0,
+          _ => 0,
+        };
+  if (code != want) {
+    throw GatewayTurnRecoveryPlanError('transition plan malformed');
   }
-  if (from == to) return true;
-  if (from.isTerminal) return false;
-  return switch (from) {
-    GatewayRecoveryTurnStatus.accepted =>
-      to == GatewayRecoveryTurnStatus.running ||
-          to == GatewayRecoveryTurnStatus.failed ||
-          to == GatewayRecoveryTurnStatus.interrupted,
-    GatewayRecoveryTurnStatus.running =>
-      to == GatewayRecoveryTurnStatus.waitingInput ||
-          to == GatewayRecoveryTurnStatus.completed ||
-          to == GatewayRecoveryTurnStatus.failed ||
-          to == GatewayRecoveryTurnStatus.interrupted,
-    GatewayRecoveryTurnStatus.waitingInput =>
-      to == GatewayRecoveryTurnStatus.running ||
-          to == GatewayRecoveryTurnStatus.failed ||
-          to == GatewayRecoveryTurnStatus.interrupted,
-    GatewayRecoveryTurnStatus.completed ||
-    GatewayRecoveryTurnStatus.failed ||
-    GatewayRecoveryTurnStatus.interrupted => false,
-  };
+  return code == 1;
 }
 
 bool _snapshotTransitionAllowed(

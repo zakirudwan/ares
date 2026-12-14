@@ -182,8 +182,13 @@ class CompletionCuePlayer {
     final want = last == null || now - last > dedupeWindow ? 1 : 0;
     if (code != want) throw CompletionCuePlanError('dedupe malformed');
     if (code == 0) return;
+    final Uint8List wav;
+    try {
+      wav = _bytes[tone] ??= completionToneWav(tone);
+    } on CompletionTonePlanError {
+      return;
+    }
     _recent[key] = now;
-    final wav = _bytes[tone] ??= completionToneWav(tone);
     unawaited(
       _output.play(wav).catchError((Object _) {
         // A missing audio device must not affect the chat.

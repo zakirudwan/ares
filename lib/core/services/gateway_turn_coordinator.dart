@@ -1251,10 +1251,17 @@ class GatewayTurnCoordinator {
         GatewayTurnCoordinatorFailure.invalidResponse,
       );
     }
-    state = state.applyAck(ack!);
-    _remember(state);
-    await _persistWireStateOrClose(state, client);
-    _requireHealthy(state);
+    try {
+      state = state.applyAck(ack!);
+      _remember(state);
+      await _persistWireStateOrClose(state, client);
+      _requireHealthy(state);
+    } on GatewayTurnRecoveryPlanError {
+      // Post-dispatch: ack uncertain / durable state authoritative.
+      // Never discard, journal.remove, failReconcile, or resubmit.
+      _announceUncertainSubmission(state);
+      rethrow;
+    }
     if (_gatewayTurnActionIsReconcile(state)) {
       state = await _reconcile(state);
     }
@@ -2022,6 +2029,16 @@ class GatewayTurnCoordinator {
       if (_gatewayTurnActionIsReconcile(state)) {
         await _reconcile(state);
       }
+    } on GatewayTurnRecoveryPlanError {
+      try {
+        await _quarantineAndCloseExactSource(
+          source,
+          correlatedClientTurnId: correlatedClientTurnId,
+        );
+      } finally {
+        if (state != null) _settleIfDone(state);
+      }
+      rethrow;
     } on GatewayTurnCoordinatorPlanError {
       // Fence: quarantine plain + settle, then fail loud.
       try {

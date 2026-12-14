@@ -1227,6 +1227,9 @@ class WsClient {
       var threw = false;
       try {
         answer = previewPeers.answer(method, params, replayed: replayed);
+      } on PreviewPeerPlanError {
+        request.fail(-32603, 'Preview unavailable');
+        rethrow;
       } catch (_) {
         threw = true;
       }

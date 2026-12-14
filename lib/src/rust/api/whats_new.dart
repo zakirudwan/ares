@@ -6,11 +6,11 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `compare`, `parts`
+// These functions are ignored because they are not marked as `pub`: `compare`, `dart_whitespace`, `parse_dart_int`, `parts`
 
 /// Pending notes as flattened [note index, item count, item indices...]
 /// groups, newest first as given. Empty means nothing to show; [-1]
-/// declines to the Dart original. Item platform masks are flattened in
+/// is a malformed-input plan error in Dart. Item platform masks are flattened in
 /// note order: -1 means every platform, otherwise a bitmask over
 /// TargetPlatform.index, tested against target_index.
 Int32List whatsNewPendingPlan({

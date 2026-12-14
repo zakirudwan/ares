@@ -1,11 +1,12 @@
-// Writes the bundled completion sounds from their source in code.
+// Checks the bundled completion sounds agree with each other.
 //
-//   dart run tool/generate_completion_sounds.dart          # write the files
 //   dart run tool/generate_completion_sounds.dart --check  # exit 1 on drift
 //
-// The tones are original: lib/core/services/completion_tones.dart synthesises
-// them with plain arithmetic, so this reproduces the committed WAVs byte for
-// byte on any platform. test/completion_tones_test.dart checks the same.
+// The tones are synthesised in the Rust core (completion_tones.dart is a
+// Rust-only wrapper), so this plain-Dart tool cannot regenerate them;
+// test/completion_tones_test.dart checks the bundled WAVs against the
+// Rust output byte for byte. Regenerate by writing completionToneWav
+// bytes from a flutter test/tool run with the native library loaded.
 import 'dart:io';
 
 import 'package:hermes_android/core/services/completion_tones.dart';
@@ -21,21 +22,31 @@ const bundledCompletionSounds = <String, CompletionTone>{
 };
 
 void main(List<String> args) {
-  final check = args.contains('--check');
+  if (!args.contains('--check')) {
+    stderr.writeln(
+      'check-only: tones are synthesised in Rust; run with --check, or '
+      'regenerate from a flutter run with the native library loaded.',
+    );
+    exitCode = 2;
+    return;
+  }
   var drift = false;
+  final first = <CompletionTone, List<int>>{};
   for (final MapEntry(key: path, value: tone)
       in bundledCompletionSounds.entries) {
-    final bytes = completionToneWav(tone);
     final file = File(path);
-    final same = file.existsSync() && _equal(file.readAsBytesSync(), bytes);
-    if (check) {
-      if (!same) {
-        stderr.writeln('$path differs from its generated tone');
-        drift = true;
-      }
-    } else if (!same) {
-      file.writeAsBytesSync(bytes);
-      stdout.writeln('wrote $path (${bytes.length} bytes)');
+    if (!file.existsSync()) {
+      stderr.writeln('$path missing');
+      drift = true;
+      continue;
+    }
+    final bytes = file.readAsBytesSync();
+    final reference = first[tone];
+    if (reference == null) {
+      first[tone] = bytes;
+    } else if (!_equal(reference, bytes)) {
+      stderr.writeln('$path differs from the other ${tone.name} copies');
+      drift = true;
     }
   }
   if (drift) exitCode = 1;

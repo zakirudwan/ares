@@ -5,8 +5,7 @@
 //! ASCII alphanumerics becomes those (`Résumé` → `resume`, `ﬁ` → `fi`);
 //! any other letter/digit becomes a `u<hex>` token of its NFC code point
 //! (`小` → `u5c0f`); then Desktop's slugify, at most 64 chars cut at a
-//! token boundary. Dart keeps the original as fallback, so the
-//! `unorm_dart` dependency can go once this has soaked.
+//! token boundary. Rust-only; no Dart twin remains.
 
 use unicode_categories::UnicodeCategories;
 use unicode_normalization::UnicodeNormalization;

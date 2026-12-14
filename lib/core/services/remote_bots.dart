@@ -314,55 +314,46 @@ final botProfileIdPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
 /// point (`小` → `u5c0f`); runs of `-` collapse; then Desktop's `slugify`
 /// (lowercase, anything outside `a-z0-9_-` to `-`, no `-` at either end);
 /// at most 64 characters, cut at a token boundary.
+/// Rust slug plan failed or returned a malformed slug.
+final class BotProfileSlugPlanError extends StateError {
+  BotProfileSlugPlanError(super.message);
+}
+
 String botProfileSlug(String value) {
-  // Rust port (`rust/src/api/slug.rs`, same Desktop grammar); the Dart
-  // original below stays as fallback when the native library is absent.
-  try {
-    return rust_slug.botProfileSlug(value: value);
-  } catch (_) {
-    if (!_rustSlugInitStarted) {
-      _rustSlugInitStarted = true;
-      RustLib.init().catchError((_) {});
+  // Rust port (`rust/src/api/slug.rs`, same Desktop grammar), Rust-only.
+  // An unpaired surrogate cannot cross FFI; '!' is a separator in the
+  // grammar exactly as the lone unit was.
+  final units = value.codeUnits;
+  final safe = <int>[];
+  for (var i = 0; i < units.length; i++) {
+    final u = units[i];
+    if (u >= 0xd800 &&
+        u <= 0xdbff &&
+        i + 1 < units.length &&
+        units[i + 1] >= 0xdc00 &&
+        units[i + 1] <= 0xdfff) {
+      safe.add(u);
+      safe.add(units[++i]);
+    } else if (u >= 0xd800 && u <= 0xdfff) {
+      safe.add(0x21);
+    } else {
+      safe.add(u);
     }
   }
-  return _botProfileSlugDart(value);
-}
-
-bool _rustSlugInitStarted = false;
-
-String _botProfileSlugDart(String value) {
-  final folded = unorm
-      .nfc(value)
-      .replaceAllMapped(_letterOrDigit, (match) {
-        final ch = match[0]!;
-        final base = unorm.nfkd(ch).replaceAll(_marks, '');
-        return _asciiAlnum.hasMatch(base)
-            ? base
-            : '-u${ch.runes.first.toRadixString(16)}-';
-      })
-      .replaceAll(RegExp(r'-+'), '-');
-  final slug = folded
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9_-]+'), '-')
-      .replaceAll(RegExp(r'^-+|-+$'), '');
-  if (_rwPlan(
-        () => rust_kb.rb2SlugFits(slugLength: slug.length, limit: 64),
-        1,
-      ) ==
-      1) {
-    return slug;
+  final String slug;
+  try {
+    slug = rust_slug.botProfileSlug(value: String.fromCharCodes(safe));
+  } catch (e) {
+    throw BotProfileSlugPlanError('slug plan native failure: $e');
   }
-  final cut = slug.substring(0, 64);
-  final boundary = slug[64] == '-' ? 64 : cut.lastIndexOf('-');
-  return (boundary > 0 ? cut.substring(0, boundary) : cut).replaceAll(
-    RegExp(r'-+$'),
-    '',
-  );
+  if (slug.length > 64 ||
+      !RegExp(r'^[a-z0-9_-]*$').hasMatch(slug) ||
+      slug.startsWith('-') ||
+      slug.endsWith('-')) {
+    throw BotProfileSlugPlanError('slug plan malformed');
+  }
+  return slug;
 }
-
-final _letterOrDigit = RegExp(r'[\p{L}\p{N}]', unicode: true);
-final _marks = RegExp(r'\p{M}+', unicode: true);
-final _asciiAlnum = RegExp(r'^[a-zA-Z0-9]+$');
 
 /// Desktop's `botProfileIdentity`: a name that is not plain ASCII cannot be
 /// the profile id, so it becomes the title when the title is left empty.

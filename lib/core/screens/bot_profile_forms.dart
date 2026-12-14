@@ -1416,8 +1416,13 @@ class _BotCreateFormState extends State<BotCreateForm> {
     super.dispose();
   }
 
-  ({String slug, String title}) get _identity =>
-      botProfileIdentity(_name.text, _title.text);
+  ({String slug, String title}) get _identity {
+    try {
+      return botProfileIdentity(_name.text, _title.text);
+    } on BotProfileSlugPlanError {
+      return (slug: '', title: _title.text.trim());
+    }
+  }
 
   bool get _taken => widget.roster.any((bot) => bot.name == _identity.slug);
 

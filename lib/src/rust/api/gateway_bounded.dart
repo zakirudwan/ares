@@ -363,13 +363,13 @@ int gatewayRecoveryTransitionAllowed({
 /// Dart `applyAck` decision plan. `status_code` is `-1` for no status.
 /// Codes: 0 keep, 1 fail client mismatch, 2 fail turn mismatch, 3 fail
 /// protocol, 4 ahead-reconcile, 5 fail invalid transition, 6 apply,
-/// 7 apply completed-without-material, `-1` decline.
+/// 7 apply completed-without-material, `-1` unknown status (mustahil dari enum Dart).
 int gatewayRecoveryAckPlan({
   required bool hasFailure,
   required bool clientMatches,
   required bool turnMatches,
-  required int ackLastSeq,
-  required int lastSeq,
+  required PlatformInt64 ackLastSeq,
+  required PlatformInt64 lastSeq,
   required int statusCode,
   required int ackStatusCode,
   required bool hasTerminalResult,
@@ -393,8 +393,8 @@ int gatewayRecoveryEventPlan({
   required bool turnMatches,
   required int duplicate,
   required bool isTerminal,
-  required int seq,
-  required int lastSeq,
+  required PlatformInt64 seq,
+  required PlatformInt64 lastSeq,
   required bool payloadNegative,
 }) => RustLib.instance.api.crateApiGatewayBoundedGatewayRecoveryEventPlan(
   hasFailure: hasFailure,
@@ -414,8 +414,8 @@ int gatewayRecoveryRehydrateOk({
   required bool validTurnId,
   required bool hasTurnId,
   required int statusCode,
-  required int lastSeq,
-  required int eventPayloadBytes,
+  required PlatformInt64 lastSeq,
+  required PlatformInt64 eventPayloadBytes,
   required bool terminalEventRecorded,
   required bool hasTerminalResult,
   required bool hasFailure,
