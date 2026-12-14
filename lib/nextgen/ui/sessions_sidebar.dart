@@ -41,6 +41,8 @@ class _SsPlanError extends StateError {
 bool _ssBool(bool Function() call) {
   try {
     return call();
+  } on SessionSearchPlanError {
+    rethrow;
   } catch (e) {
     throw _SsPlanError('ss1 native failure: $e');
   }
@@ -91,11 +93,12 @@ class NgSessionsModel extends ChangeNotifier {
   }
 
   late SessionSearchAccess searchAccess;
+  SessionSearchAccess _newSearchAccess(NgScope value) => SessionSearchAccess(
+    SessionSearchPreferences(value.prefs),
+    sessionSearchIdentity(value.connection),
+  )..addListener(_modeChanged);
   void _bindSearchAccess() {
-    searchAccess = SessionSearchAccess(
-      SessionSearchPreferences(scope.prefs),
-      sessionSearchIdentity(scope.connection),
-    )..addListener(_modeChanged);
+    searchAccess = _newSearchAccess(scope);
   }
 
   void _modeChanged() {
@@ -134,10 +137,14 @@ class NgSessionsModel extends ChangeNotifier {
     }
     if (plan & 2 == 0) return;
     // HEAD's full swap does not reset loading, currentId or paused.
+    // Bind access baru dulu: PlanError identity/readMode tidak boleh
+    // meninggalkan model menunjuk access lama yang sudah disposed.
+    final nextAccess = _newSearchAccess(value);
     _generation++;
-    searchAccess.dispose();
+    final oldAccess = searchAccess;
     _scope = value;
-    _bindSearchAccess();
+    searchAccess = nextAccess;
+    oldAccess.dispose();
     _seen = null;
     _showSubagents = null;
     if (plan & 4 != 0) _debounce?.cancel();

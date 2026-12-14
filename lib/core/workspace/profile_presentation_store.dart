@@ -11,15 +11,10 @@ import '../models/connection.dart';
 import '../services/theme_preference.dart';
 import '../theme/hermes_theme.dart';
 import 'profile_presentation.dart';
+export 'profile_presentation.dart' show ProfilePresentationPlanError;
 import 'workspace_layout.dart';
 
 import '../../src/rust/api/profile_store.dart' as rust_ps;
-
-/// Rust-only plan failure: native throw or malformed/out-of-range plan.
-/// Fail-loud; rollback cleanup stays plain Dart, never plan-gated.
-final class ProfilePresentationPlanError extends StateError {
-  ProfilePresentationPlanError(super.message);
-}
 
 T _rustPs<T>(T Function() call) {
   try {

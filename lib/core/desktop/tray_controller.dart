@@ -13,22 +13,38 @@ import 'package:flutter/services.dart';
 import 'desktop_os.dart';
 
 import '../../src/rust/api/hotkey_tray.dart' as rust_ht;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustHtInitStarted = false;
-void _rustHtFallbackInit() {
-  if (_rustHtInitStarted) return;
-  _rustHtInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust tray plan failed/malformed. Fail-loud, fence at callers.
+final class TrayPlanError extends StateError {
+  TrayPlanError(super.message);
 }
 
-T? _rustHt<T>(T Function() call) {
+T _htPlan<T>(T Function() call) {
   try {
     return call();
+  } on TrayPlanError {
+    rethrow;
   } catch (_) {
-    _rustHtFallbackInit();
-    return null;
+    throw TrayPlanError('tray plan failed');
   }
+}
+
+bool _hasUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// What a tray menu item does. The wire id is what the runner reports.
@@ -44,17 +60,21 @@ enum TrayAction {
   final String wireId;
 
   static TrayAction? fromWire(Object? id) {
-    final index = _rustHt(
+    TrayAction? twin;
+    for (final action in values) {
+      if (action.wireId == id) twin = action;
+    }
+    if (id is String && _hasUnpairedSurrogate(id)) return twin;
+    final index = _htPlan(
       () => rust_ht.trayActionIndex(
         wire: id is String ? id : '',
         isString: id is String,
       ),
     );
-    if (index != null) return index < 0 ? null : values[index];
-    for (final action in values) {
-      if (action.wireId == id) return action;
+    if (index != (twin?.index ?? -1)) {
+      throw TrayPlanError('trayActionIndex payload');
     }
-    return null;
+    return twin;
   }
 }
 
@@ -121,10 +141,14 @@ class TrayController {
   bool _installed = false;
 
   void start() {
-    final startCode = _rustHt(
+    final twin = !_started && !_disposed;
+    final startCode = _htPlan(
       () => rust_ht.desktopStartCode(started: _started, disposed: _disposed),
     );
-    if (startCode != null ? startCode == 0 : (_started || _disposed)) return;
+    if (startCode != (twin ? 1 : 0)) {
+      throw TrayPlanError('desktopStartCode payload');
+    }
+    if (!twin) return;
     _started = true;
     _channel.setMethodCallHandler(_onCall);
     desktopOsPrefsChanges.addListener(_refresh);
@@ -147,36 +171,41 @@ class TrayController {
     return answer;
   }
 
-  void _refresh() => unawaited(sync());
+  void _refresh() {
+    unawaited(
+      sync().onError((Object e, StackTrace st) {
+        // Fail-loud terstruktur, bukan unhandled async error.
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: e, stack: st, library: 'tray'),
+        );
+      }),
+    );
+  }
 
   /// Applies the saved preference. Calls run in order, and each reads the
   /// state when it runs, so the last change wins.
-  Future<void> sync() => _queue = _queue.then((_) => _apply());
+  Future<void> sync() {
+    final operation = _queue.then((_) => _apply());
+    // Satu PlanError dilaporkan sekali lewat future ini; queue direset
+    // supaya sync berikutnya tidak skip selamanya.
+    _queue = operation.catchError((Object _) {});
+    return operation;
+  }
 
   /// The menu sent to the runner for the current state.
   @visibleForTesting
   List<Map<String, Object>> menuItems() {
-    final labels = _labels();
     final quick = _quickEntryAvailable?.call() ?? false;
-    final plan = _rustHt(() => rust_ht.trayMenuPlan(quickAvailable: quick));
-    if (plan != null) {
-      final byIndex = <int, Map<String, Object>>{
-        0: {'id': TrayAction.open.wireId, 'label': labels.open},
-        1: {'id': TrayAction.newChat.wireId, 'label': labels.newChat},
-        2: {'id': TrayAction.quickEntry.wireId, 'label': labels.quickEntry},
-        3: {
-          'id': TrayAction.pauseNotifications.wireId,
-          'label': labels.pauseNotifications,
-          'checked': _notificationsPaused(),
-        },
-        4: {
-          'id': TrayAction.quit.wireId,
-          'label': labels.quit,
-          'separatorBefore': true,
-        },
-      };
-      return [for (final i in plan) byIndex[i]!];
+    final plan = _htPlan(() => rust_ht.trayMenuPlan(quickAvailable: quick));
+    final expected = quick ? [0, 1, 2, 3, 4] : [0, 1, 3, 4];
+    if (plan.length != expected.length ||
+        !List.generate(
+          plan.length,
+          (i) => plan[i] == expected[i],
+        ).every((ok) => ok)) {
+      throw TrayPlanError('trayMenuPlan payload');
     }
+    final labels = _labels();
     return [
       {'id': TrayAction.open.wireId, 'label': labels.open},
       {'id': TrayAction.newChat.wireId, 'label': labels.newChat},
@@ -197,16 +226,34 @@ class TrayController {
 
   Future<void> _apply() async {
     final enabled = !_disposed && _prefs.trayEnabled;
-    final applyCode = _rustHt(
+    final applyTwin = !enabled && !_installed ? 0 : (enabled ? 1 : 2);
+    final applyCode = _htPlan(
       () => rust_ht.trayApplyCode(
         disposed: _disposed,
         enabledPref: _prefs.trayEnabled,
         installed: _installed,
       ),
     );
-    if (applyCode != null ? applyCode == 0 : (!enabled && !_installed)) {
+    if (applyCode != applyTwin) {
+      throw TrayPlanError('trayApplyCode payload');
+    }
+    if (applyTwin == 0) {
       if (!_disposed) status.value = TrayStatus.off;
       return;
+    }
+    // Prevalidasi kedua kemungkinan kode status sebelum invoke/mutasi.
+    for (final shown in const [true, false]) {
+      final twin = !enabled
+          ? TrayStatus.off
+          : shown
+          ? TrayStatus.shown
+          : TrayStatus.unsupported;
+      final code = _htPlan(
+        () => rust_ht.trayStatusCode(enabled: enabled, shown: shown),
+      );
+      if (code != twin.index) {
+        throw TrayPlanError('trayStatusCode payload');
+      }
     }
     final arguments = enabled
         ? <String, Object>{
@@ -226,80 +273,107 @@ class TrayController {
     }
     _installed = enabled && shown;
     if (_disposed) return;
-    final statusCode = _rustHt(
-      () => rust_ht.trayStatusCode(enabled: enabled, shown: shown),
-    );
-    status.value = statusCode != null
-        ? TrayStatus.values[statusCode]
-        : !enabled
+    final statusTwin = !enabled
         ? TrayStatus.off
         : shown
         ? TrayStatus.shown
         : TrayStatus.unsupported;
+    final statusCode = _htPlan(
+      () => rust_ht.trayStatusCode(enabled: enabled, shown: shown),
+    );
+    if (statusCode != statusTwin.index) {
+      throw TrayPlanError('trayStatusCode payload');
+    }
+    status.value = statusTwin;
   }
 
   Future<Object?> _onCall(MethodCall call) async {
     final action = TrayAction.fromWire(call.arguments);
-    final plan = _rustHt(
-      () => rust_ht.trayCallPlan(
-        method: call.method,
-        disposed: _disposed,
-        trayEnabled: _prefs.trayEnabled,
-        actionIndex: action?.index ?? -1,
-        quickAvailable: _quickEntryAvailable?.call() ?? false,
-      ),
-    );
-    if (plan != null) {
-      if (plan.first == 1) {
-        final shown = call.arguments == true;
-        _installed = shown;
-        final statusCode = _rustHt(
-          () => rust_ht.trayStatusCode(enabled: true, shown: shown),
-        );
-        status.value = statusCode != null
-            ? TrayStatus.values[statusCode]
-            : shown
-            ? TrayStatus.shown
-            : TrayStatus.unsupported;
-        if (shown) supported.value = true;
-      } else if (plan.first == 2) {
-        _onAction(TrayAction.values[plan[1]]);
+    final quick = _quickEntryAvailable?.call() ?? false;
+    // Twin plain: 0 abaikan, 1 status, 2 aksi.
+    final int kindTwin;
+    if (_disposed) {
+      kindTwin = 0;
+    } else if (call.method == 'onTrayStatus') {
+      kindTwin = _prefs.trayEnabled ? 1 : 0;
+    } else if (call.method != 'onTrayAction' ||
+        action == null ||
+        (action == TrayAction.quickEntry && !quick)) {
+      kindTwin = 0;
+    } else {
+      kindTwin = 2;
+    }
+    if (!_hasUnpairedSurrogate(call.method)) {
+      final plan = _htPlan(
+        () => rust_ht.trayCallPlan(
+          method: call.method,
+          disposed: _disposed,
+          trayEnabled: _prefs.trayEnabled,
+          actionIndex: action?.index ?? -1,
+          quickAvailable: quick,
+        ),
+      );
+      final expected = [kindTwin, kindTwin == 2 ? action!.index : -1];
+      if (plan.length != 2 ||
+          plan[0] != expected[0] ||
+          plan[1] != expected[1]) {
+        throw TrayPlanError('trayCallPlan payload');
       }
-      return null;
     }
-    if (_disposed) return null;
-    if (call.method == 'onTrayStatus') {
-      // The icon appeared or went away after setTray answered (a tray host
-      // started late, or the desktop shell restarted).
-      if (!_prefs.trayEnabled) return null;
+    if (kindTwin == 1) {
       final shown = call.arguments == true;
+      final statusTwin = shown ? TrayStatus.shown : TrayStatus.unsupported;
+      final statusCode = _htPlan(
+        () => rust_ht.trayStatusCode(enabled: true, shown: shown),
+      );
+      if (statusCode != statusTwin.index) {
+        throw TrayPlanError('trayStatusCode payload');
+      }
       _installed = shown;
-      status.value = shown ? TrayStatus.shown : TrayStatus.unsupported;
+      status.value = statusTwin;
       if (shown) supported.value = true;
-      return null;
+    } else if (kindTwin == 2) {
+      _onAction(action!);
     }
-    if (call.method != 'onTrayAction') return null;
-    final fallbackAction = TrayAction.fromWire(call.arguments);
-    // Unknown ids (or a quick-entry item that is not offered) do nothing.
-    if (fallbackAction == null) return null;
-    if (fallbackAction == TrayAction.quickEntry &&
-        !(_quickEntryAvailable?.call() ?? false)) {
-      return null;
-    }
-    _onAction(fallbackAction);
     return null;
   }
 
   /// Removes the icon and stops listening. Safe to call more than once.
   Future<void> dispose() async {
-    final disposeCode = _rustHt(
-      () => rust_ht.desktopDisposeCode(disposed: _disposed),
-    );
-    if (disposeCode != null ? disposeCode == 0 : _disposed) return;
+    if (_disposed) return;
+    Object? planError;
+    try {
+      final disposeCode = _htPlan(
+        () => rust_ht.desktopDisposeCode(disposed: _disposed),
+      );
+      if (disposeCode != 1) throw TrayPlanError('desktopDisposeCode payload');
+    } on TrayPlanError catch (e) {
+      planError = e;
+    }
+    // Cleanup plain tidak plan-gated, baru rethrow.
     _disposed = true;
     desktopOsPrefsChanges.removeListener(_refresh);
     _refreshOn?.removeListener(_refresh);
     _channel.setMethodCallHandler(null);
-    await (_queue = _queue.then((_) => _apply()));
+    try {
+      await (_queue = _queue.then((_) => _apply()));
+    } on TrayPlanError catch (e) {
+      planError ??= e;
+      // Plan layer rusak: tetap matikan ikon secara plain.
+      if (_installed) {
+        try {
+          await _channel.invokeMethod<bool>('setTray', const {
+            'enabled': false,
+            'closeToTray': false,
+          });
+        } on MissingPluginException {
+          // Runner gone; icon gone with it.
+        } on PlatformException {
+          // Best-effort plain cleanup.
+        }
+        _installed = false;
+      }
+    }
+    if (planError != null) throw planError;
   }
 }

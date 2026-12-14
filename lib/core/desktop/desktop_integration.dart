@@ -157,9 +157,15 @@ class DesktopIntegration {
   void start() {
     if (!_live) return;
     current = this;
-    tray.start();
+    Object? planError;
+    try {
+      tray.start();
+    } on TrayPlanError catch (e) {
+      planError = e;
+    }
     hotkey.start();
     power.start();
+    if (planError != null) throw planError;
   }
 
   AppLocalizations strings() {
@@ -274,8 +280,11 @@ class DesktopIntegration {
   /// Tears the integration down (tray icon, hotkey, quick entry), then asks
   /// the runner to close the primary window.
   Future<void> quit() async {
-    await dispose();
-    await _shell.quit();
+    try {
+      await dispose();
+    } finally {
+      await _shell.quit();
+    }
   }
 
   Future<void> dispose() async {

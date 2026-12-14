@@ -57,6 +57,8 @@ T _cm<T>(T Function() f) {
   final T v;
   try {
     v = f();
+  } on ConnectionPlanError {
+    rethrow;
   } catch (e) {
     throw _CmPlanError('connection_manager.dart plan failed: $e');
   }
@@ -83,6 +85,8 @@ int _cm2Plan(Object Function() call, int max) {
   try {
     final v = call();
     code = v is int ? v : (v as dynamic).toInt() as int;
+  } on ConnectionPlanError {
+    rethrow;
   } catch (e) {
     throw _CmPlanError('connection_manager.dart plan failed: $e');
   }
@@ -433,6 +437,8 @@ class ConnectionManager {
         }
       } on CredentialStorageException {
         rethrow;
+      } on ConnectionPlanError {
+        rethrow;
       } catch (_) {
         throw const CredentialStorageException(
           'Connection credentials could not be migrated safely.',
@@ -658,7 +664,7 @@ class ConnectionManager {
             clearAuthKey: clearAuthKey,
           );
           await _saveAll(list);
-        } catch (_) {
+        } catch (e) {
           var restored = true;
           try {
             await _tailnetSettings.restoreSnapshot(connectionId, previousRaw);
@@ -666,6 +672,7 @@ class ConnectionManager {
           } catch (_) {
             restored = false;
           }
+          if (e is ConnectionPlanError) throw e;
           throw CredentialStorageException(
             (_cm(() => rust_cm.cmRestoredMessageCode(restored: restored))) == 1
                 ? 'Embedded Tailscale settings could not be saved safely.'
@@ -793,7 +800,7 @@ class ConnectionManager {
             }
             metadataAttempted = true;
             await _saveAll(next);
-          } catch (_) {
+          } catch (e) {
             var restored = true;
             // Plain fence: rollback never depends on a Rust plan.
             if (attemptedIds.isNotEmpty) {
@@ -830,6 +837,7 @@ class ConnectionManager {
                 restored = false;
               }
             }
+            if (e is ConnectionPlanError) throw e;
             throw CredentialStorageException(
               restored
                   ? 'Connection import could not be saved safely. Previous configuration was preserved.'
@@ -1761,6 +1769,8 @@ class ConnectionManager {
   List<SavedConnection> _connectionsFromMaps(List<Map<String, dynamic>> maps) {
     try {
       return maps.map(SavedConnection.fromMap).toList();
+    } on ConnectionPlanError {
+      rethrow;
     } catch (_) {
       throw const CredentialStorageException(
         'Saved connection metadata could not be read safely.',
@@ -1948,8 +1958,9 @@ class ConnectionManager {
         metadataAttempted = true;
         await _saveAll(connections);
         requireCurrent();
-      } catch (_) {
+      } catch (e) {
         // Plain fence: rollback never depends on a Rust plan.
+        Object? rollbackPlanError;
         try {
           await _writeAndVerifyCredentials(connectionId, previousCredentials);
           // Only the opt-in guarded local binding can be cancelled. Roll back
@@ -1957,6 +1968,8 @@ class ConnectionManager {
           if (isCurrent != null && metadataAttempted) {
             await _saveAll(previousConnections);
           }
+        } on ConnectionPlanError catch (rollbackError) {
+          rollbackPlanError = rollbackError;
         } catch (_) {
           // Never attach platform errors: they may include storage secrets.
         }
@@ -1967,6 +1980,8 @@ class ConnectionManager {
             // Same rule: the original failure is reported, sanitised.
           }
         }
+        if (e is ConnectionPlanError) throw e;
+        if (rollbackPlanError != null) throw rollbackPlanError;
         throw const CredentialStorageException(
           'Connection credentials could not be saved safely.',
         );
@@ -2089,16 +2104,20 @@ class ConnectionManager {
 
   Future<void> _saveAll(List<SavedConnection> list) async {
     final previous = prefs.getStringList(_key);
+    // Prevalidasi plan toMap sebelum write apa pun.
+    final encoded = list
+        .map((connection) => jsonEncode(connection.toMap()))
+        .toList();
     try {
-      final saved = await prefs.setStringList(
-        _key,
-        list.map((connection) => jsonEncode(connection.toMap())).toList(),
-      );
+      final saved = await prefs.setStringList(_key, encoded);
       if (!saved) {
         throw const CredentialStorageException(
           'Connection metadata could not be saved safely.',
         );
       }
+    } on ConnectionPlanError {
+      await _restoreMetadata(previous);
+      rethrow;
     } catch (_) {
       await _restoreMetadata(previous);
       throw const CredentialStorageException(

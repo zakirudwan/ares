@@ -5,22 +5,58 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 
 import '../../src/rust/api/bundle_registry.dart' as rust_br;
-import '../../src/rust/frb_generated.dart' show RustLib;
 
-bool _rustBrInitStarted = false;
-void _rustBrFallbackInit() {
-  if (_rustBrInitStarted) return;
-  _rustBrInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust portable-bundle plan failed/malformed. Fail-loud, fence callers.
+final class PortableProfileBundlePlanError extends StateError {
+  PortableProfileBundlePlanError(super.message);
 }
 
-T? _rustBr<T>(T Function() call) {
+T _brPlan<T>(T Function() call) {
   try {
     return call();
+  } on PortableProfileBundlePlanError {
+    rethrow;
   } catch (_) {
-    _rustBrFallbackInit();
-    return null;
+    throw PortableProfileBundlePlanError('portable bundle plan failed');
   }
+}
+
+bool _hasUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+int? _octal(String field) {
+  final twin = int.tryParse(field.trim(), radix: 8);
+  if (_hasUnpairedSurrogate(field)) return twin;
+  final v = _brPlan(() => rust_br.bundleOctalPlan(field: field));
+  if (v.isNaN) {
+    // Decline sah hanya trim unicode/invalid/overflow.
+    if (twin != null && !field.codeUnits.any((c) => c > 127)) {
+      throw PortableProfileBundlePlanError('bundleOctalPlan decline');
+    }
+    return twin;
+  }
+  if (!v.isFinite || v != v.truncate() || v.abs() > 9007199254740992) {
+    throw PortableProfileBundlePlanError('bundleOctalPlan payload');
+  }
+  if (v.toInt() != twin) {
+    throw PortableProfileBundlePlanError('bundleOctalPlan payload');
+  }
+  return twin;
 }
 
 /// Portable sharing never forwards an opaque host archive to another operator.
@@ -50,16 +86,20 @@ class PortableProfileBundle {
   static Future<Uint8List> bounded(Stream<List<int>> input, int limit) async {
     final out = BytesBuilder(copy: false);
     await for (final chunk in input) {
-      if (_rustBr(
-            () =>
-                rust_br.bundleBoundedCode(
-                  current: out.length.toDouble(),
-                  chunk: chunk.length.toDouble(),
-                  limit: limit.toDouble(),
-                ) ==
-                1,
-          ) ??
-          (out.length + chunk.length > limit)) {
+      final over = out.length + chunk.length > limit;
+      if (limit.abs() <= 9007199254740992) {
+        final code = _brPlan(
+          () => rust_br.bundleBoundedCode(
+            current: out.length.toDouble(),
+            chunk: chunk.length.toDouble(),
+            limit: limit.toDouble(),
+          ),
+        );
+        if (code != (over ? 1 : 0)) {
+          throw PortableProfileBundlePlanError('bundleBoundedCode payload');
+        }
+      }
+      if (over) {
         throw const FormatException('Archive exceeds limit');
       }
       out.add(chunk);
@@ -67,16 +107,24 @@ class PortableProfileBundle {
     return out.takeBytes();
   }
 
-  static bool _shareable(String rel) =>
-      _rustBr(() => rust_br.bundleShareableCode(rel: rel) == 1) ??
-      (const {
-            'SOUL.md',
-            'config.yaml',
-            'profile.yaml',
-            'desktop.json',
-            'cron/jobs.json',
-          }.contains(rel) ||
-          rel.startsWith('skills/') && rel.endsWith('.md'));
+  static bool _shareable(String rel) {
+    final twin =
+        const {
+          'SOUL.md',
+          'config.yaml',
+          'profile.yaml',
+          'desktop.json',
+          'cron/jobs.json',
+        }.contains(rel) ||
+        rel.startsWith('skills/') && rel.endsWith('.md');
+    if (_hasUnpairedSurrogate(rel)) return twin;
+    final code = _brPlan(() => rust_br.bundleShareableCode(rel: rel));
+    if (code != (twin ? 1 : 0)) {
+      throw PortableProfileBundlePlanError('bundleShareableCode payload');
+    }
+    return twin;
+  }
+
   static Future<PortableProfileBundle> inspect(Uint8List bytes) async {
     if (bytes.isEmpty || bytes.length > compressedLimit) {
       throw const FormatException('Archive exceeds limit');
@@ -109,58 +157,53 @@ class PortableProfileBundle {
       String field(int at, int length) => latin1.decode(
         header.sublist(at, at + length).takeWhile((b) => b != 0).toList(),
       );
-      final expected =
-          _rustBr(() {
-            final v = rust_br.bundleOctalPlan(field: field(148, 8));
-            return v.isNaN ? null : v.toInt();
-          }) ??
-          int.tryParse(field(148, 8).trim(), radix: 8);
-      final sum =
-          _rustBr(() => rust_br.bundleHeaderSum(header: header)) ??
-          header.indexed.fold<int>(
-            0,
-            (s, p) => s + (p.$1 >= 148 && p.$1 < 156 ? 32 : p.$2),
-          );
+      final expected = _octal(field(148, 8));
+      final twinSum = header.indexed.fold<int>(
+        0,
+        (s, p) => s + (p.$1 >= 148 && p.$1 < 156 ? 32 : p.$2),
+      );
+      final sum = _brPlan(() => rust_br.bundleHeaderSum(header: header));
+      if (sum != twinSum) {
+        throw PortableProfileBundlePlanError('bundleHeaderSum payload');
+      }
       if (sum != expected) {
         throw const FormatException('Invalid archive header');
       }
-      final size =
-          _rustBr(() {
-            final v = rust_br.bundleOctalPlan(field: field(124, 12));
-            return v.isNaN ? null : v.toInt();
-          }) ??
-          int.tryParse(field(124, 12).trim(), radix: 8);
+      final size = _octal(field(124, 12));
       if (size == null || size < 0 || pos + size > tar.length) {
         throw const FormatException('Invalid member length');
       }
       final content = Uint8List.sublistView(tar, pos, pos + size);
       pos += ((size + 511) ~/ 512) * 512;
       final kind = field(156, 1);
-      final kindCode =
-          _rustBr(() => rust_br.bundleKindCode(kind: kind)) ??
-          switch (kind) {
-            'x' => 1,
-            'g' => 2,
-            'L' || 'K' => 3,
-            '5' => 4,
-            _ => 0,
-          };
+      final kindTwin = switch (kind) {
+        'x' => 1,
+        'g' => 2,
+        'L' || 'K' => 3,
+        '5' => 4,
+        _ => 0,
+      };
+      final kindCode = _brPlan(() => rust_br.bundleKindCode(kind: kind));
+      if (kindCode != kindTwin) {
+        throw PortableProfileBundlePlanError('bundleKindCode payload');
+      }
       if (kindCode == 1) {
         // Python tarfile emits a per-member PAX timestamp. Refuse attributes
         // that could change path/size/type interpretation instead of passing on
         // the header to another tar implementation.
-        if (_rustBr(
-              () =>
-                  rust_br.bundlePaxCode(
-                    size: size.toDouble(),
-                    content: latin1.decode(content),
-                  ) ==
-                  0,
-            ) ??
-            (size > 4096 ||
-                !RegExp(
-                  r'^(?:[0-9]+ (?:mtime|atime|ctime)=-?[0-9]+(?:\.[0-9]+)?\n)+$',
-                ).hasMatch(latin1.decode(content)))) {
+        final paxText = latin1.decode(content);
+        final paxBad =
+            size > 4096 ||
+            !RegExp(
+              r'^(?:[0-9]+ (?:mtime|atime|ctime)=-?[0-9]+(?:\.[0-9]+)?\n)+$',
+            ).hasMatch(paxText);
+        final paxCode = _brPlan(
+          () => rust_br.bundlePaxCode(size: size.toDouble(), content: paxText),
+        );
+        if (paxCode != (paxBad ? 0 : 1)) {
+          throw PortableProfileBundlePlanError('bundlePaxCode payload');
+        }
+        if (paxBad) {
           throw const FormatException('Unsupported archive metadata');
         }
         continue;
@@ -180,44 +223,62 @@ class PortableProfileBundle {
       if (kindCode == 4) continue;
       final prefix = field(345, 155);
       final name = '${prefix.isEmpty ? '' : '$prefix/'}${field(0, 100)}';
-      final plan = _rustBr(() {
-        final p = rust_br.bundlePathPlan(
-          name: name,
-          kind: kind,
-          size: size.toDouble(),
+      final parts = name.split('/');
+      final pathValid =
+          parts.length >= 2 &&
+          RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$').hasMatch(parts.first) &&
+          parts
+              .skip(1)
+              .every(
+                (p) => RegExp(r'^[A-Za-z0-9_-][A-Za-z0-9_.-]*$').hasMatch(p),
+              );
+      if (!pathValid) {
+        // Plan tetap divalidasi exact sebelum omit.
+        if (!_hasUnpairedSurrogate(name)) {
+          final plan = _brPlan(
+            () => rust_br.bundlePathPlan(
+              name: name,
+              kind: kind,
+              size: size.toDouble(),
+            ),
+          );
+          final decline =
+              plan.length == 1 &&
+              plan[0] == '-1' &&
+              name.codeUnits.any((c) => c > 127);
+          if (!decline && !(plan.length == 1 && plan[0] == '0')) {
+            throw PortableProfileBundlePlanError('bundlePathPlan payload');
+          }
+        }
+        omitted++;
+        continue;
+      }
+      final rootCandidate = parts.first;
+      final relative = parts.skip(1).join('/');
+      final accept =
+          {'', '0'}.contains(kind) &&
+          _shareable(relative) &&
+          name.length < 100 &&
+          size <= 1024 * 1024;
+      if (!_hasUnpairedSurrogate(name)) {
+        final plan = _brPlan(
+          () => rust_br.bundlePathPlan(
+            name: name,
+            kind: kind,
+            size: size.toDouble(),
+          ),
         );
-        return p.first == '-1' ? null : p;
-      });
-      final String rootCandidate;
-      final String relative;
-      final bool accept;
-      if (plan != null) {
-        if (plan.first == '0') {
-          omitted++;
-          continue;
+        if (plan.length == 1 && plan[0] == '-1') {
+          if (!name.codeUnits.any((c) => c > 127)) {
+            throw PortableProfileBundlePlanError('bundlePathPlan decline');
+          }
+        } else if (plan.length != 4 ||
+            plan[0] != '1' ||
+            plan[1] != rootCandidate ||
+            plan[2] != relative ||
+            plan[3] != (accept ? '1' : '0')) {
+          throw PortableProfileBundlePlanError('bundlePathPlan payload');
         }
-        rootCandidate = plan[1];
-        relative = plan[2];
-        accept = plan[3] == '1';
-      } else {
-        final parts = name.split('/');
-        if (parts.length < 2 ||
-            !RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$').hasMatch(parts.first) ||
-            parts
-                .skip(1)
-                .any(
-                  (p) => !RegExp(r'^[A-Za-z0-9_-][A-Za-z0-9_.-]*$').hasMatch(p),
-                )) {
-          omitted++;
-          continue;
-        }
-        rootCandidate = parts.first;
-        relative = parts.skip(1).join('/');
-        accept =
-            {'', '0'}.contains(kind) &&
-            _shareable(relative) &&
-            name.length < 100 &&
-            size <= 1024 * 1024;
       }
       root ??= rootCandidate;
       if (rootCandidate != root) {

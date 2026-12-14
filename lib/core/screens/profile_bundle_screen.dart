@@ -85,6 +85,8 @@ class _BundleState extends State<ProfileBundleScreen> {
       await task();
     } on ProfilePresentationPlanError {
       rethrow;
+    } on PortableProfileBundlePlanError {
+      rethrow;
     } catch (e) {
       message = e is FormatException
           ? l.rel_admin_unsupported_or_oversized_profile_archive

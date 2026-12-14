@@ -75,6 +75,8 @@ class SessionSearchModeMenu extends StatelessWidget {
       onSelected: (enabled) async {
         try {
           await access.setServer(enabled);
+        } on SessionSearchPlanError {
+          rethrow;
         } catch (_) {
           if (_ssmmCode(
                     () => rust_ssmm

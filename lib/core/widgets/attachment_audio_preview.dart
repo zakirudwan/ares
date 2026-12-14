@@ -425,6 +425,9 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
         );
       }
     } on _AapPlanError {
+      if (_currentPlain(session, generation)) _fail(session);
+      rethrow;
+    } on AttachmentAudioPlanError {
       // Fail-loud, but never strand the session/subscriptions.
       if (_currentPlain(session, generation)) _fail(session);
       rethrow;
@@ -441,6 +444,9 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
     try {
       await action();
     } on _AapPlanError {
+      if (_currentPlain(session, generation)) _fail(session);
+      rethrow;
+    } on AttachmentAudioPlanError {
       if (_currentPlain(session, generation)) _fail(session);
       rethrow;
     } catch (_) {

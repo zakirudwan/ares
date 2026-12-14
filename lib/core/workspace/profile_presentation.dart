@@ -3,14 +3,40 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../src/rust/api/rewind_profile.dart' as rust_rp;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'workspace_layout.dart';
 
-bool _rustRpInitStarted = false;
-void _rustRpFallbackInit() {
-  if (_rustRpInitStarted) return;
-  _rustRpInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust-only plan failure: native throw or malformed/out-of-range plan.
+/// Fail-loud; rollback cleanup stays plain Dart, never plan-gated.
+final class ProfilePresentationPlanError extends StateError {
+  ProfilePresentationPlanError(super.message);
+}
+
+T _rpPlan<T>(T Function() call) {
+  try {
+    return call();
+  } on ProfilePresentationPlanError {
+    rethrow;
+  } catch (_) {
+    throw ProfilePresentationPlanError('profile presentation plan failed');
+  }
+}
+
+bool _hasUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// Presentation is data, never a persisted WorkspaceLayout. In particular,
@@ -30,39 +56,59 @@ typedef ProfileColors = ({Color background, Color foreground, Color primary});
 
 String _hex(Color c) => '#${c.toARGB32().toRadixString(16).substring(2)}';
 Color? profileColor(Object? s) {
-  if (s is String) {
-    try {
-      final plan = rust_rp.profileColorPlan(value: s);
-      return plan.isNotEmpty && plan[0] == 1
-          ? Color(0xff000000 | plan[1])
-          : null;
-    } catch (_) {
-      _rustRpFallbackInit();
-    }
-  }
-  return s is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(s)
+  if (s is! String) return null;
+  final twin = RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(s)
       ? Color(0xff000000 | int.parse(s.substring(1), radix: 16))
       : null;
+  if (_hasUnpairedSurrogate(s)) return twin;
+  final plan = _rpPlan(() => rust_rp.profileColorPlan(value: s));
+  if (twin == null) {
+    if (plan.length != 1 || plan[0] != 0) {
+      throw ProfilePresentationPlanError('profileColorPlan payload');
+    }
+    return null;
+  }
+  if (plan.length != 2 ||
+      plan[0] != 1 ||
+      plan[1] < 0 ||
+      plan[1] > 0xffffff ||
+      Color(0xff000000 | plan[1]) != twin) {
+    throw ProfilePresentationPlanError('profileColorPlan payload');
+  }
+  return twin;
 }
 
 bool _skinOk(String id) {
-  try {
-    return rust_rp.profileSkinCode(id: id) == 1;
-  } catch (_) {
-    _rustRpFallbackInit();
-    return RegExp(r'^[a-zA-Z0-9_-]{1,64}$').hasMatch(id);
+  final twin = RegExp(r'^[a-zA-Z0-9_-]{1,64}$').hasMatch(id);
+  if (_hasUnpairedSurrogate(id)) return twin;
+  final code = _rpPlan(() => rust_rp.profileSkinCode(id: id));
+  if (code != (twin ? 1 : 0)) {
+    throw ProfilePresentationPlanError('profileSkinCode payload');
   }
+  return twin;
 }
 
 List<String>? _presetColors(String id) {
-  try {
-    final colors = rust_rp.profilePresetColors(id: id);
-    if (colors.isNotEmpty) return colors;
-  } catch (_) {
-    _rustRpFallbackInit();
-    return _presets[id]?.split(' ');
+  final twin = _presets[id]?.split(' ');
+  if (_hasUnpairedSurrogate(id)) return twin;
+  final colors = _rpPlan(() => rust_rp.profilePresetColors(id: id));
+  if (twin == null) {
+    if (colors.isNotEmpty) {
+      throw ProfilePresentationPlanError('profilePresetColors payload');
+    }
+    return null;
   }
-  return null;
+  if (colors.length != twin.length ||
+      (colors.length != 3 && colors.length != 6) ||
+      !List.generate(
+        colors.length,
+        (i) =>
+            colors[i] == twin[i] &&
+            RegExp(r'^[0-9a-f]{6}$').hasMatch(colors[i]),
+      ).every((ok) => ok)) {
+    throw ProfilePresentationPlanError('profilePresetColors payload');
+  }
+  return colors;
 }
 
 ProfileColors? _colors(Object? raw) {
@@ -92,15 +138,13 @@ const _presets = {
 };
 
 ThemeMode? _modeOf(Object? raw) {
-  if (raw is String) {
-    try {
-      final index = rust_rp.profileModeIndex(name: raw);
-      return index >= 0 ? ThemeMode.values[index] : null;
-    } catch (_) {
-      _rustRpFallbackInit();
-    }
+  final twin = ThemeMode.values.where((m) => m.name == raw).firstOrNull;
+  if (raw is! String || _hasUnpairedSurrogate(raw)) return twin;
+  final index = _rpPlan(() => rust_rp.profileModeIndex(name: raw));
+  if (index != (twin?.index ?? -1)) {
+    throw ProfilePresentationPlanError('profileModeIndex payload');
   }
-  return ThemeMode.values.where((m) => m.name == raw).firstOrNull;
+  return twin;
 }
 
 class ProfilePresentation {
@@ -197,21 +241,19 @@ class ProfilePresentation {
     if (!valid(tree, 0) || tree is! Map) return null;
     if (tree['type'] == 'group') return _single;
     final weights = (tree['weights'] as List).cast<num>();
-    int percent;
-    try {
-      percent = rust_rp.profileGeometryPercent(
+    final pct = weights.first / weights.fold<double>(0, (a, b) => a + b) * 100;
+    final twinPercent = pct < 45
+        ? 40
+        : pct > 55
+        ? 60
+        : 50;
+    final percent = _rpPlan(
+      () => rust_rp.profileGeometryPercent(
         weights: weights.map((w) => w.toDouble()).toList(),
-      );
-      if (percent < 0) throw StateError('decline');
-    } catch (_) {
-      _rustRpFallbackInit();
-      final pct =
-          weights.first / weights.fold<double>(0, (a, b) => a + b) * 100;
-      percent = pct < 45
-          ? 40
-          : pct > 55
-          ? 60
-          : 50;
+      ),
+    );
+    if (percent != twinPercent) {
+      throw ProfilePresentationPlanError('profileGeometryPercent payload');
     }
     return (
       paired: true,
@@ -240,29 +282,28 @@ class ProfilePresentation {
         ThemeData.estimateBrightnessForColor(c.background) == brightness;
     if (!matches) return generated;
     Color ink(Color bg) {
-      try {
-        final code = rust_rp.profileInkCode(luminance: bg.computeLuminance());
-        if (code >= 0) return code == 1 ? Colors.black : Colors.white;
-      } catch (_) {
-        _rustRpFallbackInit();
+      final twin = bg.computeLuminance() > 0.179 ? Colors.black : Colors.white;
+      final code = _rpPlan(
+        () => rust_rp.profileInkCode(luminance: bg.computeLuminance()),
+      );
+      if (code != (twin == Colors.black ? 1 : 0)) {
+        throw ProfilePresentationPlanError('profileInkCode payload');
       }
-      return bg.computeLuminance() > 0.179 ? Colors.black : Colors.white;
+      return twin;
     }
 
-    bool legible;
-    try {
-      final code = rust_rp.profileContrastCode(
+    final contrast =
+        (c.background.computeLuminance() + 0.05) /
+        (c.foreground.computeLuminance() + 0.05);
+    final legible = contrast >= 4.5 || contrast <= 1 / 4.5;
+    final contrastCode = _rpPlan(
+      () => rust_rp.profileContrastCode(
         background: c.background.computeLuminance(),
         foreground: c.foreground.computeLuminance(),
-      );
-      if (code < 0) throw StateError('decline');
-      legible = code == 1;
-    } catch (_) {
-      _rustRpFallbackInit();
-      final contrast =
-          (c.background.computeLuminance() + 0.05) /
-          (c.foreground.computeLuminance() + 0.05);
-      legible = contrast >= 4.5 || contrast <= 1 / 4.5;
+      ),
+    );
+    if (contrastCode != (legible ? 1 : 0)) {
+      throw ProfilePresentationPlanError('profileContrastCode payload');
     }
     return generated.copyWith(
       surface: c.background,

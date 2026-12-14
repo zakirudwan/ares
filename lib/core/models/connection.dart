@@ -1,22 +1,40 @@
 import '../../src/rust/api/connection_model.dart' as rust_cm;
-import '../../src/rust/frb_generated.dart' show RustLib;
 import 'client_certificate.dart';
 
-bool _rustCmInitStarted = false;
-void _rustCmFallbackInit() {
-  if (_rustCmInitStarted) return;
-  _rustCmInitStarted = true;
-  RustLib.init().catchError((Object _) {});
+/// Rust connection-model plan failed/malformed. Fail-loud, fence callers.
+final class ConnectionPlanError extends StateError {
+  ConnectionPlanError(super.message);
 }
 
-T? _rustCm<T>(T Function() call) {
+T _connPlan<T>(T Function() call) {
   try {
     return call();
+  } on ConnectionPlanError {
+    rethrow;
   } catch (_) {
-    _rustCmFallbackInit();
-    return null;
+    throw ConnectionPlanError('connection plan failed');
   }
 }
+
+bool _hasUnpairedSurrogate(String s) {
+  final units = s.codeUnits;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      if (i + 1 >= units.length ||
+          units[i + 1] < 0xdc00 ||
+          units[i + 1] > 0xdfff) {
+        return true;
+      }
+      i++;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _nonAscii(String s) => s.codeUnits.any((c) => c > 127);
 
 /// Connection model for remote Hermes Gateway API Server.
 class NormalizedConnectionHost {
@@ -137,50 +155,65 @@ class SavedConnection {
   String? get singleLoginUrl => singleLogin ? desktopGatewayUrl : null;
 
   /// Whether a browser (bearer-token) sign-in authenticates this connection.
-  bool get usesBrowserSignIn =>
-      _rustCm(
-        () =>
-            rust_cm.connBrowserSigninCode(
-              singleLogin: singleLogin,
-              method: signInMethod ?? '',
-            ) ==
-            1,
-      ) ??
-      (singleLogin && signInMethod == 'browser');
+  bool get usesBrowserSignIn {
+    final twin = singleLogin && signInMethod == 'browser';
+    final method = signInMethod ?? '';
+    if (_hasUnpairedSurrogate(method)) return twin;
+    final code = _connPlan(
+      () => rust_cm.connBrowserSigninCode(
+        singleLogin: singleLogin,
+        method: method,
+      ),
+    );
+    if (code != (twin ? 1 : 0)) {
+      throw ConnectionPlanError('connBrowserSigninCode payload');
+    }
+    return twin;
+  }
 
   /// Whether this connection targets the native on-device Hermes runtime on
   /// private loopback. Independent of ephemeral port or worker restarts.
-  bool get isLocalDevice =>
-      _rustCm(
-        () =>
-            rust_cm.connLocalDeviceCode(
-              singleLogin: singleLogin,
-              method: signInMethod ?? '',
-            ) ==
-            1,
-      ) ??
-      (singleLogin && signInMethod == localDeviceSignInMethod);
+  bool get isLocalDevice {
+    final twin = singleLogin && signInMethod == localDeviceSignInMethod;
+    final method = signInMethod ?? '';
+    if (_hasUnpairedSurrogate(method)) return twin;
+    final code = _connPlan(
+      () =>
+          rust_cm.connLocalDeviceCode(singleLogin: singleLogin, method: method),
+    );
+    if (code != (twin ? 1 : 0)) {
+      throw ConnectionPlanError('connLocalDeviceCode payload');
+    }
+    return twin;
+  }
 
   /// Whether the dashboard and its `/api/ws` socket can be authenticated:
   /// a proxy in front, stored dashboard credentials, a browser sign-in, or an
   /// open single-login dashboard.
-  bool get hasDashboardAuth =>
-      _rustCm(
-        () =>
-            rust_cm.connDashboardAuthCode(
-              proxied: dashboardProxied,
-              singleLogin: singleLogin,
-              tokenPresent: deploymentToken?.trim().isNotEmpty == true,
-              userPresent: dashboardUsername?.trim().isNotEmpty == true,
-              passwordPresent: dashboardPassword?.trim().isNotEmpty == true,
-            ) ==
-            1,
-      ) ??
-      (dashboardProxied ||
-          singleLogin ||
-          deploymentToken?.trim().isNotEmpty == true ||
-          (dashboardUsername?.trim().isNotEmpty == true &&
-              dashboardPassword?.trim().isNotEmpty == true));
+  bool get hasDashboardAuth {
+    // Hanya presence flag menyeberang; secret tetap Dart.
+    final tokenPresent = deploymentToken?.trim().isNotEmpty == true;
+    final userPresent = dashboardUsername?.trim().isNotEmpty == true;
+    final passwordPresent = dashboardPassword?.trim().isNotEmpty == true;
+    final twin =
+        dashboardProxied ||
+        singleLogin ||
+        tokenPresent ||
+        (userPresent && passwordPresent);
+    final code = _connPlan(
+      () => rust_cm.connDashboardAuthCode(
+        proxied: dashboardProxied,
+        singleLogin: singleLogin,
+        tokenPresent: tokenPresent,
+        userPresent: userPresent,
+        passwordPresent: passwordPresent,
+      ),
+    );
+    if (code != (twin ? 1 : 0)) {
+      throw ConnectionPlanError('connDashboardAuthCode payload');
+    }
+    return twin;
+  }
 
   String get baseUrl {
     final scheme = useHttps ? 'https' : 'http';
@@ -194,7 +227,8 @@ class SavedConnection {
   /// both API surfaces on the same external HTTPS port. An explicit
   /// [dashboardPortOverride] always wins.
   int get dashboardPort {
-    final rust = _rustCm(
+    final twin = dashboardPortOverride ?? (useHttps ? port : 9119);
+    final rust = _connPlan(
       () => rust_cm.connDashboardPort(
         hasOverride: dashboardPortOverride != null,
         overridePort: (dashboardPortOverride ?? 0).toDouble(),
@@ -202,16 +236,18 @@ class SavedConnection {
         port: port.toDouble(),
       ),
     );
-    if (rust != null && rust != -1) return rust;
-    return dashboardPortOverride ?? (useHttps ? port : 9119);
+    if (rust == -1) {
+      if (twin >= -2147483648 && twin <= 2147483647 && twin != -1) {
+        throw ConnectionPlanError('connDashboardPort decline');
+      }
+      return twin;
+    }
+    if (rust != twin) throw ConnectionPlanError('connDashboardPort payload');
+    return twin;
   }
 
   /// Joins a base URL with an optional path prefix, normalising slashes.
   static String joinBaseUrl(String baseUrl, String pathPrefix) {
-    final rust = _rustCm(
-      () => rust_cm.connJoinBaseUrl(baseUrl: baseUrl, pathPrefix: pathPrefix),
-    );
-    if (rust != null) return rust;
     var url = baseUrl.endsWith('/')
         ? baseUrl.substring(0, baseUrl.length - 1)
         : baseUrl;
@@ -222,6 +258,13 @@ class SavedConnection {
           : prefix;
       url = '$url$prefix';
     }
+    if (_hasUnpairedSurrogate(baseUrl) || _hasUnpairedSurrogate(pathPrefix)) {
+      return url;
+    }
+    final rust = _connPlan(
+      () => rust_cm.connJoinBaseUrl(baseUrl: baseUrl, pathPrefix: pathPrefix),
+    );
+    if (rust != url) throw ConnectionPlanError('connJoinBaseUrl payload');
     return url;
   }
 
@@ -240,19 +283,33 @@ class SavedConnection {
     int? fallbackPort,
   ) {
     var raw = input.trim();
-    final plan = _rustCm(
-      () => rust_cm.connNormalizePlan(
-        input: input,
-        hasFallback: fallbackPort != null,
-        fallbackPort: (fallbackPort ?? 0).toDouble(),
-      ),
-    );
-    final bool detectedHttps = (plan != null && plan.length == 3)
-        ? plan[0] == 1
-        : raw.toLowerCase().startsWith('https://');
-    final int inferredPort = (plan != null && plan.length == 3)
-        ? plan[1]
-        : fallbackPort ?? (detectedHttps ? 443 : 8642);
+    final twinHttps = raw.toLowerCase().startsWith('https://');
+    final twinPort = fallbackPort ?? (twinHttps ? 443 : 8642);
+    if (!_hasUnpairedSurrogate(input)) {
+      final plan = _connPlan(
+        () => rust_cm.connNormalizePlan(
+          input: input,
+          hasFallback: fallbackPort != null,
+          fallbackPort: (fallbackPort ?? 0).toDouble(),
+        ),
+      );
+      if (plan.length == 1 && plan[0] == -1) {
+        final trigger =
+            _nonAscii(input) ||
+            (fallbackPort != null &&
+                (fallbackPort < -2147483648 || fallbackPort > 2147483647));
+        if (!trigger) {
+          throw ConnectionPlanError('connNormalizePlan decline');
+        }
+      } else if (plan.length != 3 ||
+          plan[0] != (twinHttps ? 1 : 0) ||
+          plan[1] != twinPort ||
+          plan[2] != (raw.isEmpty ? 1 : 0)) {
+        throw ConnectionPlanError('connNormalizePlan payload');
+      }
+    }
+    final bool detectedHttps = twinHttps;
+    final int inferredPort = twinPort;
     if (raw.isEmpty) {
       return NormalizedConnectionHost(
         host: raw,
@@ -291,22 +348,40 @@ class SavedConnection {
       'use_https': useHttps,
       'dashboard_port': dashboardPortOverride,
     };
-    final mask = _rustCm(
+    final flags = <bool>[
+      gatewayPrefix?.isNotEmpty == true,
+      dashboardPrefix?.isNotEmpty == true,
+      dashboardProxied,
+      desktopGatewayUrl?.isNotEmpty == true,
+      dashboardUsername?.isNotEmpty == true,
+      gatewayProfile?.isNotEmpty == true,
+      clientCertificate != null,
+      singleLogin,
+      fleetReconnect,
+      tailnetEnabled,
+    ];
+    var twinMask = 0;
+    for (var i = 0; i < flags.length; i++) {
+      if (flags[i]) twinMask |= 1 << i;
+    }
+    final mask = _connPlan(
       () => rust_cm.connToMapMask(
-        gatewayPrefix: gatewayPrefix?.isNotEmpty == true,
-        dashboardPrefix: dashboardPrefix?.isNotEmpty == true,
-        proxied: dashboardProxied,
-        desktopUrl: desktopGatewayUrl?.isNotEmpty == true,
-        username: dashboardUsername?.isNotEmpty == true,
-        profile: gatewayProfile?.isNotEmpty == true,
-        certificate: clientCertificate != null,
-        singleLogin: singleLogin,
-        fleetReconnect: fleetReconnect,
-        tailnet: tailnetEnabled,
+        gatewayPrefix: flags[0],
+        dashboardPrefix: flags[1],
+        proxied: flags[2],
+        desktopUrl: flags[3],
+        username: flags[4],
+        profile: flags[5],
+        certificate: flags[6],
+        singleLogin: flags[7],
+        fleetReconnect: flags[8],
+        tailnet: flags[9],
       ),
     );
-    bool include(int bit, bool original) =>
-        mask == null ? original : (mask & (1 << bit)) != 0;
+    if (mask != twinMask) {
+      throw ConnectionPlanError('connToMapMask payload');
+    }
+    bool include(int bit, bool original) => original;
     if (include(0, gatewayPrefix != null && gatewayPrefix!.isNotEmpty)) {
       m['gateway_prefix'] = gatewayPrefix;
     }
@@ -347,14 +422,28 @@ class SavedConnection {
   factory SavedConnection.fromMap(Map<String, dynamic> map) {
     String? nonEmpty(Object? v) {
       final s = v as String?;
-      final plan = _rustCm(
+      final trimmed = s?.trim();
+      final twin = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+      if (s != null && _hasUnpairedSurrogate(s)) return twin;
+      final plan = _connPlan(
         () => rust_cm.connNonEmptyPlan(value: s ?? '', present: s != null),
       );
-      if (plan != null && plan.isNotEmpty && plan[0] != '-1') {
-        return plan[0] == '1' ? plan[1] : null;
+      if (plan.length == 1 && plan[0] == '-1') {
+        if (s == null || !_nonAscii(s)) {
+          throw ConnectionPlanError('connNonEmptyPlan decline');
+        }
+        return twin;
       }
-      final trimmed = s?.trim();
-      return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+      if (twin == null) {
+        if (plan.length != 1 || plan[0] != '0') {
+          throw ConnectionPlanError('connNonEmptyPlan payload');
+        }
+        return null;
+      }
+      if (plan.length != 2 || plan[0] != '1' || plan[1] != twin) {
+        throw ConnectionPlanError('connNonEmptyPlan payload');
+      }
+      return twin;
     }
 
     // Secret values never enter Rust; keep the Dart original for these.

@@ -1035,6 +1035,8 @@ Future<T> _guard<T>(void Function() check, Future<T> Function() run) async {
     if (error is _RwPlanError ||
         error is KbPlanError ||
         error is WorkspaceGitPlanError ||
+        error is ConnectionPlanError ||
+        error is PortableProfileBundlePlanError ||
         error is HostOperationsPlanError) {
       rethrow;
     }
