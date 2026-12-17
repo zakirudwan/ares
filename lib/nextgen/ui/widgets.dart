@@ -266,7 +266,7 @@ class NgRow extends StatelessWidget {
       label: [
         title,
         if (subtitleShown) subtitle!,
-        if (semanticLabelSuffix != null) semanticLabelSuffix!,
+        ?semanticLabelSuffix,
       ].join(' · '),
       child: InkWell(
         onTap: onTap,
