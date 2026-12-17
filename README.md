@@ -293,7 +293,7 @@ rows and offers Retry rather than claiming the archive is empty.
 
 ### Gateway transport compatibility
 
-Hermes Agent v1.0.3 is the current stable brain release tracked by Hermes
+Hermes Agent v1.0.5 is the current stable brain release tracked by Hermes
 Prime (Ares stable v5.2.4 is tracked in parallel). The v1.0.0-to-v1.0.1 wire
 surface was audited for socket/ws tickets, webhooks, slash commands, profiles,
 chat/session resume, and API headers; no mandatory client change was found, and
@@ -305,8 +305,11 @@ gateway contract audit found all 268 methods and 80 notifications identical,
 schema changes additive-optional only (new `plugin.request` server-request is
 declined with -32601 by clients without a handler, `voice_aside` and
 `picker_usage` are optional), so no mandatory client adaptation was required
-for v1.0.3 either.
-Compatibility against a live v1.0.3 server still requires end-to-end testing
+for v1.0.3 either. The v1.0.3-to-v1.0.5 gateway contract audit found the
+surface additive only: methods grow from 268 to 271 and notifications from
+80 to 81, with no method or notification removed, so no mandatory client
+adaptation was required for v1.0.5 either.
+Compatibility against a live v1.0.5 server still requires end-to-end testing
 before it is claimed proven.
 
 Stock Hermes Agent releases do not advertise the experimental
