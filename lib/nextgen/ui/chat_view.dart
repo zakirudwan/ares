@@ -821,7 +821,11 @@ class _NgChatViewState extends State<NgChatView>
       setState(() {
         _mentionNames = [
           for (final row in profiles)
-            if (row is Map && row['name'] is String) row['name'] as String,
+            if (row is Map &&
+                row['name'] is String &&
+                row['remoteSource'] != true &&
+                row['connectionId'] == null)
+              row['name'] as String,
         ];
       });
     } catch (_) {
@@ -976,6 +980,8 @@ class _NgChatViewState extends State<NgChatView>
       _promptRecall.editorChanged();
       _openDraft();
       chat.addListener(_onChat);
+      _mentionNames = const [];
+      unawaited(_loadMentionNames());
       _breakdownPollTimer?.cancel();
       _breakdownPollTimer = null;
       _breakdownGeneration++;

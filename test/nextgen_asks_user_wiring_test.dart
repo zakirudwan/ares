@@ -70,6 +70,7 @@ void main() {
       'Build-nya siap dan sudah saya putuskan.',
       'Tidak perlu tindakan dari kamu.',
       '@ares bisa kamu cek build-nya?',
+      'Menunggu jawaban dari server.',
     ]) {
       final chat = chatWith(text);
       expect(chat.asksUser, isFalse, reason: text);

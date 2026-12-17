@@ -147,6 +147,8 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
       oldWidget.controller.removeListener(_refresh);
       widget.controller.addListener(_refresh);
       _refresh();
+    } else if (oldWidget.mentionNames != widget.mentionNames) {
+      _refresh();
     }
   }
 

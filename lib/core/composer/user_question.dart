@@ -45,7 +45,7 @@ final _needsReader = RegExp(
   // Indonesian decision/wait phrases aimed at the reader.
   r"|keputusan (?:kamu|anda|lo|lu)"
   r"|terserah (?:kamu|anda|lo|lu)"
-  r"|menunggu (?:jawaban|keputusan|persetujuan)(?:mu| kamu| anda| lo| lu)?"
+  r"|menunggu (?:jawaban|keputusan|persetujuan)(?:mu| kamu| anda| lo| lu)"
   r"|perlu (?:persetujuan|keputusan|jawaban)(?:mu| kamu| anda| lo| lu)"
   r"|giliran (?:kamu|anda|lo|lu)"
   r"|pilih salah satu"
