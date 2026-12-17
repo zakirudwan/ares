@@ -261,6 +261,24 @@ class NextGenGateway extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  bool _needsYouNotifyScheduled = false;
+
+  /// Register/unregister run from a chat's constructor/dispose, which can
+  /// land inside a build or unmount; gateway listeners are
+  /// ListenableBuilders, so a synchronous notify there marks them dirty
+  /// mid-build. Only notify when the set actually changed, one microtask
+  /// later (coalesced), never synchronously.
+  void _noteNeedsYouChangedDeferred(Set<String> before) {
+    if (_disposed || _needsYouNotifyScheduled) return;
+    final after = needsYou;
+    if (after.length == before.length && after.containsAll(before)) return;
+    _needsYouNotifyScheduled = true;
+    scheduleMicrotask(() {
+      _needsYouNotifyScheduled = false;
+      if (!_disposed) notifyListeners();
+    });
+  }
+
   /// Requests a dropped socket took with it, by id → live session id. A
   /// dropped connection is no answer: the server may still wait on each, so
   /// its notification stays up until a redelivery confirms it, or a
@@ -371,17 +389,19 @@ class NextGenGateway extends ChangeNotifier {
 
   void registerChat(NgTrackedChat chat) {
     if (_disposed) return;
+    final before = needsYou;
     _trackedChats.add(chat);
     noteChatActivityChanged();
-    noteNeedsYouChanged();
+    _noteNeedsYouChangedDeferred(before);
   }
 
   void unregisterChat(NgTrackedChat chat) {
+    final before = needsYou;
     _trackedChats.remove(chat);
     if (identical(_parkedActiveChat, chat)) _parkedActiveChat = null;
     _parkedChats.removeWhere((_, value) => identical(value, chat));
     noteChatActivityChanged();
-    noteNeedsYouChanged();
+    _noteNeedsYouChangedDeferred(before);
   }
 
   void noteChatActivityChanged() {

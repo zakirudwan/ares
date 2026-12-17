@@ -18,7 +18,17 @@ final _agentTag = RegExp(r'(^|[\s(\[{])@[A-Za-z0-9]');
 final _asksReader = RegExp(
   "\\b(you|your|yours|yourself|you're|you’re|you'd|you’d|you'll|you’ll|should i|shall i|can i|may i|want me to"
   // Indonesian: reader pronouns and permission/choice verbs aimed at them.
-  "|kamu|anda|lo|lu|boleh(?:kah)? (?:saya|aku|gue)|mau (?:saya|aku|gue)|setuju|lanjut(?:kan)?|pilih yang mana|yang mana)\\b",
+  // Tier B (question-gated): apakah/-kah/bisa only count with a reader
+  // verb right after them, so status questions ("Apakah server sudah
+  // jalan?", "Apakah dia setuju?") stay silent. Bare setuju/lanjut no
+  // longer count for the same reason.
+  "|kamu|anda|lo|lu|boleh(?:kah)? (?:saya|aku|gue)|mau (?:saya|aku|gue)"
+  "|(?:kamu|anda|lo|lu) setuju|lanjutkan|pilih yang mana|yang mana"
+  "|apakah (?:mau|boleh|bisa|perlu|setuju|lanjut)"
+  "|(?:bisakah|maukah|bolehkah|setujukah|perlukah)(?!\\s+(?:dia|ia|mereka)\\b)"
+  "|bisa (?:tolong|dicek|dikonfirmasi|dilanjutkan|dibantu)"
+  "|menurutmu|punyamu|milikmu|maumu"
+  "|(?:keputusan|persetujuan|jawaban|pilihan|konfirmasi|izin|pendapat)mu)\\b",
   caseSensitive: false,
 );
 
@@ -49,6 +59,10 @@ final _needsReader = RegExp(
   r"|perlu (?:persetujuan|keputusan|jawaban)(?:mu| kamu| anda| lo| lu)"
   r"|giliran (?:kamu|anda|lo|lu)"
   r"|pilih salah satu"
+  // Tier A: polite imperative to the reader, and -mu decision nouns.
+  // Specific stems only: ilmu/tamu/bertemu must not match.
+  r"|(?:tolong|mohon) (?:konfirmasi|cek|periksa|pilih|jawab|balas|putuskan|setujui|kirim|lanjutkan|bantu)"
+  r"|(?:keputusan|persetujuan|jawaban|pilihan|konfirmasi)mu"
   r")\b",
   caseSensitive: false,
 );
@@ -63,6 +77,7 @@ final _notARequest = RegExp(
   r"|didn'?t need|didn’t need"
   r"|tidak perlu (?:tindakan|dijawab|dibalas)"
   r"|sudah (?:saya|aku|gue) putuskan"
+  r"|minta tolong"
   r")\b",
   caseSensitive: false,
 );

@@ -78,6 +78,45 @@ void main() {
     }
   });
 
+  test('Indonesian Tier A/B: apakah/bisa/tolong/-mu/-kah', () {
+    for (final text in [
+      // Tier A, no question mark needed.
+      'Tolong konfirmasi pilihan ini.',
+      'Mohon cek hasil build-nya ya.',
+      'Keputusanmu yang menentukan.',
+      // Tier B, question plus a reader marker.
+      'Apakah mau dilanjutkan?',
+      'Apakah boleh saya kirim sekarang?',
+      'Bisakah dicek dulu?',
+      'Maukah lanjut ke tahap berikutnya?',
+      'Bisa tolong cek log-nya?',
+      'Bisa dicek dulu sebelum kirim?',
+      'Menurutmu bagaimana?',
+      'Apakah ini punyamu?',
+      'Pilihanmu yang mana?',
+    ]) {
+      final chat = chatWith(text);
+      expect(chat.asksUser, isTrue, reason: text);
+      chat.dispose();
+    }
+    for (final text in [
+      'Apakah server sudah jalan?',
+      'Apakah dia mau lanjut?',
+      'Apakah dia setuju?',
+      'Maukah dia datang besok?',
+      'Kapan prosesnya lanjut?',
+      'Sudah bisa jalan sekarang.',
+      'Ilmu baru ini menarik, bukan?',
+      'Tamu tadi sudah pulang?',
+      'Saya minta tolong cek ke dia.',
+      'Menunggu jawaban dari server.',
+    ]) {
+      final chat = chatWith(text);
+      expect(chat.asksUser, isFalse, reason: text);
+      chat.dispose();
+    }
+  });
+
   test('[SILENT] never asks', () {
     final chat = chatWith('[SILENT]');
     expect(chat.asksUser, isFalse);
@@ -100,7 +139,7 @@ void main() {
     running.dispose();
   });
 
-  test('trailing command/notice cards do not hide the ask', () {
+  test('trailing command/notice cards do not hide the ask', () async {
     final chat = chatWith('Should I ship this?');
     chat.items.add(NgCommandItem('c1', '/title Trip', time: DateTime(2026)));
     chat.items.add(NgNoticeItem('n1', 'done'));
@@ -109,6 +148,11 @@ void main() {
     var notified = 0;
     gateway.addListener(() => notified++);
     gateway.unregisterChat(chat);
+    // Register/unregister notify is deferred a microtask: it runs from
+    // chat constructor/dispose, where a synchronous notify would mark
+    // ListenableBuilder listeners dirty mid-build.
+    expect(notified, 0);
+    await pumpEventQueue();
     expect(notified, greaterThan(0));
     expect(gateway.needsYou, isNot(contains('stored')));
     chat.dispose();
