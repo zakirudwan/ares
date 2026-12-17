@@ -142,6 +142,14 @@ void main() {
         await tester.enterText(find.byType(TextField).first, address);
         await tester.tap(find.text('Test'));
         await settle();
+        // Tappable NgPills are >=48dp targets now, so the reachable card
+        // can sit below the fold of the 800x600 test view (ListView does
+        // not build it until scrolled to).
+        await tester.scrollUntilVisible(
+          find.textContaining('is reachable'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.textContaining('is reachable'), findsOneWidget);
         // The network settings section (custom headers, deployment token)
         // pushes the button below the fold of the 800x600 test view.
@@ -150,6 +158,8 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(find.text('Continue to sign in'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Continue to sign in'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));

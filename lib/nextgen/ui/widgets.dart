@@ -189,9 +189,17 @@ class NgSectionLabel extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              text.toUpperCase(),
-              style: NgType.eyebrow.copyWith(color: c.text3),
+            // Header semantics with the original-case label; the visual
+            // uppercase text is decorative for screen readers (WCAG 1.3.1).
+            child: Semantics(
+              header: true,
+              label: text,
+              child: ExcludeSemantics(
+                child: Text(
+                  text.toUpperCase(),
+                  style: NgType.eyebrow.copyWith(color: c.text3),
+                ),
+              ),
             ),
           ),
           if (_nguiBool(
@@ -322,52 +330,67 @@ class NgPill extends StatelessWidget {
       NgTone.warning => (c.warningSoft, c.warning),
       NgTone.danger => (c.dangerSoft, c.danger),
     };
-    return Material(
+    final pill = Material(
       color: bg,
       shape: const StadiumBorder(),
       child: InkWell(
         customBorder: const StadiumBorder(),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_nguiBool(
-                () => rust_ngui.nguiPillLeadingShown(
-                  iconPresent: icon != null,
-                  leadingPresent: leading != null,
-                ),
-              )) ...[
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child:
-                      _nguiBool(
-                        () => rust_ngui.nguiPillUseLeading(
-                          leadingPresent: leading != null,
-                        ),
-                      )
-                      ? leading
-                      : Icon(icon, size: 14, color: fg),
-                ),
-                const SizedBox(width: 5),
-              ],
-              Flexible(
-                child: Text(
-                  text,
-                  overflow: TextOverflow.ellipsis,
-                  style: NgType.caption.copyWith(
-                    color: fg,
-                    fontWeight: FontWeight.w500,
+        child: ConstrainedBox(
+          // Tappable pills are real buttons: >=48dp target (WCAG 2.5.5).
+          // Display-only pills keep their compact height.
+          constraints: BoxConstraints(minHeight: onTap != null ? 48 : 0),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_nguiBool(
+                  () => rust_ngui.nguiPillLeadingShown(
+                    iconPresent: icon != null,
+                    leadingPresent: leading != null,
+                  ),
+                )) ...[
+                  ExcludeSemantics(
+                    child: SizedBox(
+                      width: 14,
+                      height: 14,
+                      child:
+                          _nguiBool(
+                            () => rust_ngui.nguiPillUseLeading(
+                              leadingPresent: leading != null,
+                            ),
+                          )
+                          ? leading
+                          : Icon(icon, size: 14, color: fg),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                ],
+                Flexible(
+                  // Tappable: the Semantics button label carries the text,
+                  // exclude the visual copy so it is not read twice. The
+                  // InkWell itself stays in semantics for its tap action.
+                  child: ExcludeSemantics(
+                    excluding: onTap != null,
+                    child: Text(
+                      text,
+                      overflow: TextOverflow.ellipsis,
+                      style: NgType.caption.copyWith(
+                        color: fg,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
+    if (onTap == null) return pill;
+    return Semantics(button: true, label: text, child: pill);
   }
 }
 
@@ -418,9 +441,12 @@ class NgPrimaryButton extends StatelessWidget {
             ? SizedBox(
                 width: 20,
                 height: 20,
+                // Busy replaces the visible label; keep the button named
+                // for screen readers (WCAG 4.1.2).
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
                   color: c.text2,
+                  semanticsLabel: label,
                 ),
               )
             : Row(
@@ -431,7 +457,7 @@ class NgPrimaryButton extends StatelessWidget {
                       iconPresent: icon != null,
                     ),
                   )) ...[
-                    Icon(icon, size: 18),
+                    ExcludeSemantics(child: Icon(icon, size: 18)),
                     const SizedBox(width: 8),
                   ],
                   Flexible(child: Text(label, textAlign: TextAlign.center)),

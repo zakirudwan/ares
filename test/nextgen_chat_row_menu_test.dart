@@ -132,7 +132,10 @@ class _Harness {
 
 Future<_Harness> _pump(
   WidgetTester tester, {
-  Size size = const Size(1280, 800),
+  // 900 tall since 40dc6c87: the third sidebar tile row pushes the
+  // fixture rows down, and at 800 the row menu clamps upward instead of
+  // opening under the row.
+  Size size = const Size(1280, 900),
   String current = 'open',
 }) async {
   tester.view.physicalSize = size;
@@ -591,19 +594,20 @@ void main() {
   });
 }
 
-/// Title, time, unread-dot and spinner rects of the phone fixture on
-/// 66fb445, before the menu existed.
+/// Title, time, unread-dot and spinner rects of the phone fixture.
+/// Recorded on 66fb445 (two tile rows); +72dp since 40dc6c87 added the
+/// Agents/Fleet/Local tile row above the session list.
 const _kAndroidRects = <String, Rect>{
-  'On screen': Rect.fromLTRB(22.0, 407.0, 280.13999938964844, 424.0),
-  'On screen time': Rect.fromLTRB(288.13999938964844, 407.5, 312.0, 423.5),
-  'Alpha': Rect.fromLTRB(22.0, 446.0, 280.13999938964844, 463.0),
-  'Alpha time': Rect.fromLTRB(288.13999938964844, 446.5, 312.0, 462.5),
-  'Beta': Rect.fromLTRB(22.0, 326.0, 280.13999938964844, 343.0),
-  'Beta time': Rect.fromLTRB(288.13999938964844, 326.5, 312.0, 342.5),
-  'Unread one': Rect.fromLTRB(22.0, 485.0, 264.13999938964844, 502.0),
-  'Unread one time': Rect.fromLTRB(272.13999938964844, 485.5, 296.0, 501.5),
-  'Running job': Rect.fromLTRB(42.0, 524.0, 280.13999938964844, 541.0),
-  'Running job time': Rect.fromLTRB(288.13999938964844, 524.5, 312.0, 540.5),
-  'dot': Rect.fromLTRB(304.0, 489.5, 312.0, 497.5),
-  'spinner': Rect.fromLTRB(22.0, 527.5, 32.0, 537.5),
+  'On screen': Rect.fromLTRB(22.0, 479.0, 280.13999938964844, 496.0),
+  'On screen time': Rect.fromLTRB(288.13999938964844, 479.5, 312.0, 495.5),
+  'Alpha': Rect.fromLTRB(22.0, 518.0, 280.13999938964844, 535.0),
+  'Alpha time': Rect.fromLTRB(288.13999938964844, 518.5, 312.0, 534.5),
+  'Beta': Rect.fromLTRB(22.0, 398.0, 280.13999938964844, 415.0),
+  'Beta time': Rect.fromLTRB(288.13999938964844, 398.5, 312.0, 414.5),
+  'Unread one': Rect.fromLTRB(22.0, 557.0, 264.13999938964844, 574.0),
+  'Unread one time': Rect.fromLTRB(272.13999938964844, 557.5, 296.0, 573.5),
+  'Running job': Rect.fromLTRB(42.0, 596.0, 280.13999938964844, 613.0),
+  'Running job time': Rect.fromLTRB(288.13999938964844, 596.5, 312.0, 612.5),
+  'dot': Rect.fromLTRB(304.0, 561.5, 312.0, 569.5),
+  'spinner': Rect.fromLTRB(22.0, 599.5, 32.0, 609.5),
 };

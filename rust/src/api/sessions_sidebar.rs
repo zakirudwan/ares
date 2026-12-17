@@ -593,7 +593,9 @@ pub fn ss2_run_action_plan(
 /// Sidebar list: filter 0 all, 1 running, 2 needsYou, 3 crons (decline
 /// filter > 3). Bit0 pinned section, bit1 error line, bit2 empty line
 /// (HEAD else-if: never with the error), bit3 load-more button, bit4
-/// loading spinner, bit5 grouped sections, bit6 recent label.
+/// loading spinner, bit5 grouped sections, bit6 recent label, bit7
+/// navigation tiles (hidden while a search query is active so results
+/// are not pushed below the fold).
 #[allow(clippy::too_many_arguments)]
 #[flutter_rust_bridge::frb(sync)]
 pub fn ss2_list_plan(
@@ -631,6 +633,7 @@ pub fn ss2_list_plan(
         } else {
             0
         })
+        | (if query_nonempty { 0 } else { 128 })
 }
 
 /// Filter chip tap: filter 0..=3 (decline > 3), current_filter likewise.
@@ -849,6 +852,12 @@ mod ss2_tests {
         );
         assert_eq!(masked & 2, 2);
         assert_eq!(masked & 4, 0);
+        // Navigation tiles: shown with no query, hidden while searching.
+        assert_eq!(masked & 128, 0);
+        let browsing = ss2_list_plan(
+            0, false, false, false, false, false, false, false, false, false,
+        );
+        assert_eq!(browsing & 128, 128);
         for filter in -1..=4i64 {
             assert_eq!(
                 ss2_filter_tap_plan(filter, 0),

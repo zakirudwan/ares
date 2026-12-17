@@ -1515,7 +1515,7 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
               restNonempty: rest.isNotEmpty,
               groupStatus: widget.model.group == SessionGroup.status,
             ),
-            127,
+            255,
           );
           return Column(
             children: [
@@ -1571,8 +1571,12 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                     controller: _scroll,
                     padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
                     children: [
-                      _tiles(c),
-                      const SizedBox(height: 8),
+                      // Hidden while searching (Rust bit7): three tile
+                      // rows must not push search results below the fold.
+                      if (listPlan & 128 != 0) ...[
+                        _tiles(c),
+                        const SizedBox(height: 8),
+                      ],
                       Row(
                         children: [
                           Expanded(

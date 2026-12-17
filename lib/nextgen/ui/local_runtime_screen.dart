@@ -375,7 +375,11 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
               final caps = ctrl.capabilities;
               final status = ctrl.status;
               if (!ctrl.initialized) {
-                return const Center(child: CircularProgressIndicator());
+                return Center(
+                  child: CircularProgressIndicator(
+                    semanticsLabel: ngL.ng_local_title,
+                  ),
+                );
               }
               if (!caps.supported) {
                 return Center(
@@ -386,9 +390,15 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            ngL.ng_local_title,
-                            style: NgType.heading.copyWith(color: c.text),
+                          Semantics(
+                            header: true,
+                            label: ngL.ng_local_title,
+                            child: ExcludeSemantics(
+                              child: Text(
+                                ngL.ng_local_title,
+                                style: NgType.heading.copyWith(color: c.text),
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 8),
                           Text(
@@ -415,6 +425,16 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
               final dlError = status.downloadErrorMessage;
               final rtError = status.runtimeErrorMessage;
               final visibleError = _actionError ?? rtError ?? dlError;
+              final statusLabel = status.running
+                  ? ngL.ng_local_running_status
+                  : status.isStarting
+                  ? ngL.ng_local_starting
+                  : status.isStopping
+                  ? ngL.ng_local_stopping
+                  : ngL.ng_local_stopped_status;
+              final statusPillLabel = status.running
+                  ? ngL.ng_running
+                  : ngL.ng_stopped;
 
               return ListView(
                 key: const ValueKey('ng-local-runtime-list'),
@@ -474,29 +494,35 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Icon(Icons.memory_rounded, color: c.accentText),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                status.running
-                                    ? ngL.ng_local_running_status
-                                    : status.isStarting
-                                    ? ngL.ng_local_starting
-                                    : status.isStopping
-                                    ? ngL.ng_local_stopping
-                                    : ngL.ng_local_stopped_status,
-                                style: NgType.heading.copyWith(color: c.text),
-                              ),
+                        // Live region: runtime state changes are announced
+                        // (WCAG 4.1.3); visual row excluded to avoid the
+                        // status and pill being read as separate nodes.
+                        Semantics(
+                          key: const ValueKey('ng-local-status-semantics'),
+                          liveRegion: true,
+                          label: '$statusLabel. $statusPillLabel',
+                          child: ExcludeSemantics(
+                            child: Row(
+                              children: [
+                                Icon(Icons.memory_rounded, color: c.accentText),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    statusLabel,
+                                    style: NgType.heading.copyWith(
+                                      color: c.text,
+                                    ),
+                                  ),
+                                ),
+                                NgPill(
+                                  statusPillLabel,
+                                  tone: status.running
+                                      ? NgTone.success
+                                      : NgTone.neutral,
+                                ),
+                              ],
                             ),
-                            NgPill(
-                              status.running ? ngL.ng_running : ngL.ng_stopped,
-                              tone: status.running
-                                  ? NgTone.success
-                                  : NgTone.neutral,
-                            ),
-                          ],
+                          ),
                         ),
                         const Divider(height: 20),
                         _kv(
@@ -593,9 +619,9 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                             key: const ValueKey('ng-local-model-picker'),
                             initialValue: model!.id,
                             isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'On-device model',
-                              border: OutlineInputBorder(),
+                            decoration: InputDecoration(
+                              labelText: ngL.ng_local_model_section,
+                              border: const OutlineInputBorder(),
                             ),
                             items: [
                               for (final candidate in models)
@@ -686,13 +712,21 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                             value: status.downloadState == 'verifying'
                                 ? null
                                 : status.downloadFraction,
+                            semanticsLabel: status.downloadState == 'verifying'
+                                ? ngL.ng_local_verifying_model
+                                : '${_formatBytes(status.downloadedBytes)} / ${_formatBytes(status.totalBytes)}',
+                            semanticsValue: status.downloadState == 'verifying'
+                                ? null
+                                : '${((status.downloadFraction ?? 0) * 100).toStringAsFixed(0)}%',
                           ),
                           const SizedBox(height: 6),
-                          Text(
-                            status.downloadState == 'verifying'
-                                ? ngL.ng_local_verifying_model
-                                : '${_formatBytes(status.downloadedBytes)} / ${_formatBytes(status.totalBytes)} (${((status.downloadFraction ?? 0) * 100).toStringAsFixed(0)}%)',
-                            style: NgType.caption.copyWith(color: c.text2),
+                          ExcludeSemantics(
+                            child: Text(
+                              status.downloadState == 'verifying'
+                                  ? ngL.ng_local_verifying_model
+                                  : '${_formatBytes(status.downloadedBytes)} / ${_formatBytes(status.totalBytes)} (${((status.downloadFraction ?? 0) * 100).toStringAsFixed(0)}%)',
+                              style: NgType.caption.copyWith(color: c.text2),
+                            ),
                           ),
                         ],
                         const SizedBox(height: 12),
@@ -795,11 +829,24 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.fact_check_outlined, color: c.warning),
+                              ExcludeSemantics(
+                                child: Icon(
+                                  Icons.fact_check_outlined,
+                                  color: c.warning,
+                                ),
+                              ),
                               const SizedBox(width: 8),
-                              Text(
-                                'Device requirements',
-                                style: NgType.heading.copyWith(color: c.text),
+                              Semantics(
+                                header: true,
+                                label: 'Device requirements',
+                                child: ExcludeSemantics(
+                                  child: Text(
+                                    'Device requirements',
+                                    style: NgType.heading.copyWith(
+                                      color: c.text,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ],
                           ),
@@ -830,37 +877,58 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                               true,
                             ),
                           ]) ...[
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(
-                                  requirement.$1,
-                                  size: 18,
-                                  color: requirement.$4 ? c.text2 : c.warning,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        requirement.$2,
-                                        style: NgType.bodySmall.copyWith(
-                                          color: c.text,
-                                        ),
+                            // Merged node; sufficiency is shape + label,
+                            // never colour alone (WCAG 1.4.1).
+                            Semantics(
+                              label:
+                                  '${requirement.$2}: ${requirement.$3} '
+                                  '${requirement.$4 ? ngL.ng_ready : ngL.ng_low}',
+                              child: ExcludeSemantics(
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      requirement.$1,
+                                      size: 18,
+                                      color: requirement.$4
+                                          ? c.text2
+                                          : c.warning,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Icon(
+                                      requirement.$4
+                                          ? Icons.check_circle_outline
+                                          : Icons.warning_amber_rounded,
+                                      size: 18,
+                                      color: requirement.$4
+                                          ? c.success
+                                          : c.warning,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            requirement.$2,
+                                            style: NgType.bodySmall.copyWith(
+                                              color: c.text,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            requirement.$3,
+                                            style: NgType.caption.copyWith(
+                                              color: c.text2,
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        requirement.$3,
-                                        style: NgType.caption.copyWith(
-                                          color: c.text2,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
                             if (requirement.$2 != 'Acceleration')
                               const SizedBox(height: 10),
@@ -874,10 +942,17 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                     NgCard(
                       color: c.dangerSoft,
                       borderColor: c.danger.withValues(alpha: 0.4),
-                      child: Text(
-                        visibleError,
-                        key: const ValueKey('ng-local-error-text'),
-                        style: NgType.bodySmall.copyWith(color: c.danger),
+                      // Announced when it appears (WCAG 4.1.3).
+                      child: Semantics(
+                        liveRegion: true,
+                        label: visibleError,
+                        child: ExcludeSemantics(
+                          child: Text(
+                            visibleError,
+                            key: const ValueKey('ng-local-error-text'),
+                            style: NgType.bodySmall.copyWith(color: c.danger),
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -926,19 +1001,21 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
     );
   }
 
-  Widget _kv(NgColors c, String k, String v) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 118,
-          child: Text(k, style: NgType.caption.copyWith(color: c.text3)),
-        ),
-        Expanded(
-          child: Text(v, style: NgType.caption.copyWith(color: c.text)),
-        ),
-      ],
+  Widget _kv(NgColors c, String k, String v) => MergeSemantics(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 118,
+            child: Text(k, style: NgType.caption.copyWith(color: c.text3)),
+          ),
+          Expanded(
+            child: Text(v, style: NgType.caption.copyWith(color: c.text)),
+          ),
+        ],
+      ),
     ),
   );
 }
