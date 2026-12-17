@@ -531,7 +531,7 @@ void main() {
     });
   });
 
-  testWidgets('Android phone: no ⋯ without a mouse, layout unchanged, '
+  testWidgets('Android phone: no ⋯ without a mouse, 48dp tile layout, '
       'long-press sheet unchanged', (tester) async {
     await _on(TargetPlatform.android, () async {
       final h = await _pump(tester, size: const Size(412, 915));
@@ -555,7 +555,9 @@ void main() {
         'spinner': tester.getRect(find.byType(CircularProgressIndicator)),
       };
       final before = rects();
-      // Recorded on 66fb445 (v4.0.15) with the same fixture.
+      // Recorded on 66fb445 (v4.0.15) with the same fixture;
+      // re-recorded when tiles gained a 48dp minimum height
+      // (WCAG 2.5.5, hermes-bubbles-pending-seen-agents-discover).
       expect(before, _kAndroidRects);
       expect(find.byTooltip('Chat actions'), findsNothing);
 
@@ -596,18 +598,19 @@ void main() {
 
 /// Title, time, unread-dot and spinner rects of the phone fixture.
 /// Recorded on 66fb445 (two tile rows); +72dp since 40dc6c87 added the
-/// Agents/Fleet/Local tile row above the session list.
+/// Agents/Fleet/Local tile row above the session list; rows are 50dp
+/// apart since tiles gained a 48dp minimum height (WCAG 2.5.5).
 const _kAndroidRects = <String, Rect>{
-  'On screen': Rect.fromLTRB(22.0, 479.0, 280.13999938964844, 496.0),
-  'On screen time': Rect.fromLTRB(288.13999938964844, 479.5, 312.0, 495.5),
-  'Alpha': Rect.fromLTRB(22.0, 518.0, 280.13999938964844, 535.0),
-  'Alpha time': Rect.fromLTRB(288.13999938964844, 518.5, 312.0, 534.5),
-  'Beta': Rect.fromLTRB(22.0, 398.0, 280.13999938964844, 415.0),
-  'Beta time': Rect.fromLTRB(288.13999938964844, 398.5, 312.0, 414.5),
-  'Unread one': Rect.fromLTRB(22.0, 557.0, 264.13999938964844, 574.0),
-  'Unread one time': Rect.fromLTRB(272.13999938964844, 557.5, 296.0, 573.5),
-  'Running job': Rect.fromLTRB(42.0, 596.0, 280.13999938964844, 613.0),
-  'Running job time': Rect.fromLTRB(288.13999938964844, 596.5, 312.0, 612.5),
-  'dot': Rect.fromLTRB(304.0, 561.5, 312.0, 569.5),
-  'spinner': Rect.fromLTRB(22.0, 599.5, 32.0, 609.5),
+  'On screen': Rect.fromLTRB(22.0, 495.5, 280.13999938964844, 512.5),
+  'On screen time': Rect.fromLTRB(288.13999938964844, 496.0, 312.0, 512.0),
+  'Alpha': Rect.fromLTRB(22.0, 545.5, 280.13999938964844, 562.5),
+  'Alpha time': Rect.fromLTRB(288.13999938964844, 546.0, 312.0, 562.0),
+  'Beta': Rect.fromLTRB(22.0, 403.5, 280.13999938964844, 420.5),
+  'Beta time': Rect.fromLTRB(288.13999938964844, 404.0, 312.0, 420.0),
+  'Unread one': Rect.fromLTRB(22.0, 595.5, 264.13999938964844, 612.5),
+  'Unread one time': Rect.fromLTRB(272.13999938964844, 596.0, 296.0, 612.0),
+  'Running job': Rect.fromLTRB(42.0, 645.5, 280.13999938964844, 662.5),
+  'Running job time': Rect.fromLTRB(288.13999938964844, 646.0, 312.0, 662.0),
+  'dot': Rect.fromLTRB(304.0, 600.0, 312.0, 608.0),
+  'spinner': Rect.fromLTRB(22.0, 649.0, 32.0, 659.0),
 };

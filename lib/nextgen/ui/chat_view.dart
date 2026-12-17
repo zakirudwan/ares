@@ -5220,6 +5220,11 @@ class _UserBubble extends StatelessWidget {
               // gesture path.
               MergeSemantics(
                 child: Semantics(
+                  // Pending must not be opacity-only (WCAG 1.4.1 /
+                  // 4.1.2): the status rides the bubble's own node
+                  // as its value, beside the copy hint. The visible
+                  // caption below says the same for sighted users.
+                  value: item.pending ? ngL.task_status_pending : null,
                   hint: ngL.copy_message,
                   onLongPress: () {
                     Clipboard.setData(ClipboardData(text: item.text));
@@ -5255,6 +5260,29 @@ class _UserBubble extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
+            // Pending caption where the footer time would sit (the
+            // footer is hidden while pending): dimmed text alone
+            // must not be the only signal (WCAG 1.4.1). Excluded
+            // from semantics when the bubble node already carries
+            // it as value, so it is not read twice; kept readable
+            // for an attachment-only pending item with no bubble.
+            if (item.pending)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, right: 4),
+                child: item.text.isNotEmpty
+                    ? ExcludeSemantics(
+                        child: Text(
+                          ngL.task_status_pending,
+                          key: const ValueKey('ng-user-pending'),
+                          style: NgType.caption.copyWith(color: c.text3),
+                        ),
+                      )
+                    : Text(
+                        ngL.task_status_pending,
+                        key: const ValueKey('ng-user-pending'),
+                        style: NgType.caption.copyWith(color: c.text3),
+                      ),
               ),
             if (item.attachments.isEmpty && item.files.isNotEmpty)
               Padding(

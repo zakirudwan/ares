@@ -1845,6 +1845,8 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     final labels = needed <= constraints.maxWidth;
     return SegmentedButton<_BotsTab>(
       key: const Key('bots-tabs'),
+      // >=48dp segments (WCAG 2.5.5); Material default is ~40dp.
+      style: SegmentedButton.styleFrom(minimumSize: const Size(0, 48)),
       showSelectedIcon: false,
       segments: [
         for (final (tab, label, icon) in _tabSpecs)

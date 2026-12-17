@@ -1668,13 +1668,16 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                           ),
                         ),
                       if (listPlan & 16 != 0)
-                        const Padding(
-                          padding: EdgeInsets.all(16),
+                        Padding(
+                          padding: const EdgeInsets.all(16),
                           child: Center(
                             child: SizedBox(
                               width: 20,
                               height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                semanticsLabel: ngL.loading,
+                              ),
                             ),
                           ),
                         ),
@@ -1876,8 +1879,26 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
       ),
       NgChatAttention.none => (c.accent, Colors.transparent, ''),
     };
+    final timeText = ngAgo(ngSessionTime(s));
+    // One semantics label per chat (see the Semantics below):
+    // title, detail, snippet, time, then the seen-store state.
+    // Waiting/active on the open chat have no attention label
+    // (attention is forced none there), so name them explicitly.
+    final snippet = widget.model.excerpts[s.id];
+    final tileLabel = [
+      ngSessionTitle(s),
+      if (widget.model.details) sessionDetails(s),
+      if (snippet != null && snippet.isNotEmpty) snippet,
+      timeText,
+      if (marked)
+        label
+      else if (waiting)
+        ngL.ng_hermes_is_waiting_for_you
+      else if (s.isActive)
+        ngL.ng_running,
+    ].join('\n');
     final time = Text(
-      ngAgo(ngSessionTime(s)),
+      timeText,
       style: NgType.caption.copyWith(
         color: marked ? c.text2 : c.textMuted,
         fontWeight: marked ? FontWeight.w600 : null,
@@ -1896,98 +1917,131 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
           borderRadius: BorderRadius.circular(NgRadii.sm),
           child: Stack(
             children: [
-              InkWell(
-                borderRadius: BorderRadius.circular(NgRadii.sm),
+              // One node per chat (WCAG 1.3.1/4.1.2): an explicit
+              // label carries title/detail/snippet/time/seen-store
+              // state instead of loose nodes (MergeSemantics drops
+              // button/selected flags here, proven by test);
+              // selected is announced, not colour/weight only
+              // (1.4.1); the actions menu is a semantics long-press
+              // too, not touch-only (2.5.1). Visuals are excluded
+              // so nothing reads twice; the ... button stays a
+              // separate node outside this Semantics.
+              Semantics(
+                button: true,
+                selected: selected,
+                label: tileLabel,
                 onTap: () => widget.onOpen(s),
                 onLongPress: () => _actions(s),
-                onSecondaryTapUp: (d) => openMenu(d.globalPosition),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-                  child: Row(
-                    children: [
-                      if (waiting)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Icon(
-                            Icons.pan_tool_alt,
-                            size: 15,
-                            color: c.warning,
-                          ),
-                        )
-                      else if (s.isActive)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 10),
-                          child: SizedBox(
-                            width: 10,
-                            height: 10,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 1.6,
-                              color: c.accent,
-                            ),
-                          ),
-                        ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          mainAxisSize: MainAxisSize.min,
+                child: ExcludeSemantics(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(NgRadii.sm),
+                    onTap: () => widget.onOpen(s),
+                    onLongPress: () => _actions(s),
+                    onSecondaryTapUp: (d) => openMenu(d.globalPosition),
+                    child: ConstrainedBox(
+                      // >=48dp even for a one-line tile (2.5.5);
+                      // may grow with the text scaler.
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                        child: Row(
                           children: [
-                            Text(
-                              ngSessionTitle(s),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: NgType.label.copyWith(
-                                color: selected || marked ? c.text : c.text2,
-                                fontWeight: marked
-                                    ? FontWeight.w700
-                                    : selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
+                            // Waiting icon / active spinner are
+                            // decorative visuals; tileLabel above
+                            // carries the state in words.
+                            if (waiting)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: Icon(
+                                  Icons.pan_tool_alt,
+                                  size: 15,
+                                  color: c.warning,
+                                ),
+                              )
+                            else if (s.isActive)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 10),
+                                child: SizedBox(
+                                  width: 10,
+                                  height: 10,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.6,
+                                    color: c.accent,
+                                  ),
+                                ),
+                              ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    ngSessionTitle(s),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: NgType.label.copyWith(
+                                      color: selected || marked
+                                          ? c.text
+                                          : c.text2,
+                                      fontWeight: marked
+                                          ? FontWeight.w700
+                                          : selected
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                  if (widget.model.details)
+                                    Text(
+                                      sessionDetails(s),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: NgType.caption.copyWith(
+                                        color: c.text3,
+                                      ),
+                                    ),
+                                  if (widget.model.excerpts[s.id]
+                                      case final snippet?
+                                      when snippet.isNotEmpty)
+                                    Text(
+                                      snippet,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: NgType.caption.copyWith(
+                                        color: c.text3,
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
-                            if (widget.model.details)
-                              Text(
-                                sessionDetails(s),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: NgType.caption.copyWith(color: c.text3),
-                              ),
-                            if (widget.model.excerpts[s.id] case final snippet?
-                                when snippet.isNotEmpty)
-                              Text(
-                                snippet,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: NgType.caption.copyWith(color: c.text3),
+                            const SizedBox(width: 8),
+                            // The ⋯ button takes the time's place rather than
+                            // adding width, so the title never moves.
+                            Visibility(
+                              visible: !showMore,
+                              maintainSize: true,
+                              maintainAnimation: true,
+                              maintainState: true,
+                              child: time,
+                            ),
+                            if (marked)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 8),
+                                child: Semantics(
+                                  label: label,
+                                  child: Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: tone,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                ),
                               ),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      // The ⋯ button takes the time's place rather than
-                      // adding width, so the title never moves.
-                      Visibility(
-                        visible: !showMore,
-                        maintainSize: true,
-                        maintainAnimation: true,
-                        maintainState: true,
-                        child: time,
-                      ),
-                      if (marked)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: Semantics(
-                            label: label,
-                            child: Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: tone,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -2006,12 +2060,14 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                         iconSize: 18,
                         color: c.text2,
                         padding: EdgeInsets.zero,
+                        // Visual stays 28dp over the hidden time so
+                        // the title never moves; the default padded
+                        // tap target reaches >=48dp (2.5.5), proven
+                        // by the semantics rect in tests. shrinkWrap
+                        // (the old style) removed that padding.
                         constraints: const BoxConstraints.tightFor(
                           width: 28,
                           height: 28,
-                        ),
-                        style: IconButton.styleFrom(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         onPressed: () {
                           final box = context.findRenderObject()! as RenderBox;

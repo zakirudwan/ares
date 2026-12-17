@@ -143,6 +143,7 @@ void main() {
     chat.items.addAll([
       NgUserItem('1', 'ping copy me'),
       NgNoticeItem('2', 'Boom notice', error: true),
+      NgUserItem('3', 'still sending')..pending = true,
     ]);
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(
@@ -200,6 +201,23 @@ void main() {
     );
     await tester.pump();
     expect(clipboard, 'ping copy me');
+    // A confirmed bubble carries no pending value/caption.
+    expect(node.value, isEmpty);
+
+    // Pending is not opacity-only: visible caption plus the same
+    // status as the bubble node's semantics value, merged with
+    // the copy hint (WCAG 1.4.1/4.1.2).
+    expect(find.byKey(const ValueKey('ng-user-pending')), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+    final pendingNode = tester.getSemantics(
+      find.textContaining('still sending').first,
+    );
+    expect(pendingNode.value, 'Pending');
+    expect(pendingNode.hint, contains('Copy message'));
+    expect(
+      pendingNode.getSemanticsData().hasAction(SemanticsAction.longPress),
+      isTrue,
+    );
 
     await unmountLive(tester);
     handle.dispose();

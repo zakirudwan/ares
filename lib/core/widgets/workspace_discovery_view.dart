@@ -436,6 +436,8 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                     index - 1,
                   )];
               return ListTile(
+                // >=48dp row even at small text scale (WCAG 2.5.5).
+                minTileHeight: 48,
                 contentPadding: EdgeInsets.zero,
                 title: Text(
                   _wdvInt(
@@ -751,6 +753,7 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
           children: [
             for (final path in filters.hidden)
               ListTile(
+                minTileHeight: 48,
                 contentPadding: EdgeInsets.zero,
                 title: Text(path),
                 trailing: TextButton(
