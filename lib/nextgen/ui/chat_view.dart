@@ -4347,14 +4347,19 @@ class _NgChatViewState extends State<NgChatView>
         itemBuilder: (context, index) {
           if (chat.running && index == 0) return _statusLine(c);
           if (older == 1 && index == items.length + lead) {
-            return const Padding(
-              key: ValueKey('ng-loading-older'),
-              padding: EdgeInsets.symmetric(vertical: 16),
+            return Padding(
+              key: const ValueKey('ng-loading-older'),
+              padding: const EdgeInsets.symmetric(vertical: 16),
               child: Center(
                 child: SizedBox(
                   width: 18,
                   height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  // Busy with a name (WCAG 4.1.3), same pattern as
+                  // the Bots/Fleet/Discover loading labels.
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: ngL.loading,
+                  ),
                 ),
               ),
             );
@@ -4448,16 +4453,22 @@ class _NgChatViewState extends State<NgChatView>
       NgNoticeItem() => Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: transcriptBody(
-          Text(
-            item.time == null
-                ? item.text
-                : ngL.ng_rel_chat_notice_time(
-                    item.text,
-                    ngStamp(context, item.time!),
-                  ),
-            textAlign: TextAlign.center,
-            style: NgType.caption.copyWith(
-              color: item.error ? c.danger : c.text3,
+          // An error notice is announced when it appears (WCAG
+          // 4.1.3); red text alone must not carry it (1.4.1).
+          // Ordinary notices stay non-live so history does not spam.
+          Semantics(
+            liveRegion: item.error,
+            child: Text(
+              item.time == null
+                  ? item.text
+                  : ngL.ng_rel_chat_notice_time(
+                      item.text,
+                      ngStamp(context, item.time!),
+                    ),
+              textAlign: TextAlign.center,
+              style: NgType.caption.copyWith(
+                color: item.error ? c.danger : c.text3,
+              ),
             ),
           ),
         ),
@@ -4467,27 +4478,41 @@ class _NgChatViewState extends State<NgChatView>
 
   Widget _statusLine(NgColors c) {
     final frame = chat.thinkingFrame ?? chat.status;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(strokeWidth: 1.8, color: c.accent),
+    final label = frame == null || frame.isEmpty
+        ? ngL.ng_working
+        : ngL.ng_working_2(frame);
+    // One live status node (WCAG 4.1.3): the spinner is decorative
+    // next to its own label, so it is excluded instead of becoming
+    // a second, unnamed busy node. An unchanged label does not
+    // re-announce on the 1s ticker rebuild.
+    return Semantics(
+      liveRegion: true,
+      label: label,
+      child: ExcludeSemantics(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.8,
+                  color: c.accent,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: NgType.bodySmall.copyWith(color: c.text3),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              frame == null || frame.isEmpty
-                  ? ngL.ng_working
-                  : ngL.ng_working_2(frame),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: NgType.bodySmall.copyWith(color: c.text3),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -5187,28 +5212,43 @@ class _UserBubble extends StatelessWidget {
                 ),
               ),
             if (item.text.isNotEmpty)
-              GestureDetector(
-                onLongPress: () {
-                  Clipboard.setData(ClipboardData(text: item.text));
-                  ngToast(context, ngL.ng_copied);
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: userBubbleFill(context, c.userBubble),
-                    borderRadius: BorderRadius.circular(NgRadii.lg),
-                  ),
-                  child: transcriptBody(
-                    SelectableText(
-                      ngCapShown(item.text),
-                      style: chatTypeface(
-                        context,
-                        NgType.body.copyWith(
-                          color: c.onUserBubble.withValues(
-                            alpha: item.pending ? 0.6 : 1,
+              // Copy must not be touch-long-press only (WCAG 2.5.1 /
+              // 4.1.2): expose the same copy as a semantics
+              // long-press action with a hint, merged into the
+              // bubble's own node so label+hint+action read as one.
+              // Same clipboard text (uncapped) and toast as the
+              // gesture path.
+              MergeSemantics(
+                child: Semantics(
+                  hint: ngL.copy_message,
+                  onLongPress: () {
+                    Clipboard.setData(ClipboardData(text: item.text));
+                    ngToast(context, ngL.ng_copied);
+                  },
+                  child: GestureDetector(
+                    onLongPress: () {
+                      Clipboard.setData(ClipboardData(text: item.text));
+                      ngToast(context, ngL.ng_copied);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: userBubbleFill(context, c.userBubble),
+                        borderRadius: BorderRadius.circular(NgRadii.lg),
+                      ),
+                      child: transcriptBody(
+                        SelectableText(
+                          ngCapShown(item.text),
+                          style: chatTypeface(
+                            context,
+                            NgType.body.copyWith(
+                              color: c.onUserBubble.withValues(
+                                alpha: item.pending ? 0.6 : 1,
+                              ),
+                            ),
                           ),
                         ),
                       ),

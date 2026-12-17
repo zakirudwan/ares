@@ -75,6 +75,7 @@ class ComposerReferenceAssist extends StatefulWidget {
 
   /// Answers belong to one session/gateway: a new scope empties the cache.
   final Object? cacheScope;
+
   /// Insert-only agent names for the @ picker; empty = reference-only.
   final List<String> mentionNames;
   final Duration debounce;
@@ -327,7 +328,8 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
               // chat_view returns starter rows when gateway has none;
               // mention rows must survive that replacement too.
               final starterOnly = rows.every(
-                (r) => [...kReferenceKinds, ...kSimpleReferences].contains(r.kind),
+                (r) =>
+                    [...kReferenceKinds, ...kSimpleReferences].contains(r.kind),
               );
               _references = rowsCode == 0 || starterOnly
                   ? _withMentions(at.query, starterSuggestions(at.query))
@@ -470,6 +472,9 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
                 for (final chip in chips)
                   InputChip(
                     label: Text(chip.raw, overflow: TextOverflow.ellipsis),
+                    // Name the delete target (WCAG 4.1.2) instead of
+                    // Material's generic "Delete" tooltip.
+                    deleteButtonTooltipMessage: l10n.composer_reference_remove,
                     onPressed: () => _chipMenu(context, l10n, chip),
                     onDeleted: () => _remove(chip),
                   ),
@@ -487,6 +492,11 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
                   row.label,
                   row.meta,
                   () => _apply(at!.start, at.end, row.insert),
+                  // Mention rows carry no meta; name the kind for
+                  // screen readers (WCAG 4.1.2) so "@name" is not
+                  // mistaken for a file reference. Visual unchanged,
+                  // still insert-only.
+                  row.kind == 'mention' ? '${row.label}, ${l10n.agent}' : null,
                 ),
               ),
             ),
@@ -502,6 +512,7 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
                   '${row.character} :${row.code}',
                   '',
                   () => _apply(emoji!.start, emoji.end, row.character),
+                  null,
                 ),
               ),
             ),
@@ -520,6 +531,7 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
                       ? row.text
                       : '',
                   () => _replaceArgument(row),
+                  null,
                 ),
               ),
             ),
@@ -610,7 +622,7 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
     }
   }
 
-  Widget _rows(Iterable<(String, String, VoidCallback)> rows) {
+  Widget _rows(Iterable<(String, String, VoidCallback, String?)> rows) {
     final list = rows.toList();
     return Column(
       children: [
@@ -620,17 +632,47 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
             list.length < 8 ? list.length : 8,
           ),
         ))
-          ListTile(
-            dense: true,
-            title: Text(row.$1),
-            subtitle:
-                _craBool(
-                  () => rust_cra.craSubtitleShown(nonempty: row.$2.isNotEmpty),
-                )
-                ? Text(row.$2)
-                : null,
-            onTap: row.$3,
-          ),
+          // Explicit semantics label (mention kind) replaces the
+          // visual title node; the tap action moves with it so the
+          // row stays one button node (WCAG 4.1.2). minTileHeight
+          // guarantees the >=48dp target (2.5.5) and may grow at
+          // large text scales instead of clipping (1.4.4).
+          if (row.$4 != null)
+            Semantics(
+              button: true,
+              label: row.$4,
+              onTap: row.$3,
+              child: ExcludeSemantics(
+                child: ListTile(
+                  dense: true,
+                  minTileHeight: 48,
+                  title: Text(row.$1),
+                  subtitle:
+                      _craBool(
+                        () => rust_cra.craSubtitleShown(
+                          nonempty: row.$2.isNotEmpty,
+                        ),
+                      )
+                      ? Text(row.$2)
+                      : null,
+                  onTap: row.$3,
+                ),
+              ),
+            )
+          else
+            ListTile(
+              dense: true,
+              minTileHeight: 48,
+              title: Text(row.$1),
+              subtitle:
+                  _craBool(
+                    () =>
+                        rust_cra.craSubtitleShown(nonempty: row.$2.isNotEmpty),
+                  )
+                  ? Text(row.$2)
+                  : null,
+              onTap: row.$3,
+            ),
       ],
     );
   }
