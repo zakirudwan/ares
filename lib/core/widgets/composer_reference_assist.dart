@@ -245,7 +245,7 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
         ? const <ReferenceSuggestion>[]
         : referencesCode == 1
         ? _withMentions(at!.query, _pathCache[at.query]!)
-        : _withMentions(at!.query, starterSuggestions(at!.query));
+        : _withMentions(at!.query, starterSuggestions(at.query));
     final emojiHits =
         _craBool(() => rust_cra.craEmojiHitsShown(emojiPresent: emoji != null))
         ? emojiMatches(emoji!.query)

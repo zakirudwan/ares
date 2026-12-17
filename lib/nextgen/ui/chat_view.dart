@@ -823,7 +823,7 @@ class _NgChatViewState extends State<NgChatView>
         'include_sessions': false,
       });
       if (!mounted || !identical(owner, widget.chat)) return;
-      final profiles = raw is Map ? raw['profiles'] : null;
+      final profiles = raw['profiles'];
       if (profiles is! List) return;
       setState(() {
         _mentionNames = [
