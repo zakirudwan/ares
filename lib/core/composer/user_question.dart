@@ -26,9 +26,13 @@
 /// without a subject, with a reader subject, or after a time adverb
 /// still counts ("Bisa cek log-nya?", "Bisa kamu cek?", "Nanti bisa
 /// kirim?"). Waits on another party stay silent too, whether the
-/// possessor is a name, a phrase, or a `-mu` noun ("menunggu
-/// konfirmasi Budi", "perlu izin kepala tim", "konfirmasi
-/// atasanmu"), and `dulu` before the source does not hide it
+/// possessor is a name, a phrase, a `-mu` noun, or a lowercase
+/// department/organisation noun ("menunggu konfirmasi Budi",
+/// "perlu izin kepala tim", "konfirmasi atasanmu", "menunggu
+/// konfirmasi legal", "ditunggu persetujuan direksi"), while a
+/// bare topic noun is not a possessor and still counts
+/// ("menunggu konfirmasi jadwal/anggaran/deploy/pembayaran"),
+/// and `dulu` before the source does not hide it
 /// ("ditunggu konfirmasi dulu dari sistem"), while a bare or reader
 /// wait still counts ("ditunggu konfirmasi ya/untuk lanjut/dari
 /// kamu"). Negations
@@ -65,16 +69,28 @@ const _decisionMu =
     r'(?:keputusan|persetujuan|jawaban|pilihan|konfirmasi|izin|pendapat)mu';
 
 // Explicit non-reader subject / other party: pronouns plus the nouns
-// that show up as the actor or the awaited source. Reader pronouns
-// (kamu|anda|lo|lu) and speaker pronouns (saya|aku|gue) are absent on
-// purpose: asks aimed at, or permission from, them still count.
+// that show up as the actor or the awaited source, including
+// lowercase department/organisation nouns used as shorthand for the
+// people in them ("konfirmasi legal", "persetujuan direksi").
+// Topic nouns (jadwal, anggaran, deploy, pembayaran, ...) are absent
+// on purpose: "menunggu konfirmasi jadwal" is a bare wait on the
+// reader, not on a department. Reader pronouns (kamu|anda|lo|lu) and
+// speaker pronouns (saya|aku|gue) are absent too: asks aimed at, or
+// permission from, them still count.
 const _otherSubject =
     r'(?:dia|ia|mereka|beliau|sistem|tim|server|admin|atasan|pimpinan'
     r'|manajer|manager|supervisor|kepala|bos|direktur|ketua|lead|rekan'
     r'|teman|kolega|mitra|partner|kakak|adik|ibu|ayah|bapak|abang|guru'
     r'|dosen|dokter|aplikasi|proses|layanan|backend'
     r'|database|jaringan|operator|teknisi|developer|vendor|klien'
-    r'|pelanggan|bot|agen|pengguna|pihak\s+(?:lain|ketiga))';
+    r'|pelanggan|bot|agen|pengguna|pihak\s+(?:lain|ketiga)'
+    r'|legal|finance|direksi|manajemen|keuangan|hrd|sdm|operasional'
+    r'|akuntansi|pemasaran|marketing|produksi|logistik|pengadaan'
+    r'|procurement|audit|humas|sekretariat|komisaris|divisi|departemen'
+    r'|direktorat|biro|perusahaan|instansi|lembaga|organisasi'
+    r'|pemerintah|kementerian'
+    r'|bagian\s+(?:keuangan|legal|operasional|akuntansi|pemasaran'
+    r'|logistik|pengadaan|humas|produksi))';
 // Noun modifier after a subject/possessor: tim IT, pimpinan perusahaan,
 // kepala tim, Budi Santoso. Modals, verbs, prepositions, adverbs and
 // reader/speaker pronouns stop the phrase, so "tim bisa kirim",

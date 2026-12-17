@@ -375,6 +375,42 @@ void main() {
     ]);
   });
 
+  // Lowercase department/organisation noun as wait possessor stays
+  // silent ("menunggu konfirmasi legal"); a bare topic noun after the
+  // wait noun is not a possessor, so that wait still counts.
+  test('dept/org possessor wait silent, topic wait counts', () {
+    silent([
+      'Menunggu konfirmasi legal.',
+      'Menunggu konfirmasi legal ya.',
+      'Ditunggu persetujuan finance.',
+      'Menunggu persetujuan direksi.',
+      'Perlu konfirmasi manajemen.',
+      'Menunggu konfirmasi keuangan.',
+      'Ditunggu konfirmasi hrd.',
+      'Menunggu konfirmasi operasional.',
+      'Perlu konfirmasi akuntansi.',
+      'Menunggu konfirmasi pemasaran.',
+      'Ditunggu jawaban logistik.',
+      'Menunggu persetujuan direksi perusahaan.',
+      'Perlu konfirmasi departemen keuangan.',
+      'Menunggu konfirmasi divisi legal.',
+      'Ditunggu konfirmasi bagian keuangan.',
+      'Keuangan bisa konfirmasi anggaran?',
+    ]);
+    asks([
+      'Menunggu konfirmasi jadwal.',
+      'Perlu konfirmasi jadwal dulu.',
+      'Menunggu konfirmasi anggaran.',
+      'Ditunggu konfirmasi anggaran ya.',
+      'Menunggu konfirmasi deploy.',
+      'Ditunggu konfirmasi deploy ya.',
+      'Menunggu konfirmasi pembayaran.',
+      'Perlu konfirmasi pembayaran untuk lanjut.',
+      // Guarded phrase stripped, the real ask in the sentence remains.
+      'Menunggu konfirmasi legal, tapi tolong konfirmasi jadwalnya.',
+    ]);
+  });
+
   // Re-review class 5: "dulu" before dari/oleh does not hide another
   // party's wait; a reader source after dulu still counts.
   test('dulu before dari silent, reader source counts', () {
