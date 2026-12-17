@@ -938,6 +938,7 @@
   "tailnet_validation": "Verifique o nome do host, a URL de controle e a chave tskey-. A URL de controle não pode conter credenciais, consulta ou fragmento.",
   "tailnet_save_first": "Salve esta conexão antes de configurar o Tailscale integrado.",
   "tailnet_operation_failed": "Não foi possível alterar as configurações do Tailscale. Nenhum fallback de rede direta foi ativado.",
+  "tailnet_registration_failed": "O registro do Tailscale falhou. Verifique se a chave de autenticação é válida, reutilizável e não expirou e tente novamente. Nenhuma alternativa de rede direta foi ativada.",
   "client_certificate_mtls_description": "Apresentar um certificado quando um proxy HTTPS exigir TLS mútuo.",
   "client_certificate_https_only": "Os certificados de cliente são usados apenas em conexões HTTPS.",
   "choose_certificate": "Escolher certificado",

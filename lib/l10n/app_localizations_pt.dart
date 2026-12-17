@@ -3414,7 +3414,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get tailnet_registration_failed =>
-      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+      'O registo do Tailscale falhou. Verifique se a chave de autenticação é válida, reutilizável e não expirou e tente novamente. Nenhuma alternativa de rede direta foi ativada.';
 
   @override
   String get client_certificate_mtls_description =>
@@ -20376,6 +20376,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get tailnet_operation_failed =>
       'Não foi possível alterar as configurações do Tailscale. Nenhum fallback de rede direta foi ativado.';
+
+  @override
+  String get tailnet_registration_failed =>
+      'O registro do Tailscale falhou. Verifique se a chave de autenticação é válida, reutilizável e não expirou e tente novamente. Nenhuma alternativa de rede direta foi ativada.';
 
   @override
   String get client_certificate_mtls_description =>

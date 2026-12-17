@@ -3410,7 +3410,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get tailnet_registration_failed =>
-      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+      'Реєстрація Tailscale не вдалася. Перевірте, чи ключ автентифікації дійсний, багаторазовий і не прострочений, потім повторіть спробу. Резервне пряме мережеве підключення не вмикалося.';
 
   @override
   String get client_certificate_mtls_description =>

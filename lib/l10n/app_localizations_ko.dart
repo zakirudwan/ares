@@ -3319,7 +3319,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get tailnet_registration_failed =>
-      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+      'Tailscale 등록에 실패했습니다. 인증 키가 유효하고 재사용 가능하며 만료되지 않았는지 확인한 뒤 다시 시도하세요. 직접 네트워크 대체 연결은 활성화되지 않았습니다.';
 
   @override
   String get client_certificate_mtls_description =>

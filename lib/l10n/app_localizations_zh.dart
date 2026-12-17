@@ -3268,7 +3268,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tailnet_registration_failed =>
-      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+      'Tailscale 注册失败。请确认身份验证密钥有效、可重复使用且未过期，然后重试。未启用任何直连网络回退。';
 
   @override
   String get client_certificate_mtls_description => '在 HTTPS 代理要求双向 TLS 时提供证书。';
@@ -19187,6 +19187,10 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get tailnet_operation_failed => '无法更改 Tailscale 设置，未启用直连网络回退。';
+
+  @override
+  String get tailnet_registration_failed =>
+      'Tailscale 注册失败。请确认身份验证密钥有效、可重复使用且未过期，然后重试。未启用任何直连网络回退。';
 
   @override
   String get client_certificate_mtls_description => '在 HTTPS 代理要求双向 TLS 时提供证书。';
@@ -35112,6 +35116,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get tailnet_operation_failed => '無法變更 Tailscale 設定，未啟用直連網路退回。';
+
+  @override
+  String get tailnet_registration_failed =>
+      'Tailscale 註冊失敗。請確認驗證金鑰有效、可重複使用且未過期，然後重試。未啟用任何直連網路備援。';
 
   @override
   String get client_certificate_mtls_description =>

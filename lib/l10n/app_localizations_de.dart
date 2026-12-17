@@ -3415,7 +3415,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get tailnet_registration_failed =>
-      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+      'Die Tailscale-Registrierung ist fehlgeschlagen. Prüfe, ob der Auth-Schlüssel gültig, wiederverwendbar und nicht abgelaufen ist, und versuche es erneut. Es wurde kein Direktnetz-Fallback aktiviert.';
 
   @override
   String get client_certificate_mtls_description =>

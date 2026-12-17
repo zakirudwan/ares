@@ -1045,6 +1045,7 @@
   "tailnet_validation": "請檢查主機名稱、控制 URL 與 tskey- 驗證金鑰。控制 URL 不能包含憑證、查詢參數或片段。",
   "tailnet_save_first": "設定內建 Tailscale 前請先儲存此連線。",
   "tailnet_operation_failed": "無法變更 Tailscale 設定，未啟用直連網路退回。",
+  "tailnet_registration_failed": "Tailscale 註冊失敗。請確認驗證金鑰有效、可重複使用且未過期，然後重試。未啟用任何直連網路備援。",
   "client_certificate_mtls_description": "HTTPS 代理伺服器要求雙向 TLS 驗證時，出示用戶端憑證。",
   "client_certificate_https_only": "只有 HTTPS 連線會使用用戶端憑證。",
   "choose_certificate": "選擇憑證",

@@ -938,6 +938,7 @@
   "tailnet_validation": "Prüfe Hostname, Control-URL und tskey--Auth-Schlüssel. Die Control-URL darf keine Zugangsdaten, Abfrageparameter oder Fragmente enthalten.",
   "tailnet_save_first": "Speichere diese Verbindung, bevor du eingebettetes Tailscale konfigurierst.",
   "tailnet_operation_failed": "Die Tailscale-Einstellungen konnten nicht geändert werden. Es wurde kein direkter Netzwerk-Fallback aktiviert.",
+  "tailnet_registration_failed": "Die Tailscale-Registrierung ist fehlgeschlagen. Prüfe, ob der Auth-Schlüssel gültig, wiederverwendbar und nicht abgelaufen ist, und versuche es erneut. Es wurde kein Direktnetz-Fallback aktiviert.",
   "client_certificate_mtls_description": "Ein Zertifikat vorlegen, wenn ein HTTPS-Proxy gegenseitiges TLS erfordert.",
   "client_certificate_https_only": "Clientzertifikate werden nur für HTTPS-Verbindungen verwendet.",
   "choose_certificate": "Zertifikat auswählen",
