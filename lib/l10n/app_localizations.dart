@@ -5769,6 +5769,12 @@ abstract class AppLocalizations {
   /// **'The Tailscale settings could not be changed. No direct-network fallback was enabled.'**
   String get tailnet_operation_failed;
 
+  /// No description provided for @tailnet_registration_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.'**
+  String get tailnet_registration_failed;
+
   /// No description provided for @client_certificate_mtls_description.
   ///
   /// In en, this message translates to:

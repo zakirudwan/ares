@@ -1,6 +1,8 @@
-// Dormant leaf ported from Ares v5.5.0 (nextgen/data/silent_reply.dart),
-// pure predicates only: the NgItem/NgChatController/seen-store seams are
-// deliberately not ported yet, so nothing here is wired to a caller.
+// Leaf ported from Ares v5.5.0 (nextgen/data/silent_reply.dart), pure
+// predicates only. Wired display-only in chat_view.dart (row suppression
+// when tools+reasoning are empty, transcript entries, auto-read, live
+// voice feed, voice-history seed); the NgItem/NgChatController/seen-store
+// seams are deliberately not ported, and chat.items data is never removed.
 // MIT, Sam Russell and contributors (see upstream LICENSE).
 
 /// The literal control token, matched exactly after trimming.

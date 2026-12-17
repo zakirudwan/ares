@@ -1045,6 +1045,7 @@
   "tailnet_validation": "Check the hostname, control URL, and tskey- auth key. The control URL cannot contain credentials, a query, or a fragment.",
   "tailnet_save_first": "Save this connection before configuring embedded Tailscale.",
   "tailnet_operation_failed": "The Tailscale settings could not be changed. No direct-network fallback was enabled.",
+  "tailnet_registration_failed": "Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.",
   "client_certificate_mtls_description": "Present a certificate when an HTTPS proxy requires mutual TLS.",
   "client_certificate_https_only": "Client certificates are only used for HTTPS connections.",
   "choose_certificate": "Choose certificate",

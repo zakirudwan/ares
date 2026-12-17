@@ -3267,6 +3267,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tailnet_operation_failed => '无法更改 Tailscale 设置，未启用直连网络回退。';
 
   @override
+  String get tailnet_registration_failed =>
+      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+
+  @override
   String get client_certificate_mtls_description => '在 HTTPS 代理要求双向 TLS 时提供证书。';
 
   @override

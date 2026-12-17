@@ -3318,6 +3318,10 @@ class AppLocalizationsKo extends AppLocalizations {
       'Tailscale 설정을 변경하지 못했습니다. 직접 네트워크 폴백은 활성화되지 않았습니다.';
 
   @override
+  String get tailnet_registration_failed =>
+      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+
+  @override
   String get client_certificate_mtls_description =>
       'HTTPS 프록시에서 상호 TLS를 요구할 때 인증서를 제시합니다.';
 

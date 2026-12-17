@@ -218,7 +218,12 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('connection_tailnet_toggle')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('registration_failed'), findsOneWidget);
+      // v5.5.1 leaf: specific localized message, not the raw code.
+      expect(find.textContaining('registration_failed'), findsNothing);
+      expect(
+        find.textContaining('Tailscale registration failed'),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('tailnet_retry_button')), findsOneWidget);
       expect(runtime.service!.status.isRunning, isFalse);
       expect(

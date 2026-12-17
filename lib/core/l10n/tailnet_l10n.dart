@@ -38,4 +38,6 @@ extension TailnetAppLocalizations on AppLocalizations {
       'Save this connection before configuring embedded Tailscale.';
   String get tailnet_operation_failed =>
       'The Tailscale settings could not be changed. No direct-network fallback was enabled.';
+  String get tailnet_registration_failed =>
+      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
 }

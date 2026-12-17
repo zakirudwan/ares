@@ -3416,6 +3416,10 @@ class AppLocalizationsFr extends AppLocalizations {
       'Impossible de modifier les paramètres Tailscale. Aucun basculement sur le réseau direct n’a été activé.';
 
   @override
+  String get tailnet_registration_failed =>
+      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+
+  @override
   String get client_certificate_mtls_description =>
       'Présenter un certificat lorsqu’un proxy HTTPS exige une authentification TLS mutuelle.';
 

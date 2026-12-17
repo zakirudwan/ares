@@ -416,10 +416,16 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
     final unsupported = TailnetRuntime.unsupportedReason(_connection);
     final enabled = _connection.tailnetEnabled;
     final status = _status ?? _currentStatus();
+    // Ares v5.5.1 leaf: registration_failed gets a specific, localized
+    // message instead of the raw native code. Other codes stay as-is.
+    // (No change to the ephemeral default; that decision is still open.)
     final statusText = <String>[
       status.state,
       ...status.tailscaleIps,
-      if (status.lastError != null) status.lastError!,
+      if (status.lastError == 'registration_failed')
+        l10n.tailnet_registration_failed
+      else if (status.lastError != null)
+        status.lastError!,
     ].join(' · ');
     int toggleFallback() =>
         (unsupported != null || _busy || (!supported && !enabled)) ? 0 : 1;

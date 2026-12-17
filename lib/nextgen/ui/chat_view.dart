@@ -105,6 +105,7 @@ import '../../core/services/voice_composer_adapter.dart';
 import '../data/chat_controller.dart';
 import '../data/nextgen_gateway.dart';
 import '../data/read_aloud.dart';
+import '../data/silent_reply.dart';
 import '../data/slash_catalog.dart';
 import '../data/slash_exec.dart';
 import '../../core/models/slash_command.dart';
@@ -174,6 +175,22 @@ int _cv2Plan(Object Function() call, int max) {
   }
   return code;
 }
+
+/// Display-only [SILENT] suppression (Ares v5.5 Bubbles): an assistant row
+/// whose text is the silent token (or, while streaming, a prefix of it) is
+/// hidden only when it carries no tools and no reasoning, so a silent reply
+/// that did work still shows that work. The item stays in `chat.items`;
+/// nothing is removed from the data, only from display, transcript
+/// entries, auto-read, live voice feed, and voice-history seeding.
+bool _ngSilentRowSuppressed(NgAssistantItem item) =>
+    item.tools.isEmpty &&
+    item.reasoning.trim().isEmpty &&
+    ngIsSilentStreamingText(item.text, open: item.open);
+
+/// Whether assistant [text] must never be spoken or seeded into voice
+/// history, regardless of tools/reasoning on the row.
+bool _ngSilentSpeechSuppressed(NgAssistantItem item) =>
+    ngIsSilentStreamingText(item.text, open: item.open);
 
 class NgChatView extends StatefulWidget {
   const NgChatView({
@@ -1081,7 +1098,9 @@ class _NgChatViewState extends State<NgChatView>
       final item = chat.items[i];
       if (item is! NgAssistantItem) continue;
       if (!item.isEmpty) {
-        parts.add(item.text.trim());
+        if (!_ngSilentSpeechSuppressed(item)) {
+          parts.add(item.text.trim());
+        }
         _autoReadServed.add(item.key);
       }
       if (chat.running) {
@@ -1214,7 +1233,9 @@ class _NgChatViewState extends State<NgChatView>
         if (text.isNotEmpty) turns.add((role: 'user', text: text));
       } else if (item is NgAssistantItem && !item.isEmpty) {
         final text = item.text.trim();
-        if (text.isNotEmpty) turns.add((role: 'assistant', text: text));
+        if (text.isNotEmpty && !_ngSilentSpeechSuppressed(item)) {
+          turns.add((role: 'assistant', text: text));
+        }
       }
     }
     return toLiveHistory(turns);
@@ -1528,6 +1549,13 @@ class _NgChatViewState extends State<NgChatView>
     if (chat.items.isEmpty) return;
     final last = chat.items.last;
     if (last is! NgAssistantItem || last.isEmpty) return;
+    if (_ngSilentSpeechSuppressed(last)) {
+      // A [SILENT] reply is never read aloud; mark it served so a later
+      // rebuild cannot resurrect it as an unread reply.
+      _autoReadTurnSeen = false;
+      _autoReadServed.add(last.key);
+      return;
+    }
     final completedHere = _autoReadTurnSeen;
     _autoReadTurnSeen = false;
     if (!completedHere) {
@@ -4259,7 +4287,7 @@ class _NgChatViewState extends State<NgChatView>
       entries: () => [
         for (final (i, item) in items.indexed)
           if (item is NgUserItem ||
-              item is NgAssistantItem ||
+              (item is NgAssistantItem && !_ngSilentRowSuppressed(item)) ||
               item is NgNoticeItem)
             (
               id: item.key,
@@ -4322,6 +4350,9 @@ class _NgChatViewState extends State<NgChatView>
   }
 
   Widget _row(NgColors c, NgItem item, int i, int lastUserIndex) {
+    if (item is NgAssistantItem && _ngSilentRowSuppressed(item)) {
+      return const SizedBox.shrink();
+    }
     final items = chat.items;
     return switch (item) {
       NgUserItem() => _UserBubble(
@@ -5619,7 +5650,7 @@ class _AssistantBlockState extends State<_AssistantBlock> {
                         ngToast(context, ngL.ng_copied);
                       },
                     ),
-                    if (!isParkedAutomotive)
+                    if (!isParkedAutomotive && !ngIsSilentText(item.text))
                       _ActionIcon(
                         icon: reading
                             ? Icons.stop_circle_outlined

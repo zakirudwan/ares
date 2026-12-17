@@ -3409,6 +3409,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Не вдалося змінити налаштування Tailscale. Резервне пряме підключення не вмикалося.';
 
   @override
+  String get tailnet_registration_failed =>
+      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+
+  @override
   String get client_certificate_mtls_description =>
       'Надавати сертифікат, коли HTTPS-проксі вимагає взаємного TLS.';
 

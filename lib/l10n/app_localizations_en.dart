@@ -3387,6 +3387,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The Tailscale settings could not be changed. No direct-network fallback was enabled.';
 
   @override
+  String get tailnet_registration_failed =>
+      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+
+  @override
   String get client_certificate_mtls_description =>
       'Present a certificate when an HTTPS proxy requires mutual TLS.';
 

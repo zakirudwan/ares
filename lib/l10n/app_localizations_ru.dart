@@ -3416,6 +3416,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Не удалось изменить настройки Tailscale. Прямое сетевое соединение не включалось.';
 
   @override
+  String get tailnet_registration_failed =>
+      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+
+  @override
   String get client_certificate_mtls_description =>
       'Предъявлять сертификат, если HTTPS-прокси требует взаимной аутентификации TLS.';
 

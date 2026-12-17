@@ -3413,6 +3413,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'Não foi possível alterar as definições do Tailscale. Não foi ativado nenhum recurso de rede direta.';
 
   @override
+  String get tailnet_registration_failed =>
+      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+
+  @override
   String get client_certificate_mtls_description =>
       'Apresentar um certificado quando um proxy HTTPS exige TLS mútuo.';
 

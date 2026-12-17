@@ -1,0 +1,173 @@
+// Bubbles [SILENT] display-only wiring (Ares v5.5): a silent assistant
+// reply never flashes while streaming and never shows when final, as long
+// as it carries no tools/reasoning. '[SILENT] done' is ordinary text, and
+// a silent reply that used tools still shows its work. The item always
+// stays in chat.items; auto-read never speaks the token.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/services/auto_speak_replies.dart';
+import 'package:hermes_android/core/services/connection_manager.dart';
+import 'package:hermes_android/core/services/ws_client.dart';
+import 'package:hermes_android/l10n/app_localizations.dart';
+import 'package:hermes_android/nextgen/data/chat_controller.dart';
+import 'package:hermes_android/nextgen/data/read_aloud.dart';
+import 'package:hermes_android/nextgen/nextgen_preferences.dart';
+import 'package:hermes_android/nextgen/theme/nextgen_theme.dart';
+import 'package:hermes_android/nextgen/ui/chat_view.dart';
+import 'package:hermes_android/nextgen/ui/nextgen_scope.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/voice_live_harness.dart';
+
+class _RecordingReadAloud extends NgReadAloud {
+  _RecordingReadAloud() : super(speaker: HarnessReplySpeaker());
+  final reads = <String>[];
+  @override
+  Future<void> read(String key, String text) async => reads.add(text);
+}
+
+void main() {
+  late HarnessGateway gateway;
+  late _RecordingReadAloud reader;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({'verbose_mode': false});
+    autoSpeakRepliesEnabled.value = true;
+    AutoReadLedger.reset();
+    gateway = HarnessGateway(harnessNextGenConnection());
+    reader = _RecordingReadAloud();
+  });
+
+  tearDown(() => autoSpeakRepliesEnabled.value = false);
+
+  Future<NgChatController> show(
+    WidgetTester tester,
+    NgAssistantItem reply,
+  ) async {
+    final chat = NgChatController(gateway, sessionId: 'stored')
+      ..runtimeId = 'stored';
+    chat.items.addAll([NgUserItem('1', 'ping'), reply]);
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: nextGenTheme(Brightness.light, NextGenLook.instance),
+        home: NgScope(
+          connManager: ConnectionManager(prefs),
+          gateway: gateway,
+          connections: [gateway.connection],
+          switchTo: (_) async {},
+          addGateway: () async {},
+          signOut: (_) async {},
+          reload: () async {},
+          signInAgain: () async {},
+          child: Scaffold(
+            body: NgChatView(
+              chat: chat,
+              onOpenSidebar: () {},
+              onNewChat: () {},
+              readAloudFactory: () => reader,
+            ),
+          ),
+        ),
+      ),
+    );
+    await settleLive(tester);
+    return chat;
+  }
+
+  testWidgets('streaming prefix [SIL does not flash', (tester) async {
+    final reply = NgAssistantItem('2', open: true)..text = '[SIL';
+    final chat = await show(tester, reply);
+    expect(find.textContaining('[SIL'), findsNothing);
+    expect(find.textContaining('ping'), findsWidgets);
+    // Data is kept; only display is suppressed.
+    expect(chat.items, hasLength(2));
+    expect((chat.items.last as NgAssistantItem).text, '[SIL');
+    await unmountLive(tester);
+  });
+
+  testWidgets('final [SILENT] does not show', (tester) async {
+    final reply = NgAssistantItem('2', open: false)..text = '[SILENT]';
+    final chat = await show(tester, reply);
+    expect(find.textContaining('[SILENT]'), findsNothing);
+    expect(find.textContaining('ping'), findsWidgets);
+    expect(chat.items, hasLength(2));
+    expect((chat.items.last as NgAssistantItem).text, '[SILENT]');
+    await unmountLive(tester);
+  });
+
+  testWidgets("'[SILENT] done' shows as ordinary text", (tester) async {
+    final reply = NgAssistantItem('2', open: false)..text = '[SILENT] done';
+    await show(tester, reply);
+    expect(find.textContaining('[SILENT] done'), findsWidgets);
+    await unmountLive(tester);
+  });
+
+  testWidgets('silent reply with tools still shows', (tester) async {
+    final reply = NgAssistantItem('2', open: false)
+      ..text = '[SILENT]'
+      ..tools.add(NgTool(id: 't1', name: 'web_search'));
+    final chat = await show(tester, reply);
+    expect(find.textContaining('web_search'), findsWidgets);
+    expect(find.textContaining('[SILENT]'), findsWidgets);
+    expect(chat.items, hasLength(2));
+    await unmountLive(tester);
+  });
+
+  testWidgets('a [SILENT] reply completing while open is never auto-read', (
+    tester,
+  ) async {
+    final chat = NgChatController(gateway, sessionId: 'stored')
+      ..runtimeId = 'stored'
+      ..debugApplyHistory(const [
+        {'role': 'user', 'content': 'Q'},
+        {'role': 'assistant', 'content': 'Old reply.'},
+      ]);
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: nextGenTheme(Brightness.light, NextGenLook.instance),
+        home: NgScope(
+          connManager: ConnectionManager(prefs),
+          gateway: gateway,
+          connections: [gateway.connection],
+          switchTo: (_) async {},
+          addGateway: () async {},
+          signOut: (_) async {},
+          reload: () async {},
+          signInAgain: () async {},
+          child: Scaffold(
+            body: NgChatView(
+              chat: chat,
+              onOpenSidebar: () {},
+              onNewChat: () {},
+              readAloudFactory: () => reader,
+            ),
+          ),
+        ),
+      ),
+    );
+    await settleLive(tester);
+    void emit(String type, [Map<String, dynamic>? data]) => gateway.debugEmit(
+      StreamEvent(type: type, data: data ?? const {}, sessionId: 'stored'),
+    );
+    emit('message.start');
+    await settleLive(tester);
+    emit('message.delta', {'text': '[SILENT]'});
+    emit('message.complete', {'status': 'complete'});
+    await settleLive(tester);
+    expect(reader.reads, isEmpty);
+    expect(find.textContaining('[SILENT]'), findsNothing);
+    expect(
+      chat.items.whereType<NgAssistantItem>().map((i) => i.text),
+      contains('[SILENT]'),
+    );
+    await unmountLive(tester);
+  });
+}

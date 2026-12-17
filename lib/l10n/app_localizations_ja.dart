@@ -3317,6 +3317,10 @@ class AppLocalizationsJa extends AppLocalizations {
       'Tailscale 設定を変更できませんでした。直接ネットワークへのフォールバックは有効化されていません。';
 
   @override
+  String get tailnet_registration_failed =>
+      'Tailscale registration failed. Check that the auth key is valid, reusable, and not expired, then retry. No direct-network fallback was enabled.';
+
+  @override
   String get client_certificate_mtls_description =>
       'HTTPSプロキシが相互TLSを要求する場合に証明書を提示します。';
 
