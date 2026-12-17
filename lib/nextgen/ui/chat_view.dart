@@ -496,6 +496,10 @@ class _NgChatViewState extends State<NgChatView>
   }
 
   void _onDraftEdit() {
+    if (!_mentionNamesRequested && _input.text.contains('@')) {
+      _mentionNamesRequested = true;
+      unawaited(_loadMentionNames());
+    }
     _promptRecall.editorChanged();
     final paste = _pendingPaste;
     _pendingPaste = null;
@@ -609,8 +613,11 @@ class _NgChatViewState extends State<NgChatView>
 
   NgChatController get chat => widget.chat;
 
-  /// Insert-only @-picker names, loaded once per chat; failure stays empty.
+  /// Insert-only @-picker names, loaded lazily on the first '@' typed in
+  /// this chat (never on mount: a profiles.list per chat open pollutes
+  /// the wire and every call-recording test); failure stays empty.
   List<String> _mentionNames = const [];
+  bool _mentionNamesRequested = false;
 
   // The gateway's voice controllers, read once per gateway. A view can
   // outlive its gateway by a frame (a connection switch disposes it first):
@@ -865,7 +872,6 @@ class _NgChatViewState extends State<NgChatView>
       });
     }
     chat.addListener(_onChat);
-    unawaited(_loadMentionNames());
     _wasRunning = chat.running;
     _lastBreakdownRuntimeId = chat.runtimeId;
     _observeChatUsage();
@@ -981,7 +987,7 @@ class _NgChatViewState extends State<NgChatView>
       _openDraft();
       chat.addListener(_onChat);
       _mentionNames = const [];
-      unawaited(_loadMentionNames());
+      _mentionNamesRequested = false;
       _breakdownPollTimer?.cancel();
       _breakdownPollTimer = null;
       _breakdownGeneration++;
