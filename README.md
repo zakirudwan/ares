@@ -293,8 +293,8 @@ rows and offers Retry rather than claiming the archive is empty.
 
 ### Gateway transport compatibility
 
-Hermes Agent v1.0.5 is the current stable brain release tracked by Hermes
-Prime (Ares stable v5.2.4 is tracked in parallel). The v1.0.0-to-v1.0.1 wire
+Hermes Agent v1.0.6 is the current stable brain release tracked by Hermes
+Prime (Ares stable v5.5.1 is tracked in parallel). The v1.0.0-to-v1.0.1 wire
 surface was audited for socket/ws tickets, webhooks, slash commands, profiles,
 chat/session resume, and API headers; no mandatory client change was found, and
 additive fields such as profile `unfinished_deletes` are ignored safely. The
@@ -308,9 +308,13 @@ declined with -32601 by clients without a handler, `voice_aside` and
 for v1.0.3 either. The v1.0.3-to-v1.0.5 gateway contract audit found the
 surface additive only: methods grow from 268 to 271 and notifications from
 80 to 81, with no method or notification removed, so no mandatory client
-adaptation was required for v1.0.5 either.
-Compatibility against a live v1.0.5 server still requires end-to-end testing
-before it is claimed proven.
+adaptation was required for v1.0.5 either. The v1.0.5-to-v1.0.6 gateway
+contract audit found all 271 methods, 81 notifications, and 21 server
+requests identical; the only contract change is the additive-optional
+`persistent_reasoning` model capability flag, so no mandatory client
+adaptation was required for v1.0.6 either. Compatibility against a live
+v1.0.6 server (commit `bfc3c81c`) is proven by the 17/17-gate live harness
+with an empty Rust fallback counter.
 
 Stock Hermes Agent releases do not advertise the experimental
 `capabilities.turn_recovery` v2 contract in `gateway.ready`. The app uses the
