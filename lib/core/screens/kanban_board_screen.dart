@@ -1716,49 +1716,71 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
                 icon: const Icon(Icons.close),
                 onPressed: widget.onClose,
               ),
-        title: InkWell(
-          key: const Key('kanban-board-switcher'),
-          borderRadius: BorderRadius.circular(8),
+        title: Semantics(
+          button: true,
+          enabled: _failure == null,
+          label: activeCount > 0
+              ? '${context.sharedL10n.ng_board_title(_effectiveSlug)}, '
+                    '${context.sharedL10n.ng_board_active('$activeCount')}'
+              : context.sharedL10n.ng_board_title(_effectiveSlug),
+          hint: context.sharedL10n.ng_board_boards,
           onTap: _failure == null ? _openBoardSwitcher : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    context.sharedL10n.ng_board_title(_effectiveSlug),
-                    overflow: TextOverflow.ellipsis,
+          child: ExcludeSemantics(
+            child: InkWell(
+              key: const Key('kanban-board-switcher'),
+              borderRadius: BorderRadius.circular(8),
+              onTap: _failure == null ? _openBoardSwitcher : null,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          context.sharedL10n.ng_board_title(_effectiveSlug),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.expand_more, size: 18),
+                      if (activeCount > 0) ...[
+                        const SizedBox(width: 8),
+                        // On a phone or in the chat's side pane the title shares
+                        // a narrow bar with three actions: the badge gives way
+                        // instead of overflowing.
+                        Flexible(
+                          child: Container(
+                            key: const Key('kanban-active-count'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              context.sharedL10n.ng_board_active(
+                                '$activeCount',
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                const SizedBox(width: 4),
-                const Icon(Icons.expand_more, size: 18),
-                if (activeCount > 0) ...[
-                  const SizedBox(width: 8),
-                  // On a phone or in the chat's side pane the title shares
-                  // a narrow bar with three actions: the badge gives way
-                  // instead of overflowing.
-                  Flexible(
-                    child: Container(
-                      key: const Key('kanban-active-count'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        context.sharedL10n.ng_board_active('$activeCount'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),
@@ -1806,7 +1828,9 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       2,
     );
     if (bodyPlan == 0) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(
+        child: CircularProgressIndicator(semanticsLabel: l10n.loading),
+      );
     }
     if (bodyPlan == 1) {
       return Center(
@@ -1815,19 +1839,30 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.view_kanban_outlined, size: 48),
-              const SizedBox(height: 12),
-              Text(
-                _errorDetail ?? _describeError(WorkspaceException(_failure!)),
-                textAlign: TextAlign.center,
+              const ExcludeSemantics(
+                child: Icon(Icons.view_kanban_outlined, size: 48),
               ),
-              if (_failure == WorkspaceFailure.unsupported) ...[
-                const SizedBox(height: 8),
-                Text(
-                  context.sharedL10n.ng_board_enable_plugin,
-                  textAlign: TextAlign.center,
+              const SizedBox(height: 12),
+              Semantics(
+                liveRegion: true,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _errorDetail ??
+                          _describeError(WorkspaceException(_failure!)),
+                      textAlign: TextAlign.center,
+                    ),
+                    if (_failure == WorkspaceFailure.unsupported) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        context.sharedL10n.ng_board_enable_plugin,
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ],
                 ),
-              ],
+              ),
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: () => _reload(rebindEvents: true),
@@ -1919,6 +1954,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
                 suffixIcon: _searchQuery.isEmpty
                     ? null
                     : IconButton(
+                        tooltip: context.sharedL10n.clear_search,
                         icon: const Icon(Icons.clear, size: 16),
                         onPressed: _searchController.clear,
                       ),
@@ -2069,35 +2105,43 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     );
 
     if (collapsed) {
+      void expandLane() {
+        setState(() => _collapsedLanes = {..._collapsedLanes, col.name: false});
+        unawaited(_prefs?.setLaneCollapsed(col.name, false));
+      }
+
       return Padding(
         padding: const EdgeInsets.only(right: 8),
-        child: InkWell(
-          key: Key('kanban-collapsed-${col.name}'),
-          onTap: () {
-            setState(
-              () => _collapsedLanes = {..._collapsedLanes, col.name: false},
-            );
-            unawaited(_prefs?.setLaneCollapsed(col.name, false));
-          },
-          borderRadius: BorderRadius.circular(10),
-          child: Container(
-            width: 48,
-            decoration: BoxDecoration(
-              border: Border.all(color: Theme.of(context).dividerColor),
+        child: Semantics(
+          button: true,
+          expanded: false,
+          label: '${_columnLabel(context, col.name)} (${tasks.length})',
+          onTap: expandLane,
+          child: ExcludeSemantics(
+            child: InkWell(
+              key: Key('kanban-collapsed-${col.name}'),
+              onTap: expandLane,
               borderRadius: BorderRadius.circular(10),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Column(
-              children: [
-                const Icon(Icons.unfold_more, size: 16),
-                const SizedBox(height: 8),
-                RotatedBox(
-                  quarterTurns: 1,
-                  child: Text(
-                    '${_columnLabel(context, col.name)} (${tasks.length})',
-                  ),
+              child: Container(
+                width: 48,
+                decoration: BoxDecoration(
+                  border: Border.all(color: Theme.of(context).dividerColor),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-              ],
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Column(
+                  children: [
+                    const Icon(Icons.unfold_more, size: 16),
+                    const SizedBox(height: 8),
+                    RotatedBox(
+                      quarterTurns: 1,
+                      child: Text(
+                        '${_columnLabel(context, col.name)} (${tasks.length})',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -2114,14 +2158,27 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
               if (col.isDragLocked) ...[
                 Tooltip(
                   message: context.sharedL10n.ng_board_locked_column,
-                  child: Icon(Icons.lock_outline, size: 15),
+                  child: const ExcludeSemantics(
+                    child: Icon(Icons.lock_outline, size: 15),
+                  ),
                 ),
                 const SizedBox(width: 4),
               ],
               Expanded(
-                child: Text(
-                  '${_columnLabel(context, col.name)} · ${tasks.length}',
-                  style: Theme.of(context).textTheme.titleSmall,
+                child: Semantics(
+                  header: true,
+                  label: col.isDragLocked
+                      ? '${_columnLabel(context, col.name)} · '
+                            '${tasks.length}, '
+                            '${context.sharedL10n.ng_board_locked_column}'
+                      : '${_columnLabel(context, col.name)} · '
+                            '${tasks.length}',
+                  child: ExcludeSemantics(
+                    child: Text(
+                      '${_columnLabel(context, col.name)} · ${tasks.length}',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
                 ),
               ),
               if (!col.isDragLocked)
@@ -2130,7 +2187,11 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
                     _columnLabel(context, col.name),
                   ),
                   icon: const Icon(Icons.add, size: 18),
-                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  padding: EdgeInsets.zero,
                   onPressed: () => _openNewTaskDialog(initialColumn: col.name),
                 ),
               if (wide)
@@ -2139,7 +2200,11 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
                     _columnLabel(context, col.name),
                   ),
                   icon: const Icon(Icons.unfold_less, size: 16),
-                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  padding: EdgeInsets.zero,
                   onPressed: () {
                     setState(
                       () => _collapsedLanes = {
@@ -2330,7 +2395,42 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
   }) {
     final selected = _selectedIds.contains(task.id);
     final allowedMoves = kanbanAllowedManualTargets(task.status);
-    return Card(
+    final selectionActive = _selectionMode || _selectedIds.isNotEmpty;
+    void handleTap() {
+      if (_kb2Plan(
+            () => rust_kb.kb2SelectionTapGate(
+              selectionMode: _selectionMode,
+              selectedCount: _selectedIds.length,
+            ),
+            1,
+          ) ==
+          1) {
+        setState(() {
+          if (selected) {
+            _selectedIds.remove(task.id);
+          } else {
+            _selectedIds.add(task.id);
+          }
+        });
+      } else {
+        unawaited(_openTaskDetail(task));
+      }
+    }
+
+    final l10n = context.sharedL10n;
+    final cardLabel = [
+      task.id,
+      task.title,
+      _columnLabel(context, task.status),
+      if (task.priority != 0) 'P${task.priority}',
+      task.assignee == null ? l10n.ng_board_parked : '@${task.assignee}',
+      if (task.openParentCount > 0)
+        l10n.ng_board_blocked_by('${task.openParentCount}'),
+      if (task.modelOverride != null && task.modelOverride!.isNotEmpty)
+        task.modelOverride!,
+      if (task.goalMode) l10n.ng_board_goal_loop,
+    ].join(', ');
+    final card = Card(
       key: includeKeys ? Key('kanban-card-${task.id}') : null,
       margin: const EdgeInsets.only(bottom: 8),
       shape: RoundedRectangleBorder(
@@ -2341,26 +2441,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
-        onTap: () {
-          if (_kb2Plan(
-                () => rust_kb.kb2SelectionTapGate(
-                  selectionMode: _selectionMode,
-                  selectedCount: _selectedIds.length,
-                ),
-                1,
-              ) ==
-              1) {
-            setState(() {
-              if (selected) {
-                _selectedIds.remove(task.id);
-              } else {
-                _selectedIds.add(task.id);
-              }
-            });
-          } else {
-            unawaited(_openTaskDetail(task));
-          }
-        },
+        onTap: handleTap,
         onLongPress: touchDrag && _touchDrag ? null : () => _selectCard(task),
         child: Padding(
           padding: const EdgeInsets.all(10),
@@ -2369,46 +2450,44 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
             children: [
               Row(
                 children: [
-                  if (_selectionMode || _selectedIds.isNotEmpty)
-                    SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: Checkbox(
-                        key: includeKeys
-                            ? Key('kanban-select-${task.id}')
-                            : null,
-                        value: selected,
-                        onChanged: (v) {
-                          setState(() {
-                            if (v == true) {
-                              _selectedIds.add(task.id);
-                            } else {
-                              _selectedIds.remove(task.id);
-                            }
-                          });
-                        },
-                      ),
+                  if (selectionActive)
+                    Checkbox(
+                      key: includeKeys ? Key('kanban-select-${task.id}') : null,
+                      value: selected,
+                      onChanged: (v) {
+                        setState(() {
+                          if (v == true) {
+                            _selectedIds.add(task.id);
+                          } else {
+                            _selectedIds.remove(task.id);
+                          }
+                        });
+                      },
                     ),
                   Expanded(
-                    child: Text(
-                      task.id,
-                      style: Theme.of(context).textTheme.labelSmall,
-                      overflow: TextOverflow.ellipsis,
+                    child: ExcludeSemantics(
+                      child: Text(
+                        task.id,
+                        style: Theme.of(context).textTheme.labelSmall,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                   if (task.priority != 0)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: Text(
-                        'P${task.priority}',
-                        style: Theme.of(context).textTheme.labelSmall,
+                    ExcludeSemantics(
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Text(
+                          'P${task.priority}',
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
                       ),
                     ),
                   PopupMenuButton<String>(
                     key: includeKeys ? Key('kanban-move-${task.id}') : null,
                     tooltip: context.sharedL10n.ng_board_card_actions,
                     icon: const Icon(Icons.more_horiz, size: 18),
-                    padding: EdgeInsets.zero,
+                    padding: const EdgeInsets.all(15),
                     onSelected: (action) {
                       if (action == '__open__') {
                         unawaited(_openTaskDetail(task));
@@ -2442,73 +2521,96 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
                 ],
               ),
               const SizedBox(height: 4),
-              Text(
-                task.title,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+              ExcludeSemantics(
+                child: Text(
+                  task.title,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
               ),
               const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  Chip(
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    label: Text(
-                      task.assignee == null
-                          ? context.sharedL10n.ng_board_parked
-                          : '@${task.assignee}',
-                      style: Theme.of(context).textTheme.labelSmall,
-                    ),
-                  ),
-                  if (task.openParentCount > 0)
+              ExcludeSemantics(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
                     Chip(
                       visualDensity: VisualDensity.compact,
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       label: Text(
-                        context.sharedL10n.ng_board_blocked_by(
-                          '${task.openParentCount}',
+                        task.assignee == null
+                            ? context.sharedL10n.ng_board_parked
+                            : '@${task.assignee}',
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ),
+                    if (task.openParentCount > 0)
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        label: Text(
+                          context.sharedL10n.ng_board_blocked_by(
+                            '${task.openParentCount}',
+                          ),
+                          style: Theme.of(context).textTheme.labelSmall,
                         ),
-                        style: Theme.of(context).textTheme.labelSmall,
                       ),
-                    ),
-                  if (_kb2Plan(
-                        () => rust_kb.kb2ModelOverrideGate(
-                          overridePresent: task.modelOverride != null,
-                          overrideNonempty:
-                              task.modelOverride != null &&
-                              task.modelOverride!.isNotEmpty,
+                    if (_kb2Plan(
+                          () => rust_kb.kb2ModelOverrideGate(
+                            overridePresent: task.modelOverride != null,
+                            overrideNonempty:
+                                task.modelOverride != null &&
+                                task.modelOverride!.isNotEmpty,
+                          ),
+                          1,
+                        ) ==
+                        1)
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        label: Text(
+                          task.modelOverride!,
+                          style: Theme.of(context).textTheme.labelSmall,
                         ),
-                        1,
-                      ) ==
-                      1)
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      label: Text(
-                        task.modelOverride!,
-                        style: Theme.of(context).textTheme.labelSmall,
                       ),
-                    ),
-                  if (task.goalMode)
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      label: Text(
-                        context.sharedL10n.ng_board_goal_loop,
-                        style: Theme.of(context).textTheme.labelSmall,
+                    if (task.goalMode)
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        label: Text(
+                          context.sharedL10n.ng_board_goal_loop,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
         ),
       ),
+    );
+    if (!includeKeys) {
+      // Drag feedback / dimmed ghost: visual only, never a second
+      // copy of the card in the semantics tree.
+      return ExcludeSemantics(child: card);
+    }
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selectionActive ? selected : null,
+      label: cardLabel,
+      hint: selectionActive
+          ? l10n.ng_board_select_card
+          : l10n.ng_board_open_details,
+      onTap: handleTap,
+      // Always available to assistive tech, even where a touch
+      // long-press is owned by the drag (2.5.1 alternative).
+      onLongPress: () => _selectCard(task),
+      child: card,
     );
   }
 
@@ -2535,6 +2637,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
               ),
               PopupMenuButton<String>(
                 key: const Key('kanban-bulk-move'),
+                tooltip: context.sharedL10n.ng_board_move_menu,
                 onSelected: _runBulkMove,
                 itemBuilder: (_) => [
                   for (final col in unlockedTargets)
@@ -2551,6 +2654,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
               ),
               PopupMenuButton<String>(
                 key: const Key('kanban-bulk-assign'),
+                tooltip: context.sharedL10n.ng_board_assign_menu,
                 onSelected: _runBulkAssign,
                 itemBuilder: (_) => [
                   PopupMenuItem(
@@ -4207,11 +4311,18 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
     return SizedBox(
       height: MediaQuery.sizeOf(context).height * 0.88,
       child: detailPlan == 0
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: context.sharedL10n.loading,
+              ),
+            )
           : detailPlan == 1
           ? Center(
-              child: Text(
-                _error ?? context.sharedL10n.ng_board_task_load_failed,
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  _error ?? context.sharedL10n.ng_board_task_load_failed,
+                ),
               ),
             )
           : DefaultTabController(
@@ -4235,6 +4346,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
                           onPressed: _loadAll,
                         ),
                         IconButton(
+                          tooltip: context.sharedL10n.close,
                           icon: const Icon(Icons.close),
                           onPressed: () => Navigator.pop(context),
                         ),
@@ -4247,11 +4359,14 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
                         horizontal: 16,
                         vertical: 4,
                       ),
-                      child: Text(
-                        _error!,
-                        key: const Key('kanban-detail-error'),
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _error!,
+                          key: const Key('kanban-detail-error'),
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
                         ),
                       ),
                     ),
@@ -4544,6 +4659,7 @@ class _KanbanTaskDetailSheetState extends State<_KanbanTaskDetailSheet> {
             ),
             trailing: IconButton(
               key: Key('kanban-unlink-parent-$pid'),
+              tooltip: context.sharedL10n.ng_board_unlinked_parent(pid),
               icon: const Icon(Icons.link_off, size: 18),
               onPressed: () => _removeParentLink(pid),
             ),
