@@ -1894,7 +1894,11 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
 
   Widget _loadBody(bool isNarrow) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(
+        child: CircularProgressIndicator(
+          semanticsLabel: context.sharedL10n.loading,
+        ),
+      );
     }
     if (_failure != null) {
       return Center(
@@ -1903,9 +1907,13 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                context.sharedL10n.ng_bots_unavailable(_failure!.name),
-                style: Theme.of(context).textTheme.titleMedium,
+              Semantics(
+                header: true,
+                liveRegion: true,
+                child: Text(
+                  context.sharedL10n.ng_bots_unavailable(_failure!.name),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
@@ -1935,11 +1943,14 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      banner,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.onErrorContainer,
-                        fontSize: 12,
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        banner,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ),
@@ -2250,7 +2261,11 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         _roomsCreateRow(),
         const SizedBox(height: 12),
         if (_roomsLoading)
-          const Center(child: CircularProgressIndicator())
+          Center(
+            child: CircularProgressIndicator(
+              semanticsLabel: context.sharedL10n.loading,
+            ),
+          )
         else if (_rooms.isEmpty)
           Padding(
             padding: EdgeInsets.only(top: 32),
@@ -2549,9 +2564,11 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             if (install.running)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: LinearProgressIndicator(),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: LinearProgressIndicator(
+                  semanticsLabel: context.sharedL10n.loading,
+                ),
               ),
             if (install.lines.isNotEmpty)
               Container(
@@ -2823,9 +2840,13 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 8),
         if (_routinesLoading)
-          const Padding(
-            padding: EdgeInsets.only(top: 32),
-            child: Center(child: CircularProgressIndicator()),
+          Padding(
+            padding: const EdgeInsets.only(top: 32),
+            child: Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: context.sharedL10n.loading,
+              ),
+            ),
           )
         else if (_routines.isEmpty)
           Padding(
@@ -3345,7 +3366,10 @@ class _CreateRoomSheetState extends State<_CreateRoomSheet> {
                           }
                         },
                   child: _busy
-                      ? const CircularProgressIndicator()
+                      ? CircularProgressIndicator(
+                          semanticsLabel:
+                              context.sharedL10n.ng_bots_create_room,
+                        )
                       : Text(context.sharedL10n.ng_bots_create_room),
                 ),
               ],
@@ -3762,9 +3786,12 @@ class _RoutineDialogState extends State<_RoutineDialog> {
           key: const Key('bots-routine-add'),
           onPressed: _canAdd ? _submit : null,
           child: _busy
-              ? const SizedBox.square(
+              ? SizedBox.square(
                   dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: context.sharedL10n.add,
+                  ),
                 )
               : Text(context.sharedL10n.add),
         ),
@@ -3864,7 +3891,11 @@ class _BotChatPageState extends State<BotChatPage> {
     return Scaffold(
       appBar: AppBar(title: Text('${widget.title} · ${widget.profile}')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: context.sharedL10n.loading,
+              ),
+            )
           : _failure != null || chat == null || gateway == null
           ? Center(
               child: Padding(
@@ -4071,7 +4102,11 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: context.sharedL10n.loading,
+              ),
+            )
           : _error != null
           ? Center(
               child: Padding(

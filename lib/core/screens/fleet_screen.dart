@@ -222,7 +222,7 @@ class _FleetScreenState extends State<FleetScreen> {
                 _GatewayGroup(key: ObjectKey(h), host: h, fleet: fleet)
               else
                 ListTile(
-                  title: Text(c.label),
+                  title: Semantics(header: true, child: Text(c.label)),
                   subtitle: Text(c.gatewayProfile ?? c.host),
                   trailing: TextButton(
                     onPressed:
@@ -273,7 +273,7 @@ class _GatewayGroup extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ListTile(
-              title: Text(c.label),
+              title: Semantics(header: true, child: Text(c.label)),
               subtitle: Text(
                 [
                   c.gatewayProfile ??
@@ -325,7 +325,9 @@ class _GatewayGroup extends StatelessWidget {
                   2,
                 ) ==
                 0)
-              const LinearProgressIndicator()
+              LinearProgressIndicator(
+                semanticsLabel: context.sharedL10n.loading,
+              )
             else if (_fltCode(
                   () => rust_flt.fltPrimaryCode(
                     loading: host.loading,
@@ -663,7 +665,9 @@ class _FleetChatState extends State<_FleetChat> {
                 if (_fltBool(
                   () => rust_flt.fltRunningVisible(running: chat.running),
                 ))
-                  const LinearProgressIndicator(),
+                  LinearProgressIndicator(
+                    semanticsLabel: context.sharedL10n.loading,
+                  ),
                 Row(
                   children: [
                     Expanded(
