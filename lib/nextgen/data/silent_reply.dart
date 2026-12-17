@@ -1,0 +1,24 @@
+// Dormant leaf ported from Ares v5.5.0 (nextgen/data/silent_reply.dart),
+// pure predicates only: the NgItem/NgChatController/seen-store seams are
+// deliberately not ported yet, so nothing here is wired to a caller.
+// MIT, Sam Russell and contributors (see upstream LICENSE).
+
+/// The literal control token, matched exactly after trimming.
+const ngSilentToken = '[SILENT]';
+
+/// Longer texts can never be the token; skip trimming big replies.
+const _maxSilentChars = 64;
+
+/// Whether a finished assistant text is exactly the control token.
+bool ngIsSilentText(String text) =>
+    text.length <= _maxSilentChars && text.trim() == ngSilentToken;
+
+/// Whether a reply text must not be shown: it is exactly the token, or,
+/// while the reply still streams ([open]), everything so far is a non-empty
+/// prefix of it (so a `[SILENT]` bubble never flashes up mid-stream).
+bool ngIsSilentStreamingText(String text, {required bool open}) {
+  if (text.isEmpty || text.length > _maxSilentChars) return false;
+  final trimmed = text.trim();
+  if (trimmed == ngSilentToken) return true;
+  return open && trimmed.isNotEmpty && ngSilentToken.startsWith(trimmed);
+}
