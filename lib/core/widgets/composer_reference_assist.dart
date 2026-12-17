@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import '../l10n/l10n.dart';
 import '../composer/emoji_completion.dart';
 import '../composer/reference_completion.dart';
+import '../composer/agent_mentions.dart';
+import '../composer/inline_refs.dart';
 import '../composer/composer_commands.dart';
 import '../../src/rust/api/composer_reference_assist.dart' as rust_cra;
 
@@ -63,6 +65,7 @@ class ComposerReferenceAssist extends StatefulWidget {
     this.completePath,
     this.completeSlash,
     this.cacheScope,
+    this.mentionNames = const [],
     this.debounce = const Duration(milliseconds: 60),
   });
 
@@ -72,6 +75,8 @@ class ComposerReferenceAssist extends StatefulWidget {
 
   /// Answers belong to one session/gateway: a new scope empties the cache.
   final Object? cacheScope;
+  /// Insert-only agent names for the @ picker; empty = reference-only.
+  final List<String> mentionNames;
   final Duration debounce;
 
   @override
@@ -185,6 +190,22 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
     }
   }
 
+  List<ReferenceSuggestion> _withMentions(
+    String query,
+    List<ReferenceSuggestion> starter,
+  ) {
+    final mentions = [
+      for (final name in filterMentionNames(widget.mentionNames, query))
+        ReferenceSuggestion(
+          insert: formatSuggestionInsertForInlineChip('@$name'),
+          label: '@$name',
+          kind: 'mention',
+        ),
+    ];
+    if (mentions.isEmpty) return starter;
+    return [...mentions, ...starter].take(8).toList();
+  }
+
   void _collectInner({required bool notify}) {
     final value = widget.controller.value;
     final caret = _craExact(
@@ -221,8 +242,8 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
     final references = referencesCode == 0
         ? const <ReferenceSuggestion>[]
         : referencesCode == 1
-        ? _pathCache[at!.query]!
-        : starterSuggestions(at!.query);
+        ? _withMentions(at!.query, _pathCache[at.query]!)
+        : _withMentions(at!.query, starterSuggestions(at!.query));
     final emojiHits =
         _craBool(() => rust_cra.craEmojiHitsShown(emojiPresent: emoji != null))
         ? emojiMatches(emoji!.query)
@@ -301,7 +322,14 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
               1,
             );
             setState(() {
-              _references = rowsCode == 0 ? starterSuggestions(at.query) : rows;
+              // chat_view returns starter rows when gateway has none;
+              // mention rows must survive that replacement too.
+              final starterOnly = rows.every(
+                (r) => [...kReferenceKinds, ...kSimpleReferences].contains(r.kind),
+              );
+              _references = rowsCode == 0 || starterOnly
+                  ? _withMentions(at.query, starterSuggestions(at.query))
+                  : rows;
             });
           },
           onError: (Object error) {
@@ -312,7 +340,7 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
             final errorCode = _craInt(() => rust_cra.craPathErrorCode(), 0);
             setState(
               () => _references = errorCode == 0
-                  ? starterSuggestions(at.query)
+                  ? _withMentions(at.query, starterSuggestions(at.query))
                   : _references,
             );
           },

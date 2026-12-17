@@ -1,8 +1,8 @@
 // user_question -> needsYou wiring (Ares v5.5): a finished assistant
 // reply whose prose asks the reader to respond lights the sidebar
 // "waiting" attention, display-only. Agent-tagged questions, code spans,
-// [SILENT], streaming rows and running turns never do. The classifier is
-// English-only; Indonesian questions are a stated limit.
+// [SILENT], streaming rows and running turns never do. Indonesian
+// questions/decisions aimed at the reader count too.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/nextgen/data/chat_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -50,6 +50,29 @@ void main() {
       final chat = chatWith(text);
       expect(chat.asksUser, isFalse, reason: text);
       expect(gateway.needsYou, isNot(contains('stored')), reason: text);
+      chat.dispose();
+    }
+  });
+
+  test('Indonesian question and decision phrases ask the user', () {
+    for (final text in [
+      'Build-nya siap. Boleh saya kirim sekarang?',
+      'Mau lanjut yang mana?',
+      'Keputusan kamu yang menentukan.',
+      'Menunggu persetujuanmu.',
+      'Pilih salah satu ya.',
+    ]) {
+      final chat = chatWith(text);
+      expect(chat.asksUser, isTrue, reason: text);
+      chat.dispose();
+    }
+    for (final text in [
+      'Build-nya siap dan sudah saya putuskan.',
+      'Tidak perlu tindakan dari kamu.',
+      '@ares bisa kamu cek build-nya?',
+    ]) {
+      final chat = chatWith(text);
+      expect(chat.asksUser, isFalse, reason: text);
       chat.dispose();
     }
   });

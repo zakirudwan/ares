@@ -609,6 +609,9 @@ class _NgChatViewState extends State<NgChatView>
 
   NgChatController get chat => widget.chat;
 
+  /// Insert-only @-picker names, loaded once per chat; failure stays empty.
+  List<String> _mentionNames = const [];
+
   // The gateway's voice controllers, read once per gateway. A view can
   // outlive its gateway by a frame (a connection switch disposes it first):
   // it keeps the controllers it bound, which are inert once disposed, and
@@ -806,6 +809,26 @@ class _NgChatViewState extends State<NgChatView>
     }
   }
 
+  Future<void> _loadMentionNames() async {
+    final owner = chat;
+    try {
+      final raw = await owner.gateway.call('profiles.list', {
+        'include_sessions': false,
+      });
+      if (!mounted || !identical(owner, widget.chat)) return;
+      final profiles = raw is Map ? raw['profiles'] : null;
+      if (profiles is! List) return;
+      setState(() {
+        _mentionNames = [
+          for (final row in profiles)
+            if (row is Map && row['name'] is String) row['name'] as String,
+        ];
+      });
+    } catch (_) {
+      // Reference-only picker remains; never invent names.
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -838,6 +861,7 @@ class _NgChatViewState extends State<NgChatView>
       });
     }
     chat.addListener(_onChat);
+    unawaited(_loadMentionNames());
     _wasRunning = chat.running;
     _lastBreakdownRuntimeId = chat.runtimeId;
     _observeChatUsage();
@@ -4588,6 +4612,7 @@ class _NgChatViewState extends State<NgChatView>
                       child: ComposerReferenceAssist(
                         controller: _input,
                         cacheScope: (chat.gateway, chat.storedId),
+                        mentionNames: _mentionNames,
                         completePath: (query) async {
                           final owner = chat;
                           final result = await owner.gateway.call(

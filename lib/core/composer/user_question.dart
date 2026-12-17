@@ -16,7 +16,9 @@ final _codeFence = RegExp(r'```[\s\S]*?```');
 final _inlineCode = RegExp(r'`[^`\n]*`');
 final _agentTag = RegExp(r'(^|[\s(\[{])@[A-Za-z0-9]');
 final _asksReader = RegExp(
-  "\\b(you|your|yours|yourself|you're|you’re|you'd|you’d|you'll|you’ll|should i|shall i|can i|may i|want me to)\\b",
+  "\\b(you|your|yours|yourself|you're|you’re|you'd|you’d|you'll|you’ll|should i|shall i|can i|may i|want me to"
+  // Indonesian: reader pronouns and permission/choice verbs aimed at them.
+  "|kamu|anda|lo|lu|boleh(?:kah)? (?:saya|aku|gue)|mau (?:saya|aku|gue)|setuju|lanjut(?:kan)?|pilih yang mana|yang mana)\\b",
   caseSensitive: false,
 );
 
@@ -40,6 +42,13 @@ final _needsReader = RegExp(
   r"|the (?:choice|question|decision) is yours"
   r"|(?:can(?:not|'t)|cannot) be finished without you"
   r"|deferred to you"
+  // Indonesian decision/wait phrases aimed at the reader.
+  r"|keputusan (?:kamu|anda|lo|lu)"
+  r"|terserah (?:kamu|anda|lo|lu)"
+  r"|menunggu (?:jawaban|keputusan|persetujuan)(?:mu| kamu| anda| lo| lu)?"
+  r"|perlu (?:persetujuan|keputusan|jawaban)(?:mu| kamu| anda| lo| lu)"
+  r"|giliran (?:kamu|anda|lo|lu)"
+  r"|pilih salah satu"
   r")\b",
   caseSensitive: false,
 );
@@ -52,6 +61,8 @@ final _notARequest = RegExp(
   r"|don'?t need|don’t need"
   r"|doesn'?t need|doesn’t need"
   r"|didn'?t need|didn’t need"
+  r"|tidak perlu (?:tindakan|dijawab|dibalas)"
+  r"|sudah (?:saya|aku|gue) putuskan"
   r")\b",
   caseSensitive: false,
 );

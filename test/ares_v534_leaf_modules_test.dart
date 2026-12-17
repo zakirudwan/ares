@@ -33,6 +33,14 @@ void main() {
     expect(publicAgentMentionText('plain'), 'plain');
   });
 
+  test('mention picker filter is insert-only and ambiguity-safe', () {
+    expect(filterMentionNames(['zaki', 'zeta', 'bad name'], 'ze'), ['zeta']);
+    expect(filterMentionNames(['zaki'], 'file:'), isEmpty);
+    expect(filterMentionNames(['zaki'], 'a/b'), isEmpty);
+    expect(filterMentionNames(['Zaki', 'zaki'], 'za'), isEmpty);
+    expect(formatSuggestionInsertForInlineChip('@zaki'), '@zaki ');
+  });
+
   test('markdown runs split fenced code from text', () {
     final runs = ngSplitCodeFences('before\n```dart\ncode\n```\nafter');
     expect(runs.length, 3);

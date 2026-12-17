@@ -22,6 +22,28 @@ String publicAgentMentionText(String text) {
       : text;
 }
 
+/// Insert-only @-picker names: valid profile names prefix-matching [query].
+/// A query with `:` or `/` belongs to reference/path completion, so no
+/// mention rows. Case-insensitive duplicates are ambiguous and dropped.
+List<String> filterMentionNames(List<String> names, String query) {
+  if (query.contains(':') || query.contains('/')) return const [];
+  final valid = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]*$');
+  final counts = <String, int>{};
+  for (final name in names) {
+    if (valid.hasMatch(name)) {
+      counts[name.toLowerCase()] = (counts[name.toLowerCase()] ?? 0) + 1;
+    }
+  }
+  final needle = query.toLowerCase();
+  return [
+    for (final name in names)
+      if (valid.hasMatch(name) &&
+          counts[name.toLowerCase()] == 1 &&
+          name.toLowerCase().startsWith(needle))
+        name,
+  ].take(4).toList();
+}
+
 class AgentMentionToken {
   const AgentMentionToken(this.start, this.end, this.handle);
   final int start;
