@@ -475,7 +475,9 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (_wdvBool(() => rust_wdv.wdvBusyShown(busy: _busy)))
-                  const LinearProgressIndicator(),
+                  LinearProgressIndicator(
+                    semanticsLabel: context.sharedL10n.loading,
+                  ),
                 if (_wdvBool(
                   () => rust_wdv.wdvFailureShown(failureNull: failure == null),
                 ))
@@ -527,13 +529,16 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
                   _hostPolicy(snapshot!, target!),
                   _localSettings(filters!, target),
                   const Divider(),
-                  Text(
-                    context.sharedL10n
-                        .release_core_workspace_discovery_view_repositories_shown_of(
-                          repos.length,
-                          snapshot.repos.length,
-                        ),
-                    style: Theme.of(context).textTheme.titleMedium,
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      context.sharedL10n
+                          .release_core_workspace_discovery_view_repositories_shown_of(
+                            repos.length,
+                            snapshot.repos.length,
+                          ),
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                   ),
                   if (_wdvInt(
                         () => rust_wdv.wdvEmptyCode(
@@ -575,11 +580,14 @@ class _DiscoveryPaneState extends State<_DiscoveryPane> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          context
-              .sharedL10n
-              .release_core_workspace_discovery_view_gateway_scan_policy,
-          style: Theme.of(context).textTheme.titleMedium,
+        Semantics(
+          header: true,
+          child: Text(
+            context
+                .sharedL10n
+                .release_core_workspace_discovery_view_gateway_scan_policy,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
         ),
         Text(
           _wdvInt(

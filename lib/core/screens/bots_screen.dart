@@ -2089,10 +2089,18 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     final name = id == null ? l10n.ng_bots_section_unassigned : block.name;
     final collapsed = !searching && _collapsed.contains(block.key);
     final order = _sections.indexWhere((s) => s.id == id);
+    // Header + button in one node (WCAG 1.3.1/2.4.6 heading navigation,
+    // 4.1.2 name/role/value): the label carries name and bot count, the
+    // visual icon/name/count are excluded so they are not read again as
+    // loose nodes. While searching the section is forced open and the
+    // toggle does nothing, so the button reports disabled instead of
+    // promising an action. The options menu stays a separate action.
     return Semantics(
+      header: true,
       button: true,
+      enabled: !searching,
       expanded: !collapsed,
-      label: l10n.ng_bots_section_toggle(name),
+      label: '${l10n.ng_bots_section_toggle(name)}, ${block.rows.length}',
       child: InkWell(
         key: Key('bots-section-${id ?? 'unassigned'}'),
         borderRadius: BorderRadius.circular(8),
@@ -2101,69 +2109,82 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
             : () => setState(() {
                 if (!_collapsed.remove(block.key)) _collapsed.add(block.key);
               }),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            children: [
-              Icon(collapsed ? Icons.chevron_right : Icons.expand_more),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall,
+        child: ConstrainedBox(
+          // >=48dp touch target even without the options menu
+          // (Unassigned); may grow with the system text scaler.
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                ExcludeSemantics(
+                  child: Icon(
+                    collapsed ? Icons.chevron_right : Icons.expand_more,
+                  ),
                 ),
-              ),
-              Text(
-                '${block.rows.length}',
-                style: TextStyle(color: HermesTokens.of(context).muted),
-              ),
-              if (id != null)
-                PopupMenuButton<String>(
-                  key: Key('bots-section-menu-$id'),
-                  tooltip: l10n.ng_bots_section_options(name),
-                  onSelected: (action) {
-                    final section = _sections.firstWhere((s) => s.id == id);
-                    switch (action) {
-                      case 'rename':
-                        unawaited(_renameSection(section));
-                      case 'up':
-                        _moveSection(id, -1);
-                      case 'down':
-                        _moveSection(id, 1);
-                      case 'delete':
-                        unawaited(_deleteSection(section));
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      key: const Key('bots-section-rename'),
-                      value: 'rename',
-                      child: Text(l10n.ng_bots_section_rename),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall,
                     ),
-                    PopupMenuItem(
-                      key: const Key('bots-section-up'),
-                      value: 'up',
-                      enabled: order > 0,
-                      child: Text(l10n.ng_bots_section_move_up),
-                    ),
-                    PopupMenuItem(
-                      key: const Key('bots-section-down'),
-                      value: 'down',
-                      enabled: order >= 0 && order < _sections.length - 1,
-                      child: Text(l10n.ng_bots_section_move_down),
-                    ),
-                    PopupMenuItem(
-                      key: const Key('bots-section-delete'),
-                      value: 'delete',
-                      child: Text(l10n.ng_bots_section_delete),
-                    ),
-                  ],
-                )
-              else
-                const SizedBox(width: 12),
-            ],
+                  ),
+                ),
+                ExcludeSemantics(
+                  child: Text(
+                    '${block.rows.length}',
+                    style: TextStyle(color: HermesTokens.of(context).muted),
+                  ),
+                ),
+                if (id != null)
+                  PopupMenuButton<String>(
+                    key: Key('bots-section-menu-$id'),
+                    tooltip: l10n.ng_bots_section_options(name),
+                    onSelected: (action) {
+                      final section = _sections.firstWhere((s) => s.id == id);
+                      switch (action) {
+                        case 'rename':
+                          unawaited(_renameSection(section));
+                        case 'up':
+                          _moveSection(id, -1);
+                        case 'down':
+                          _moveSection(id, 1);
+                        case 'delete':
+                          unawaited(_deleteSection(section));
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        key: const Key('bots-section-rename'),
+                        value: 'rename',
+                        child: Text(l10n.ng_bots_section_rename),
+                      ),
+                      PopupMenuItem(
+                        key: const Key('bots-section-up'),
+                        value: 'up',
+                        enabled: order > 0,
+                        child: Text(l10n.ng_bots_section_move_up),
+                      ),
+                      PopupMenuItem(
+                        key: const Key('bots-section-down'),
+                        value: 'down',
+                        enabled: order >= 0 && order < _sections.length - 1,
+                        child: Text(l10n.ng_bots_section_move_down),
+                      ),
+                      PopupMenuItem(
+                        key: const Key('bots-section-delete'),
+                        value: 'delete',
+                        child: Text(l10n.ng_bots_section_delete),
+                      ),
+                    ],
+                  )
+                else
+                  const SizedBox(width: 12),
+              ],
+            ),
           ),
         ),
       ),
@@ -2557,11 +2578,14 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              install.running
-                  ? context.sharedL10n.ng_bots_installing
-                  : context.sharedL10n.ng_bots_install_unfinished,
-              style: const TextStyle(fontWeight: FontWeight.w600),
+            Semantics(
+              header: true,
+              child: Text(
+                install.running
+                    ? context.sharedL10n.ng_bots_installing
+                    : context.sharedL10n.ng_bots_install_unfinished,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
             ),
             if (install.running)
               Padding(
@@ -2735,9 +2759,12 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              context.sharedL10n.ng_bots_thumbnail_title,
-              style: TextStyle(fontWeight: FontWeight.w600),
+            Semantics(
+              header: true,
+              child: Text(
+                context.sharedL10n.ng_bots_thumbnail_title,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
             ),
             const SizedBox(height: 8),
             if (_thumbnailImage case final image?)
@@ -2815,12 +2842,15 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
         Row(
           children: [
             Expanded(
-              child: Text(
-                _routinesScope ??
-                    context.sharedL10n.ng_bots_routines_of(selected ?? '—'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleSmall,
+              child: Semantics(
+                header: true,
+                child: Text(
+                  _routinesScope ??
+                      context.sharedL10n.ng_bots_routines_of(selected ?? '—'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
               ),
             ),
             IconButton(
