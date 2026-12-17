@@ -8,6 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final mainPage = File('lib/nextgen/ui/main_page.dart').readAsStringSync();
+  final sidebar = File(
+    'lib/nextgen/ui/sessions_sidebar.dart',
+  ).readAsStringSync();
 
   test('helpers construct the same screens as More/Settings', () {
     expect(mainPage, contains('void _openAgents()'));
@@ -28,8 +31,7 @@ void main() {
     expect(mainPage, contains('if (!localCtrl.isSupported) return;'));
   });
 
-  test('palette entries nav-agents/nav-fleet/nav-local, local conditional',
-      () {
+  test('palette entries nav-agents/nav-fleet/nav-local, local conditional', () {
     expect(mainPage, contains("id: 'nav-agents'"));
     expect(mainPage, contains('label: ngL.ng_more_bots'));
     expect(mainPage, contains("id: 'nav-fleet'"));
@@ -59,5 +61,34 @@ void main() {
       expect(body, isNot(contains('send')), reason: helper);
       expect(body, isNot(contains('execute')), reason: helper);
     }
+  });
+
+  test('sidebar tiles agents/fleet/local, local gated + listened', () {
+    for (final d in ['agents', 'fleet', 'local']) {
+      expect(sidebar, contains('  $d,'), reason: 'NgDestination.$d');
+    }
+    expect(sidebar, contains('NgDestination.agents'));
+    expect(sidebar, contains('NgDestination.fleet'));
+    expect(sidebar, contains('NgDestination.local'));
+    expect(sidebar, contains('ngL.ng_more_bots'));
+    expect(sidebar, contains('ngL.ng_release_more_gateway_fleet'));
+    expect(sidebar, contains('ngL.ng_local_title'));
+    // Local tile only where supported, appearing after controller init.
+    expect(sidebar, contains('if (localCtrl.isSupported)'));
+    expect(sidebar, contains('ListenableBuilder('));
+    expect(sidebar, contains('listenable: localCtrl'));
+    // _go delegates to the palette/deeplink helpers, nothing new sent.
+    expect(mainPage, contains('case NgDestination.agents:'));
+    expect(mainPage, contains('case NgDestination.fleet:'));
+    expect(mainPage, contains('case NgDestination.local:'));
+  });
+
+  test('sidebar tiles are merged labelled buttons, >=48dp', () {
+    expect(sidebar, contains("ValueKey('ng-sidebar-\${d.name}')"));
+    expect(sidebar, contains('Semantics('));
+    expect(sidebar, contains('button: true,'));
+    expect(sidebar, contains('label: label,'));
+    expect(sidebar, contains('ExcludeSemantics('));
+    expect(sidebar, contains('BoxConstraints(minHeight: 48)'));
   });
 }

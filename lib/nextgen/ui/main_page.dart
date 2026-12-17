@@ -1501,6 +1501,27 @@ class _NgMainPageState extends State<_NgMainContent>
     // proven here, so the no-op code cannot fire and navigation proceeds.
     final destinationPlan = (settingsCategory != null ? 2 : 0);
     if (destinationPlan == 1) return;
+    // Sidebar Agents/Fleet-Discover/Local reuse the palette/deeplink
+    // helpers: same screen construction as More/Settings, local gated
+    // on isSupported inside _openLocal, navigation-only.
+    switch (d) {
+      case NgDestination.agents:
+        _openAgents();
+        return;
+      case NgDestination.fleet:
+        _openFleet();
+        return;
+      case NgDestination.local:
+        _openLocal();
+        return;
+      case NgDestination.scheduled ||
+          NgDestination.insights ||
+          NgDestination.capabilities ||
+          NgDestination.archived ||
+          NgDestination.more ||
+          NgDestination.settings:
+        break;
+    }
     _scaffold.currentState?.closeDrawer();
     final Widget page = switch (d) {
       NgDestination.scheduled => NgScheduledPage(onOpenSession: _open),
@@ -1514,6 +1535,10 @@ class _NgMainPageState extends State<_NgMainContent>
       NgDestination.settings => NgSettingsPage(
         initialCategory: settingsCategory,
       ),
+      // Handled above via _openAgents/_openFleet/_openLocal.
+      NgDestination.agents ||
+      NgDestination.fleet ||
+      NgDestination.local => const SizedBox.shrink(),
     };
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
   }

@@ -3,6 +3,7 @@
 // whose text wraps onto as many lines as it needs.
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'dart:ui' show CheckedState, Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -186,6 +187,30 @@ void main() {
     final sent = (o.answers.single['answers'] as Map)['q1'] as String;
     expect(sent, contains('Only the app pages'));
     expect(sent, contains('every app'));
+  });
+
+  testWidgets('choices are labelled checked buttons, title is a live header', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final o = await pump(tester);
+    final choice = find.byKey(const ValueKey('clarify-choice-0-0'));
+    expect(tester.getSize(choice).height, greaterThanOrEqualTo(48));
+    var node = tester.getSemantics(choice);
+    expect(node.label, 'Only the app pages');
+    expect(node.flagsCollection.isButton, isTrue);
+    expect(node.flagsCollection.isChecked, CheckedState.isFalse);
+    expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    await tester.tap(choice);
+    await tester.pump();
+    node = tester.getSemantics(choice);
+    expect(node.flagsCollection.isChecked, CheckedState.isTrue);
+    expect(node.flagsCollection.isSelected, Tristate.isTrue);
+    final title = o.chat.request!.title;
+    final header = tester.getSemantics(find.bySemanticsLabel(title));
+    expect(header.flagsCollection.isHeader, isTrue);
+    expect(header.flagsCollection.isLiveRegion, isTrue);
+    handle.dispose();
   });
 }
 

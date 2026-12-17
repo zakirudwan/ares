@@ -16,6 +16,7 @@ import '../../core/widgets/session_search_mode_menu.dart';
 import '../../core/services/session_search_client.dart';
 import '../../core/services/composer_draft_store.dart';
 import '../../core/services/dashboard_api_client.dart';
+import '../../core/services/local_runtime_platform.dart';
 import '../../core/services/server_profile_switcher.dart';
 import '../../core/utils/session_sources.dart';
 import '../../core/widgets/copy_session_id.dart';
@@ -84,6 +85,9 @@ enum NgDestination {
   archived,
   more,
   settings,
+  agents,
+  fleet,
+  local,
 }
 
 /// Holds the sidebar's session list so it survives the drawer closing.
@@ -1698,31 +1702,44 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
     Widget tile(IconData icon, String label, NgDestination d) => Expanded(
       child: Padding(
         padding: const EdgeInsets.all(3),
-        child: Material(
-          color: c.surface,
-          borderRadius: BorderRadius.circular(NgRadii.md),
-          child: InkWell(
+        child: Semantics(
+          button: true,
+          label: label,
+          child: Material(
+            color: c.surface,
             borderRadius: BorderRadius.circular(NgRadii.md),
-            onTap: () => widget.onDestination(d),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Column(
-                children: [
-                  Icon(icon, size: 20, color: c.text2),
-                  const SizedBox(height: 6),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: NgType.caption.copyWith(color: c.text2),
+            child: InkWell(
+              key: ValueKey('ng-sidebar-${d.name}'),
+              borderRadius: BorderRadius.circular(NgRadii.md),
+              onTap: () => widget.onDestination(d),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: ExcludeSemantics(
+                    child: Column(
+                      children: [
+                        Icon(icon, size: 20, color: c.text2),
+                        const SizedBox(height: 6),
+                        Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: NgType.caption.copyWith(color: c.text2),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
         ),
       ),
     );
+    final localCtrl =
+        NgScope.maybeOf(context)?.localRuntime ??
+        LocalRuntimeController.instance;
     return Column(
       children: [
         Row(
@@ -1754,6 +1771,32 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
               NgDestination.settings,
             ),
           ],
+        ),
+        // Agents / Fleet-Discover / Local Hermes: same screens as
+        // More/Settings, reached from the primary navigation too.
+        // Local only where the on-device runtime is supported (and once
+        // the controller has finished initialising, hence the listener);
+        // an empty slot keeps tile widths consistent otherwise.
+        ListenableBuilder(
+          listenable: localCtrl,
+          builder: (context, _) => Row(
+            children: [
+              tile(Icons.pets_outlined, ngL.ng_more_bots, NgDestination.agents),
+              tile(
+                Icons.people_outline,
+                ngL.ng_release_more_gateway_fleet,
+                NgDestination.fleet,
+              ),
+              if (localCtrl.isSupported)
+                tile(
+                  Icons.phone_android_rounded,
+                  ngL.ng_local_title,
+                  NgDestination.local,
+                )
+              else
+                const Expanded(child: SizedBox.shrink()),
+            ],
+          ),
         ),
       ],
     );

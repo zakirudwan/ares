@@ -6094,12 +6094,28 @@ class _InputPanelState extends State<_InputPanel> {
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.pan_tool_alt, size: 18, color: c.warning),
+                        ExcludeSemantics(
+                          child: Icon(
+                            Icons.pan_tool_alt,
+                            size: 18,
+                            color: c.warning,
+                          ),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
-                            r.title,
-                            style: NgType.heading.copyWith(color: c.text),
+                          // Announce that the agent is waiting (approval,
+                          // question or secret) and mark the panel title
+                          // as a heading for screen-reader navigation.
+                          child: Semantics(
+                            header: true,
+                            liveRegion: true,
+                            label: r.title,
+                            child: ExcludeSemantics(
+                              child: Text(
+                                r.title,
+                                style: NgType.heading.copyWith(color: c.text),
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -6337,6 +6353,8 @@ class _ClarifyChoice extends StatelessWidget {
               : Icons.radio_button_unchecked);
     return Semantics(
       button: true,
+      label: label,
+      checked: selected,
       selected: selected,
       child: Material(
         color: selected ? c.accent.withValues(alpha: 0.14) : c.surface2,
@@ -6351,32 +6369,34 @@ class _ClarifyChoice extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 1),
-                    child: Icon(
-                      icon,
-                      size: 18,
-                      color: selected ? c.accent : c.text3,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      label,
-                      softWrap: true,
-                      style: NgType.bodySmall.copyWith(
-                        color: c.text,
-                        fontWeight: selected ? FontWeight.w600 : null,
+              child: ExcludeSemantics(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        icon,
+                        size: 18,
+                        color: selected ? c.accent : c.text3,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        label,
+                        softWrap: true,
+                        style: NgType.bodySmall.copyWith(
+                          color: c.text,
+                          fontWeight: selected ? FontWeight.w600 : null,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
