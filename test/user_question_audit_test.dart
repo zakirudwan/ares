@@ -1,9 +1,11 @@
 // Audit cases for messageAsksTheUser priority/guards: negation strips
 // its phrase (question tag after it silent, ask after a contrast
 // counts), third-person apakah/-kah and bisa...oleh stay silent,
-// explicit non-reader subjects and other-party waits stay silent,
-// settled -mu stays silent, tolong/bisa verb morphology counts,
-// anchored bare asks count, whitespace is normalized.
+// explicit non-reader subjects (noun modifier, -mu subject, person's
+// name) and other-party waits (name/phrase/-mu possessor, dulu before
+// dari) stay silent, settled -mu stays silent, tolong/bisa verb
+// morphology counts, anchored bare asks count, whitespace is
+// normalized.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/composer/user_question.dart';
 
@@ -84,8 +86,7 @@ void main() {
     ]);
   });
 
-  test('tolong verb morphology: suffixes, di- passive, lihat/baca/kabari',
-      () {
+  test('tolong verb morphology: suffixes, di- passive, lihat/baca/kabari', () {
     asks([
       'Tolong konfirmasikan pilihan ini.',
       'Tolong ceklah log-nya.',
@@ -145,8 +146,7 @@ void main() {
     ]);
   });
 
-  test('menunggu/perlu/ditunggu konfirmasi|izin, giliranmu/terserahmu',
-      () {
+  test('menunggu/perlu/ditunggu konfirmasi|izin, giliranmu/terserahmu', () {
     asks([
       'Menunggu konfirmasi untuk lanjut.',
       'Menunggu izin dulu sebelum deploy.',
@@ -282,6 +282,114 @@ void main() {
       'Tidak perlu konfirmasi dari kamu, oke?',
       "I don't need your approval.",
       'Tidak perlu tindakan, tapi prosesnya jalan.',
+    ]);
+  });
+
+  // Re-review class 1: subject with a noun modifier ("tim IT",
+  // "pimpinan perusahaan") is still a non-reader subject in every
+  // modal construction.
+  test('subject with noun modifier silent', () {
+    silent([
+      'Tim IT bisa cek log-nya?',
+      'Pimpinan perusahaan bisa setujui permintaan itu?',
+      'Kepala tim bisa konfirmasi jadwal?',
+      'Tim support bisa bantu proses ini?',
+      'Haruskah tim IT kirim file ini?',
+      'Apakah pimpinan perusahaan bisa konfirmasi jadwal?',
+      'Apakah bisa tim IT lanjutkan prosesnya?',
+      'Bisa tim IT cek log-nya?',
+      'Bisakah pimpinan perusahaan setujui permintaan itu?',
+    ]);
+    asks([
+      'Bisa kamu cek log-nya?',
+      'Nanti bisa kirim?',
+      'Bisa nanti kirim file-nya?',
+      'Sekarang bisa cek log-nya?',
+      // A fronted -nya object is not a subject.
+      'Log-nya bisa dicek?',
+      'File-nya bisa kirim sekarang?',
+    ]);
+  });
+
+  // Re-review class 2: a -mu subject is another party, not the reader
+  // ("atasanmu bisa setujui?"), in every modal construction.
+  test('-mu subject silent', () {
+    silent([
+      'Atasanmu bisa setujui permintaan itu?',
+      'Timmu bisa kirim file-nya?',
+      'Kakakmu bisa bantu saya?',
+      'Haruskah atasanmu kirim file ini?',
+      'Apakah atasanmu bisa cek log-nya?',
+      'Apakah bisa bosmu konfirmasi jadwal?',
+      'Bisa bosmu konfirmasi jadwal?',
+    ]);
+    asks(['Menurutmu bisa cek log-nya?', 'Keputusanmu yang menentukan.']);
+  });
+
+  // Re-review class 3: a person's name as subject of bisa/haruskah/
+  // apakah stays silent; the reader subject still counts.
+  test('person name subject silent', () {
+    silent([
+      'Budi bisa cek log-nya?',
+      'Budi Santoso bisa kirim file-nya?',
+      'Haruskah Budi kirim file ini?',
+      'Haruskah Budi nanti kirim file ini?',
+      'Apakah Budi bisa cek log-nya?',
+      'Apakah bisa Budi cek log-nya?',
+      'Bisakah Budi lanjutkan prosesnya?',
+      'Bisa Budi cek log-nya?',
+      'Maukah Rina lanjut?',
+      'Apakah Rina mau lanjutkan prosesnya?',
+    ]);
+    asks([
+      'Bisa kamu cek log-nya?',
+      'Haruskah kamu kirim file ini?',
+      // Guarded phrase stripped, the real ask in the sentence remains.
+      'Apakah Budi bisa cek log, tapi bisa kamu konfirmasi hasilnya?',
+    ]);
+  });
+
+  // Re-review class 4: wait possessor as a name, a phrase, or a -mu
+  // noun stays silent; bare/reader waits still count.
+  test('wait possessor name/phrase/-mu silent, bare wait counts', () {
+    silent([
+      'Menunggu konfirmasi Budi.',
+      'Perlu izin Budi dulu.',
+      'Ditunggu konfirmasi Budi ya.',
+      'Perlu konfirmasi Budi Santoso.',
+      'Menunggu konfirmasi kepala tim.',
+      'Perlu izin kepala tim dulu.',
+      'Ditunggu jawaban kepala divisi.',
+      'Menunggu konfirmasi atasanmu.',
+      'Perlu izin atasanmu dulu.',
+      'Ditunggu konfirmasi tim IT.',
+      'Menunggu persetujuan pimpinan perusahaan.',
+      'Menunggu konfirmasi kakakmu.',
+    ]);
+    asks([
+      'Ditunggu konfirmasi ya.',
+      'Ditunggu konfirmasi untuk lanjut.',
+      'Ditunggu konfirmasi dari kamu.',
+      // Guarded phrase stripped, the real ask in the sentence remains.
+      'Menunggu konfirmasi Budi, tapi tolong konfirmasi jadwalnya.',
+    ]);
+  });
+
+  // Re-review class 5: "dulu" before dari/oleh does not hide another
+  // party's wait; a reader source after dulu still counts.
+  test('dulu before dari silent, reader source counts', () {
+    silent([
+      'Ditunggu konfirmasi dulu dari sistem.',
+      'Menunggu konfirmasi dulu dari Budi.',
+      'Perlu izin dulu dari atasan.',
+      'Ditunggu jawabannya dulu dari server.',
+      'Menunggu izin dulu dari kepala tim.',
+      'Bisa dicek dulu oleh dia?',
+    ]);
+    asks([
+      'Ditunggu konfirmasi dulu dari kamu.',
+      'Ditunggu konfirmasi dulu ya.',
+      'Bisa dicek dulu olehmu?',
     ]);
   });
 }
