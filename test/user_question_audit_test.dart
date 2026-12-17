@@ -1,6 +1,8 @@
-// Audit cases for messageAsksTheUser priority/guards: negation wins in
-// question sentences, third-person apakah/-kah and bisa...oleh stay
-// silent, settled -mu stays silent, tolong/bisa verb morphology counts,
+// Audit cases for messageAsksTheUser priority/guards: negation strips
+// its phrase (question tag after it silent, ask after a contrast
+// counts), third-person apakah/-kah and bisa...oleh stay silent,
+// explicit non-reader subjects and other-party waits stay silent,
+// settled -mu stays silent, tolong/bisa verb morphology counts,
 // anchored bare asks count, whitespace is normalized.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/composer/user_question.dart';
@@ -161,6 +163,125 @@ void main() {
       'Perlu izin dari admin dulu.',
       'Menunggu jawaban dari server.',
       'Bukan giliranmu sekarang.',
+    ]);
+  });
+
+  // Reviewer regression class 1: explicit non-reader subject makes
+  // bisa + active verb / haruskah / apakah harus silent; the same ask
+  // without a subject (or with a reader subject) still counts.
+  test('explicit non-reader subject silent, no subject counts', () {
+    silent([
+      'Sistem bisa cek log-nya?',
+      'Tim bisa kirim file-nya?',
+      'Server bisa bantu proses ini?',
+      'Tim bisa tolong cek log-nya?',
+      'Timnya bisa konfirmasi jadwal?',
+      'Tim kami bisa kirim file-nya?',
+      'Admin bisa periksa log-nya?',
+      'Atasan bisa setujui permintaan itu?',
+      'Pihak lain bisa konfirmasi?',
+      'Bisa sistem cek log-nya?',
+      'Bisa servernya bantu?',
+      'Bisa tim kami kirim file-nya?',
+      'Bisa pihak lain konfirmasi?',
+      'Bisakah tim kirim file-nya?',
+      'Bisakah tim lanjutkan?',
+      'Apakah bisa sistem cek log-nya?',
+      'Apakah bisa sistem lanjutkan prosesnya?',
+      'Apakah sistem bisa cek log-nya?',
+      'Apakah sistem lanjutkan prosesnya?',
+      'Apakah tim mau lanjutkan prosesnya?',
+      'Apakah perlu tim datang?',
+      'Haruskah tim kirim file ini?',
+      'Haruskah tim lanjutkan prosesnya?',
+      'Haruskah server restart sekarang?',
+      'Haruskah sistemnya restart?',
+      'Apakah harus server restart?',
+      'Apakah harus tim yang kirim?',
+      'Perlukah tim datang?',
+      'Maukah tim lanjut?',
+    ]);
+    asks([
+      'Bisa cek log-nya?',
+      'Bisa kirim file-nya?',
+      'Bisakah cek log-nya?',
+      'Haruskah dilanjutkan sekarang?',
+      'Haruskah lanjutkan prosesnya?',
+      'Apakah harus dilanjutkan?',
+      'Apakah bisa dicek dulu?',
+      'Apakah mau lanjutkan prosesnya?',
+      'Bisa kamu cek log-nya?',
+      'Bisa anda cek log-nya?',
+      'Kamu bisa cek log-nya?',
+      'Haruskah kamu kirim file ini?',
+      'Haruskah anda kirim file ini?',
+      'Apakah kamu bisa cek log-nya?',
+      // Guarded phrase stripped, the real ask in the sentence remains.
+      'Sistem bisa cek log, tapi bisa kamu konfirmasi hasilnya?',
+    ]);
+  });
+
+  // Reviewer regression class 2: ditunggu/perlu/menunggu
+  // konfirmasi|izin|jawaban from another party stays silent; reader
+  // source and bare waits still count.
+  test('wait/need on another party silent, reader source counts', () {
+    silent([
+      'Ditunggu konfirmasi dari sistem.',
+      'Ditunggu jawaban dari server.',
+      'Ditunggu konfirmasi dari Budi.',
+      'Ditunggu konfirmasi tim ya.',
+      'Menunggu konfirmasi tim.',
+      'Perlu konfirmasi timnya.',
+      'Menunggu konfirmasi pihak lain.',
+      'Perlu izin atasan dulu.',
+      'Menunggu izin atasan.',
+      'Ditunggu izin atasan.',
+      'Ditunggu izinnya atasan.',
+      'Perlu konfirmasi dari tim.',
+      'Menunggu jawaban tim.',
+      'Ditunggu jawaban mereka.',
+      'Menunggu persetujuan atasan.',
+      'Perlu izin admin dulu.',
+    ]);
+    asks([
+      'Ditunggu konfirmasi dari kamu.',
+      'Ditunggu konfirmasi darimu ya.',
+      'Menunggu konfirmasi darimu.',
+      'Ditunggu konfirmasinya ya.',
+      'Ditunggu jawabanmu ya.',
+      'Menunggu konfirmasi untuk lanjut.',
+      'Perlu izin untuk menghapus file ini.',
+      // Guarded phrase stripped, the real ask in the sentence remains.
+      'Perlu izin atasan, tapi tolong konfirmasi jadwalnya.',
+    ]);
+  });
+
+  // Reviewer regression class 3: negation strips its phrase instead of
+  // killing the sentence. Ask after a contrast counts; the existing
+  // question-tag cases stay silent.
+  test('negation strips phrase, ask after contrast counts', () {
+    asks([
+      'Tidak perlu konfirmasi untuk langkah ini, tapi bisa cek log-nya?',
+      'Sudah saya putuskan formatnya, namun apakah kamu setuju '
+          'dengan jadwalnya?',
+      'No action needed on the deploy, but can you confirm the schedule?',
+      'Tidak perlu tindakan sekarang, tapi tolong konfirmasi jadwalnya.',
+      'Tidak perlu izin untuk ini, tetapi setuju?',
+      'Sudah diputuskan formatnya, tapi mau lanjut?',
+      'No action needed; can you confirm?',
+      // Distinct polite imperative, no contrast needed.
+      'Tidak perlu konfirmasi, tolong cek log-nya ya.',
+      'Tolong konfirmasi jadwal, tidak perlu izin untuk sisanya.',
+    ]);
+    silent([
+      'Tidak perlu tindakan dari kamu, setuju?',
+      'Sudah saya putuskan, mau lanjut?',
+      'Sudah diputuskan, lanjutkan?',
+      'No action needed from you, can you confirm?',
+      'Ngak perlu dijawab, bisa dicek?',
+      'Tidak perlu konfirmasi dari kamu, oke?',
+      "I don't need your approval.",
+      'Tidak perlu tindakan, tapi prosesnya jalan.',
     ]);
   });
 }
